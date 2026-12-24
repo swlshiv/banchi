@@ -16,7 +16,7 @@ import {
 import type { SubmissionClaim, SubmissionClaims as ClaimsAnswer, UnreadableSubmission } from './types'
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
-import { Button, ConfirmSheet, Notice, Pill, ServerSaid } from './kit'
+import { Button, ConfirmSheet, IconButton, Notice, Pill, ServerSaid } from './kit'
 import { toast } from './kit/toast'
 import { clockTime } from './dates'
 import './SubmissionClaims.css'
@@ -106,25 +106,30 @@ function UnreadableClaims({
           tone="warn"
           title="Sending stopped"
           action={
-            <Button size="sm" icon="unlock" busy={busy} disabled={busy} onClick={() => onRelease(row)}>
-              Release this record
-            </Button>
+            /* A running send is offered no release, the same as a readable claim with a live holder (D174). */
+            row.holder_alive === true ? undefined : (
+              <Button size="sm" icon="unlock" words="irreversible" busy={busy} disabled={busy} onClick={() => onRelease(row)}>
+                Release this record
+              </Button>
+            )
           }
         >
-          {`A send started ${started(row.started_at)} cannot be read, so its cards are unknown and no other send can start. Release it once you know that send has stopped.`}
+          {`A send started ${started(row.started_at)} cannot be read, so its cards are unknown and no other send can start. ${
+            row.holder_alive === true
+              ? 'It is still running, so wait for it to stop.'
+              : 'Release it once you know that send has stopped.'
+          }`}
         </Notice>
       ))}
       {freed === null ? null : (
         <Notice
           tone="ok"
           title="Record released"
-          action={
-            <Button size="sm" icon="undo" busy={busy} disabled={busy} onClick={() => onUndo(freed)}>
-              Undo
-            </Button>
-          }
+          action={<IconButton icon="undo" label="Undo" busy={busy} disabled={busy} onClick={() => onUndo(freed)} />}
         >
-          Sending is open again. Undo puts the record back and stops sending.
+          {rows.length === 0
+            ? 'Sending is open again. Undo puts the record back and stops sending.'
+            : 'Another record still cannot be read, so sending stays stopped. Undo puts this one back.'}
         </Notice>
       )}
     </>
@@ -370,7 +375,7 @@ export function SubmissionClaims() {
     return (
       <section className="claims bn-panel" aria-labelledby="claims-heading">
         <h2 className="claims-title" id="claims-heading">
-          A send is stuck
+          {unreadable.some((row) => row.key !== freed?.key) ? 'A send is stuck' : 'No send is stuck'}
         </h2>
         {records}
       </section>

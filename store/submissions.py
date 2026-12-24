@@ -171,22 +171,6 @@ def by_position(key: str) -> Tuple[int, int, int, str]:
     return (1, 0, 0, str(key))
 
 
-def command_line(pid: int) -> str:
-    """The full command line `ps` reports for this pid, or "" where it will not answer. It says which process
-    a pid names now, which signal 0 cannot: a pid is reused."""
-    try:
-        got = subprocess.run(  # noqa: S603 — argv list, no shell, one integer argument
-            ["ps", "-ww", "-p", str(int(pid)), "-o", "command="],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return (got.stdout or "").strip()
-
-
 def process_alive(pid: int) -> bool:
     """Is a process with this pid still running? Signal 0 also succeeds on a zombie, a process that
     ended and that its parent has not collected, so the state is asked too. A `ps` that will not
@@ -351,7 +335,7 @@ class UnreadableRows:
 @dataclass
 class Submissions(UnreadableRows):
     entries: "Rows" = field(default_factory=lambda: Rows(Submissions.ENTRIES))
-    UNREADABLE_COLUMNS = ("run", "started_at")
+    UNREADABLE_COLUMNS = ("run", "started_at", "pid")
 
     # The `submissions` table (D88's shape): the claim whole in the payload, and the four
     # facts a person with the `sqlite3` CLI would ask for beside it. `keys` is NOT a column —
@@ -393,6 +377,26 @@ class Submissions(UnreadableRows):
     def unreadable(self) -> List[str]:
         """Keys of live rows that will not parse, as of the last `live()` read."""
         return list(self.entries.dropped)
+
+    def unreadable_rows(self) -> List[dict]:
+        """`UnreadableRows.unreadable_rows`, each saying whether the process that wrote it still runs. A record
+        with a live holder is not released (D174). `pid` is a column and `proc_start` is read off the raw
+        payload where that is still JSON."""
+        rows = super().unreadable_rows()
+        for row in rows:
+            try:
+                was = json.loads(self.entries.source.get(row["key"]) or "")
+            except ValueError:
+                was = None
+            row["holder_alive"] = holder_alive(
+                Submission(
+                    receipt=row["key"],
+                    pid=row.pop("pid"),
+                    started_at=row["started_at"],
+                    proc_start=was.get("proc_start") if isinstance(was, dict) else None,
+                )
+            )
+        return rows
 
     def overlap(self, keys: Iterable[str]) -> List[Tuple["Submission", List[str]]]:
         """Every live claim holding any of `keys`, with the cards it and this press share.

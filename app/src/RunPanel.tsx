@@ -9,10 +9,13 @@ import {
   getRun,
   getRuns,
   getTcgSets,
-  matchRun,
+  gotNoAnswer,
+  noAnswerToast,
+  refusalToast,
   runStep,
   type Failure,
   failureTone,
+  unconfirmedWrite,
 } from './server'
 import type { ExportAsked, ExportFetched, ExportScope, RunDetail, RunSummary } from './types'
 import { usePoll } from './usePoll'
@@ -42,7 +45,7 @@ import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { boxOf, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
-import { clearMatchFailure, matchFailure, matchesOut, matchWaiting, onMatches, whileMatching } from './autoMatch'
+import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
 import { relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -209,6 +212,16 @@ function RetiredCards({ detail }: { readonly detail: RunDetail }) {
 }
 
 type BusyKey = 'join' | 'preview' | 'match' | 'fetch' | 'exports' | 'staged' | 'collect'
+/** What each press is called in a sentence about its failure. */
+const PRESS_WORDS: Record<BusyKey, string> = {
+  join: 'match',
+  preview: 'preview',
+  match: 'match',
+  fetch: 'fetch',
+  exports: 'match',
+  staged: 'comparison',
+  collect: 'collect',
+}
 type Trouble = { readonly key: BusyKey | 'poll' | 'detail'; readonly failure: Failure }
 
 type StepState = 'done' | 'current' | 'live' | 'todo'
@@ -342,12 +355,30 @@ function openSaid(detail: RunDetail): string | null {
   return counted || null
 }
 
+/** A step's answer, as the run panel keeps it. */
+type StepOut = {
+  readonly step: Command
+  readonly ok: boolean
+  readonly console: string
+  readonly preview: boolean
+  /** A compare that ran and found mismatches: not `ok`, and not a refusal. */
+  readonly differences: boolean
+  readonly sentence: string | null
+}
+
+/** A step's answer in two words, after its title. */
+const stepVerdict = (out: { readonly ok: boolean; readonly differences?: boolean }) =>
+  out.differences === true ? 'found differences' : out.ok ? 'finished' : 'refused'
+
 /** What a step's answer means, above the command's own words. */
-function stepSaid(step: Command, ok: boolean, preview: boolean): string {
-  if (preview) {
-    return ok ? 'This was a preview, so nothing changed.' : 'The preview did not run. What the server said holds the reason.'
+function stepSaid({ step, ok, preview, differences, sentence }: StepOut): string {
+  if (differences) return 'The comparison with TCGplayer ran and found differences. What the server said lists them.'
+  if (!ok) {
+    const what = preview ? 'The preview did not run.' : `${TITLES[step]} did not finish.`
+    if (sentence !== null) return `${what} ${sentence}`
+    return `${what} What the server said holds the reason.${preview ? '' : ' Fix what it names, then press it again.'}`
   }
-  if (!ok) return `${TITLES[step]} did not finish. What the server said holds the reason. Then press it again.`
+  if (preview) return 'This was a preview, so nothing changed.'
   if (step === 'join') return 'The cards are matched to their products.'
   if (step === 'reconcile') return 'The comparison with TCGplayer is done.'
   return 'The file is written.'
@@ -784,7 +815,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const [fetched, setFetched] = useState<ExportFetched | null>(null)
   const [fetchRefusal, setFetchRefusal] = useState<Failure | null>(null)
-  const [stepOut, setStepOut] = useState<{ step: Command; ok: boolean; console: string; preview: boolean } | null>(null)
+  const [stepOut, setStepOut] = useState<StepOut | null>(null)
   const stepOutRef = useRef(stepOut)
   stepOutRef.current = stepOut
 
@@ -866,12 +897,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       if (openRun === null) return
       signIn.reset()
       setAnsweredMatch(null)
-      clearMatchFailure(openRun)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
-      const answer = await afterWrite(() => whileMatching(() => matchRun(openRun, true)))
+      const answer = await afterWrite(() => matchAgain(openRun))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
       else if (answer.reason === 'running') {
         toast({ kind: 'status', title: 'This run is already being matched', body: 'The run updates when that match ends.' })
+      } else if (answer.reason === 'cut_off') {
+        const body = openRunNow.current === openRun ? 'Press Try again.' : ranElsewhere(openRun)
+        toast({ kind: 'refusal', title: 'The match stopped before it finished', body, ttlMs: 8000 })
       }
     })
 
@@ -1016,6 +1049,27 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const gameDisplay = (game: string): string => scopeInfo?.games.find((row) => row.game === game)?.display ?? game
 
   /* ------------------------------------------------------------------ the commands */
+  /** Which run a press was on, for a toast about one that is not open now. */
+  const ranElsewhere = useCallback((run: string | null) => {
+    const row = runsNow.current.find((other) => other.run === run)
+    return `It ran on ${(row && runPlaceLabel(row)) ?? 'another run'}, which is not open now.`
+  }, [])
+
+  /* A PRESS THAT FAILED AFTER THE PERSON MOVED ON draws nothing on the run now open, so a toast says it. */
+  const sayElsewhere = useCallback(
+    (key: BusyKey, run: string | null, err: unknown) => {
+      const what = PRESS_WORDS[key]
+      /* A preview writes nothing, so there is no write to be unsure of. */
+      if (key !== 'preview' && gotNoAnswer(err)) {
+        toast({ ...noAnswerToast(err, () => unconfirmedWrite(what, ranElsewhere(run))), ttlMs: 8000 })
+        return
+      }
+      const said = refusalToast(err, `The ${what} did not run`)
+      toast({ ...said, body: `${said.body ?? ''} ${ranElsewhere(run)}`, ttlMs: 8000 })
+    },
+    [ranElsewhere],
+  )
+
   const guard = useCallback(async (key: BusyKey, work: () => Promise<void>) => {
     setBusy(key)
     setTrouble(null)
@@ -1023,12 +1077,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     try {
       await work()
     } catch (err) {
-      /* A failure answered after the person moved on is not said on the run now open. */
       if (openRunNow.current === run) setTrouble({ key, failure: describeFailure(err) })
+      else sayElsewhere(key, run, err)
     } finally {
       setBusy(null)
     }
-  }, [])
+  }, [sayElsewhere])
 
   /* EVERY STEP'S RE-READ (`afterWrite`, D73): the open run, then the list, started when a step is answered, whatever it
      came to. A step the server failed or refused may still have moved the run. */
@@ -1041,23 +1095,27 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   })
 
   const settle = useCallback(
-    (step: Command, run: string, result: { ok: boolean; console: string; dry_run?: boolean }) => {
+    (step: Command, run: string, result: Awaited<ReturnType<typeof runStep>>) => {
       /* A STEP ANSWERED AFTER THE PERSON MOVED ON DRAWS NOTHING ON THE RUN NOW OPEN. The toast names its run. */
       const here = openRunNow.current === run
+      const differences = result.differences === true
       if (here) {
-        setStepOut({ step, ok: result.ok, console: result.console, preview: result.dry_run === true })
+        const { ok, console: said, dry_run: preview, sentence = null } = result
+        setStepOut({ step, ok, console: said, preview, differences, sentence })
         setOpenStep(step)
       }
-      const row = runsNow.current.find((other) => other.run === run)
-      const elsewhere = `It ran on ${(row && runPlaceLabel(row)) ?? 'another run'}, which is not open now.`
       toast({
-        kind: result.ok ? 'ok' : 'refusal',
-        title: `${TITLES[step]} ${result.ok ? 'finished' : 'refused'}`,
-        body: !here ? elsewhere : result.ok ? 'The answer is in the step below.' : 'The step below says what to do.',
+        kind: differences ? 'status' : result.ok ? 'ok' : 'refusal',
+        title: `${TITLES[step]} ${stepVerdict(result)}`,
+        body: !here
+          ? ranElsewhere(run)
+          : differences || result.ok
+            ? 'The answer is in the step below.'
+            : 'The step below says what to do.',
         ttlMs: result.ok ? 4000 : 8000,
       })
     },
-    [],
+    [ranElsewhere],
   )
 
   const doCollect = () =>
@@ -1086,13 +1144,24 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         /* Caught here rather than left to `guard`, because the refusal is drawn beside the
            control that earned it. A panel-wide banner would put the sentence a long way from
            the button. An expired sign-in alone carries a press. */
-        if (openRunNow.current !== openRun) return
+        if (openRunNow.current !== openRun) {
+          sayElsewhere('fetch', openRun, err)
+          return
+        }
         setFetched(null)
         setFetchRefusal(describeFailure(err))
         return
       }
       if (openRunNow.current === openRun) setFetched(answer)
-      const result = await afterWrite(() => runStep(openRun, 'join', { fetched: [answer.file], reviewBelowConfidence: reviewBelow }))
+      let result: Awaited<ReturnType<typeof runStep>>
+      try {
+        result = await afterWrite(() => runStep(openRun, 'join', { fetched: [answer.file], reviewBelowConfidence: reviewBelow }))
+      } catch (err) {
+        /* The fetch landed, so a failure said elsewhere is the match's. */
+        if (openRunNow.current === openRun) throw err
+        sayElsewhere('join', openRun, err)
+        return
+      }
       settle('join', openRun, result)
     })
 
@@ -1243,14 +1312,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const result = (cmd: Command) =>
     stepOut === null || stepOut.step !== cmd ? null : (
-      <div className={`run-result${stepOut.ok ? '' : ' run-result-refused'}`}>
+      <div className={`run-result${stepOut.ok || stepOut.differences ? '' : ' run-result-refused'}`}>
         <div className="run-result-head">
-          <Pill tone={stepOut.ok ? 'ok' : 'danger'} icon={stepOut.ok ? 'check' : 'alert'}>
-            {TITLES[cmd]} {stepOut.ok ? 'finished' : 'refused'}
+          <Pill tone={stepOut.differences ? 'warn' : stepOut.ok ? 'ok' : 'danger'} icon={stepOut.ok ? 'check' : 'alert'}>
+            {TITLES[cmd]} {stepVerdict(stepOut)}
           </Pill>
           <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setStepOut(null)} />
         </div>
-        <p className="runs-step-lede">{stepSaid(cmd, stepOut.ok, stepOut.preview)}</p>
+        <p className="runs-step-lede">{stepSaid(stepOut)}</p>
         <LogWell text={stepOut.console} label={`What ${TITLES[cmd]} printed`} />
       </div>
     )
@@ -1901,7 +1970,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 opens them to check a run, never to do the next step. */}
             {/* A run with no files draws no disclosure: it would open to nothing. While the row stands in, the files
                 are not known yet, so the line is held. */}
-            {!loading && shownRunFiles(detail.files, 'run').length === 0 ? null : (
+            {/* A row names no files, so the stand-in draws this where the panel it keeps on screen did. */}
+            {shownRunFiles((loading ? answered?.files : detail.files) ?? [], 'run').length === 0 ? null : (
             <details className="runs-detail-files">
               <summary>Files</summary>
               <RunFiles run={detail.run} files={detail.files} only="run" />

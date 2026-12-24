@@ -496,10 +496,9 @@ export function RunsComposer({
   const patchReading = useCallback((patch: Partial<Reading>) => {
     setReading((held) => ({ ...held, ...patch }))
   }, [])
-  /* What the Max edge box holds while it is typed. Only a value in range reaches the reading, so a
-     half-typed number is never sent. */
+  /* What the Max edge box holds while it is typed. The reading takes every keystroke, so it never keeps
+     a shorter number typed on the way to another. Out of range, nothing is previewed, quoted or sent. */
   const [edgeText, setEdgeText] = useState<string | null>(null)
-  const edgeWrong = reading.custom && edgeText !== null && !edgeInRange(Number(edgeText))
 
   /* WHO READS THE CARDS (`engines.ts`). The free read is the default pick every time the sheet opens, and
      the pick is not stored on the device. `rereadMatcher` is the paid press's explicit ask, and it
@@ -510,6 +509,8 @@ export function RunsComposer({
   const [matchTrouble, setMatchTrouble] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const free = engine === 'marqo-b'
+  /* The free reader is sent no reading, so its Max edge cannot be wrong. */
+  const edgeWrong = !free && reading.custom && !edgeInRange(reading.maxEdge)
   const matchReady = matchState?.ready === true
   /* A FRESH OPENING IS THE FREE READ, AND ASKS AGAIN. The pick is a fact about one press, never a
      preference the device keeps. */
@@ -694,7 +695,9 @@ export function RunsComposer({
       return
     }
     const want = `${previewKey}:${previewOffset}`
-    if (previewFor === want) return
+    /* A Max edge out of range is asked of nobody. The card already up stays, and is not left dimmed. */
+    if (edgeWrong) setPreviewBusy(false)
+    if (previewFor === want || edgeWrong) return
     let live = true
     const timer = setTimeout(() => {
       setPreviewBusy(true)
@@ -720,7 +723,7 @@ export function RunsComposer({
       live = false
       clearTimeout(timer)
     }
-  }, [showing, scoped, previewKey, previewOffset, previewFor, send])
+  }, [showing, scoped, previewKey, previewOffset, previewFor, send, edgeWrong])
 
   useEffect(() => {
     setAim(null)
@@ -828,14 +831,14 @@ export function RunsComposer({
   const doQuote = useCallback(
     () =>
       guard('quote', async () => {
-        if (free && !matchReady) return
+        if ((free && !matchReady) || edgeWrong) return
         const answer = await preflightRun(send)
         setLost(null)
         setQuote(answer)
         setTicket(sendKey)
         setStage('quote')
       }),
-    [guard, send, sendKey, free, matchReady],
+    [guard, send, sendKey, free, matchReady, edgeWrong],
   )
   const doQuoteRef = useRef(doQuote)
   doQuoteRef.current = doQuote
@@ -885,10 +888,10 @@ export function RunsComposer({
     if (autoQuoted.current || !scoped || stage !== 'select' || quote !== null || busy !== null) return
     /* The free reader quotes only once it is known to be prepared. Until then the second stage
        says what is missing and offers Prepare, and Check cost waits. */
-    if (free && !matchReady) return
+    if ((free && !matchReady) || edgeWrong) return
     autoQuoted.current = true
     void doQuote()
-  }, [open, scoped, stage, quote, busy, doQuote, free, matchReady])
+  }, [open, scoped, stage, quote, busy, doQuote, free, matchReady, edgeWrong])
 
   const doStart = () =>
     guard('start', async () => {
@@ -1339,8 +1342,7 @@ export function RunsComposer({
                           aria-invalid={edgeWrong}
                           onChange={(event) => {
                             setEdgeText(event.target.value)
-                            const value = Number(event.target.value)
-                            if (edgeInRange(value)) patchReading({ maxEdge: value })
+                            patchReading({ maxEdge: Number(event.target.value) })
                           }}
                         />
                         <span className="bn-muted">px</span>
@@ -1794,7 +1796,7 @@ export function RunsComposer({
                 variant="primary"
                 icon={free ? 'check' : 'dollar'}
                 busy={busy === 'quote'}
-                disabled={!scoped || busy !== null || (free && !matchReady)}
+                disabled={!scoped || busy !== null || (free && !matchReady) || edgeWrong}
                 onClick={() => void doQuote()}
               >
                 {free ? 'Check what it will read' : 'Check cost'}

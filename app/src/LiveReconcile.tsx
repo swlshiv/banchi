@@ -36,7 +36,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
      about the marketplace when it is a fact about the last time the store looked, and this
      sheet is where that look happens — so it is where the age is said.
      THE STORE'S READING TIME COMES WITH AN ANSWER (`live_read_at`). Until one has landed it is unknown, which is
-     not "Not checked yet". */
+     not the same as an answer that says no time is on record. */
   const [readAt, setReadAt] = useState<string | null | undefined>(undefined)
   /** What a preview would change, as the command counted it. */
   const [counts, setCounts] = useState<{ readonly copies: number; readonly recorded: number } | null>(null)
@@ -131,7 +131,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
               {readAt === undefined
                 ? 'The time of the last check shows with the preview.'
                 : readAt === null
-                  ? 'Not checked yet.'
+                  ? 'No time is on record for the last check.'
                   : `Last checked ${whenLabel(readAt)}.`}
             </span>
           </p>

@@ -3280,7 +3280,7 @@ export type SubmissionClaims = {
 }
 
 /** A live claim the server cannot read. Only its indexed facts survive. */
-export type UnreadableSubmission = { key: string; run: string | null; started_at: string }
+export type UnreadableSubmission = { key: string; run: string | null; started_at: string; holder_alive?: boolean }
 
 /** What a release did. `released: false` is an ordinary answer and not a failure — the claim
  *  was already released, which is what a replayed request and a stale screen both land on. */
@@ -3441,6 +3441,10 @@ export type RunStepResult = {
   step: 'join' | 'emit' | 'reconcile'
   run: string
   console: string
+  /** A refusal's own line for the screen, drawn in plain view. Null where the command's words stay in `console`. */
+  sentence?: string | null
+  /** A compare that ran and found mismatches. `ok` is false then too. */
+  differences?: boolean
   dry_run: boolean
   files: RunFile[]
   summary: RunSummary

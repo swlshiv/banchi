@@ -42,10 +42,7 @@ const failed = new Map<string, { readonly code: string; readonly message: string
 /** What went wrong with `run`'s last ask, or null. */
 export const matchFailure = (run: string) => failed.get(run) ?? null
 
-/** A person's own press is about to ask again. */
-export function clearMatchFailure(run: string): void {
-  failed.delete(run)
-}
+const CUT_OFF = { code: 'cut_off', message: 'The match stopped before it finished.' }
 
 /* THE MATCHES THIS SITTING HAS OUT, whichever screen asked, so a screen that mounts meanwhile still waits for them. */
 let out = 0
@@ -67,13 +64,29 @@ export function onMatches(listener: (out: number) => void): () => void {
 }
 
 /** Counts `ask` as a match that is out until it settles. */
-export async function whileMatching<T>(ask: () => Promise<T>): Promise<T> {
+async function whileMatching<T>(ask: () => Promise<T>): Promise<T> {
   moved(1)
   try {
     return await ask()
   } finally {
     moved(-1)
   }
+}
+
+/** A person's own press asks `run` again. One that ends with nothing recorded on the run is kept against it, as
+ *  `askEach` keeps its own, so the row never reads Matching with nothing running. */
+export function matchAgain(run: string) {
+  failed.delete(run)
+  return whileMatching(async () => {
+    try {
+      const answer = await matchRun(run, true)
+      if (answer.reason === 'cut_off') failed.set(run, CUT_OFF)
+      return answer
+    } catch (err) {
+      failed.set(run, describeFailure(err))
+      throw err
+    }
+  })
 }
 
 /** The runs in `runs` that wait for their match and have not been asked this sitting, or since the server restarted. */
@@ -102,7 +115,7 @@ async function askEach(
       if (reason === 'running') held.push(row)
       /* A restart killed the join: nothing matched and nothing was recorded. */
       if (reason === 'cut_off') {
-        failed.set(row.run, { code: 'cut_off', message: 'The match stopped before it finished.' })
+        failed.set(row.run, CUT_OFF)
         lost.push(row)
       }
     } catch (err) {

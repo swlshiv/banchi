@@ -135,6 +135,7 @@ sys.path.insert(0, str(REPO_ROOT))
 import envfile  # noqa: E402
 from cli import cmd_prices  # noqa: E402
 from cli import cmd_queue  # noqa: E402
+from cli import cmd_reconcile  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
@@ -847,7 +848,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         return None
     # A PID IS REUSED, so signal 0 alone takes another program for this run. A run's child names its own
     # directory on its command line (`--run-dir`). A `ps` that says nothing reads as this run's.
-    command = claims.command_line(pid)
+    command = files.command_line(pid)
     if command and not re.search(re.escape(str(run_dir)) + r"(?=\s|$)", command):
         return None
     return pid
@@ -901,6 +902,8 @@ class BoxFacts:
     runs: FrozenSet[str]
     #: The cards standing in the box, by their own name. They place a run that names no scope box.
     cids: FrozenSet[str] = frozenset()
+    #: Those of them that are retired now.
+    retired: FrozenSet[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -1018,16 +1021,18 @@ def _box_names() -> Dict[int, "BoxFacts"]:
         inventory = Store().read().inventory
         present: Dict[int, set] = {}
         cids: Dict[int, set] = {}
+        retired: Dict[int, set] = {}
         for key in inventory.boxes:
             try:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            stamps = [values for _key, values in inventory.cards.select(("run", "cid"), box=box)]
-            runs_here = {run for run, _cid in stamps if isinstance(run, str) and run.strip()}
+            stamps = [values for _key, values in inventory.cards.select(("run", "cid", "state"), box=box)]
+            runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
-            cids[box] = {cid for _run, cid in stamps if cid}
+            cids[box] = {cid for _run, cid, _state in stamps if cid}
+            retired[box] = {cid for _run, cid, state in stamps if cid and state == master.RETIRED}
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
     names: Dict[int, BoxFacts] = {}
@@ -1052,6 +1057,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             created_at=entry.created_at,
             runs=frozenset(present.get(box, ())),
             cids=frozenset(cids.get(box, ())),
+            retired=frozenset(retired.get(box, ())),
         )
     return names
 
@@ -1236,7 +1242,7 @@ def _claim_collect(run: Optional[str]) -> dict:
     }
 
 
-def _claim_rows() -> List[dict]:
+def _claim_rows(held=None) -> List[dict]:
     """Every live claim, as the screen draws it. FREE, reads the store and holds nothing.
 
     THE COUNT BEFORE THE CONTROL THAT FIRES, which is `GET /boxes/<box>/photos`' shape one
@@ -1250,9 +1256,9 @@ def _claim_rows() -> List[dict]:
     the operator a green button over an invoice already rung up. So the screen says WAIT for a
     live holder and OFFERS THE RELEASE for a dead one, and the choice stays the operator's.
     """
-    held = Store().read().submissions
+    held = Store().read().submissions if held is None else held
     rows = []
-    # A row that will not parse is left out here and named by `_unreadable_claim_rows`, so the list still draws.
+    # A row that will not parse is left out here and named by `unreadable_rows`, so the list still draws.
     for sub in held.live(strict=False):
         rows.append(
             {
@@ -1710,9 +1716,11 @@ def do_pipeline_match_prepare(payload: dict) -> Tuple[HTTPStatus, dict]:
 
 def do_pipeline_submissions() -> dict:
     """`GET /pipeline/submissions` — what is claimed right now, and what it cost to know."""
-    rows = _claim_rows()
+    held = Store().read().submissions
+    rows = _claim_rows(held)
     return {
-        "unreadable": _unreadable_claim_rows(),
+        # One store read for both lists: `_claim_rows`' own read of the table names the rows that will not parse.
+        "unreadable": held.unreadable_rows(),
         "claims": rows,
         # THE WORK, ON THE WIRE. Rows, cards locked, and how many are held by a process that
         # is gone — the three figures that say whether this guard is doing anything, published
@@ -1776,18 +1784,12 @@ def do_pipeline_submission_release(receipt: str, payload: dict) -> dict:
     }
 
 
-def _unreadable_claim_rows() -> List[dict]:
-    """The live claims that will not parse, as their key, run and start. Each still blocks every press."""
-    held = Store().read().submissions
-    held.live(strict=False)
-    return held.unreadable_rows()
-
-
 def do_release_unreadable_submission(key: str, payload: dict) -> dict:
     """`POST /pipeline/submissions/unreadable/<key>/release` — free a live claim the store cannot read.
 
-    Which cards it holds is unknown, so a release can buy a card twice and takes a `confirm`. The row stays as
-    a tombstone and `do_restore_unreadable_submission` puts it back.
+    Which cards it holds is unknown, so a release can buy a card twice and takes a `confirm`. A record whose
+    process still runs is not released, as for any live holder. The row stays as a tombstone and
+    `do_restore_unreadable_submission` puts it back.
     """
     if payload.get("confirm") is not True:
         raise PipelineRefusal(
@@ -1799,6 +1801,12 @@ def do_release_unreadable_submission(key: str, payload: dict) -> dict:
     with Store().write() as writable:
         writable.submissions.live(strict=False)
         row = next((r for r in writable.submissions.unreadable_rows() if r["key"] == key), None)
+        if row is not None and row["holder_alive"]:
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "claim_holder_alive",
+                "That send is still running, so its record was not released. Nothing changed. Watch its run.",
+            )
         if row is None or not writable.submissions.release_unreadable(key, claims.BY_OPERATOR):
             raise PipelineRefusal(
                 HTTPStatus.NOT_FOUND,
@@ -2907,7 +2915,12 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         standing = sorted(number for number, facts in names.items() if facts.cids & ids)
         if len(standing) == 1:
             box, box_name = standing[0], names[standing[0]].name
-    retired = manifest.get("retired_empty") or {}
+    # ONLY THE CARDS STILL RETIRED: the manifest keeps what the read retired, and Put Back does not rewrite it.
+    retired = {
+        key: cid
+        for key, cid in (manifest.get("retired_empty") or {}).items()
+        if any(cid in facts.retired for facts in names.values())
+    }
     phase = _phase(manifest, pid is not None)
     cut_off = pid is None and _cut_off(manifest)
     unsure, billed, released = _unsure_sends(directory, manifest, pid is not None)
@@ -2992,7 +3005,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "released": len(released),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
-        # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them), each by its place.
+        # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them) AND STILL RETIRED, by place.
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
         "counts": manifest.get("counts") or {},
@@ -5789,17 +5802,13 @@ def _split_counts(console: str) -> Tuple[str, Optional[dict]]:
 
 
 def _live_read_at() -> Optional[str]:
-    """When the store last read what is live: the last live check that wrote. A store checked before that was
-    recorded answers with the newest reading of a listing a live export has sighted. None where neither is."""
+    """When the last live check that wrote read what is live, or None where none is on record. No listing's own
+    stamp stands in for it: a sale, a delete and a retirement move those, and no check ran."""
     conn = store_db.connect(files.inventory_dir())
     try:
-        checked = store_db.live_checked_at(conn)
+        return store_db.live_checked_at(conn)
     finally:
         conn.close()
-    if checked is not None:
-        return checked
-    listings = Store().read().inventory.listings.values()
-    return max((row.live_as_of for row in listings if row.first_seen_live and row.live_as_of), default=None)
 
 
 # --------------------------------------------------------- the standing queues, refreshed
@@ -10664,22 +10673,27 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
     # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
-    # The command keeps its whole message for a terminal.
+    # The command keeps its whole message for a terminal. `sentence` is that line, which the panel draws in
+    # plain view.
+    sentence = None
     if step == "join" and code != 0:
         if (lost := cmd_prices.lost_prices()) and lost in text:
-            text = cmd_prices.LOST_JOIN_LINE
+            text = sentence = cmd_prices.LOST_JOIN_LINE
         elif f"{corpus.FILENAME} is unusable: " in text:
             try:
                 corpus.Corpus.read()
             except ValueError as said:
                 setting = hasattr(said, "setting")
-                text = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
+                text = sentence = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
     return {
         "ok": code == 0,
         "exit_code": code,
         "step": step,
         "run": directory.name,
         "console": text,
+        "sentence": sentence,
+        # A compare that ran and found mismatches exits non-zero too, and it did move what landed.
+        "differences": step == "reconcile" and cmd_reconcile.NOT_CLEAN in text,
         "dry_run": bool(payload.get("dry_run")) and step == "join",
         "files": _artifacts(directory),
         "summary": _summary(directory),

@@ -35,6 +35,10 @@ from store import db as store_db
 from store import files, master
 from store.session import Store
 
+#: Printed once a compare that found mismatches is recorded. `server/pipeline_routes.py` reads it to tell that
+#: run from one that did not happen, since both exit non-zero.
+NOT_CLEAN = "NOT a clean round trip. Both directions are above; neither is ignorable —"
+
 
 def _skus_stamp(source: dict) -> Tuple[int, str]:
     """`(at, source)` for `pipeline/skus.py:apply_rows` — see `cli/cmd_emit.py`'s own copy
@@ -594,12 +598,6 @@ def run(args, say) -> int:
     say(f"listings         {listings}")
     say(f"inventory        {held}")
 
-    if not report.ok:
-        say("")
-        say("NOT a clean round trip. Both directions are above; neither is ignorable —")
-        say("a row TCGplayer has that this run did not send means something else wrote it,")
-        say("and a row that did not land means a card is marked pushed and is not staged.")
-
     text = "\n".join(
         [
             f"run: {run_dir.name}",
@@ -623,6 +621,11 @@ def run(args, say) -> int:
             "ok": report.ok,
         }
     )
+    if not report.ok:
+        say("")
+        say(NOT_CLEAN)
+        say("a row TCGplayer has that this run did not send means something else wrote it,")
+        say("and a row that did not land means a card is marked pushed and is not staged.")
     say("")
     say(f"report           {path}")
     return 0 if report.ok else 1
