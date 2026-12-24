@@ -6174,10 +6174,11 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
 
 
 def check_order_sync_time(checks: Checks) -> None:
-    """Only an order read moves the time the live check compares with, and a sync is recorded.
+    """Only an order read moves the newest ingest time, and a complete sync is recorded.
 
-    `Ledger.latest_ingest()` is what `send_routes` compares a live reading against.
-    `Ledger.last_sync()` is the last successful order sync, one that brought nothing new included."""
+    `Ledger.last_sync()` is what `send_routes` compares a live reading against: the last complete
+    order sync, one that brought nothing new included.
+    `Ledger.latest_ingest()` is when the newest order was added or changed."""
     checks.note("")
     checks.note("ORDER SYNC TIME — names leave it, a sync with nothing new is recorded")
 

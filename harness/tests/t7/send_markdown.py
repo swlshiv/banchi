@@ -3371,10 +3371,10 @@ def check_send_one_rise(checks: Checks) -> None:
 def _seed_sync() -> None:
     """A synced order ledger whose sync is later than every reading in the snapshot cases.
 
-    The snapshot holds a shortfall while the newest sync is older than the reading
-    (`Ledger.latest_ingest`), and while no sync is known at all. These cases are about the
-    copies, not the sync, so the seed is an order for an unrelated SKU stamped after the reading.
-    It changes no copy. Only the empty-ledger case leaves the ledger empty.
+    The snapshot holds a shortfall while the last complete order sync (`Ledger.last_sync`) is
+    older than the reading, and while none is on record. These cases are about the copies, not
+    the sync, so the seed records a sync stamped after the reading, with an order for an
+    unrelated SKU. It changes no copy. Only the empty-ledger case leaves the ledger empty.
     """
     with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
         _open_order("9999999", 1, "O-SEED-SYNC")
