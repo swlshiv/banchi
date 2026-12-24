@@ -798,7 +798,7 @@ function OwnerRows({
 
   /* AN ORDER CAN ONLY WANT A COPY STILL IN ITS BOX, AND ONLY BY SKU. */
   const inBox = (copy: SearchCopy) => !isSold(copy, soldKeys) && !isDeparted(copy.place) && copy.state !== 'moved'
-  const owed = group.sku === null ? null : (claims?.get(group.sku) ?? null)
+  const owed = claims?.values().next().value ?? null
   const unread = group.sku === null ? null : ordersUnread
   /* One sentence per card: on the row the walk stands on, else on the first copy still in its box. */
   const sayer = unread === null ? undefined : (drawn.find((copy) => copy.key === currentKey && inBox(copy)) ?? drawn.find(inBox))
