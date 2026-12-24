@@ -736,8 +736,9 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
 
 /* THE BLIND ARM, A MOVED CARD. After a reload the newest card is read from its box and the undo
  * aims by the cid that read gave (`CaptureScreen.tsx`'s `head`). A card that moved after the read
- * answers `card_changed`: the screen says so, the card stays in the strip, and the undo sent
- * carried that read cid in its query, never a blank one. */
+ * answers `card_moved`: the screen says so, the card stays in the strip, and the undo sent
+ * carried that read cid in its query, never a blank one. "Undo Move" then sends the move's own
+ * undo, aimed by what the refusal carried. */
 test('a blind U after a reload aims by the cid the box read gave, and a moved card is refused', async ({
   page,
 }) => {
@@ -756,9 +757,9 @@ test('a blind U after a reload aims by the cid the box read gave, and a moved ca
       contentType: 'application/json',
       body: JSON.stringify({
         error: {
-          code: 'card_changed',
-          message:
-            'Box 3, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.',
+          code: 'card_moved',
+          message: 'Box 3, Section 1, Card 1 was moved to 4/1. Press Undo Move to undo that move first.',
+          data: { undo_move: { box: 3, index: 1, cid: 'moved:read-cid-1' } },
         },
       }),
     })
@@ -768,10 +769,20 @@ test('a blind U after a reload aims by the cid the box read gave, and a moved ca
   await page.keyboard.press('u')
 
   await expect.poll(() => sent).toEqual(['?cid=read-cid-1'])
-  await expect(
-    page.getByText('holds a different card than the one on your screen'),
-  ).toBeVisible()
+  await expect(page.getByText('was moved to 4/1')).toBeVisible()
   await expect(rows(page), 'the refused card stays in the strip').toHaveCount(1)
+
+  const moveUndos: unknown[] = []
+  await page.route(/\/inventory\/3\/1\/move$/, (route) => {
+    moveUndos.push(route.request().postDataJSON())
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+  })
+  const undoMove = page.getByRole('button', { name: 'Undo Move' })
+  await expect(undoMove, 'the refusal offers the press it names').toBeVisible()
+  await undoMove.click()
+
+  await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:read-cid-1' }])
+  await expect(page.getByText('Move undone')).toBeVisible()
 })
 
 /* UN-2's fix-after: once the sitting has ended, the ordinary
