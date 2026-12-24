@@ -258,6 +258,13 @@ def is_terminal_status(status: Optional[str]) -> bool:
     return str(status or "").strip().casefold() in TERMINAL_STATUSES
 
 
+def _placed_by(record: "OrderRecord", moment: Optional[datetime]) -> bool:
+    """Is this order KNOWN to be placed at or before `moment`? False with no moment or no readable
+    `placed_at`, so an order that cannot be placed in time is never left out of a count."""
+    placed = clock.parse(record.placed_at)
+    return moment is not None and placed is not None and placed <= moment
+
+
 # The separator between the feed and the order's own number. The KEY is
 # `{source}:{order_number}`, split on the FIRST colon, which is why `source` may not
 # contain one and `order_number` may: without that asymmetry a source `a:b` with order `c`
@@ -1554,11 +1561,12 @@ class Ledger:
             out, key=lambda r: (r.placed_at is None, r.placed_at or "", r.key)
         )
 
-    def open_quantity(self, sku: Any) -> int:
+    def open_quantity(self, sku: Any, placed_after: Optional[datetime] = None) -> int:
         """Copies of this SKU that open orders still owe: the sale TCGplayer has made that a
         card in a box does not yet show (`server/send_routes._sku_snapshot` subtracts it from the
         shelf). A terminal status owes nothing, a stood-down line owes nothing, and a pulled
-        copy is already sold (`outstanding` counts it off), so no copy is counted twice."""
+        copy is already sold (`outstanding` counts it off), so no copy is counted twice.
+        `placed_after` leaves out every order known to be placed at or before that moment."""
         wanted = str(sku).strip()
         return sum(
             self.outstanding(key, wanted)
@@ -1566,7 +1574,19 @@ class Ledger:
             if not is_terminal_status(record.status)
             and record.line_for(wanted) is not None
             and not self.recorded(key, wanted).closed
+            and not _placed_by(record, placed_after)
         )
+
+    def pulled_for_orders_by(self, sku: Any, moment: datetime) -> Set[str]:
+        """Capture ids of this SKU's copies recorded against orders known to be placed at or
+        before `moment`."""
+        wanted = str(sku).strip()
+        return {
+            copy
+            for key, record in self.orders.items()
+            if _placed_by(record, moment)
+            for copy in self.recorded(key, wanted).copies
+        }
 
     def latest_ingest(self) -> Optional[str]:
         """When the newest order the feed taught this ledger was added or changed, or None for
