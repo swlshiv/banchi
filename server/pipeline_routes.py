@@ -835,7 +835,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
     if child is not None:
         # The handle, not the marker: `_spawn` registers before it writes the file, so a poll
         # landing between the two still reads a just-started run as live.
-        return child.pid if child.running else None
+        if child.running: return child.pid
 
     marker = run_dir / PID_FILE
     try:
