@@ -2690,8 +2690,9 @@ export type RosterRun = RunSummary & {
 }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
- *  under the cut-off a listed-only send held back, and cards TCGplayer already held every copy
- *  of, with their names. Rides a `needs_price` or `under_cut_off` refusal's `data.empty`. */
+ *  under the cut-off a listed-only send held back, cards TCGplayer already held every copy
+ *  of, and cards orders have bought, with their names. Rides a `needs_price`, `under_cut_off` or
+ *  `nothing_to_send` refusal's `data.empty`. */
 export type EmptySend = {
   needs_price: number
   under_cut_off: number
@@ -2702,6 +2703,9 @@ export type EmptySend = {
    *  (D7's capped-card clause). Optional so a fixture built before this field existed still
    *  types; `emptySendTitle` reads it as 0 when absent. */
   capped?: number
+  /** Cards that add no copy because orders bought the copies that could be sent. Absent when none. */
+  bought?: number
+  bought_names?: string[]
 }
 
 /** WHY A RUN OWES, AS A CODE. The same list as `server/pipeline_routes.py:OWE_CODES`, one

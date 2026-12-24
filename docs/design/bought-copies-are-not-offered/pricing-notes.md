@@ -55,7 +55,7 @@ reads each row's height with and without the bought part. It read 0px of differe
    no tick, and the price field, so a price change still goes. The part and its link keep full ink
    there, because they are the way out. Pick: this.
 8. **No new color or screen, and no write from Pricing.** The way out is on Orders: pull the card,
-   record it by hand, or close the line with "Cancelled or refunded" or "Shipped elsewhere". The
+   record it by hand, or close the line with `Cancelled or refunded` or `Shipped elsewhere`. The
    next read of the list drops the part. An undo there brings it back. Pick: this.
 9. **Nothing moves.** The part takes room the row already has empty in both layouts, so a row is as
    tall with it as without. A row moves to the limit group only when the list loads, as today.

@@ -90,7 +90,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
   /* AN EMPTY SEND'S TITLE STATES EVERY REASON IT HAD (R6-2), worded here from the figures the
      route sends, never from its sentence (D269): a card the guard trimmed is in the title. */
   const empty = (data as { empty?: EmptySend } | undefined)?.empty
-  if ((code === 'needs_price' || code === 'under_cut_off') && empty) return emptySendTitle(empty)
+  if ((code === 'needs_price' || code === 'under_cut_off' || code === 'nothing_to_send') && empty) return emptySendTitle(empty)
   switch (code) {
     case 'live_check_failed':
       return 'Banchi could not read what is live at TCGplayer, so nothing was sent.'

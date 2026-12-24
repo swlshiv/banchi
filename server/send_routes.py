@@ -1153,19 +1153,27 @@ def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
     cut = int(empty.get("under_cut_off") or 0)
     live = int(empty.get("live") or 0)
     capped = int(empty.get("capped") or 0)
-    code = "needs_price" if price else "under_cut_off"
+    bought = int(empty.get("bought") or 0)
+    code = "needs_price" if price else "under_cut_off" if cut else "nothing_to_send"
     # THE NAMES ARE EMIT'S OWN, off its `send_empty` line (R7 F4), so the count and the names are
     # one list and a card is never both "needs a price" and "already live".
     gone = [str(name) for name in empty.get("live_names") or []]
+    owed = [str(name) for name in empty.get("bought_names") or []]
+
+    def shown(names: list) -> str:
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        return f" ({', '.join(names[:5])}{more})" if names else ""
+
     # THE REASONS, FOR THE SEND CARD'S TITLE (R6-2). The server's sentence is the detail behind
     # "What the server said" (D269), so the title is worded on the screen from these figures.
     data = {
         "empty": {
             "needs_price": price, "under_cut_off": cut, "live": live, "live_names": gone,
             "capped": capped,
+            **({"bought": bought, "bought_names": owed} if bought else {}),
         }
     }
-    if price and not (cut or live or capped):
+    if price and not (cut or live or capped or bought):
         return PipelineRefusal(
             HTTPStatus.CONFLICT,
             code,
@@ -1173,7 +1181,7 @@ def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
             f"on each, then send.",
             data,
         )
-    if cut and not (price or live or capped):
+    if cut and not (price or live or capped or bought):
         return PipelineRefusal(
             HTTPStatus.CONFLICT,
             code,
@@ -1190,8 +1198,7 @@ def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
             f"cut-off, and this send lists only the cards above it."
         )
     if live:
-        names = f" ({', '.join(gone[:5])}{f' and {len(gone) - 5} more' if len(gone) > 5 else ''})" if gone else ""
-        said.append(f"TCGplayer already had every copy of {live} card{'s' if live != 1 else ''}{names}.")
+        said.append(f"TCGplayer already had every copy of {live} card{'s' if live != 1 else ''}{shown(gone)}.")
     if capped:
         # THE CAPPED-CARD CLAUSE (D7): a card `--cap` closed had no clause here at all, silently
         # dropped from a title that named every OTHER reason. Never folded into `live` above —
@@ -1199,6 +1206,11 @@ def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
         said.append(
             f"{capped} card{'s' if capped != 1 else ''} "
             f"{'are' if capped != 1 else 'is'} held at this send's cap."
+        )
+    if bought:
+        said.append(
+            f"Orders have bought the copies that could be sent of {bought} "
+            f"card{'s' if bought != 1 else ''}{shown(owed)}."
         )
     return PipelineRefusal(HTTPStatus.CONFLICT, code, " ".join(said), data)
 
@@ -1253,7 +1265,7 @@ def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "Pi
     if said:
         return PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said)
     empty = _json_line(console, "send_empty")
-    if empty and any(int(empty.get(key) or 0) for key in ("needs_price", "under_cut_off")):
+    if empty and any(int(empty.get(key) or 0) for key in ("needs_price", "under_cut_off", "bought")):
         return _empty_reasons(empty, trimmed, step)
     if merge.ONLY_UNDER_CUT in console:
         return PipelineRefusal(

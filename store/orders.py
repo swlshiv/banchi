@@ -671,6 +671,15 @@ class Bought(NamedTuple):
     def copies(self) -> int:
         return sum(count for _, count in self.orders)
 
+    def placed_since(self, moment: Optional[str]) -> int:
+        """The copies on orders surely placed at or after `moment`. An order or a moment with no
+        readable time counts none."""
+        since = clock.parse(moment)
+        if since is None:
+            return 0
+        placed = ((clock.earliest_moment(order.placed_at), count) for order, count in self.orders)
+        return sum(count for first, count in placed if first is not None and first >= since)
+
 
 @dataclass
 class IngestReport:

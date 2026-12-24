@@ -342,7 +342,7 @@ LIVE_ALREADY = "TCGplayer already holds every copy on hand"
 
 
 def empty_send_sentence(
-    needs_price: int = 0, under_cut_off: int = 0, live: int = 0, capped: int = 0
+    needs_price: int = 0, under_cut_off: int = 0, live: int = 0, capped: int = 0, bought: int = 0
 ) -> str:
     """The one line an empty send ends on, worded from the reasons it has (R6-9).
 
@@ -355,10 +355,13 @@ def empty_send_sentence(
     the cap, even though `pipeline/join.py:SkuMatch.nothing_to_add` named it correctly on its
     own line the whole time. `live` says TCGplayer has confirmed every copy; `capped` never
     claims that — the card may be pending a reconcile, or genuinely at the send's own ceiling —
-    so the two stay apart rather than folding one into the other's count."""
-    if needs_price and not (under_cut_off or live or capped):
+    so the two stay apart rather than folding one into the other's count.
+
+    `bought` counts the cards orders are the reason for (`sendguard.ALL_BOUGHT`): TCGplayer does
+    not hold those copies, so `live` never counts them."""
+    if needs_price and not (under_cut_off or live or capped or bought):
         return ONLY_UNPRICED
-    if under_cut_off and not (needs_price or live or capped):
+    if under_cut_off and not (needs_price or live or capped or bought):
         return ONLY_UNDER_CUT
     parts = []
     if needs_price:
@@ -374,6 +377,9 @@ def empty_send_sentence(
             f"{capped} card{'s' if capped != 1 else ''} "
             f"{'are' if capped != 1 else 'is'} held at this send's cap"
         )
+    if bought:
+        parts.append(f"orders have bought the copies that could be sent of {bought} "
+                     f"card{'s' if bought != 1 else ''}")
     return "nothing to send: " + ", and ".join(parts)
 
 

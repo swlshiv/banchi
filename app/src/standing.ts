@@ -169,8 +169,13 @@ const NO_ANSWERS: PricingCorpus = { policy: {}, skus: {} }
 export function emptySendTitle(empty: EmptySend): string {
   const { needs_price: price, under_cut_off: cut, live } = empty
   const capped = empty.capped ?? 0
-  if (price > 0 && cut === 0 && live === 0 && capped === 0) return 'Every card on this list needs a price first, so nothing was sent.'
-  if (cut > 0 && price === 0 && live === 0 && capped === 0) {
+  const bought = empty.bought ?? 0
+  const shown = (names: string[]) => {
+    const list = names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '')
+    return list ? ` (${list})` : ''
+  }
+  if (price > 0 && cut === 0 && live === 0 && capped === 0 && bought === 0) return 'Every card on this list needs a price first, so nothing was sent.'
+  if (cut > 0 && price === 0 && live === 0 && capped === 0 && bought === 0) {
     return 'Every priced card on this list is under the floor, and this send lists only the cards above it, so nothing was sent.'
   }
   const said = ['Nothing was sent.']
@@ -179,14 +184,16 @@ export function emptySendTitle(empty: EmptySend): string {
     said.push(`${cut} priced ${cut === 1 ? 'card is' : 'cards are'} under the floor, and this send lists only the cards above it.`)
   }
   if (live > 0) {
-    const names = empty.live_names.slice(0, 5).join(', ') + (empty.live_names.length > 5 ? ` and ${empty.live_names.length - 5} more` : '')
-    said.push(`TCGplayer already had every copy of ${live} ${live === 1 ? 'card' : 'cards'}${names ? ` (${names})` : ''}.`)
+    said.push(`TCGplayer already had every copy of ${live} ${live === 1 ? 'card' : 'cards'}${shown(empty.live_names)}.`)
   }
   if (capped > 0) {
     // THE CAPPED-CARD CLAUSE (D7): a card `--cap` closed had no clause here at all, silently
     // dropped from a title that named every other reason. Never folded into `live` above —
     // a capped card was never confirmed live, which is what `live` says.
     said.push(`${capped} ${capped === 1 ? 'card is' : 'cards are'} held at this send's cap.`)
+  }
+  if (bought > 0) {
+    said.push(`Orders have bought the copies that could be sent of ${bought} ${bought === 1 ? 'card' : 'cards'}${shown(empty.bought_names ?? [])}.`)
   }
   return said.join(' ')
 }

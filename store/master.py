@@ -1221,6 +1221,9 @@ class Listing:
     live: int = 0
     at: Optional[str] = None
     staged_at: Optional[str] = None
+    # WHEN COPIES LAST WENT OUT IN A FILE (`push`). A copy bought by an order placed since then
+    # comes off the claim (`cli/resolve.py:_out_for`). None is a row with no time to compare.
+    pushed_at: Optional[str] = None
     # WHEN THE `live` READING WAS TAKEN — not when this record was touched. The export
     # file's mtime for `join` and `reconcile --live` (a fetch's mtime is its fetch time, an
     # upload's is the file's own), and `now()` for a sale's ±1 and a D34 release, which are
@@ -1625,6 +1628,14 @@ class Listing:
         self.at = now()
         if stage == STAGED and by > 0:
             self.staged_at = self.at
+        return value
+
+    def push(self, copies: int) -> int:
+        """`copies` more go out in a file for TCGplayer. The one writer of `pushed_at`: an undo
+        that puts a claim back uses `bump`, which leaves the stamp as it was."""
+        value = self.bump(PUSHED, copies)
+        if copies > 0:
+            self.pushed_at = self.at
         return value
 
     def release(self, budget: int) -> Dict[str, int]:

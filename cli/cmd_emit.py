@@ -112,7 +112,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     queue.
 
     REVIEW FINDING, HIGH, on commit 1b5c90e5. The first pass checked the dispute INSIDE the
-    store-write loop, after `set_state`, the CSV row and `Listing.bump(PUSHED)` had already
+    store-write loop, after `set_state`, the CSV row and `Listing.push` had already
     happened for that position — a real TCGplayer listing behind a card still wearing
     `sku=None`, invisible to search. `CLAUDE.md`'s rule ("never silently drop a card") and
     D86's withhold are both about deciding BEFORE a write, not undoing one after — so this
@@ -1248,7 +1248,7 @@ def _adds_nothing(sku, match, trimmed_out) -> str:
     return match.nothing_to_add or "nothing to add"
 
 
-def _say_empty(left_out, cut_back, needs_price, live_names, capped, say) -> int:
+def _say_empty(left_out, cut_back, needs_price, live_names, capped, bought_names, say) -> int:
     """AN EMPTY SEND, SAID THE SAME WAY ON BOTH PATHS (R6-5, R6-9). Every card it left out is
     named with its own reason, then one JSON line the send route reads, then one headline
     worded from the reasons the send actually had. A card with no price was named above.
@@ -1260,23 +1260,28 @@ def _say_empty(left_out, cut_back, needs_price, live_names, capped, say) -> int:
     `capped` IS A COUNT, NOT A NAME LIST (D7's capped-card clause). Unlike a guard trim, a
     capped card's own line already carries every figure a name would add nothing to — "3
     copies sent since the live reading" or "4 live, at the cap of 4" — so the headline only
-    needs how many, the way `needs_price` and `under_cut_off` are counts too."""
+    needs how many, the way `needs_price` and `under_cut_off` are counts too.
+
+    `bought_names` are the cards orders are the reason for, apart from `live_names`: TCGplayer
+    does not hold those copies."""
     import json
 
     for sku, why in left_out:
         say(f"  {sku} — {why}")
     _say_under_cut(cut_back, say)
-    say(json.dumps(
-        {"send_empty": {
-            "needs_price": needs_price,
-            "under_cut_off": len(cut_back),
-            "live": len(live_names),
-            "live_names": list(live_names),
-            "capped": capped,
-        }},
-        sort_keys=True,
+    empty = {
+        "needs_price": needs_price,
+        "under_cut_off": len(cut_back),
+        "live": len(live_names),
+        "live_names": list(live_names),
+        "capped": capped,
+    }
+    if bought_names:
+        empty.update(bought=len(bought_names), bought_names=list(bought_names))
+    say(json.dumps({"send_empty": empty}, sort_keys=True))
+    say(merge.empty_send_sentence(
+        needs_price, len(cut_back), len(live_names), capped, len(bought_names)
     ))
-    say(merge.empty_send_sentence(needs_price, len(cut_back), len(live_names), capped))
     return 1
 
 
@@ -1811,7 +1816,13 @@ def run(args, say) -> int:
             if args.listed_only and sku in below
         ]
         sendable = len(adding) > len(cut_back)
-        if (no_price or cut_back) and not sendable and not changes and not takes:
+        # A CARD ORDERS HAVE BOUGHT OUT IS A REASON OF ITS OWN FOR AN EMPTY SEND.
+        bought_out = any(
+            resolved.matches[sku].add_to_quantity == 0
+            and _adds_nothing(sku, resolved.matches[sku], trimmed_out) == sendguard.ALL_BOUGHT
+            for sku in priced_skus
+        )
+        if (no_price or cut_back or bought_out) and not sendable and not changes and not takes:
             # EVERY LEFT-OUT CARD IS NAMED, as the merged path names it (R6-5).
             unpriced = {sku for sku, _ in no_price}
             under = {sku for sku, _ in cut_back}
@@ -1827,9 +1838,12 @@ def run(args, say) -> int:
                 resolved.matches[sku].name for sku, why in left_out if why == merge.LIVE_ALREADY
             ]
             capped = sum(1 for sku, _why in left_out if resolved.matches[sku].capped)
+            bought_names = [
+                resolved.matches[sku].name for sku, why in left_out if why == sendguard.ALL_BOUGHT
+            ]
             # A PRICE LEFT OUT BECAUSE TCGPLAYER MOVED IT IS NAMED EVEN WHEN NOTHING ELSE GOES.
             _say_prices(changes, left, moves, args, say)
-            return _say_empty(left_out, cut_back, len(no_price), live_names, capped, say)
+            return _say_empty(left_out, cut_back, len(no_price), live_names, capped, bought_names, say)
         # A PRICED CARD `--listed-only` LEAVES UNDER THE CUT-OFF IS NAMED (R6-6).
         _say_under_cut(cut_back, say)
 
@@ -2160,9 +2174,7 @@ def _stamp_single(
             # so those copies are no longer `sendable` at all — the idempotence lives there
             # rather than in a special case here, and it is untouched by the stamp above:
             # that count reads the `Listing`, never which card was sent.
-            writable.inventory.listing(
-                match.sku, condition=match.condition
-            ).bump(master.PUSHED, copies)
+            writable.inventory.listing(match.sku, condition=match.condition).push(copies)
             pushed += copies
             pushed_skus += 1
             # THE PRICE THIS PRESS JUST PUT IN A FILE, RECORDED THE MOMENT THE PUSH IS
@@ -2574,7 +2586,12 @@ def _run_merged(args, say) -> int:
             for sku, why in merged_plan.dropped.items()
             if why != merge.NO_PRICE_YET
         ]
-        if cut_back or needs_price:
+        bought_names = [
+            next(iter(resolved_matches_named(resolved_by_run, sku)), sku)
+            for sku, why in left_out
+            if why == sendguard.ALL_BOUGHT
+        ]
+        if cut_back or needs_price or bought_names:
             live_names = [
                 next(iter(resolved_matches_named(resolved_by_run, sku)), sku)
                 for sku, why in left_out
@@ -2584,7 +2601,7 @@ def _run_merged(args, say) -> int:
                 1 for sku, _why in left_out
                 if merged_plan.matches.get(sku) is not None and merged_plan.matches[sku].capped
             )
-            return _say_empty(left_out, cut_back, needs_price, live_names, capped, say)
+            return _say_empty(left_out, cut_back, needs_price, live_names, capped, bought_names, say)
         say(merge.NOTHING_NEW)
         for sku, why in left_out:
             say(f"  {sku} — {why}")
@@ -2824,9 +2841,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
         # THE MERGED MATCH'S QUANTITY IS THE FILE'S, spent once over every leg (`merge.plan`).
         copies = _count_sent(row.match, rooms, present, gone, stamped_count, ahead)
         if copies:
-            writable.inventory.listing(row.sku, condition=row.match.condition).bump(
-                master.PUSHED, copies
-            )
+            writable.inventory.listing(row.sku, condition=row.match.condition).push(copies)
             pushed += copies
             pushed_skus += 1
             # THE MERGED PLAN'S OWN PRICE, THE SAME `row.price` `merge.import_rows` WROTE

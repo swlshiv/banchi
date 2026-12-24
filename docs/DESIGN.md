@@ -623,8 +623,9 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
                 and the count sentence takes what is left
   bn-page 879   Gallery — the section index becomes a strip over the specimens
   bn-page 999   Orders — walk mode folds the header, the filters and the card into one line each
-  bn-page 1100  Pricing — the copies orders have bought continue a row's facts line; narrower, they
-                stand in the cell before the price
+  bn-page 1100  Pricing — the copies orders have bought continue a row's facts line, except on a
+                list with the Range column, which keeps them in the cell before the price;
+                narrower, they stand in that cell, and under 560 they wrap with the facts
 
 COLUMN-BLIND    a sheet allowed to ask the VIEWPORT a question at or above 1024, with why.
   Fulfillment.css   `persona: 'fulfiller'` draws no shell (D5), so the viewport IS its column
