@@ -25,8 +25,9 @@ import base64
 import collections
 import hashlib
 import io
+import math
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from typing import Optional
@@ -373,29 +374,60 @@ def card_crop(image, box, pad: Optional[float] = None, aspect: float = geometry.
     return image.crop(crop_rect(image.size, box, pad, aspect))
 
 
+# A MODEL BOX WITH A SHORT-OVER-LONG RATIO UNDER THIS HAS STOPPED SHORT OF PART OF THE CARD (a card
+# is 0.716). On some sideways cards in a black tray the model boxes only the art and one text column.
+# That box is large enough to pass `crop_refusal` and leaves the collector number outside the cut.
+SHORT_BOX_ASPECT = 0.66
+
+
+def _with_outline(size, box, outline, aspect):
+    """The upright `box` grown to also hold the card that `outline` found. It never shrinks."""
+    width, height = size
+    # `outline` is in fractions of the frame rotated by its angle, so its corners are turned back.
+    turn = math.radians(outline.angle)
+    cos, sin = math.cos(turn), math.sin(turn)
+    canvas_w = width * abs(cos) + height * abs(sin)
+    canvas_h = width * abs(sin) + height * abs(cos)
+    left, top, right, bottom = geometry.corrected_bounds((canvas_w, canvas_h), outline, aspect)
+    corners = [(x - canvas_w / 2, y - canvas_h / 2) for x in (left, right) for y in (top, bottom)]
+    xs = [(x * cos - y * sin + width / 2) / width for x, y in corners]
+    ys = [(x * sin + y * cos + height / 2) / height for x, y in corners]
+    left, top = max(0.0, min(box.left, *xs)), max(0.0, min(box.top, *ys))
+    right, bottom = min(1.0, max(box.right, *xs)), min(1.0, max(box.bottom, *ys))
+    sides = sorted(((right - left) * width, (bottom - top) * height))
+    return replace(box, left=left, top=top, right=right, bottom=bottom, aspect=sides[0] / sides[1])
+
+
 def _guarded_box(path, aspect):
     """`(box, refused)`: `box` is the one guarded card box or None; `refused` is a model box
     that `crop_refusal` refused and `detect_card` could not replace (None otherwise)."""
     box = geometry.locate_card(path, aspect=aspect)
-    if box is None or box.method != "dfine" or crop_refusal(path, box, aspect=aspect) is None:
+    if box is None or box.method != "dfine":
         return box, None
-    fallback = geometry.detect_card(path, aspect=aspect)
-    return (fallback, None) if fallback is not None else (None, box)
+    if crop_refusal(path, box, aspect=aspect) is not None:
+        fallback = geometry.detect_card(path, aspect=aspect)
+        return (fallback, None) if fallback is not None else (None, box)
+    if aspect and box.aspect < SHORT_BOX_ASPECT:
+        outline = geometry.detect_card(path, aspect=aspect)
+        if outline is not None:
+            box = _with_outline(geometry.detect.open_image(path).size, box, outline, aspect)
+    return box, None
 
 
 def card_box_for(path, aspect: Optional[float] = geometry.CARD_ASPECT):
     """The one guarded card box: `locate_card`'s, or `detect_card`'s when `crop_refusal` refuses
-    a model box. None when no card is found, or the model box is refused and `detect_card`
-    finds nothing. `geometry.GeometryError` propagates."""
+    a model box. A model box under `SHORT_BOX_ASPECT` is grown to hold `detect_card`'s too. None
+    when no card is found, or the model box is refused and `detect_card` finds nothing.
+    `geometry.GeometryError` propagates."""
     return _guarded_box(path, aspect)[0]
 
 
 def prepare_located(path, max_edge: int = MAX_EDGE, crop: bool = True, find: Optional[bool] = None):
     """`(box, Prepared)`: the one cut a run and the crop preview both make (D125).
 
-    The finder is `geometry.locate_card` (the model, `detect_card` behind it). A model box that
-    `crop_refusal` refuses falls back to `detect_card`'s box (`card_box_for`, the one home; `geometry`
-    may not import `identify`). A finder that raises sends the whole frame.
+    The finder is `geometry.locate_card` (the model, `detect_card` behind it). The cut is
+    `card_box_for`'s box, the one home of the guard and of the short-box rule (`geometry` may not
+    import `identify`). A finder that raises sends the whole frame.
     `box` is what the finder answered, cut with only when `crop` is set. `find` defaults to
     `crop`: the preview finds with the crop off too, to report the finder's answer.
     """
@@ -420,7 +452,7 @@ def prepare_located(path, max_edge: int = MAX_EDGE, crop: bool = True, find: Opt
 # `crop_refusal` over `crop_rect`'s padded rectangle. No threshold of its own.
 # `CROP_RULE_VERSION` rides in the crop's ETag: change the finder or the guard, bump it, and
 # every stored crop URL revalidates.
-CROP_RULE_VERSION = "1"
+CROP_RULE_VERSION = "2"
 PREVIEW_CACHE_BYTES = 48 * 1024 * 1024
 PREVIEW_JPEG_QUALITY = 90
 
