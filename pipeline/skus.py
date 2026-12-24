@@ -180,6 +180,8 @@ def apply_rows(
     the whole disk for the one file it just fetched.
     """
     report = report if report is not None else Report()
+    rows = list(rows)
+    skus.entries.load(tcgcsv.sku_cell(row) for row in rows)  # one query, never one per row
     for row in rows:
         built = row_from_csv(row, at=at, source=source)
         if built is None:

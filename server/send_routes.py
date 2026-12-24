@@ -444,11 +444,6 @@ def _due(record: dict, now: datetime) -> bool:
     return moment is None or moment <= now
 
 
-#: One request's reading of the snapshot: the receipts (newest first), the store as read, and a cache
-#: of each SKU's figure, so a screen of twenty sends works each SKU out once.
-Reading = Tuple[Sequence[Tuple[str, dict]], Any, Dict[str, Optional["Snapshot"]]]
-
-
 class Snapshot(NamedTuple):
     """One SKU as the snapshot judges it (`_sku_snapshot`): `by_stamp` is stamp -> (copies found,
     copies to take back), and `removed` is the copies the owner took off TCGplayer by hand (R-S4).
@@ -463,8 +458,43 @@ class Snapshot(NamedTuple):
     shipped: Dict[str, List[Tuple[Any, int]]]
 
 
+class Reading:
+    """One request's reading of the snapshot: the receipts (newest first), the store as read, and a
+    cache of each SKU's figure, so a screen of twenty sends works each SKU out once. The figures
+    every SKU takes from the orders are worked out once too, when a SKU first asks.
+
+    THEY LIVE HERE AND NOT ON THE LEDGER, so a write never reads a figure from before it."""
+
+    def __init__(self, receipts: Sequence[Tuple[str, dict]], store: Any) -> None:
+        self.receipts = receipts
+        self.store = store
+        self.cache: Dict[str, Optional[Snapshot]] = {}
+
+    @functools.cached_property
+    def owed(self) -> Dict[str, int]:
+        """SKU -> the copies open orders still owe (`Ledger.open_quantities`)."""
+        return self.store.ledger.open_quantities()
+
+    @functools.cached_property
+    def synced(self) -> Optional[datetime]:
+        """When the last complete order sync ended (`Ledger.last_sync`), or None."""
+        return store_clock.parse(self.store.ledger.last_sync())
+
+    @functools.cached_property
+    def shipped_owing(self) -> Set[str]:
+        """The SKUs a shipped order still owes copies of (`Ledger.shipped_owing_skus`)."""
+        return self.store.ledger.shipped_owing_skus()
+
+    def shipped_unpulled(self, sku: str, since: datetime) -> List[Tuple[Any, int]]:
+        """`Ledger.shipped_unpulled` with the cards marked sold by hand, walked only for a SKU a
+        shipped order owes."""
+        if sku not in self.shipped_owing:
+            return []
+        return self.store.ledger.shipped_unpulled(sku, since, _sold_cards(self.store.inventory, sku, since))
+
+
 def _reading(store=None) -> Reading:
-    return _receipts(), Store().read() if store is None else store, {}
+    return Reading(_receipts(), Store().read() if store is None else store)
 
 
 def _live_reading(sku: str, listing, parts) -> Tuple[int, Optional[datetime]]:
@@ -548,7 +578,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     copy on an order not yet synced. A sync that brings nothing new counts. One with an order
     unread, a narrowed one and a paste do not.
     """
-    receipts, store, cache = reading
+    receipts, store, cache = reading.receipts, reading.store, reading.cache
     if sku in cache:
         return cache[sku]
     cache[sku] = None
@@ -596,22 +626,17 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
         if not other.get("failure") and _press_order(name, other) >= since
     )
     out_there = max(0, int(_baseline(oldest).get(sku, 0)) + sum(sent.values()) - sold - taken - unheld)
-    outstanding = min(out_there, len(inventory.copies_on_hand(sku))) - store.ledger.open_quantity(sku)
-    # READ ONLY WHERE A SHORTFALL IS LEFT: the walk is the whole ledger, and the card names these
-    # copies only where they explain one.
-    shipped: List[Tuple[Any, int]] = []
-    if outstanding > live:
-        pressed = _pressed_at(oldest_stamp, oldest)
-        shipped = store.ledger.shipped_unpulled(sku, pressed, _sold_cards(inventory, sku, pressed))
-    gap =max(0, outstanding - sum(count for _, count in shipped) - live)
+    outstanding = min(out_there, len(inventory.copies_on_hand(sku))) - reading.owed.get(sku, 0)
+    # READ ONLY WHERE A SHORTFALL IS LEFT: the card names these copies only where they explain one.
+    shipped = reading.shipped_unpulled(sku, _pressed_at(oldest_stamp, oldest)) if outstanding > live else []
+    gap = max(0, outstanding - sum(count for _, count in shipped) - live)
     # THE LEDGER IS THE PROOF OF "SEEN LIVE" (D273 R-S4): a copy a check credited was live once. A gap
     # beyond the copies never credited is the owner's hand removal: held, never missing.
     never_seen = sum(max(0, sent[stamp] - _credited(record, sku, sent[stamp])) for stamp, record in parts)
     missing = min(gap, never_seen)
     removed = gap - missing
-    synced = store_clock.parse(store.ledger.last_sync())
     # NO SYNC ON RECORD IS NO SYNC KNOWN: an order TCGplayer took may not have reached the ledger.
-    awaiting = gap > 0 and (synced is None or synced < read)
+    awaiting = gap > 0 and (reading.synced is None or reading.synced < read)
     parts.sort(key=lambda item: (_tier(item[1]), _press_order(*item)))
     left = max(0, sum(sent.values()) - missing)
     out: Dict[str, Tuple[int, int]] = {}
@@ -637,10 +662,9 @@ def _shipped_unjudged(stamp: str, sku: str, reading: Reading) -> List[Tuple[Any,
     with no pull is still unmarked, so one checked receipt names it, picked as `_sku_snapshot`
     picks, from the oldest press that counts. With no shortfall to judge, every such order is
     named. Empty for any other receipt, so the ledger is walked once for a SKU."""
-    receipts, store, _ = reading
     carriers = [
         (name, record)
-        for name, record in receipts
+        for name, record in reading.receipts
         if not record.get("failure") and int((record.get("copies") or {}).get(sku, 0)) > 0
     ]
     counting = [(name, record) for name, record in carriers if _kept(record, sku) > 0]
@@ -653,8 +677,7 @@ def _shipped_unjudged(stamp: str, sku: str, reading: Reading) -> List[Tuple[Any,
         return []
     # A TAKE BACK MARKS NO ORDER: where no checked send still counts a copy, the ones taken back are counted from too.
     since = counting if still else counting + checked
-    pressed = _pressed_at(*min(since, key=lambda item: _press_order(*item)))
-    return store.ledger.shipped_unpulled(sku, pressed, _sold_cards(store.inventory, sku, pressed))
+    return reading.shipped_unpulled(sku, _pressed_at(*min(since, key=lambda item: _press_order(*item))))
 
 
 def _shipped_rows(stamp: str, record: dict, reading: Reading) -> Tuple[dict, ...]:
@@ -2219,18 +2242,15 @@ def do_sends() -> dict:
     receipts = _receipts()
     store = Store().read()  # ONE READ per call: the held stamps and the snapshot both use it
     held = _held_stamps(store)
-    reading = (receipts, store, {})
+    reading = Reading(receipts, store)
     # A RECEIPT STILL CARRYING A WARNING, OR NAMING COPIES SOLD AND SHIPPED WITH NO PULL, IS LISTED
     # WHATEVER ITS AGE: each goes when the owner acts on it, never because newer sends pushed it
     # off the list. Only a receipt that carries a SKU a shipped order owes is judged for names.
-    # THE LEDGER IS WALKED ONLY WHERE SUCH A RECEIPT CAN EXIST: past the newest `SENDS_SHOWN`.
-    older = receipts[SENDS_SHOWN:]
-    owing = store.ledger.shipped_owing_skus() if older else set()
     listed = receipts[:SENDS_SHOWN] + [
         (stamp, record)
-        for stamp, record in older
+        for stamp, record in receipts[SENDS_SHOWN:]
         if _warning(record)
-        or (owing.intersection(record.get("copies") or {}) and _judge(stamp, record, reading).shipped)
+        or (reading.shipped_owing.intersection(record.get("copies") or {}) and _judge(stamp, record, reading).shipped)
     ]
     shown = [_summary(stamp, record, now, held, reading) for stamp, record in listed]
     unconfirmed = [
@@ -2871,25 +2891,39 @@ def _lower_takes(gone: Dict[str, int], live_now: Dict[str, int]) -> None:
             listing.set(master.LIVE, live_now.get(sku, 0))
 
 
+def _changed_holds(skus, reading: Reading) -> Dict[str, int]:
+    """SKU -> the held count `reading` judges, for each SKU whose listing holds another figure."""
+    changed: Dict[str, int] = {}
+    for sku in sorted(skus):
+        judged = _sku_snapshot(sku, reading)
+        listing = reading.store.inventory.listings.get(sku)
+        if judged is None or judged.awaiting_orders or listing is None:
+            continue
+        if int(listing.held_copies) != judged.removed:
+            changed[sku] = judged.removed
+    return changed
+
+
 def _hold_removed(skus) -> None:
-    """Write each SKU's hand-removed copies to its listing (D273 R-S4), one store write that also
-    judges them, so no Unhold lands between the judgement and the write.
+    """Write each SKU's hand-removed copies to its listing (D273 R-S4).
 
     The count is what `_sku_snapshot` judges `removed` NOW, read after this check's receipts are
     written, so a drop since the last check is held and a copy that came back is released. A SKU
-    the snapshot cannot judge, or one that waits on an order sync, keeps the count it has. A taken-back receipt still counts the copies
-    it kept (`_kept`), so Take Back never clears a hold. Only `do_unhold` clears it, and a check
-    lowers it to the figure it judges.
+    the snapshot cannot judge, or one that waits on an order sync, keeps the count it has. A
+    taken-back receipt still counts the copies it kept (`_kept`), so Take Back never clears a hold.
+    Only `do_unhold` clears it, and a check lowers it to the figure it judges.
+
+    A SKU IS JUDGED ON A READ SNAPSHOT FIRST, which holds no writer up: judging every name ever
+    sent inside the write refused captures and sales. Only a SKU whose count would change is
+    judged again inside the store write, and that second figure is the one written, so a sale
+    that landed between the two is counted. Unhold cannot land there (`_CHECK`).
     """
+    changed = _changed_holds(skus, _reading())
+    if not changed:
+        return
     with Store().write() as writable:
-        reading = _reading(writable)
-        for sku in sorted(skus):
-            judged = _sku_snapshot(sku, reading)
-            listing = writable.inventory.listings.get(sku)
-            if judged is None or judged.awaiting_orders or listing is None:
-                continue
-            if int(listing.held_copies) != judged.removed:
-                listing.held_copies = judged.removed
+        for sku, removed in _changed_holds(changed, _reading(writable)).items():
+            writable.inventory.listings[sku].held_copies = removed
 
 
 def _live_check(force: bool) -> dict:
@@ -2925,7 +2959,6 @@ def _live_check(force: bool) -> dict:
     sold_now = _sold_by_sku({sku for stamp in due_stamps for sku in sent_by.get(stamp, {})})
     credits = _credits(receipts, due_stamps, sent_by, live_now, sold_now, now)
 
-    checked = []
     lowered: Dict[str, int] = {}
     finish: List[Tuple[str, dict]] = []
     for stamp, record in due:
@@ -2993,11 +3026,13 @@ def _live_check(force: bool) -> dict:
         # be taken back. The claim goes whether the copies were found or not.
         if _checked_past_wait(record):
             _release(stamp, "checked")
-        checked.append(_summary(stamp, record, now, _held_stamps()))
     for stamp in markdowns:
         _resolve_markdown(stamp, path, now)
     _hold_removed({sku for copies in sent_by.values() for sku in copies})
 
+    # ONE READING FOR THE WHOLE ANSWER, taken once every receipt is written.
+    reading, held = _reading(), _held_stamps()
+    checked = [_summary(stamp, record, now, held, reading) for stamp, record in finish]
     return {"ran": True, "export": name, "checked": checked, "console": console}
 
 
