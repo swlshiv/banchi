@@ -217,20 +217,21 @@ export function useSeenCardCrop<T extends Element>(at: At): { crop: CropRead; ho
 /* THE WIDTH TO ASK FOR, FOR A PICTURE WHOSE SIZE FOLLOWS THE LAYOUT (`server.ts` `PhotoWidth`).
  * `box` is an element whose width the loaded file does not decide. It is read before the first paint,
  * so one file is asked for and not two, and again when the box changes size. Null until then, and
- * undefined past the widest small file, which asks for the whole photograph. */
-export function usePhotoWidth(box: Element | null): PhotoWidth | undefined | null {
+ * undefined past the widest small file, which asks for the whole photograph. `zoom` is for a cropped
+ * picture, which is drawn wider than its box (`kit` `cropZoom`). */
+export function usePhotoWidth(box: Element | null, zoom = 1): PhotoWidth | undefined | null {
   const [width, setWidth] = useState<PhotoWidth | undefined | null>(null)
   useLayoutEffect(() => {
     if (box === null) return
     const read = () => {
       const { paddingLeft, paddingRight } = getComputedStyle(box)
-      const drawn = box.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+      const drawn = (box.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) * zoom
       setWidth(drawn > 480 ? undefined : drawn > 240 ? 960 : 480)
     }
     read()
     const watch = new ResizeObserver(read)
     watch.observe(box)
     return () => watch.disconnect()
-  }, [box])
+  }, [box, zoom])
   return width
 }

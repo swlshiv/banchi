@@ -2750,8 +2750,10 @@ function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
   const whole = photoUrl(entry.box, entry.index, entry)
   const src = width === null ? null : photoUrl(entry.box, entry.index, entry, null, width)
 
-  /* The glass aims in the whole file's pixels, so it needs that file's natural size. It is read
-     once the pointer is on the card, and not before: a card nobody zooms loads no large file. */
+  /* The glass shows the picture on screen at once, and the whole file in its place when that has
+     come. That file is asked for once the pointer is on the card, and not before: a card nobody
+     zooms loads no large file. One that does not load leaves the first picture in the glass, and
+     the next hover asks again. */
   const aimed = aim !== null
   useEffect(() => {
     if (!aimed || whole === null) return
@@ -2781,6 +2783,10 @@ function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
 
   if (absent) return <AbsentPhoto sentence={ABSENT_SENTENCE} icon="alert" entry={entry} />
 
+  /* What the glass paints, at its natural size: the whole file once it is here. */
+  const glass =
+    aim === null || src === null ? null : full?.src === whole ? full : { src, width: aim.width, height: aim.height }
+
   return (
     <>
       <img
@@ -2793,12 +2799,12 @@ function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
         onPointerMove={(event) => setAim(loupeAim(event.currentTarget, event.clientX, event.clientY))}
         onPointerLeave={() => setAim(null)}
       />
-      {aim === null || full === null || full.src !== whole ? null : (
+      {aim === null || glass === null ? null : (
         <span
           className="review-inset"
           style={{
-            backgroundImage: `url(${full.src})`,
-            backgroundPosition: `${LOUPE / 2 - aim.fx * full.width}px ${LOUPE / 2 - aim.fy * full.height}px`,
+            backgroundImage: `url(${glass.src})`,
+            backgroundPosition: `${LOUPE / 2 - aim.fx * glass.width}px ${LOUPE / 2 - aim.fy * glass.height}px`,
             left: `${aim.x + aim.ox - LOUPE / 2}px`,
             top: `${aim.y + aim.oy - LOUPE / 2}px`,
           }}
@@ -2912,14 +2918,16 @@ function PositionCaption({ label, box, cid, place }: { label: string; box?: numb
 }
 
 /* The 1:1 loupe (owner, 2026-08-24): hidden at rest, aimed by the pointer, painting the
- * stored frame at natural size. The <img> box IS the drawn image — no object-fit — so the
- * pointer's share of the box is its share of the frame, with no letterbox arithmetic. */
+ * stored frame at natural size once the whole file has come. The <img> box IS the drawn image —
+ * no object-fit — so the pointer's share of the box is its share of the frame, with no letterbox
+ * arithmetic. */
 const LOUPE = 220
 
 /* `x`/`y` are the pointer inside the <img>; `ox`/`oy` are the image's offset inside the well
    it is centred in, so the glass is positioned in the well's frame and stays centred on the
-   pointer. `fx`/`fy` are the pointer's share of the picture, 0 to 1. */
-type LoupeAim = { x: number; y: number; ox: number; oy: number; fx: number; fy: number }
+   pointer. `fx`/`fy` are the pointer's share of the picture, 0 to 1, and `width`/`height` are the
+   natural size of the file on screen. */
+type LoupeAim = { x: number; y: number; ox: number; oy: number; fx: number; fy: number; width: number; height: number }
 
 function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): LoupeAim | null {
   const box = img.getBoundingClientRect()
@@ -2927,7 +2935,16 @@ function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): Loup
   const y = clientY - box.top
   if (x < 0 || y < 0 || x > box.width || y > box.height) return null
   if (img.naturalWidth === 0 || img.naturalHeight === 0 || box.width === 0) return null
-  return { x, y, ox: img.offsetLeft, oy: img.offsetTop, fx: x / box.width, fy: y / box.height }
+  return {
+    x,
+    y,
+    ox: img.offsetLeft,
+    oy: img.offsetTop,
+    fx: x / box.width,
+    fy: y / box.height,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+  }
 }
 
 // ------------------------------------------------------------------------- what is waiting

@@ -6,7 +6,7 @@ import {
 } from './server'
 import type { HoldingsRange, HoldingsTotal, HoldingsValuePayload, OrderRow } from './types'
 import {
-  Button, CardThumb, EmptyState, Icon, IconButton, Money, Notice, Page, Pill,
+  Button, CardThumb, cropZoom, EmptyState, Icon, IconButton, Money, Notice, Page, Pill,
   FilterBar, ProductLink, ReloadButton, Segmented, SortControl, SortHeader, type SortValue,
 } from './kit'
 import { moneyGrouped } from './money'
@@ -599,13 +599,14 @@ function RowThumb({
   const at = entry === undefined ? null : { box: entry.box, index: entry.index }
   const host = useRef<HTMLSpanElement | null>(null)
   const crop = useCardCropWhenSeen(at, host)
-  /* The podium's art box (`lg`, the span's parent) follows the layout; a board thumb is 40 px. */
+  /* The podium's art box (`lg`, the span's parent) follows the layout, and a crop draws the photograph
+     wider than that box; a board thumb is 40 px. */
   const [art, setArt] = useState<Element | null>(null)
   const hold = useCallback((node: HTMLSpanElement | null) => {
     host.current = node
     setArt(node?.parentElement ?? null)
   }, [])
-  const artWidth = usePhotoWidth(art)
+  const artWidth = usePhotoWidth(art, cropZoom(crop))
   const width = size === 'lg' ? artWidth : 480
   const own = entry !== undefined && width !== null ? photoUrl(entry.box, entry.index, entry, null, width) : null
   const src = entry !== undefined ? own : (stockPhotos[sku] ?? null)
