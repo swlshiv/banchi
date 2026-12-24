@@ -10,6 +10,7 @@ import { heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
 import { phoneOff, setViewport } from './phoneSwitch'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
+import { addStatusToast } from './statusToast'
 
 /* THE OWNER'S ONE VIEW OF STORED CARDS, asserted where nothing else can reach it.
  *
@@ -6801,7 +6802,9 @@ test('UN-14 back — pressing U twice on a refused undo of a move leaves one toa
   await expect(refusal, 'one refusal stands twice').toHaveCount(1)
 })
 
-test('UN-14 back — a move’s Undo that could not read the boxes says so in one toast with one Try Again', async ({ page }) => {
+/** A move's Undo pressed while `GET /boxes` fails: the Undo's own read and the screen's read after the write both
+ *  fail. `set` says whether the boxes read fails from here on. */
+async function unreadUndo(page: Page) {
   const { cards } = await openAimed(page)
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
   let aims = 0
@@ -6826,11 +6829,61 @@ test('UN-14 back — a move’s Undo that could not read the boxes says so in on
   await expect.poll(() => failed, { message: 'the two reads of the boxes did not fail' }).toBeGreaterThanOrEqual(2)
   await expect(standingTryAgain(page).first()).toBeVisible()
   await afterPaint(page)
+  return {
+    set: (fails: boolean) => {
+      down = fails
+    },
+    undoToast: standingToasts(page).filter({ hasText: 'Undo could not read your boxes' }),
+  }
+}
+
+/** The screen's own toast for a box list that is old. */
+const oldListToast = (page: Page) => standingToasts(page).filter({ hasText: 'Could not read your boxes.' })
+
+test('UN-14 back — a move’s Undo that could not read the boxes says so in one toast with one Try Again', async ({ page }) => {
+  const { set, undoToast } = await unreadUndo(page)
   await expect(standingTryAgain(page), 'one failed read of the boxes offers two Try Again presses').toHaveCount(1)
-  down = false
-  await standingTryAgain(page).click()
+  const oldLine = undoToast.getByText('This is the old box list.', { exact: true })
+  await expect(oldLine, 'the Undo’s toast does not say the box list is old').toBeVisible()
+
+  /* A sale of another card writes, and the read after it lands. */
+  set(false)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(toastSaying(page, 'Marked sold')).toBeVisible()
+  await expect(oldLine, 'the toast still says the list is old after a good read').toBeHidden()
+
+  set(true)
+  await page.keyboard.press('u')
+  await expect(oldLine, 'a later failed read does not say the list is old').toBeVisible()
+  await expect(oldListToast(page), 'the later failed read is said in a second toast').toHaveCount(0)
+
+  set(false)
+  await undoToast.getByRole('button', { name: 'Try Again', exact: true }).click()
   await expect(toastSaying(page, 'Move undone'), 'the one Try Again did not finish the Undo').toContainText('Section 2, Card 3')
 })
+
+/* A toast that goes with nothing in its place speaks for no read, so the screen says the old list itself. */
+for (const lost of [
+  { how: 'closed', act: (page: Page, toast: Locator) => toast.getByRole('button', { name: 'Dismiss', exact: true }).click() },
+  {
+    how: 'pushed out by five later toasts',
+    act: async (page: Page) => {
+      for (let n = 1; n <= 5; n += 1) await addStatusToast(page, `Another toast ${n}`)
+    },
+  },
+]) {
+  test(`UN-14 back — the Undo’s unread-boxes toast ${lost.how} leaves the old box list said`, async ({ page }) => {
+    const { set, undoToast } = await unreadUndo(page)
+    await expect(oldListToast(page), 'the old list is said twice while the Undo’s toast stands').toHaveCount(0)
+    await lost.act(page, undoToast)
+    await expect(undoToast).toHaveCount(0)
+    await expect(oldListToast(page), 'no toast says the box list is old').toContainText('This is the old box list.')
+    set(false)
+    await oldListToast(page).getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(oldListToast(page), 'a good read left the old-list toast').toHaveCount(0)
+  })
+}
 
 /** A move back the server cannot place, for a card whose name the screen holds, so it can follow where the card went. */
 const NO_AIM = { token: 'no token takes it', section: 'none', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6, cid: CID_14 }) }
