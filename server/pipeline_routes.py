@@ -4703,7 +4703,7 @@ def do_pipeline_holdings_value(range_: str) -> dict:
     REACHED BY `#/revenue`: `app/src/Revenue.tsx` calls it through `getHoldingsValue`.
 
     READS `price_history_summary`, NEVER THE BUCKET TABLE (D219, amended 2026-09-28):
-    `PriceArchive.summary_for_sku` is one indexed read per on-hand SKU.
+    `PriceArchive.holding_of` is one indexed read per on-hand SKU.
 
     THE POSITION IS THE SKU (D212), READ FROM THE `cards` TABLE'S OWN STATE, NEVER THE
     MARKETPLACE'S MIRROR — `pipeline/holdings.py:on_hand_quantities`'s whole argument, this
@@ -8520,10 +8520,11 @@ def do_price_facts(sku: str) -> dict:
 
     The prices are the SKU's one reading (D189), all four cells from one source and one second.
     `at` is the row's own read time (`snap_at`) when the reading came from a run table, so the
-    row and the sheet never show two times for one card.
+    row and the sheet never show two read times for one card.
 
-    `market_now` is the history card's Market: `_market_now`'s answer, the figure
-    `do_pipeline_price_now` gives, or null where neither source has a price."""
+    `market_now` is the Market the sheet and the history card draw: `_market_now`'s answer, the
+    figure `do_pipeline_price_now` gives, or null where neither source has a price.
+    `market_now_at` and `market_now_source` are that answer's own, so the sheet can date it."""
     sku = str(sku or "").strip()
     if not sku:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")
@@ -8571,8 +8572,8 @@ def do_price_facts(sku: str) -> dict:
         "low_with_shipping": reading.low_with_shipping,
         "direct_low": reading.direct_low,
     }
-    # A ROW'S READ WINS WHENEVER IT IS AS NEW AS THE TABLE'S: one source, one second, so the row
-    # and the sheet never show two times (or two figures) for one card, even on a tie with a live read.
+    # A ROW'S READ WINS WHENEVER IT IS AS NEW AS THE TABLE'S: one source, one second, so the row and
+    # the sheet's reading never show two times (or two figures) for one card, even on a tie with a live read.
     # A run reading's `at` is its table's join, later than the export it read, so that run's own row is
     # the same read and wins too, and so does a row off a later export than that one. A row off an
     # older export never replaces the reading.
@@ -8595,13 +8596,16 @@ def do_price_facts(sku: str) -> dict:
     listed = None
     if row is not None:
         listed = (row.get("row") or {}).get(tcgcsv.LIVE_QUANTITY_COLUMN)
+    current = _market_now(reading, archived) or {}
     return {
         "sku": sku,
         "name": (reading.name if reading is not None else None) or (row or {}).get("name"),
         "at": at,
         "through": strip.get("through"),
         "prices": prices,
-        "market_now": (_market_now(reading, archived) or {}).get("market"),
+        "market_now": current.get("market"),
+        "market_now_at": current.get("at"),
+        "market_now_source": current.get("source"),
         "shelf": None if row is None else {
             "on_hand": None if ledger is None else ledger.on_hand.get(sku, 0),
             "can_be_sent": None if ledger is None else ledger.unsent(sku, [run.name for run, _ in tables]),

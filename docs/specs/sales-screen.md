@@ -136,8 +136,9 @@ counts as neither held nor sold, so the route leaves it out.
   4. **Sold of captured**: sold over captured, **all time**, with unlisted cards in the divisor.
   5. Sold, last 14 days: sold cards whose `state_at` is under 14 days before the as-of time.
   6. Weeks of stock: on hand over (sold in 14 days / 2). **A dash if nothing sold in 14 days.**
-  7. Revenue: each SKU's whole gross, split over the cards of it the store marked sold, so it
-     equals Sales' figure. Gross, never profit (D214).
+  7. Revenue: each SKU's whole gross, split over the cards of it the store marked sold. A SKU
+     with sales and no card marked sold adds nothing, sealed product among them, so the total can
+     be less than Sales' figure. Gross, never profit (D214).
   8. Median price: the median of the prices of cards that have one.
 - A ratio over an empty set, and a median over no prices, draw a dash and never `0`.
 - Money draws through `Money`, counts through `Count`. A dash is a dash and never a typed
@@ -271,7 +272,8 @@ Each is red before the build and green after. Server checks run on a synthetic s
     no hand-rolled select or pill row in the Mix view.
 22. Screens: light and dark at 1440 and 820 pass `app/tests/scaffold.spec.ts` and the stability
     check (D313), with no horizontal page scroll.
-23. Mix revenue for a SKU equals Sales' figure for that SKU, over a fixture with a refunded line.
+23. Mix revenue for a SKU with a card marked sold equals Sales' figure for that SKU, over a fixture
+    with a refunded line.
     Red: a Mix that ignores the refund rule is higher.
 
 ### Where a change goes

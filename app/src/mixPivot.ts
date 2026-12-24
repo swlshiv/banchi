@@ -59,10 +59,11 @@ export function priceBand(price: number | null): string {
 
 
 /** Each SKU's Sales gross (`salesOf`'s refund-adjusted, priced lines, summed) split equally across
- *  the sold cards `cards` holds for it. So a SKU's Mix revenue is exactly Sales' figure for it: an
- *  unpriced line adds nothing, and a line Sales dropped adds no card. A SKU with sold cards and no
- *  sale gets 0. Pass every card, never a filtered slice, so a slice carries only its own share. This
- *  is revenue's figure; what one copy sold for is `unitPrices`. */
+ *  the sold cards `cards` holds for it. So the Mix revenue of a SKU with sold cards is exactly Sales'
+ *  figure for it: an unpriced line adds nothing, and a line Sales dropped adds no card. A SKU with
+ *  sold cards and no sale gets 0, and a SKU with sales and no sold card is absent. Pass every card,
+ *  never a filtered slice, so a slice carries only its own share. This is revenue's figure; what one
+ *  copy sold for is `unitPrices`. */
 export function soldShare(cards: readonly MixCard[], sales: readonly Sale[]): Record<string, number> {
   const gross: Record<string, number> = {}
   for (const sale of sales) gross[sale.sku] = (gross[sale.sku] ?? 0) + sale.gross

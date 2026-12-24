@@ -186,8 +186,8 @@ def _parse_summary(key: str, record: dict) -> Optional[Summary]:
         return Summary(
             sku=str(record["sku"]),
             range=str(record["range"]),
-            # Plain tuples, not `Point`s: Holdings needs one range of four, so `Point` is
-            # built only for that range in `summary_for_sku` (measured: 55k `Point`
+            # Plain tuples, not `Point`s: Holdings draws one range of four, so `holding_of` builds
+            # a `Point` only for that range and for the newest price (measured: 55k `Point`
             # constructions were a fifth of the read).
             points=tuple(map(tuple, record["points"])),
         )
@@ -296,10 +296,6 @@ class PriceArchive:
         found = self.entries.where(sku=str(sku))
         found.sort(key=lambda b: (b.range, b.start))
         return found
-
-    def summary_for_sku(self, sku: str, range_: str) -> Tuple[bool, List[Point]]:
-        """`holding_of` without the newest price."""
-        return self.holding_of(sku, range_)[:2]
 
     def holding_of(self, sku: str, range_: str) -> Tuple[bool, List[Point], Optional[Point]]:
         """`(priced in any range, points of `range_` ascending by start, the newest point with a

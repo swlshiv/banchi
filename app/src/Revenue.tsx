@@ -1043,7 +1043,7 @@ function SalesView() {
           <p className="revenue-shelf-note">00 of 00 priced</p>
           <p className="revenue-shelf-note">Oldest price from Mmm 00, 0000</p>
           <div className="revenue-spark" />
-          <p className="revenue-shelf-note">Daily, over the last 00 days</p>
+          <p className="revenue-shelf-note">Daily, 00 days ending Mmm 00, 0000</p>
           <p className="revenue-shelf-note">00 cards have never had a price</p>
           <p className="revenue-shelf-note">00 sealed</p>
         </div>
@@ -1066,8 +1066,11 @@ function SalesView() {
             {drawnDays === 0
               ? 'No prices were read over this time range.'
               : `${holdings.width_days === 1 ? 'Daily' : `Every ${holdings.width_days} days`}, ${
-                  /* A line that stops short of the newest reading names the day it stops on. */
-                  leftLate === 0 || drawnLast === undefined ? `over the last ${drawnDays} days` : `${drawnDays} days ending ${dayDate(drawnLast.start)}`
+                  /* "The last N days" is true only of a line that reaches the newest reading, taken
+                     today. Any other line names the day it stops on. */
+                  drawnLast === undefined || (leftLate === 0 && drawnLast.start === localDay())
+                    ? `over the last ${drawnDays} days`
+                    : `${drawnDays} days ending ${dayDate(drawnLast.start)}`
                 }`}
           </p>
           {leftOff === 0 ? null : (

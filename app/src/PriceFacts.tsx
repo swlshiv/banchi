@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Money, Notice } from './kit'
-import { clockTime, dayDate, monthDay, relativeDate } from './dates'
+import { absoluteDate, clockTime, dayDate, monthDay, relativeDate } from './dates'
 import { describeFailure, getPriceFacts, type Failure, failureTone } from './server'
 import type { PriceFacts } from './types'
 import './PriceFacts.css'
@@ -101,7 +101,7 @@ function percent(fraction: string | null | undefined): string {
 
 /** WHAT A CELL DRAWS WHILE THE READ IS OUT: a dash in the same place, so the block holds its size
  *  from the first paint (D313). */
-const BLANK: PriceFacts = { sku: '', name: null, at: null, through: null, prices: { market: '', low: null, low_with_shipping: null, direct_low: null }, market_now: null, shelf: { on_hand: null, can_be_sent: null, listed_now: null, asking: null }, days: [], facts: {} }
+const BLANK: PriceFacts = { sku: '', name: null, at: null, through: null, prices: { market: '', low: null, low_with_shipping: null, direct_low: null }, market_now: null, market_now_at: null, market_now_source: null, shelf: { on_hand: null, can_be_sent: null, listed_now: null, asking: null }, days: [], facts: {} }
 
 export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readonly onSales?: (sold: boolean) => void }) {
   const [facts, setFacts] = useState<PriceFacts | null>(null)
@@ -130,23 +130,32 @@ export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readon
   const f = shown.facts ?? {}
   const days = shown.days ?? []
   const sold = f.sold_30d ?? 0
-  const read = shown.at === null || shown.at === undefined ? null : `Read ${relativeDate(shown.at * 1000)}, ${clockTime(shown.at * 1000)}`
   const perSale = f.sales_30d ? (sold / f.sales_30d).toFixed(1) : '—'
   const prices = shown.prices
+  /* MARKET IS `market_now`, the figure Sales and the history card draw. The other three prices are the
+   * saved reading's own, so a Market that is not that read's carries its own day. An archive day is a
+   * UTC day. */
+  const market = shown.market_now ?? prices?.market
+  const readAt = shown.at === null || shown.at === undefined ? null : `${relativeDate(shown.at * 1000)}, ${clockTime(shown.at * 1000)}`
+  const marketAt = shown.market_now == null || shown.market_now_at == null ? null : shown.market_now_at * 1000
+  const apart = marketAt !== null && !(shown.market_now_source === 'live' && shown.market_now === prices?.market)
+  const when = apart
+    ? `Market from ${shown.market_now_source === 'archive' ? dayDate(new Date(marketAt).toISOString().slice(0, 10)) : absoluteDate(marketAt)}. ${prices === null ? 'No other price has been read.' : `Other prices read ${readAt}.`}`
+    : readAt === null ? null : `Read ${readAt}`
   const shelf = shown.shelf
   return (
     <div className="pricefacts" aria-busy={loading ? 'true' : undefined}>
       <section className="pricefacts-section" aria-labelledby="pricefacts-now">
         <h3 id="pricefacts-now">Prices Now</h3>
-        <p className="pricefacts-when">{read}</p>
-        {!loading && prices === null ? (
+        <p className="pricefacts-when">{when}</p>
+        {!loading && prices === null && market == null ? (
           <p className="pricefacts-none pricefacts-body">No price has been read for this card yet.</p>
         ) : (
           <dl className="pricefacts-grid pricefacts-body">
-            <Cell label="Market">{loading ? '—' : cash(prices?.market)}</Cell>
+            <Cell label="Market">{loading ? '—' : cash(market)}</Cell>
             <Cell label="Lowest">{loading ? '—' : cash(prices?.low)}</Cell>
             <Cell label="Lowest with Shipping">{loading ? '—' : cash(prices?.low_with_shipping)}</Cell>
-            <Cell label="Direct Low">{loading ? '—' : prices?.direct_low ? cash(prices.direct_low) : <span className="pricefacts-quiet">not carried</span>}</Cell>
+            <Cell label="Direct Low">{loading || prices === null ? '—' : prices.direct_low ? cash(prices.direct_low) : <span className="pricefacts-quiet">not carried</span>}</Cell>
           </dl>
         )}
       </section>
