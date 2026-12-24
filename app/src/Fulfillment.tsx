@@ -1344,7 +1344,7 @@ export function Fulfillment() {
     /* BY NAME WHERE THE ROW HAS ONE (D172) — the inventory and search paths do, an order
        pick does not; see `Sellable.cid`. He is looking at a photograph to decide whether the
        card in his hand is the card on the screen, so it had better be this card's. */
-    const src = previewUrl(chosen.box, chosen.index, chosen)
+    const src = previewUrl(chosen.box, chosen.index, chosen, null, 960)
     const missing = src === null || photoMissing === chosen.key
     const forOrder = chosen.order
 

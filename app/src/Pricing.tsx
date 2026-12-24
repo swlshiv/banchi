@@ -808,7 +808,7 @@ function PricingThumb({
           className="bn-crop"
           /* BY NAME (D172): `_relabel_positions` decorates each position with the card's cid at read
              time. The frozen run file is untouched; the slot route remains where none is found. */
-          src={photoUrl(at.box, at.index, at) ?? undefined}
+          src={photoUrl(at.box, at.index, at, null, 480) ?? undefined}
           alt=""
           loading="lazy"
           /* `data-cropped` BELONGS ON THE IMG, NOT THE BUTTON (the owner's review, 2026-09-26):

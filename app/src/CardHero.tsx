@@ -57,6 +57,7 @@ import {
   describeFailure,
   getPricing,
   previewUrl,
+  type PhotoWidth,
   reviewCatalog,
   undoConfirmIdentity,
   undoCorrectAnswer,
@@ -740,8 +741,8 @@ export function CardPane({ row, game, dimmed = false, preChips, postChips, queue
  * key; `nonce` is the same id one step earlier, covering the window between the re-shoot's own
  * response and the inventory re-read that carries the new `capture_id` onto the row. Moved
  * from `BoxBrowse.tsx` whole — see that file's history for the measurement this rests on. */
-export function photoSrc(row: Row, nonce: string | null): string | null {
-  return previewUrl(row.card.box, row.card.index, row.card, nonce)
+export function photoSrc(row: Row, nonce: string | null, width?: PhotoWidth): string | null {
+  return previewUrl(row.card.box, row.card.index, row.card, nonce, width)
 }
 
 /** A `moved:` name is the tombstone a move left (D83). */
@@ -881,7 +882,8 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     return <ReclaimedPhoto key={stockImage ?? ''} row={row} stockImage={stockImage} />
   }
 
-  const src = photoSrc(row, nonce)
+  /* The card column is wider than 240 px on a desk. The full view asks for the whole file. */
+  const src = photoSrc(row, nonce, 960)
 
   /* The card's own name says it never had a photograph, so there is no file to ask for and
      nothing to call missing. */

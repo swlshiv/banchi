@@ -181,7 +181,7 @@ function deckFromCards(cards: Record<string, InventoryCard> | null): DeckCard[] 
       /* BY NAME (D172): an inventory row carries the card's own `cid`, so the hero addresses
          the photograph rather than the slot it happens to sit in. A card whose name is no
          photograph's has none to draw, so it is not in a picture of photographs. */
-      const photo = photoUrl(card.box, card.index, card)
+      const photo = photoUrl(card.box, card.index, card, null, 480)
       return photo === null ? [] : [{ key, box: card.box, index: card.index, photo, card }]
     })
     .slice(0, DECK_DEPTH)

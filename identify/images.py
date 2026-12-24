@@ -25,6 +25,7 @@ import base64
 import collections
 import hashlib
 import io
+import math
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,10 +37,11 @@ from geometry.crop import MAX_REGION_EDGE
 
 try:  # reported as a message at call time, not as a traceback at import
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageOps
 except ImportError:  # pragma: no cover - environment problem, not logic
     np = None
     Image = None
+    ImageOps = None
 
 # The API's own cap on a longest edge. Declared once, in `geometry.crop` (the lower package), where a
 # region band is held under it too.
@@ -504,6 +506,33 @@ def preview_rect(path):
     """`(l, t, r, b)` a card preview crops to, or None to show the whole photograph."""
     cut = preview_cut(path)
     return None if cut is None else cut[0]
+
+
+# ---------------------------------------------------------------- THE SMALL PICTURE
+#
+# A picture drawn small loads a small file. The photo routes take these two widths and no other.
+# `SCALE_RULE_VERSION` rides in a scaled answer's ETag: change the scaling, bump it, and every
+# stored address revalidates.
+PHOTO_WIDTHS = (480, 960)
+SCALE_RULE_VERSION = "1"
+
+
+def scaled_jpeg(blob: bytes, width: int) -> bytes:
+    """`blob` as a JPEG that DISPLAYS `width` wide, its orientation tag applied, or `blob` itself
+    when it shows no wider than that (never scaled up). Raises on bytes that cannot be decoded."""
+    _require()
+    out = io.BytesIO()
+    with Image.open(io.BytesIO(blob)) as raw:
+        on_its_side = raw.getexif().get(274, 1) in (5, 6, 7, 8)
+        shown = raw.size[1] if on_its_side else raw.size[0]
+        if shown <= width:
+            return blob
+        # `draft` decodes a JPEG at the smallest whole fraction that still covers this size.
+        raw.draft("RGB", tuple(math.ceil(edge * width / shown) for edge in raw.size))
+        upright = ImageOps.exif_transpose(raw).convert("RGB")
+    size = (width, round(upright.height * width / upright.width))
+    upright.resize(size, Image.LANCZOS).save(out, "JPEG", quality=PREVIEW_JPEG_QUALITY)
+    return out.getvalue()
 
 
 def _exif_tagged(path) -> bool:

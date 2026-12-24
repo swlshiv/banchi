@@ -1418,7 +1418,7 @@ export function ReviewQueue() {
     if (next.entry.box < 1 || next.entry.photo === null) return null
     /* By name when the entry carries one, exactly as `QueuePhoto` renders it, or the prefetch
        warms a URL nothing asks for. */
-    return photoUrl(next.entry.box, next.entry.index, next.entry)
+    return photoUrl(next.entry.box, next.entry.index, next.entry, null, 960)
   }, [worklist])
 
   useEffect(() => {
@@ -2055,7 +2055,7 @@ function GroupConfirm({
               <img
                 className="review-group-photo"
                 /* By name (D172); the slot route only for an entry with no cid. */
-                src={photoUrl(row.entry.box, row.entry.index, row.entry) ?? undefined}
+                src={photoUrl(row.entry.box, row.entry.index, row.entry, null, 480) ?? undefined}
                 alt={`The card photographed at ${row.entry.label}`}
                 loading="lazy"
                 onError={() =>
@@ -2689,6 +2689,27 @@ function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
 function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; onAbsent: () => void }) {
   const { entry } = row
   const [aim, setAim] = useState<LoupeAim | null>(null)
+  const [full, setFull] = useState<{ src: string; width: number; height: number } | null>(null)
+
+  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
+     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
+     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts.
+     The card is drawn from a file of its size; the glass paints `whole`. */
+  const src = photoUrl(entry.box, entry.index, entry, null, 960)
+  const whole = photoUrl(entry.box, entry.index, entry)
+
+  /* The glass aims in the whole file's pixels, so it needs that file's natural size. It is read
+     once the pointer is on the card, and not before: a card nobody zooms loads no large file. */
+  const aimed = aim !== null
+  useEffect(() => {
+    if (!aimed || whole === null) return
+    const image = new Image()
+    image.onload = () => setFull({ src: whole, width: image.naturalWidth, height: image.naturalHeight })
+    image.src = whole
+    return () => {
+      image.onload = null
+    }
+  }, [aimed, whole])
 
   if (entry.box < 1) {
     return (
@@ -2699,11 +2720,6 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
   if (entry.photo === null) {
     return <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={entry} />
   }
-
-  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
-     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
-     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts. */
-  const src = photoUrl(entry.box, entry.index, entry)
 
   if (src === null) {
     return (
@@ -2725,12 +2741,12 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
         onPointerMove={(event) => setAim(loupeAim(event.currentTarget, event.clientX, event.clientY))}
         onPointerLeave={() => setAim(null)}
       />
-      {aim === null ? null : (
+      {aim === null || full === null || full.src !== whole ? null : (
         <span
           className="review-inset"
           style={{
-            backgroundImage: `url(${src})`,
-            backgroundPosition: `${-aim.bx}px ${-aim.by}px`,
+            backgroundImage: `url(${full.src})`,
+            backgroundPosition: `${LOUPE / 2 - aim.fx * full.width}px ${LOUPE / 2 - aim.fy * full.height}px`,
             left: `${aim.x + aim.ox - LOUPE / 2}px`,
             top: `${aim.y + aim.oy - LOUPE / 2}px`,
           }}
@@ -2845,13 +2861,13 @@ function PositionCaption({ label, box, cid, place }: { label: string; box?: numb
 
 /* The 1:1 loupe (owner, 2026-08-24): hidden at rest, aimed by the pointer, painting the
  * stored frame at natural size. The <img> box IS the drawn image — no object-fit — so the
- * pointer maps to a natural pixel with no letterbox arithmetic. */
+ * pointer's share of the box is its share of the frame, with no letterbox arithmetic. */
 const LOUPE = 220
 
 /* `x`/`y` are the pointer inside the <img>; `ox`/`oy` are the image's offset inside the well
    it is centred in, so the glass is positioned in the well's frame and stays centred on the
-   pointer. */
-type LoupeAim = { x: number; y: number; ox: number; oy: number; bx: number; by: number }
+   pointer. `fx`/`fy` are the pointer's share of the picture, 0 to 1. */
+type LoupeAim = { x: number; y: number; ox: number; oy: number; fx: number; fy: number }
 
 function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): LoupeAim | null {
   const box = img.getBoundingClientRect()
@@ -2859,9 +2875,7 @@ function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): Loup
   const y = clientY - box.top
   if (x < 0 || y < 0 || x > box.width || y > box.height) return null
   if (img.naturalWidth === 0 || img.naturalHeight === 0 || box.width === 0) return null
-  const nx = (x / box.width) * img.naturalWidth
-  const ny = (y / box.height) * img.naturalHeight
-  return { x, y, ox: img.offsetLeft, oy: img.offsetTop, bx: nx - LOUPE / 2, by: ny - LOUPE / 2 }
+  return { x, y, ox: img.offsetLeft, oy: img.offsetTop, fx: x / box.width, fy: y / box.height }
 }
 
 // ------------------------------------------------------------------------- what is waiting

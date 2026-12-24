@@ -439,7 +439,8 @@ change, because deleting it here would change the wire.
 
 `GET /photo/by-card/<cid>` (`do_photo_by_card`) needs no store read. The path is derived from the name. Its ETag is
 the cid plus a hash of `?v=<capture id>`, which moves exactly when the bytes do. A D26 re-shoot writes new bytes
-under the same cid, so the address alone cannot be `immutable`. With `?v=` the response is `immutable`. Without it,
+under the same cid, so the address alone cannot be `immutable`. With `?v=` the response is `immutable`, or cached
+for a day when it is cropped or scaled. Without it,
 the route reads and hashes the file on each request, and answers `no-cache`. `GET /photo/<box>/<index>` and
 `_PHOTO_RE` stay (0.7). The old route now goes through the store, because a position is a lookup and not an
 address.

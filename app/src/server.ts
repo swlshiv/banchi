@@ -623,6 +623,11 @@ const PHOTO_CID = /^[0-9a-f]{64}(?:-[1-9][0-9]*)?$/
 
 export type PhotoRef = { cid?: string | null; capture_id?: string | null }
 
+/** The widths the photo routes answer (`identify/images.py` `PHOTO_WIDTHS`), for a screen of double
+ *  density: 480 for a picture drawn up to 240 px wide, 960 up to 480 px. A picture that can be
+ *  enlarged or read closely names none, and gets the whole file. */
+export type PhotoWidth = 480 | 960
+
 /* `ref` is any row that carries the card's name and its photograph's version: pass the row.
  * `nonce` is a version newer than the row (a re-shoot's own response, a capture's revision). */
 export function photoUrl(
@@ -630,6 +635,7 @@ export function photoUrl(
   index: number,
   ref?: PhotoRef | null,
   nonce?: string | null,
+  width?: PhotoWidth,
 ): string | null {
   /* THE DEMO BUILD HAS NO PHOTO SERVICE, so the same address resolves to a bundled file.
    * `BASE_URL` rather than a leading slash: a static host serves the demo from a
@@ -649,10 +655,11 @@ export function photoUrl(
   /* A cid that names no photograph (`nophoto:…`, `moved:…`) means there is NO file to ask for:
    * the slot route would 404. Null, and every caller draws its no-photo state. */
   if (typeof cid === 'string' && cid !== '' && !PHOTO_CID.test(cid)) return null
+  const size = width === undefined ? '' : `${stamp === '' ? '?' : '&'}width=${width}`
   if (cid !== undefined && cid !== null && PHOTO_CID.test(cid) && version !== null) {
-    return `${base}/photo/by-card/${cid}${stamp}`
+    return `${base}/photo/by-card/${cid}${stamp}${size}`
   }
-  return `${base}/photo/${box}/${index}${stamp}`
+  return `${base}/photo/${box}/${index}${stamp}${size}`
 }
 
 /* A PREVIEW'S ADDRESS: `photoUrl` plus `crop=card`, so the server answers the card's region
@@ -663,8 +670,9 @@ export function previewUrl(
   index: number,
   ref?: PhotoRef | null,
   nonce?: string | null,
+  width?: PhotoWidth,
 ): string | null {
-  const url = photoUrl(box, index, ref, nonce)
+  const url = photoUrl(box, index, ref, nonce, width)
   return url === null || DEMO ? url : `${url}${url.includes('?') ? '&' : '?'}crop=card`
 }
 

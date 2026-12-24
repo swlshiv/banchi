@@ -6,7 +6,7 @@ import { missingReason } from './orderReasons'
 import { WalkGroupHead } from './OrdersWalkPane'
 import { buyerLabel } from './orderView'
 import { CardThumb, CardLine } from './kit'
-import { getSkuPhotosSettled, photoUrl } from './server'
+import { getSkuPhotosSettled, photoUrl, type SkuPhotoEntry } from './server'
 import type { ResolvedOrder } from './types'
 
 /** One missing order line. `count` is the line's `outstanding`, so the rows add up to "not in boxes". */
@@ -88,10 +88,14 @@ export function missingCards(
   return out
 }
 
+/** A late answer: a stock picture's address, the owner's own photograph (each place asks for the
+ *  size it draws), or none. */
+type LatePicture = string | SkuPhotoEntry | null
+
 /** The pictures the orders read had no answer for yet, asked again until the catalogue does. The
  *  screen calls it once and hands the answers to each place it draws the cards. */
-export function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<string, string | null> {
-  const [found, setFound] = useState<ReadonlyMap<string, string | null>>(new Map())
+export function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<string, LatePicture> {
+  const [found, setFound] = useState<ReadonlyMap<string, LatePicture>>(new Map())
   const asked = [...new Set(cards.filter((card) => card.pending && card.imageUrl === null).map((card) => card.sku))].sort().join(' ')
   useEffect(() => {
     if (asked === '') return
@@ -100,8 +104,7 @@ export function useLatePictures(cards: readonly MissingCard[]): ReadonlyMap<stri
         const next = new Map(held)
         for (const sku of covered) {
           if (answer.pending.includes(sku)) continue
-          const own = answer.photos[sku]
-          next.set(sku, answer.stockPhotos[sku] ?? (own === undefined ? null : photoUrl(own.box, own.index, own)))
+          next.set(sku, answer.stockPhotos[sku] ?? answer.photos[sku] ?? null)
         }
         return next
       })
@@ -119,11 +122,15 @@ export function MissingCards({
 }: {
   readonly cards: readonly MissingCard[]
   /** `useLatePictures`' answers. */
-  readonly late: ReadonlyMap<string, string | null>
+  readonly late: ReadonlyMap<string, LatePicture>
   readonly place: 'pane' | 'walk'
   readonly className?: string
 }) {
   const [open, setOpen] = useState(true)
+  const lateSrc = (picture: LatePicture): string | null =>
+    picture === null || typeof picture === 'string'
+      ? picture
+      : photoUrl(picture.box, picture.index, picture, null, place === 'pane' ? 960 : 480)
   return (
     <section
       className={['orders-missing', place === 'pane' ? 'bn-panel' : '', className ?? ''].filter(Boolean).join(' ')}
@@ -146,7 +153,7 @@ export function MissingCards({
         {cards.map((card) => (
           <li className="orders-missing-card" key={card.key}>
             <CardThumb
-              src={card.imageUrl ?? late.get(card.sku) ?? null}
+              src={card.imageUrl ?? lateSrc(late.get(card.sku) ?? null)}
               pending={card.pending && !late.has(card.sku)}
               alt={card.name ?? 'Not Identified Yet'}
               size={place === 'pane' ? 'lg' : 'md'}

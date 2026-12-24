@@ -1790,7 +1790,7 @@ function RetirePanel({
   onCancel: () => void
 }) {
   const [broken, setBroken] = useState(false)
-  const src = previewUrl(copy.place.box, copy.place.index, copy)
+  const src = previewUrl(copy.place.box, copy.place.index, copy, null, 480)
   const gone = !copy.has_photo || src === null || broken
 
 
