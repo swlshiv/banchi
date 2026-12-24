@@ -203,6 +203,8 @@ function loneCopy(row: Row): SearchCopy | null {
        fact on its card and must pass it on, or this one copy is the only one in the product that
        cannot be aimed at. */
     capture_id: row.card.capture_id,
+    /* The aim every write sends (D172). Without it the server refuses a move of this card. */
+    cid: row.card.cid,
     has_photo: row.card.photo !== null,
     place,
   }
