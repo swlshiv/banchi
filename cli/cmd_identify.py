@@ -1208,12 +1208,15 @@ def _displaced(inventory, item: Item) -> tuple:
     return there is not None and photos.is_photo_cid(item.capture.photo.stem), None
 
 
-def _second_file(inventory, item: Item) -> bool:
-    """Asked where another card holds this photograph: True where the file is a second saved picture
-    of it, and no card left this place. A store photograph is its card's one file, and a card that
-    moved leaves a `MOVED` record where it stood."""
+def _second_file(inventory, item: Item, owner, recorded: set) -> bool:
+    """Asked where `owner`, another card, holds this photograph: True where the file is a second saved
+    picture of it, and no card left this place. A store photograph is its card's one file. A card that
+    moved leaves a `MOVED` record where it stood. One that a delete renumbered leaves only the history
+    line of its recording there: `recorded` is the `(place, cid)` of every such line."""
     there = inventory.cards.get(item.key)
-    return not photos.is_photo_cid(item.capture.photo.stem) and (there is None or there.state != master.MOVED)
+    if photos.is_photo_cid(item.capture.photo.stem) or (there is not None and there.state == master.MOVED):
+        return False
+    return (item.key, owner.cid) not in recorded
 
 
 def _same_picture(item: Item, other: str, say) -> None:
@@ -1648,11 +1651,13 @@ def _run(args, say) -> int:
     second_files: set = set()
     # A sent picture's answer may be paid for, so it is never taken for a second file of another card.
     already_sent = (prior.get("sent_cards") or {}) if resumed else {}
+    recorded = {(line.get("position"), line.get("cid")) for line in store.named_events(master.CAPTURED)}
     for item in items:
         moved, owner = _displaced(snapshot.inventory, item)
         if not moved:
             continue
-        if owner is not None and item.key not in already_sent and _second_file(snapshot.inventory, item):
+        second = owner is not None and item.key not in already_sent
+        if second and _second_file(snapshot.inventory, item, owner, recorded):
             second_files.add(id(item))
             _same_picture(item, f"the card at {owner.key}", say)
             continue

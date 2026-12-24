@@ -1949,6 +1949,8 @@ export function CaptureScreen() {
     } else {
       declinedRef.current -= 1
       setDeclined((n) => n - 1)
+      // With no declined card left, a later stall is not the repeated picture's.
+      if (declinedRef.current === 0) setRefusedPicture(null)
     }
     setAtS((prev) => ({ ...prev, all: prev.all - 1, stalls: prev.stalls - fewer }))
     return true
@@ -4134,6 +4136,8 @@ export function CaptureScreen() {
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
         if (card.created) setCaptureTick((prev) => prev + 1)
+        // A new card saved, so the camera sends new pictures: the word about a repeated one is over.
+        if (card.created) setRefusedPicture(null)
         setUndoNote(null)
         // A saved card ends the word that a section is still empty.
         if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
