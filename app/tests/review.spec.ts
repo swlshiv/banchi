@@ -3313,15 +3313,16 @@ test.describe('the Review band sheets', () => {
       }
 
       /* the not-filed sheet's own press: two Pokemon cards and one Riftbound card wait for a price list */
-      const waitingForLists = {
+      /* built for each case: a case moves a card out of the fates it was given */
+      const waitingForLists = () => ({
         fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'unadopted' } as Record<string, Fate>,
         games: { '3/3': ['riftbound', 'Riftbound'] } as Record<string, [string, string]>,
         sitting: ['3/1', '3/2', '3/3'],
         why: {},
-      }
+      })
 
       test('the not-filed sheet fetches one price list per game, says when it was not fetched, and reads the cards again', async ({ page }) => {
-        const wire = await seed(page, waitingForLists)
+        const wire = await seed(page, waitingForLists())
         const sent: string[] = []
         const refusal = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) => {
@@ -3357,7 +3358,7 @@ test.describe('the Review band sheets', () => {
       })
 
       test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {
-        await seed(page, waitingForLists)
+        await seed(page, waitingForLists())
         const release: Record<string, () => void> = {}
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, async (route) => {
           const game = new URL(route.request().url()).pathname.split('/').at(-2) ?? ''
@@ -3375,18 +3376,17 @@ test.describe('the Review band sheets', () => {
           await expect(sheet(page)).toHaveCount(0)
         }
         /** Press one list's button, then close the sheet and open it again while the answer is still out. */
-        async function leaveAndReturn(button: Locator, game: string): Promise<void> {
+        async function leaveAndReturn(button: Locator, game: string, held: Locator[]): Promise<void> {
           await button.click()
           await expect.poll(() => release[game]).toBeDefined()
           await close()
           await open()
-          await expect(pokemon, 'the press that is still out holds both buttons').toBeDisabled()
-          await expect(riftbound).toBeDisabled()
+          for (const each of held) await expect(each, 'the press that is still out holds the buttons').toBeDisabled()
           await close()
         }
 
         await open()
-        await leaveAndReturn(pokemon, 'pokemon')
+        await leaveAndReturn(pokemon, 'pokemon', [pokemon, riftbound])
         const read = page.waitForResponse(/detail=unadopted/)
         release.pokemon!()
         await (await read).finished()
@@ -3395,7 +3395,8 @@ test.describe('the Review band sheets', () => {
         await open()
         await expect(sheet(page)).toContainText('The Pokémon price list is here.')
 
-        await leaveAndReturn(riftbound, 'riftbound')
+        /* Pokemon's list is here now, so its button is gone */
+        await leaveAndReturn(riftbound, 'riftbound', [riftbound])
         const answered = page.waitForResponse(/\/pipeline\/games\/riftbound\/export$/)
         release.riftbound!()
         await (await answered).finished()
@@ -3406,7 +3407,7 @@ test.describe('the Review band sheets', () => {
       })
 
       test('a whole-game list over the download limit is not offered another press', async ({ page }) => {
-        await seed(page, waitingForLists)
+        await seed(page, waitingForLists())
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
           route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_too_large', message: 'The download passed 32 MB and was abandoned.' } }) }),
         )
