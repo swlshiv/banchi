@@ -623,10 +623,48 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     if live_parts:
         newest = live_parts[-1]
         out[newest] = (out[newest][0], 0 if awaiting else min(sent[newest], missing))
-        if shipped:
-            named[newest] = shipped
+    # A TAKE BACK MARKS NO ORDER, so the copies stay named: on a taken-back receipt where no other counts them.
+    if shipped:
+        named[(live_parts or [stamp for stamp, _ in parts])[-1]] = shipped
     cache[sku] = Snapshot(out, removed, awaiting, named)
     return cache[sku]
+
+
+def _shipped_taken_back(sku: str, reading: Reading) -> Dict[str, List[Tuple[Any, int]]]:
+    """`Snapshot.shipped` for a SKU whose every sent copy was taken back. No receipt counts it out,
+    so there is no snapshot, and an order shipped with no pull is still unmarked: named on the newest
+    of those receipts, from the oldest press of them. Empty while any receipt counts the SKU."""
+    receipts, store, _ = reading
+    carriers = [
+        (stamp, record)
+        for stamp, record in receipts
+        if not record.get("failure") and int((record.get("copies") or {}).get(sku, 0)) > 0
+    ]
+    if any(_kept(record, sku) > 0 for _, record in carriers):
+        return {}
+    gone = [(stamp, record) for stamp, record in carriers if record.get("check") is not None]
+    if not gone:
+        return {}
+    pressed = _pressed_at(*gone[-1])  # `receipts` is newest press first
+    shipped = store.ledger.shipped_unpulled(sku, pressed, _sold_cards(store.inventory, sku, pressed))
+    return {gone[0][0]: shipped}
+
+
+def _shipped_rows(stamp: str, record: dict, reading: Reading) -> Tuple[dict, ...]:
+    """The orders this receipt names for copies sold and shipped with no pull here, one row each.
+    A card reads by the receipt's own name for it: an order line's name is the whole product title."""
+    orders: Dict[str, dict] = {}
+    for sku, count in sorted((record.get("copies") or {}).items()):
+        if int(count) <= 0:
+            continue
+        snapshot = _sku_snapshot(sku, reading)
+        named = _shipped_taken_back(sku, reading) if snapshot is None else snapshot.shipped
+        for order, copies in named.get(stamp, ()):
+            line = order.line_for(sku)
+            row = orders.setdefault(order.key, {"key": order.key, "buyer": order.buyer, "names": [], "copies": 0})
+            row["names"].append((record.get("names") or {}).get(sku) or (line.name if line else None) or sku)
+            row["copies"] += copies
+    return tuple(orders.values())
 
 
 class Judged(NamedTuple):
@@ -646,14 +684,16 @@ def _judge(stamp: str, record: dict, reading: Reading) -> Judged:
     """This receipt as the store reads NOW (`Judged`). The stored `check` stays the double-send
     ledger (`_credits`) and answers for any SKU the snapshot cannot judge. The record is the
     stored one, with nothing offered, when no check has run past the wait, or the copies are
-    taken back. `held` is True when a SKU the stored check counts missing could not be judged,
-    or waits on an order sync: that answer is held, not "nothing is missing"."""
-    if record.get("taken_back_at") or record.get("check") is None or not _take_back_ready(record):
+    taken back. A taken-back receipt still names its shipped orders. `held` is True when a SKU the
+    stored check counts missing could not be judged, or waits on an order sync: that answer is held,
+    not "nothing is missing"."""
+    if record.get("check") is None or not _take_back_ready(record):
         return Judged(record, {})
+    if record.get("taken_back_at"):
+        return Judged(record, {}, shipped=_shipped_rows(stamp, record, reading))
     rows: List[dict] = []
     offer: Dict[str, int] = {}
     held = awaiting = False
-    orders: Dict[str, dict] = {}
     found_total = expected = 0
     for sku, count in sorted((record.get("copies") or {}).items()):
         sent = int(count)
@@ -667,11 +707,6 @@ def _judge(stamp: str, record: dict, reading: Reading) -> Judged:
         held = held or waits or (judged is None and found < sent)
         if judged is not None and judged[1]:
             offer[sku] = judged[1]
-        for order, copies in () if snapshot is None else snapshot.shipped.get(stamp, ()):
-            line = order.line_for(sku)
-            row = orders.setdefault(order.key, {"key": order.key, "buyer": order.buyer, "names": [], "copies": 0})
-            row["names"].append((line.name if line else None) or (record.get("names") or {}).get(sku) or sku)
-            row["copies"] += copies
         found_total += found
         expected += sent
         if found < sent:
@@ -679,7 +714,7 @@ def _judge(stamp: str, record: dict, reading: Reading) -> Judged:
                 {"sku": sku, "name": (record.get("names") or {}).get(sku, ""), "sent": sent, "found": found}
             )
     check = dict(record["check"], found=found_total, expected=expected, missing=rows)
-    return Judged(dict(record, check=check), offer, held, awaiting, tuple(orders.values()))
+    return Judged(dict(record, check=check), offer, held, awaiting, _shipped_rows(stamp, record, reading))
 
 
 def _maybe_staged(record: dict) -> bool:
