@@ -55,7 +55,9 @@ There, a `U` that takes back a sale the open receipt does not name puts up a rec
 Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
-way, as the walk does (§10). One exception: the Try Again on a move's Undo that did not go through reaches its own
+way, as the walk does (§10). On Cards to pull, a sale of another card waits in the same line and shows the same
+state, and only a second press on a card whose sale is out or waiting sends nothing (`doSell` in
+`app/src/Fulfillment.tsx`). One exception: the Try Again on a move's Undo that did not go through reaches its own
 move, whatever was written since (`keepUndo` in `app/src/Inventory.tsx`). When a newer write has taken that move's
 receipt, it undoes nothing and says so. It waits behind another Undo too, where a second `U` sends nothing
 (`doUndo`).

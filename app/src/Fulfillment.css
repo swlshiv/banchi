@@ -1461,3 +1461,16 @@
 /* The mark at this view's scale: the same primitive, 24px disc and 16px glyph beside a 56px pill. */
 .fulfillment .bn-queued-mark { width: 24px; height: 24px; top: -8px; right: -8px; }
 .fulfillment .bn-queued-mark svg { width: 16px; height: 16px; }
+
+/* ---- The queued sale (D329) ------------------------------------------------------------- */
+.fulfillment .pull-confirm[data-busy='queued'] { pointer-events: none; }
+/* A copy's sale column is narrow, so the words wrap, centered under the button, in room the sale cell already keeps. */
+.fulfillment .ff-sale-sold .bn-queued-note { justify-content: center; align-self: stretch; white-space: normal; text-align: center; }
+
+/* A failed sale of another card, under the receipt that replaced it: the screen's refusal box, on its own row, so Undo
+   stays beside the card it takes back. */
+.ff-receipt > .ff-receipt-also { grid-column: 1 / -1; max-width: none; }
+
+/* ---- The count in an owed card's heading: the figure ranked above the word -------------- */
+.ff .card-locations-wanted { font-variant-numeric: tabular-nums; }
+.ff .card-locations-of { font-weight: 600; color: var(--bn-ink-2); }

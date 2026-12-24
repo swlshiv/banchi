@@ -116,6 +116,16 @@ export function QueuedNote({ id, children }: { readonly id?: string; readonly ch
   )
 }
 
+/** THE BADGE ON A QUEUED PRESS, for a button that is not a kit `Button` (`PullConfirm`). `Button` and `IconButton`
+ *  draw the same span inline. The press needs `data-busy="queued"` and `position: relative`. */
+export function QueuedMark() {
+  return (
+    <span className="bn-queued-mark" aria-hidden="true">
+      <Icon name="queued" size={12} />
+    </span>
+  )
+}
+
 /* ---- IconButton ---------------------------------------------------------------
    THE ONE ICON-ONLY BUTTON (owner's ruling, 2026-09-24, ICONOGRAPHY; D288;
    `docs/specs/iconography.md`): a common, repeated action from the vocabulary — Mark sold,
