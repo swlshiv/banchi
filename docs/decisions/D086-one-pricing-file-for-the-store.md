@@ -31,6 +31,7 @@ The per-SKU half is what a price is. TCGplayer prices per SKU globally. D7 state
 - `adopt --write` retires each folded file to `decisions.json.adopted` (`cli/runs.py:retire_decisions`, never overwriting).
 - A re-adopt keeps the corpus's answer for a SKU the corpus already answers. It reports the file's answer under `kept`. It retires the file without `--force`.
 - `--force` folds the files over the corpus. The old form dropped every answer written on `#/pricing` since adoption.
+- A run file sets the price rule, basis and cheap-card price only when the store has no `prices.json`. `--force` decides answers only, so an old run cannot put its old policy back.
 - Deleted: `PUT /pipeline/runs/<name>/decisions`, the `#/runs` textarea and `remembered_sub_threshold`. They answered 409 for every run made after this entry, because `join` no longer wrote the file they edited.
 
 The policy default is D9's amendment of the same day.

@@ -172,6 +172,13 @@ DEFAULT_AGENT = portal_http.DEFAULT_AGENT
 # `server/pipeline_routes.py` makes the same trade one constant over for a free step.
 TIMEOUT_S = 120
 
+# The set list alone is asked while a person's read waits, and that read holds one of the server's
+# few read places. Its two reads pass this to `filters`. A download and an upload keep `TIMEOUT_S`.
+LIST_TIMEOUT_S = 8
+# What all the tries of one request share is its limit and this much more: room to ask again after a
+# quick failure, never after a silence. `net.REQUEST_TIMEOUT_SECONDS` still caps it.
+RETRY_ROOM_S = 2
+
 # The widest export this project has ever read is ~1.5 MB (riftbound, 10,078 rows). Thirty-two
 # megabytes is far past anything real and is a backstop against a body that never ends, not a
 # judgement about how large an export may be.
@@ -394,6 +401,7 @@ def _open(
     data: Optional[bytes] = None,
     content_type: str = "",
     idempotent: bool = True,
+    timeout: Optional[float] = None,
 ) -> Tuple[int, dict, bytes]:
     """One request. Returns (status, headers, body) and raises only for a dead socket.
 
@@ -407,9 +415,12 @@ def _open(
     if cookie:
         request.add_header("Cookie", cookie)
     host = urlparse(url).netloc
+    # Read at the call, never bound as a default: a case lowers `TIMEOUT_S` to reach the slow mode.
+    timeout = TIMEOUT_S if timeout is None else timeout
     return portal_http.send(
         request,
-        timeout=TIMEOUT_S,
+        timeout=timeout,
+        budget=min(net.REQUEST_TIMEOUT_SECONDS, timeout + RETRY_ROOM_S),
         max_bytes=MAX_BYTES,
         unreachable=lambda caught: FetchRefusal(
             "tcg_unreachable",
@@ -424,7 +435,7 @@ def _open(
         # an unanswered write means.
         dropped=lambda: FetchRefusal(
             "tcg_unreachable",
-            f"{host} did not answer within {TIMEOUT_S}s, or dropped the connection.",
+            f"{host} did not answer within {timeout:g}s, or dropped the connection.",
         ),
         idempotent=idempotent,
     )
@@ -534,7 +545,12 @@ def _check_body(body: bytes, headers: dict) -> bytes:
     return body
 
 
-def filters(category_id: int, *, cookie: Optional[str] = None) -> Dict[str, Any]:
+def filters(
+    category_id: int,
+    *,
+    cookie: Optional[str] = None,
+    timeout: Optional[float] = None,
+) -> Dict[str, Any]:
     """One category's filter vocabulary: `Sets`, `Rarities`, `Conditions`, `Printings`.
 
     Each entry is `{Text, Value, Selected, ...}` and `Value` is the id the export scopes on.
@@ -548,7 +564,7 @@ def filters(category_id: int, *, cookie: Optional[str] = None) -> Dict[str, Any]
     sent instead of the saved one. This is the one cheap authenticated read on this host.
     """
     url = f"{_filters_endpoint()}?categoryId={int(category_id)}"
-    status, headers, body = _open(url, cookie=_session() if cookie is None else cookie)
+    status, headers, body = _open(url, cookie=_session() if cookie is None else cookie, timeout=timeout)
     if _check_response(status, headers, url) is not None:
         raise FetchRefusal(
             "tcg_unexpected_response",

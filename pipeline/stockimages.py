@@ -72,7 +72,6 @@ from pipeline.pricehistory import (
     EXTENDED_NUMBER,
     PriceHistoryError,
     Market,
-    NotResolvable,
     ProductIndex,
     Unreachable,
     extended,
@@ -357,9 +356,9 @@ class StockImages:
         `None` means the catalogue could not be reached (`Unreachable`, `Blocked`): no
         answer at all. An empty index is a real answer: the catalogue replied and has no
         such set (`NotResolvable`) or a payload this walk cannot read. A set missing from a
-        groups list that `Market` could not refresh is `Unreachable`, so it is no answer too.
+        groups list that `Market` served STALE after a failed refresh is no answer either:
+        `Market.group_id` raises the failed refresh's own class for it.
         """
-        category_id = None
         try:
             with self._market_lock:
                 product_line = str(game_registry.get(game)["product_line"])
@@ -377,10 +376,6 @@ class StockImages:
                 )
         except (Unreachable, Blocked):
             return None
-        except NotResolvable:
-            return _ImageIndex(
-                by_number={}, products=ProductIndex(by_number={}, by_name={}), urls_by_product_id={}
-            )
         except (PriceHistoryError, KeyError):
             return _ImageIndex(
                 by_number={}, products=ProductIndex(by_number={}, by_name={}), urls_by_product_id={}
