@@ -1382,6 +1382,11 @@ async function twoSections(page: Page): Promise<{ down: boolean; removes: string
   }
   await page.route(/\/boxes$/, (route) => answer(route, { boxes: [boxRow(), BOX4] }))
   await page.route(/\/boxes\/3\/sections(\?.*)?$/, (route) => {
+    if (route.request().method() === 'DELETE') {
+      // U takes out an empty divider, so no card changes section.
+      sections.splice(sections.indexOf(new URL(route.request().url()).searchParams.get('div')!), 1)
+      return answer(route, boxRow())
+    }
     const { after } = route.request().postDataJSON() as { after?: string }
     sections.splice(after === undefined ? sections.length : sections.indexOf(after) + 1, 0, `d${sections.length}`)
     return answer(route, boxRow())
@@ -1508,6 +1513,82 @@ test('a new section after a remove gives every row the place the store holds now
   await page.keyboard.press('[')
   await page.keyboard.press('s')
   await expectPlaces(page, [[3, 3], [3, 2], [3, 1], [1, 2], [1, 1]])
+})
+
+/** Presses `key` and waits for the sitting read that follows it, whatever it answers. */
+async function pressAndAwaitSitting(page: Page, key: string): Promise<void> {
+  const read = page.waitForResponse(/\/capture\/sitting$/)
+  await page.keyboard.press(key)
+  await read
+  await afterPaint(page)
+}
+
+/** Each row, newest first, draws this figure. */
+async function expectFigures(page: Page, cards: readonly number[]): Promise<void> {
+  await expect(rows(page)).toHaveCount(cards.length)
+  await expect(rows(page).locator('.capture-undo-pos')).toHaveText(cards.map((card) => `#${card}`))
+}
+
+/** Rows `from` to `from + 2`, the three cards of the section behind the new divider, name none of `section`. */
+async function expectNoSection(page: Page, from: number, section: number): Promise<void> {
+  for (const at of [from, from + 1, from + 2]) {
+    await expect(rows(page).nth(at), `row ${at} names section ${section}, where its card is not`).not.toHaveAttribute(
+      'aria-label',
+      new RegExp(`Section ${section}\\b`),
+    )
+  }
+}
+
+/** The three rows of section 1, in front of the divider, keep their whole place. */
+async function expectFirstSection(page: Page, from: number): Promise<void> {
+  for (const card of [3, 2, 1]) {
+    await expect(rows(page).nth(from + 3 - card), 'a card in front of the divider lost its place').toHaveAttribute(
+      'aria-label',
+      new RegExp(`Section 1, Card ${card}$`),
+    )
+  }
+}
+
+test('after S in the middle with a failed read, a remove keeps the new card\'s number and names no old section', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  wire.down = true
+  await page.keyboard.press('[')
+  await pressAndAwaitSitting(page, 's') // the new section 2: the old one is section 3 now
+  await page.keyboard.press('c')
+  await expect(rows(page).first()).toHaveAttribute('aria-label', /Section 2, Card 1$/)
+  await expectFigures(page, [1, 3, 2, 1, 3, 2, 1])
+  await expectNoSection(page, 1, 2)
+  await expectFirstSection(page, 4)
+
+  await drops(page).nth(2).click() // card 2 of the old section
+  const confirm = page.getByRole('dialog')
+  await expect(confirm).toContainText('Card 2')
+  await expect.soft(confirm, 'the confirm names the section the card was in before S').not.toContainText(/Section 2\b/)
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await expect.poll(() => wire.removes).toEqual(['/inventory/3/5/remove'])
+
+  await expectFigures(page, [1, 2, 1, 3, 2, 1])
+  await expect(rows(page).first(), 'the new card lost its place').toHaveAttribute('aria-label', /Section 2, Card 1$/)
+  await expect(page.locator('.capture-last .capture-label'), 'the Last capture panel shows no place').toHaveText(/Section\s*2[\s\S]*Card\s*1/)
+})
+
+test('U after S in the middle with a failed read leaves no row naming the section the divider made', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  await page.keyboard.press('[')
+  await pressAndAwaitSitting(page, 's')
+  await expect(rows(page).first()).toHaveAttribute('aria-label', /Section 3, Card 3$/)
+
+  wire.down = true
+  await pressAndAwaitSitting(page, 'u')
+  await expectFigures(page, [3, 2, 1, 3, 2, 1])
+  await expectNoSection(page, 0, 3)
+  await expectFirstSection(page, 3)
 })
 
 test('removing the newest row costs nothing else — no shift, and the note says so', async ({
