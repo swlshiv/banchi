@@ -184,7 +184,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D61`, `D69`
 - `app/src/Slabs.css` — The Slabs screen's look: a fixed-width column set inside its own sideways-scrolling frame, so the header keeps its shape while the rows load and the page never scrolls sideways.
   - Decisions: `D320`, `D313`
-- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every expiry refusal on Orders, Pricing and Review's runs sheet draws it.
+- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every expiry refusal on Orders, Pricing and Review's runs sheet draws it. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it.
 - `app/src/Slabs.tsx` — The Slabs screen: one ledger of the owner's graded slabs, sorted by Card Ladder's estimate with a slab that never sold last.
   - Decisions: `D320`, `D313`, `D196`, `D218`, `D221`, `D275`
 - `app/src/SubmissionClaims.css` — That panel's own styles: the row's two columns and nothing else — the kit supplies the panel, the list, the pills and the buttons.
@@ -205,7 +205,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D125`, `D6`, `D32`, `D38`, `D183`
 - `app/src/cardNumber.ts` — ONE COMPOSER OF THE COLLECTOR NUMBER FOR EVERY SCREEN THAT DRAWS ONE (D67).
   - Decisions: `D67`, `D55`, `D3`, `D13`, `D25`, `D35`
-- `app/src/cardState.ts` — The card-state vocabulary and the age of a reading, with no component in it — `readingAgo`, `readingExact`, `stateTone`, `stateLabel`, and the `SOLD` / `RETIRED` words those two are written in (D26's two doors out).
+- `app/src/cardState.ts` — The card-state vocabulary and the age of a reading, with no component in it — `readingAgo`, `readingExact`, `figureWrittenAt`, `stateTone`, `stateLabel`, and the `SOLD` / `RETIRED` words those two are written in (D26's two doors out).
   - Decisions: `D26`, `D115`, `D196`, `D5`, `D31`, `D83`, `D92`
 - `app/src/csvUpload.ts` — The one FileReader every CSV upload in this app goes through, lifted out of RunPanel.tsx so #/runs and #/shipping cannot carry two encodings to disagree about.
   - Decisions: `D87`, `D33`, `D61`, `D69`
@@ -270,7 +270,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D270`, `D132`, `D296`, `D313`
 - `app/src/kit/highlight.tsx` — THE MATCH HIGHLIGHT (FLT-`08`: "no search result shows what matched").
   - Decisions: `D5`
-- `app/src/kit/index.tsx` — The primitives as components: Button, IconButton, Kbd, Pill, Chip, PageHeader, EmptyState, Notice, Segmented, Stat, Logo — plus three things that are not components and belong beside them.
+- `app/src/kit/index.tsx` — The primitives as components: Button, IconButton, Kbd, Pill, Chip, PageHeader, EmptyState, Notice, ServerSaid, Segmented, Stat, Logo — plus three things that are not components and belong beside them.
   - Decisions: `D288`, `D117`, `D50`, `D313`, `D309`, `D271`, `D269`, `D196`, `D300`, `D260`, `D221`, `D272`, `D5`, `D13`, `D27`, `D32`, `D94`, `D95`, `D125`, `D193`, `D329`
 - `app/src/kit/lockupGeometry.ts` — The lockup as static path data — 番地 and BANCHI OUTLINED, the bracket's arm and its two end discs, the block's dimensions and section `13`'s eleven settled parameters.
   - Decisions: `D102`

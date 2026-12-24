@@ -653,6 +653,8 @@ export type Listing = {
   at: string | null
   staged_at: string | null
   live_as_of: string | null
+  /** When a box release last lowered `live` after that reading. `cardState.ts` `figureWrittenAt`. */
+  released_at?: string | null
   /** Copies sold HERE since `live_as_of`. A delta this store made, never a reading — see the
    *  block above. `reconcile --live` clears it when it adopts a reading taken after them. */
   sold_here: number

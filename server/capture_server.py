@@ -12310,7 +12310,8 @@ def _listing_reading(listing: Optional[master.Listing]) -> dict:
     say". `sold_here` is BESIDE `listed` and not inside it (D115): `listed` is a walk over
     `LISTING_STAGES` and the counter is deliberately not a stage. The estimate a screen draws
     is `listed.live - sold_here`, floored, and the client subtracts because a derived value
-    never rides `asdict`.
+    never rides `asdict`. `live_as_of` here is when the figure was last written, a box release
+    included (`Listing.live_observed_at`): the screens draw it as the figure's age.
     """
     return {
         "listed": {
@@ -12318,7 +12319,7 @@ def _listing_reading(listing: Optional[master.Listing]) -> dict:
             for stage in master.LISTING_STAGES
         },
         "sold_here": int(getattr(listing, "sold_here", 0) or 0) if listing is not None else 0,
-        "live_as_of": getattr(listing, "live_as_of", None) if listing is not None else None,
+        "live_as_of": listing.live_observed_at if listing is not None else None,
     }
 
 

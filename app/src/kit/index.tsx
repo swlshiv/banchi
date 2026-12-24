@@ -840,6 +840,21 @@ export function EmptyState({
 }
 
 /* ---- Notice ---------------------------------------------------------------------------- */
+/** "What the server said": the machine's own words and code, closed until pressed. `Notice` draws
+ *  it for its `code` and `detail`. A notice whose failure belongs to one line of its body draws it
+ *  in that line. */
+export function ServerSaid({ code, detail }: { readonly code?: string; readonly detail?: ReactNode }) {
+  return code || detail ? (
+    <details className="bn-notice-said">
+      <summary>What the server said</summary>
+      <div className="bn-notice-said-body">
+        {detail ? <div>{detail}</div> : null}
+        {code ? <code className="bn-notice-code">{code}</code> : null}
+      </div>
+    </details>
+  ) : null
+}
+
 /** A refusal, a warning, a standing condition. The sentence is the person's; the machine's own
  *  words — the `code`, and any server text with a path or a command in it (`detail`) — sit
  *  behind "What the server said", closed by default (D269, amends D196). They are
@@ -870,7 +885,6 @@ export function Notice({
   /* A read the app dropped itself (`describeFailure`'s `aborted`) has nothing to say: no Notice, for any caller. */
   if (code === 'aborted') return null
   const icon: IconName = tone === 'danger' ? 'alert' : tone === 'warn' ? 'alert' : tone === 'ok' ? 'check' : 'info'
-  const said = code || detail
   return (
     <div
       className={['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact ? 'bn-notice-compact' : '', className ?? ''].filter(Boolean).join(' ')}
@@ -881,15 +895,7 @@ export function Notice({
         {title ? <div className="bn-notice-title">{title}</div> : null}
         {children ? <div className="bn-notice-body">{children}</div> : null}
       </div>
-      {said ? (
-        <details className="bn-notice-said">
-          <summary>What the server said</summary>
-          <div className="bn-notice-said-body">
-            {detail ? <div>{detail}</div> : null}
-            {code ? <code className="bn-notice-code">{code}</code> : null}
-          </div>
-        </details>
-      ) : null}
+      <ServerSaid code={code} detail={detail} />
       {action ? <div className="bn-notice-action">{action}</div> : null}
     </div>
   )

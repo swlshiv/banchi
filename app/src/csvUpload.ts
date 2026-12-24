@@ -12,8 +12,9 @@ import type { CsvUpload } from './types'
  *  bytes beyond that.
  *
  *  `modified` IS THE FILE'S OWN TIME, AND IT IS THE READING'S TIME. An export's `Total Quantity`
- *  is a reading of what TCGplayer held when the file was made, and the store arbitrates that
- *  against its own `live_as_of` by time (D87 amended, `store/master.py:Listing.observe_live`).
+ *  is a reading of what TCGplayer held when the file was made, and the store arbitrates that by
+ *  time against the newer of its own reading and a box release after it (D87 amended,
+ *  `store/master.py` `Listing`'s `live_observed_at`).
  *  Without this the server stamped an upload with the moment it was copied in, which dated
  *  a week-old export to now and let it outrank every reading the store took since. */
 export function readUpload(file: File): Promise<CsvUpload> {

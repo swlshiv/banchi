@@ -187,18 +187,37 @@ function offered(failure: Failure): SessionProfile[] {
   return (failure.data as { profiles?: SessionProfile[] } | undefined)?.profiles ?? []
 }
 
+/* What to fix where the order service refused or lacked the seller key, or null for another code.
+ * `refused` names the request it refused. */
+function sellerKeySays(code: string | undefined, refused: 'check' | 'fetch'): string | null {
+  switch (code) {
+    case 'order_seller_key_missing':
+      return 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
+    case 'order_seller_key_rejected':
+      return `The order service refused the ${refused}, usually because of the seller key. Check the seller key in the Mac’s settings file.`
+    default:
+      return null
+  }
+}
+
+/** Why an orders fetch stopped where another press cannot fix it, and what to fix. Null where a
+ *  second press may pass. */
+export function fetchStoppedSays(code: string): string | null {
+  switch (code) {
+    case 'order_cookie_missing':
+    case 'order_cookie_malformed':
+      return `No usable TCGplayer sign-in is saved, so no orders were fetched. Press ${ACT} under Add Orders on Orders.`
+    default:
+      return sellerKeySays(code, 'fetch')
+  }
+}
+
 /* A confirmed save says where it came from. An unconfirmed one says what to fix: the seller key, where
  * that is what the order service refused or lacked, since a new sign-in does not fix it. */
 function savedSays(answer: SessionSaved, from: string): string {
   if (answer.state === 'saved') return from
-  switch (answer.checks.find((check) => check.code.startsWith('order_seller_key_'))?.code) {
-    case 'order_seller_key_missing':
-      return 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
-    case 'order_seller_key_rejected':
-      return 'The order service refused the check, usually because of the seller key. Check the seller key in the Mac’s settings file.'
-    default:
-      return 'If the next read is refused, sign in to TCGplayer in Chrome again.'
-  }
+  const key = answer.checks.find((check) => check.code.startsWith('order_seller_key_'))?.code
+  return sellerKeySays(key, 'check') ?? 'If the next read is refused, sign in to TCGplayer in Chrome again.'
 }
 
 /* What each refusal of a save says, in the app's words. The server's sentence stays behind the disclosure. */

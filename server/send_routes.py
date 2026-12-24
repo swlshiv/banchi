@@ -478,9 +478,10 @@ def _live_reading(sku: str, listing, parts) -> Tuple[int, Optional[datetime]]:
     taken as a reading too, at the date of the last reading: the missing count is capped by the
     copies never seen live, so such a figure can hold copies out and never offers one it saw.
 
-    The figure the newest check recorded (`check.reading`), unchanged in the store, is dated by
-    that check (F2): an unchanged reading still counts as read after the wait. A store date not
-    after the check is kept as the date. A SKU no check recorded keeps the store's own date.
+    While the store has taken no reading since the newest check that recorded the SKU
+    (`check.reading`), the figure is dated by that check (F2): an unchanged reading still counts as
+    read after the wait, and a release that lowers it later is no reading. A SKU no check recorded
+    keeps the store's own date.
     """
     mine = [
         (store_clock.parse(record.get("checked_at")), (record["check"].get("reading") or {}).get(sku))
@@ -490,7 +491,7 @@ def _live_reading(sku: str, listing, parts) -> Tuple[int, Optional[datetime]]:
     live, read = int(listing.live), store_clock.parse(listing.live_as_of)
     if mine:
         at, seen = max(mine, key=lambda item: item[0])
-        if (live, listing.live_as_of) == (int(seen["live"]), seen["as_of"]):
+        if listing.live_as_of == seen["as_of"] and live <= int(seen["live"]):
             return live, at
     return live, read
 
