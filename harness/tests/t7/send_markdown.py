@@ -8514,7 +8514,9 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             if record.get("published_at"):
                 record["published_at"] = "2000-01-01T00:00:00+00:00"
             pipeline_routes._write_push(directory, record)
-            cmd_reprice.sent_rows(directory).unlink()
+            # BOTH FILES: with the kept copy gone alone, the check reads the import file in its place.
+            for name in (cmd_reprice.SENT, cmd_reprice.IMPORT):
+                (directory / name).unlink(missing_ok=True)
             send_routes.do_live_check({})
             checks.equal(
                 [(row["state"], row["unchanged"], row.get("unread")) for row in send_routes.do_sends().get("markdown_outcomes") or []],
