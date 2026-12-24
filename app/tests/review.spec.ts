@@ -2812,7 +2812,6 @@ test.describe('the Review summary band', () => {
         )
         expect(dots, 'the eyebrow draws one separator between its two words').toHaveLength(1)
         await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
-        if (left > 0) await expect.soft(recheck.getByRole('link').first(), 'the run is dated by when it was made').toContainText('Jan 5')
         const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
         await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
         await expect(toast, 'the toast names no run').not.toContainText(/Band box|Starter/)
@@ -2823,9 +2822,10 @@ test.describe('the Review summary band', () => {
           return
         }
         await expect(recheck).toContainText('To price them, open each run below, open its Match step and press Fetch from TCGplayer.')
-        await expect(recheck, 'the line above the links holds the steps alone').not.toContainText('To price it, open Runs')
+        await expect.soft(recheck, 'the line above the links holds the steps alone').not.toContainText('To price it, open Runs')
         const links = recheck.getByRole('link')
         await expect(links).toHaveCount(2)
+        await expect.soft(links.nth(0), 'the run is dated by when it was made').toContainText('Jan 5')
         await expect(links.nth(0)).toContainText('Band box')
         await expect(links.nth(0)).toContainText('2 cards')
         await expect(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
