@@ -3750,8 +3750,8 @@ export function Pricing() {
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
-     clears every other filter first (D86: a missing price is unknown). "Price Them" picks the
-     Market price band "No market price", the filter that already names those rows. */
+     clears every other filter first (D86: a missing price is unknown). "Price Them" picks
+     "No price yet" over the rows that owe a price at the press. */
   /* EACH TILE'S ROOM IS ITS LONGEST NOTE (D313), written before any count is known, so a count stands in.
      ponytail: four wide digits; a count past four digits can wrap a note one line past its room. */
   const ROOM_COUNT = '8888'

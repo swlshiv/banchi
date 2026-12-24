@@ -121,7 +121,7 @@ from decimal import Decimal
 from http import HTTPStatus
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import AbstractSet, Any, Callable, Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -3023,7 +3023,8 @@ def _run_is_open(manifest: dict, pricing: dict, answers: Optional[dict]) -> bool
 #: change freely. `app/src/types.ts:OweCode` is the same list, and `make readiness-agreement`
 #: reconciles the two both ways.
 #:   sub_threshold_unset  the cut-off price is unset, and `emit` refuses the whole run
-#:   needs_price          cards with no market price and no answer, left out of a send
+#:   needs_price          cards with no price (no market price, or none the rule can make) and no
+#:                        answer, left out of a send
 #:   never_emitted        the run has never written a file
 #:   unreadable           the run's files or answers cannot be read
 OWE_CODES = ("sub_threshold_unset", "needs_price", "never_emitted", "unreadable")
@@ -3040,7 +3041,9 @@ def _owe(code: str, text: str, count: Optional[int] = None) -> dict:
     return {"code": code, "text": text, "count": count}
 
 
-def _run_owed(manifest: dict, pricing: dict, answers: Optional[dict]) -> List[dict]:  # noqa: D401
+def _run_owed(
+    manifest: dict, pricing: dict, answers: Optional[dict], ruleless: AbstractSet[str] = frozenset()
+) -> List[dict]:  # noqa: D401
     """Why this run still has pricing work in it, in the words `emit` would refuse it with.
 
     THE PICKER DRAWS A REMAINDER RATHER THAN A TOTAL BECAUSE OF THIS FUNCTION. Every chip used
@@ -3075,22 +3078,26 @@ def _run_owed(manifest: dict, pricing: dict, answers: Optional[dict]) -> List[di
     # `blocking` no longer names it. The run still owes that price, and the screens must say
     # so, by its code, `needs_price`, which keeps it apart from a reason that stops the whole
     # run. Read off this run's own rows, because the corpus holds no entry for a card nobody
-    # answered.
+    # answered. `ruleless` is the SKUs the rule lists and cannot price (`_owe_ruleless`): left
+    # out and owed the same way, unless a price or a hold is on the `price` channel.
     unpriced = (answers or {}).get("no_market_data") or {}
     held = (answers or {}).get("overrides") or {}
-    waiting = sum(
-        1
+    unmarketed = {
+        str(row.get("sku"))
         for row in pricing.get("skus") or []
         if row.get("bucket") == "no_market_data"
         and int(row.get("add_to_quantity") or 0) > 0
         and unpriced.get(str(row.get("sku"))) is None
         and str(row.get("sku")) not in held
-    )
+    }
+    by_rule = set(ruleless) - set(held) - unmarketed
+    waiting = len(unmarketed) + len(by_rule)
     if waiting:
+        lack = "" if by_rule else " with no market price"
         owes.append(
             _owe(
                 "needs_price",
-                f"{waiting} card{'' if waiting == 1 else 's'} with no market price "
+                f"{waiting} card{'' if waiting == 1 else 's'}{lack} "
                 f"need{'s' if waiting == 1 else ''} a price",
                 waiting,
             )
@@ -3102,6 +3109,43 @@ def _run_owed(manifest: dict, pricing: dict, answers: Optional[dict]) -> List[di
         # to press.
         owes.append(_owe("never_emitted", "never emitted"))
     return owes
+
+
+def _owed_wire(reasons: List[dict]) -> dict:
+    """A roster row's `owes` sentences and `owed` codes, in one order."""
+    return {
+        "owes": [reason["text"] for reason in reasons],
+        "owed": [{"code": reason["code"], "count": reason["count"]} for reason in reasons],
+    }
+
+
+def _owe_ruleless(
+    roster: List[dict],
+    read_by_run: Dict[str, Tuple[dict, dict, Optional[dict]]],
+    ledger: "UnsentLedger",
+    merged: Dict[str, dict],
+    book: "corpus.Corpus",
+    kept: Set[str],
+) -> None:
+    """Add to each run's `owed` the new copies its rule lists and cannot price: a market price and no `rule_price`
+    (`app/src/standing.ts` `rowShare`), so Home's tile and the run chips name what Home's line names. Read off the
+    row the screen draws where there is one, and counted only while a copy of the run's can still go. A kept tick
+    (`kept`) prices its row."""
+    for row in roster:
+        run = row["run"]
+        if run not in read_by_run:
+            continue
+        manifest, parsed, answers = read_by_run[run]
+        _rule_prices(parsed.get("skus") or [], book, run)
+        table = {str(one.get("sku")): one for one in parsed.get("skus") or []}
+        ruleless = set()
+        for sku in ledger.matched.get(run, {}):
+            one = merged.get(sku) or table.get(sku) or {}
+            cannot = one.get("bucket") == "listable" and one.get("rule_price") is None
+            if cannot and sku not in kept and ledger.unsent(sku, [run]):
+                ruleless.add(sku)
+        if ruleless:
+            row.update(_owed_wire(_run_owed(manifest, parsed, answers, ruleless)))
 
 
 # THE CONFLICT HELPERS THAT STOOD HERE ARE DELETED, AND THE DELETION IS THE POINT (D86,
@@ -3887,11 +3931,11 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     )
 
     roster: List[dict] = []
-    owed_by_run: Dict[str, List[str]] = {}
     reallocated: List[dict] = []
     # THE TABLES THE LEDGER IS DERIVED OVER — every joined run whose drawer is still its own.
     tables: List[Tuple["run_files.Run", dict]] = []
-    parsed_by_run: Dict[str, dict] = {}
+    # Each run's manifest, table and answers, for the price its rule cannot make (`_owe_ruleless`).
+    read_by_run: Dict[str, Tuple[dict, dict, Optional[dict]]] = {}
     for entry in sorted(root.iterdir()):
         if not entry.is_dir() or not (entry / run_files.MANIFEST).is_file():
             continue
@@ -3921,12 +3965,10 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         except (OSError, ValueError, decisions.MalformedDecisions):
             # THROUGH `_owe`, like every other reason (R6-7), so its code is checked.
             unreadable = [_owe("unreadable", "run files cannot be read")]
-            owed_by_run[entry.name] = [reason["text"] for reason in unreadable]
             roster.append(
                 {
                     **summary,
-                    "owes": owed_by_run[entry.name],
-                    "owed": [{"code": reason["code"], "count": reason["count"]} for reason in unreadable],
+                    **_owed_wire(unreadable),
                     "open": True,
                     "unsent": 0,
                 }
@@ -3970,17 +4012,14 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             roster.append({**summary, "owes": [], "owed": [], "open": False, "unsent": 0})
             continue
         owed = _run_owed(manifest, parsed, answers)
-        owes = [reason["text"] for reason in owed]
-        owed_by_run[entry.name] = owes
-        parsed_by_run[entry.name] = parsed
+        read_by_run[entry.name] = (manifest, parsed, answers)
         if parsed:
             tables.append((run_files.open_run(entry), parsed))
         roster.append(
             {
                 **summary,
-                "owes": owes,
-                "owed": [{"code": reason["code"], "count": reason["count"]} for reason in owed],
-                "open": bool(owes),
+                **_owed_wire(owed),
+                "open": bool(owed),
                 "unsent": 0,
             }
         )
@@ -4325,6 +4364,11 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             else {"export": live_name, "copies": held[1] if held else 0, "price": held[0] if held else None}
         )
 
+    # EVERY LIVE LISTING, with its asking price, last sale and suggestion (`_live_wire`).
+    live = worklist.with_ticks(_live_wire(snapshot, book, images), corpus.read_ticks())
+    if ledger is not None:
+        _owe_ruleless(roster, read_by_run, ledger, merged, book, {one["sku"] for one in live if one["ticked"] is True})
+
     return {
         "runs": summaries,
         "skus": list(merged.values()),
@@ -4359,8 +4403,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # identified, one waiting in review, one in a run nobody has joined, and one in a run
         # over a reallocated drawer are each a door to another screen rather than a row here.
         "unreachable": unreachable,
-        # EVERY LIVE LISTING, with its asking price, last sale and suggestion (`_live_wire`).
-        "live": worklist.with_ticks(_live_wire(snapshot, book, images), corpus.read_ticks()),
+        "live": live,
         # `remembered_sub_threshold` IS GONE, HERE AND FROM THE PER-RUN ROUTE (D86, amended
         # 2026-09-02). It walked up to five sibling run directories for the newest answer to a
         # question each run had to be asked separately, and offered it as a LABEL because D9
