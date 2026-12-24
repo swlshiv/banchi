@@ -1424,11 +1424,13 @@ test('the estimate is spent by the confirm, and the start message gives the serv
   const receipt = page.locator('.runs-receipt')
   await expect(receipt).toBeVisible()
   const line = receipt.locator('.runs-receipt-line')
-  await expect.soft(line, 'the receipt gives the server’s count').toContainText(/\b34 cards\b/)
-  await expect.soft(line).not.toContainText(/\b36 cards\b/)
+  /* Short waits: the toast leaves by itself, and each claim must be read while it is up. */
+  const brief = { timeout: 2000 }
   const toastBody = page.locator('.bn-toast', { hasText: 'started' })
-  await expect.soft(toastBody, 'the start toast gives the server’s count').toContainText(/\b34 cards\b/)
-  await expect.soft(toastBody).not.toContainText(/\b36 cards\b/)
+  await expect.soft(toastBody, 'the start toast gives the server’s count').toContainText(/\b34 cards\b/, brief)
+  await expect.soft(toastBody).not.toContainText(/\b36 cards\b/, brief)
+  await expect.soft(line, 'the receipt gives the server’s count').toContainText(/\b34 cards\b/, brief)
+  await expect.soft(line).not.toContainText(/\b36 cards\b/, brief)
 
   /* The quote is cleared on success rather than left standing. Without this, pressing the
      confirm twice would start two runs on one estimate — and the second would be a second
@@ -1775,12 +1777,14 @@ test('a failed cost check says why, and offers no figure and no spend', async ({
   await answered
 
   const composer = page.locator('.runs-composer')
-  /* Four claims, each soft, so one failure does not hide the others. */
-  await expect.soft(composer, 'the reason is on screen with no disclosure opened').toContainText('Nothing to identify')
-  await expect.soft(page.locator('.run-button-money'), 'no spend button').toHaveCount(0)
-  await expect.soft(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0)
-  await expect.soft(composer).not.toContainText(/\b0 cards to (send|match)/)
-  await expect.soft(composer, 'no claim of a quote').not.toContainText('quoted for exactly these cards')
+  await afterPaint(page)
+  /* Each claim soft and short, so one failure neither hides the others nor runs the case out of time. */
+  const brief = { timeout: 2000 }
+  await expect.soft(composer, 'the reason is on screen with no disclosure opened').toContainText('Nothing to identify', brief)
+  await expect.soft(page.locator('.run-button-money'), 'no spend button').toHaveCount(0, brief)
+  await expect.soft(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0, brief)
+  await expect.soft(composer).not.toContainText(/\b0 cards to (send|match)/, brief)
+  await expect.soft(composer, 'no claim of a quote').not.toContainText('quoted for exactly these cards', brief)
 })
 
 /* TWO RUNS OF ONE BOX ON ONE DAY CAN BE TOLD APART: each row carries its card count and its clock time. */
