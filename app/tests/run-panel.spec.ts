@@ -1100,7 +1100,7 @@ test('a run whose lost send was released says so, and does not read as Pending',
   const freed = { collected: false, phase: 'ready', batch_ids: [], released: 1, may_be_billed: 1, counts: {}, usage: {} }
   await open(page, { runs: [runRow(freed)], detail: freed })
   await openRun(page)
-  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card released with no answer')
+  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card released with no answer. May be billed')
   await expect.soft(page.locator('.run-row')).toContainText('Not read')
 })
 
