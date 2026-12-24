@@ -71,6 +71,7 @@ from harness.tests.t7.common import (
     SEAM_SKUS,
     _live_export_bytes,
     append_history,
+    capture_payload,
     cid_at,
     seam_run,
 )
@@ -1579,10 +1580,11 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
         portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 2})  # two copies are already at TCGplayer
         first, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")],
                             live={DUNSPARCE_SKU: 2})
-        seam_run(checks, [(4, 1, "Dunsparce", "120", "normal"), (4, 2, "Dunsparce", "120", "normal")])
+        seam_run(checks, [(4, 1, "Dunsparce", "120", "normal"), (4, 2, "Dunsparce", "120", "normal")],
+                 live={DUNSPARCE_SKU: 2})  # the newest join's reading is the one the list counts from
+        capture_server.do_capture(capture_payload(5))  # a copy on no run's table
         with Store().write() as writable:
-            for index in (1, 2):
-                key = master.position_key(4, index)
+            for key in (master.position_key(4, 1), master.position_key(4, 2), master.position_key(5, 1)):
                 writable.inventory.record_identification(
                     key, name="Charizard", number="4", printed_total="102", confidence="high",
                 )
@@ -1595,7 +1597,7 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
 
         # On hand and unheld: this run's two copies and the person's choice. Two are live, so one is left to add.
         checks.equal(offered([first.directory.name]).get("add_to_quantity"), 1,
-                     "the held copy in the other run backs no new copy on the list, and the person's choice does")
+                     "a held copy, on another run's table or on none, backs no new copy, and the person's choice does")
         checks.equal(offered([]).get("held_for_read"),
                      "1 copy held back: the name read from the photo does not match this card. "
                      "Press Send to put it in Review.",
