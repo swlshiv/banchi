@@ -304,9 +304,12 @@
 .send-suggestions .send-names .send-more:first-child { padding-top: 0; }
 /* The fold's press is a thumb's 40px at every pointer. The line's own padding gives back the 6px the press adds, so the line
    stands as high as the receipt above it. */
-.send-suggestions .bn-notice-action .bn-btn { --btn-h: max(40px, var(--bn-control-h)); }
-.send-suggestions.bn-notice-compact:has(.bn-notice-action) { padding-block: var(--bn-1-5); }
-.send-suggestions.send-moves .send-names { left: auto; width: min(32rem, 100%); }
+.send-suggestions .bn-notice-action .bn-btn,
+.send-not-sent .bn-notice-action .bn-btn { --btn-h: max(40px, var(--bn-control-h)); }
+.send-suggestions.bn-notice-compact:has(.bn-notice-action),
+.send-not-sent.bn-notice-compact:has(.bn-notice-action) { padding-block: var(--bn-1-5); }
+.send-suggestions.send-moves .send-names,
+.send-not-sent.send-moves .send-names { left: auto; width: min(32rem, 100%); }
 /* The price reads in its own right-hand column, so thirty rows scan down one edge. */
 .send-suggestions .send-figure { text-align: end; }
 /* Where the kit moves a compact notice's press to a second row (narrow or coarse), this line keeps it beside the sentence: a

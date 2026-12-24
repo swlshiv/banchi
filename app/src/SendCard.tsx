@@ -481,16 +481,53 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
   )
 }
 
-/** The cards the send held back because the photo's read disputes the listing, by listed name. */
+/** The fold's press under a notice that counts cards (`.send-moves`). */
+function CardsToggle({ open, onToggle, total, listId }: { readonly open: boolean; readonly onToggle: () => void; readonly total: number; readonly listId: string }) {
+  const cards = count(total, 'Card')
+  return (
+    <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={onToggle} aria-expanded={open} aria-controls={listId} words="word-only-control">
+      {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
+      <span className="send-toggle">
+        <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${cards}`}</span>
+        <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
+      </span>
+    </Button>
+  )
+}
+
+/** The cards the send held back because the photo's read disputes the listing, by listed name, and where to answer. One
+ *  card is named in the sentence. More are counted there and named in the fold, one to a line, since a name may hold a
+ *  comma and the send card must stay short. */
 function HeldForRead({ held }: { readonly held?: readonly string[] }) {
+  const [open, setOpen] = useState(false)
+  const listId = useId()
   if (held === undefined || held.length === 0) return null
+  if (held.length === 1) {
+    return (
+      <Notice
+        tone="warn"
+        compact
+        className="send-not-sent"
+        title={`Not sent: ${held[0]}. The name read from its photo does not match the listing. Answer it in Review.`}
+      />
+    )
+  }
   return (
     <Notice
       tone="warn"
       compact
-      className="send-not-sent"
-      title={`Not sent: ${held.join(', ')}. The name read from ${held.length === 1 ? 'its' : 'their'} photo does not match the listing.`}
-    />
+      className="send-not-sent send-moves"
+      title={`Not sent: ${count(held.length, 'card')}. The name read from their photos does not match the listing. Answer them in Review.`}
+      action={<CardsToggle open={open} onToggle={() => setOpen((on) => !on)} total={held.length} listId={listId} />}
+    >
+      <ul className="send-names" id={listId} hidden={!open}>
+        {held.map((name) => (
+          <li key={name}>
+            <span className="send-name" data-typed>{name}</span>
+          </li>
+        ))}
+      </ul>
+    </Notice>
   )
 }
 
@@ -539,22 +576,13 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
     moved.length === 0 ? null : `${count(moved.length, 'card')} went at a new price`,
     left.length === 0 ? null : moved.length === 0 ? `${count(left.length, 'card was', 'cards were')} left out` : `${left.length} ${left.length === 1 ? 'was' : 'were'} left out`,
   ].filter((part) => part !== null)
-  const cards = count(total, 'Card')
   return (
     <Notice
       tone={tone}
       compact
       className="send-suggestions send-moves"
       title={`${said.join(' and ')}. Their prices changed ${since}.`}
-      action={
-        <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} aria-controls={listId} words="word-only-control">
-          {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
-          <span className="send-toggle">
-            <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${cards}`}</span>
-            <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
-          </span>
-        </Button>
-      }
+      action={<CardsToggle open={open} onToggle={() => setOpen((on) => !on)} total={total} listId={listId} />}
     >
       <ul className="send-names" id={listId} hidden={!open}>
         {left.length === 0 ? null : (
@@ -687,7 +715,12 @@ function ResendPrices({
       className={leftOut ? 'send-failure send-resend send-left-out' : 'send-failure send-resend'}
       title={
         !leftOut ? (
-          "TCGplayer's price is not the one this list showed."
+          /* SAID BY WHY IT REFUSED: a move the button did not name is no price that changed. */
+          rows.some((row) => row.why === 'live_moved') ? (
+            "TCGplayer's price is not the one this list showed."
+          ) : (
+            'The button did not say these live copies would move, so nothing was sent.'
+          )
         ) : one !== undefined ? (
           <>
             {one.name || one.sku} was left out. TCGplayer shows {one.live === null ? 'no price' : <Money value={Number(one.live)} />} now.

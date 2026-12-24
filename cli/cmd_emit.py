@@ -227,8 +227,15 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     )
                     continue
                 keep.append(position)
+            # THE POOL IS EVERY RUN'S (D147), so every copy in it is judged, not this run's positions alone. A copy
+            # held in another run, or in a run this press leaves out, backs no new copy here, as the worklist counts it.
             if match.pool_keys is not None:
-                match.pool_keys -= {item["key"] for item in disputed_positions if item["sku"] == sku}
+                match.pool_keys -= {
+                    key
+                    for key in match.pool_keys
+                    if (card := snapshot.inventory.cards.get(key)) is not None
+                    and join.read_holds_back(card.read_name, card.bound_by if card.sku == sku else None, match.row)
+                }
             if keep:
                 match.positions = keep
             else:
@@ -367,13 +374,14 @@ def _disagreement_sentence(setting: str, book, resolved_by_run, inventory) -> st
 
 
 def _say_disputed(withheld: List[dict], say) -> None:
-    """The JSON line the send's receipt reads: each held-back card once, by its listed name."""
+    """The JSON line the send's receipt reads: each held-back name once, with its count past one copy."""
     if not withheld:
         return
     import json
 
-    names = {item["key"]: item["candidate"]["name"] for item in withheld}
-    say(json.dumps({"send_disputed": {"names": list(names.values())}}))
+    copies = Counter(item["candidate"]["name"] for item in withheld)
+    names = [name if held == 1 else f"{name} ({held} copies)" for name, held in copies.items()]
+    say(json.dumps({"send_disputed": {"names": names}}))
 
 
 def _unreadable_live(say) -> None:

@@ -3220,10 +3220,14 @@ def _policy_threshold(book, run_name: Optional[str] = None) -> str:
 _HELD_FOR_READ = "Held back: the name read from the photo does not match this card."
 
 
-def _read_hold(keys: Set[str], snapshot: "Snapshot") -> Tuple[str, bool, bool]:
+def _read_hold(keys: Set[str], snapshot: "Snapshot", others_go: bool = False) -> Tuple[str, bool, bool]:
     """What a row says about its copies held for a disputed read, whether a send still has one to put in
     Review, and whether any waits on the person. A send writes the Review entry (`cli/cmd_emit.py`
-    `_queue_withheld`), and never over a question a person closed."""
+    `_queue_withheld`), and never over a question a person closed. `others_go` is a row that still adds
+    copies, so the words count the held ones."""
+    said = _HELD_FOR_READ
+    if others_go:
+        said = f"{len(keys)} {'copy' if len(keys) == 1 else 'copies'} held back: the name read from the photo does not match this card."
     unqueued = waiting = False
     for key in keys:
         entries = [queue.entries.get(key) for queue in (snapshot.review, snapshot.parked)]
@@ -3232,10 +3236,10 @@ def _read_hold(keys: Set[str], snapshot: "Snapshot") -> Tuple[str, bool, bool]:
         elif entries[0] is None:
             unqueued = True
     if unqueued:
-        return f"{_HELD_FOR_READ} Press Send to put it in Review.", True, True
+        return f"{said} Press Send to put it in Review.", True, True
     if waiting:
-        return f"{_HELD_FOR_READ} Answer it in Review.", False, True
-    return _HELD_FOR_READ, False, False
+        return f"{said} Answer it in Review.", False, True
+    return said, False, False
 
 
 # ----------------------------------------- every unsent copy in the store, counted live
@@ -3259,8 +3263,8 @@ class UnsentLedger(NamedTuple):
     live_out: Dict[str, int]
     # sku -> copies still in a box store-wide (`Inventory.copies_on_hand`'s test), on screen or not.
     on_hand: Dict[str, int]
-    # sku -> on-hand copies a send holds back because their read disputes the listing (`join.read_holds_back`).
-    # Out of `matched` and `stamped`, so never counted as ready.
+    # sku -> the joined runs' own copies a send holds back because their read disputes the listing
+    # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
@@ -3533,18 +3537,24 @@ def _unsent_ledger(
     bound = {row.key: (owner, row) for owner, rows in by_sku.items() for row in rows}
     disputed: Dict[str, Set[str]] = {}
     for sku, cells in listed_as.items():
-        for key in positions.get(sku, ()):
+        drawn = set(positions.get(sku, ()))
+        held: Set[str] = set()
+        # THE POOL IS EVERY RUN'S (D147), so a copy that carries the SKU is judged wherever it stands, on a table or not.
+        for key in stamped.get(sku, set()) | drawn:
             owner, card = bound.get(key) or (None, inventory.cards.get(key))
             # A CARD THAT CARRIES ANOTHER SKU IS NOT THIS ROW'S COPY (`sendguard.on_hand_keys`), so it holds nothing here.
             if card is None or not master.is_on_hand(card) or owner not in (None, sku):
                 continue
             if join.read_holds_back(card.read_name, card.bound_by if owner == sku else None, cells):
-                disputed.setdefault(sku, set()).add(key)
-    for sku, keys in disputed.items():
-        stamped[sku] = stamped.get(sku, set()) - keys
+                held.add(key)
+        if not held:
+            continue
+        stamped[sku] = stamped.get(sku, set()) - held
         for mine in matched.values():
             if sku in mine:
-                mine[sku] = mine[sku] - keys
+                mine[sku] = mine[sku] - held
+        if held & drawn:
+            disputed[sku] = held & drawn
     ledger = UnsentLedger(
         stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
         on_hand=on_hand, disputed=disputed,
@@ -4293,11 +4303,13 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["at_cap"] = free == 0
             disputed_keys = ledger.disputed.get(sku)
             said, row["held_to_queue"], _waits = (
-                _read_hold(disputed_keys, snapshot)
+                _read_hold(disputed_keys, snapshot, others_go=free > 0)
                 if disputed_keys and snapshot is not None
                 else ("every copy is already at TCGplayer or has left the box", False, False)
             )
             row["nothing_to_add"] = None if free else said
+            # THE ROW SAYS WHY ITS COPIES STAY BEHIND, whether or not it has others to send, or a listing of its own.
+            row["held_for_read"] = said if disputed_keys and snapshot is not None else None
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {

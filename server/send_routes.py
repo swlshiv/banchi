@@ -1156,9 +1156,10 @@ def _empty_send_refusal(console: str, trimmed: list, step: str, code: int = 1) -
         refusal.args = (f"{refusal.args[0]} {resolve.gone_sentence(gone)}",)
     disputed = _disputed_names(console)
     if disputed:
+        # A CARD'S NAME MAY HOLD A COMMA, so the names are set apart by semicolons.
         refusal.args = (
             f"{refusal.args[0]} Held back, because the name read from the photo does not match: "
-            f"{', '.join(disputed)}.",
+            f"{'; '.join(disputed)}.",
         )
     return refusal
 

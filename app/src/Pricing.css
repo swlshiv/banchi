@@ -321,6 +321,10 @@ span.pricing-thumb { cursor: default; }
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) .pricing-refs > .pricing-ref { grid-row: 1 / 3; }
 }
 .pricing-reason[data-tone='warn'] { color: var(--bn-warn); }
+/* A REASON READ AGAIN KEEPS THE BOX THE LOAD DREW (`ReasonLine`, D313): the load's words size it, unseen, and the new words lie over them. */
+.pricing-reason[data-held] { display: grid; position: relative; }
+.pricing-reason[data-held]::before { content: attr(data-held); visibility: hidden; }
+.pricing-reason[data-held] > span { position: absolute; inset: 0; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* MARKET AND LOWEST ARE COLUMNS ON A DESK: the wrapper draws no box, so its two cells are the row's own. A narrow desk gives it a line under the facts (below). */
 .pricing-refs { display: contents; }

@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1316,7 +1317,8 @@ export function Pricing() {
       if (!listings && !copies) return held
       const relaid = (one: MergedSku): MergedSku => {
         const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
-        return queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: freshBy.get(one.sku)?.nothing_to_add ?? null } : counted
+        const next = freshBy.get(one.sku)
+        return queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: next?.nothing_to_add ?? null, held_for_read: next?.held_for_read ?? null } : counted
       }
       return {
         ...held,
@@ -1965,12 +1967,14 @@ export function Pricing() {
   )
   /** The reason line of a row the load found with no price, in place of its other reason. A row offered a
    *  suggestion keeps the server's reason: its Send box is for that price, so the line says why it is held. */
-  const behindLine = (row: PricingSku): string | null => {
+  const behindLine = (row: PricingSku): { words: string; tone: 'warn' | 'quiet' } | null => {
     if (readView || !unpricedAtLoad.has(row.sku) || offeredAtLoad.has(row.sku)) return null
     const live = liveOf(row).copies > 0
-    if (isWithheld(answerFor(row)) || owesPrice(row)) return `${lacks(row)} for your rule. ${live ? 'New copies are not' : 'Not'} in this send.`
-    if (waitsForTick(row)) return 'Tick it to send it.'
-    return live ? 'Goes with the next send. Live copies take this price too.' : 'Goes with the next send.'
+    if (isWithheld(answerFor(row)) || owesPrice(row))
+      return { words: `${lacks(row)} for your rule. ${live ? 'New copies are not' : 'Not'} in this send.`, tone: 'warn' }
+    if (waitsForTick(row)) return { words: 'Tick it to send it.', tone: 'warn' }
+    /* A ROW THAT GOES IS NO PROBLEM, so its line is not in the warning color. */
+    return { words: live ? 'Goes with the next send. Live copies take this price too.' : 'Goes with the next send.', tone: 'quiet' }
   }
 
   /* THE ARRIVAL, TAKEN ONCE PER LOAD (`Arrival`), over every row, so a chip or a release that draws more finds theirs. */
@@ -2390,13 +2394,10 @@ export function Pricing() {
   }, [rows])
 
   /* THE SEND BAR'S FIGURES, as the mockup's `tally` counts them, in whole cents: new copies at their price,
-     live prices that rise or fall, and prices the owner typed. A copy waiting on a tick, a kept-off copy and a
-     copy with no price are not in it. Only the one list has them. */
+     live prices that rise or fall, and new copies at a price the owner typed. A copy waiting on a tick, a kept-off
+     copy and a copy with no price are not in it. Only the one list has them. */
   const figures = useMemo(() => {
     const t = { fresh: 0, freshCents: 0, up: 0, upCents: 0, down: 0, downCents: 0, typed: 0, typedCents: 0 }
-    /* A COPY AND A PRICE CHANGE ARE TWO UNITS. `typed` above holds both, so each is also counted by its own name. */
-    let typedCopies = 0
-    let typedChanges = 0
     if (source.kind !== 'run' || !oneList) return null
     for (const row of rows) {
       if (listed.has(row.sku) || row.at_cap) continue
@@ -2411,29 +2412,26 @@ export function Pricing() {
       const price = centsOf(offered ?? (typeof standing === 'string' ? (moneyField(standing) ?? standing) : suggestionFor(row))) ?? 0
       if (offered === null && typeof standing === 'string') {
         t.typed += going
-        typedCopies += going
         t.typedCents += going * price
       } else {
         t.fresh += going
         t.freshCents += going * price
       }
     }
+    /* EVERY PRICE CHANGE IS A RISE OR A FALL, typed or suggested, so the parts add up to the headline. One with no
+       live price to compare counts as a rise and adds no dollars. */
     for (const change of [...priceChanges, ...listedChanges]) {
       const price = centsOf(change.price) ?? 0
       const before = centsOf(change.was)
-      if (!('source' in change && change.source === 'suggested') || before === null) {
-        t.typed += 1
-        typedChanges += 1
-        t.typedCents += price
-      } else if (price > before) {
-        t.up += 1
-        t.upCents += price - before
-      } else if (price < before) {
+      if (before !== null && price < before) {
         t.down += 1
         t.downCents += before - price
+      } else {
+        t.up += 1
+        if (before !== null) t.upCents += price - before
       }
     }
-    return { ...t, copies: t.fresh + typedCopies, changes: t.up + t.down + typedChanges }
+    return { ...t, copies: t.fresh + t.typed, changes: t.up + t.down }
   }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, priceChanges, listedChanges])
 
   /* THE LIVE COPIES A LISTING ROW MOVES (the owner's ruling, round 7): a new copy of a card
@@ -4287,6 +4285,9 @@ export function Pricing() {
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
                     behind={behindLine(sku)}
+                    /* A heading that already says it says it once. */
+                    heldForRead={!readView && sku.held_for_read !== group.head ? (sku.held_for_read ?? null) : null}
+                    load={loadKey}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!oneList ? undefined : (() => {
                       const one = own ?? offer
@@ -4568,6 +4569,36 @@ function ReasonWithFigure({ listing }: { readonly listing: LiveListing }) {
   )
 }
 
+/** A row's one reason line, at the size the load drew it (D313). A rule press or a floor save reads the words again,
+ *  and no row under it may move: the load's words then size the line, unseen, and the new words lie over them. A line
+ *  the load drew keeps its place when its words go. `load` names the load, so the next one takes the size again. */
+function ReasonLine({ load, id, tone, children }: { readonly load: string; readonly id?: string; readonly tone: 'warn' | 'quiet'; readonly children: ReactNode }) {
+  const line = useRef<HTMLSpanElement>(null)
+  const empty = children === null || children === undefined || children === false
+  const [first, setFirst] = useState<{ load: string; words: string } | null>(null)
+  const [changed, setChanged] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    const words = line.current?.textContent ?? ''
+    if (first?.load !== load) {
+      setFirst({ load, words })
+      setChanged(null)
+    } else setChanged(words === first.words ? null : words)
+    /* THE CUT SHOWS: words that run past the load's size end with an ellipsis at its last line. */
+    const text = line.current
+    if (text?.parentElement?.dataset['held'] !== undefined) {
+      text.style.webkitLineClamp = String(Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)) || 1)
+    }
+  })
+  const held = first?.load === load && first.words !== ''
+  if (empty && !held) return null
+  const sized = held && changed !== null
+  return (
+    <span className="pricing-reason" data-tone={tone} id={id} data-held={sized ? first.words : undefined} title={sized && changed !== '' ? changed : undefined}>
+      <span ref={line}>{children}</span>
+    </span>
+  )
+}
+
 function PricingRow({
   sku,
   index,
@@ -4582,6 +4613,8 @@ function PricingRow({
   fresh,
   from,
   behind,
+  heldForRead,
+  load,
   unpriced,
   was,
   asking,
@@ -4627,7 +4660,11 @@ function PricingRow({
   /** Where the price in the field comes from (Rule, Floor, You, Suggested, Live, or No price yet), or null. */
   from: string | null
   /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
-  behind: string | null
+  behind: { words: string; tone: 'warn' | 'quiet' } | null
+  /** Why copies of this card are held for a disputed read, said in the reason line, or null. */
+  heldForRead: string | null
+  /** The load the row is drawn from: its reason line takes its size once per load. */
+  load: string
   /** What a rule pressed this visit left the row without, said under the field, or null. */
   unpriced: string | null
   /** The price TCGplayer holds now, drawn before the arrow when the field holds a different one. Undefined
@@ -4667,6 +4704,20 @@ function PricingRow({
   const first = sku.positions[0] ?? null
   /* A locked row draws no field, so it gets no line about typing the price again. */
   const state = fieldState(sku, standing, asking, unsent && lockedWhy === null, unpriced)
+  /* A ROW HAS ONE REASON LINE: an unpriced row's own words, else the listing's or the new copy's reason. A card held
+     for a disputed read says so after it. */
+  const own = behind !== null ? behind.words : listed !== undefined ? (listed.reason === '' ? null : listed.reason) : (fresh?.reason ?? null)
+  const reason =
+    heldForRead === null ? (
+      own
+    ) : own === null ? (
+      heldForRead
+    ) : (
+      <>
+        {typeof own === 'string' ? `${own.replace(/\.$/, '')}.` : own} {heldForRead}
+      </>
+    )
+  const reasonTone = heldForRead !== null ? 'warn' : behind !== null ? behind.tone : listed !== undefined ? listed.tone : 'warn'
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
   /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
@@ -4793,21 +4844,9 @@ function PricingRow({
       {/* WHY THE SERVER SUGGESTS THIS PRICE, in its own words (D59): the row's second line, under the name
           and the figures, so it reads on one line. A row has a live listing's reason or a new copy's, never both.
           One sentence is the screen's own: a suggestion that a re-read took away says so in the line it had (`rereadTicks`). */}
-      {behind !== null || listed === undefined || listed.reason === '' ? null : (
-        <span className="pricing-reason" data-tone={listed.tone}>
-          {listed.reason}
-        </span>
-      )}
-      {behind !== null || fresh === undefined || fresh.reason === null ? null : (
-        <span className="pricing-reason" data-tone="warn">
-          {fresh.reason}
-        </span>
-      )}
-      {behind === null ? null : (
-        <span className="pricing-reason" data-tone="warn" id={`pricing-reason-${sku.sku}`}>
-          {behind}
-        </span>
-      )}
+      <ReasonLine load={load} tone={reasonTone} id={behind === null ? undefined : `pricing-reason-${sku.sku}`}>
+        {reason}
+      </ReasonLine>
 
       {/* MARKET AND LOWEST ARE TWO COLUMNS ON A DESK AND ONE LABELLED LINE UNDER THE FACTS ON A NARROW ONE (list notes item 16): `display: contents` on a desk, a grid item of their own below it. */}
       <span className="pricing-refs">
