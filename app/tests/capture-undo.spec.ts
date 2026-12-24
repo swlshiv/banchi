@@ -1834,13 +1834,13 @@ test('with a photo still saving, a reload asks first, and once it has saved it d
   await expect.poll(() => unloadAsks(page)).toBe(false)
 })
 
-test('C pressed while a photo is still saving says why it took none', async ({ page }) => {
+for (const save of ['lands', 'fails'] as const) test(`C pressed while a photo is still saving says why it took none, and the save ${save}`, async ({ page }) => {
   const wire = await open(page)
   let release: () => void = () => undefined
   const gate = new Promise<void>((resolve) => (release = resolve))
   await page.route(/\/capture$/, async (route) => {
     await gate
-    return route.fallback()
+    return save === 'lands' ? route.fallback() : route.fulfill(serverFailed)
   })
   const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/capture$/.test(r.url()))
   await page.keyboard.press('c')
@@ -1850,6 +1850,11 @@ test('C pressed while a photo is still saving says why it took none', async ({ p
   await page.keyboard.press('c')
   await expect.poll(() => linesSaying(page, words), { message: 'the second press was swallowed in silence' }).toBeGreaterThan(before)
   release()
+  if (save === 'fails') {
+    await expect(page.locator('.capture-unsaved')).toBeVisible()
+    await expect(page.getByText(/the last one was still saving/), 'a held photo blocks Capture, and the line says to press it').toHaveCount(0)
+    return
+  }
   await expect(rows(page)).toHaveCount(1)
   expect(wire.captures).toBe(1)
 })
@@ -1896,6 +1901,33 @@ test('a sitting that cannot be read says so, and asking again brings the recent 
   await page.getByRole('button', { name: ASK_AGAIN }).click()
   await expect(rows(page)).toHaveCount(2)
 })
+
+for (const [stop, sentence] of [
+  ['a lost camera', 'Nothing is recorded yet.'],
+  ['a refused save', 'Nothing has been recorded in this session.'],
+] as const) {
+  test(`${stop} says nothing is recorded only once the sitting is read`, async ({ page }) => {
+    let fail = true
+    await page.route(/\/capture\/sitting$/, (route) => route.fulfill(fail ? serverFailed : sittingOf(0)))
+    await open(page)
+    await expect.poll(() => linesSaying(page, READ_FAILED)).toBeGreaterThan(0)
+    if (stop === 'a lost camera')
+      await page.evaluate(async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+        stream.getVideoTracks()[0]!.dispatchEvent(new Event('ended'))
+      })
+    else {
+      await page.route(/\/capture$/, (route) => route.fulfill(serverFailed))
+      await page.keyboard.press('c')
+    }
+    const halt = page.locator('.capture-halt')
+    await expect(halt).toBeVisible()
+    await expect(halt, 'a strip that was never read is called empty').not.toContainText(sentence)
+    fail = false
+    await page.getByRole('button', { name: ASK_AGAIN }).filter({ hasNotText: /saving/i }).click()
+    await expect(halt).toContainText(sentence)
+  })
+}
 
 test('a last capture whose stored photo cannot be read says there is no photo', async ({ page }) => {
   await open(page)
