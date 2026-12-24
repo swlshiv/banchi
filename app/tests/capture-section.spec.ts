@@ -2734,7 +2734,8 @@ test('[ with the Section list open while the box list lags the pick asks for the
   await expect.poll(() => reads.length).toBe(1)
   // With no read left out, the press has to ask for one itself: a read still out would be shared.
   await reads[0]!(true)
-  await sectionRow(page).click()
+  // At the key caps: Ask Again lies over part of the row while the box is unread.
+  await sectionRow(page).click({ position: { x: 16, y: 27 } })
   await expect(page.locator('.capture-opt').first()).toBeVisible()
   await page.keyboard.press('[')
   await expect.poll(() => reads.length, { message: 'the press asked for no read' }).toBe(2)
