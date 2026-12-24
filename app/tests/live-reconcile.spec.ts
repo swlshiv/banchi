@@ -458,6 +458,23 @@ test('the reconcile sheet dims the Runs sheet it was opened from, and a press th
   await expect(page.locator('.review-runs-sheet')).toBeVisible()
 })
 
+/* The sheet's notice has no title, so a read the server gave no words for still needs a sentence. */
+test('a fetch that fails with no words from the server still says the read failed', async ({ page }) => {
+  await open(page)
+  await page.route(/\/pipeline\/live-export$/, async (route) =>
+    route.fulfill({ status: 202, contentType: 'application/json', body: '{"state":"running","step":"listings","done":0,"total":1,"note":null}' }),
+  )
+  await page.route(/\/pipeline\/prices\/refresh$/, async (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: '{"state":"failed","step":null,"done":1,"total":1,"note":{"steps":{"listings":{"ok":false,"code":"live_read_failed"}}}}',
+    }),
+  )
+  await panel(page).getByRole('button', { name: 'Fetch your live listings', exact: true }).click()
+  await expect(panel(page).locator('.bn-notice', { hasText: 'live_read_failed' })).toContainText('The live listings could not be read.')
+})
+
 /* THE FETCH PRESS KEEPS ITS WORDS AND ITS BOX WHILE IT RUNS (D313, the busy-press list from
    b-runs round 9). It read "Asking TCGplayer…" while busy, so it changed size under the finger.
    Held open by a delayed stub and measured before and during. Nothing reaches TCGplayer. */
