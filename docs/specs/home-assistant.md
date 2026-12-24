@@ -50,7 +50,7 @@ Each row names the role in section 4 that answers it. "None" means no role here 
 | Fetching | The price-history sweep is 3,656 requests, about an hour, run nightly by the daily price job. | D224, DEBT32 | R2 |
 | Fetching | Stock photos are hotlinked from two CDNs with no disk cache. pokemontcg.io ends on 2027-03-01. | D301, DEBT44 | R2 |
 | Fetching | The catalog image mirror is 16.7 GB, by hand only. | D15, `make catalog-mirror` | R2 |
-| Fetching | A Haiku batch is polled by a child of the server for up to an hour. | `identify.batch` | R2 |
+| Fetching | A Haiku batch is polled by a child of the server until it ends, for up to 25 hours. | `identify.batch` | R2 |
 | Availability | The daily price refresh and the weekly demo mirror run at set times. Nothing handles a missed run. | `scripts/launchagent.py` | R3 |
 | Availability | When the Mac is off, the Fulfiller cannot see the pack list or where a card is. | D152 | R4 |
 | Access | The server has no auth and listens on every interface. A LAN client that makes up an allowed Origin can write or delete. | `capture_server.HOST`, D5 | R5 |

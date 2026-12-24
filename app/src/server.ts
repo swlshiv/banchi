@@ -2915,6 +2915,16 @@ export async function releaseSubmission(receipt: string): Promise<ClaimRelease> 
   })) as ClaimRelease
 }
 
+/** `POST /pipeline/runs/<name>/collect`: save the answers of a run whose batch was sent and not collected.
+ *  It sends nothing new and costs nothing. */
+export async function collectRun(name: string): Promise<RunStarted> {
+  return (await request(`/pipeline/runs/${encodeURIComponent(name)}/collect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  })) as RunStarted
+}
+
 export async function startRun(send: RunSend): Promise<RunStarted> {
   return (await request('/pipeline/identify', {
     method: 'POST',
