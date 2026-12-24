@@ -1538,7 +1538,7 @@ export function Fulfillment() {
           const rest = held.filter((standing) => standing.card.key !== card.key)
           /* `U` never takes back a sale without the screen saying which. The open receipt names one sale; a `U` that
              took back any other puts up a receipt for it. */
-          if (!fromKey || held.find((standing) => standing.closed !== true)?.card.key === card.key) return rest
+          if (!fromKey || held.find((standing) => standing.closed !== true)?.card.key === card.key || held.every((standing) => standing.closed === true)) return rest
           return [
             { card, said: 'Sale undone. This card is back on your list.', canUndo: false, note: null, receiptOnly: true, day: localDay() },
             ...rest.map((standing) => ({ ...standing, closed: true })),
@@ -1557,7 +1557,7 @@ export function Fulfillment() {
         const rowDrawn = document.querySelector(`[data-sale="${card.key}"]`) !== null
         setSales((held) => {
           const open = held.find((standing) => standing.closed !== true)
-          const raise = (fromKey && open === undefined) || (!rowDrawn && open?.card.key !== card.key)
+          const raise = (fromKey && open === undefined) || (open?.card.key !== card.key)
           return held.map((standing) => {
             const mine = standing.card.key === card.key
             const next = raise ? { ...standing, closed: !mine } : standing
@@ -1641,7 +1641,7 @@ export function Fulfillment() {
   const troubleOf = useCallback(
     (key: string, face: SaleFace): string | null =>
       refused.get(key)?.words ??
-      (trouble?.card.key === key ? failureWords(trouble.why, face, chosenKey === key, query.trim() !== '') : null),
+      (trouble !== null ? failureWords(trouble.why, face, chosenKey === key, query.trim() !== '') : null),
     [refused, trouble, chosenKey, query],
   )
 
@@ -1676,7 +1676,7 @@ export function Fulfillment() {
     const there =
       saidOnCell.current === trouble
         ? document.querySelector(`[data-cell="${trouble.card.key}"]`) !== null
-        : wordsSeen(trouble.card.key)
+        : true
     if (there) {
       saidOnCell.current = trouble
       return
