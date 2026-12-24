@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, liveLinesOf, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, liveLinesOf, openOrdersWanting, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -3490,6 +3490,12 @@ function PullStage({
   const kept = (group: BuyerGroup) => groupPullable(group) || pinned.has(group.key)
   const passesPullable = (group: BuyerGroup) => !hideUnpullable || kept(group)
   const passesHide = (group: BuyerGroup) => passesHideUnknown(group, hideUnknown, answers) && passesPullable(group)
+  /* A shortage two buyers share is neither buyer's own, so their pills stay as they are. "Partly picked" still lists
+     them: Home counts their orders (`missingCopies`), and its press opens this list. */
+  const sharedShort = useMemo(() => {
+    const open = allGroups.flatMap((group) => group.open)
+    return new Set(openOrdersWanting(open, answers, copiesBySku(open, answers), 'shared'))
+  }, [allGroups, answers])
   /* SEVERAL PICKS, ONE FACET (owner's ruling 2026-09-28, D270): a group passes when it matches ANY
      picked value. "Done" is read against the closed groups, every other value against the open
      ones, so Done plus another pick is the union of both sets. */
@@ -3501,7 +3507,7 @@ function PullStage({
         : inOpenBase(group) &&
         (value === FLAGGED_FACET || value === NONE_LEFT_FACET
           ? groupFacetCopies(group, answers, value).copies > 0
-          : statusByGroup.get(group.key) === value)
+          : statusByGroup.get(group.key) === value || (value === 'short' && group.open.some((order) => sharedShort.has(order.key))))
   const passesShow = (group: BuyerGroup) => shows.length === 0 || shows.some((value) => matchesShow(group, value))
 
   /* THE DRAWERS SORT REUSES THE WALK PLANNER'S OWN SOLVE (`D296`), never a second
@@ -4600,8 +4606,8 @@ function figuresOf(
  *
  *  COUNTED IN `outstanding`, NEVER `owed` (the fix): `owed` is what the ORDER still wants,
  *  which overstates a `short` line by the copies already recorded against it. `outstanding`
- *  is what the resolver could not offer that line. A shortage only several lines share is no line's, so
- *  `figuresOf`'s `short` can be larger than this chip's number (`copiesBySku`).
+ *  is what the resolver could not offer that line. What only the lines together are short of is added from
+ *  `copiesBySku`, the rule `figuresOf`'s `short` counts by.
  *
  *  THE PRINTED NUMBER IS THE FULL TOTAL, NEVER ONLY THE LOUDEST REASON. The old version
  *  picked the top reason and reported ONLY its count, so a buyer short on 7 "none left" and
@@ -4618,7 +4624,8 @@ function lookWords(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder
     short: 'short',
     not_a_single: 'flagged',
   }
-  const tally = new Map<string, number>()
+  /* What the buyer's orders are short of only together is `short`, as the line reason of that name. */
+  const tally = new Map<string, number>([['short', totalCopies(copiesBySku(group.open, answers)).shared]])
   for (const order of statusOrdersOf(group)) {
     for (const line of answers.get(order.key)?.lines ?? []) {
       const said = words[lineReason(order, line)]

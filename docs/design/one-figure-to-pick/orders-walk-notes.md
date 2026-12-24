@@ -35,9 +35,10 @@ No item here needs an owner grant. The lane brief orders both changes and the co
    the shipped order: open `p=2` and compare the row heights with the same state before the sale.
    Within one plan the words stay as drawn, like "Pick 2 of 2": a picked row keeps them.
    The head's "on shipped orders" is what is left, so it falls as sales are recorded.
-   One case has no held room: an order that ships while a walk is up. Its row takes the line at the next walk the person
-   chooses. The head says the new count at once.
-   Gain: the share line moves no row. Loss: a card in two sections has one row that is 18px taller and says nothing. Pick: this.
+   One case has no held room: an order that ships while a walk is up. Its row takes the line at once and grows by it,
+   because a row that says nothing puts a card too many in the parcel.
+   Gain: the share line moves no row, save then. Loss: a card in two sections has one row that is 18px taller and says
+   nothing. Pick: this.
    One movement is today's and stays: a row with three slot numbers in a narrow column grows from 55px to 69px when it turns
    "Picked", in the Today column too (`b` at 1440 with `p=1`). The likely cause is that the wider word wraps the slot numbers.
    The share line does not cause it, and this lane does not fix it.
