@@ -225,11 +225,10 @@ const NO_WAIVED: ReadonlyMap<string, number> = new Map()
 const NO_SHORTS: ReadonlyMap<string, number> = new Map()
 
 /** A CARD'S SHORTAGE BELONGS TO NO STOP (D212), so its lines never each say it: the card's last line that wants a copy says
- *  all of it. The figure is the one the strip and the missing cards count (`copiesBySku`: what the open orders owe and no
- *  box holds, never a shipped order's, D63), which a sale leaves as it is. By take key. */
-export function shortSharesOf(lines: readonly PickLine[], counts: ReadonlyMap<string, CopyCounts>): ReadonlyMap<string, number> {
+ *  all of it (`useWalkShorts`, by SKU). By take key. */
+export function shortSharesOf(lines: readonly PickLine[], bySku: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
   const last = new Map(lines.filter((line) => line.take.wanted > 0).map((line) => [line.take.sku, line.takeKey] as const))
-  return new Map([...last].map(([sku, takeKey]) => [takeKey, counts.get(sku)?.notInBoxes ?? 0] as const))
+  return new Map([...last].map(([sku, takeKey]) => [takeKey, bySku.get(sku) ?? 0] as const))
 }
 
 /** EVERY FIGURE A TAKE'S PICK CHIP CAN SHOW AS THE WALK SELLS ITS COPIES (D313). A sale removes one copy from the take's
@@ -1065,13 +1064,50 @@ const drawnAs = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
-/** The plan's orders that shipped and still owe copies. `open` alone is false too for an order a sale has just filled. */
+/** An order that shipped and still owes copies. `open` alone is false too for an order a sale has just filled. */
+const shippedOwing = (order: OrderRow | undefined): boolean => order !== undefined && !order.open && ownsAWalkableBody(order)
+
+/** EACH CARD'S SHORTAGE, BY SKU, for the walk's rows, the pane's chip and the strip. It is the plan's own
+ *  (`plan.shortfall`), because a return reads the plan and not the orders, less what only shipped orders want (D63: the
+ *  open orders take the copies first). A sale in the walk keeps the plan's list, and so the figure. The orders read can
+ *  only lower it: where its own figure has dropped since this plan was read (a stand-down, a hand fill), or the open
+ *  orders owe fewer copies than the plan lists short. */
+export function useWalkShorts(
+  plan: WalkPlan | null,
+  counts: ReadonlyMap<string, CopyCounts>,
+  ordersByKey: ReadonlyMap<string, OrderRow>,
+): ReadonlyMap<string, number> {
+  const shortfall = plan?.shortfall
+  /* Taken once for each plan read: a sale patches the plan and keeps its `shortfall`. */
+  const read = useRef<{ readonly of: WalkPlan['shortfall'] | undefined; readonly cards: readonly { readonly sku: string; readonly short: number; readonly orders: number }[] }>({ of: undefined, cards: [] })
+  if (read.current.of !== shortfall) {
+    read.current = {
+      of: shortfall,
+      cards: (shortfall ?? []).map((one) => ({
+        sku: one.sku,
+        short: Math.max(0, one.short - owedInAll(one.for.filter((ref) => shippedOwing(ordersByKey.get(ref.key))))),
+        orders: counts.get(one.sku)?.notInBoxes ?? 0,
+      })),
+    }
+  }
+  const { cards } = read.current
+  return useMemo(
+    () =>
+      new Map(
+        cards.map(({ sku, short, orders }) => {
+          const now = counts.get(sku)
+          const most = now === undefined ? 0 : now.notInBoxes < orders ? now.notInBoxes : now.toPick + now.notInBoxes
+          return [sku, Math.min(short, most)] as const
+        }),
+      ),
+    [cards, counts],
+  )
+}
+
+/** The plan's orders that shipped and still owe copies. */
 function shippedIn(plan: WalkPlan, ordersByKey: ReadonlyMap<string, OrderRow>): string[] {
   const keys = plan.stops.flatMap((stop) => stop.takes.flatMap((take) => take.for.map((ref) => ref.key)))
-  return [...new Set(keys)].filter((key) => {
-    const order = ordersByKey.get(key)
-    return order !== undefined && !order.open && ownsAWalkableBody(order)
-  })
+  return [...new Set(keys)].filter((key) => shippedOwing(ordersByKey.get(key)))
 }
 
 /** The copies of each walk row that are for orders already shipped (D63), by take, for every take of a card a shipped
@@ -2042,7 +2078,7 @@ export function WalkList({
   hideSold,
   foldedPicks,
   owedBySku,
-  counts,
+  shortBySku,
   showBuyers,
   onPick,
   folded,
@@ -2063,8 +2099,8 @@ export function WalkList({
   readonly foldedPicks: ReadonlySet<string>
   /** What the walked orders still want of each SKU, across every stop. The "of N". */
   readonly owedBySku: ReadonlyMap<string, number>
-  /** The walked orders' one figure per card (`copiesBySku`), for each row's share of a shortage (`shortSharesOf`). */
-  readonly counts: ReadonlyMap<string, CopyCounts>
+  /** Each card's shortage (`useWalkShorts`), for each row's share of it (`shortSharesOf`). */
+  readonly shortBySku: ReadonlyMap<string, number>
   readonly showBuyers: boolean
   /** LANE A5, Q4: on a phone, a tap opens the card in a sheet. `Orders.tsx` passes this only
    *  while its own column reads narrow — `WalkList` never reads a width itself. Undefined at a
@@ -2088,7 +2124,7 @@ export function WalkList({
   }
   for (const [card, seen] of conditions) if (seen.size > 1) heldLines.current.twoConditions.add(card)
   const walkOwed = walkOwedOf(owedBySku, walk)
-  const shorts = shortSharesOf(allTakeLinesOf(walk.sections), counts)
+  const shorts = shortSharesOf(allTakeLinesOf(walk.sections), shortBySku)
 
   if (walk.loading && walk.plan === null && walk.failure === null) {
     return (
@@ -2195,7 +2231,7 @@ export function WalkList({
                             {figure.short > 0 ? (
                               <>
                                 {' '}
-                                <Pill tone="warn">{figure.short} short</Pill>
+                                <Pill tone="warn">{figure.short} Short</Pill>
                               </>
                             ) : null}
                           </>

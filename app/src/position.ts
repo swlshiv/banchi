@@ -344,6 +344,10 @@ export function rulerTicksOf(of: number): RulerTick[] {
  */
 export function sectionBlankSentence(place: Place, persona: Persona = 'owner'): string {
   if (isDeparted(place)) {
+    /* A section the card left with no card on hand has no span to draw: it is known, and empty. */
+    if (place.section !== null && sectionSpan(place) === null) {
+      return persona === 'fulfiller' ? 'The section it was in is empty now' : 'the section it was in is empty now'
+    }
     return persona === 'fulfiller'
       ? 'Which part of the box it was in is not recorded'
       : 'which part of the box it was in is not recorded'

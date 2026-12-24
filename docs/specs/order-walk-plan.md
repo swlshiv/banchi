@@ -361,9 +361,12 @@ write refuses a full line.
 
 - The row's figure is **Pick N of M** (D279, D212). `M` is capped at what is on hand
   (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
-  beside `7 short`. `M` must never count a copy that the store does not have.
+  beside `7 Short`. `M` must never count a copy that the store does not have.
 - **A card's shortage is said on one row**: the card's last line that wants a copy (`shortSharesOf`).
-  The figure is the one the strip and the missing list count, so shipped orders are never short (D63).
+  The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
+  (`useWalkShorts`). It leaves out what only shipped orders want, so shipped orders are never short
+  (D63). A sale in the walk leaves it as it is. The orders read can only lower it: after a stand-down
+  or a hand fill. The pane's chip reads the same figure.
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
   it, less what was waived. A sold copy counts for one line and no more (`countedOf`): a copy a stop
   reaches for that stop, and a spare, or a copy past what its stop wants, for the line it was sold
@@ -585,7 +588,7 @@ A buyer chip must not disagree with that buyer's own figures. `lookWords` sums e
 or more reasons together read "N review". A shortage the buyer's own orders share is no line's `outstanding`. It
 counts as "short": the chip adds it, and a buyer whose lines can each be filled alone, but not all together, is not
 ready. A shortage two buyers share leaves each buyer's own figures and chip as they are. The "Partly picked" filter
-lists both, because Home counts their orders.
+lists both, because Home counts their orders. A row listed for that shared copy alone says "shares a short card".
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).
 
@@ -719,7 +722,8 @@ Inventory never has to: what does this buyer get.
   order with nothing missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
   sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
 - **The missing cards** are `OrdersMissing.tsx`: one row per SKU that is not in boxes (section 14), so the rows add up
-  to "N not in boxes". Both count open orders only (D063). A row has the line's stock picture, name, set, number, condition, the count and a short reason, and who
+  to "N not in boxes". Both count open orders only (D063). The strip alone can say more: after a return, the walk plan
+  can know of a missing copy that the orders read does not, and the strip never says fewer than the rows. A row has the line's stock picture, name, set, number, condition, the count and a short reason, and who
   wants it where the walk holds more than one buyer. The walk's sections pick the place, never the copies left to pick. With no
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
   last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. The walk
