@@ -24,7 +24,8 @@
  *    for the master set that TCGplayer still lists. One line under the press, a press per card,
  *    and one for all;
  *  - the held cards still for sale (D100): the next send takes their copies off, and with
- *    nothing else to send the press reads "Take 5 Copies Off";
+ *    nothing else to send the press reads "Take 5 Copies Off". A held card of a game Banchi
+ *    files no list for is named apart, to be taken off at TCGplayer by hand;
  *  - a send that holds no copy (price changes alone, or take-offs alone) is worded by what it
  *    holds: it never speaks of copies to send, and offers no time to take any back.
  *
@@ -119,6 +120,8 @@ function noCopyTitle(code: string, press: Carried): string | null {
     if (turnedAway) return `TCGplayer did not take anything off, so ${forSale}`
     if (code === 'send_unknown') return 'TCGplayer did not confirm this take-off. Do not send it again.'
     if (code === 'already_sent') return 'This take-off was already sent, so nothing was sent again.'
+    /* NO COPY WAS PRESSED, so no word about copies being at TCGplayer. */
+    if (code === 'nothing_to_send') return `Nothing was ${press.download ? 'written' : 'sent'}. There is nothing to take off.`
     return null
   }
   if (press.takeOff > 0) {
@@ -150,7 +153,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
   switch (code) {
     case 'copies_in_file': {
       const at = (data as { file_at?: string | null } | undefined)?.file_at
-      return `${nothing} These copies are in ${at ? `the file written at ${clockTime(at)}` : 'a file written earlier'}, below.`
+      return `${nothing} Copies on this list are in ${at ? `the file written ${atClockTime(at)}` : 'a file written earlier'}.`
     }
     case 'not_live':
       return left.length > 1
@@ -248,6 +251,8 @@ export type OwedTakeOffs = {
   readonly owed: readonly OwedTakeOff[]
   /** The held cards still for sale, which the next send takes off (D100). The same read. */
   readonly held: readonly HeldTakeOff[]
+  /** The held cards still for sale that no send can take off: Banchi files no list for their game. The same read. */
+  readonly unfiled: readonly HeldTakeOff[]
   readonly loading: boolean
   readonly failure: Failure | null
   readonly reload: () => void
@@ -263,6 +268,7 @@ const NO_READ: OwedRead = { own: false }
 export function useOwedTakeOffs(): OwedTakeOffs {
   const [owed, setOwed] = useState<readonly OwedTakeOff[]>([])
   const [held, setHeld] = useState<readonly HeldTakeOff[]>([])
+  const [unfiled, setUnfiled] = useState<readonly HeldTakeOff[]>([])
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [reads, setReads] = useState(0)
@@ -278,6 +284,7 @@ export function useOwedTakeOffs(): OwedTakeOffs {
         if (!live) return
         setOwed(answer.owed)
         setHeld(answer.held_take_offs ?? [])
+        setUnfiled(answer.held_unfiled ?? [])
         setFailure(null)
         setLastRead({ own: false })
       })
@@ -304,13 +311,15 @@ export function useOwedTakeOffs(): OwedTakeOffs {
       setOwed((held) => (JSON.stringify(held) === JSON.stringify(answer.owed) ? held : answer.owed))
       const next = answer.held_take_offs ?? []
       setHeld((shown) => (JSON.stringify(shown) === JSON.stringify(next) ? shown : next))
+      const apart = answer.held_unfiled ?? []
+      setUnfiled((shown) => (JSON.stringify(shown) === JSON.stringify(apart) ? shown : apart))
       setFailure(null)
       setLastRead({ own })
     } catch (err) {
       setFailure(describeFailure(err))
     }
   })
-  return { owed, held, loading, failure, reload, lastRead, markPressRead }
+  return { owed, held, unfiled, loading, failure, reload, lastRead, markPressRead }
 }
 
 const ownedCopies = (entry: OwedTakeOff): number => Math.max(1, entry.excess)
@@ -670,6 +679,31 @@ function TookOff({ taken, download }: { readonly taken?: number; readonly downlo
       title={download ? `This file takes ${count(taken, 'copy', 'copies')} off TCGplayer.` : `${count(taken, 'copy', 'copies')} came off TCGplayer.`}
     >
       The cards stay in their box, held.
+    </Notice>
+  )
+}
+
+/** A HELD CARD OF A GAME BANCHI FILES NO LIST FOR: no send takes it off, so he does, at TCGplayer. */
+function UnfiledHeld({ cards }: { readonly cards: readonly HeldTakeOff[] }) {
+  if (cards.length === 0) return null
+  const copies = cards.reduce((total, card) => total + card.copies, 0)
+  const one = copies === 1
+  return (
+    <Notice
+      tone="warn"
+      compact
+      className="send-unfiled"
+      title={`${count(copies, 'held copy is', 'held copies are')} still for sale, and Banchi files no list for ${one ? 'its' : 'their'} game. Take ${one ? 'it' : 'them'} off at TCGplayer yourself.`}
+    >
+      <ul className="send-names">
+        {cards.slice(0, 6).map((card) => (
+          <li key={card.sku}>
+            <span className="send-name" data-typed>{card.name}</span>
+            <span className="send-figure">{copiesOf(card.copies)}</span>
+          </li>
+        ))}
+        {cards.length > 6 ? <li className="send-more">and {cards.length - 6} more</li> : null}
+      </ul>
     </Notice>
   )
 }
@@ -1100,8 +1134,9 @@ function SendStanding({
       const before = send.staged ? STAGED_WARNING : send.unknown?.stage === 'deciding' ? 'Banchi stopped partway through this send.' : null
       const oneCard = kind === 'prices' && send.prices === 1
       const maybe = kind === 'none' ? 'It may have gone through.' : oneCard ? 'It may be live.' : 'They may be live.'
-      const lead = kind === 'takes' ? [before, 'They may still be for sale.'].filter(Boolean).join(' ') : (before ?? maybe)
-      const out = kind === 'takes' ? 'no send takes them off again.' : kind === 'none' ? 'its cards stay out of every send.' : oneCard ? 'this card stays out of every send.' : 'they stay out of every send.'
+      const oneOff = send.taken_off === 1
+      const lead = kind === 'takes' ? [before, `${oneOff ? 'It' : 'They'} may still be for sale.`].filter(Boolean).join(' ') : (before ?? maybe)
+      const out = kind === 'takes' ? `no send takes ${oneOff ? 'it' : 'them'} off again.` : kind === 'none' ? 'its cards stay out of every send.' : oneCard ? 'this card stays out of every send.' : 'they stay out of every send.'
       const title =
         kind === 'takes' ? `TCGplayer has not confirmed that ${took} came off.` : kind === 'none' ? 'TCGplayer has not confirmed this send.' : `TCGplayer has not confirmed ${copies}.`
       return (
@@ -1142,6 +1177,8 @@ function SendStanding({
               : kind === 'prices'
                 ? `Banchi names the rest after ${clockTime(send.check_after)}.`
                 : `Banchi names the rest after ${clockTime(send.check_after)}, and they can come back to the list then.`}
+            {/* NO CHECK NAMES A TAKE-OFF ROW, so a press that also took held cards off says what becomes of one turned away. */}
+            {kind !== 'takes' && send.taken_off > 0 ? ' Any held copies still for sale go with your next send.' : null}
           </Notice>
         )
       }
@@ -1163,9 +1200,11 @@ function SendStanding({
           </Notice>
         )
       }
+      /* A TAKE-OFF THAT DID NOT LAND is owed again, so the send is not called live. */
       return (
-        <Notice tone="ok" compact className="send-standing" title="Your last send is live.">
+        <Notice tone={send.take_lapsed ? 'warn' : 'ok'} compact className="send-standing" title={send.take_lapsed ? 'Not every held card came off TCGplayer.' : 'Your last send is live.'}>
           {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+          {send.take_lapsed ? ' Any held copies still for sale go with your next send.' : null}
           <StagedWarning send={send} />
         </Notice>
       )
@@ -1221,10 +1260,23 @@ function openReceipts(sends: readonly SendSummary[]): SendSummary[] {
     .slice(0, 3)
 }
 
-/** Does the card draw a receipt that holds a written file's links? The screen draws the send bar
- *  for it, so the file is reachable when nothing else waits to send. */
-export function fileWaiting(sends: readonly SendSummary[]): boolean {
-  return openReceipts(sends).some((send) => send.kind === 'download') || (sends[0]?.kind === 'download' && sends[0].state === 'short')
+/** A taken-back receipt, or a failed one whose upload was rolled back, keeps its warning until it is dismissed. */
+const isWarned = (send: SendSummary): boolean => (send.state === 'taken_back' || send.state === 'failed') && send.warning !== null
+
+/** A last send that is not all there. Take-offs alone draw no receipt for it. */
+const isShort = (send: SendSummary | undefined): boolean => send !== undefined && send.state === 'short' && holds(send) !== 'takes'
+
+/** Does a receipt the card draws still ask something of him? The screen keeps the send bar for it
+ *  when nothing else waits to send. */
+export function receiptWaiting(sends: readonly SendSummary[]): boolean {
+  const newest = sends[0]
+  return (
+    openReceipts(sends).length > 0 ||
+    sends.some(isWarned) ||
+    isShort(newest) ||
+    isShort(sends.find((send) => send.kind === 'send')) ||
+    (newest !== undefined && newest.state === 'waiting' && newest.turned_away > 0 && newest.accepted !== null)
+  )
 }
 
 export function SendCard({
@@ -1241,6 +1293,7 @@ export function SendCard({
   quantities,
   owed,
   onSent,
+  onPress,
 }: {
   /** The runs whose copies this send carries: the worklist's own list. */
   readonly runs: readonly string[]
@@ -1274,6 +1327,8 @@ export function SendCard({
   readonly owed: OwedTakeOffs
   /** A send or a download landed: the worklist should read again. */
   readonly onSent: () => void
+  /** A press that goes to TCGplayer or writes a file began: the screen keeps this bar for its answer. */
+  readonly onPress: () => void
 }) {
   const live = useLiveCheck()
   const reloadOwed = owed.reload
@@ -1415,6 +1470,7 @@ export function SendCard({
     setIntent(next)
     setFailure(null)
     setPhase('waiting')
+    onPress()
   }
 
   /* ONE PRESS SENDS AGAIN WITH WHAT THE OWNER NOW SEES NAMED: each refused price against the
@@ -1482,9 +1538,7 @@ export function SendCard({
   const open = openReceipts([...unlisted, ...(live.status?.sends ?? [])])
   /* A TAKEN-BACK RECEIPT, OR A FAILED ONE WHOSE UPLOAD WAS ROLLED BACK (round 6, S4), keeps its
      warning until the owner dismisses it. */
-  const warned = (live.status?.sends ?? []).filter(
-    (send) => (send.state === 'taken_back' || send.state === 'failed') && send.warning !== null,
-  )
+  const warned = (live.status?.sends ?? []).filter(isWarned)
   const standing =
     latest === null || open.some((send) => send.stamp === latest.stamp)
       ? null
@@ -1518,7 +1572,7 @@ export function SendCard({
       ? 'Saving your prices…'
       : phase === 'sending' || running
         ? takeOnly
-          ? 'Checking TCGplayer, then taking them off…'
+          ? `Checking TCGplayer, then taking ${heldCopies === 1 ? 'it' : 'them'} off…`
           : 'Checking TCGplayer, then sending…'
         : phase === 'downloading'
           ? 'Writing the file…'
@@ -1669,7 +1723,18 @@ export function SendCard({
       </div>
 
       {/* FIRST OF THE CARD'S NOTICES, so a receipt or a refusal that comes and goes draws under it and the line never moves. */}
-      <OwedTakeOffsLine owed={owed.owed} lastRead={owed.lastRead} markPressRead={owed.markPressRead} taking={taking} locked={phase !== 'idle' || running} setTaking={setTaking} />
+      <OwedTakeOffsLine
+        owed={owed.owed}
+        lastRead={owed.lastRead}
+        markPressRead={owed.markPressRead}
+        taking={taking}
+        locked={phase !== 'idle' || running}
+        setTaking={(key) => {
+          if (key !== null) onPress()
+          setTaking(key)
+        }}
+      />
+      <UnfiledHeld cards={owed.unfiled} />
       {owed.failure === null ? null : (
         <Retry
           compact
@@ -1800,7 +1865,8 @@ export function SendCard({
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
-          {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' ? <TookOff taken={standing.taken_off} download={false} /> : null}
+          {/* "CAME OFF" IS SAID ONLY OF A TAKE-OFF NOTHING DOUBTS: with a row turned away, or one a check found still live, the receipt above says what becomes of it. */}
+          {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' && !standing.take_lapsed && !(standing.state === 'waiting' && standing.turned_away > 0) ? <TookOff taken={standing.taken_off} download={false} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}
           {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && movedLeft(standing).length > 0 ? (
             <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread} onSend={() => resendLeft(movedLeft(standing))} />

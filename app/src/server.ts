@@ -1951,10 +1951,10 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
 /** Every take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`). Opens no
  *  socket on the server. `owed` is the master_set pulls, each with its own press; an entry leaves
  *  once it is sent and settled, the listing matches, or the retirement is undone.
- *  `held_take_offs` is the held cards still for sale, which the next send takes off; the demo
- *  answers none. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[] }
+ *  `held_take_offs` is the held cards still for sale, which the next send takes off, and
+ *  `held_unfiled` the ones no send can, their game having no list; the demo answers neither. */
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes

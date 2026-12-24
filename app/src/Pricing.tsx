@@ -149,7 +149,7 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { count } from './kit/dataRules'
-import { fileWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
+import { receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
@@ -3465,17 +3465,22 @@ export function Pricing() {
   /* THE HELD CARDS STILL FOR SALE (D100), off the server: one of a game with no loaded batch draws no
      row, and is counted all the same. */
   const heldForSale = owedTakeOffs.held.reduce((sum, card) => sum + card.copies, 0)
+  /* A HELD CARD NO SEND CAN TAKE OFF is kept off and still for sale all the same; the card names it. */
+  const allForSale = owedTakeOffs.unfiled.reduce((sum, card) => sum + card.copies, heldForSale)
   const drawnHeld = new Set(rows.filter((row) => isWithheld(answerFor(row))).map((row) => row.sku))
-  const keptOff = progress.held + owedTakeOffs.held.filter((card) => !drawnHeld.has(card.sku)).length
-  const takeOffsWait = owedTakeOffs.owed.length > 0 || owedTakeOffs.held.length > 0
+  const keptOff = progress.held + [...owedTakeOffs.held, ...owedTakeOffs.unfiled].filter((card) => !drawnHeld.has(card.sku)).length
+  const takeOffsWait = owedTakeOffs.owed.length > 0 || owedTakeOffs.held.length > 0 || owedTakeOffs.unfiled.length > 0
+  /* A PRESS FROM THIS VISIT KEEPS THE BAR, so its receipt or refusal is answered on screen with nothing left to send. */
+  const [pressedHere, setPressedHere] = useState(false)
+  const notePress = useCallback(() => setPressedHere(true), [])
   /* NOTHING ELSE WOULD DRAW THE BAR: the card that reads the send status is not mounted, so the screen
-     reads it here, and a written file never saved keeps the bar and its link. */
+     reads it here, and a receipt that still asks something (a file never saved, a send not confirmed) keeps the bar. */
   const nothingToSend = !readView && !barLoading && loaded.length === 0 && listed.size === 0 && !takeOffsWait
   useEffect(() => {
     if (nothingToSend) void refreshLive()
   }, [nothingToSend])
   /* What keeps the bar when no batch and no live row is loaded. */
-  const barKept = takeOffsWait || fileWaiting(sends.status?.sends ?? [])
+  const barKept = takeOffsWait || pressedHere || receiptWaiting(sends.status?.sends ?? [])
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
@@ -3524,7 +3529,7 @@ export function Pricing() {
       {pricedTile}
       <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`${ROOM_COUNT} copies still for sale. This send takes them off.`}>
         {heldForSale > 0
-          ? `${count(heldForSale, 'copy', 'copies')} still for sale. This send takes them off.`
+          ? `${count(heldForSale, 'copy', 'copies')} still for sale. This send takes ${heldForSale === 1 ? 'it' : 'them'} off.`
           : keptOff > 0
             ? 'Not in this send.'
             : 'None kept off.'}
@@ -3637,7 +3642,7 @@ export function Pricing() {
                 <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
               </span>
               <span>
-                <b>{keptOff}</b> kept off TCGplayer, {heldForSale > 0 ? `${count(heldForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
+                <b>{keptOff}</b> kept off TCGplayer, {allForSale > 0 ? `${count(allForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
               </span>
             </p>
           </div>
@@ -3675,6 +3680,7 @@ export function Pricing() {
             quantities={quantitiesAsked}
             owed={owedTakeOffs}
             onSent={afterSend}
+            onPress={notePress}
           />
         )}
       </aside>
