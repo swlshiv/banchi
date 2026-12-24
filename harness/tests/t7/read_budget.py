@@ -86,20 +86,24 @@ call over unchanged files adds no `misses` to its `files.FileMemo`, and a file g
 `MarketMemory`'s `disk_reads` counts the catalog lists read from disk, so a list it already holds adds none. An edit a
 caller makes to what a memo handed it never reaches the next read (`check_memo_held_*`).
 
-Two checks hold what the cache of parsed price files (`tcgcsv.read_export`) keeps in memory:
+Three checks hold what parsed price files (`tcgcsv.read_export`) cost:
 - `check_memo_export_cells_kept_once`: equal cells and header names are one object, within a file and over all files.
 - `check_memo_export_cells_freed`: a cell of a file which left the cache is held by nothing.
+- `check_memo_export_rows_built_as_read`: `parse` holds no second copy of the whole file while it builds the rows. A list of
+  every line, or a text buffer of the file, costs CPU on every read. It counts bytes (`tracemalloc`), not time.
 """
 
 from __future__ import annotations
 
 import ast
 import copy
+import csv
 import itertools
 import os
 import re
 import sqlite3
 import sys
+import tracemalloc
 from pathlib import Path
 
 from harness.tests import Checks
@@ -2607,6 +2611,23 @@ def check_memo_export_cells_kept_once(checks: Checks) -> None:
             said = str(error)
         checks.equal(said, "Line 3: 1 fields, header has 2", "a broken file is refused in the same words")
 
+        # The rows are built as the lines are read, so a later fault of the file is met after an earlier one.
+        short = b'TCGplayer Id,Set Name\r\n"1"\r\n'
+        refused = None
+        try:
+            tcgcsv.parse(short + b'"2","' + b"x" * (csv.field_size_limit() + 1) + b'"\r\n')
+        except (tcgcsv.MalformedCsv, csv.Error) as error:
+            refused = type(error)
+        checks.equal(refused, csv.Error, "a line that the CSV reader refuses is reported before an earlier short line")
+
+        far = b"TCGplayer Id,Set Name\r\n" + b'"2","A"\r\n' * 4000 + b'"3","\xff"\r\n'
+        position = -1
+        try:
+            tcgcsv.parse(far)
+        except UnicodeDecodeError as error:
+            position = error.start
+        checks.equal(position, far.index(b"\xff"), "a byte that is not UTF-8 is named by its position in the whole file")
+
 
 def check_memo_export_cells_freed(checks: Checks) -> None:
     """A server runs for weeks and prices change every day, so a cell that no file in memory holds is freed."""
@@ -2620,6 +2641,28 @@ def check_memo_export_cells_freed(checks: Checks) -> None:
 
         control = " ".join(["Held By This Name Alone", folder.name])  # made at run time, held by one local, as `cell` should be
         checks.equal(sys.getrefcount(cell), sys.getrefcount(control), "a cell of a file which left the cache is held by nothing else")
+
+
+def check_memo_export_rows_built_as_read(checks: Checks) -> None:
+    """A list of every line, or a second copy of the text, held while the rows are built costs CPU on every read."""
+    checks.note("")
+    checks.note("PRICE FILE ROWS - each row is built as its line is read, with no second copy of the file")
+    header = (tcgcsv.SKU_COLUMN, tcgcsv.SET_COLUMN, tcgcsv.NAME_COLUMN, tcgcsv.PRICE_COLUMN)
+    data = tcgcsv.render(header, [dict(zip(header, (str(n % 50), "One Set", f"Card {n % 70}", "1.25"))) for n in range(5000)])
+    held = tcgcsv.parse(data)  # every cell is in memory now, so the measured read makes no new cell that it keeps
+    tracemalloc.start()
+    try:
+        export = tcgcsv.parse(data)
+        kept, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    checks.equal((len(held.rows), len(export.rows)), (5000, 5000), "the fixture: both reads give every row")
+    checks.ok(
+        peak - kept < 2 * len(data),
+        "a read holds little beyond the rows it gives",
+        f"{peak - kept} bytes beyond the rows, for a file of {len(data)} bytes",
+    )
 
 
 CHECKS = (
@@ -2652,6 +2695,7 @@ CHECKS = (
     check_memo_market_expired_takeover,
     check_memo_export_cells_kept_once,
     check_memo_export_cells_freed,
+    check_memo_export_rows_built_as_read,
 )
 
 
