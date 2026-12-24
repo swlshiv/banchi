@@ -5875,6 +5875,22 @@ def check_order_fetch_route(checks: Checks) -> None:
                 f"got {len(said)} orders, {len(set(said) & held_numbers)} of them held",
             )
 
+            # Every order is held now and none moved: the presses must not keep reading the same
+            # hundred while the other thirty are never read again and nothing says so.
+            capture_server.do_order_ingest({"orders": second["orders"]})
+            third = capture_server.do_order_fetch({"statuses": ["Ready to Ship"]})
+            capture_server.do_order_ingest({"orders": third["orders"]})
+            fourth = capture_server.do_order_fetch({"statuses": ["Ready to Ship"]})
+            every = {entry["orderNumber"] for entry in canned.window}
+            read = {row["number"] for row in third["orders"] + fourth["orders"]}
+            checks.equal(len(third["orders"]), 100, "control: a press over 130 held orders reads 100")
+            checks.ok(
+                read == every or third["remaining"] >= 30,
+                "A HELD ORDER PAST THE CAP IS READ ON THE NEXT PRESS, OR THE PRESS COUNTS IT AS "
+                "NOT READ: else the same hundred are read for ever",
+                f"two presses read {len(read)} of {len(every)}; the first says {third['remaining']} left",
+            )
+
         # ---- and a new order that did not answer is asked again, ahead of the held ones
         canned.window[:] = portal_window(["Ready to Ship"] * 102)
         later = canned.window[100:]
@@ -6088,6 +6104,31 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
                 (3, asked, []),
                 "an outage that reads nothing names each order it asked",
             )
+
+    # A press that ends early never leaves a canceled order open in silence: the held order that
+    # moved is read, or named as not checked. It sits behind the new orders in the window.
+    for label, fault, broken in (
+        ("control, two new orders that do not answer", TimeoutError("timed out"), 2),
+        ("three new orders that do not answer", TimeoutError("timed out"), 3),
+        ("a rate limit on the first new order", 429, 1),
+    ):
+        with order_portal(portal_window(["Ready to Ship"] * 4)) as canned:
+            entries = list(canned.window)
+            held = entries[3]["orderNumber"]
+            canned.window[:] = entries[3:]
+            with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+                capture_server.do_order_ingest({"orders": press()["orders"]})
+                entries[3]["orderStatus"] = "Canceled"
+                canned.window[:] = entries
+                canned.faults = {entry["orderNumber"]: fault for entry in entries[:broken]}
+                fresh_hosts()
+                got = answers(checks, press, f"{label}: the press answers")
+                said = {row["number"]: row["status"] for row in (got or {}).get("orders", [])}
+                checks.ok(
+                    said.get(held) == "Canceled" or held in unread_of(got),
+                    f"{label}: the canceled held order is read again, or named as not checked",
+                    f"read {sorted(said)!r}, unread {sorted(unread_of(got))!r}",
+                )
 
 
 def check_order_sync_time(checks: Checks) -> None:
