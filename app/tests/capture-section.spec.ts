@@ -1789,20 +1789,15 @@ test.describe('Capture asks about a new section after a pause', () => {
     await expect(askFor(page, 15), 'a box change clears Not Now, so 15 cards asks again').toBeVisible()
   })
 
-  /** Presses Capture `n` times, each awaited to its saved answer by the count of capture POSTs. */
-  async function captureMany(page: Page, posts: unknown[], n: number): Promise<void> {
-    const target = posts.length + n
-    for (let i = posts.length; i < target; i += 1) {
-      await page.keyboard.press('c')
-      await expect.poll(() => posts.length, { message: `capture ${i + 1} reaches the server` }).toBe(i + 1)
-      await expect(page.locator('.capture-undo-row').first()).toBeVisible()
-    }
+  /** Presses Capture `n` times, each awaited to the card it lands as, `first` onward. A request on the
+   *  wire is not enough: Capture swallows a press while the save before it is still out. */
+  async function captureMany(page: Page, first: number, n: number): Promise<void> {
+    for (let card = first; card < first + n; card += 1) await captureAs(page, card)
   }
 
   test('a new section after Not Now is a fresh count: the ask comes back at 11 cards in it', async ({ page }) => {
     await page.clock.install()
     const wire = await open(page, { spans: sectionsHolding([5, 5, 13]) })
-    const posts = capturePosts(page)
     await captureAs(page, 24)
     await page.clock.runFor(10_000)
     await expect(askFor(page, 14)).toBeVisible()
@@ -1815,7 +1810,9 @@ test.describe('Capture asks about a new section after a pause', () => {
     await page.keyboard.press('s')
     await answered
     expect(wire.opens).toHaveLength(1)
-    await captureMany(page, posts, 11)
+    // The answer on the wire is not yet on the screen, and a press between the two sends no capture.
+    await expect(page.locator('.capture-section-note')).toContainText('from card 11')
+    await captureMany(page, 11, 11)
     await page.clock.runFor(10_000)
     await expect(askFor(page, 11), 'the new section 3 holds 11 cards, and Not Now was for the old one').toBeVisible()
   })
@@ -1823,12 +1820,11 @@ test.describe('Capture asks about a new section after a pause', () => {
   test('Not Now leaves the note line empty, and the old receipt does not come back', async ({ page }) => {
     await page.clock.install()
     await open(page, { spans: sectionsHolding([5, 5, 13]) })
-    const posts = capturePosts(page)
     const answered = startsSection(page)
     await page.keyboard.press('s')
     await answered
     await expect(page.locator('.capture-section-note')).toContainText('from card')
-    await captureMany(page, posts, 11)
+    await captureMany(page, 24, 11)
     await page.clock.runFor(10_000)
     await expect(askFor(page, 11, 4)).toBeVisible()
 
@@ -2007,3 +2003,37 @@ test('Background Match: a failed first read shows Unavailable, a press re-reads,
   expect(sweep.on).toBe(true)
   await expect(page.locator('.capture-odo .bn-stat').filter({ hasText: 'matched' }).locator('.bn-stat-value')).toHaveText('3')
 })
+
+/* S UNDER A CAPTURE DIALOG STARTS NO SECTION: the person is answering a question about something else. */
+for (const dialog of ['Remove', 'Clear'] as const) {
+  async function dialogUp(page: Page) {
+    if (dialog === 'Remove') {
+      await page.getByRole('button', { name: 'Capture', exact: true }).click()
+      await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+    } else {
+      await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    }
+    const up = page.getByRole('heading', { name: dialog === 'Remove' ? 'Remove just this card?' : 'Clear the setup?' })
+    await expect(up).toBeVisible()
+    return up
+  }
+
+  test(`with the ${dialog} dialog open, S starts no new section`, async ({ page }) => {
+    const wire = await open(page)
+    const up = await dialogUp(page)
+    await page.keyboard.press('s')
+    await afterPaint(page)
+    await page.keyboard.press('Escape')
+    await expect(up).toBeHidden()
+    expect(wire.opens, `s started a new section behind the ${dialog} dialog`).toEqual([])
+  })
+
+  test(`control: once the ${dialog} dialog closes, S starts a section again`, async ({ page }) => {
+    const wire = await open(page)
+    const up = await dialogUp(page)
+    await page.keyboard.press('Escape')
+    await expect(up).toBeHidden()
+    await page.keyboard.press('s')
+    await expect.poll(() => wire.opens.length).toBe(1)
+  })
+}

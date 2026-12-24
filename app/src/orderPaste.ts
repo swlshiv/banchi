@@ -61,8 +61,12 @@ import type { OrderIngestOrder, OrderIngestLine } from './types'
  *  what to fix. Deliberately not `orders | null` — "it did not work" with no reason is what
  *  sends a person back to a console to guess. */
 export type PasteReading =
-  | { ok: true; orders: OrderIngestOrder[]; dropped: string[] }
+  | { ok: true; orders: OrderIngestOrder[]; dropped: string[]; refused: RefusedOrder[] }
   | { ok: false; problem: string }
+
+/** An order in the paste that is left out, beside the ones that are sent. `number` is '' where the
+ *  order has none to name it by, and `reason` then says which one it was. */
+export type RefusedOrder = { source: string; number: string; reason: string }
 
 /** The source stamped on an order that does not name one.
  *
@@ -211,7 +215,7 @@ function readOrder(entry: unknown, position: number, dropped: Set<string>): Orde
     return { ok: false, problem: `Order ${number} has no lines list. It should carry "lines": [ … ], one entry per thing bought.` }
   }
   if (rawLines.length === 0) {
-    return { ok: false, problem: `Order ${number} has an empty lines list. There is nothing to pull.` }
+    return { ok: false, problem: `Order ${number} has an empty lines list.` }
   }
 
   const lines: OrderIngestLine[] = []
@@ -292,14 +296,26 @@ export function readPaste(text: string): PasteReading {
     return { ok: false, problem: 'That paste holds no orders. Copy the whole order, from its opening brace.' }
   }
 
+  /* EACH ORDER IS READ ON ITS OWN: a bad one is named and the others are still sent. With none
+     readable the paste is refused in the first one's words. */
   const orders: OrderIngestOrder[] = []
+  const refused: RefusedOrder[] = []
   for (const [position, entry] of entries.entries()) {
     const reading = readOrder(entry, position, dropped)
-    if (!reading.ok) return { ok: false, problem: reading.problem }
-    orders.push(reading.order)
+    if (reading.ok) orders.push(reading.order)
+    else {
+      const named: Record<string, unknown> = isRecord(entry) ? entry : {}
+      refused.push({
+        source: requiredText(named['source']) ?? DEFAULT_ORDER_SOURCE,
+        number: requiredText(named['number']) ?? '',
+        reason: reading.problem,
+      })
+    }
   }
+  const first = refused[0]
+  if (orders.length === 0 && first !== undefined) return { ok: false, problem: first.reason }
 
   /* Sorted and de-duplicated: a list of dropped keys is read, not walked in feed order, and
    * four orders carrying the same buyer field should say `buyer` once. */
-  return { ok: true, orders, dropped: [...dropped].sort() }
+  return { ok: true, orders, dropped: [...dropped].sort(), refused }
 }

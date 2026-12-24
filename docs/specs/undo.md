@@ -35,9 +35,24 @@ one thing in the product. `kit/undo.ts`'s `useUndoHotkey` is the one primitive t
 kit-adoption` fails a screen that binds `U` itself. Pricing's price field keeps a field-scoped `U` for
 typing. That exception is listed in `scripts/kit-adoption-allow.json`.
 
+A screen's keys are silent under a sheet, dialog, drawer or full-size photo (`useScreenKeys` in
+`app/src/kit/overlay.tsx`). A key that names a layer as the screen's own (`ownLayer`) is still heard under it,
+and the screen decides what it does there. The walk's card sheet on a narrow screen keeps the walk's keys and
+`U`. Review's queue drawer keeps `U` alone, because it draws the receipts `U` takes back.
+
+On a screen that arms `useUndoHotkey`, `U` under any other layer presses the newest `Undo` a toast on screen
+still offers, because a toast draws above every layer. With no such toast it does nothing, and it never reaches
+the screen's own write behind the layer. Capture's `U` is its trigger's key (`app/src/trigger.ts`
+`manualTrigger`), not this hook: under a layer it does nothing, with a toast or without.
+
 Rank decides the fast path. Rank never decides which rows draw a control. `U` and a toast's own Undo reach
 only the newest reversible write. Every sold row keeps its own Undo until that write is built on. This
-holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works the same way. Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo
+holds on Inventory and on Cards to pull. Fulfillment's "Pulled today" list works the same way, and a pull from an
+earlier day keeps its row and its Undo under "Pulled earlier".
+On Cards to pull, `U` takes the sale on the receipt where that sale can be undone. That is the newest sale, except
+after a refused Undo put an older sale's receipt back on the sheet.
+There, a `U` that takes back a sale the open receipt does not name puts up a receipt that names that card.
+Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
 way, as the walk does (§10).

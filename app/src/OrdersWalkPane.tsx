@@ -19,12 +19,11 @@
  * one press (Mark sold / Undo) `CardLocations`'s own `renderAction` slot calls per copy.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, overlayOpen, Pill, QueuedNote } from './kit'
+import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
 import { dismissToast, toast } from './kit/toast'
 import { sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel } from './orderView'
 import { SectionTitle } from './SectionTitle'
-import { isEditableTarget } from './keys'
 import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
 import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSale, walkPlan } from './server'
@@ -127,12 +126,16 @@ function soldAgainstOf(take: WalkPlanTake, soldKeys: ReadonlySet<string>, homedK
  *  8" implied 7 more copies waited elsewhere, and none did. Where `owed` outruns `onHand`,
  *  `of` is capped at what is really here and `short` carries the gap, so the row can say "7
  *  short" instead of a wrong count (the owner's wording ruling, 2026-09-25: "say what's short
- *  but it's not intuitive to use so much verbiage"). */
+ *  but it's not intuitive to use so much verbiage").
+ *
+ *  A SHIPPED ORDER IS NEVER SHORT (D63): `shippedBySku` is its share of `owedBySku`, walked and
+ *  picked like the rest but left out of `short`. */
 export function pickFigureOf(
   take: WalkPlanTake,
   owedBySku: ReadonlyMap<string, number>,
   soldKeys: ReadonlySet<string> = NO_SOLD,
   homedKeys: ReadonlySet<string> = NO_SOLD,
+  shippedBySku: ReadonlyMap<string, number> = NO_SHIPPED,
 ): { readonly of: number; readonly short: number; readonly total: number; readonly here: number; readonly done: boolean } {
   /* A SOLD COPY IS NOT STILL TO PICK AND NOT ON HAND: `groupOf` keeps every take copy (the rows draw sold ones), so a
      caller that holds the walk's `soldKeys` passes them and this nets them out of every figure below. With none passed
@@ -156,10 +159,11 @@ export function pickFigureOf(
   /* `done`: every copy this take wanted has been sold this walk, so nothing is left to pick for it. `owedBySku` is the
      server's figure and lags the walk's own sales until the orders re-read, so it must not read as "short" here. */
   const done = take.wanted > 0 && wantedLeft === 0
-  return { of, short: Math.max(0, owed - onHand), total: of, here, done }
+  return { of, short: Math.max(0, owed - (shippedBySku.get(take.sku) ?? 0) - onHand), total: of, here, done }
 }
 
 const NO_SOLD: ReadonlySet<string> = new Set()
+const NO_SHIPPED: ReadonlyMap<string, number> = new Map()
 
 /** EVERY FIGURE A TAKE'S PICK CHIP CAN SHOW AS THE WALK SELLS ITS COPIES (D313). A sale removes one copy from the take's
  *  unsold set, and which kind it is decides whether the chip gains a "here" or "short" pill: a copy this stop reaches, a
@@ -170,6 +174,7 @@ export function reachablePickFigures(
   take: WalkPlanTake,
   owedBySku: ReadonlyMap<string, number>,
   homedKeys: ReadonlySet<string>,
+  shippedBySku?: ReadonlyMap<string, number>,
 ): ReturnType<typeof pickFigureOf>[] {
   const here = take.copies.filter((copy) => copy.here)
   const other = take.copies.filter((copy) => !copy.here && homedKeys.has(copy.key))
@@ -183,7 +188,7 @@ export function reachablePickFigures(
       if (o > 0) sold.add(other[o - 1]!.key)
       for (let s = 0; s <= spare.length; s++) {
         if (s > 0) sold.add(spare[s - 1]!.key)
-        out.push(pickFigureOf(take, owedBySku, sold, homedKeys))
+        out.push(pickFigureOf(take, owedBySku, sold, homedKeys, shippedBySku))
       }
       for (const copy of spare) sold.delete(copy.key)
     }
@@ -211,10 +216,11 @@ export function reachablePickPeak(
   owedBySku: ReadonlyMap<string, number>,
   homedKeys: ReadonlySet<string>,
   from: PickPeak = NO_PICK_PEAK,
+  shippedBySku?: ReadonlyMap<string, number>,
 ): PickPeak {
   let { plain, here, short, both } = from
   for (const take of takes) {
-    for (const f of reachablePickFigures(take, owedBySku, homedKeys)) {
+    for (const f of reachablePickFigures(take, owedBySku, homedKeys, shippedBySku)) {
       const elsewhere = !f.done && f.here < f.of
       const gap = f.done ? 0 : f.short
       if (elsewhere && gap > 0) both = { n: Math.max(both?.n ?? 1, f.total), here: Math.max(both?.here ?? 1, f.here), short: Math.max(both?.short ?? 1, gap) }
@@ -1322,42 +1328,36 @@ export function stepPickAndReveal(walk: OrderWalk, direction: 1 | -1): void {
   if (takeKey !== null) revealPick(takeKey)
 }
 
+/** The walk's own card sheet on a phone. It is the walk, so the walk's keys and `U` are heard under it. */
+export const WALK_SHEET = '.orders-card-sheet'
+
 /** THE WALK'S KEYS (the owner's redesign): `1`..`9` mark the 1st..9th copy of the CURRENT pick sold, in
  *  the order its rows are drawn, through the same press the button makes (`onSell`, so the same receipt,
  *  toast and Undo); `←` and `→` page to the previous and next pick. Never with a modifier (⌘←/⌘→ step the
- *  shell's workflow ring), never out of a text field, and a held digit sells once. */
+ *  shell's workflow ring), never out of a text field or under a layer, and a held digit sells once. */
 export function useWalkKeys(walk: OrderWalk): void {
-  const held = useRef(walk)
-  held.current = walk
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const now = held.current
-      if (now.rows.length === 0 || now.held) return
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      if (isEditableTarget(event.target)) return
-      /* A LAYER OVER THE WALK OWNS THE KEYBOARD (the lightbox, a dialog), as the shell's own keys
-         ask. The walk's own card sheet on a phone is not such a layer: it is the walk. */
-      if (overlayOpen() && document.querySelector('[data-bn-overlay]:not(.orders-card-sheet)') !== null) return
+  useScreenKeys(
+    (event) => {
+      if (walk.rows.length === 0 || walk.held || event.shiftKey) return
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
-        stepPickAndReveal(now, event.key === 'ArrowRight' ? 1 : -1)
+        stepPickAndReveal(walk, event.key === 'ArrowRight' ? 1 : -1)
         return
       }
       if (!/^[1-9]$/.test(event.key) || event.repeat) return
       /* THE PANE IS HIDDEN BELOW ITS BREAKPOINT until the sheet opens, and a key must not sell a copy nobody can see.
          The CSS decides when it is drawn, so ask the CSS: no second copy of the breakpoint here to drift. */
       const pane = document.querySelector('.orders-cardcol')
-      if ((pane === null || getComputedStyle(pane).display === 'none') && document.querySelector('.orders-card-sheet') === null) return
-      const line = currentLineOf(now)
+      if ((pane === null || getComputedStyle(pane).display === 'none') && document.querySelector(WALK_SHEET) === null) return
+      const line = currentLineOf(walk)
       if (line === null) return
-      const copy = groupOf(line.take, keyedCopiesOf(line, now.openSpares), now.facts, now.rawCards).copies[Number(event.key) - 1]
-      if (copy === undefined || now.soldKeys.has(copy.key) || copy.state === 'sold' || copy.state === 'retired') return
+      const copy = groupOf(line.take, keyedCopiesOf(line, walk.openSpares), walk.facts, walk.rawCards).copies[Number(event.key) - 1]
+      if (copy === undefined || walk.soldKeys.has(copy.key) || copy.state === 'sold' || copy.state === 'retired') return
       event.preventDefault()
-      now.onSell(copy, line.take)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+      walk.onSell(copy, line.take)
+    },
+    { repeats: true, ownLayer: WALK_SHEET },
+  )
 }
 
 /** The copies of a take that are not at its stop: spares the solver did not pick. */
@@ -1530,18 +1530,24 @@ export function WalkList({
   walk,
   hideSold,
   owedBySku,
+  shippedBySku,
   showBuyers,
   onPick,
   folded,
   onToggleSection,
+  emptySays,
 }: {
   readonly walk: OrderWalk
+  /** The one sentence for a walk with no section, where the caller has a truer one. */
+  readonly emptySays?: string | undefined
   /** Section keys folded to their header (the owner's fold press, held by `Orders.tsx`). */
   readonly folded: ReadonlySet<string>
   readonly onToggleSection: (key: string) => void
   readonly hideSold: boolean
   /** What the walked orders still want of each SKU, across every stop. The "of N". */
   readonly owedBySku: ReadonlyMap<string, number>
+  /** `pickFigureOf`'s: the part of `owedBySku` that shipped orders want. */
+  readonly shippedBySku: ReadonlyMap<string, number>
   readonly showBuyers: boolean
   /** LANE A5, Q4: on a phone, a tap opens the card in a sheet. `Orders.tsx` passes this only
    *  while its own column reads narrow — `WalkList` never reads a width itself. Undefined at a
@@ -1587,7 +1593,7 @@ export function WalkList({
     )
   }
   if (walk.sections.length === 0) {
-    return <p className="orders-walk-empty bn-muted">No copy of these cards is on hand.</p>
+    return <p className="orders-walk-empty bn-muted">{emptySays ?? 'No copy of these cards is on hand.'}</p>
   }
   return (
     <ul className="orders-walk-list" aria-label="The cards to pick, in the order the boxes are walked">
@@ -1602,7 +1608,7 @@ export function WalkList({
             {isFolded ? null : <ul className="orders-walk-rows">
               {shown.map((line) => {
                 const done = pickedAllOf(line, walk.soldKeys, walk.homedKeys)
-                const figure = pickFigureOf(line.take, owedBySku)
+                const figure = pickFigureOf(line.take, owedBySku, undefined, undefined, shippedBySku)
                 const current = line.rows.some((row) => row.rowKey === walk.current)
                 const slots = line.rows.map((row) => row.copy.place.card).filter((card): card is number => card !== null)
                 const next = line.rows.find((row) => !walk.soldKeys.has(row.copy.key)) ?? line.rows[0]

@@ -3277,7 +3277,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       rest: function () { return barNew({ link: true }) },
       now: function () { return '<div class="mk-toastwrap">' + barNew({ link: true }) +
         '<div class="mk-lane"><div class="bn-toast bn-toast-ok mk-new" role="status">' + icon('check').replace('class="bn-icon"', 'class="bn-icon bn-toast-icon"') +
-        '<div class="bn-toast-text"><div class="bn-toast-title">The prices in that send are live</div><div class="bn-toast-body">Banchi checks TCGplayer again after the wait.</div></div></div></div></div>' } },
+        '<div class="bn-toast-text"><div class="bn-toast-title">The prices in that send are live</div></div></div></div></div>' } },
     { id: 'unconfirmed', tab: 'Read view: unconfirmed', head: 'Read view: TCGplayer did not confirm these prices',
       why: 'The server answered send_unknown, or the check found the send still unconfirmed. These are today\u2019s words. Send is now held, and the one control checks.',
       todayText: 'The words are right. Send stays on.', todayTags: ['Send stays on'],
@@ -3383,7 +3383,12 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
     document.getElementById('mk-check').hidden = true
     if (p.get('w') === '820' && window.innerWidth > 860) {
       var inner = new URLSearchParams(p); inner.delete('w')
-      main.innerHTML = '<iframe class="mk-frame" title="The page at 820 wide" height="' + (p.get('s') && p.get('s') !== 'all' ? 900 : 5200) + '" src="' + location.pathname.split('/').pop() + '#' + inner.toString() + '"></iframe>'
+      var frame = document.createElement('iframe')
+      frame.className = 'mk-frame'
+      frame.title = 'The page at 820 wide'
+      frame.height = p.get('s') && p.get('s') !== 'all' ? 900 : 5200
+      frame.src = '#' + inner.toString()
+      main.replaceChildren(frame)
       return
     }
     var want = p.get('s') || 'all'

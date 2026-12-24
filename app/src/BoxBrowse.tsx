@@ -1,4 +1,4 @@
-import { relativeDate } from './dates'
+import { sinceText, toDate } from './dates'
 import { count } from './kit/dataRules'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
@@ -66,7 +66,7 @@ import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
-import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, overlayOpen, useHeld, type PickGroup, type SortValue } from './kit'
+import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import type { FilterFacet, FilterValue, PickOption } from './kit/data'
 import { queryTokens } from './kit/match'
@@ -670,9 +670,9 @@ function openQuestion(
   return inParked === undefined ? null : { entry: inParked, queue: 'parked' }
 }
 
+/** The day the card has waited since, the one Review says. */
 function waitingFor(firstSeen: string): string {
-  const at = Date.parse(firstSeen)
-  return Number.isNaN(at) ? 'unknown age' : relativeDate(at)
+  return toDate(firstSeen) === null ? 'unknown age' : `Since ${sinceText(firstSeen)}`
 }
 
 /** The box named on the hash — `#/inventory?box=3`, the way the home screen links here. */
@@ -1298,20 +1298,19 @@ export function BoxBrowse({
   const deletedKeys = useMemo(() => (buried === null ? [] : buriedKeys(buried)), [buried])
   const shownDeletedKey =
     deletedKey !== null && deletedKeys.includes(deletedKey) ? deletedKey : (deletedKeys[0] ?? null)
-  useEffect(() => {
-    if (shelf !== 'deleted' || deletedKeys.length === 0) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
+  useScreenKeys(
+    (event) => {
+      if (shelf !== 'deleted' || deletedKeys.length === 0) return
       const step = STEPS.find((candidate) => candidate.key === event.key)
       if (step === undefined || isTyping(event.target)) return
       event.preventDefault()
       const at = Math.max(0, deletedKeys.indexOf(shownDeletedKey ?? ''))
       const next = deletedKeys[Math.min(deletedKeys.length - 1, Math.max(0, at + step.delta))]
       if (next !== undefined) setDeletedKey(next)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [shelf, deletedKeys, shownDeletedKey])
+    },
+    /* `isTyping` judges the field here: a focused checkbox still lets the walk step. */
+    { repeats: true, inFields: true },
+  )
   useEffect(() => {
     if (shelf !== 'deleted') return
     const current = mapRef.current?.querySelector('.browse-list [aria-current="true"]')
@@ -1770,24 +1769,18 @@ export function BoxBrowse({
   )
 
   /* The arrow keys, armed on the window so the walk needs no click to arm it. Auto-repeat is
-   * the feature: holding Right walks the box. */
-  useEffect(() => {
-    if (visible.length === 0) return
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
+   * the feature: holding Right walks the box. A screen key, so it never steps under a layer. */
+  useScreenKeys(
+    (event) => {
+      if (visible.length === 0) return
       const step = STEPS.find((candidate) => candidate.key === event.key)
       if (step === undefined) return
       if (isTyping(event.target)) return
-      /* An open layer (the Which Card? pick, a sheet) owns the keyboard: the walk does not step under it. */
-      if (overlayOpen()) return
       event.preventDefault()
       stepSelection(step.delta)
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, stepSelection])
+    },
+    { repeats: true, inFields: true },
+  )
 
   /* Keep the selected row where it can be seen — within the rail, never by scrolling the page. */
   useEffect(() => {

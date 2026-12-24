@@ -1082,10 +1082,11 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
      * the remedy, is never delivered to the page.
      *
      * `GET /status` settles it, and it is the one probe that can: no custom headers, so it
-     * is a SIMPLE request and exempt from preflight, and reads are ungated and answered
-     * `Access-Control-Allow-Origin: *` (D43). It therefore answers whenever the server is up
-     * AT ALL — including from an origin that may not write. An answer here means the server
-     * is alive and it is this ADDRESS that is being refused.
+     * is a SIMPLE request and exempt from preflight, and it is the one read answered
+     * `Access-Control-Allow-Origin: *` to every origin (D43). It therefore answers whenever the
+     * server is up AT ALL — including from an origin that may not write. An answer here means the
+     * server is alive and it is this ADDRESS that is being refused. A read can also land here
+     * when its connection dropped, so a read's sentence does not say the address is refused.
      *
      * The distinction is worth a round trip on a path that has already failed, because the
      * two remedies point at different places. `unreachable` sends the operator to start a
@@ -1095,10 +1096,14 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
+      const read = (init?.method ?? 'GET') === 'GET'
       throw new ServerError(
         'origin_blocked',
-        'The server is running, but it will not accept changes from this address. Nothing was saved. ' +
-          'Open the app at the address the Mac shows.',
+        read
+          ? 'The server is running, but this page could not read from it. Try again. ' +
+              'If it happens again, open the app at the address the Mac shows.'
+          : 'The server is running, but it will not accept changes from this address. Nothing was saved. ' +
+              'Open the app at the address the Mac shows.',
         0,
       )
     }
@@ -4345,9 +4350,9 @@ export async function walkPlan(keys: readonly string[], cost?: string): Promise<
  * being stored with the extra fields trimmed.
  *
  * A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE and answers `wrote_nothing: true`.
- * Refusals worth branching on: `orders_required` (an empty list, which is not the same
- * answer as "learned nothing"), `too_many_orders`, `duplicate_line` (409 — two lines sharing
- * a SKU would make "how many have we pulled" a question with two answers), and
+ * Each order is stored on its own: one carrying a SKU on two lines is named in `unread` and the
+ * rest are stored. Refusals worth branching on: `orders_required` (an empty list, which is not the
+ * same answer as "learned nothing"), `too_many_orders`, and
  * `order_key_invalid`, whose only real cause is a colon in the SOURCE.
  */
 export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise<IngestResult> {
@@ -4369,8 +4374,8 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
  * FREE, AND IT IS NOT THE MONEY GATE. `POST /pipeline/identify` is still the one route in
  * this product that can cause a charge. This is a read against
  * `order-management-api.tcgplayer.com` with the session cookie already in `.env` — the same
- * account session `fetchExport` uses one host over — and it writes nothing at all, not even
- * the ledger.
+ * account session `fetchExport` uses one host over — and it stores no order. It writes nothing but
+ * the time of a complete check that brought no order (`_note_order_sync`).
  *
  * IT ANSWERS EXACTLY WHAT `ingestOrders` TAKES, so the result's `orders` array is sent on
  * unaltered. That is the shape's whole purpose: no adapter between the two, and the fetch
@@ -4379,10 +4384,10 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
  * TWO PRESSES SINCE D91, BECAUSE ONE NEVER WORKED ON THIS ACCOUNT: the three-month window
  * holds 370 orders against a detail cap of 100, and the single-body fetch was refused on every
  * press. `previewOrders` below walks the cheap search pages and counts the window by status;
- * this call details only the `statuses` the operator ticked — the strings the preview returned,
- * verbatim, no vocabulary on either side — and, with `skip_known`, only the orders the ledger
- * does not already hold at that status. Past the transport's cap the rest comes back as
- * `remaining`, and the next press picks it up.
+ * this call details new orders only at the `statuses` the operator ticked — the strings the
+ * preview returned, verbatim, no vocabulary on either side — and every held order whose status
+ * moved, at any status. With `skip_known` it skips the held ones that did not move. Past the
+ * transport's cap the rest comes back as `remaining`, and the next press picks it up.
  *
  * `range` is one of the transport's `KNOWN_RANGES`; omit it for its default. Refusals worth
  * branching on are the transport's own codes — `order_cookie_missing`,
@@ -4612,8 +4617,9 @@ export async function closeLines(
   })) as OrderCloseResult
 }
 
-/** `closeLines`' reversal. It reopens only the lines it names — a sibling the same press never
- *  touched stays exactly as it was. */
+/** `closeLines`' reversal, and the reversal of every bulk close: the lines in its `closed`. It
+ *  reopens only the lines it names, however many, so a line closed earlier stays as it was, and it
+ *  touches no count, so a line that was also hand-filled keeps its fill. */
 export async function reopenLines(
   lines: readonly { source: string; number: string; sku: string }[],
 ): Promise<OrderCloseResult> {
@@ -4624,18 +4630,6 @@ export async function reopenLines(
       lines: lines.map((l) => ({ source: l.source, number: l.number, sku: l.sku })),
       undo: true,
     }),
-  })) as OrderCloseResult
-}
-
-/** `closeOrders`' reversal. Puts the orders back on the open list exactly as they were; it
- *  touches no count, so a line that was also hand-filled keeps its fill. */
-export async function reopenOrders(
-  orders: readonly { source: string; number: string }[],
-): Promise<OrderCloseResult> {
-  return (await request('/orders/close', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ orders: orders.map((o) => ({ source: o.source, number: o.number })), undo: true }),
   })) as OrderCloseResult
 }
 
@@ -4659,7 +4653,7 @@ export async function previewReconcileBacklog(cutoff?: string): Promise<Reconcil
 
 /**
  * Perform the backlog reconcile `previewReconcileBacklog` describes: close every candidate
- * order with `shipped_elsewhere`, claiming no copy. `closed` is exactly `reopenOrders`'
+ * order with `shipped_elsewhere`, claiming no copy. `closed` is exactly `reopenLines`'
  * argument shape, so the receipt's undo is that existing call and needs no new mechanism.
  *
  * NOT A RULE THAT RUNS ON EVERY FETCH — one explicit press, over the cutoff the operator saw
@@ -4748,8 +4742,8 @@ export async function undoPull(
  * PII passes through and is not persisted, so what comes back is a handle with a half-hour
  * TTL — not a run artefact, not a cache entry, not a log line. A server restart drops it,
  * and `make up` reloads on any Python edit under `server/`, so an edit during a session IS a
- * restart. Two devices do not share a batch either: the phone that read the export cannot
- * download the import file from the laptop.
+ * restart. Two devices do not share a batch either, and only the Mac downloads an import file
+ * (`file.downloads_here`).
  *
  * WHAT COMES BACK CARRIES NO BUYER. No name, no address, no city, no postcode — see
  * `ShippingRow` in types.ts, where the absence is the design. Those details cross this wire
@@ -4778,8 +4772,8 @@ export async function readShippingExport(upload: CsvUpload): Promise<ShippingBat
  * The same idiom as `runFileUrl` above and for the same argument: a CSV in a text area is
  * not a file anybody can import.
  *
- * It is a GET, so it is not behind the origin gate every write on this server sits behind —
- * which is why the batch id is 128 random bits rather than a counter.
+ * The server answers it to the Mac only. A browser shows nothing for a refused download, so a
+ * screen offers this link only where `file.downloads_here` is not false.
  */
 export function shippingFileUrl(batch: string, file: string): string {
   return `${base}/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`

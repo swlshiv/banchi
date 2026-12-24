@@ -136,7 +136,8 @@ export function markdownOutcome(status: SendsStatus | null, stamp: string): 'liv
   if (status.sends.some((send) => send.state === 'sending' || send.state === 'unknown')) return null
   const word = status.markdowns[stamp]
   if (word === 'sending' || word === 'unknown') return null
-  return word === 'live' ? 'live' : 'not_live'
+  /* NO WORD IS NO ANSWER, never "did not go live". */
+  return word ?? null
 }
 
 /** Run the check. `force` is the manual press, which runs with nothing due. */

@@ -1162,7 +1162,8 @@ export function SendCard({
   }, [live.checking, reloadOwed])
   const whyId = useId()
   const unreadId = useId()
-  /* A SEND STATUS THAT COULD NOT BE READ HOLDS EVERY PRESS THAT SENDS: what stands at TCGplayer is unknown. */
+  /* A SEND STATUS THAT COULD NOT BE READ HOLDS SEND AND EVERY RESEND: what stands at TCGplayer is unknown. The owed
+     take-off presses stay on. */
   const unread = live.unread !== null
   const [rereading, setRereading] = useState(false)
   const reread = async () => {

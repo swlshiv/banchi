@@ -21,9 +21,9 @@ times a day. Each start skips a refresh that finished today and a sweep that fin
 runs whichever is left. A failed refresh or a stopped sweep is not finished, so the next start runs
 it again. The sweep has no wall-clock cap and holds the Mac awake never; its pace reads a monotonic
 clock, so a sleep does not inflate it. A failed refresh skips the sweep and the log says so. A
-sweep that stops (a second throttle, a host that refused from the first sku) or an unreadable
-store is a failed `archive` step in the `#/pricing` note, still ends the job with exit 0, and the
-next run resumes without re-reading what is fresh. An answered pass that wrote no bucket is ok.
+sweep that ends 1 (the text of `cli/cmd_pricearchive.py` says when) is a failed `archive` step in the
+`#/pricing` note, still ends the job with exit 0, and the next run resumes without re-reading what
+is fresh.
 The sweep holds the refresh lock while it reads, so a "Refresh now" press mid-sweep is turned
 away. If the server holds that lock when the sweep starts, the sweep waits `LOCK_WAIT_S` and then
 skips tonight; the next start runs it. `make price-refresh` is a manual read: it passes `--now`
@@ -138,9 +138,9 @@ def sweep_archive(pricerefresh):
     """`archive sweep --write` over this checkout's store, saying into the job log, unless today's
     sweep finished. It holds `refresh_lock` while it reads, so a "Refresh now" press mid-sweep is
     turned away. A server refresh already holding the lock is waited for, `LOCK_WAIT_S` at most, and
-    then tonight's sweep is skipped (the next run of this job sweeps). Exit code 1 is a stop (a
-    second throttle, a host that refused from the first sku, an unreadable store the refresh just
-    read): written buckets stay, the `archive` step is not ok and the job still ends 0."""
+    then tonight's sweep is skipped (the next run of this job sweeps). When the sweep ends 1 (the
+    text of `cli/cmd_pricearchive.py` says when), written buckets stay, the `archive` step is not ok
+    and the job still ends 0."""
     from cli import cmd_pricearchive
 
     if pricerefresh.step_ok_today("archive"):
@@ -160,12 +160,13 @@ def sweep_archive(pricerefresh):
             return
         time.sleep(LOCK_POLL_S)
     if code:
-        log("archive sweep: stopped early (a throttle, a refused host, an unreadable store); "
+        log("archive sweep: not finished, stopped early or short of answers (a throttle, a refused "
+            "host, no answer from the price service, an unreadable store); "
             "buckets written so far are kept, the next run resumes")
     pricerefresh.note_step(
         "archive", not code,
         message="Price archive swept." if not code
-        else "Price archive sweep stopped early; buckets written so far are kept.",
+        else "Price archive sweep did not finish; buckets written so far are kept.",
     )
 
 

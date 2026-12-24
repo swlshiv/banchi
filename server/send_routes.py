@@ -2916,7 +2916,7 @@ def _markdown_skus(directory: Path) -> List[str]:
     return sorted(
         {
             tcgcsv.sku_cell(row)
-            for row in tcgcsv.read_export(directory / cmd_reprice.IMPORT).rows
+            for row in tcgcsv.read_export(directory / cmd_reprice.SENT).rows
         }
         - {""}
     )
@@ -2925,6 +2925,22 @@ def _markdown_skus(directory: Path) -> List[str]:
 def _markdown_unknown(record: Optional[dict]) -> bool:
     return bool(record and record.get("unknown") and not record.get("published_at")
                 and not (record.get("unknown") or {}).get("resolved"))
+
+
+def markdown_unconfirmed(stamp: str) -> bool:
+    """Has this mark-down a send that nobody confirmed yet: an unknown outcome, or a claim still held.
+    A send is refused `send_held` while it has one. The claim is read first (`_markdown_records`)."""
+    claim = Store().read().send_claims.get(f"{MARKDOWN_CLAIM}{stamp}")
+    record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp)
+    return _markdown_unknown(record) or (claim is not None and claim.live)
+
+
+def markdown_sent(directory: Path) -> List[str]:
+    """The SKUs a published mark-down sent (`sent.csv`), or none where it is not published or keeps no copy."""
+    record = pipeline_routes._read_push(directory) or {}
+    if not record.get("published_at") or not (directory / cmd_reprice.SENT).is_file():
+        return []
+    return _markdown_skus(directory)
 
 
 def do_markdown_send(stamp: str, payload: dict) -> dict:
@@ -2983,8 +2999,7 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
             f"These prices went live at {record['published_at']}. Nothing was sent.",
         )
     claim = f"{MARKDOWN_CLAIM}{stamp}"
-    earlier = Store().read().send_claims.get(claim)
-    if _markdown_unknown(record) or (earlier is not None and earlier.live):
+    if markdown_unconfirmed(stamp):
         # A LIVE CLAIM OF ITS OWN, WITH NO PRESS RUNNING, is a press that died: its outcome is
         # the check's to say, exactly as an unclear publish's is.
         raise PipelineRefusal(
@@ -2997,6 +3012,11 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
         record = None  # A RESOLVED, NOT-LIVE UPLOAD: this press starts a fresh one.
     if record is None:
         _markdown_fresh(directory)
+    # THE ROWS THIS PRESS SENDS ARE TAKEN ASIDE BEFORE ANYTHING READS THEM. An apply may rewrite
+    # `import.csv` while the press runs or while its send is held: the claim, the checks, the push
+    # and the check past the wait all read this copy.
+    sent = directory / cmd_reprice.SENT
+    shutil.copyfile(directory / cmd_reprice.IMPORT, sent)
     skus = _markdown_skus(directory)
     with Store().write() as writable:
         conflicts = writable.send_claims.overlap(skus, excluding=claim)
@@ -3046,15 +3066,13 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
         if left:
             # THE FILE IS WHAT IS PUSHED (`tcg_import.rows_from_csv`), so a row left out leaves
             # the file too. The check past the wait then compares only what went.
-            current = tcgcsv.read_export(directory / cmd_reprice.IMPORT)
+            current = tcgcsv.read_export(sent)
             tcgcsv.write_csv(
-                directory / cmd_reprice.IMPORT,
+                sent,
                 current.header,
                 [row for row in current.rows if tcgcsv.sku_cell(row) in keep],
             )
-        rows = tcg_import.rows_from_csv(
-            (directory / cmd_reprice.IMPORT).read_text(encoding="utf-8")
-        )
+        rows = tcg_import.rows_from_csv(sent.read_text(encoding="utf-8"))
         # FROM HERE AN UPLOAD MAY EXIST AT TCGPLAYER, whether or not its id comes back.
         progress["pushing"] = True
         try:
@@ -3143,7 +3161,7 @@ def _markdown_judge(directory: Path, live_path: Path) -> Tuple[set, List[dict]]:
         ) from None
     named: Dict[str, tuple] = {}
     candidates: Dict[str, tuple] = {}
-    for row in tcgcsv.read_export(directory / cmd_reprice.IMPORT).rows:
+    for row in tcgcsv.read_export(directory / cmd_reprice.SENT).rows:
         sku = tcgcsv.sku_cell(row)
         if not sku:
             continue
@@ -3360,7 +3378,7 @@ def do_markdown_dismiss(stamp: str, payload: dict) -> dict:
 
 
 def _markdown_word(record: dict) -> Optional[str]:
-    """What a mark-down's own record says of its press, or None where nothing says it went anywhere."""
+    """What a mark-down's own record says of its press, or None where nothing says either way."""
     if _markdown_unknown(record):
         return "unknown"
     if record.get("published_at"):
@@ -3376,19 +3394,30 @@ def _markdown_records(words: Optional[Dict[str, str]] = None) -> List[Tuple[str,
     publish, which wrote no receipt saying so (the round-2 review, F2).
 
     `words`, when passed, is filled for the screen: `sending`, `unknown`, `live` or `not_live` by
-    stamp, for every mark-down that has a word. A stamp absent from it sent nothing.
+    stamp. A stamp absent from it has no answer, and the screen keeps a held send held.
+
+    THE CLAIMS ARE READ BEFORE THE RECORDS. A press writes its record and then releases its
+    claim, so a claim already gone means the record read after it says what happened. In the
+    other order, a press that finished between the two reads would show neither.
     """
     out: List[Tuple[str, Optional[datetime]]] = []
     seen = set()
+    claims = Store().read().send_claims
+    held = claims.live(strict=False)
+    unreadable = set(claims.unreadable())
     for stamp in pipeline_routes._stamps():
-        record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp)
+        directory = pipeline_routes._markdowns_dir() / stamp
+        record = pipeline_routes._read_push(directory)
+        garbled = record is None and (directory / pipeline_routes.PUSH_RECORD).exists()
         if _markdown_unknown(record) or _markdown_unchecked(record):
             out.append((stamp, store_clock.parse((record or {}).get("check_after"))))
             seen.add(stamp)
         word = _markdown_word(record or {})
-        if words is not None and word is not None:
-            words[stamp] = word
-    for claim in Store().read().send_claims.live(strict=False):
+        # NO CLAIM AND NOTHING PUBLISHED is a mark-down that did not go live. A claim or a receipt
+        # that will not parse could say otherwise, so the stamp gets no word.
+        if words is not None and not garbled and f"{MARKDOWN_CLAIM}{stamp}" not in unreadable:
+            words[stamp] = word or "not_live"
+    for claim in held:
         if claim.kind != sendclaims.KIND_MARKDOWN or not claim.stamp.startswith(MARKDOWN_CLAIM):
             continue
         stamp = claim.stamp[len(MARKDOWN_CLAIM):]
@@ -3422,7 +3451,7 @@ def _price(text: str) -> Optional[Decimal]:
 
 
 def _resolve_markdown(stamp: str, live_path: Path, now: datetime) -> None:
-    """A mark-down past its wait: did TCGplayer's prices become the file's?
+    """A mark-down past its wait: did TCGplayer's prices become the sent rows'?
 
     A HELD ONE: ALL MATCH means it went live, and the receipt says so. ANY DIFFERS means it did
     not, and the receipt is marked resolved so the next press starts a fresh upload. A PUBLISHED
@@ -3444,7 +3473,7 @@ def _resolve_markdown(stamp: str, live_path: Path, now: datetime) -> None:
                 _price(row.get(tcgcsv.PRICE_COLUMN) or ""),
                 str(row.get(tcgcsv.NAME_COLUMN) or ""),
             )
-            for row in tcgcsv.read_export(directory / cmd_reprice.IMPORT).rows
+            for row in tcgcsv.read_export(cmd_reprice.sent_rows(directory)).rows
             if tcgcsv.sku_cell(row)
         }
     except (OSError, ValueError, tcgcsv.MalformedCsv):
