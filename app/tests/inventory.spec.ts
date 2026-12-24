@@ -10253,7 +10253,7 @@ function withCaptureIds(answer: ReturnType<typeof searchAnswer>, cards: Cards): 
     ...answer,
     groups: answer.groups.map((group) => ({
       ...group,
-      copies: group.copies.map((copy) => ({ ...copy, capture_id: cards[copy.key]?.capture_id ?? null, cid: cards[copy.key]?.cid ?? null })),
+      copies: group.copies.map((copy) => ({ ...copy, capture_id: cards[copy.key]?.capture_id ?? null })),
     })),
   }
 }
