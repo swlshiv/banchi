@@ -47,6 +47,7 @@ import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './Card
 import { CardLocations, layoutsOf } from './CardLocations'
 import { Dialog as Overlay } from './kit/overlay'
 import { readPaste, foldedOrderKey, DEFAULT_ORDER_SOURCE } from './orderPaste'
+import { fetchOrderBatch } from './orderBatch'
 import { ORDER_FILL_RECEIPT, orderReasonLabel, orderReasonRemedy } from './orderReasons'
 import { rememberHideSold, rememberOrderFilter, storedHideSold, storedOrderFilter, type OrderFetchFilter } from './deviceMemory'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
@@ -126,7 +127,6 @@ import type {
   IngestResult,
   Inventory,
   InventoryCard,
-  NamesResult,
   OrderCloseReason,
   OrderCloseResult,
   OrderFillReason,
@@ -367,8 +367,9 @@ const UNREAD_NAMED = 3
 
 /** Each order a fetch or a paste could not take, by number, with why. One the store already holds
  *  is still there as it was, so it was not updated. An order with no number is named by `reason`.
- *  `queued`: the app is fetching again itself, so no remedy asks him to. */
-function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrder[]; readonly queued?: boolean }) {
+ *  `queued`: the app is fetching again itself, so no remedy asks him to. The send card lists the
+ *  orders its own fetch could not read with it too. */
+export function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrder[]; readonly queued?: boolean }) {
   const [all, setAll] = useState(false)
   if (orders.length === 0) return null
   /* An early end names every moved order it never asked, so past the first few they are counted on one
@@ -790,9 +791,9 @@ function aimOf(line: ResolvedLine, pick: PickRow): PullTarget | null {
  * ON HAND IS THE SERVER'S OWN RULE RESTATED, NOT A NEW ONE INVENTED HERE.
  * `pipeline/orders.py:_Draw.available` keeps a copy whose state is none of
  * `master.TERMINAL_STATES` — sold, retired, moved — and which is at a place at all, a pooled
- * card being a count rather than a location (D24). `Fulfillment.tsx:forSale` and
- * `Inventory.tsx:wantedOf` are the same sentence in TypeScript. Held against the owner's real
- * store, this reproduces the server's own `on_hand` figure on all 59 lines, exactly. */
+ * card being a count rather than a location (D24). `Fulfillment.tsx:forSale` is the same
+ * sentence in TypeScript. Held against the owner's real store, this reproduces the server's own
+ * `on_hand` figure on all 59 lines, exactly. */
 const GONE = new Set(['sold', 'retired', 'moved'])
 
 /** The store's on-hand copies keyed by sku, each already shaped as the pick it would have been —
@@ -1996,31 +1997,30 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           for (;;) {
             askingNext = batches > 0
             askingOrders = true
-            const found = await fetchOrders({
-              all_statuses: true,
-              skip_known: true,
-              ...(range === undefined ? {} : { range }),
+            const batch = await fetchOrderBatch({
+              range,
+              storeOrders: (orders) => ingestOrders(orders),
+              nameBuyers: (names) => nameOrders(names),
+              /* Asked after each call, so only the fetch itself counts as asking TCGplayer for orders. */
+              going: () => {
+                askingNext = false
+                askingOrders = false
+                return live.current
+              },
             })
-            askingNext = false
-            askingOrders = false
-            if (!live.current) return
+            if (batch === null) return
+            const { found, written, named } = batch
             batches += 1
             at = Date.now()
             const counted = found as OrdersFetched & FetchCounts
             const detailed = wireCount(counted.detailed) ?? found.orders.length
             detailedTotal += detailed
             if (batches === 1) skippedKnown = wireCount(counted.skipped_known) ?? 0
-            const written = found.orders.length === 0 ? null : await ingestOrders(found.orders)
-            if (!live.current) return
             if (written !== null) ingestTotal += written.added + written.changed
             /* A later batch that reads an order takes it off the list. */
             for (const one of found.orders) unread.delete(one.number)
             for (const one of [...(found.unread ?? []), ...(written?.unread ?? [])]) unread.set(one.number, one)
-            if (found.names.length > 0) {
-              const named = await nameOrders(found.names)
-              if (!live.current) return
-              namedTotal += (named as NamesResult).named
-            }
+            namedTotal += named?.named ?? 0
             remaining = wireCount(counted.remaining)
             /* A LIVE RECEIPT, DRAWN AFTER EVERY BATCH — not only at the end. The loop can run for
                several minutes on a real backfill and a receipt that appeared only on completion
