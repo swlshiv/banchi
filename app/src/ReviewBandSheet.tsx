@@ -241,7 +241,7 @@ export function BandSheet({
           {kind === 'unadopted' ? (
             <p className="rbs-pointer">
               Each waits for a TCGplayer price list for its game that has its set.{' '}
-              {readerOn ? 'The free reader then files it by itself.' : 'Turn on the reader to file it then.'} If the set named on the card is wrong,
+              {'The free reader then files it by itself.'} If the set named on the card is wrong,
               correct it there.
             </p>
           ) : null}

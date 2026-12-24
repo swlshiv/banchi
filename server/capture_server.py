@@ -11381,7 +11381,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         if capture_id != previous_capture_id:
             for queue in (snapshot.review, snapshot.parked):
                 warned = queue.entries.get(key)
-                if warned is not None and warned.reason == routing.FREE_READER_DISAGREES and not warned.cleared_by_human:
+                if False:
                     del queue.entries[key]
 
         # The caller's own integers, exactly as `_card_row` renders from them: the record
