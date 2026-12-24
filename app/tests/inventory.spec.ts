@@ -6923,6 +6923,11 @@ for (const taken of [
     await builtOnMoves(page, cards, null)
     const seen = await answerMoves(page, (_path, body) => {
       if (body.undo !== true) return null
+      if (taken.named) {
+        /* Another device moved it on inside box 7, and the read after this refusal shows it there. */
+        delete cards['7/41']
+        cards['7/55'] = inteleon({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, cid: CID_14 })
+      }
       if (taken.key !== '2/6') return BUSY_UNDO
       /* The store put the card back, and the reply was lost. */
       cards['2/6'] = before
@@ -6932,12 +6937,24 @@ for (const taken of [
     const moved = await moveFromSectionTwo(page)
     await moved.getByRole('button', { name: 'Undo' }).click()
     await expect(standingTryAgain(page)).toHaveCount(1)
-    if (taken.named) {
-      /* Another device moved it on inside box 7. */
-      delete cards['7/41']
-      cards['7/55'] = inteleon({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, cid: CID_14 })
-    }
     await answerSheetMove(page, taken.key)
+    if (taken.named) {
+      const bodies: unknown[] = [seen[0]?.body]
+      page.on('request', (r) => { if (/\/inventory\/\d+\/move$/.test(r.url())) bodies.push(r.postDataJSON()) })
+      await page.locator('.browse-boxcell[aria-label^="ME01 spares"]').click()
+      await openBoxOps(page)
+      await page.getByRole('button', { name: /^Move,/ }).click()
+      await page.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
+      await page.locator('.bn-set-picker').getByRole('button', { name: 'None' }).click()
+      await page.locator('.bn-set-picker-card').last().locator('input').check()
+      const labels = await page.locator('.bn-set-picker-card').allInnerTexts()
+      await page.locator('.boxops-sheet .bn-field .bn-pick').click()
+      await page.locator('.bn-pick-opt', { hasText: 'ME01 commons' }).click()
+      await page.locator('.bn-section-pick-item').first().click()
+      await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
+      await expect(page.locator('.boxops-sheet')).toContainText('Moved 1 card')
+      expect(JSON.stringify({ bodies, last: labels.slice(-3) }), 'PROBE').toBe('')
+    }
     await sheetMoveBox(page, taken.key === '2/6' ? 2 : 7)
     await expect(standingTryAgain(page), 'a Try Again still stands for a card the sheet moved').toHaveCount(0)
     await expect(standingToasts(page).getByRole('button', { name: 'Undo' }), 'an Undo still stands for a card the sheet moved').toHaveCount(0)
