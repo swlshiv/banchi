@@ -735,8 +735,9 @@ type AimedAt = { box: number; bid: number | null; section: SectionDetail | null 
 /** A box row, stamped with when the store was asked for it. */
 type BoxRow = BoxRecord & { readonly asked?: number }
 /** The section a write's answer named, held while the box row on screen was asked for before it (`at`).
- *  `next` is that section's next card, null where it cannot be known. */
-type PickAhead = { box: number; div: string; token: string; at: number; section: number | null; name: string | null; next: number | null }
+ *  `div` is null for a pick of the last section made meanwhile. `next` is that section's next card, null where it
+ *  cannot be known. */
+type PickAhead = { box: number; div: string | null; token: string; at: number; section: number | null; name: string | null; next: number | null }
 /** What a capture answer says of the section its card is in. */
 const sectionSaid = (card: CardSummary) => ({
   section: card.place.section ?? null,
@@ -1616,11 +1617,14 @@ export function CaptureScreen() {
   /* The newest read a held pick waits on brought nothing back: the Section row says so and asks again. */
   const [pickReadFailed, setPickReadFailed] = useState(false)
 
+  /* How many box reads are out: Ask Again stays drawn and busy while one is. */
+  const [boxReads, setBoxReads] = useState(0)
+
   /* THE WHOLE BOX LIST, READ. A failed read keeps the rows on screen. `wanted` is false once the caller no longer
      wants the answer. */
   const readBoxes = useCallback(
     async (wanted: () => boolean = () => true) => {
-      setPickReadFailed(false)
+      setBoxReads((n) => n + 1)
       try {
         const asked = nextAsk()
         const answer = await getBoxes()
@@ -1628,12 +1632,15 @@ export function CaptureScreen() {
         takeBoxes(answer.boxes, asked, true)
         setBoxesSeen(true)
         setBoxesFailed(false)
+        setPickReadFailed(false)
       } catch {
         // The field degrades to numbers. `boxesSeen` stays false on purpose — a restored box must
         // never be judged against a list that did not arrive.
         if (!wanted()) return
         setBoxesFailed(true)
         setPickReadFailed(true)
+      } finally {
+        setBoxReads((n) => n - 1)
       }
     },
     [nextAsk, takeBoxes],
@@ -2534,6 +2541,12 @@ export function CaptureScreen() {
       ? lastSection
       : (sectionsDetail.find((span) => span.div === selectedDiv) ?? lastSection)
 
+  /* A read that shows the pick is gone takes the unread word down: the row then says what to do. */
+  const pickGone = pickUndrawn && aheadNow === null
+  useLayoutEffect(() => {
+    if (pickGone) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
+  }, [pickGone])
+
   const pickedIsLast = pickedSection !== null && lastSection !== null && pickedSection.section === lastSection.section
 
   /** THE NEXT CARD NUMBER WITHIN THE PICKED SECTION — `start` is the section's own first card
@@ -2575,7 +2588,10 @@ export function CaptureScreen() {
         readBeforePick()
         return
       }
-      aheadRef.current = null
+      /* The last section has no key, so it can be picked off an older row. That row cannot say its next card,
+         so the pick stays undrawn until the box is read. */
+      const lagging = !answering && token === undefined ? pickAhead() : null
+      aheadRef.current = lagging === null ? null : { ...lagging, div: null, section: null, name: null, next: null }
       setSelectedDiv(div)
       setSectionPickNote(null)
       if (box === null) return
@@ -3283,7 +3299,12 @@ export function CaptureScreen() {
        * on a resume is exactly what happens here too. `event.repeat` is guarded so a
        * finger left on the bar cannot machine-gun the toggle. */
       if (event.key === ' ') {
-        if (event.repeat) return
+        /* A button the keyboard is on takes its own Space: one reached by keys, or one a stop put the keyboard
+           on. A button clicked by mouse does not, so Space stays the pause key after a click. */
+        const onButton =
+          event.target instanceof Element &&
+          event.target.matches('button:focus-visible, button.capture-reload, button.capture-resume')
+        if (onButton || event.repeat) return
         event.preventDefault()
         switchTrigger(triggerMode === 'motion' ? 'manual' : 'motion')
         return
@@ -3980,6 +4001,8 @@ export function CaptureScreen() {
         setFlash((prev) => prev + 1)
         if (card.created) setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
+        // A saved card ends the word that a section is still empty.
+        if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
         // Not the word about a pick pressed while this card was saving: that stands until the next press.
         if (onScreen) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? note : null))
         // A card saved in that box without the S: the cards behind it stay counted, and nothing asks for S.
@@ -4881,15 +4904,20 @@ export function CaptureScreen() {
 
   /* Takes a stop banner down, where a press can: Resume, or Close while a photo cannot be sent. */
   const closeHalt = () => {
+    if (halt !== null && halt.where !== 'section' && halt.lost === true && camera.lost) lostClosedRef.current = true
     setHalt(null)
     carryPassed()
     void loadStatus()
   }
 
+  /* A closed banner stays closed until the camera is back. */
+  const lostClosedRef = useRef(false)
+
   /* A LOST CAMERA IN MOTION MODE STOPS THE RUN. No card is at a shutter to fail on, and nobody at a
      feeder reads the viewfinder. */
   useEffect(() => {
-    if (!camera.lost || triggerMode !== 'motion' || halt !== null) return
+    if (!camera.lost) lostClosedRef.current = false
+    if (!camera.lost || triggerMode !== 'motion' || halt !== null || lostClosedRef.current) return
     setHalt({ where: 'camera', lost: true, code: null, text: '' })
   }, [camera.lost, triggerMode, halt])
   const lostHalt = halt !== null && halt.where !== 'section' && halt.lost === true
@@ -5887,7 +5915,6 @@ export function CaptureScreen() {
                   label="Close"
                   size="lg"
                   className="capture-resume capture-resume-go"
-                  disabled={!camera.ready}
                   aria-describedby="capture-lost-why"
                   onClick={closeHalt}
                 />
@@ -6617,7 +6644,11 @@ export function CaptureScreen() {
                   ) : (
                     <strong>
                       <span className="capture-list-part">
-                        {aheadNow.section === null ? 'Picked section' : `Section ${aheadNow.section}`}
+                        {aheadNow.div === null
+                          ? 'Last section'
+                          : aheadNow.section === null
+                            ? 'Picked section'
+                            : `Section ${aheadNow.section}`}
                       </span>
                       {aheadNow.name === null ? null : <span className="capture-list-part">{aheadNow.name}</span>}
                     </strong>
@@ -6667,7 +6698,14 @@ export function CaptureScreen() {
           />
           {/* Beside the row and not inside it: the row is itself a button. */}
           {boxUnread && openField !== 'section' ? (
-            <Button size="sm" className="capture-section-again" onClick={() => void readBoxes()}>
+            <Button
+              size="sm"
+              className="capture-section-again"
+              busy={boxReads > 0}
+              onClick={() => {
+                if (boxReads === 0) void readBoxes()
+              }}
+            >
               Ask Again
             </Button>
           ) : null}
