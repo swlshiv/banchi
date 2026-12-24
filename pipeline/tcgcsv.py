@@ -30,6 +30,7 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 import re
+import sys
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
@@ -161,27 +162,33 @@ def parse(data: bytes, source: Optional[Path] = None) -> Export:
     if data.startswith(codecs.BOM_UTF8):
         raise MalformedCsv("Unexpected UTF-8 BOM; the real export has none")
 
-    text = data.decode(ENCODING)
-    reader = csv.reader(io.StringIO(text, newline=""))
-    records = list(reader)
-    if not records:
+    data.decode(ENCODING)  # a file that is not UTF-8 is refused before any line of it is read
+    # The reader takes its lines from the bytes, which costs less CPU than a `StringIO` of the text.
+    reader = csv.reader(io.TextIOWrapper(io.BytesIO(data), encoding=ENCODING, newline=""))
+    first = next(reader, None)
+    if first is None:
         raise MalformedCsv("Empty file")
 
-    header = tuple(records[0])
+    # A price file is one version of a catalogue, so most of its cells are in other files too.
+    # `sys.intern` keeps one object for equal strings, over all files, and frees it when nothing
+    # holds it. Each row is built as its line is read: a list of every line, held until the end,
+    # costs CPU of its own, because the garbage collector walks it again and again.
+    header = tuple(map(sys.intern, first))
+    width = len(header)
     rows: List[Row] = []
-    for lineno, record in enumerate(records[1:], start=2):
-        if len(record) != len(header):
-            raise MalformedCsv(
-                f"Line {lineno}: {len(record)} fields, header has {len(header)}"
-            )
-        rows.append(dict(zip(header, record)))
+    for lineno, record in enumerate(reader, start=2):
+        if len(record) != width:
+            list(reader)  # a line the CSV reader itself refuses, further down, is what gets reported
+            raise MalformedCsv(f"Line {lineno}: {len(record)} fields, header has {width}")
+        rows.append(dict(zip(header, map(sys.intern, record))))
 
     return Export(header=header, rows=tuple(rows), source=source)
 
 
-# ponytail: 32 parsed exports, about 8x each file's size in memory (28 MB of exports on the
-# owner's disk is about 220 MB parsed). One entry per distinct path, so a store with more
-# than 32 exports re-parses the oldest on a scan; raise the bound or cache by bytes then.
+# ponytail: 32 parsed exports, about 3x their files' size in memory (on a copy of the store,
+# the 32 largest price files are 67 MB on disk and 187 MB parsed; one of 2 MB alone is 7 MB).
+# One entry per distinct path, so a store with more than 32 exports re-parses the oldest on a
+# scan; raise the bound or cache by bytes then.
 _CACHE_MAX = 32
 _cache: "OrderedDict[tuple, Export]" = OrderedDict()
 _cache_lock = threading.Lock()
