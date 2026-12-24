@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8df496fc1831116ddbb92904788a16313363c3e9
+Built from commit 3b714b53e4590f1e4ac5a38c0f0c795d4927d0e8
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -346,7 +346,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `114-waiting-scan-misses` | The shared waiting-page export (claude-settings skill `waiting-page`, `export_page.py`) scans each value before it writes the copy to this public repo's record branch. | [`docs/debts/114-waiting-scan-misses.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/114-waiting-scan-misses.md) |
 | `115-new-copy-tick-keyed-by-sku` | On `#/pricing`, the tick on a new copy under Needs You is keyed by SKU alone, so it survives a rule change or a refresh that moves the copy's price. | [`docs/debts/115-new-copy-tick-keyed-by-sku.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/115-new-copy-tick-keyed-by-sku.md) |
 | `118-commit-hook-skips-map-check` | The pre-commit hook does not run `make map-check`, so a code file added under `map.config.json`'s `mapPaths` with no `docs/map/` line commits clean and goes red only in `make check` and CI. | [`docs/debts/118-commit-hook-skips-map-check.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/118-commit-hook-skips-map-check.md) |
-| `119-stale-cache-fault-looks-like-id` | After a failed refetch, `pipeline/pricehistory.py` `Market`'s `get` and `group_id` serve the stale catalog list, so a set missing from that list raises `NotResolvable`, which `readings_for_rows` returns as an identification refusal without checking `serving_stale`. | [`docs/debts/119-stale-cache-fault-looks-like-id.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/119-stale-cache-fault-looks-like-id.md) |
 | `121-hold-take-off-no-posting` | A hold take-off row writes the live price into a send's file, and `price_postings` (D243, every posted price is recorded once) gets no row for it. | [`docs/debts/121-hold-take-off-no-posting.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/121-hold-take-off-no-posting.md) |
 | `122-save-slowdown-unattributed` | The save's whole-box reads were fixed and counted, but the owner's `POST /capture` lines of 2 to 4 seconds were not reproduced on a copy of the store, so part of that cost has no measured cause. | [`docs/debts/122-save-slowdown-unattributed.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/122-save-slowdown-unattributed.md) |
 | `123-lost-card-take-off-no-screen` | A card retired as `lost` cannot be taken off TCGplayer from the app. | [`docs/debts/123-lost-card-take-off-no-screen.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/123-lost-card-take-off-no-screen.md) |
