@@ -180,7 +180,7 @@ from store import submissions as claims  # noqa: E402
 from store.session import Snapshot  # noqa: E402
 
 BANCHI = REPO_ROOT / "banchi"
-CONSOLE = "console.log"
+CONSOLE = run_files.CONSOLE
 PID_FILE = run_files.PID_FILE
 
 # ONE RESOLVER, FOR THE PROCESS'S WHOLE LIFE (`D301`). `pipeline/stockimages.py`'s
@@ -839,10 +839,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         return None
     if pid <= 0:
         return None
-    try:
-        # `ProcessLookupError` is an `OSError`; naming both was redundant.
-        os.kill(pid, 0)
-    except OSError:
+    if not claims.process_alive(pid):
         return None
     return None if _record_written(run_dir) else pid
 
@@ -1205,9 +1202,25 @@ def _claim_rows() -> List[dict]:
                 "sample": sorted(sub.keys, key=claims.by_position)[:CLAIM_KEYS_SHOWN],
                 "capture_dir": sub.capture_dir,
                 "holder_alive": claims.holder_alive(sub),
+                "nothing_bought": _nothing_bought(sub),
             }
         )
     return rows
+
+
+def _nothing_bought(sub) -> bool:
+    """True only where the claim and its run's own record show that no send of these cards was taken,
+    so a release buys nothing twice. A record that cannot be read answers False."""
+    if not sub.run:
+        return True  # a press names its run on the claim before its first send
+    manifest = _manifest(files.runs_dir() / sub.run)
+    if not manifest:
+        return False
+    if sub.key_set <= set(manifest.get("not_sent") or []):
+        return True
+    taken = (manifest.get("batch_ids") or [])[int(manifest.get("batches_before") or 0):]
+    # `sending` is true where the process stopped inside a create. A run with no `sending` cannot say.
+    return manifest.get("sending") is False and not (taken or manifest.get("unconfirmed"))
 
 
 # ------------------------------------------------------------------------ the free reader
@@ -2557,6 +2570,10 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "batch_ids": manifest.get("batch_ids") or [],
         "collected": bool(manifest.get("collected")),
         "joined": bool(manifest.get("joined")),
+        # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
+        "unconfirmed": len(manifest.get("unconfirmed") or []),
+        # Cards whose send got no reply and which are not held for it: the run may be billed for them.
+        "may_be_billed": len(manifest.get("may_be_billed") or []),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "counts": manifest.get("counts") or {},
