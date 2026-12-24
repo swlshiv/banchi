@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from pipeline import games
 from store import clock, files, photos
@@ -116,7 +116,7 @@ class RunError(RuntimeError):
 
 
 def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return clock.central_day(clock.now()).isoformat()
 
 
 def _slug(text: str) -> str:
@@ -236,6 +236,37 @@ def describe_source(path) -> Dict[str, Any]:
         "sha256": sha256_of(path),
         "bytes": stat.st_size,
     }
+
+
+OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")  # the counts of a run whose read is not finished
+
+
+def in_flight(manifest: Dict[str, Any]) -> List[str]:
+    """The places of a create whose end the record does not hold, so the send may have gone. Empty once
+    the run noted how it ended.
+
+    A record with no `in_flight` key noted no create of its own, and its `sending` covers the wait for
+    the answers too. A batch id taken for it shows that the create ended and that a resume can collect
+    it. With no batch id, it names every place its send may have held."""
+    if not manifest.get("sending"):
+        return []
+    places = manifest.get("in_flight")
+    if places is None:
+        if len(manifest.get("batch_ids") or []) > int(manifest.get("batches_before") or 0):
+            return []
+        places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
+    return sorted(places)
+
+
+def written_before(written: Sequence, record: Optional[Dict[str, Any]]) -> bool:
+    """Whether a save of this run wrote an answer for the card a send record names (`sent_cards`).
+    `written` is the manifest's list of `(cid, capture_id)`, one for each row saved with an answer."""
+    if record is None:
+        return False
+    rows = {tuple(row) for row in written or []}
+    if "cid" in record:
+        return (record["cid"], record["capture_id"]) in rows
+    return any(cid == record["digest"] for cid, _ in rows)
 
 
 def _merge(base: Any, new: Any, disk: Any) -> Any:
@@ -584,12 +615,31 @@ def open_run(path) -> Run:
     return Run(directory=directory, manifest=manifest)
 
 
-def latest(root: Optional[Path] = None) -> Optional[Run]:
+def made_order(name: str, created_at: Optional[str]) -> Tuple[datetime, str]:
+    """The key that sorts runs from made first to made last: the manifest's `created_at`, then the
+    folder name. The name alone cannot answer this: it holds a calendar day and not a moment, and
+    that day may be ahead of a later folder's. A run with no readable stamp counts as oldest."""
+    return (clock.parse(created_at) or datetime.min.replace(tzinfo=timezone.utc), name)
+
+
+def made_last_first(root: Optional[Path] = None, pattern: str = "*") -> Iterator[Run]:
+    """The runs among the folders `pattern` names, from the one made last to the one made first
+    (`made_order`). A folder with no readable manifest is passed over."""
     base = Path(root) if root else files.runs_dir()
     if not base.is_dir():
-        return None
-    candidates = sorted(
-        (d for d in base.iterdir() if d.is_dir() and (d / MANIFEST).is_file()),
-        key=lambda d: d.name,
-    )
-    return open_run(candidates[-1]) if candidates else None
+        return
+    made = []
+    for directory in base.glob(pattern):
+        try:
+            manifest = files.read_json(directory / MANIFEST)
+        except (files.StoreError, OSError, ValueError):
+            continue
+        if manifest is not None:
+            made.append((made_order(directory.name, manifest.get("created_at")), directory))
+    for _, directory in sorted(made, reverse=True):
+        yield open_run(directory)
+
+
+def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
+    """The first of `made_last_first`: the run made last, or None."""
+    return next(made_last_first(root, pattern), None)

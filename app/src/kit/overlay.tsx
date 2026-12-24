@@ -192,6 +192,11 @@ export function useScreenKeys(onKey: (event: KeyboardEvent) => void, rules: Scre
   useLayoutEffect(() => listenScreenKeys((event) => latest.current(event), first.current), [])
 }
 
+/** True while every dimmed layer the stack can shade is open, so the shell opens no further one. */
+export function layersFull(): boolean {
+  return scrimmedStack.length >= MAX_LAYER_DEPTH
+}
+
 export type OverlayLayerOptions = {
   /** The layer is open. */
   readonly active: boolean
@@ -339,7 +344,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true):
 
 /* ---- focus given back ------------------------------------------------------------------------ */
 
-/** The page's own h1: where focus goes when the control that opened a layer is gone. */
+/** The page's own h1: where focus goes when the control that opened a layer is gone and no layer is open. */
 function pageHeading(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-bn-page-title]') ?? document.querySelector<HTMLElement>('main h1')
 }
@@ -354,6 +359,13 @@ function restore(opener: HTMLElement | null): void {
     if (opener !== null && document.contains(opener) && opener.closest('[inert]') === null) {
       opener.focus({ preventScroll: true })
       if (document.activeElement === opener) return
+    }
+    /* A layer still open takes the focus on its own panel. The page's heading is behind it, and the trap would
+       pull the focus from there to the layer's first control, its Close, where the next Enter closes the layer. */
+    const under = scrimmedStack[scrimmedStack.length - 1]
+    if (under !== undefined) {
+      under.focus({ preventScroll: true })
+      return
     }
     const heading = pageHeading()
     if (heading !== null) {

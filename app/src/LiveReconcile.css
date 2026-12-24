@@ -59,3 +59,10 @@
   font-size: var(--bn-fs-md);
   color: var(--bn-ink-3);
 }
+
+/* The report's sentences are longer than the sheet is wide, so its lines wrap: a warning or a
+   refusal is read whole with no sideways scroll. Named with `.run-console` so it wins that rule. */
+.run-console.livecheck-console {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -33,6 +33,8 @@ from unittest import mock
 from harness.tests import Checks
 from harness.tests.t7 import engine_sweep
 from harness.tests.t7.common import (
+    ARTICUNO_SKU,
+    identifications_for,
     FIXTURE_EXPORT,
     capture_payload,
     card_photo,
@@ -531,7 +533,8 @@ def check_one_run_across_restarts(checks: Checks) -> None:
 
     def sweep_runs() -> list:
         found = sorted(files.runs_dir().glob("*-match-sweep-*")) if files.runs_dir().exists() else []
-        return [len((runs.open_run(d).manifest.get("selection") or {}).get("keys") or []) for d in found]
+        return [len((runs.open_run(d).manifest.get("selection") or {}).get("keys") or [])
+                for d in found if (d / runs.MANIFEST).is_file()]
 
     with isolated_home():
         _seed_export()
@@ -542,6 +545,113 @@ def check_one_run_across_restarts(checks: Checks) -> None:
         checks.equal(sweep_runs(), [64], "4. a third worker fills the same run to 64 cards")
         sweep_new(2)
         checks.equal(sweep_runs(), [64, 2], "4. the next worker opens a new run: the full one is left alone")
+        # A folder's name holds a day, not a moment: the full run, made first, is named for a later day.
+        full = _sweep_runs()[0]
+        full.rename(full.with_name("2099-01-01-match-sweep-01"))
+        sweep_new(3)
+        resumed = sweep_runs()
+        checks.equal(resumed, [5, 64], "4. the next worker resumes the run made last, not the one named last")
+        if resumed == [5, 64]:  # the step below counts from that run
+            (files.runs_dir() / "2099-12-31-match-sweep-01").mkdir()
+            sweep_new(1)
+            checks.equal(sweep_runs(), [6, 64], "4. and passes over a folder that holds no manifest")
+
+    _one_run_per_game(checks)
+
+
+ACCEPTABLE = {"name": "Acceptable Losses", "number": "179/298", "printed_total": None, "finish": "unknown", "confidence": "high"}
+
+
+def _one_run_per_game(checks: Checks) -> None:
+    """A second game never breaks the queue: each game has its own `match-sweep` run, no card is set
+    aside, and the cards the two-game crash had set aside are read."""
+    from identify import sweep
+
+    def games_per_run() -> list:
+        cards = Store().read().inventory.cards
+        return sorted(
+            sorted({cards[k].game or "pokemon" for k in (_manifest(run).get("selection") or {}).get("keys") or []})
+            for run in _sweep_runs()
+        )
+
+    def swept(accepted: dict) -> str:
+        try:
+            _sweep(_results(accepted, accepted))
+        except Exception as caught:  # noqa: BLE001 — a worker that stops is the failure under test
+            return f"{type(caught).__name__}: {caught}"
+        return ""
+
+    with isolated_home():
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        first = [_shoot(ARTICUNO) for _ in range(3)]
+        checks.equal(swept({k: ARTICUNO for k in first}), "", "(control) a first game is matched")
+        second = [_shoot(ACCEPTABLE, hint="Origins", game="riftbound") for _ in range(3)]
+        checks.equal(swept({k: ACCEPTABLE for k in second}), "", "a second game shot next is matched: the worker does not stop")
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].state for k in second], [master.IDENTIFIED] * 3, "and its three cards are identified")
+        checks.equal(games_per_run(), [["pokemon"], ["riftbound"]], "and each game has its own match-sweep run")
+
+    def run_keys() -> dict:
+        return {run.name: sorted((_manifest(run).get("selection") or {}).get("keys") or []) for run in _sweep_runs()}
+
+    # One game with two runs of one day, then another game's run. A folder's name holds no moment, so the full
+    # run, made first, is named for a later day than the run made after it.
+    with isolated_home():
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        for count in (32, 32, 1):
+            swept({_shoot(ARTICUNO): ARTICUNO for _ in range(count)})
+        other = _shoot(ACCEPTABLE, hint="Origins", game="riftbound")
+        swept({other: ACCEPTABLE})
+        made = run_keys()
+        full = [name for name, keys in made.items() if len(keys) == 64]
+        second = [name for name, keys in made.items() if len(keys) == 1 and other not in keys]
+        checks.equal(
+            (len(made), len(full), len(second)), (3, 1, 1),
+            "(precondition) a full run, a second run of its game, and the other game's run",
+        )
+        if len(made) != 3 or len(full) != 1 or len(second) != 1:
+            return
+        later = "2099-01-01-match-sweep-01"
+        (files.runs_dir() / full[0]).rename(files.runs_dir() / later)
+        with Store().write() as snap:
+            for key in made[full[0]]:
+                snap.inventory.cards[key].run = later
+        made[later] = made.pop(full[0])
+        following = _shoot(ARTICUNO)
+        checks.equal(swept({following: ARTICUNO}), "", "the next card of the first game is matched")
+        made[second[0]] = sorted([*made[second[0]], following])
+        checks.equal(
+            run_keys(), made,
+            "the next card joins the run of its game made last, not the one named last; no run is made",
+        )
+
+    # What the crash left behind, in a store of its own, before any worker of this code has run: a card of the
+    # second game set aside, in the crash record's shape of that time.
+    with isolated_home():
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        first = _shoot(ARTICUNO)
+        late = _shoot(ACCEPTABLE, hint="Origins", game="riftbound")
+        sweep._write_json(
+            sweep.crash_path(),
+            {"model": sweep.MODEL_SHA256, "aside": {late: Store().read().inventory.cards[late].capture_id or ""}},
+        )
+        checks.ok(late in sweep.aside(), "(scope) the card is set aside, as the crash left it")
+        checks.equal(swept({first: ARTICUNO, late: ACCEPTABLE}), "", "the next worker runs")
+        checks.equal(
+            (Store().read().inventory.cards[late].state, late in sweep.aside()),
+            (master.IDENTIFIED, False),
+            "and a card the two-game crash set aside comes back and is identified",
+        )
+        # A card that crashes a worker from now on is still set aside, and stays so.
+        bad = _shoot(ACCEPTABLE, hint="Origins", game="riftbound")
+        sweep.mark_inflight({bad: Store().read().inventory.cards[bad].capture_id or ""})
+        sweep.settle_inflight(crashed=True)
+        checks.ok(bad in sweep.aside(), "(scope) a chunk of one that crashed is set aside by the sweep itself")
+        checks.equal(swept({}), "", "a further worker runs")
+        checks.ok(bad in sweep.aside(), "(control) and that card stays set aside")
 
 
 def check_join_record_recovery(checks: Checks) -> None:
@@ -688,6 +798,116 @@ def check_export_from_earlier_today_prices(checks: Checks) -> None:
                 checks.equal(int(priced.stat().st_mtime), stamp, "2. its pricing.json carries the export's mtime")
         reads = {r.at for r in Store().read().readings.entries.values()}
         checks.equal(reads, {stamp}, "2. and so does every market reading")
+
+    _match_fetches_each_product_line(checks)
+
+
+@contextmanager
+def _portal(refuse: tuple = ()):
+    """TCGplayer stood in for at `server/tcg_export.py`: the set list, and each category's export.
+    `refuse` names categories whose download fails. Yields the scopes asked for, in order."""
+    from server import pipeline_routes, tcg_export
+
+    asked: list = []
+    files_by_category = {3: FIXTURE_EXPORT, 89: RIFTBOUND_EXPORT}
+    sets = [{"Text": "SV09: Journey Together", "Value": "4242"}, {"Text": "SV08: Surging Sparks", "Value": "4141"}]
+
+    def fetch(scope):
+        asked.append((int(scope.category_id), sorted(int(i) for i in scope.set_ids)))
+        if int(scope.category_id) in refuse:
+            raise tcg_export.FetchRefusal("tcg_export_rejected", "TCGplayer refused that download.")
+        return Path(files_by_category[int(scope.category_id)]).read_bytes()
+
+    with mock.patch.object(pipeline_routes.tcg_export, "fetch", fetch), \
+            mock.patch.object(pipeline_routes.tcg_export, "filters", lambda _category, **_limit: {"Sets": sets}):
+        yield asked
+
+
+def _two_game_run(second_game: str) -> tuple:
+    """A run waiting to be matched: one Pokemon card and one card of `second_game`."""
+    from cli import runs
+
+    other = {
+        "riftbound": ("Origins", "Acceptable Losses", "179/298", None),
+        "pokemon_code": ("SV08", "Code Card", None, None),
+    }[second_game]
+    hint, name, number, total = other
+    a = _shoot(ARTICUNO)
+    b = _shoot(DUNSPARCE, hint=hint, game=second_game)
+    payload = identifications_for([(int(k.split("/")[0]), int(k.split("/")[1]), "Articuno", "161", None) for k in (a, b)])
+    payload["cards"][a].update(game="pokemon", set_hint="SV09")
+    payload["cards"][b].update(game=second_game, set_hint=hint)
+    payload["cards"][b]["identification"].update(name=name, number=number, printed_total=total)
+    run = runs.create("t7-two-games")
+    run.write_identifications(payload)
+    run.manifest["collected"] = True
+    run.save("collected")
+    return run, a, b
+
+
+def _match_fetches_each_product_line(checks: Checks) -> None:
+    """A run holding two games fetches one export per product line and matches once."""
+    from server import pipeline_routes
+
+    def pressed(run, what: str) -> dict:
+        try:
+            return pipeline_routes.do_run_match(run.name, {})
+        except Exception as caught:  # noqa: BLE001 — a raise is the failure under test
+            checks.ok(False, what, f"raised {type(caught).__name__}: {caught}")
+            return {}
+
+    with isolated_home():
+        from cli import runs
+
+        only = _shoot(ARTICUNO)
+        run = runs.create("t7-one-game")
+        payload = identifications_for([(*(int(n) for n in only.split("/")), "Articuno", "161", None)])
+        payload["cards"][only]["set_hint"] = "SV09"
+        run.write_identifications(payload)
+        run.manifest["collected"] = True
+        run.save("collected")
+        with _portal() as asked:
+            answer = pressed(run, "(control) a one-game run: the match runs")
+        checks.equal(
+            (answer.get("ok"), [category for category, _sets in asked]),
+            (True, [3]),
+            "(control) a one-game run fetches its export and matches, against the same stand-in",
+        )
+
+    with isolated_home():
+        run, a, b = _two_game_run("riftbound")
+        with _portal() as asked:
+            answer = pressed(run, "two product lines: the match runs")
+        checks.equal(
+            (answer.get("ok"), sorted(category for category, _sets in asked)),
+            (True, [3, 89]),
+            "two product lines: one export each is fetched and the match succeeds",
+        )
+        checks.equal(_manifest(run.directory).get("joined"), True, "two product lines: the run is joined")
+        checks.equal(Store().read().inventory.cards[a].sku, ARTICUNO_SKU, "two product lines: the Pokemon card has its product")
+
+    with isolated_home():
+        run, a, b = _two_game_run("riftbound")
+        with _portal(refuse=(89,)):
+            answer = pressed(run, "one failed download: the match answers")
+        problem = (answer.get("problem") or {})
+        checks.equal(
+            (answer.get("ok"), problem.get("code"), problem.get("step")),
+            (False, "tcg_export_rejected", "fetch"),
+            "one failed download: the run waits and the problem keeps the download's own code",
+        )
+        checks.equal(_manifest(run.directory).get("joined") in (None, False), True, "one failed download: nothing is joined")
+        checks.equal(Store().read().inventory.cards[a].sku, None, "one failed download: and no card is given a product")
+
+    with isolated_home():
+        run, a, b = _two_game_run("pokemon_code")
+        with _portal() as asked:
+            pressed(run, "two games of one product line: the match runs")
+        checks.equal(
+            asked,
+            [(3, [4141, 4242])],
+            "two games of one product line: one download, which covers the sets of both",
+        )
 
 
 def check_stale_chunk_opens_own_run(checks: Checks) -> None:

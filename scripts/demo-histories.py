@@ -30,7 +30,6 @@ import argparse
 import json
 import re
 import sys
-from datetime import date
 from pathlib import Path
 from typing import Dict, List
 
@@ -88,8 +87,10 @@ def demo_rows() -> Dict[str, dict]:
 
 
 def main() -> int:
+    from store import clock
+
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--date", default=date.today().isoformat(), help="the directory name")
+    parser.add_argument("--date", default=clock.central_day(clock.now()).isoformat(), help="the directory name")
     args = parser.parse_args()
 
     import envfile
@@ -128,6 +129,14 @@ def main() -> int:
         kept = [r for r in payload.get("result") or [] if str(r.get("skuId")) in held]
         files[slug] = {"count": payload.get("count"), "result": kept}
 
+    skus = {sku: reading.product_id for sku, reading in sorted(readings.items()) if reading.series}
+    # THE READERS TAKE THE NEWEST FOLDER, so a run that read nothing must not make one.
+    if not skus:
+        raise SystemExit(
+            f"refusing: no price history was read ({len(refusals)} refused), so no folder was written. "
+            "Check the network and run it again."
+        )
+
     (out / "history").mkdir(parents=True)
     for slug, payload in files.items():
         (out / "history" / f"{slug}.json").write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
@@ -135,7 +144,7 @@ def main() -> int:
         "captured": args.date,
         "source": "infinite-api.tcgplayer.com price history, read with a browser User-Agent (D216)",
         "ranges": list(pricehistory.RANGES),
-        "skus": {sku: reading.product_id for sku, reading in sorted(readings.items()) if reading.series},
+        "skus": skus,
         "refused": dict(sorted(refusals.items())),
         "unplaced": sorted(
             str(e["sku"]) for e in json.loads(MANIFEST.read_text()) if e.get("sku") and str(e["sku"]) not in held

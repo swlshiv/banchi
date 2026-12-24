@@ -45,11 +45,13 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1102,6 +1104,551 @@ def run_folder_home():
     return run_folder
 
 
+# ------------------------------------------------- the server keeps itself up
+# Restarts, crashes, a branch switch and an install, each against the person's need: the app is up
+# on main's code, or the log says why not. The supervisor cases run in process over fakes: no
+# server is spawned, and the clock is the test's own.
+
+
+class TickingClock(FakeClock):
+    """A `FakeClock` whose `sleep` moves time, so a wait loop with a deadline ends."""
+
+    def sleep(self, seconds: float) -> None:
+        self.now += max(seconds, 0.01)
+
+
+class FakeChild:
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.returncode: Optional[int] = None
+
+    def poll(self):
+        return self.returncode
+
+
+class Rig:
+    """What the supervisor's surroundings answer, and what it asked of them."""
+
+    def __init__(self) -> None:
+        self.spawned: list = []
+        self.built: list = []
+        self.synced: list = []
+        self.events: list = []
+        self.branch: Optional[str] = None  # what `off_main` answers
+        self.sync_moves = False  # a sync that succeeds puts the tree on main
+        self.ready = True  # whether a live child's port answers in time
+        self.die_at_once = False
+        self.holder = None  # the `port_holder` answer
+        self.out = io.StringIO()
+
+    def spawn(self, _root=None):
+        child = FakeChild(40000 + len(self.spawned))
+        if self.die_at_once:
+            child.returncode = 1
+        self.spawned.append(child)
+        self.events.append("spawn")
+        return child
+
+    def wait(self, _port, _timeout, child=None):
+        if child is not None and child.poll() is not None:
+            return -1.0
+        return 1.0 if self.ready else -1.0
+
+    def sync(self, *_args, **_kwargs):
+        self.synced.append(self.branch)
+        self.events.append("sync")
+        if self.sync_moves:
+            self.branch = None
+        return SimpleNamespace(
+            moved=self.sync_moves, lines=[],
+            action="synced" if self.sync_moves else "refused",
+            reason="synced" if self.sync_moves else "dirty",
+        )
+
+    def build(self, *_args):
+        self.built.append(1)
+        self.events.append("build")
+        return True
+
+
+def fake_sync(sync) -> SimpleNamespace:
+    """A stand-in for the `primary_sync` module serve.py reads: the sync, and the hatch's name
+    that a stand-down prints."""
+    return SimpleNamespace(sync=sync, SYNC_ENV="BANCHI_SYNC")
+
+
+@contextlib.contextmanager
+def rigged(clock, *, real_wait: bool = False):
+    rig = Rig()
+    swaps = dict(
+        time=clock,
+        spawn_capture=rig.spawn,
+        off_main=lambda *_a: rig.branch,
+        primary_sync=fake_sync(rig.sync),
+        port_holder=lambda _port: rig.holder,
+        port_listeners=lambda _port: (
+            None if rig.holder is None else [(rig.holder[0], "IPv4", "Python")]),
+        stop_child=lambda *_a: True,
+        app_built=lambda *_a: True,
+        app_stale=lambda *_a: True,
+        build_app=rig.build,
+    )
+    if real_wait:
+        swaps["port_answering"] = lambda *_a, **_k: True
+    else:
+        swaps["wait_for_port"] = rig.wait
+    with swapped(serve_module, **swaps), swapped(
+        serve_module.ports, capture_port=lambda *_a: 8999
+    ), contextlib.redirect_stdout(rig.out):
+        yield rig
+
+
+def rig_root(base: Path) -> Path:
+    root = base / "root"
+    for name, text in (("server/x.py", "A = 1\n"), ("app/src/App.tsx", "export {}\n")):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, "utf-8")
+    (root / ".serve").mkdir()
+    return root
+
+
+def die_and_reap(sup, clock) -> None:
+    if sup.capture is not None:
+        sup.capture.returncode = 1
+    clock.now += 0.5
+    sup._reap()
+
+
+def check_slow_start_is_still_watched() -> None:
+    print("\n  one slow start does not end the watch")
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = TickingClock(NOW)
+        with rigged(clock) as rig:
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "slow"), watch=False)
+            rig.ready = False  # past READY_SECONDS, and nothing else holds the port
+            sup.start()
+            rig.ready = True
+            clock.now += 600
+            die_and_reap(sup, clock)
+            slow = len(rig.spawned)
+        with rigged(clock) as rig:
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "held"), watch=False)
+            rig.ready = False
+            rig.holder = (999, "python server/capture_server.py")
+            sup.start()
+            before = len(rig.spawned)
+            die_and_reap(sup, clock)
+            held = len(rig.spawned) - before
+    check(slow == 2, "a server that was slow to start, and crashed later, is started again "
+          f"(starts: {slow})")
+    check(held == 0, "control: a port another process holds is not retried")
+
+
+def check_five_failed_starts_end_the_retries() -> None:
+    print("\n  five failed starts in a row end the retries and say so")
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = TickingClock(NOW)
+        with rigged(clock) as rig:
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "loop"), watch=False)
+            sup.start()
+            clock.now += 600  # one good, long run
+            rig.die_at_once = True
+            for _ in range(20):
+                die_and_reap(sup, clock)
+            again = len(rig.spawned) - 1
+            said = rig.out.getvalue()
+        with rigged(clock) as rig:
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "once"), watch=False)
+            sup.start()
+            clock.now += 600
+            die_and_reap(sup, clock)
+            once, once_said = len(rig.spawned), rig.out.getvalue()
+    check(again <= 5, "a server that dies on every start after one good run is not restarted "
+          f"for ever (restarts: {again} of 20 deaths)")
+    check("not retrying" in said, "and the log says that the retries have stopped")
+    check(once == 2 and "not retrying" not in once_said,
+          "control: one crash after a long run is restarted, with no give-up line")
+
+
+def check_ready_means_our_own_child() -> None:
+    print("\n  ready means that the new server's own process holds the port")
+    said = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("foreign", "own", "unknown"):
+            clock = TickingClock(NOW)
+            with rigged(clock, real_wait=True) as rig:
+                sup = serve_module.Supervisor(root=rig_root(Path(tmp) / name), watch=False)
+                if name == "foreign":
+                    rig.holder = (999, "python server/capture_server.py")
+                elif name == "own":
+                    # Nothing holds the port until the child is spawned.
+                    def spawn(root=None, rig=rig):
+                        child = rig.spawn(root)
+                        rig.holder = (child.pid, "python server/capture_server.py")
+                        return child
+
+                    serve_module.spawn_capture = spawn
+                sup.start()
+                said[name] = rig.out.getvalue()
+    check("capture server ready" not in said["foreign"],
+          "another process on the port is never reported as this server being ready")
+    check("capture server ready" in said["own"], "control: its own child on the port is ready")
+    check("capture server ready" in said["unknown"],
+          "control: with no way to read the holder, an answering port still counts")
+
+
+def check_crash_off_main_is_an_adoption() -> None:
+    print("\n  a crash while the checkout is off main does not start branch code")
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = TickingClock(NOW)
+        with rigged(clock) as rig:
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "refused"), watch=False)
+            sup.start()
+            # The tree moved and was refused before the crash.
+            rig.branch = "claude/wip"
+            sup.stood_down = sup.sync_tried = "claude/wip"
+            clock.now += 600
+            mark = len(rig.out.getvalue())
+            die_and_reap(sup, clock)
+            refused_starts = len(rig.spawned) - 1
+            refused_said = rig.out.getvalue()[mark:]
+        with rigged(clock) as rig:
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "syncs"), watch=False)
+            sup.start()
+            rig.branch = "claude/clean"
+            rig.sync_moves = True
+            clock.now += 600
+            rig.events.clear()
+            die_and_reap(sup, clock)
+            order = [e for e in rig.events if e != "build"]
+    check(refused_starts == 0, "no server is started on the branch's code")
+    check("claude/wip" in refused_said,
+          "and the log says, at the crash, which branch is why nothing was started")
+    check(order[:2] == ["sync", "spawn"],
+          f"a tree that can be synced is synced first and then started (saw {order})")
+
+
+def loop_tick(sup, clock, seconds: float) -> None:
+    """One pass of `Supervisor.run`'s loop, `seconds` later."""
+    clock.now += seconds
+    sup._reap()
+    if sup.stood_down is not None:
+        sup._recover()
+    sup._check_files()
+    sup._check_app()
+    if not (sup.pending or sup.app_pending):
+        sup._end_hold()
+
+
+def check_return_to_main_adopts_what_was_owed() -> None:
+    print("\n  back on main after a stand-down, the owed restart and build happen")
+    seen = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, busy in (("idle", False), ("busy", True)):
+            clock = TickingClock(NOW)
+            with rigged(clock) as rig:
+                root = rig_root(Path(tmp) / name)
+                sup = serve_module.Supervisor(root=root, watch=True)
+                sup.start()
+                rig.branch = "claude/fix"
+                (root / "server" / "x.py").write_text("A = 22\n", "utf-8")
+                (root / "app" / "src" / "App.tsx").write_text("export {} // 22\n", "utf-8")
+                for _ in range(4):
+                    loop_tick(sup, clock, 5)
+                starts, builds = len(rig.spawned), len(rig.built)
+                rig.branch = None  # main, with files identical to the branch
+                if busy:
+                    touch_activity(root, clock.now + 15)
+                for _ in range(3):
+                    loop_tick(sup, clock, 5)
+                after = (len(rig.spawned) - starts, len(rig.built) - builds)
+                clock.now += 400
+                for _ in range(3):
+                    loop_tick(sup, clock, 5)
+                seen[name] = (after, (len(rig.spawned) - starts, len(rig.built) - builds))
+    check(seen["idle"][1][0] == 1,
+          f"the server is restarted onto main's code, with no file change ({seen['idle'][1]})")
+    check(seen["idle"][1][1] >= 1, "and the screens are built again")
+    check(seen["busy"][0] == (0, 0),
+          "control: while the owner is working, the restart and the build still wait")
+    check(seen["busy"][1][0] == 1 and seen["busy"][1][1] >= 1,
+          "and both happen once the owner is idle")
+
+
+def check_refused_sync_is_tried_again() -> None:
+    print("\n  a refused sync is tried again on a timer, only while no server runs")
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = TickingClock(NOW)
+        with rigged(clock) as rig:
+            rig.branch = "claude/wip"
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "down"), watch=True)
+            sup.start()
+            for _ in range(5):
+                loop_tick(sup, clock, 1)
+            soon = len(rig.synced)
+            rig.sync_moves = True  # the edit is committed: the next sync works
+            for _ in range(6):
+                loop_tick(sup, clock, 3600)
+            later, started = len(rig.synced), len(rig.spawned)
+        with rigged(clock) as rig:
+            sup = serve_module.Supervisor(root=rig_root(Path(tmp) / "up"), watch=True)
+            sup.start()
+            rig.branch = "claude/wip"
+            (sup.root / "server" / "x.py").write_text("A = 22\n", "utf-8")
+            for _ in range(3):
+                loop_tick(sup, clock, 5)
+            first = len(rig.synced)
+            for _ in range(6):
+                loop_tick(sup, clock, 3600)
+            with_server = len(rig.synced) - first
+    check(soon == 1, f"a sync is not retried every second (attempts in 5 s: {soon})")
+    check(later >= 2 and started == 1,
+          "with no server running it is tried again, and the app comes up "
+          f"(attempts: {later}, starts: {started})")
+    check(with_server == 0, "control: with a server running, the tree is never switched on a timer")
+
+
+def check_failed_fast_forward_names_the_real_branch() -> None:
+    print("\n  a sync that switched and then failed is read from the tree, not from its verdict")
+    clock = TickingClock(NOW)
+    with tempfile.TemporaryDirectory() as tmp, rigged(clock) as rig:
+        def switch_then_fail(*_a, **_k):
+            rig.branch = None
+            return SimpleNamespace(moved=False, lines=[], action="refused", reason="ff-failed")
+
+        serve_module.primary_sync = fake_sync(switch_then_fail)
+        rig.branch = "claude/park"
+        root = rig_root(Path(tmp))
+        sup = serve_module.Supervisor(root=root, watch=False)
+        still = sup._sync_attempt("claude/park")
+        rig.branch = "claude/park"
+        rig.holder = (999, "python server/capture_server.py")
+        mark = len(rig.out.getvalue())
+        # `do_up` clears an orphan of `REPO_ROOT`: on the real checkout that is the live server.
+        with swapped(serve_module, supervisor_pid=lambda *_a: None,
+                     _sweep_orphans=lambda *_a: None, REPO_ROOT=root):
+            serve_module.do_up(argparse.Namespace(restart=False, no_watch=True))
+        up_said = rig.out.getvalue()[mark:]
+    check(still is None, f"the supervisor reads that the tree is on main (answered {still!r})")
+    check("NOT SERVING" not in up_said and "claude/park" not in up_said,
+          "and `make up` does not say that the tree is still on the branch it left")
+
+
+def check_status_never_says_rebuilding_off_main() -> None:
+    print("\n  `make status` off main does not say that the app is rebuilding")
+    import status as status_module
+
+    data = {"app_built": True, "app_stale": True, "supervisor": 4242, "app_build_at": NOW,
+            "app_build_verdict": "pass", "off_main": "claude/fix"}
+    off = " ".join(status_module.app_build_lines(data))
+    on = " ".join(status_module.app_build_lines(dict(data, off_main=None)))
+    check("rebuilding" not in off, f"off main nothing rebuilds, and it is not claimed ({off!r})")
+    check("rebuilding" in on, "control: on main, a stale bundle with a supervisor is rebuilding")
+
+
+def check_failed_npm_install_stays_owed() -> None:
+    print("\n  a failed or cut-off npm ci is run again until it succeeds")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "root"
+        modules = root / "app" / "node_modules"
+        modules.mkdir(parents=True)
+        (root / ".serve").mkdir()
+        (root / "app" / "src").mkdir()
+        (root / "app" / "package-lock.json").write_text('{"lockfileVersion": 3}\n', "utf-8")
+        (modules / ".banchi-lock").write_text("the digest of an older lockfile\n", "utf-8")
+        installs: list = []
+        codes = [1, 124, 0]
+
+        def step(argv, _root, _label):
+            if argv[0] == "npm":
+                installs.append(1)
+                shutil.rmtree(modules)  # `npm ci` removes it first
+                modules.mkdir()
+                return (codes.pop(0) if codes else 0, "network unreachable")
+            nxt = root / "app" / "dist.next"
+            nxt.mkdir(parents=True, exist_ok=True)
+            (nxt / "index.html").write_text("<!doctype html>\n", "utf-8")
+            return (0, "")
+
+        counts = []
+        with swapped(serve_module, _run_build_step=step), contextlib.redirect_stdout(
+            io.StringIO()
+        ):
+            for _ in range(4):
+                serve_module.build_app(root)
+                counts.append(len(installs))
+    check(counts[:2] == [1, 2], f"a failed install is run again on the next build ({counts})")
+    check(counts[2] == 3, f"and so is one that was cut off ({counts})")
+    check(counts[3] == counts[2], f"control: after a success it is not run again ({counts})")
+
+
+VENV_PYTHON_STUB = """#!/bin/sh
+# The tree's own interpreter: it records each call, and never runs a real install.
+echo "python $*" >> "{log}"
+if [ "$1" = "-m" ] && [ "$2" = "pip" ]; then
+  exit "$(cat "{fail}" 2>/dev/null || echo 0)"
+fi
+exec "{python}" "$@"
+"""
+
+
+def venv_tree(where: Path, *, stale: bool):
+    """A `build_tree` with its own `.venv`, a requirements file and the install stamp."""
+    tree = build_tree(where)
+    log, fail = where / "calls.log", where / "pip-exit"
+    bin_dir = tree / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "python").write_text(
+        VENV_PYTHON_STUB.format(log=log, fail=fail, python=sys.executable), "utf-8")
+    (bin_dir / "pip").write_text(
+        f'#!/bin/sh\necho "pip $*" >> "{log}"\nexit "$(cat "{fail}" 2>/dev/null || echo 0)"\n',
+        "utf-8")
+    for name in ("python", "pip"):
+        (bin_dir / name).chmod(0o755)
+    requirements = tree / "requirements.txt"
+    requirements.write_text("pypdf==7.2.0\n", "utf-8")
+    stamp = tree / ".venv" / ".deps-stamp"
+    stamp.write_text("", "utf-8")
+    now = time.time()
+    os.utime(requirements, (now - 100, now - 100))
+    os.utime(stamp, (now - 200,) * 2 if stale else (now - 50,) * 2)
+    log.write_text("", "utf-8")
+    return tree, log, fail
+
+
+def installs_in(lines: list) -> list:
+    return [i for i, line in enumerate(lines)
+            if "requirements.txt" in line and ("pip " in line or line.startswith("pip"))]
+
+
+def starts_in(lines: list) -> list:
+    return [i for i, line in enumerate(lines) if "capture_server.py" in line]
+
+
+def check_python_packages_are_installed_before_a_start() -> None:
+    print("\n  a moved requirements.txt is installed before the server starts")
+    for name, stale, exit_code in (("stale", True, 0), ("fresh", False, 0), ("fails", True, 1)):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree, log, fail = venv_tree(Path(tmp), stale=stale)
+            fail.write_text(str(exit_code), "utf-8")
+            port = PORTS[tree]
+            serve(tree, "up")
+            try:
+                up = wait_until(lambda p=port: get(p, "/status")[0] == 200, seconds=60)
+                lines = log.read_text("utf-8").splitlines()
+            finally:
+                serve(tree, "down", "--confirm")
+                wait_until(lambda p=port: get(p, "/status")[0] == 0, seconds=60)
+            done, starts = installs_in(lines), starts_in(lines)
+            current = ((tree / ".venv" / ".deps-stamp").stat().st_mtime
+                       >= (tree / "requirements.txt").stat().st_mtime)
+            if name == "stale":
+                check(bool(done) and bool(starts) and done[0] < starts[0],
+                      "a stale install stamp: the packages are installed, then the server starts")
+                check(current, "and the stamp then says the packages are current")
+            elif name == "fresh":
+                check(up and not done, "control: a current stamp installs nothing")
+            else:
+                check(bool(done), "a failing install is tried")
+                check(up, "and the server still comes up")
+                check(not current, "with the install still owed, not marked done")
+
+    print("\n  and a live server installs a moved requirements.txt before it restarts")
+    with tempfile.TemporaryDirectory() as tmp:
+        tree, log, _fail = venv_tree(Path(tmp), stale=False)
+        port = PORTS[tree]
+        serve(tree, "up")
+        try:
+            wait_until(lambda: get(port, "/status")[0] == 200, seconds=60)
+            mark = len(log.read_text("utf-8").splitlines())
+            (tree / "requirements.txt").write_text("pypdf==7.3.0\n", "utf-8")
+
+            def restarted_after_install():
+                later = log.read_text("utf-8").splitlines()[mark:]
+                done, starts = installs_in(later), starts_in(later)
+                return bool(done) and any(s > done[0] for s in starts)
+
+            check(wait_until(restarted_after_install, seconds=30),
+                  "the new packages are installed and the server is started again after")
+        finally:
+            serve(tree, "down", "--confirm")
+            wait_until(lambda: get(port, "/status")[0] == 0, seconds=60)
+
+
+def start_orphan(tree: Path) -> subprocess.Popen:
+    """A capture server with no supervisor, recorded in the tree's own `.serve/`."""
+    argv = [sys.executable, str(tree / "server" / "capture_server.py")]
+    (tree / ".serve").mkdir(exist_ok=True)
+    orphan = subprocess.Popen(  # noqa: S603
+        argv, cwd=str(tree), env=serve_env(tree), stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    threading.Thread(target=orphan.wait, daemon=True).start()  # reap it as soon as it exits
+    serve_module.write_pidfile(serve_module.CAPTURE, orphan.pid, argv, tree)
+    return orphan
+
+
+def check_own_orphan_is_cleared() -> None:
+    print("\n  an orphaned server of this tree is cleared before the port is judged")
+    for verb in ("up", "run"):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = build_tree(Path(tmp).resolve())
+            port = PORTS[tree]
+            orphan = start_orphan(tree)
+            supervisor = None
+            try:
+                wait_until(lambda p=port: get(p, "/status")[0] == 200, seconds=60)
+                if verb == "up":
+                    done = serve(tree, "up")
+                    check(done.returncode == 0,
+                          "`make up` starts, and does not refuse its own orphan "
+                          f"(exit {done.returncode})")
+                else:
+                    with open(tree / ".serve" / "supervisor.log", "a", buffering=1,
+                              encoding="utf-8") as handle:
+                        supervisor = subprocess.Popen(  # noqa: S603
+                            [sys.executable, str(tree / "scripts" / "serve.py"), "run"],
+                            cwd=str(tree), env=serve_env(tree), stdin=subprocess.DEVNULL,
+                            stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
+                gone = wait_until(lambda o=orphan: o.poll() is not None, seconds=60)
+                check(gone, f"`{verb}`: the orphan is stopped")
+                check(wait_until(lambda p=port: get(p, "/status")[0] == 200, seconds=60),
+                      f"`{verb}`: and a server answers on the port")
+            finally:
+                serve(tree, "down", "--confirm")
+                if supervisor is not None and supervisor.poll() is None:
+                    supervisor.kill()
+                if orphan.poll() is None:
+                    orphan.kill()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = build_tree(Path(tmp).resolve())
+        with socket.socket() as stranger:
+            stranger.bind(("127.0.0.1", PORTS[tree]))
+            stranger.listen(8)
+            done = serve(tree, "up")
+            check(done.returncode == 1,
+                  "control: a port held by a process that is not this tree's is still refused")
+
+
+def check_keeps_itself_up() -> None:
+    for case in (
+        check_slow_start_is_still_watched,
+        check_five_failed_starts_end_the_retries,
+        check_ready_means_our_own_child,
+        check_crash_off_main_is_an_adoption,
+        check_return_to_main_adopts_what_was_owed,
+        check_refused_sync_is_tried_again,
+        check_failed_fast_forward_names_the_real_branch,
+        check_status_never_says_rebuilding_off_main,
+        check_failed_npm_install_stays_owed,
+        check_python_packages_are_installed_before_a_start,
+        check_own_orphan_is_cleared,
+    ):
+        error = run(case)
+        if error:
+            check(False, f"{case.__name__} did not finish{error}")
+
+
 def check_real_build() -> None:
     """The real `vite build`, served by the real `serve.py up` (one-process.md section 1.1). Gated.
 
@@ -1212,6 +1759,7 @@ def main() -> int:
     check_linked_worktree_never_holds()
     check_restart_now_needs_live_supervisor()
     check_restart_target_from_linked_worktree()
+    check_keeps_itself_up()
     with tempfile.TemporaryDirectory() as tmp:
         where = Path(tmp)
         tree = build_tree(where)

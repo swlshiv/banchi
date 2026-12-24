@@ -54,6 +54,7 @@ from harness.tests.t7.common import (
     attempt,
     capture_payload,
     command,
+    entry,
     error_code,
     hermetic,
     isolated_home,
@@ -1131,6 +1132,8 @@ def send_portal():
       `hold`      endpoint -> a `threading.Event` the handler waits on before answering, so a
                   case can look at a press while it is still running.
       `gate`      a `threading.Barrier` the live read waits on, so two presses overlap.
+      `cut`       the bytes of the live export sent before the connection closes, under a
+                  declared length of the whole file.
       `catalog`   the CATALOGUE export a run's match fetches (a POST to the export URL), with
                   `filters` as the set list `getjsonfilters` answers. `signed_out` reaches it.
 
@@ -1148,6 +1151,7 @@ def send_portal():
         "published_then_5xx": False,
         "hold": {},
         "gate": None,
+        "cut": None,
         "catalog": FIXTURE_EXPORT.read_bytes(),
         "filters": {
             "Sets": [
@@ -1203,6 +1207,14 @@ def send_portal():
                 self.send_header("Location", SIGN_IN_REDIRECT)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
+                return
+            if state["cut"] is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv")
+                self.send_header("Content-Length", str(len(state["live"])))
+                self.end_headers()
+                self.wfile.write(state["live"][: state["cut"]])
+                self.close_connection = True
                 return
             self._answer(200, state["live"], "text/csv")
 
@@ -1996,6 +2008,26 @@ def check_master_take_off(checks: Checks) -> None:
             "THE NEXT ORDINARY SEND LISTS THE RESTORED COPY: one row, add one",
         )
 
+    # ------------------------------------------------ a stood-down copy is not on hand to back a listing (D37)
+    with _case(checks, "stood-down copy"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(3, 2, market="0.05"))
+        capture_server.do_review_stand_down(3, 2, {"reason": "not_listing", "cid": cid_at(3, 2)})
+        retire(3)
+        checks.equal(
+            state(3).get("excess"),
+            2,
+            "THE CARD'S STATE DOES NOT COUNT THE STOOD-DOWN COPY ON HAND: one sellable, three live",
+        )
+        portal["rows"].clear()
+        press(3)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-2"},
+            "THE TAKE-OFF DOES NOT COUNT IT EITHER: live 3 less the one sellable copy",
+        )
+
     # ------------------------------------------------ live equal to on hand: nothing is sent
     with _case(checks, "already matches"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
@@ -2464,6 +2496,8 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             "            writable.postings.record(\n"
             "                sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price\n"
             "            )\n"
+            "            # A new store gets its file here. A lost one gets none, so it stays refused elsewhere.\n"
+            "            cmd_prices.start_new_store_prices_file()\n"
             "    except Exception:\n"
             "        shutil.rmtree(directory, ignore_errors=True)\n"
             "        raise\n"
@@ -2472,6 +2506,7 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             "        with Store().write() as writable:\n"
             "            # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.\n"
             "            writable.inventory.aimed_card(box, index, card.cid)\n"
+            "            cmd_prices.start_new_store_prices_file()\n"
             "    except Exception:\n"
             "        shutil.rmtree(directory, ignore_errors=True)\n"
             "        raise\n"
@@ -8772,6 +8807,150 @@ def check_pricing_clear(checks: Checks) -> None:
             "user, exactly as the PUT allows",
         )
 
+    _check_clear_on_a_full_disk(checks)
+    _check_clear_cut_short(checks)
+
+
+def _check_clear_cut_short(checks: Checks) -> None:
+    """A kill between a clear's two writes leaves a kept clear whose prices never left the file.
+    It offers no Undo, and the next clear replaces it."""
+    typed = {"2000": "4.50", "2001": "0.29"}
+    with synced_home():
+        book = corpus.Corpus()
+        book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+        book.write()
+        older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+        # THE STATE THE KILL LEAVES: the record is written, and prices.json is as it was.
+        corpus.write_last_clear({sku: {"value": value} for sku, value in typed.items()}, 2000)
+
+        read = pipeline_routes.do_pricing_corpus()
+        checks.equal(
+            [row["id"] for row in read["clears"]],
+            [older],
+            "a kept clear whose prices are all still in the file is not listed",
+        )
+        checks.equal(
+            (read["last_clear"] or {}).get("id"),
+            older,
+            "and is not offered as the last clear",
+        )
+
+        pipeline_routes.do_pricing_clear({})
+        kept = corpus.read_clears()
+        checks.equal(
+            [sorted(row["cleared"]) for row in kept],
+            [["9000"], ["2000", "2001"]],
+            "the next clear replaces it, so one record holds each cleared price",
+        )
+
+    # ---- a cut-short clear whose rows are then changed
+    def cut_short():
+        book = corpus.Corpus()
+        book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+        book.write()
+        older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+        corpus.write_last_clear({sku: {"value": value} for sku, value in typed.items()}, 2000)
+        return older
+
+    def listed():
+        return [row["id"] for row in pipeline_routes.do_pricing_corpus()["clears"]]
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        book.answers = {"2000": corpus.Answer(value="9.00")}  # every row edited, one emptied
+        pipeline_routes.do_pricing_corpus_write({"corpus": book.to_payload()})
+        checks.equal(
+            listed(), [older],
+            "after PUT /pricing edits every row and empties one, a clear that never ran stays unlisted",
+        )
+
+    with synced_home():
+        older = cut_short()
+        made = runs.create("t7-legacy")
+        (made.directory / runs.DECISIONS).write_text(json.dumps({"overrides": {"2000": "9.00"}}), "utf-8")
+        command(checks, "prices", "adopt", "--write", "--force")
+        checks.equal(corpus.Corpus.read().answers["2000"].value, "9.00", "(precondition) adopt changed a row")
+        checks.equal(
+            [row["id"] for row in corpus.read_clears()], [older],
+            "prices adopt forgets a clear that never ran before it changes the clear's rows",
+        )
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        del book.answers["2001"]  # a writer that forgets no record: one row stays as it was kept
+        book.write()
+        checks.equal(listed(), [older], "a clear with a row still in the file as kept is not offered")
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        book.answers = {sku: corpus.Answer(value="9.00") for sku in typed}
+        book.write()
+        checks.equal(listed(), [older], "a clear whose every card has a price again is not offered")
+
+
+def _check_clear_on_a_full_disk(checks: Checks) -> None:
+    """A clear whose write meets a full disk loses no typed price and offers no false Undo.
+
+    THE FAULT IS NAMED BY FILE AND NOT BY CALL ORDER, so it holds whichever of the two files the
+    clear writes first.
+    """
+    real_write = files.write_json
+
+    def full_disk_at(name):
+        def write(path, *args, **kwargs):
+            if Path(path).name == name:
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            return real_write(path, *args, **kwargs)
+
+        return mock.patch.object(files, "write_json", write)
+
+    typed = {"2000": "4.50", "2001": "0.29"}
+    for failing in (corpus.LAST_CLEAR_FILENAME, corpus.FILENAME):
+        with synced_home():
+            book = corpus.Corpus()
+            book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+            book.write()
+            older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+
+            raised = False
+            with full_disk_at(failing):
+                try:
+                    pipeline_routes.do_pricing_clear({})
+                except OSError:
+                    raised = True
+            checks.ok(raised, f"a full disk at {failing}: the clear does not answer ok")
+
+            now = corpus.Corpus.read().answers
+            clears = corpus.read_clears()
+            kept = {
+                sku: row["value"] for clear in clears for sku, row in clear["cleared"].items()
+            }
+            lost = [
+                sku
+                for sku, value in typed.items()
+                if (now[sku].value if sku in now else kept.get(sku)) != value
+            ]
+            checks.equal(
+                lost,
+                [],
+                f"a full disk at {failing}: every typed price is still in prices.json or in a "
+                f"kept clear",
+            )
+            checks.ok(
+                any(clear["id"] == older for clear in clears),
+                f"a full disk at {failing}: the older kept clear is still there",
+            )
+            if failing == corpus.FILENAME:
+                checks.equal(
+                    [clear["id"] for clear in clears],
+                    [older],
+                    "a full disk at prices.json: nothing was cleared, so no Undo is offered "
+                    "for this press",
+                )
+
 
 def check_pricing_labels(checks: Checks) -> None:
     """`pricing.json`'s position labels are re-rendered on every read, and the file never moves.
@@ -9200,6 +9379,261 @@ def check_tcg_import_post_retries_only_what_was_never_sent(checks: Checks) -> No
         )
 
 
+@contextmanager
+def _writes_held():
+    """A list that is non-empty exactly while this process holds a store write."""
+    held: list = []
+    real = Store.write
+
+    @contextmanager
+    def tracked(self, *args, **kwargs):
+        with real(self, *args, **kwargs) as writable:
+            held.append(1)
+            try:
+                yield writable
+            finally:
+                held.pop()
+
+    with mock.patch.object(Store, "write", tracked):
+        yield held
+
+
+def _two_names_sent(checks: Checks, portal) -> str:
+    """Three Articuno and two Dunsparce sent, none live yet, and the wait over. Returns the stamp."""
+    book = corpus.Corpus.read()
+    book.sub_threshold = "floor"
+    book.write()
+    cards = _articuno_cards(range(1, 4)) + [(3, i, "Dunsparce", "120", "normal") for i in (4, 5)]
+    return _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+
+
+def check_send_live_check_judges_outside_the_write(checks: Checks) -> None:
+    """A LIVE CHECK HOLDS THE STORE'S WRITE ONLY FOR THE ROWS IT CHANGES.
+
+    Judging a card name reads its shelf. Done for every name ever sent inside one store write, a
+    capture or a sale waits behind it and is refused. Articuno's held count changes here and
+    Dunsparce's does not, so Dunsparce's shelf is never read while a write is held.
+    """
+    checks.note("")
+    checks.note("LIVE CHECK — the store's write is held only for the rows that change")
+    with _case(checks, "live check: judging outside the write"), send_portal() as portal, synced_home():
+        _two_names_sent(checks, portal)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2})
+        send_routes.do_live_check({})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 2})
+        reads: list = []
+        with _writes_held() as held:
+
+            def watched(name):
+                real = getattr(master.Inventory, name)
+
+                def read(self, sku):
+                    reads.append((str(sku), bool(held)))
+                    return real(self, sku)
+
+                return mock.patch.object(master.Inventory, name, read)
+
+            with watched("positions_for_sku"), watched("copies_on_hand"), watched("copies_not_sold"):
+                send_routes.do_live_check({"force": True})
+        checks.ok(
+            any(sku == DUNSPARCE_SKU for sku, _ in reads),
+            "PRECONDITION: the check read the unchanged card's shelf, so the watch is on the judging",
+        )
+        checks.equal(
+            sum(1 for sku, locked in reads if locked and sku == DUNSPARCE_SKU),
+            0,
+            "A CARD WHOSE COUNT DOES NOT CHANGE IS NOT JUDGED WHILE THE STORE'S WRITE IS HELD",
+        )
+        checks.equal(
+            (_held(ARTICUNO_SKU), _held(DUNSPARCE_SKU)),
+            (2, 0),
+            "and the counts still land: the two copies the owner removed are held",
+        )
+
+
+def check_send_live_check_keeps_a_sale_made_meanwhile(checks: Checks) -> None:
+    """A SALE THAT LANDS BETWEEN THE JUDGEMENT AND THE WRITE IS COUNTED, never overwritten."""
+    checks.note("")
+    checks.note("LIVE CHECK — a sale made while the check judged is not overwritten")
+    with _case(checks, "live check: a sale meanwhile"), send_portal() as portal, synced_home():
+        _two_names_sent(checks, portal)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2})
+        send_routes.do_live_check({})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 2})
+        real_hold = send_routes._hold_removed
+        sold: list = []
+
+        def hold_after_a_sale(skus):
+            real_write = Store.write
+
+            def write(self, *args, **kwargs):
+                # The order lands just before the check's own write opens.
+                if not sold:
+                    sold.append(1)
+                    _open_order(ARTICUNO_SKU, 1, "O-MEANWHILE")
+                return real_write(self, *args, **kwargs)
+
+            with mock.patch.object(Store, "write", write):
+                real_hold(skus)
+
+        with mock.patch.object(send_routes, "_hold_removed", hold_after_a_sale):
+            send_routes.do_live_check({"force": True})
+        checks.equal(len(sold), 1, "PRECONDITION: the order landed before the check wrote")
+        checks.equal(
+            _held(ARTICUNO_SKU),
+            1,
+            "THE SALE IS COUNTED: one of the two missing copies is the order's, one is held",
+        )
+
+
+def _sends_read_cost(checks: Checks, names: int) -> Tuple[int, int, int]:
+    """(order lines looked up, newest-sync reads, copies offered back) by ONE `do_sends` over
+    three open orders, with `names` card names sent and none live."""
+    with send_portal() as portal, synced_home():
+        for number in ("O-1", "O-2"):
+            _open_order(DUNSPARCE_REVERSE_SKU, 1, number)
+        _open_order(ARTICUNO_SKU, 1, "O-3")
+        if names == 2:
+            stamp = _two_names_sent(checks, portal)
+        else:
+            stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 4)), {ARTICUNO_SKU: 0})
+        send_routes.do_live_check({})
+        lines: list = []
+        syncs: list = []
+        real_line, real_sync = order_store.OrderRecord.line_for, order_store.Ledger.latest_ingest
+
+        def line_for(self, sku):
+            lines.append(1)
+            return real_line(self, sku)
+
+        def latest_ingest(self):
+            syncs.append(1)
+            return real_sync(self)
+
+        with mock.patch.object(order_store.OrderRecord, "line_for", line_for), \
+                mock.patch.object(order_store.Ledger, "latest_ingest", latest_ingest):
+            answer = send_routes.do_sends()
+        offered = next(row for row in answer["sends"] if row["stamp"] == stamp)["takeable"]
+        return len(lines), len(syncs), offered
+
+
+def check_send_sends_read_reads_orders_once(checks: Checks) -> None:
+    """THE SEND STATUS READ WORKS OUT THE ORDER FIGURES ONCE, not once for every card name."""
+    checks.note("")
+    checks.note("SENDS READ — the order figures are worked out once per request")
+    with _case(checks, "sends read: order figures once"):
+        one_lines, _, one_offered = _sends_read_cost(checks, 1)
+        two_lines, two_syncs, two_offered = _sends_read_cost(checks, 2)
+        checks.equal(
+            two_lines,
+            one_lines,
+            "A SECOND CARD NAME WALKS NO ORDER AGAIN: the order lines looked up do not grow with the names sent",
+        )
+        checks.ok(two_syncs <= 1, "THE NEWEST SYNC IS READ ONCE per request", f"read {two_syncs} times")
+        checks.equal(
+            (one_offered, two_offered),
+            (2, 4),
+            "and the answer is unchanged: the open order's Articuno is not offered back",
+        )
+
+
+def check_send_cut_live_export_is_a_failed_download(checks: Checks) -> None:
+    """A LIVE EXPORT CUT SHORT IS A FAILED DOWNLOAD, never a store with fewer copies live.
+
+    TCGplayer holds two Articuno the store does not know it listed. The answer declares its whole
+    length and stops after the Dunsparce row, so the two live copies are missing from the file.
+    Read as whole, the send adds three on top of them with three on hand.
+    """
+    checks.note("")
+    checks.note("LIVE EXPORT — a download cut short sends nothing and keeps nothing")
+    for cut in (True, False):
+        with _case(checks, f"cut live export: cut={cut}"), send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, _articuno_cards(range(1, 4)))
+            portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0, ARTICUNO_SKU: 2})
+            if cut:
+                portal["cut"] = len(b"".join(portal["live"].splitlines(True)[:2]))
+            payload = {"runs": [run_dir.name], "confirm": True}
+            _, caught = attempt(lambda payload=payload: send_routes.do_send(payload))
+            if not cut:
+                checks.equal(
+                    (caught, list(_portal_rows(portal).values())),
+                    (None, ["1"]),
+                    "CONTROL: the whole file adds the one copy that is not already live",
+                )
+                continue
+            checks.equal(
+                getattr(caught, "code", None),
+                "live_check_failed",
+                "THE SEND IS REFUSED: a download shorter than declared could not be read",
+            )
+            checks.equal(
+                [name for name in _posts(portal) if name == "uploadexportcsv"],
+                [],
+                "and NOTHING is added at TCGplayer",
+            )
+            kept = (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv")
+            checks.equal(sorted(path.name for path in kept), [], "and the cut file is not kept")
+
+
+def _live_export_with(cell: Optional[str]) -> bytes:
+    """A live export whose one Articuno row says `cell` for `Total Quantity`, or that has no such
+    column at all when `cell` is None."""
+    column = tcgcsv.LIVE_QUANTITY_COLUMN
+    source = tcgcsv.read_export(FIXTURE_EXPORT)
+    row = dict(source.by_sku()[ARTICUNO_SKU])
+    header = [name for name in source.header if cell is not None or name != column]
+    if cell is None:
+        row.pop(column, None)
+    else:
+        row[column] = cell
+    return tcgcsv.write_csv(Path(tempfile.mkdtemp()) / "live.csv", header, [row])
+
+
+def check_send_bad_live_export_keeps_nothing(checks: Checks) -> None:
+    """A LIVE EXPORT WITH NO QUANTITY COLUMN, OR A CELL THAT IS NOT A WHOLE NUMBER, CHANGES NOTHING.
+
+    It is checked before it is kept or written: the stored live count stays, the file is not left
+    behind as the newest reading, and the refusal is a named one. A blank cell still reads as zero.
+    """
+    checks.note("")
+    checks.note("LIVE EXPORT — a bad column or cell is refused before anything is kept")
+
+    def stored_live() -> int:
+        return Store().read().inventory.listings[ARTICUNO_SKU].live
+
+    for label, cell in (("no quantity column", None), ("a quantity of 3.0", "3.0"), ("a blank cell", "")):
+        with _case(checks, f"bad live export: {label}"), send_portal() as portal, synced_home():
+            _press_and_age(checks, portal, _articuno_cards(range(1, 4)), {ARTICUNO_SKU: 0})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+            send_routes.do_live_check({})
+            checks.equal(stored_live(), 3, f"PRECONDITION ({label}): three are live in the store")
+            portal["live"] = _live_export_with(cell)
+            _, caught = attempt(lambda: send_routes.do_live_check({"force": True}))
+            if cell == "":
+                checks.equal(
+                    (caught, stored_live()), (None, 0), "CONTROL: a blank cell is accepted and reads as zero"
+                )
+                continue
+            checks.equal(
+                getattr(caught, "code", None),
+                "live_check_failed",
+                f"A NAMED REFUSAL ({label}), never a raw error",
+            )
+            said = str(caught)
+            checks.equal(
+                [word for word in ("Traceback", "ValueError", "invalid literal") if word in said],
+                [],
+                f"and the words on the screen carry no program error ({label})",
+            )
+            checks.equal(stored_live(), 3, f"THE STORED LIVE COUNT STAYS ({label})")
+            kept = (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv")
+            checks.equal(
+                [path.name for path in kept if path.read_bytes() == portal["live"]],
+                [],
+                f"and the bad file is not kept ({label})",
+            )
+
+
 CHECKS = (
     check_markdown,
     check_send_store_backed_runs,
@@ -9257,6 +9691,11 @@ CHECKS = (
     check_send_auto_hold_unhold_commit_fails,
     check_send_auto_hold_rehold_commit_fails,
     check_send_auto_hold_put_back_keeps_dismissal,
+    check_send_live_check_judges_outside_the_write,
+    check_send_live_check_keeps_a_sale_made_meanwhile,
+    check_send_sends_read_reads_orders_once,
+    check_send_cut_live_export_is_a_failed_download,
+    check_send_bad_live_export_keeps_nothing,
     check_send_hazards,
     check_send_review_r3,
     check_send_review_r4,

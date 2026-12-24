@@ -88,14 +88,16 @@ export async function fakeBluetooth(page: Page): Promise<void> {
   }, SERVICE)
 }
 
+/** What a failed POST answers, by its code. */
+export const failedSave = (code = 'capture_failed') => ({ status: 500, code, message: 'The capture failed.' })
+
 /** `POST /capture` answers a real capture, but only after `ms`: a slow save. `posts` counts every POST
  *  that reached the wire, answered or not. Nothing reaches the real store. */
 export async function slowCapture(
   page: Page,
   ms: number | ((post: number) => number),
   failIf: (post: number) => boolean = () => false,
-  /** The code a failed POST carries. */
-  failCode = 'capture_failed',
+  failWith = failedSave(),
 ): Promise<{
   posts: () => number
   answered: () => number
@@ -134,9 +136,9 @@ export async function slowCapture(
       events.push(`answered:${post}`)
       if (failIf(post)) {
         void route.fulfill({
-          status: 500,
+          status: failWith.status,
           contentType: 'application/json',
-          body: JSON.stringify({ error: { code: failCode, message: 'The capture failed.' } }),
+          body: JSON.stringify({ error: { code: failWith.code, message: failWith.message } }),
         })
         return
       }

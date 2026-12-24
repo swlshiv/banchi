@@ -349,11 +349,19 @@ with the box and bid the halt was raised for. So a box switch, before or during 
 cannot apply its answer to the wrong box or clear the other box's pick.
 
 The refused capture's id is dropped at once, because nothing was written. From the refusal
-until the answer, no capture and no S goes out, and the stop counts the fires it swallows. In
+until the answer, no capture and no S goes out, and the stop counts the fires it swallows. An S
+pressed then, or one that raises the stop for an expired pick, is still owed, because the hand has
+placed the divider. The note under Section says that no section was started, asks first for the
+cards that passed before that S, and stays after the answer until an S lands or the box changes.
+A card saved there that the note did not ask for changes it: it then says that the cards saved
+since are in an old section. A card saved there that the note did ask for leaves the passed total
+and the number before that S. The screen cannot tell that card from the next one, so the note
+then also says to capture a card from before S that is not captured yet. In
 motion mode the refused card may still be at the lens, so the answer photographs it again. It
 does not when anything since the card's press could have put another card there: a motion
 fire, a stall, a START of the dispenser or a change of trigger. Nor does it when another box is
-on screen. The stop then counts the card with the others. A held photo that `Retry saving`
+on screen, or while an S has no answer: that S may have written its divider, so the note's reload
+comes first. The stop then counts the card with the others. A held photo that `Retry saving`
 sends into a refusal stays held. The answer re-aims it.
 
 **A re-space that lands DURING a capture that itself succeeds** is caught a different way. The
