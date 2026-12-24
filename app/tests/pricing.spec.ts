@@ -2680,8 +2680,10 @@ test('send card: after Take Back the card says how many copies moved', async ({ 
   await expect(page.locator('body'), 'no figure of two before the press').not.toContainText(/\b2 copies\b/i)
   await press.click()
   await expect.poll(() => wire.filter((r) => r.path.endsWith('/take-back')).length).toBe(1)
-  await expect(page.locator('body'), 'the screen says the number the server moved').toContainText(/\b2 copies\b/i)
-  await expect(page.locator('body')).not.toContainText(/\b4 copies (were |are )?(taken back|back on the list)/i)
+  /* THE NOTICE ITSELF: the text of `body` glues the button before it to the figure. */
+  const notice = page.locator('.send-took-back')
+  await expect(notice, 'the screen says the number the server moved').toContainText(/\b2 copies back on the list/i)
+  await expect(notice, 'and not the number the button named').not.toContainText(/\b4 copies\b/i)
 })
 
 test('send card, checked 25 hours ago with unpulled copies: the card stays', async ({ page }) => {

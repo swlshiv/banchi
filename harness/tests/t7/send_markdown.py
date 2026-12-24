@@ -2751,7 +2751,7 @@ def check_send_take_outstanding(checks: Checks) -> None:
     # ------------------------------------------------ the receipt, or the commit, fails at the settle
     for label, failing in (
         ("the receipt cannot be written", _receipt_write_fails),
-        ("the store's commit fails", _store_commit_fails),
+        ("the store's commit fails", _settle_commit_fails),
     ):
         with _case(checks, f"a settled take, {label}"), send_portal() as portal, synced_home():
             run_dir = _settled_live(checks, portal, count=5, live=5)
@@ -2995,6 +2995,24 @@ def _receipt_write_fails(nth: int = 1):
         real(directory, record)
 
     with _patched(send_routes, "_write", write):
+        yield refused
+
+
+@contextmanager
+def _settle_commit_fails():
+    """The COMMIT of the settle's own store write (`_lower_takes`) fails, and no earlier one, so
+    the receipts it wrote are there to put back. Yields the list of commits refused."""
+    real = send_routes._lower_takes
+    refused: List[str] = []
+
+    def lower(*args, **kwargs):
+        with _store_commit_fails() as seen:
+            try:
+                return real(*args, **kwargs)
+            finally:
+                refused.extend(seen)
+
+    with _patched(send_routes, "_lower_takes", lower):
         yield refused
 
 
@@ -3390,8 +3408,14 @@ def _check_shipped_order_old_send(checks: Checks, cards) -> None:
     shipped = "Shipped - In Transit"
     with _case(checks, "shipped orders: an old send"), send_portal() as portal, synced_home():
         stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
-        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 4})
         send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["state"], summary["takeable"]),
+            ("checked", 0),
+            "PRECONDITION: every copy was seen live, so the send offers nothing back",
+        )
         _newer_sends(send_routes.SENDS_SHOWN)
         # Shipped and owing the SKU, but placed before the press: the send names nothing.
         _open_order(ARTICUNO_SKU, 1, "O-EARLIER", _from_press(stamp, -86400), shipped)
@@ -3399,6 +3423,10 @@ def _check_shipped_order_old_send(checks: Checks, cards) -> None:
             stamp not in [row["stamp"] for row in send_routes.do_sends()["sends"]],
             "control: an old send that names no unpulled copy ages off the list",
         )
+        # A LATER READ SHOWS ONE: the three that left were seen live, so they are held, not offered.
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        _name, path = send_routes._fetch_live("moved")
+        send_routes._reconcile(path, "moved")
         _open_order(ARTICUNO_SKU, 2, "O-LATE", _from_press(stamp, 1), shipped)
         listed = {row["stamp"]: row.get("sold_unpulled") for row in send_routes.do_sends()["sends"]}
         checks.equal(
@@ -3662,6 +3690,44 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
             (summary["state"], summary["takeable"]),
             ("taken_back", 0),
             "control: with nothing held or unoffered, the send is taken back",
+        )
+
+    # A SEND PARTLY TAKEN BACK IS STILL READ BY THE CHECK. The copy it returned and a new send
+    # carries again is the new send's copy, so the next rise is credited there.
+    with _case(checks, "a taken-back copy and a later rise"), send_portal() as portal, isolated_home():
+        cards = [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")]
+        first = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        with _patched(order_store, "now", lambda: "2098-01-01T00:00:00.000+00:00"):
+            _complete_sync()
+        send_routes.do_live_check({})
+        with Store().write() as snapshot:
+            snapshot.inventory.listings[DUNSPARCE_SKU].live_as_of = "2099-01-01T00:00:00+00:00"
+        checks.equal(
+            send_routes.do_take_back(first, {"confirm": True})["moved"], 1,
+            "PRECONDITION: the first send gives one card back and keeps the other",
+        )
+        again = _press_and_age(
+            checks, portal, [(4, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0}
+        )
+        _age_checks(first)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0})
+        send_routes.do_live_check({})
+
+        def credited(stamp: str) -> int:
+            record = send_routes._read(send_routes.sends_dir() / stamp)
+            return record["check"]["found_by_sku"][ARTICUNO_SKU]
+
+        checks.equal(
+            (credited(again), credited(first)),
+            (1, 0),
+            "A TAKEN-BACK COPY DOES NOT CLAIM A LATER RISE: the one now live is the new send's",
+        )
+        # The owner takes that live copy down by hand. It was seen live, so it is never offered back.
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        send_routes.do_live_check({"force": True})
+        checks.equal(
+            _banner_send(again)["takeable"], 0,
+            "and once it leaves the list, the new send does not offer it back as never arrived",
         )
 
 
@@ -6366,8 +6432,10 @@ def check_send_review_r4(checks: Checks) -> None:
         # TWENTY NEWER SENDS, stamped a day later so none can sort before it.
         _newer_sends(send_routes.SENDS_SHOWN)
         listed = [s["stamp"] for s in send_routes.do_sends()["sends"]]
+        # THE UNCONFIRMED FILE STAYS LISTED TOO, so both older sends stand past the newest shown.
+        older = {staged, download["send"]["stamp"]}
         checks.ok(
-            staged in listed and len(listed) == send_routes.SENDS_SHOWN + 1,
+            older <= set(listed) and len(listed) == send_routes.SENDS_SHOWN + len(older),
             "H2: and it is listed while it warns, however many newer sends there are",
         )
         dismissed = send_routes.do_dismiss(staged, {})["send"]
