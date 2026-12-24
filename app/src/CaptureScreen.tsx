@@ -6139,7 +6139,10 @@ export function CaptureScreen() {
               icon="undo"
               busy={busy}
               disabled={busy}
-              onClick={() => void undoTheMove(undoNote.moveInTheWay!)}
+              onClick={() => {
+                const aim = undoNote.moveInTheWay
+                if (aim != null) void undoTheMove(aim)
+              }}
               words="word-only-control"
             >
               Undo Move
