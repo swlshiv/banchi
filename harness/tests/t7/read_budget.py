@@ -85,6 +85,10 @@ The per-request memos (`check_memo_*`) hold each reader to a rule that is read o
 call over unchanged files adds no `misses` to its `files.FileMemo`, and a file given a new version adds one.
 `MarketMemory`'s `disk_reads` counts the catalog lists read from disk, so a list it already holds adds none. An edit a
 caller makes to what a memo handed it never reaches the next read (`check_memo_held_*`).
+
+Two checks hold what the cache of parsed price files (`tcgcsv.read_export`) keeps in memory:
+- `check_memo_export_cells_kept_once`: equal cells and header names are one object, within a file and over all files.
+- `check_memo_export_cells_freed`: a cell of a file which left the cache is held by nothing.
 """
 
 from __future__ import annotations
@@ -95,6 +99,7 @@ import itertools
 import os
 import re
 import sqlite3
+import sys
 from pathlib import Path
 
 from harness.tests import Checks
@@ -2547,6 +2552,76 @@ def check_memo_market_expired_takeover(checks: Checks) -> None:
         checks.equal(fetched, [], "the walk takes the disk file and makes no request")
 
 
+def _export_file(path: Path, names, set_name: str, price: str) -> Path:
+    header = (tcgcsv.SKU_COLUMN, tcgcsv.SET_COLUMN, tcgcsv.NAME_COLUMN, tcgcsv.PRICE_COLUMN)
+    tcgcsv.write_csv(path, header, [dict(zip(header, (f"90{n:05d}", set_name, name, price))) for n, name in enumerate(names)])
+    return path
+
+
+def _turn_the_cache_over(folder: Path, set_name: str) -> Path:
+    """Read twice as many other files as the cache holds, and give the last one read, which the cache still holds."""
+    for n in range(2 * tcgcsv._CACHE_MAX):
+        path = _export_file(folder / f"filler-{n}.csv", [f"Filler Card {n}"], set_name, "0.50")
+        tcgcsv.read_export(path)
+    return path
+
+
+def check_memo_export_cells_kept_once(checks: Checks) -> None:
+    """Price files are versions of one catalogue, so the server keeps each equal cell once, whatever file holds it."""
+    checks.note("")
+    checks.note("PRICE FILE CELLS - two files with equal cells hold one object for each")
+    with run_folder() as folder:
+        set_name = f"One Catalogue {folder.name}"  # read from a file, so no constant of this module is the same object
+        names = [f"Billy & O'Nare, {folder.name}", f"Accelgor {folder.name}"]
+        monday = _export_file(folder / "monday.csv", names, set_name, "1.25")
+        tuesday = _export_file(folder / "tuesday.csv", names, set_name, "1.75")
+        first, second = tcgcsv.read_export(monday), tcgcsv.read_export(tuesday)
+
+        checks.equal(
+            [row[tcgcsv.NAME_COLUMN] for row in second.rows], names,
+            "the fixture: the second file holds the same cards",
+        )
+        checks.ok(
+            all(a[tcgcsv.NAME_COLUMN] is b[tcgcsv.NAME_COLUMN] for a, b in zip(first.rows, second.rows)),
+            "an equal cell of two files is one object",
+        )
+        checks.ok(first.rows[0][tcgcsv.SET_COLUMN] is first.rows[1][tcgcsv.SET_COLUMN], "an equal cell of two rows of one file is one object")
+        checks.ok(all(a is b for a, b in zip(first.header, second.header)), "a header name of two files is one object")
+        checks.ok(all(a is b for a, b in zip(first.rows[0], second.rows[0])), "the column names that the rows of two files are read by are one object each")
+        checks.equal({type(row) for row in first.rows + second.rows}, {dict}, "a row is a plain dict")
+        checks.equal(tcgcsv.render(first.header, first.rows), monday.read_bytes(), "a file that was read is written back as the same bytes")
+
+        stayed = _turn_the_cache_over(folder, set_name)
+        later = tcgcsv.read_export(_export_file(folder / "later.csv", ["Filler Card Again"], set_name, "2.00"))
+        checks.ok(
+            later.rows[0][tcgcsv.SET_COLUMN] is tcgcsv.read_export(stayed).rows[0][tcgcsv.SET_COLUMN],
+            "after other files left the cache, a new file still shares its cells with a file that stayed",
+        )
+
+        broken = folder / "broken.csv"
+        broken.write_bytes(b'TCGplayer Id,Set Name\r\n"1","A"\r\n"2"\r\n')
+        said = ""
+        try:
+            tcgcsv.read_export(broken)
+        except tcgcsv.MalformedCsv as error:
+            said = str(error)
+        checks.equal(said, "Line 3: 1 fields, header has 2", "a broken file is refused in the same words")
+
+
+def check_memo_export_cells_freed(checks: Checks) -> None:
+    """A server runs for weeks and prices change every day, so a cell that no file in memory holds is freed."""
+    checks.note("")
+    checks.note("PRICE FILE CELLS - a cell of a file which left the cache is held by nothing")
+    with run_folder() as folder:
+        gone = _export_file(folder / "gone.csv", [f"Only In This File {folder.name}"], f"Old Set {folder.name}", "3.00")
+        cell = tcgcsv.read_export(gone).rows[0][tcgcsv.NAME_COLUMN]
+        _turn_the_cache_over(folder, f"New Set {folder.name}")
+        checks.ok(str(gone) not in [key[0] for key in tcgcsv._cache], "the fixture: the file left the cache")
+
+        control = " ".join(["Held By This Name Alone", folder.name])  # made at run time, held by one local, as `cell` should be
+        checks.equal(sys.getrefcount(cell), sys.getrefcount(control), "a cell of a file which left the cache is held by nothing else")
+
+
 CHECKS = (
     check_server_read_budget,
     check_set_hint_parse_budget,
@@ -2575,6 +2650,8 @@ CHECKS = (
     check_memo_held_trends,
     check_memo_same_size_rewrite,
     check_memo_market_expired_takeover,
+    check_memo_export_cells_kept_once,
+    check_memo_export_cells_freed,
 )
 
 
