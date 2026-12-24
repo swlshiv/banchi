@@ -12,9 +12,9 @@ The `PROPOSED` block in the mockup's CSS is the only new CSS. Everything above i
 3. **The foot says what to do with a canceled order.** Where the pick location sits: "Not in the file" in the parcel lane, "Do not pack" in the other two. A canceled order has no pick location.
    An order that a saved file holds, canceled since, says "In a file you saved" instead. The pill says Canceled, so the foot does not say it again. The import card says what to do.
    Gain: it is true of the copy already saved, and the row keeps one line. Loss: a third wording. Pick: this.
-4. **The file card counts what it left out.** "1 canceled order left out" beside the file size. The lane head still counts every row listed, so 3 listed is 2 on Download plus 1 left out.
-   An order canceled after the download is counted instead on a warning line under the import card's presses: "1 order canceled after your download. If that file is already in Pirate Ship, remove the order there. If not, import a new download instead." Where the card has no Download press, the last sentence is "If not, do not import it." A newer file does not end the warning, because the older one may be in Pirate Ship. The line's room is held from the first read of an export: two lines, or three where the card is narrow.
-   Gain: the figures add up on screen. Loss: one more figure in the card. Pick: this.
+4. **The file card counts what it left out.** "1 canceled order left out" beside the file size. It counts every canceled parcel order, so the lane head's 3 listed is 2 on Download plus 1 left out. A narrow card gives the count its own line, held from the first read.
+   An order canceled after a download is also warned on, on a line under the import card's presses: "1 canceled order is in an earlier file. Do not import that file. If you did, remove the order in Pirate Ship. A new download leaves it out." Where the card has no Download press, the last sentence is dropped. A newer file does not end the warning, because the older one may be in Pirate Ship. The line's room is held from the first read of an export: two lines, or three where the card is narrow.
+   Gain: the figures add up on screen. Loss: one more figure in the card, and a saved order is both counted and warned on. Pick: this.
 5. **Every parcel order canceled.** The card is today's "Nothing to download" one, with "All 3 parcel orders are canceled." or "The only parcel order is canceled." Today's "No orders in the parcel lane." would be false.
    Gain: true. Loss: none. Pick: this.
 6. **A count, never a false "every copy pulled".** Say it only when every `progress` row has `recorded >= wanted` (the order totals only when there are no rows). Otherwise "1 of 3 pulled". `app/src/orderBuyers.ts` `copiesOwedOf` is not enough, because it skips stood-down lines.
@@ -40,7 +40,7 @@ The mockup agrees with the red cases already on this branch in `app/tests/shippi
 - "Read it again to download." is said only where the card has something to download.
 - Start a timer at each reply from `expires_in`, and check the deadline again when the page becomes visible, because a sleeping device delays timers. The timer gives "Export expired". `no_such_batch` on Locations, or a server restart, gives "Export not held". After expiry, keep "Export expired".
 - A press on "Forget This File" that answers `no_such_batch` clears to the drop zone, with "Banchi was no longer holding this file." The person asked for it to go.
-- Hold room by construction: the `.shipping-swap` cell for the meta line, the file row and the button label, and the kit's `Slot` with a `ghost` for the hidden buttons and the stamp note. The ghost is spans: it holds no link and no `shipping-download` class.
+- Hold room by construction: the `.shipping-swap` cell for the meta line, the file row, the button label and Download's count, and the kit's `Slot` with a `ghost` for the hidden buttons and the stamp note. The ghost is spans: it holds no link and no `shipping-download` class.
 - The gone sentence carries `shipping-note` and `role="status"`.
 - A gone export with no orders keeps the empty panel, with "Read an Export" for Replace and "Close This Export" beside it: there is no list to clear.
 

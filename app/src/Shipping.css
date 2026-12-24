@@ -154,8 +154,10 @@
 .shipping-ship-none { color: var(--bn-ink-3); }
 .shipping-download:hover { text-decoration: none; }
 /* D218: `.bn-btn` is already `inline-flex; gap: var(--bn-2)`, so the gap spaces the count from
-   "Download"; `opacity` rather than `--bn-ink-4` because this button sits on the accent fill. */
-.shipping-download-count::before { content: '·'; margin-right: var(--bn-2); opacity: 0.7; }
+   "Download"; `opacity` rather than `--bn-ink-4` because this button sits on the accent fill.
+   The count's room is a `.shipping-swap`, with even digits, so the dot stands outside it. */
+.shipping-download-tail { display: flex; font-variant-numeric: tabular-nums; }
+.shipping-download-tail::before { content: '·'; margin-right: var(--bn-2); opacity: 0.7; }
 /* UX-059: the summary read 18px tall, under the 40px thumb floor (D117). The face keeps its
    own size — inflating it would fight the caveats panel's own scale — so the hit area is a
    `::before` inset instead, the same technique the kit uses for an icon-only button. */
@@ -361,6 +363,13 @@
 .shipping-left-out .bn-icon { color: var(--bn-warn); }
 /* In the file name's baseline row it may not make the row taller. */
 .shipping-file-row .shipping-left-out { line-height: 1; }
+/* Where the card is too narrow for the count beside the file name, the count has a line of its own,
+   held while it is empty, so a cancel moves nothing. */
+.shipping-ship > .shipping-file-text { container-type: inline-size; container-name: shipping-file; }
+.shipping-left-room { display: contents; }
+@container shipping-file (max-width: 439px) {
+  .shipping-left-room { display: flex; flex: 0 0 100%; min-block-size: 1lh; font-size: var(--bn-fs-sm); line-height: 1.45; }
+}
 
 /* A count on an order that is not waiting on a pull: neither the accent (to do) nor the green (all done). */
 .shipping-pull-still { color: var(--bn-ink-3); }

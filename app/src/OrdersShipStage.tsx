@@ -623,8 +623,9 @@ export function ShipStage({
     lost === null ? null : `${LOST_SAYS[lost].why}${going > 0 ? ' Read it again to download.' : ''}`
 
   /* CANCELED AFTER A DOWNLOAD. A file saved here still holds the parcel, and may already be in
-     Pirate Ship, so a newer download does not end the warning. A new download is offered only
-     where there is a press for it. */
+     Pirate Ship, so a newer download does not end the warning. The sentence names that earlier
+     file, so it stays true once a newer one is saved, and it speaks of a new download only where
+     there is a press for it. */
   const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
   const canceledSince = batch.rows.filter(inSavedFile).length
   /* The card holds this room from the first read, so neither a download nor a later cancel
@@ -635,14 +636,12 @@ export function ShipStage({
         {canceledSince === 0 ? null : (
           <span className="shipping-file-meta shipping-note-warn" role="status">
             <Icon name="alert" size={13} />
-            {`${count(canceledSince, 'order')} canceled after your download. If that file is already in Pirate Ship, remove ${canceledSince === 1 ? 'the order' : 'the orders'} there. If not, ${lost === null && going > 0 ? 'import a new download instead' : 'do not import it'}.`}
+            {`${count(canceledSince, 'canceled order')} ${canceledSince === 1 ? 'is' : 'are'} in an earlier file. Do not import that file. If you did, remove ${canceledSince === 1 ? 'the order' : 'the orders'} in Pirate Ship.${lost === null && going > 0 ? ` A new download leaves ${canceledSince === 1 ? 'it' : 'them'} out.` : ''}`}
           </span>
         )}
       </div>
     </div>
   )
-  /* The orders the card only has to count: canceled, and in no file he saved. */
-  const notSaved = leftOut - canceledSince
 
   const meta = (
     <>
@@ -660,12 +659,16 @@ export function ShipStage({
       </span>
       {/* The size is of the file as last rendered, which a later cancel makes wrong. */}
       {late.length > 0 ? null : <span className="shipping-file-size">{byteSize(batch.file.bytes)}</span>}
-      {notSaved > 0 ? (
-        <span className="shipping-left-out">
-          <Icon name="x" size={13} />
-          {count(notSaved, 'canceled order')} left out
-        </span>
-      ) : null}
+      {/* Every canceled order the file leaves out, so this and Download add up to the parcel lane.
+          A narrow card holds its line from the first read. */}
+      <span className="shipping-left-room">
+        {leftOut > 0 ? (
+          <span className="shipping-left-out">
+            <Icon name="x" size={13} />
+            {count(leftOut, 'canceled order')} left out
+          </span>
+        ) : null}
+      </span>
     </span>
   )
   /* THE COUNT IS SAID ONCE, ON THE DOWNLOAD BUTTON BELOW (TXT-05): a second count
@@ -679,7 +682,15 @@ export function ShipStage({
   const downloadFace = (
     <>
       <span>Download</span>
-      <span className="shipping-download-count">{count(going, 'order')}</span>
+      {/* The room is of every parcel order, so a canceled one does not narrow the press. */}
+      <span className="shipping-download-tail">
+        <span className="shipping-swap">
+          <span data-ghost aria-hidden="true">
+            {count(batch.lane_counts.parcel, 'order')}
+          </span>
+          <span className="shipping-download-count">{count(going, 'order')}</span>
+        </span>
+      </span>
     </>
   )
 
