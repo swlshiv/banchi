@@ -596,12 +596,25 @@ def check_free_match_against_claim_goes_to_review(checks: Checks) -> None:
         bound = _shoot(ARTICUNO)
         export = _seed_export()
         _sweep(_results((bound,), {bound: ARTICUNO}))
-        sku = left(bound)[0]
+        # The one copy is out at TCGplayer, so a corrected claim does not take its product away.
+        with Store().write() as snap:
+            snap.inventory.listings[ARTICUNO_SKU] = master.Listing(sku=ARTICUNO_SKU, pushed=1)
         box, index = map(int, bound.split("/"))
         capture_server.do_put_card(box, index, {"rarity_claim": ["Common"], "cid": engine_sweep.cid_at(box, index)})
         _join([bound], export)
-        checks.ok(sku is not None and left(bound) == (sku, []), "3. a card already bound keeps its product and is not asked about again",
-                  f"was {sku!r}, now {left(bound)!r}")
+        checks.equal(left(bound), (ARTICUNO_SKU, []),
+                     "3. a card already bound whose copy is out keeps its product and is not asked about again")
+
+    with isolated_home():
+        matched = _shoot(ARTICUNO)
+        export = _seed_export()
+        _sweep(_results((matched,), {matched: ARTICUNO}))
+        checks.equal(left(matched), (ARTICUNO_SKU, []), "(precondition) with no claim the free match binds the card")
+        box, index = map(int, matched.split("/"))
+        capture_server.do_put_card(box, index, {"rarity_claim": ["Common"], "cid": engine_sweep.cid_at(box, index)})
+        _join([matched], export)
+        checks.equal(left(matched), (None, [(matched, mismatch)]),
+                     "4. a match that only a join gave is asked about once a claim is corrected against it")
 
 
 def check_game_price_list_with_no_run(checks: Checks) -> None:
