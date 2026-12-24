@@ -885,11 +885,7 @@ type OrderFetch = { readonly rows: MissingRows } & (
 const fetchFailure = (fetched: OrderFetch | undefined): Failure | undefined =>
   fetched?.phase === 'failed' && !isSignInExpired(fetched.failure.code) ? fetched.failure : undefined
 
-/** What lets go of a copy that waits on an order Banchi cannot read: the order pasted by hand,
- *  then one more fetch, which skips it and completes. */
-const unreadSays = (n: number): string =>
-  `${count(n, 'order', 'orders')} could not be read, so a missing copy may have sold. ` +
-  `If ${n === 1 ? 'it' : 'one'} stays unread, paste it on Orders under Add Orders, with the status TCGplayer shows. Then press Fetch Orders.`
+const NO_ORDERS: readonly UnreadOrder[] = []
 
 const ORDERS_WAIT = 'Your orders have not all been fetched since this check, so a missing copy may have sold.'
 
@@ -911,24 +907,11 @@ function waitSays(send: SendSummary, fetched: OrderFetch | undefined): string | 
             : ''
       return `Orders fetched ${atClockTime(fetched.at)}.${found}`
     }
-    if (fetched.unread.length > 0) return unreadSays(fetched.unread.length)
+    if (fetched.unread.length > 0) return `${count(fetched.unread.length, 'order', 'orders')} could not be read, so a missing copy may have sold.`
     if (fetched.more) return 'More orders remain. Press Fetch Orders again.'
   }
   if (fetchFailure(fetched) !== undefined) return 'Banchi could not finish fetching your orders. Press Fetch Orders again.'
   return waits ? ORDERS_WAIT : null
-}
-
-/** The orders the last fetch could not read, each by number with why, and the way to paste one. */
-function UnreadHeld({ send, fetched }: { readonly send: SendSummary; readonly fetched: OrderFetch | undefined }) {
-  if (send.awaiting_order_read !== true || fetched?.phase !== 'done' || fetched.unread.length === 0) return null
-  return (
-    <div className="send-orders send-unread-orders">
-      <UnreadOrders orders={fetched.unread} />
-      <a className="bn-btn bn-btn-quiet bn-btn-sm" href="#/orders">
-        Open Orders
-      </a>
-    </div>
-  )
 }
 
 /** Words drawn to hold a box and never read: CSS draws them, so no sentence that is not shown is in the page's text. */
@@ -936,11 +919,47 @@ function Held({ words, className }: { readonly words: string; readonly className
   return <span className={['send-words', className].filter(Boolean).join(' ')} data-words={words} data-off="" aria-hidden="true" />
 }
 
-function WaitLine({ says }: { readonly says: string | null }) {
+/** The press that opens a list floating over the worklist. */
+function ShowToggle({ open, onToggle, what }: { readonly open: boolean; readonly onToggle: () => void; readonly what: string }) {
+  return (
+    <Button variant="quiet" size="sm" icon={open ? 'chevronUp' : 'chevronDown'} onClick={onToggle} aria-expanded={open} words="word-only-control">
+      {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the moves list's does. */}
+      <span className="send-toggle">
+        <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${what}`}</span>
+        <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${what}`}</span>
+      </span>
+    </Button>
+  )
+}
+
+/** The receipt's orders line. The orders the last fetch could not read are a list that floats over
+ *  the worklist, each with why, and the way to let one go: paste it, then fetch again. The line
+ *  holds its press's box from the first paint, so the answer to a fetch moves nothing (D313). */
+function WaitLine({ says, unread }: { readonly says: string | null; readonly unread: readonly UnreadOrder[] }) {
+  const [open, setOpen] = useState(false)
   return (
     <div className="send-line">
-      <Held words={ORDERS_WAIT} />
-      {says === null ? null : <span>{says}</span>}
+      <div className="send-orders" data-off="" aria-hidden="true">
+        <Held words={ORDERS_WAIT} />
+        <Held words="Show 2 Unread Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
+      </div>
+      {says === null ? null : (
+        <div className="send-orders send-moves">
+          <span>{says}</span>
+          {unread.length === 0 ? null : (
+            <>
+              <ShowToggle open={open} onToggle={() => setOpen((on) => !on)} what={count(unread.length, 'Unread Order')} />
+              <div className="send-names send-refused-orders" hidden={!open}>
+                <UnreadOrders orders={unread} />
+                <p>If an order stays unread, paste it on Orders under Add Orders, with the status TCGplayer shows. Then press Fetch Orders.</p>
+                <a className="bn-btn bn-btn-sm" href="#/orders">
+                  Open Orders
+                </a>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -975,13 +994,7 @@ function ShippedLine({ send }: { readonly send: SendSummary }) {
             </a>
           ) : (
             <>
-              <Button variant="quiet" size="sm" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} words="word-only-control">
-                {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the moves list's does. */}
-                <span className="send-toggle">
-                  <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${many}`}</span>
-                  <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${many}`}</span>
-                </span>
-              </Button>
+              <ShowToggle open={open} onToggle={() => setOpen((on) => !on)} what={many} />
               <ul className="send-names" hidden={!open}>
                 {orders.map((order) => (
                   <li key={order.key}>
@@ -1006,10 +1019,10 @@ function ShippedLine({ send }: { readonly send: SendSummary }) {
   )
 }
 
-/** "Fetch Orders" and "Take N Copies Back" share one cell, so the answer to a fetch never widens the
- *  actions. A receipt that offers both, one card waiting on the orders and another able to come back,
- *  draws Fetch Orders beside the cell. It is offered while a copy waits, while a fetch runs, and after
- *  one failed, so the card never names a press it does not draw. */
+/** "Fetch Orders" and "Take N Copies Back", each in its own box, held while it is not offered, so
+ *  the answer to a fetch never moves or widens the actions. A receipt can offer both: one card waits
+ *  on the orders and another can come back. Fetch Orders is offered while a copy waits, while a fetch
+ *  runs, and after one failed, so the card never names a press it does not draw. */
 function OrdersPress({
   send,
   fetched,
@@ -1027,19 +1040,16 @@ function OrdersPress({
 }) {
   const busy = fetched?.phase === 'busy'
   const offered = busy || send.awaiting_order_read === true || fetchFailure(fetched) !== undefined
-  const press = offered ? (
-    <Button size="sm" busy={busy} disabled={fetching} onClick={fetchOrders}>
-      Fetch Orders
-    </Button>
-  ) : undefined
-  const beside = take === undefined ? undefined : press
   return (
     <>
-      {beside}
-      <span className="send-press-cell">
-        {(beside === undefined ? press : undefined) ?? <Held words="Fetch Orders" className="bn-btn bn-btn-sm" />}
-        {take ?? <Held words="Take 1 Copy Back" className="bn-btn bn-btn-sm" />}
-      </span>
+      {offered ? (
+        <Button size="sm" busy={busy} disabled={fetching} onClick={fetchOrders}>
+          Fetch Orders
+        </Button>
+      ) : (
+        <Held words="Fetch Orders" className="bn-btn bn-btn-sm" />
+      )}
+      {take ?? <Held words="Take 1 Copy Back" className="bn-btn bn-btn-sm" />}
     </>
   )
 }
@@ -1168,7 +1178,8 @@ function SendStanding({
 }) {
   const says = waitSays(send, fetched)
   const failed = fetchFailure(fetched)
-  /* A RECEIPT THAT WAITS ON ITS ORDERS, or was fetched for this visit, keeps the two presses' one cell. */
+  const unread = send.awaiting_order_read === true && fetched?.phase === 'done' ? fetched.unread : NO_ORDERS
+  /* A RECEIPT THAT WAITS ON ITS ORDERS, or was fetched for this visit, keeps both presses' boxes. */
   const orderStep = send.awaiting_order_read === true || fetched !== undefined
   const copies = carried(send.copies, send.prices)
   const safeAfter = send.take_back_after ? `You can take them back after ${clockTime(send.take_back_after)}, once Banchi has checked.` : null
@@ -1235,6 +1246,8 @@ function SendStanding({
           compact
           className="send-standing"
           title={older ? 'An earlier send is live.' : 'Your last send is live.'}
+          code={failed?.code}
+          detail={failed?.message}
           action={
             fetched === undefined ? undefined : (
               <>
@@ -1249,8 +1262,7 @@ function SendStanding({
           {fetched === undefined ? null : (
             <>
               <MissingList send={send} kept={fetched.rows} />
-              <WaitLine says={says} />
-              <UnreadHeld send={send} fetched={fetched} />
+              <WaitLine says={says} unread={unread} />
             </>
           )}
           <ShippedLine send={send} />
@@ -1286,8 +1298,7 @@ function SendStanding({
           <StagedWarning send={send} />
           <MissingList send={send} kept={fetched?.rows} />
           <PriceMisses send={send} />
-          <WaitLine says={says} />
-          <UnreadHeld send={send} fetched={fetched} />
+          <WaitLine says={says} unread={unread} />
           <ShippedLine send={send} />
         </Notice>
       )

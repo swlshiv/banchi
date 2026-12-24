@@ -63,7 +63,7 @@ measured moves: the Send button, Prices as of, and the press beside Send.
 8. **Nothing moves, because the boxes are there first.** A waiting or checked receipt keeps one line
    for the orders sentence. A short receipt keeps two. The hidden line holds its own words and
    button, so no pixel height is typed (the `.send-owed-cell` pattern). "Fetch Orders" and "Take N Copies Back"
-   share one cell. Gain: the state appears, changes and clears with 0px of movement, as the captions
+   each keep a held box, since a receipt can offer both. Gain: the state appears, changes and clears with 0px of movement, as the captions
    measure. Loss: a receipt with nothing to add stands taller than today. By the CSS, a live one
    gains 32px and a short one 56px with a mouse, and 44px and 68px on a touch screen (unmeasured).
    A settled receipt shows blank room until the screen is left. Pick: keep the room. The lane
@@ -101,6 +101,7 @@ measured moves: the Send button, Prices as of, and the press beside Send.
 - The fetch belongs in one place. Lift the batch step out of `app/src/Orders.tsx` `runFetch`
   rather than write a second one.
 - An order that cannot be read keeps its copies waiting. It is let go when the order is pasted on
-  Orders at its TCGplayer status and a later fetch completes. After a fetch, the card names each
-  unread order with its reason, in the Orders screen's own list, and links to Orders. "Send Anyway"
-  opens Send meanwhile, and the copies stay counted as sent.
+  Orders at its TCGplayer status and a later fetch completes. After a fetch, the card counts the
+  unread orders, and "Show N Unread Orders" opens a list over the worklist: each with its reason, in
+  the Orders screen's own list, then the paste step and a link to Orders. "Send Anyway" opens Send
+  meanwhile, and the copies stay counted as sent.
