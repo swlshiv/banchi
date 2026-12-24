@@ -3782,7 +3782,7 @@ export function Pricing() {
      was not written, a batch that could not be read, the new read a typed price started, and the check after the wait. A sent
      read draws no failed press. An unwritten file's notice stands only while every price to send was in its press. A failed
      press's Try Again repeats that press while there is a price to carry; a send that may have gone offers only a check. */
-  const onRead = stamp === null || wasSent ? null : (pressTroubles.get(stamp) ?? null)
+  const onRead = stamp === null ? null : (pressTroubles.get(stamp) ?? null)
   const pressTrouble = onRead !== null && 'unwritten' in onRead && pushable.some((pair) => !onRead.of.has(pairKey(pair))) ? null : onRead
   const result = pressResult !== null && pressResult.stamp === stamp ? pressResult : null
   const moved = result?.rows.some((row) => row.why === 'live_moved') === true
