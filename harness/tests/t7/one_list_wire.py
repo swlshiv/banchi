@@ -568,7 +568,7 @@ def check_send_past_cap_needs_a_tick(checks: Checks) -> None:
         _seed_sync()
         with _case(checks, "send: ticked past-cap suggestion"):
             _past_cap_world(checks, portal)
-            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "3.00", "on": True, "group": "needs_you"}}})
             outcome = _outcome(lambda: send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row(ticked=True)]}))
             checks.equal(
                 outcome[0] if outcome[0] == "refused" else "answered",
@@ -615,7 +615,7 @@ def check_send_past_cap_needs_a_tick(checks: Checks) -> None:
             )
             _set_listing(DUNSPARCE_REVERSE_SKU, first_seen_live=_noon(_day(60)))
             _market_reading(DUNSPARCE_REVERSE_SKU, "2.60", "2.90")
-            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "3.00", "on": True, "group": "needs_you"}}})
             try:
                 send_routes.do_send({
                     "runs": [],
@@ -774,11 +774,12 @@ def check_send_suggestion_drift_live_moved(checks: Checks) -> None:
                 checks.equal(_rows(portal), {ARTICUNO_SKU: ("0", "24.00")}, "only Articuno goes")
 
 
-def _held_tick(sku: str, price: str) -> None:
+def _held_tick(sku: str, price: str, asking: str) -> None:
     """The owner's kept tick on a suggestion `sku` at `price`, pressed in the Suggested group, the group a
-    suggestion row sits in (`pipeline/worklist.py:with_ticks` holds a tick only in its own group)."""
+    suggestion row sits in (`pipeline/worklist.py:with_ticks` holds a tick only in its own group), against `asking`,
+    the price the screen showed."""
     with files.exclusive(files.inventory_dir()):
-        corpus.change_ticks({sku: {"price": price, "on": True, "group": "suggested"}})
+        corpus.change_ticks({sku: {"price": price, "asking": asking, "on": True, "group": "suggested"}})
 
 
 def check_send_live_moved_note_source_and_tick(checks: Checks) -> None:
@@ -793,10 +794,10 @@ def check_send_live_moved_note_source_and_tick(checks: Checks) -> None:
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             with _case(checks, f"send: Dunsparce left out, {label}"):
-                _one_copy_live(checks, portal, prices={DUNSPARCE_SKU: "2.30"})
+                _one_copy_live(checks, portal, prices={DUNSPARCE_SKU: "2.40"})
                 _seed_send_suggestions()
                 if held:
-                    _held_tick(DUNSPARCE_SKU, "2.06")
+                    _held_tick(DUNSPARCE_SKU, "2.06", "2.50")
                 outcome = _outcome(lambda: send_routes.do_send({
                     "runs": [],
                     "confirm": True,
@@ -1738,7 +1739,7 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                 names = _adding_world(checks, portal, live_price="3.00")
                 _seed_send_suggestions()
                 if ticked:
-                    pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+                    pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "3.00", "on": True, "group": "needs_you"}}})
                     checks.ok(DUNSPARCE_SKU in corpus.read_ticks(), "precondition: the tick is kept before the press")
                 body = _adding_send(names, "2.06", was="3.00", **({"ticked": True} if ticked else {}))
                 outcome = _outcome(lambda body=body: send_routes.do_send(body))

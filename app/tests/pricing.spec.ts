@@ -11068,7 +11068,7 @@ test('one list: kept ticks: a press posts its figure and its on, and an untick p
   await iono.check()
   await expect.poll(() => ticksPosts(wire).length, { message: 'a press on a suggestion posts one kept tick' }).toBe(1)
   expect(ticksBody(wire, 0), 'the press names its SKU at the suggested figure it was made against, and on is true').toEqual({
-    ticks: { '9000001': { price: '12.41', on: true, group: 'needs_you' } },
+    ticks: { '9000001': { price: '12.41', on: true, group: 'needs_you', asking: '8.80' } },
     drop: [],
   })
 
@@ -11077,7 +11077,7 @@ test('one list: kept ticks: a press posts its figure and its on, and an untick p
   await gardevoir.uncheck()
   await expect.poll(() => ticksPosts(wire).length, { message: 'an untick on a suggestion posts a second kept tick' }).toBe(2)
   expect(ticksBody(wire, 1), 'the untick is kept too, with on false at the figure it was pressed against').toEqual({
-    ticks: { '9000002': { price: '4.01', on: false, group: 'suggested' } },
+    ticks: { '9000002': { price: '4.01', on: false, group: 'suggested', asking: '3.40' } },
     drop: [],
   })
 })
