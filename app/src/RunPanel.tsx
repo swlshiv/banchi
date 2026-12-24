@@ -486,6 +486,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   usePoll<RunSummary[]>({
     fn: getRuns,
     onData: (rows) => {
+      announced.current = false
+      setTrouble((held) => (held !== null && held.key === 'poll' ? null : held))
       setRuns(rows)
       setLoaded(true)
     },

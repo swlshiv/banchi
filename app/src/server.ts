@@ -3210,6 +3210,7 @@ export function sendFileUrl(stamp: string, file: string): string {
  * sentence saying whether the credential, the request or the host is the problem.
  */
 export async function fetchLiveExport(): Promise<LiveExportFetched> {
+  const atBefore = ((await getPricesRefresh()).note?.steps?.['listings'] as { at?: number } | undefined)?.at
   const started = (await request('/pipeline/live-export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -3223,12 +3224,15 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
     /* A RUN THAT WAS SKIPPED (another refresh held the lock) OR FAILED NEVER HANDS BACK THE PREVIOUS RUN'S FILE. */
-    if (now.state !== 'done') throw liveReadFailure(now.note?.skipped === undefined ? now.note?.code : undefined, now.note?.skipped?.message || now.note?.message)
+    if (now.note?.skipped !== undefined) throw new ServerError('refresh_skipped', now.note.skipped.message, 200)
+    const step = now.note?.steps?.['listings'] as { at?: number; ok: boolean; fetched?: string } | undefined
+    if (now.state !== 'done' && step?.ok === true && typeof step.fetched === 'string' && ((started as { started?: boolean }).started === false || step.at !== atBefore)) return { ok: true, fetched: step.fetched } as LiveExportFetched
+    if (now.state !== 'done') throw new ServerError(now.note?.code ?? 'refresh_failed', now.note?.message ?? 'The live listings could not be read.', 200)
     const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
     if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
     throw liveReadFailure(listings?.code, listings?.message)
   }
-  throw new Error('The live listings are still being read. Try again in a minute.')
+  throw new ServerError('refresh_running', 'The live listings are still being read. Try again in a minute.', 200)
 }
 
 /* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.

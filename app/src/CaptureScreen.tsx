@@ -1430,7 +1430,11 @@ export function CaptureScreen() {
         setSweepOn(answer.on)
         setSweepBusy(false)
       })
-      .catch(() => setSweepBusy(false))
+      .catch(() => {
+        setSweepBusy(false)
+        toast({ kind: 'refusal', title: 'Background Match did not answer.' })
+        void getMatchSweep().then((a) => setSweepOn(a.on))
+      })
   }
   useEffect(() => {
     if (rigTouched.current) return
@@ -3422,7 +3426,7 @@ export function CaptureScreen() {
       } catch (err) {
         // A capture that produced no frame is a capture that produced no record. Same halt,
         // different remedy — the run stops either way.
-        setHalt({ where: 'camera', ...describe(err) })
+        setHalt({ where: 'camera', text: (err as Error).message, code: null })
         return
       }
 
