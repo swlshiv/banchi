@@ -10808,3 +10808,21 @@ test('release toast: it says a row goes out only when the send carries it', asyn
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
 })
+
+test('a failed read of the worklist offers Try Again, and the press reads it again', async ({ page }) => {
+  await open(page)
+  let down = true
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    down
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The store did not answer.' } }) })
+      : route.fallback(),
+  )
+  await page.reload()
+  /* `exact`, or the name match ignores case. */
+  const again = page.locator('.bn-retry').getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again).toHaveCount(1)
+  down = false
+  await again.click()
+  await expect(page.locator('.bn-retry')).toHaveCount(0)
+  await expect(page.locator('.pricing-row').first()).toBeVisible()
+})

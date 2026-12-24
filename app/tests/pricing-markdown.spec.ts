@@ -1865,23 +1865,28 @@ test('7b-19: the one list draws the saved strips of its own SKUs at first paint,
   expect(wire.filter((call) => call.path.includes('/trends') && !call.path.includes('trends-saved'))).toHaveLength(0)
 })
 
-test('Read again keeps its words and its place while it reads', async ({ page }) => {
-  await page.route(/\/pipeline\/live-export$/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1500)) // keep: stubbed answer held 1500 ms on purpose, a latency fixture
-    await route.fulfill({ status: 409, contentType: 'application/json', body: '{"error":{"code":"tcg_cookie_missing","message":"No session."}}' })
+for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
+  test(`Read again keeps its words and its place while it reads: ${code}`, async ({ page }) => {
+    await page.route(/\/pipeline\/live-export$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500)) // keep: stubbed answer held 1500 ms on purpose, a latency fixture
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'No session.' } }) })
+    })
+    await open(page)
+    await settleMotion(page)
+    const press = page.getByRole('button', { name: 'Read Again' })
+    const before = await press.boundingBox()
+    await press.click()
+    await expect(press).toHaveAttribute('data-busy', 'true')
+    await expect(press).toHaveText('Read Again')
+    const during = await press.boundingBox()
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
+    }
+    /* The read's failure offers its press in Title Case. `exact`, or the match ignores case. */
+    const failed = page.locator('.bn-notice').filter({ hasText: 'could not read what is live' })
+    await expect(failed.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(1)
   })
-  await open(page)
-  await settleMotion(page)
-  const press = page.getByRole('button', { name: 'Read Again' })
-  const before = await press.boundingBox()
-  await press.click()
-  await expect(press).toHaveAttribute('data-busy', 'true')
-  await expect(press).toHaveText('Read Again')
-  const during = await press.boundingBox()
-  for (const side of ['x', 'y', 'width', 'height'] as const) {
-    expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
-  }
-})
+}
 
 test('the one list’s Download keeps its words and its place while it writes', async ({ page }) => {
   await open(page)
