@@ -108,8 +108,11 @@ const SHOWN_OWED = 6
 const NO_NAME = 'This card has no name yet'
 
 const NOT_SOLD = 'not_sold'
-/** What a receipt says of a card that is off his list with no sale of his. A read that shows it on hand drops it. */
+/** What a receipt says of a card that is off his list with no sale of his. A read that shows it on hand drops those
+ *  words. */
 const SOLD_SAID = 'Already sold.'
+/** What a receipt says of a press with no answer on a card that is not known to be sold. */
+const UNCONFIRMED_SAID = 'Sale not confirmed.'
 /** `POST /orders/pull`'s own refusals: the copy is already on the ledger, or the list he is
  *  looking at no longer describes the store. */
 const ALREADY_PULLED = 'copy_already_pulled'
@@ -242,7 +245,12 @@ type Sale = {
   /** Only ever a receipt, never a row of the pulled list: somebody else sold the card, the card is back, or his press
    *  came to nothing he can be sure of. */
   receiptOnly?: boolean
+  /** The cards a receipt for unanswered presses speaks of, so its words can be made again when one of them changes. */
+  speaksOf?: Spoken
 }
+
+/** Cards whose press got no answer, oldest first: `sold` show sold, `open` are not known to be. */
+type Spoken = { readonly sold: readonly Sellable[]; readonly open: readonly Sellable[] }
 
 type BoxGroup = { box: number; name: string | null; cards: Sellable[] }
 
@@ -299,13 +307,24 @@ function isKeptCard(card: unknown): card is Sellable {
   )
 }
 
+function isSpoken(value: unknown): value is Spoken {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.sold) &&
+    value.sold.every(isKeptCard) &&
+    Array.isArray(value.open) &&
+    value.open.every(isKeptCard)
+  )
+}
+
 function isKeptSale(value: unknown): value is Sale {
   return (
     isRecord(value) &&
     isKeptCard(value.card) &&
     typeof value.said === 'string' &&
     typeof value.canUndo === 'boolean' &&
-    typeof value.day === 'string'
+    typeof value.day === 'string' &&
+    (value.speaksOf === undefined || isSpoken(value.speaksOf))
   )
 }
 
@@ -346,7 +365,13 @@ function nameless(card: Sellable): Sellable {
 }
 
 function keepSitting({ sales, hand, out }: Sitting): void {
-  const kept = sales.map((sale) => ({ ...sale, card: nameless(sale.card) }))
+  const kept = sales.map(({ speaksOf, ...sale }) => ({
+    ...sale,
+    card: nameless(sale.card),
+    ...(speaksOf === undefined
+      ? {}
+      : { speaksOf: { sold: speaksOf.sold.map(nameless), open: speaksOf.open.map(nameless) } }),
+  }))
   try {
     window.sessionStorage.setItem(
       SITTING_KEY,
@@ -805,11 +830,16 @@ function named(card: Sellable): string {
   return card.name === NO_NAME ? `the card at ${place}` : `${card.name}, ${place}`
 }
 
+/** A press with no answer, said on a receipt that is about another card. */
+function alsoUnconfirmed(card: Sellable): string {
+  return `The store did not confirm the sale of ${named(card)}. If that card is still listed, mark it sold again.`
+}
+
 /** His press got no answer, and the card now shows sold. Nothing says whose press sold it: no Undo, which could
  *  reverse another person's sale, and no order number, which that sale may not have filled. One read can settle more
  *  than one press and one receipt stands at a time, so this one names them all: `also` sold too, and `open` got no
- *  answer and is not sold. */
-function unprovenSale(card: Sellable, also: readonly Sellable[] = [], open: Sellable | null = null): Omit<Sale, 'day'> {
+ *  answer and are not sold. */
+function unprovenSale(card: Sellable, also: readonly Sellable[] = [], open: readonly Sellable[] = []): Omit<Sale, 'day'> {
   return {
     card: { ...card, order: null },
     said: SOLD_SAID,
@@ -818,12 +848,41 @@ function unprovenSale(card: Sellable, also: readonly Sellable[] = [], open: Sell
       'Your press may have saved it, or somebody else sold it.',
       ...also.map((other) => `The same is true of ${named(other)}.`),
       'Ask for help if it is wrong.',
-      ...(open === null
-        ? []
-        : [`The store did not confirm the sale of ${named(open)}. If that card is still listed, mark it sold again.`]),
+      ...open.map(alsoUnconfirmed),
     ].join(' '),
     receiptOnly: true,
+    speaksOf: { sold: [...also, card], open },
   }
+}
+
+/** More than one press with no answer and none of their cards sold: one receipt names them all. */
+function unconfirmedSales(card: Sellable, also: readonly Sellable[]): Omit<Sale, 'day'> {
+  return {
+    card,
+    said: UNCONFIRMED_SAID,
+    canUndo: false,
+    note: [failureWords('unconfirmed', 'sheet', false), ...also.map(alsoUnconfirmed)].join(' '),
+    receiptOnly: true,
+    speaksOf: { sold: [], open: [...also, card] },
+  }
+}
+
+/** A receipt for unanswered presses, said again for the cards it still speaks of. Nothing is left when it speaks of
+ *  none. */
+function respoken(
+  sale: Sale,
+  { sold, open }: Spoken,
+  keepSold: (card: Sellable) => boolean,
+  keepOpen: (card: Sellable) => boolean = () => true,
+): Sale[] {
+  const stillSold = sold.filter(keepSold)
+  const stillOpen = open.filter(keepOpen)
+  if (stillSold.length === sold.length && stillOpen.length === open.length) return [sale]
+  const stands = { day: sale.day, closed: sale.closed === true }
+  const lastSold = stillSold.pop()
+  if (lastSold !== undefined) return [{ ...unprovenSale(lastSold, stillSold, stillOpen), ...stands }]
+  const lastOpen = stillOpen.pop()
+  return lastOpen === undefined ? [] : [{ ...unconfirmedSales(lastOpen, stillOpen), ...stands }]
 }
 
 /* The two waiting sentences, unseen, in one spot: it is as tall as the taller, so Try Again keeps its place. */
@@ -1087,19 +1146,28 @@ export function Fulfillment() {
           setChosenKey((held) => (held === hand.chosen ? null : held))
         }
         /* A card sold here and read on hand again was taken back elsewhere: search and Cards to Pull show it again, and
-           a receipt that says it has sold goes. */
+           its row and every word that it has sold go. */
         const onHand = (key: string): boolean => {
           const row = inventory.cards[key]
           return row !== undefined && forSale(row)
         }
         setSoldHere((held) => held.filter((key) => !onHand(key)))
-        setSales((held) => held.filter((standing) => standing.said !== SOLD_SAID || !onHand(standing.card.key)))
+        setSales((held) =>
+          held.flatMap((standing) => {
+            if (standing.speaksOf !== undefined) {
+              return respoken(standing, standing.speaksOf, (card) => !onHand(card.key))
+            }
+            /* A row and an "Already sold." receipt say the card has sold. Any other receipt is true of a card on hand. */
+            const saysSold = standing.receiptOnly !== true || standing.said === SOLD_SAID
+            return saysSold && onHand(standing.card.key) ? [] : [standing]
+          }),
+        )
         /* The sales with no answer: a card that now shows sold has left, by his press or another's. A read that shows it
            on hand ends the watch. After a reload one more read is allowed, as the request it cut may still be running. */
         const sold: Sellable[] = []
-        /* The newest press this read does not find sold, and the newest of those whose words are still to be said. */
-        let open: Sellable | null = null
-        let unsaid: Sellable | null = null
+        /* The presses this read does not find sold, and whether any of them is still to be said. */
+        const open: Sellable[] = []
+        let unsaid = false
         const kept: Lost[] = []
         for (const press of lost.current) {
           const { card, watch } = press
@@ -1113,8 +1181,8 @@ export function Fulfillment() {
             sold.push(card)
             continue
           }
-          open = card
-          if (watch === 'unsaid') unsaid = card
+          open.push(card)
+          if (watch === 'unsaid') unsaid = true
           kept.push({ card, watch: watch === 'unsaid' ? 'said' : 'over' })
         }
         lost.current = kept
@@ -1123,10 +1191,13 @@ export function Fulfillment() {
           const gone = [...sold, last]
           setTrouble((held) => (gone.some((card) => card.key === held?.card.key) ? null : held))
           gone.forEach(drop)
-          /* This receipt replaces the standing one, so it says the open press again. */
+          /* This receipt replaces the standing one, so it says the open presses again. */
           remember(unprovenSale(last, sold, open))
-        } else if (unsaid !== null) {
-          setTrouble({ card: unsaid, why: 'unconfirmed' })
+        } else if (unsaid) {
+          /* One press is said on its copy. More than one take a receipt, since the words stand on one copy at a time. */
+          const newest = open.pop()
+          if (newest !== undefined && open.length === 0) setTrouble({ card: newest, why: 'unconfirmed' })
+          else if (newest !== undefined) remember(unconfirmedSales(newest, open))
         }
         setUnplaced(offered.length - placed.length)
         setLoadFailed(false)
@@ -1341,8 +1412,14 @@ export function Fulfillment() {
     async (card: Sellable) => {
       setBusyKey(card.key)
       setTrouble(null)
-      /* His last try at this card has nothing left to say. */
-      setSales((held) => held.filter((standing) => standing.receiptOnly !== true || standing.card.key !== card.key))
+      /* His last try at this card has nothing left to say. What a receipt says of other cards stays. */
+      const another = (spoken: Sellable) => spoken.key !== card.key
+      setSales((held) =>
+        held.flatMap((standing) => {
+          if (standing.speaksOf !== undefined) return respoken(standing, standing.speaksOf, another, another)
+          return standing.receiptOnly === true && !another(standing.card) ? [] : [standing]
+        }),
+      )
       /* A press of his on this very card got no answer, so an "already sold" now may be that press. */
       const again = lost.current.some((press) => press.card.key === card.key && press.card.cid === card.cid)
       const others = () => lost.current.filter((press) => press.card.key !== card.key)
@@ -1607,7 +1684,7 @@ export function Fulfillment() {
     const { card, why } = trouble
     remember({
       card,
-      said: why === 'unconfirmed' ? 'Sale not confirmed.' : 'Not sold.',
+      said: why === 'unconfirmed' ? UNCONFIRMED_SAID : 'Not sold.',
       canUndo: false,
       note: failureWords(why, 'sheet', false, chosenKey === null && query.trim() !== ''),
       receiptOnly: true,
