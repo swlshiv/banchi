@@ -281,6 +281,46 @@ test.describe('the set view', () => {
     await expect(again).toHaveCount(0)
   })
 
+  /* The room beside the picker holds one notice, so two failed reads share it. */
+  test.describe('by touch', () => {
+    test.use({ hasTouch: true })
+    test('orders and prices both failed at 820 draw one notice inside the bar, and one press reads both', async ({ page }) => {
+      await setViewport(page, { width: 820, height: 1180 })
+      let down = true
+      const reads = { orders: 0, prices: 0 }
+      for (const [what, path] of [
+        ['orders', /\/orders$/],
+        ['prices', /\/pipeline\/price-now/],
+      ] as const) {
+        await page.route(path, (route) => {
+          reads[what] += 1
+          return down ? route.fulfill(failed) : route.fallback()
+        })
+      }
+      await page.goto(VIEW_ROUTE)
+      const notice = page.locator('.sets-said .bn-notice')
+      await expect(notice.first()).toBeVisible()
+      await expect(notice, 'two failed reads do not share one notice').toHaveCount(1)
+      await expect(notice).toContainText('Could not read your orders or prices.')
+      await settleMotion(page)
+      const bar = await page.locator('.sets-bar').boundingBox()
+      const said = await notice.boundingBox()
+      if (bar === null || said === null) throw new Error('the bar or the notice is not drawn')
+      expect(said.y + said.height, 'the notice runs past the foot of the bar').toBeLessThanOrEqual(bar.y + bar.height + 0.5)
+      const tile = page.locator('.sets-tile').first()
+      const stood = await tile.boundingBox()
+
+      down = false
+      const before = { ...reads }
+      await notice.getByRole('button', { name: 'Try Again', exact: true }).tap()
+      await expect.poll(() => reads.orders, { message: 'the press read no orders' }).toBeGreaterThan(before.orders)
+      await expect.poll(() => reads.prices, { message: 'the press read no prices' }).toBeGreaterThan(before.prices)
+      await expect(notice).toHaveCount(0)
+      await settleMotion(page)
+      expect(sameBox(await tile.boundingBox(), stood), 'a tile moved when the notice left').toBe(true)
+    })
+  })
+
   test('a price read that holds no price for a card says no failure', async ({ page }) => {
     const answered = page.waitForResponse(/\/pipeline\/price-now/)
     await page.goto(VIEW_ROUTE)

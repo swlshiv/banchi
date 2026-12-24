@@ -1520,6 +1520,15 @@ test('a walk row for an owed card names who waits', async ({ page }) => {
   await expect(mark, 'the walk row of an owed card does not name the buyer of the oldest order').toContainText('Wanted by Older Buyer')
   await expect(mark.locator('.wanted-more'), 'the row mark does not count the second buyer').toHaveText('+1')
   await expect(mark, 'the title of the row mark does not name every buyer').toHaveAttribute('title', TWO_BUYERS_SAID)
+
+  /* The buyer's name is drawn in the wide rail. Under 1280 the mark draws the cart and the count, and the card name stays whole. */
+  const drawnName = async () => (await mark.locator(':scope > span:not(.bn-sr, .wanted-more)').boundingBox())?.width ?? 0
+  expect(await drawnName(), 'the wide rail draws no buyer name').toBeGreaterThan(20)
+  await setViewport(page, { width: 820, height: 900 })
+  await expect(mark, 'the walk row mark is not on screen at 820').toBeVisible()
+  expect(await drawnName(), 'the walk row at 820 still draws the buyer name').toBeLessThanOrEqual(1)
+  const cardName = page.locator('.browse-rowline', { has: page.locator('.browse-row-wanted') }).first().locator('.browse-row-name')
+  expect(await cardName.evaluate((el) => el.scrollWidth - el.clientWidth), 'the mark cuts the card name at 820').toBeLessThanOrEqual(0)
 })
 
 for (const [what, owed] of [
@@ -11515,7 +11524,7 @@ for (const [code, status, message, said, final] of [
   ['card_sold', 409, `${PLACE} is sold, so it cannot be moved. If the sale was a mistake, undo it first, then try again.`, /Undo the sale only if it was a mistake\./, true],
   ['card_retired', 409, `${PLACE} is retired, so it cannot be moved. If it is back in the box, undo the retirement first, then try again.`, /Undo that only if it is in the box\./, true],
   ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
-  ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run banchi cards photos --write in Terminal and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
+  ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
   ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
 ] as const) {
   test(`a Move refused as ${code} says why in the dialog, and Move is ${final ? 'off' : 'still there to press'}`, async ({ page }) => {
@@ -11539,7 +11548,16 @@ for (const [code, status, message, said, final] of [
 /* A FAILED READ SAYS IT FAILED, WITH TRY AGAIN, AND IS NEVER DRAWN AS AN EMPTY ANSWER. */
 const readFailed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
 
+/** In the 300px rail a failed read's sentence has a row of its own, over "What the server said". */
+async function sentenceOverDisclosure(notice: Locator) {
+  const sentence = await notice.locator('.bn-notice-text').boundingBox()
+  const said = await notice.locator('.bn-notice-said').boundingBox()
+  if (sentence === null || said === null) throw new Error('the notice draws no sentence or no disclosure')
+  expect(said.y, '"What the server said" shares a row with the sentence').toBeGreaterThanOrEqual(sentence.y + sentence.height - 0.5)
+}
+
 test('a failed box search offers Try Again, and the press asks again', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
   await open(page)
   let down = true
   let asked = 0
@@ -11551,8 +11569,9 @@ test('a failed box search offers Try Again, and the press asks again', async ({ 
   await page.getByRole('searchbox').first().fill('Inteleon')
   const rail = page.locator('.browse-filterbar')
   await expect(rail.locator('.bn-notice'), 'the failed search says nothing').toContainText('The search did not answer')
-  const again = rail.getByRole('button', { name: /^try again$/i })
-  await expect(again, 'a failed search offers no Try Again').toHaveCount(1)
+  await sentenceOverDisclosure(rail.locator('.bn-notice'))
+  const again = rail.getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again, 'a failed search offers no press named Try Again').toHaveCount(1)
   down = false
   const before = asked
   await again.click()
@@ -11613,6 +11632,7 @@ test('a box value read that is out or failed never says "no reading", and failed
     await held
     await route.fulfill(readFailed)
   })
+  await setViewport(page, { width: 1440, height: 900 })
   await open(page, TWO_BOXES, STORE)
   await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
   await page.locator('.bn-filterbar-popover .bn-pick', { hasText: /^Sort/ }).click()
@@ -11626,7 +11646,9 @@ test('a box value read that is out or failed never says "no reading", and failed
   const answered = page.waitForResponse(/\/pipeline\/value\?/)
   release()
   await answered
-  await expect(page.getByRole('button', { name: /^try again$/i }), 'a failed value read offers no Try Again').toHaveCount(1)
+  const again = page.getByRole('button', { name: /^try again$/i })
+  await expect(again, 'a failed value read offers no Try Again').toHaveCount(1)
+  await sentenceOverDisclosure(page.locator('.bn-notice').filter({ has: again }))
   await expect(page.locator('.browse-boxes'), 'a failed read says the box has no price').not.toContainText('no reading')
 })
 
@@ -11686,6 +11708,7 @@ for (const [door, row, path, code, message] of [
     /* The departed card's own "cannot be removed" note stands in this menu too, so it is left out. */
     const note = page.locator('.browse-menu-note').filter({ hasText: /earlier state|cannot|can't/i, hasNotText: /left inventory/i }).first()
     await expect(note).toBeVisible()
+    await expect(page.locator('.browse-menu .bn-notice'), 'the refused press draws a warning with no sentence').toContainText('Nothing was changed.')
     await expect(page.locator('.browse-menu-note', { hasText: /by hand/i }), 'the menu names a remedy the app has no control for').toHaveCount(0)
   })
 }
