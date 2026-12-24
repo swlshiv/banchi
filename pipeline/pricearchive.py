@@ -451,6 +451,11 @@ def parse_ledger_name(name: str, groups: Dict[str, dict]) -> dict:
     }
 
 
+def _about_the_call(refusal: str) -> bool:
+    """Whether a refusal holds the text of a failed call, and so says nothing about the card."""
+    return any(signature in refusal for signature in pricehistory.NETWORK_SIGNATURES)
+
+
 def _ledger_export_rows(
     ledger, skus: Iterable[str], market: _MarketLike
 ) -> Tuple[Dict[str, dict], Dict[str, str]]:
@@ -504,7 +509,7 @@ def _ledger_export_rows(
                 # the header — this module reads no exception type of
                 # `pipeline/pricehistory.py`, only its message constants)
                 groups_by_line[product_line] = None
-                if any(signature in str(exc) for signature in pricehistory.NETWORK_SIGNATURES):
+                if _about_the_call(str(exc)):
                     unanswered[product_line] = str(exc)
             else:
                 stale_why = getattr(market, "groups_stale_why", None)  # a stand-in may have none
@@ -522,8 +527,8 @@ def _ledger_export_rows(
         except UnresolvedLedgerName as exc:
             why = stale.get(product_line) if isinstance(exc, UnknownLedgerGroup) else ""
             refusals[sku] = (
-                f"the catalog did not answer with a new set list, and the saved {product_line!r} "
-                f"list does not hold the set of {name!r}: {why}" if why else str(exc)
+                pricehistory.stale_list_message(f"{product_line!r} list", f"the set of {name!r}", why)
+                if why else str(exc)
             )
             continue
         row[tcgcsv.SKU_COLUMN] = sku
@@ -624,6 +629,7 @@ def rows_from_store(
     catalog_limit: int = CATALOG_SKUS_PER_PASS,
     export_rows: Optional[Dict[str, tcgcsv.Row]] = None,
     attempts: Optional[Dict[str, int]] = None,
+    fallback_refusals: Optional[Dict[str, str]] = None,
 ) -> Dict[str, dict]:
     """`sku -> export-shaped row`, one per distinct SKU this store can price a subject for,
     ORDERED BY WHAT THAT SKU HAS ACTUALLY SOLD FOR
@@ -640,6 +646,8 @@ def rows_from_store(
     subject-widening use, over the opposite SKU set), by the same `_ledger_export_rows`
     machinery — a SKU with no ledger line at all simply has no entry here, silently, since
     "no fallback exists" is not itself a refusal of anything this function was asked for.
+    `fallback_refusals`, when given, is filled with why each ledger line made no row, for
+    `sweep`: a lookup that got no answer is not the same as no fallback.
 
     THE SUBJECT SET IS TWO SOURCES, `cards` FIRST, AND A THIRD, THE CATALOG TAIL BELOW, WHEN
     ASKED FOR. A FULL-TABLE `select`, NOT `.values()` —
@@ -721,10 +729,12 @@ def rows_from_store(
         if refusals is not None:
             refusals.update(ledger_refusals)
         if fallback_rows is not None and card_skus:
-            card_fallback, _unused = _ledger_export_rows(
+            card_fallback, unbuilt = _ledger_export_rows(
                 snapshot.ledger, card_skus, market
             )
             fallback_rows.update(card_fallback)
+            if fallback_refusals is not None:
+                fallback_refusals.update(unbuilt)
 
     tail: Dict[str, dict] = {}
     if include_catalog:
@@ -766,6 +776,7 @@ def sweep(
     fallback_rows: Optional[Dict[str, dict]] = None,
     archive: Optional[PriceArchive] = None,
     export_rows: Optional[Dict[str, tcgcsv.Row]] = None,
+    fallback_refusals: Optional[Dict[str, str]] = None,
 ) -> Tuple[Dict[str, Bucket], List[Source], Dict[str, str], List[str]]:
     """Ask `market` for every SKU in `rows`, over every range in `ranges`, and answer
     `(buckets_by_key, sources_by_range, refusals_by_sku, resolved_via_fallback)`.
@@ -795,6 +806,10 @@ def sweep(
     `resolved_via_fallback` names every SKU the retry rescued, sorted, so a caller can
     report which source answered rather than silently swapping one in.
 
+    `fallback_refusals` is `rows_from_store`'s out-parameter of the same name. Where a card
+    row does not resolve and the ledger row's lookup was a failed call, the SKU's refusal is
+    that lookup's text, so it reads as a failed call and never as an unidentified card.
+
     `archive`/`export_rows`, WHEN GIVEN, RUN `resolve_by_sku` BEFORE ANY ROW REACHES `market`
     (D254). Neither defaults to being fetched here — a caller
     passes its own `Snapshot.archive` and its own `merged_export_rows_by_sku()` once, rather
@@ -814,8 +829,7 @@ def sweep(
         retry_rows = {
             sku: fallback_rows[sku]
             for sku, message in refusals.items()
-            if sku in fallback_rows
-            and not any(signature in message for signature in pricehistory.NETWORK_SIGNATURES)
+            if sku in fallback_rows and not _about_the_call(message)
         }
         if retry_rows:
             retry_resolved, retry_verified, _retry_tiers = resolve_by_sku(
@@ -836,6 +850,10 @@ def sweep(
                     # would name a hop this SKU already got past.
                     refusals[sku] = retry_refusals[sku]
             resolved_via_fallback.sort()
+
+    for sku, why in (fallback_refusals or {}).items():
+        if sku in refusals and _about_the_call(why) and not _about_the_call(refusals[sku]):
+            refusals[sku] = why
 
     buckets: Dict[str, Bucket] = {}
     answered_by_range: Dict[str, int] = {r: 0 for r in ranges}

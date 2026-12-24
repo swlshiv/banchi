@@ -242,11 +242,12 @@ def _sweep(args, say) -> int:
 
     ledger_refusals: Dict[str, str] = {}
     fallback_rows: Dict[str, dict] = {}
+    fallback_refusals: Dict[str, str] = {}
     # Read once: the catalog tail, `resolve_by_sku` and every chunk's `sweep` share it.
     export_index = archive_walk.merged_export_rows_by_sku(snapshot)
     rows = archive_walk.rows_from_store(
         snapshot, market=market, refusals=ledger_refusals, fallback_rows=fallback_rows,
-        include_catalog=True, export_rows=export_index,
+        fallback_refusals=fallback_refusals, include_catalog=True, export_rows=export_index,
     )
     current = snapshot.archive
     ranges = pricehistory.RANGES
@@ -329,7 +330,7 @@ def _sweep(args, say) -> int:
     for i, chunk in enumerate(chunks, start=1):
         buckets, sources, refusals, resolved_via_ledger = archive_walk.sweep(
             chunk, market, ranges=ranges, fallback_rows=fallback_rows,
-            archive=current, export_rows=export_index,
+            archive=current, export_rows=export_index, fallback_refusals=fallback_refusals,
         )
         all_resolved_via_ledger.extend(resolved_via_ledger)
         # ONE SIGNAL, USED TWICE — whether to rewrite a 403's message and whether to treat

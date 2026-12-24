@@ -317,6 +317,12 @@ LOST_CALL_MESSAGES = (
 )
 
 
+def stale_list_message(saved_list: str, wanted: str, why: str) -> str:
+    """The refusal for a thing a saved list lacks while the refresh that might hold it failed. It
+    carries that failure's own text, so a reader knows a lost call by it."""
+    return f"the catalog did not answer with a new set list, and the saved {saved_list} does not hold {wanted}: {why}"
+
+
 def lost_call(refusal: str) -> bool:
     """Whether a refusal holds the text of a lost call. Contained, never equal: one SKU's refusal
     holds each different fault its reads met."""
@@ -1186,7 +1192,7 @@ class Market:
         # list is asked for again after an outage and not only after a restart.
         self._stale_since: Dict[str, float] = {}
         # `slug -> the refusal that failed refresh raised`, so a reader can tell a lost call from a 403.
-        self._stale_why: Dict[str, str] = {}
+        self._stale_why: Dict[str, PriceHistoryError] = {}
 
     # ------------------------------------------------------------------------ caching
 
@@ -1278,7 +1284,7 @@ class Market:
         except PriceHistoryError as exc:
             if stale is not None:
                 self._stale_since[slug] = self._now()
-                self._stale_why[slug] = str(exc)
+                self._stale_why[slug] = exc
                 return stale
             raise
         self._stale_since.pop(slug, None)
@@ -1300,7 +1306,7 @@ class Market:
         """The failed refresh's own refusal while this category's saved set list stands in for a
         new one (`serving_stale`), else an empty string."""
         slug = f"tcgcsv/{int(category_id)}/groups"
-        return self._stale_why[slug] if self.serving_stale(slug) else ""
+        return str(self._stale_why[slug]) if self.serving_stale(slug) else ""
 
     # -------------------------------------------------------------------- the catalog
 
@@ -1335,6 +1341,11 @@ class Market:
             slug = f"tcgcsv/{int(category_id)}/groups"
             payload = self.refetch(f"{CATALOG_HOST}/tcgplayer/{int(category_id)}/groups", slug)
             row = index_by_name(payload.get("results") or ()).get(name)
+            if row is None and self.serving_stale(slug):
+                # The saved list stands in for one that never came, so it says nothing about
+                # this set: the failed refresh is the answer, in its own class.
+                why = self._stale_why[slug]
+                raise type(why)(stale_list_message("set list", f"the set {set_name!r}", str(why)))
         if row is None:
             raise NotResolvable(
                 f"No tcgcsv group in category {category_id} is named {set_name!r}. All 19 "
