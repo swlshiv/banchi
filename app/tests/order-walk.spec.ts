@@ -2907,12 +2907,14 @@ async function openClosingWalk(
       const sold = closed.has(number) ? 1 : 0
       return order({ key, number, buyer, open: sold === 0, recorded: sold, progress: progressOf({ wanted: 1, recorded: sold }) })
     })
-    const resolved = openOnes().map(({ number, key, index }) => ({
+    /* Every open order is offered every copy still on hand (D212). */
+    const picks = openOnes().map(({ index }) => pick({ index }))
+    const resolved = openOnes().map(({ number, key }) => ({
       key,
       number,
       complete: false,
       outstanding: 0,
-      lines: [line({ order: number, order_key: key, picks: [pick({ index })] })],
+      lines: [line({ order: number, order_key: key, on_hand: picks.length, picks })],
     }))
     return payloadOf(rows, resolved)
   }
@@ -2958,6 +2960,7 @@ test('a multi-buyer walk ends on the done state once every ticked buyer\u2019s l
   const done = walk.getByRole('link', { name: 'Go to Shipping' })
   await sell()
   await expect(page.locator('.orders-buyerchip-text'), 'the first close is on the screen').toContainText('1 card to pick')
+  await expect(page.locator('.orders-walk-list'), 'control: an order a sale filled is no shipped order').not.toContainText(/shipped/i, { useInnerText: true })
   await expect(done, 'control: one buyer still owes a card, so the walk is not done').toHaveCount(0)
   await sell()
   await expect(done, 'the walk ends on the done state').toBeVisible()
@@ -2990,34 +2993,39 @@ interface Wanting {
   readonly buyer: string
   readonly number: string
   readonly shipped?: boolean
+  /** The copies the order asks for, 1 when left out, and how many of them are recorded as sold. */
+  readonly wanted?: number
+  readonly recorded?: number
 }
 
-/** Orders for one copy each of `SKU`, with `onHand` copies in the boxes: the ledger's answer and the walk plan the
- *  server gives for them. */
+/** Orders for copies of `SKU`, with `onHand` copies in the boxes: the ledger's answer and the walk plan the server
+ *  gives for them. */
 function wanting(wants: readonly Wanting[], onHand: number): { orders: OrdersPayload; plan: WalkPlan; cards: Record<string, object> } {
   const indices = Array.from({ length: onHand }, (_, at) => 22 + at)
-  const rows = wants.map(({ buyer, number, shipped }) =>
+  const owedOf = ({ wanted = 1, recorded = 0 }: Wanting) => wanted - recorded
+  const rows = wants.map(({ buyer, number, shipped, wanted = 1, recorded = 0 }) =>
     order({
       key: `TCGplayer:${number}`,
       number,
       buyer,
-      wanted: 1,
-      progress: progressOf({ wanted: 1, recorded: 0 }),
+      wanted,
+      recorded,
+      progress: progressOf({ wanted, recorded }),
       ...(shipped === true ? { status: SHIPPED_STATUS, open: false, terminal: true } : {}),
     }),
   )
-  const resolved = wants.map(({ number }) => ({
-    key: `TCGplayer:${number}`,
-    number,
-    complete: false,
-    outstanding: 0,
-    lines: [line({ order: number, order_key: `TCGplayer:${number}`, on_hand: onHand, picks: indices.map((index) => pick({ index })) })],
-  }))
-  const refs: WalkPlanRef[] = wants.map(({ buyer, number }) => ({ key: `TCGplayer:${number}`, number, buyer, owed: 1 }))
+  const resolved = wants.map((one) => {
+    const key = `TCGplayer:${one.number}`
+    const picks = indices.map((index) => pick({ index }))
+    const held = line({ order: one.number, order_key: key, wanted: one.wanted ?? 1, owed: owedOf(one), on_hand: onHand, picks })
+    return { key, number: one.number, complete: false, outstanding: 0, lines: [held] }
+  })
+  const refs: WalkPlanRef[] = wants.map((one) => ({ key: `TCGplayer:${one.number}`, number: one.number, buyer: one.buyer, owed: owedOf(one) }))
+  const asked = refs.reduce((sum, ref) => sum + ref.owed, 0)
   const copies = indices.map((index) => walkPlanCopy({ index, key: `3/${index}`, card: index, slot: index, label: `Box 3, Section 2, Card ${index}` }))
-  const stops = [walkPlanStop({ takes: [walkPlanTake({ wanted: Math.min(wants.length, onHand), for: refs, copies })] })]
-  const short = wants.length - onHand
-  const shortfall: WalkPlanShort[] = short > 0 ? [{ sku: SKU, name: 'Volcanion', wanted: wants.length, on_hand: onHand, short, for: refs }] : []
+  const stops = [walkPlanStop({ takes: [walkPlanTake({ wanted: Math.min(asked, onHand), for: refs, copies })] })]
+  const short = asked - onHand
+  const shortfall: WalkPlanShort[] = short > 0 ? [{ sku: SKU, name: 'Volcanion', wanted: asked, on_hand: onHand, short, for: refs }] : []
   const cards = Object.fromEntries(indices.map((index) => [`3/${index}`, { ...WALK_CARD, index }]))
   return { orders: payloadOf(rows, resolved), plan: walkPlanOf(stops, shortfall), cards }
 }
@@ -3102,6 +3110,38 @@ test('a walk row says how many of its picks are for an order that already shippe
   await expect(row, 'control: both picks are on the row').toContainText('2 of 2')
 
   await expect(row, 'the row says one of them is on a shipped order').toContainText(ONE_SHIPPED, { useInnerText: true })
+})
+
+test('an order that ships while its walk is up has its share said on the row', async ({ page }) => {
+  /* One sale for Ada's order, and the read after it says Ben's order has shipped. Both orders still owe, so the walk
+     keeps its keys and reads no new plan. Ada was placed first, so the sale is hers. */
+  const ada: Wanting = { ...ADA, wanted: 2 }
+  const ben: Wanting = { ...BEN, wanted: 2 }
+  const before = wanting([ada, ben], 4)
+  const after = wanting([{ ...ada, recorded: 1 }, { ...ben, shipped: true }], 3)
+  let sold = false
+  const placed = (payload: OrdersPayload): OrdersPayload => ({
+    ...payload,
+    orders: payload.orders.map((row) => (row.number === ada.number ? { ...row, placed_at: '2026-08-01T00:00:00+00:00' } : row)),
+  })
+  const wire = await open(page, {
+    orders: () => placed(sold ? after.orders : before.orders),
+    plan: before.plan,
+    cards: before.cards,
+    onPull: () => {
+      sold = true
+    },
+  })
+  await startWalking(page)
+  const row = page.locator('.orders-walk-press')
+  await expect(row, 'control: one row for the two orders').toHaveCount(1)
+  await expect(row, 'control: nothing has shipped yet').not.toContainText(/shipped/i, { useInnerText: true })
+
+  await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
+  await expect(page.locator('.orders-walk-sub'), 'control: the walk head has read that the order shipped').toContainText('2 on shipped orders')
+  expect(pullsOf(wire), 'control: one sale').toHaveLength(1)
+
+  await expect(row, 'the row says which of its picks are for the shipped order').toContainText('2 on shipped orders', { useInnerText: true })
 })
 
 test('control: a walk row over open orders alone says nothing about shipped orders', async ({ page }) => {

@@ -3632,9 +3632,18 @@ test('no row is unreachable at the default: every buyer is reachable with no con
 })
 
 test('the default ordering puts a buyer whose copies are all in the boxes first, then the oldest order', async ({ page }) => {
-  await open(page, { orders: threeBuyerPayload() })
-  await expect(page.locator('.orders-index-row')).toHaveCount(3)
-  expect(await buyerOrder(page)).toEqual(['Alice', 'Bob', 'Carol'])
+  /* Dee has the two oldest orders, over one card with one copy: each line can be filled, and not both (D212). */
+  const dee = ['D0001', 'D0002'].map((number, at) => {
+    const one = seededOrder({ number, buyer: 'Dee', status: 'Ready to Ship', placedAt: `2026-08-0${at + 1}T00:00:00+00:00`, reason: 'resolved' })
+    return { row: one.row, resolved: { ...one.resolved, outstanding: 0, lines: one.resolved.lines.map((held) => ({ ...held, sku: 'SKU-SHARED' })) } }
+  })
+  const three = threeBuyerPayload()
+  await open(page, { orders: payloadOf([...three.orders, ...dee.map((one) => one.row)], [...three.resolution.orders, ...dee.map((one) => one.resolved)]) })
+  await expect(page.locator('.orders-index-row')).toHaveCount(4)
+  await expect(page.locator('.orders-index-number'), 'a buyer one copy short over two orders does not lead as ready').toHaveText(['Alice', 'Dee', 'Bob', 'Carol'])
+  await page.locator('.orders-index-row', { hasText: 'Dee' }).click()
+  await expect(page.locator('.orders-panel-name'), 'control: the panel is Dee\u2019s').toHaveText('Dee')
+  await expect(page.locator('.orders-panel-facts .bn-pill'), 'her pill does not say Ready').toHaveText('Partly picked')
 })
 
 /* THE OLDEST ORDER IS THE BUYER'S EARLIEST OPEN ONE (D296): who has waited longest. Ann holds an
@@ -5789,8 +5798,9 @@ function historyPayload(): OrdersPayload {
     key: one.key,
     number: one.number,
     complete: false,
-    outstanding: owing[i]!,
-    lines: [line({ order: one.number, order_key: one.key, owed: owing[i]!, wanted: owing[i]! })],
+    outstanding: 0,
+    /* Every order wants the same card, and the boxes hold a copy for each of the 21 owed. */
+    lines: [line({ order: one.number, order_key: one.key, owed: owing[i]!, wanted: owing[i]!, on_hand: 21 })],
   }))
   return payloadOf([...openRows, ...doneRows], resolved)
 }
@@ -6379,7 +6389,7 @@ test('the lightbox traps focus, closes on Escape, and gives focus back to the ph
 /* "FLAGGED" (was "Missing a copy", the owner's option c at the PR 2 integration): a real "Show" option,
  * every buyer whose product the store has never seen or holds sealed, whatever that buyer's state. Its count
  * is the rows it shows, it is drawn only while it has any, and each row under it says its own
- * flagged copies and orders (`orderBuyers.ts:groupMissing`, the rule Home's line sums). */
+ * flagged copies and orders (`app/src/orderBuyers.ts` `groupFacetCopies`). */
 test('the Show facet offers "Flagged" (a product never seen, or sealed), counts its buyers, and lists only them', async ({ page }) => {
   const alice = seededOrder({ number: 'A0001', buyer: 'Alice', status: 'Ready to Ship', placedAt: '2026-08-01T00:00:00+00:00', reason: 'resolved' })
   const bob = seededOrder({ number: 'B0002', buyer: 'Bob', status: 'Ready to Ship', placedAt: '2026-08-15T00:00:00+00:00', reason: 'sku_unseen' })
