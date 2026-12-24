@@ -1272,12 +1272,12 @@ def _sweep_state() -> dict:
     return {"on": on, "running": sweep.running(), "blocked": None if matchconst.runtime_importable() else "runtime_missing", "matched": _swept_count(), "aside": len(sweep.aside())}
 
 
-_SHEETS = ("paid", "unread", "matched", "unhinted")
+_SHEETS = ("paid", "unread", "matched", "unhinted", "unadopted")
 
 
 def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> list:
     """The rows of ONE band count, for its sheet (`docs/specs/identify-engine-pick.md`, 10.2): one `cards` select per 500 keys,
-    one `boxes` select, and for matched one `identifications` select per 500. Position order (box, then slot). The box name and
+    one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). The box name and
     the slot only: no layout walk. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
     serve, and None for a mark made before reasons were kept."""
     found: dict = {}
@@ -1290,7 +1290,7 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
             f"from cards where key in ({marks})", chunk
         ):
             found[str(key)] = (int(box), int(idx), str(cid or ""), str(hint), claim)
-        if detail == "matched":
+        if detail in ("matched", "unadopted"):
             for key, name, number, set_, rule, set_name in conn.execute(
                 "select i.key, json_extract(i.payload, '$.identification.name'), json_extract(i.payload, '$.identification.number'), "
                 "json_extract(i.payload, '$.identification.set'), json_extract(i.payload, '$.identification.accept_rule'), c.set_name "
@@ -1312,7 +1312,7 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
             else:
                 reason = why.get(key) or {}
                 row.update(code=reason.get("code"), candidates=list(reason.get("candidates") or []))
-        elif detail == "matched":
+        elif detail in ("matched", "unadopted"):
             row.update(said.get(key, {"name": "", "set": "", "number": "", "accept": "baseline"}))
         rows.append(row)
     return rows
@@ -1328,7 +1328,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     # A watcher that died leaves its file behind, naming a worker that reads nothing.
     alive = isinstance(record.get("pid"), int) and sweep.pid_alive(record["pid"])
     worker = alive and bool(record.get("worker"))
-    on, matched_keys, paid_keys, unread_keys, unhinted_keys, aside, unadopted = False, [], [], [], [], 0, 0
+    on, matched_keys, paid_keys, unread_keys, unhinted_keys, aside, unadopted_keys = False, [], [], [], [], 0, []
     games_of: dict = {}
     cards: Optional[list] = None
     try:
@@ -1350,7 +1350,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                     (cache_mod.ENGINE_MATCHER, *chunk),
                 ):
                     if state == "captured":
-                        unadopted += 1
+                        unadopted_keys.append(str(key))
                     else:
                         matched_keys.append(str(key))
             # Every unidentified captured card lands in one place. Queued (the watcher's own filter): paid when tried
@@ -1381,7 +1381,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                     games_of.setdefault(key, game)
             if detail in _SHEETS:  # the sheet's one read, when it opens. The poll never sends `detail`.
                 cards = _sweep_rows(
-                    conn, {"paid": paid_keys, "unread": unread_keys, "matched": matched_keys, "unhinted": unhinted_keys}[detail],
+                    conn, {"paid": paid_keys, "unread": unread_keys, "matched": matched_keys, "unhinted": unhinted_keys, "unadopted": unadopted_keys}[detail],
                     detail, sweep.why() if detail == "paid" else {}, games_of,
                 )
         finally:
@@ -1395,7 +1395,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         # Switched on with no live watcher; and what stopped the last read, when it was not a photograph.
         "down": on and not alive,
         **({"fault": fault} if (fault := sweep.fault()) else {}),
-        "unadopted": unadopted,
+        "unadopted": len(unadopted_keys),
         "aside": aside,
         "matched_here": len(matched_keys),
         "matched_keys": matched_keys,

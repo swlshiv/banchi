@@ -3127,11 +3127,11 @@ export type MatchSweep = {
 }
 
 /** The counts the band's sheets open, and the `detail=` value that names each. */
-export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted'
+export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted'
 
 /** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
- *  `accept` ride a matched row. */
+ *  `accept` ride a matched row and an unadopted one. */
 export type MatchSweepCard = {
   key: string
   box: number

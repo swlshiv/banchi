@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } from './server'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
@@ -26,7 +26,7 @@ const COUNTS = [
   ['you', 'Waiting for You'],
 ] as const
 
-/* THREE COUNTS ABOVE ZERO AND THE SET-NAMED LINE OPEN A SHEET (`ReviewBandSheet.tsx`); "waiting for you" opens nothing, so it stays plain
+/* THREE COUNTS ABOVE ZERO, THE NOT-FILED LINE AND THE SET-NAMED LINE OPEN A SHEET (`ReviewBandSheet.tsx`); "waiting for you" opens nothing, so it stays plain
    (Review's rail is its list). A sheet's rows are a snapshot taken at open: `sigOf` is the signature of what the band counts now, so
    the sheet can tell when the count has moved. Its title count follows the band's live figure (D313's one exception). */
 
@@ -163,11 +163,18 @@ export function ReviewBand({
     else if (sweep.on && sweep.down === true) parts.push('The free reader is not running')
     else if (paused !== undefined) parts.push('Paused, the store could not be used')
     else if (sweep.running) parts.push('Matching now')
-    if ((sweep.unadopted ?? 0) > 0) parts.push(`${sweep.unadopted} matched, not filed yet`)
     if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
   }
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
+  const unadopted = loaded ? (sweep.unadopted ?? 0) : 0
   const health = parts.length === 0 ? null : parts.join(', ')
+  /* THE PARTS OF THE LINE THAT ARE PRESSES: each names cards, so each opens its sheet. */
+  const presses = (
+    [
+      ['unadopted', unadopted],
+      ['unhinted', unhinted],
+    ] as const
+  ).filter(([, n]) => n > 0)
 
   /* THE SHEETS. One read when a count is pressed, one more on "Show it again", and none when the poll ticks (D313). Matched rows
      leave out a card that also waits on a review row, as the figure does. */
@@ -179,7 +186,7 @@ export function ReviewBand({
     if (answer === null) return ''
     if (kind === 'paid') return (answer.paid_keys ?? []).join(',')
     if (kind === 'matched') return (answer.matched_keys ?? []).filter((key) => !inReview.has(key)).join(',')
-    return String(kind === 'unread' ? (answer.unread ?? 0) : (answer.unhinted ?? 0))
+    return String(answer[kind] ?? 0)
   }
   const openSheet = async (kind: MatchSweepDetail) => {
     setShown(true)
@@ -234,20 +241,20 @@ export function ReviewBand({
           title={paused === undefined ? undefined : `The store could not be used because ${paused}.`}
         >
           {health}
-          {unhinted === 0 ? null : (
-            <>
-              {health === null ? null : ', '}
+          {presses.map(([kind, n], at) => (
+            <Fragment key={kind}>
+              {health === null && at === 0 ? null : ', '}
               <button
                 type="button"
                 className="review-band-named"
                 aria-haspopup="dialog"
-                aria-expanded={shown && sheet?.kind === 'unhinted'}
-                onClick={() => void openSheet('unhinted')}
+                aria-expanded={shown && sheet?.kind === kind}
+                onClick={() => void openSheet(kind)}
               >
-                {sheetHeading('unhinted', unhinted)}
+                {sheetHeading(kind, n)}
               </button>
-            </>
-          )}
+            </Fragment>
+          ))}
         </span>
         <span className="review-band-presses">
           <span className="review-band-slot">
@@ -273,7 +280,7 @@ export function ReviewBand({
         open={shown}
         onClose={() => setShown(false)}
         data={sheet}
-        figure={sheet === null ? 0 : sheet.kind === 'unhinted' ? unhinted : figures[sheet.kind]}
+        figure={sheet === null ? 0 : sheet.kind === 'unhinted' ? unhinted : sheet.kind === 'unadopted' ? unadopted : figures[sheet.kind]}
         moved={moved}
         busy={again}
         readerOn={sheet?.on === true}

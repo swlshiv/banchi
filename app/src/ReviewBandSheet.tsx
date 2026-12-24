@@ -7,8 +7,8 @@ import { Button, EmptyState, Loading, Sheet, Slot } from './kit'
 import './ReviewBandSheet.css'
 
 /* THE REVIEW BAND'S SHEETS (`docs/specs/identify-engine-pick.md`, section 10). One sheet per count: waiting for a paid look
- * (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set) and the cards that need a set
- * named (by box). A sheet's ROWS are a SNAPSHOT taken at open (D313, D181): when the band's count later differs it says so in a held
+ * (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched and not filed yet (by
+ * set) and the cards that need a set named (by box). A sheet's ROWS are a SNAPSHOT taken at open (D313, D181): when the band's count later differs it says so in a held
  * line and offers "Show it again", and never rewrites its rows. Its TITLE COUNT is the one exception (D313): it follows the
  * band's live count. It builds no fix. It points at the free fix the app already has,
  * and a row press goes to the card's own place on Inventory, where the claim and the set hint are corrected.
@@ -30,6 +30,7 @@ export const SHEET_LABELS: Record<MatchSweepDetail, string> = {
   paid: 'waiting for a paid look',
   unread: 'not looked at yet',
   unhinted: 'need a set named',
+  unadopted: 'matched, not filed yet',
 }
 
 /** The sheet's title and the count button's name: the count's own words with the number. */
@@ -40,6 +41,11 @@ export function sheetTitle(kind: MatchSweepDetail, n: number): string {
 /** The sheet's HEADING: the words of `sheetTitle` in Title Case (`titleCase`, the one home). */
 export function sheetHeading(kind: MatchSweepDetail, n: number): string {
   return titleCase(sheetTitle(kind, n), true)
+}
+
+/* The rows that carry the free reader's answer, filed or not yet. */
+function namesCard(kind: MatchSweepDetail): boolean {
+  return kind === 'matched' || kind === 'unadopted'
 }
 
 type Group = {
@@ -84,7 +90,7 @@ function groupsOf(kind: MatchSweepDetail, cards: readonly MatchSweepCard[]): Gro
       }),
     )
   }
-  if (kind === 'matched') return bySize(gather(cards, (card) => ({ key: card.set || 'No set', title: card.set || 'No set' })))
+  if (namesCard(kind)) return bySize(gather(cards, (card) => ({ key: card.set || 'No set', title: card.set || 'No set' })))
   return gather(cards, (card) => ({ key: String(card.box), title: card.box_name }))
 }
 
@@ -112,7 +118,7 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
           <img loading="lazy" alt="" src={previewUrl(card.box, card.index, { cid: card.cid }) ?? undefined} />
         </span>
         <span className="rbs-row-body">
-          {kind === 'matched' ? (
+          {namesCard(kind) ? (
             <>
               <span className="rbs-line">
                 <span className="rbs-name">{card.name}</span> <span className="rbs-set">{card.set}</span> <span className="bn-mono">{card.number}</span>
@@ -232,6 +238,13 @@ export function BandSheet({
       ) : (
         <>
           {kind === 'unhinted' ? <p className="rbs-pointer">Name the set on the card.</p> : null}
+          {kind === 'unadopted' ? (
+            <p className="rbs-pointer">
+              Each waits for a TCGplayer price list for its game that has its set.{' '}
+              {readerOn ? 'The free reader then files it by itself.' : 'Turn on the reader to file it then.'} If the set named on the card is wrong,
+              correct it there.
+            </p>
+          ) : null}
           {groups.map((group) => (
             <GroupView key={group.key} group={group} kind={kind} readerOn={readerOn} />
           ))}
