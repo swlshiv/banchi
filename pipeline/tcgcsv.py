@@ -30,6 +30,7 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 import re
+import sys
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
@@ -163,7 +164,10 @@ def parse(data: bytes, source: Optional[Path] = None) -> Export:
 
     text = data.decode(ENCODING)
     reader = csv.reader(io.StringIO(text, newline=""))
-    records = list(reader)
+    # A price file is one version of a catalogue, so most of its cells are in other files too.
+    # `sys.intern` keeps one object for equal strings, over all files, and frees it when nothing
+    # holds it. It runs as each line is read, so the repeated strings never pile up.
+    records = [list(map(sys.intern, record)) for record in reader]
     if not records:
         raise MalformedCsv("Empty file")
 
@@ -179,9 +183,10 @@ def parse(data: bytes, source: Optional[Path] = None) -> Export:
     return Export(header=header, rows=tuple(rows), source=source)
 
 
-# ponytail: 32 parsed exports, about 8x each file's size in memory (28 MB of exports on the
-# owner's disk is about 220 MB parsed). One entry per distinct path, so a store with more
-# than 32 exports re-parses the oldest on a scan; raise the bound or cache by bytes then.
+# ponytail: 32 parsed exports, about 3x their files' size in memory (on a copy of the store,
+# the 32 largest price files are 67 MB on disk and 187 MB parsed; one of 2 MB alone is 7 MB).
+# One entry per distinct path, so a store with more than 32 exports re-parses the oldest on a
+# scan; raise the bound or cache by bytes then.
 _CACHE_MAX = 32
 _cache: "OrderedDict[tuple, Export]" = OrderedDict()
 _cache_lock = threading.Lock()
