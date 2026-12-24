@@ -753,8 +753,8 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
     if kind == "rate_limited":
         raise FetchRefusal(
             "order_rate_limited",
-            "The order service is asking for a slower pace. Try a narrower date range, or wait a minute and "
-            f"try again. Nothing was read.{note}",
+            f"The order service is asking for a slower pace. {_TRANSIENT_REMEDIES['order_rate_limited']} "
+            f"Nothing was read.{note}",
         )
     if kind == "unavailable":
         raise FetchRefusal(
