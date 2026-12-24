@@ -1,4 +1,5 @@
-"""`banchi prices` — the pricing corpus: fold the run files in, and look at what is in it.
+"""`banchi prices` — the pricing corpus: fold the run files in, look at what is in it, and answer
+for a lost one.
 
 WHY THERE IS A COMMAND AT ALL. `pipeline/corpus.py` moved the listing answer out of the run
 directory and into one file for the store (D86, amended). Eight run directories on this
@@ -24,10 +25,100 @@ HAS NO `prices.json`. An old run's file never puts them back, under `--force` ei
 from __future__ import annotations
 
 import json
+from typing import Optional
 
 from cli import runs
 from pipeline import corpus, decisions, pricing
 from store import files
+from store.session import Store
+
+#: What the run panel draws for a join the price file stopped, with no file name: the file is
+#: gone, cannot be read, or holds one setting that cannot be used.
+LOST_JOIN_LINE = "Typed prices are missing. See Pricing."
+UNREADABLE_JOIN_LINE = "Your typed prices cannot be read. See Pricing."
+SETTING_JOIN_LINE = "A price setting cannot be used. See Pricing."
+
+
+class PricesLost(RuntimeError):
+    """The join-time seed met a store that has priced before and no `prices.json`."""
+
+
+def lost_prices() -> Optional[str]:
+    """The refusal for a store that has priced before and has no `prices.json`, else None.
+
+    `Corpus.read` answers an empty corpus for a missing file, which is right for a new store and
+    releases every held card in any other. ASK BEFORE EVERY WRITE OF THE FILE, since a new one
+    ends this refusal, and before a command's own store write, since a join changes the answer.
+    A join then calls `start_prices_file` before that write.
+    """
+    if files.prices_path().is_file() or not _priced_before(Store()):
+        return None
+    # THE WAY OUT COMES FIRST: a narrow panel draws one line of this and cuts off the rest.
+    return (
+        f"{corpus.FILENAME} is missing. {files.BACKUP_HOLDS_IT} Or accept the default price "
+        f"settings with {files.ACCEPT_DEFAULTS}. {files.DEFAULTS_DROP} Nothing was written: this "
+        "store has priced cards before, so every card you keep off TCGplayer would go out at the "
+        "default price."
+    )
+
+
+def start_prices_file() -> None:
+    """Write a `prices.json` of default settings where there is none, never over one.
+
+    A JOIN AND A SEND CALL IT BEFORE THEIR STORE WRITE, after `lost_prices` answered None. That
+    write is what makes a new store one that has priced before, so a crash or a full disk after it
+    must find a file. A send may join a run no join ran. It reads no corpus. It takes the corpus lock, so never call it inside a
+    `Store.write`.
+    """
+    with files.exclusive(files.inventory_dir()):
+        if not files.prices_path().is_file():
+            corpus.Corpus().write()
+
+
+def start_new_store_prices_file() -> None:
+    """The default `prices.json` for a new store, where the write is not one that must be refused
+    over a lost file: a Review answer or group answer, which can give a store its first SKU outside
+    a join or a send, and a master-set take-off's posting. It writes nothing over a lost file, so
+    that store stays refused.
+
+    CALL IT LAST INSIDE THE `Store.write`, past every refusal: a refused press writes nothing, and
+    the file is there before the commit. That write's lock is the corpus's own, so this takes no
+    second one. `lost_prices` reads the store as last committed: the store this press found.
+    """
+    if not files.prices_path().is_file() and lost_prices() is None:
+        corpus.Corpus().write()
+
+
+def _priced_before(store: Store) -> bool:
+    """A posted price, copies sent or staged, or a card with a SKU.
+
+    A listing alone is not one: reading what is live records TCGplayer's own listings, which a
+    new seller does before the first join. A SKU counts however it was bound, so every write that
+    binds one in a new store starts the file first.
+    """
+    if store.postings_count():
+        return True
+    inventory = store.read().inventory
+    return any(entry.pushed or entry.staged for entry in inventory.listings.values()) or any(
+        card.sku for card in inventory.cards.values()
+    )
+
+
+def _defaults(args, say) -> int:
+    """Write a `prices.json` of default settings where there is none. Never over a file, damaged
+    or not: that would drop the holds it carries."""
+    target = files.prices_path()
+    if target.is_file():
+        say(f"{target} is already there, so nothing was written.")
+        return 1
+    if not args.write:
+        say(f"would write      {target} with default price settings: no held cards and no "
+            f"typed prices. Re-run with --write.")
+        return 0
+    start_prices_file()
+    say(f"written          {target}")
+    say("                 default price settings. No card is held and no price is typed.")
+    return 0
 
 
 def _run_answers():
@@ -149,7 +240,9 @@ def _adopt(args, say) -> int:
         say("DRY RUN — nothing written. Re-run with --write to adopt.")
         return 0
 
-    written = folded.write()
+    with files.exclusive(files.inventory_dir()):
+        corpus.drop_unrun_clears(corpus.Corpus.read())  # before `--force` changes a row
+        written = folded.write()
     say("")
     say(f"written          {written}")
     for name in retire:
@@ -209,4 +302,6 @@ def _show(args, say) -> int:
 def run(args, say) -> int:
     if args.prices_command == "adopt":
         return _adopt(args, say)
+    if args.prices_command == "defaults":
+        return _defaults(args, say)
     return _show(args, say)
