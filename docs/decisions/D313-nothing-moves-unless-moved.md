@@ -27,6 +27,8 @@ again" stays for them. The exception covers the title's number and nothing else 
 
 **An item's details open under the row that was pressed, not in a side panel.** This covers a panel that shows one item's details. It does not cover a form, a tool, a filter or a confirm. It does not cover a standing pane that stays beside a list, such as the card detail. It does not cover the floating history card (`docs/specs/pricing-suggest.md`, section 9c). The panel opens under that row and may push down what is below it. The next button of a repeated task never moves; if opening would move it, the content covers instead, or its room is kept ready. Product gets only its own page, with no sheet. It is not yet built.
 
+**A change made in another window waits for a press.** On a return to the window, Inventory and Capture read what they show again. The return read never polls, and one that fails says nothing. If an answer differs, one toast says "This changed in another window.", and nothing else on the screen changes before the person presses "Show it again". The press reads once more and draws the new answers, all of them or none. It is a toast and not a reserved line. `app/src/changedElsewhere.tsx` holds it, and the mockups are in `docs/design/changed-elsewhere/`.
+
 ## The cases
 
 **The cases are rows of one table.** `app/tests/stability.spec.ts` holds the table. A case is a
