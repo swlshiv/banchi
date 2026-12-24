@@ -2678,8 +2678,13 @@ for (const width of [1440, 820]) {
       card.getByText(/paste it on Orders under Add Orders.*Then press Fetch Orders/),
       'the card says the step that frees the copies',
     ).toBeVisible()
-    await expect(card.getByRole('link', { name: 'Open Orders', exact: true }), 'and links to Orders').toHaveAttribute('href', '#/orders')
+    const way = card.getByRole('link', { name: 'Open Orders', exact: true })
+    await expect(way, 'and links to Orders').toBeVisible()
     expect((await settledBox(card))!.height, 'the open list floats and leaves the card its height').toBe(before)
+    /* The Orders screen reads the boxes when it opens. */
+    await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
+    await way.click()
+    await expect(page, 'the link opens Orders').toHaveURL(/#\/orders/)
   })
 }
 

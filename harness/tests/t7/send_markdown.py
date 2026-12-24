@@ -3112,6 +3112,8 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
 
     # A CARD MARKED SOLD BY HAND IS ONE OF THE SHIPPED COPIES, so one sale is taken off once. Each
     # shipped order takes one copy. A line filled by hand is the same sale as one mark.
+    # Each order is placed at the press: a mark made before its order was placed cannot stand for it,
+    # and these marks are made as soon as the case runs.
     #        label, shipped orders, marked, undone, filled by hand, live, takeable, sold unpulled
     rows = (
         ("control: nothing marked", 1, 0, False, False, 2, 1, 1),
@@ -3125,7 +3127,7 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
         with _case(checks, f"marked and shipped: {label}"), send_portal() as portal, synced_home():
             stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
             for number in range(1, orders + 1):
-                _open_order(ARTICUNO_SKU, 1, f"O-MARK-{number}", _from_press(stamp, 1), shipped)
+                _open_order(ARTICUNO_SKU, 1, f"O-MARK-{number}", _from_press(stamp, 0), shipped)
             if filled:
                 with Store().write() as snapshot:
                     snapshot.ledger.record_fill(order_store.order_key("TCGplayer", "O-MARK-1"), ARTICUNO_SKU, 1, "marked sold on Inventory")
