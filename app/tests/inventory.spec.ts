@@ -287,7 +287,7 @@ function card(input: {
 /** Whatever `GET /inventory` is answering with for one test — the default five, or a map a
  *  jump test hands in. Loose in its keys so a second box can be added without the default map's
  *  key union closing the door on it. */
-type Cards = Record<string, ReturnType<typeof card>>
+type Cards = Record<string, ReturnType<typeof card> & { moved_to?: string | null }>
 
 /* The fixture's cards carry no `cid` (`card()` leaves the key off), and `cardAim` sends the empty
    string for a card with none, so a position write in this file names such a card as ''. The
