@@ -4056,7 +4056,7 @@ for (const second of ['saves', 'is refused'] as const) {
       await expect(receiptOrRow(page, 'Iono').getByRole('button', { name: 'Undo' }), 'the waiting sale has no Undo').toBeVisible()
     } else {
       await expect(view(page), 'the refusal of the waiting sale is said nowhere').toContainText('Nothing was saved')
-      await expect(receiptOrRow(page, 'Iono'), 'a refused sale has a sold receipt').not.toContainText('Marked sold.')
+      await expect(receiptOrRow(page, 'Iono').filter({ hasText: 'Marked sold.' }), 'a refused sale has a sold receipt').toHaveCount(0)
     }
     await expect(view(page).locator('[data-busy="queued"]'), 'a queued mark outlived its write').toHaveCount(0)
     expect(sales(wire), 'a sale was sent twice').toHaveLength(2)
