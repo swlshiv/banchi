@@ -1146,7 +1146,8 @@ const drawnAs = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.
 /** An order that shipped and still owes copies. `open` alone is false too for an order a sale has just filled. */
 const shippedOwing = (order: OrderRow | undefined): boolean => order !== undefined && !order.open && ownsAWalkableBody(order)
 
-/** EACH CARD'S SHORTAGE, BY SKU, for the walk's rows, the pane's chip and the strip. It is the plan's own
+/** EACH CARD'S SHORTAGE, BY SKU, for the walk's rows and the pane's chip. The head, the strip, the buyer's panel and the
+ *  missing cards take the larger of it and the orders read's own (`withShorts`). It is the plan's own
  *  (`plan.shortfall`), because a return reads the plan and not the orders, less what only shipped orders want (D63: the
  *  open orders take the copies first). A sale in the walk keeps the plan's list, and so the figure. The orders read can
  *  only lower it: where its own figure has dropped since this plan was read (a stand-down, a hand fill), or the open

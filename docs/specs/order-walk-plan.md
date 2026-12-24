@@ -368,9 +368,10 @@ write refuses a full line.
   The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
   (`useWalkShorts`). It leaves out what only shipped orders want, so shipped orders are never short
   (D63). A sale in the walk leaves it as it is. The orders read can only lower it: after a stand-down
-  or a hand fill. The pane's chip reads the same figure. So do "not in boxes" in the buyer's panel, its
-  Manage sheet, the strip and the missing cards, and "to pick" loses those copies (`withShorts`). A buyer
-  with one reads no "Ready" (section 14).
+  or a hand fill. The pane's chip reads the same figure. "Not in boxes" in the buyer's panel, its Manage
+  sheet, the strip and the missing cards takes the larger of this figure and the orders read's own, and
+  "to pick" loses those copies (`withShorts`). So a copy that came back since the orders were read is
+  offered on its row, while those four still call it missing. A buyer with one reads no "Ready" (section 14).
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
   it, less what was waived. A sold copy counts for one line and no more (`askedNow`): the line it was
   pressed at, whichever stop's copy it was. A sale past what that line has room for counts for the

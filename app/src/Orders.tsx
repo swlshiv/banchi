@@ -4297,8 +4297,9 @@ function PullStage({
 
      WHAT THE WALK STILL WANTS, per SKU over the walked orders. "To pick" and "not in boxes" are said of open
      orders alone (D63): a shipped order's unmarked cards are walked where they are in boxes, said apart and never
-     called missing. The head, the chip, the strip and the missing list count from `saidCounts`, which is `walkedCounts`
-     with the walk plan's shortage (`useWalkShorts`), the figure each row's "Short" says. */
+     called missing. The head, the chip, the strip and the missing list count from `saidCounts`: `walkedCounts`, with a
+     card's shortage raised to the walk plan's (`useWalkShorts`, the figure each row's "Short" says) where that is
+     larger. */
   const [owedBySku, walkedCounts] = useMemo(() => {
     const out = new Map<string, number>()
     const walked = [...shownKeys].flatMap((key) => ordersByKey.get(key) ?? [])
