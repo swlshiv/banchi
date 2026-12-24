@@ -437,9 +437,10 @@ def seed_corpus(run_dir, resolved, *, write: bool = True, checked: bool = False)
 def write_pricing_table(run_dir, table, at=None):
     """Write `pricing.json` for this join, and return its path. `at` stamps the file's mtime:
     a reading is dated by that mtime (`record_readings`), so a caller that dated the reading
-    before the file existed passes the same second here."""
+    before the file existed passes the same second here. The table is replaced whole, so a full
+    disk leaves the last one."""
     pricing_path = run_dir.path(runs.PRICING)
-    pricing_path.write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
+    files.write_atomic(pricing_path, (json.dumps(table, indent=2) + "\n").encode("utf-8"))
     if at is not None:
         os.utime(pricing_path, (at, at))
     return pricing_path

@@ -193,8 +193,10 @@ def candidates(source: Path, rows: Dict[str, dict]):
     """
     os.environ["BANCHI_HOME"] = str(source)
     from store import Store
+    from store import photos as store_photos
 
     snapshot = Store().read()
+    relocated = bool(getattr(snapshot.inventory, "photos_relocated", None))
     joinable: List[Tuple[object, Optional[dict]]] = []
     other: List[Tuple[object, Optional[dict]]] = []
 
@@ -203,10 +205,8 @@ def candidates(source: Path, rows: Dict[str, dict]):
             continue
         if not card.name or not card.sku:
             continue
-        photo = source / "captures" / "cards" / ("box%d" % int(card.box)) / (
-            "%04d.jpg" % int(card.index)
-        )
-        if not photo.is_file():
+        photo = store_photos.find(card.cid, card.box, card.index, relocated=relocated, home=source)
+        if photo is None:
             continue
         entry = (card, photo)
         (joinable if card.sku in rows else other).append(entry)
@@ -279,6 +279,13 @@ def main() -> int:
               "instrument and never reaches a tracked path:" % len(refused))
         for path in refused[:5]:
             print("   ", path)
+
+    # THE OLD SET IS DELETED BELOW, so a short pick ends here with the tracked set untouched.
+    if len(picked) < args.count:
+        raise SystemExit(
+            "refusing: %d photograph(s) may be published and %d were asked for. Nothing was "
+            "changed. Pass a smaller --count." % (len(picked), args.count)
+        )
 
     if PHOTOS.exists():
         for stale in PHOTOS.glob("*.jpg"):
