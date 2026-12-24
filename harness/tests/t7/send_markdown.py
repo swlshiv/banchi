@@ -51,6 +51,7 @@ from harness.tests.t7.common import (
     RIFTBOUND_EXPORT,
     SEAM_SKUS,
     _live_export_bytes,
+    _seed_sku_table,
     _spawn_server,
     attempt,
     capture_payload,
@@ -2009,6 +2010,70 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         portal["rows"].clear()
         send([])
         checks.equal(portal["rows"], [], "and the next press writes no second row for it")
+
+    # ------------------------------------------------ the read finds nothing to take off
+    for label, loaded in (("no run", False), ("a run with no ready copy", True)):
+        with _case(checks, f"sold at TCGplayer, {label}"), send_portal() as portal, synced_home():
+            run_dir = _settled_live(checks, portal)
+            hold(ARTICUNO_SKU, "keeping")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+            portal["rows"].clear()
+            names = [run_dir.name] if loaded else []
+            code, said = _refusal_text_route(
+                lambda names=names: send_routes.do_send({"runs": names, "confirm": True})
+            ) or (None, "")
+            checks.equal(
+                (code, portal["rows"]),
+                ("nothing_to_take_off", []),
+                f"{label}: A TAKE-OFF THE LIVE READ FINDS NOTHING FOR IS REFUSED AS NOTHING TO TAKE OFF. Said: {said}",
+            )
+            checks.ok("there is nothing to take off" in said, f"{label}: and the sentence says so. Said: {said}")
+
+    # ------------------------------------------------ a held card of a line Banchi files no list for
+    with _case(checks, "a held card of an unfiled line"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        unfiled = "9000001"
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        filed_row = dict(source.by_sku()[ARTICUNO_SKU], **{tcgcsv.LIVE_QUANTITY_COLUMN: "3"})
+        unfiled_row = dict(
+            filed_row,
+            **{tcgcsv.SKU_COLUMN: unfiled, tcgcsv.PRODUCT_LINE_COLUMN: "Magic", tcgcsv.LIVE_QUANTITY_COLUMN: "2"},
+        )
+        path = Path(tempfile.mkdtemp()) / "live.csv"
+        tcgcsv.write_csv(path, source.header, [filed_row, unfiled_row])
+        portal["live"] = path.read_bytes()
+        with Store().write() as writable:
+            _seed_sku_table(writable, [{"sku": unfiled, "name": "Black Lotus"}], product_line="Magic")
+            writable.inventory.listing(unfiled).live = 2
+        hold(unfiled, "keeping")
+        portal["rows"].clear()
+        for press_number in ("first", "second"):
+            answer = send([])
+            checks.equal(
+                (answer.get("refused"), portal["rows"]),
+                ("runs_required", []),
+                f"{press_number} press: A HELD CARD NO SEND CAN FILE IS NOTHING TO SEND",
+            )
+        read = send_routes.do_owed_take_offs()
+        checks.equal(read.get("held_take_offs"), [], "it is not counted as a take-off the next send makes")
+        checks.equal(
+            [(card["sku"], card["name"], card["copies"]) for card in read.get("held_unfiled") or []],
+            [(unfiled, "Black Lotus", 2)],
+            "and the server names it apart, for the card to say",
+        )
+
+    # ------------------------------------------------ a typed price on the card that comes off
+    with _case(checks, "a price and a take-off of one card, no run"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: "22.03"})
+        hold(ARTICUNO_SKU, "keeping")
+        portal["rows"].clear()
+        answer = send([], prices=[{"sku": ARTICUNO_SKU, "price": "25.00", "was": "22.03"}])
+        checks.equal(
+            (len(portal["rows"]), _portal_rows(portal)),
+            (1, {ARTICUNO_SKU: "-3"}),
+            f"ONE ROW FOR THE CARD, ITS TAKE-OFF: a price row never rides beside it. Press: {answer.get('refused', 'sent')}",
+        )
 
     with _case(checks, "a price-only press beside a hold"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
@@ -6266,6 +6331,22 @@ def check_send_review_r5(checks: Checks) -> None:
                 "file" in said.lower() and "already at tcgplayer" not in said.lower(),
                 f"{name} again: it points to the file, and never says TCGplayer has the copies. Said: {said}",
             )
+    with _case(checks, "copies in a file beside an outstanding take-off"), send_portal() as portal, synced_home():
+        run_dir = all_live(portal)
+        second, _ = seam_run(checks, [(3, 9, "Dunsparce", "120", "normal")])
+        names = [run_dir.name, second.name]
+        book = corpus.Corpus.read()
+        book.answers[ARTICUNO_SKU] = corpus.Answer(value={"withheld": "keeping"})
+        book.write()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0})
+        send_routes.do_send({"runs": names, "download": True})
+        code, said = _refusal_text_route(lambda: send_routes.do_send({"runs": names, "confirm": True})) or (None, "")
+        checks.equal(code, "copies_in_file", f"the second press is refused for the copies in the file. Said: {said}")
+        checks.ok(
+            "Copies on this list are in" in said and "a take-off is already outstanding" in said,
+            f"AND IT STILL NAMES THE OUTSTANDING TAKE-OFF, and claims only the copies that are in the file. Said: {said}",
+        )
+
     with _case(checks, "a second press over confirmed copies"), send_portal() as portal, synced_home():
         run_dir = all_live(portal)
         checks.equal(
