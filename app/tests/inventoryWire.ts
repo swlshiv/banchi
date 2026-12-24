@@ -130,3 +130,47 @@ export async function searchFor(page: Page, query: string): Promise<void> {
   // The rows stagger in: a case that measures movement after this must start from a settled walk.
   await settleAnimations(page)
 }
+
+export type OwedLine = { sku: string; outstanding: number; stoodDown?: boolean }
+export type OwedOrder = { number: string; open?: boolean; buyer?: string; placedAt?: string; lines: readonly OwedLine[] }
+
+/** `GET /orders` as `server/capture_server.py` `do_orders` answers it. The list tier always sends `picks: []`
+ *  (`include_picks=False`), so the SKU and `outstanding` on a line are all a screen has. A record is resolved while
+ *  any line still owes, a canceled one included (`open: false`), and a stood-down line keeps its `outstanding`
+ *  (only `progress[].closed_at` says it is stood down). */
+export function ordersBody(owed: readonly OwedOrder[]) {
+  return {
+    summary: owed.length === 0 ? 'no orders' : `${owed.length} order`,
+    orders: owed.map(({ number, open = true, buyer = 'A Buyer', placedAt, lines }) => ({
+      key: `tcgplayer:${number}`, source: 'tcgplayer', number, placed_at: placedAt ?? null, status: open ? 'Ready to Ship' : 'Canceled',
+      buyer, ship_to: null, first_seen: null, changed_at: null, wanted: 2, recorded: 0, open, terminal: !open,
+      lines: lines.map((line) => ({ sku: line.sku, name: 'A card', quantity: Math.max(line.outstanding, 1) })),
+      progress: lines.map((line) => ({
+        sku: line.sku, wanted: Math.max(line.outstanding, 1), recorded: line.outstanding === 0 ? 1 : 0, outstanding: line.outstanding,
+        over: 0, copies: [], by_hand: 0, reason: null, declared_kind: null, at: null,
+        closed_at: line.stoodDown === true ? '2026-09-01T11:00:00+00:00' : null, closed_reason: line.stoodDown === true ? 'not_shipping' : null,
+      })),
+    })),
+    resolution: {
+      counts: {},
+      orders: owed.map(({ number, lines }) => ({
+        key: `tcgplayer:${number}`, number, complete: true, outstanding: lines.reduce((sum, line) => sum + line.outstanding, 0),
+        lines: lines.map((line) => ({
+          order: number, order_key: `tcgplayer:${number}`, sku: line.sku, reason: 'resolved', wanted: Math.max(line.outstanding, 1),
+          owed: line.outstanding, fulfilled: line.outstanding === 0 ? 1 : 0, outstanding: line.outstanding, on_hand: 2, sold: 0,
+          retired: 0, pooled: 0, line: { sku: line.sku, name: 'A card', quantity: Math.max(line.outstanding, 1) }, picks: [],
+        })),
+      })),
+    },
+  }
+}
+
+/** Two buyers wait for one SKU. The newer order stands first, so a screen that names the oldest has to order them. */
+export function owedByTwo(sku: string): readonly OwedOrder[] {
+  return [
+    { number: '90202', buyer: 'Newer Buyer', placedAt: '2026-09-03T10:00:00+00:00', lines: [{ sku, outstanding: 1 }] },
+    { number: '90201', buyer: 'Older Buyer', placedAt: '2026-09-01T10:00:00+00:00', lines: [{ sku, outstanding: 1 }] },
+  ]
+}
+
+export const TWO_BUYERS_SAID = 'Older Buyer and Newer Buyer still need this card.'

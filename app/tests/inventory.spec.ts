@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest } from './shell'
+import { ordersBody, owedByTwo, TWO_BUYERS_SAID, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
 import { heldFocus } from './focusHeld'
@@ -744,40 +745,6 @@ function movesOnSale(move: (undo: boolean, key: string) => void, answers: SaleSt
  *  and a retired card in section 1 and forty cases in this file walk past them on purpose.
  *  `true` hides them; `null` writes nothing to storage, which is the one way a case reaches
  *  the product's own default and asserts it. */
-type OwedLine = { sku: string; outstanding: number; stoodDown?: boolean }
-type OwedOrder = { number: string; open?: boolean; lines: readonly OwedLine[] }
-
-/** `GET /orders` as `server/capture_server.py` `do_orders` answers it. The list tier always sends `picks: []`
- *  (`include_picks=False`), so the SKU and `outstanding` on a line are all a screen has. A record is resolved while
- *  any line still owes, a canceled one included (`open: false`), and a stood-down line keeps its `outstanding`
- *  (only `progress[].closed_at` says it is stood down). */
-function ordersBody(owed: readonly OwedOrder[]) {
-  return {
-    summary: owed.length === 0 ? 'no orders' : `${owed.length} order`,
-    orders: owed.map(({ number, open = true, lines }) => ({
-      key: `tcgplayer:${number}`, source: 'tcgplayer', number, placed_at: null, status: open ? 'Ready to Ship' : 'Canceled',
-      buyer: 'A Buyer', ship_to: null, first_seen: null, changed_at: null, wanted: 2, recorded: 0, open, terminal: !open,
-      lines: lines.map((line) => ({ sku: line.sku, name: 'A card', quantity: Math.max(line.outstanding, 1) })),
-      progress: lines.map((line) => ({
-        sku: line.sku, wanted: Math.max(line.outstanding, 1), recorded: line.outstanding === 0 ? 1 : 0, outstanding: line.outstanding,
-        over: 0, copies: [], by_hand: 0, reason: null, declared_kind: null, at: null,
-        closed_at: line.stoodDown === true ? '2026-09-01T11:00:00+00:00' : null, closed_reason: line.stoodDown === true ? 'not_shipping' : null,
-      })),
-    })),
-    resolution: {
-      counts: {},
-      orders: owed.map(({ number, lines }) => ({
-        key: `tcgplayer:${number}`, number, complete: true, outstanding: lines.reduce((sum, line) => sum + line.outstanding, 0),
-        lines: lines.map((line) => ({
-          order: number, order_key: `tcgplayer:${number}`, sku: line.sku, reason: 'resolved', wanted: Math.max(line.outstanding, 1),
-          owed: line.outstanding, fulfilled: line.outstanding === 0 ? 1 : 0, outstanding: line.outstanding, on_hand: 2, sold: 0,
-          retired: 0, pooled: 0, line: { sku: line.sku, name: 'A card', quantity: Math.max(line.outstanding, 1) }, picks: [],
-        })),
-      })),
-    },
-  }
-}
-
 /** Both on-hand copies of this SKU are owed, so which copies carry the mark is not a question the case answers. */
 const OWES_BOTH: readonly OwedOrder[] = [{ number: '90201', lines: [{ sku: '8937370', outstanding: 2 }] }]
 
@@ -1528,12 +1495,26 @@ test('the Wanted pill links to the order that named this copy, not the hub\'s de
      `?order=<order_key>` (the `source:number` composite, `ResolvedLine.order_key` — never the
      bare buyer-facing number `ResolvedLine.order`, which is a different string) and resolves it
      to whichever buyer group holds it; this is the read half of that link's other end. */
-  await open(page, BOXES, STORE, () => PRICING, SALE, { owed: OWES_BOTH })
+  await open(page, BOXES, STORE, () => PRICING, SALE, { owed: owedByTwo('8937370') })
 
   await expect(page.locator('.card-locations-owner')).toBeVisible()
   await expect(page.locator('.card-locations-owner .card-locations-claim'), 'an owed copy draws no Wanted mark').toHaveCount(2)
-  await expect(page.locator('.card-locations-owner .card-locations-claim').first()).toHaveAttribute('href', '#/orders?order=tcgplayer%3A90201')
+  const pill = page.locator('.card-locations-owner .card-locations-claim').first()
+  await expect(pill, 'the mark does not link to the oldest order').toHaveAttribute('href', '#/orders?order=tcgplayer%3A90201')
+  await expect(pill, 'the mark does not name the buyer of the oldest order').toContainText('Older Buyer')
+  await expect(pill.locator('.wanted-more'), 'the mark does not count the second buyer').toHaveText('+1')
+  await expect(pill, 'the title does not name every buyer').toHaveAttribute('title', `${TWO_BUYERS_SAID} You can still sell it here.`)
   await expect(page.locator('.bn-notice', { hasText: /order/i }), 'a good orders read says it failed').toHaveCount(0)
+})
+
+test('a walk row for an owed card names who waits', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, { owed: owedByTwo('8937370') })
+  await expandAll(page)
+
+  const mark = page.locator('.browse-row-wanted').first()
+  await expect(mark, 'the walk row of an owed card does not name the buyer of the oldest order').toContainText('Wanted by Older Buyer')
+  await expect(mark.locator('.wanted-more'), 'the row mark does not count the second buyer').toHaveText('+1')
+  await expect(mark, 'the title of the row mark does not name every buyer').toHaveAttribute('title', TWO_BUYERS_SAID)
 })
 
 for (const [what, owed] of [
@@ -6950,7 +6931,7 @@ test('F2 — the visible sentence names the section, and a divider key sits behi
   /* THE VISIBLE SENTENCE NAMES WHAT THE OWNER SAW, and a divider key never reaches it
    * (D196): the row read "Section 1", so the sentence says "Section 1", never "divider 33". */
   const notice = page.locator('.boxops-sheet .bn-notice-warn')
-  await expect(notice.locator('.bn-notice-title')).toHaveText('Section 1 is gone. Read the box again and choose a section.')
+  await expect(notice.locator('.bn-notice-title')).toHaveText('Section 1 is gone. Choose another, then press Move.')
   await expect(notice.locator('.bn-notice-title')).not.toContainText('divider')
 
   /* THE SERVER'S OWN WORDS SIT BEHIND THE FOLD, closed by default. */
@@ -11488,6 +11469,8 @@ for (const [code, status, message, said, final] of [
   ['card_changed', 409, `${PLACE} holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.`, /different card/i, true],
   ['card_moved', 409, `${PLACE} was already moved to 7/41. Use the card at 7/41 instead.`, /moved/i, true],
   ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
+  ['card_sold', 409, `${PLACE} is sold, so it cannot be moved. If the sale was a mistake, undo it first, then try again.`, /Undo the sale only if it was a mistake\./, true],
+  ['card_retired', 409, `${PLACE} is retired, so it cannot be moved. If it is back in the box, undo the retirement first, then try again.`, /Undo that only if it is in the box\./, true],
   ['card_being_read', 409, `${PLACE} is being read by a paid run (2026-08-29-box2-01). Move it after that reading lands. Nothing was moved.`, /paid|being read/i, false],
 ] as const) {
   test(`a Move refused as ${code} says why in the dialog, and Move is ${final ? 'off' : 'still there to press'}`, async ({ page }) => {
