@@ -1573,6 +1573,7 @@ export async function getQueues(): Promise<QueueSnapshot> {
  * The refusals worth branching on are `already_answered` and `not_in_queue` — the two-device
  * case (D5, D13) and a client asking about the wrong card. They are two codes rather than one
  * because the remedies differ, and the screen reads `ServerError.code` to tell them apart.
+ * `card_departed` refuses an answer, and its undo, for a card that has left.
  *
  * Answers one entry, never a batch. `Store.write()` takes the file lock per call, so a caller
  * that fires several at once stacks writes against a lock and gets their failures back out of
@@ -1660,9 +1661,9 @@ async function standDownCall(at: CardAim, body: Record<string, unknown>): Promis
  * Close a queued question without answering it: the card is untouched, only the flag drops.
  *
  * D37. NOT AN ANSWER AND NOT A RETIREMENT — the card keeps its slot, its photograph and its
- * place in the box walk, and stays sellable if it is ever identified properly. What ends is
- * the queue asking about it, permanently, across every future join: `Queue.upsert` refuses to
- * re-queue a position a human has cleared.
+ * place in the box walk. Until `undoStandDown`, or a correction or confirm, brings it back, no
+ * join asks about it and no send carries it: `Queue.upsert` refuses to re-queue a position a
+ * human has cleared.
  *
  * THE REASON IS REQUIRED, which is docs/DESIGN.md's wording and not a preference — "a real
  * defer that RECORDS A REASON". It is also the instrument that file says has never been read:
@@ -1675,8 +1676,9 @@ export async function standDown(at: CardAim, reason: StandDownReason): Promise<S
 /**
  * Put a stood-down question back on the screen. The twenty-second window's other half.
  *
- * It puts back nothing but the flag, because the flag is all the stand-down wrote — no SKU,
- * no state, no count. Refuses `not_stood_down` when the question was closed by an answer.
+ * It puts back only the queue entry (the flag and the reason), because that is all the
+ * stand-down wrote — no SKU, no state, no count. Refuses `not_stood_down` when the question
+ * was closed by an answer.
  */
 export async function undoStandDown(at: CardAim): Promise<StandDownResult> {
   return standDownCall(at, { undo: true })
@@ -2580,8 +2582,9 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies, so
- * more can stay out than the other boxes hold, and the box stays refused afterwards. That is
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies and
+ * what a stood-down copy elsewhere cannot back, so more can stay out than the other boxes hold,
+ * and the box stays refused afterwards. That is
  * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.

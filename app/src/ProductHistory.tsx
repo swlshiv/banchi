@@ -57,7 +57,7 @@ import {
 import { SearchField } from './SearchField'
 import { useSearch, type SearchState } from './useSearch'
 import { money } from './money'
-import { dayDate, saleDate } from './dates'
+import { dayDate, saleDate, utcDay } from './dates'
 import { sparkSegments } from './PriceHistory'
 import { PriceFactsBlock } from './PriceFacts'
 import './ProductHistory.css'
@@ -227,7 +227,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
         <g key={`dt-${i}`}>
           <line className="producthistory-guide" x1={x(ms)} x2={x(ms)} y1={0} y2={h} />
           <text className="producthistory-tick" x={x(ms)} y={h + 14} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>
-            {dayDate(new Date(ms).toISOString().slice(0, 10))}
+            {dayDate(utcDay(ms))}
           </text>
         </g>
       ))}
