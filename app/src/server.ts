@@ -433,9 +433,11 @@ export function unconfirmedPressUndo(subject: string, label: string): Unconfirme
   return unconfirmedWrite(`undo for ${subject}`, `If ${label} is not back, press Undo again.`)
 }
 
-/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. */
-export function unconfirmedListRead(thing: string): Unconfirmed {
-  return unconfirmedWrite(thing, 'The list shows what the store holds now.')
+/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. `again` is a fetch's own button, safe
+ *  to press again: the store keeps one order for each source and number. */
+export function unconfirmedListRead(thing: string, again?: string): Unconfirmed {
+  const repeat = again === undefined ? '' : ` Pressing ${again} again adds no order twice.`
+  return unconfirmedWrite(thing, `The list shows what the store holds now.${repeat}`)
 }
 
 /** WHAT THE PRICING SCREEN SAYS OF A WRITE THAT GOT NO ANSWER. The fields are not read back (only the clear lists are), so for an undo,

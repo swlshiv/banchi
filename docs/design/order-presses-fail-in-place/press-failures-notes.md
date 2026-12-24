@@ -73,7 +73,7 @@ Each frame prints what it measured: the parts that moved, and the controls a toa
    - Pick: as above.
 
 3. **Empty list: the failure sits under the empty state.** It uses the same words, with a small
-   "Fetch from TCGplayer" button in the notice.
+   button in the notice that repeats the failed press, "Fetch from TCGplayer" or "Fetch two years".
    - Gain: today the list says nothing. Nothing sits under it, so nothing moves.
    - Loss: on a short window it can fall below the fold. At 1440 by 900 and 820 by 1180 it is whole.
    - Pick: under the panel. It is drawn only while Add Orders is closed, so it is said once. The

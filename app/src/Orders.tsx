@@ -99,6 +99,7 @@ import {
   COPY_ALREADY_PULLED,
   SALE_BUILT_ON,
   gotNoAnswer,
+  failureGotNoAnswer,
   noAnswerFailure,
   noAnswerToast,
   unconfirmedButtonSays,
@@ -846,11 +847,18 @@ function indexStore(inventory: Pick<Inventory, 'cards'>): StoreCopies {
 
 /** Every SKU any open order's line names, deduped — the set `POST /inventory/copies` is asked
  *  about. `resolution.orders` is already in hand off `GET /orders`; nothing here re-derives it
- *  from a walk or a claim. */
+ *  from a walk or a claim. A stood-down line that still owes may sit in no resolution; one with no
+ *  name of its own is asked too, so its Reopen can name the card. */
 function skusOf(payload: OrdersPayload | null): string[] {
   const out = new Set<string>()
   for (const order of payload?.resolution.orders ?? []) {
     for (const line of order.lines) out.add(line.sku)
+  }
+  for (const order of payload?.orders ?? []) {
+    for (const row of order.progress) {
+      if (row.closed_at == null || row.outstanding <= 0) continue
+      if (order.lines.some((line) => line.sku === row.sku && line.name == null)) out.add(row.sku)
+    }
   }
   return [...out]
 }
@@ -1143,6 +1151,12 @@ function listFailure(err: unknown, unconfirmed: () => Unconfirmed): Failure {
   return said === undefined ? trouble : { ...trouble, title: said[0], message: said[1], detail: trouble.message }
 }
 
+/** The label of the fetch button that asks this window: none, or the two years. */
+const fetchPress = (range?: string): string => (range === undefined ? 'Fetch from TCGplayer' : 'Fetch two years')
+
+/** A lost press's words while the list's own read fails. */
+const LIST_NOT_READ = 'The list could not be read again. Reload the page to see what the store holds.'
+
 /** The fetch refusals that are TCGplayer's own trouble, which pass. */
 const FETCH_LATER: ReadonlySet<string> = new Set(['order_unavailable', 'order_unreachable', 'order_unexpected_response'])
 
@@ -1160,6 +1174,8 @@ type Trouble = Failure & {
   readonly from: 'read' | 'add' | 'manage'
   /** A fetch from TCGplayer failed. */
   readonly fetched?: boolean
+  /** The window that fetch asked, so a press offered beside its failure asks the same one. */
+  readonly range?: string
   /** The stand-down panel of the Add Orders sheet whose press failed. */
   readonly panel?: 'backlog' | 'reconcile'
   /** The line a hand fill was refused on because it was already closed: `<order key>/<sku>`. */
@@ -1183,10 +1199,11 @@ async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<str
   const left = done.not_reopened ?? []
   if (left.length > 0) {
     const named = left.map((line) => `${names.get(`${line.source}:${line.number}/${line.sku}`) ?? 'One card'}, order ${line.number}`)
+    const others = done.lines === 0 ? '' : done.lines === 1 ? ' The other line was reopened.' : ' The other lines were reopened.'
     toast({
       kind: 'refusal',
       title: `${countOf(left.length, 'line')} could not be reopened`,
-      body: `No longer on the order: ${named.join('; ')}.`,
+      body: `No longer on the order: ${named.join('; ')}.${others}`,
     })
   }
   return done
@@ -1317,8 +1334,6 @@ async function undoPullNow(target: PullTarget, place: string, name: string): Pro
     await afterWrite(() => undoPull([target]))
     toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: `${place} holds ${name} again.` })
     forgetPull(target.cid)
-    /* No walk holds this sale, so no walk heard the reply: the mounted one reads its places again. */
-    rereadWalk()
   } catch (err) {
     /* FINDING #8 (the Opus review round): `pull_not_recorded` means the ledger no longer
      * holds this pull — it was already reversed some other way (the server's own message
@@ -1327,11 +1342,13 @@ async function undoPullNow(target: PullTarget, place: string, name: string): Pro
     if (describeFailure(err).code === PULL_NOT_RECORDED) {
       toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${place} holds it, from somewhere else.` })
       forgetPull(target.cid)
-      rereadWalk()
     } else {
       sayUndoFailed(err, undoFailure(err, place, name), target, place, name)
     }
   } finally {
+    /* No walk holds this sale, so no walk heard the reply: the mounted one reads its places again. A lost press may have
+       put the card back too. */
+    rereadWalk()
     reversalsHeld.delete(target.cid)
     /* A final refusal has already dropped the pull from `pulls` (above), so `U` moves to the pull before it; a refusal that may pass (a 5xx, a network error) keeps it, and it is still the one `U` reverses next. */
     setHub({ busy: null })
@@ -1655,7 +1672,15 @@ function figureOf(order: OrderRow, line: ResolvedLine): LineFigure {
 export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const hub = useHub()
   const payload = hub.payload
-  const [failure, setFailure] = useState<Trouble | null>(null)
+  const [held, setFailure] = useState<Trouble | null>(null)
+  /** The last read of the list failed. */
+  const [listUnread, setListUnread] = useState(false)
+  /* A LOST PRESS SAYS WHAT TO LOOK FOR ON THE LIST. While the list cannot be read that cannot be looked for, and the
+     answer says so instead. Its own words come back with the next good read. */
+  const failure = useMemo(
+    () => (held !== null && listUnread && held.from !== 'read' && failureGotNoAnswer(held) ? { ...held, message: LIST_NOT_READ } : held),
+    [held, listUnread],
+  )
   /* THE STORE'S OWN COPIES, read beside the ledger rather than through it. Null until the first
      read lands and null again if one fails: the map then draws the resolver's picks alone, which
      is what this screen did before the store was read at all. A second read is issued after every
@@ -1725,8 +1750,6 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
    *  the next iteration. */
   const stopLoop = useRef(false)
   const [continuingInS, setContinuingInS] = useState<number | null>(null)
-  /** The window the last press asked, kept apart from the receipt: a press refused on its first call draws none. */
-  const pressedRange = useRef<string | undefined>(undefined)
 
   const live = useRef(true)
   const pasteBox = useRef<HTMLTextAreaElement>(null)
@@ -1773,16 +1796,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const stale = readFailure.current
       readFailure.current = null
       if (live.current && stale !== null) setFailure((was) => (was === stale ? null : was))
+      if (live.current) setListUnread(false)
     } catch (err) {
       if (!live.current) return
       const trouble: Trouble = { ...describeFailure(err), from: 'read' }
       readFailure.current = trouble
-      setFailure((was) => {
-        if (was === null || was.from === 'read') return trouble
-        /* A press's answer stays in its place: the read that follows a lost press fails too, and must not take it off. A
-           lost paste or fetch says the list shows what the store holds, which a failed read makes untrue. */
-        return was.message === unconfirmedListRead('paste').body ? { ...was, message: 'The list could not be read again. Reload the page to see what the store holds.' } : was
-      })
+      setListUnread(true)
+      /* A press's answer stays in its place: the read that follows a lost press fails too, and must not take it off. */
+      setFailure((was) => (was === null || was.from === 'read' ? trouble : was))
     }
   }, [])
 
@@ -1874,7 +1895,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     /* Every order refused: nothing is sent, so nothing is said of what did not leave the browser. */
     if (reading.orders.length === 0) {
       setFailure(readFailure.current)
-      setPasteNote('No order added.')
+      setPasteNote({ said: 'No order added.' })
       setPasteUnread(reading.refused)
       setDropped([])
       return
@@ -1930,7 +1951,6 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      as it always has. */
   const runFetch = (range?: string, using: OrderFetchFilter = filter) => {
     stopLoop.current = false
-    pressedRange.current = range
     void (async () => {
       setBusy('fetch')
       setFailure(null)
@@ -2137,7 +2157,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         /* A fetch that failed part way may have ingested batches already. */
         rereadNow()
         if (!live.current) return
-        const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch'))
+        const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch', fetchPress(range)))
         /* A lost answer keeps its own words. A refusal of the call to TCGplayer says what came: the server's remedy stays,
            and its "Nothing was read" goes, untrue under a receipt of orders read and said by the title elsewhere. An
            expired sign-in takes its title from `expiredTitle`. */
@@ -2152,8 +2172,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
                 }
               : isSignInExpired(trouble.code)
                 ? trouble
-                : fetchRefusal(trouble, range === undefined ? 'Fetch from TCGplayer' : 'Fetch two years')
-        setFailure({ ...said, from: 'add', fetched: true })
+                : fetchRefusal(trouble, fetchPress(range))
+        setFailure({ ...said, from: 'add', fetched: true, range })
       } finally {
         if (live.current) {
           setBusy(null)
@@ -2185,8 +2205,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         detail={expired.message}
         compact={false}
         again={
-          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch(pressedRange.current)}>
-            Fetch from TCGplayer
+          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch(expired.range)}>
+            {fetchPress(expired.range)}
           </Button>
         }
       />
@@ -2415,7 +2435,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy(`fill/${line.order_key}/${line.sku}`)
       setFailure(null)
-      const name = line.line.name ?? line.sku
+      const name = cardName(line.line, rawCards) ?? line.sku
       const label = fillLabel(reason, count)
       try {
         const aim = { source: order.source, number: order.number, sku: line.sku }
@@ -2474,7 +2494,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       } catch (err) {
         if (!live.current) return
         /* THE SCREEN DRAWS ONE CLAIM, Sealed Product, AND ITS UNDO: an accessory has no control here, so a press that is not the undo is the claim. */
-        const name = line.line.name ?? line.sku
+        const name = cardName(line.line, rawCards) ?? line.sku
         const trouble = listFailure(err, () => (kind === null ? unconfirmedPressUndo(name, SEALED_LABEL) : unconfirmedStillThere(SEALED_LABEL, name)))
         setFailure({ ...trouble, from: 'manage' })
       } finally {
@@ -2556,6 +2576,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert' })
       }
     } finally {
+      /* A card back in its box renumbers the places ahead of it, and no walk hears this press. A lost press may have
+         put it back too. */
+      rereadWalk()
       if (live.current) setBusy(null)
     }
     return false
@@ -2669,7 +2692,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy(`close/${line.order_key}/${line.sku}`)
       setFailure(null)
-      const name = line.line.name ?? line.sku
+      const name = cardName(line.line, rawCards) ?? line.sku
       const names = lineNames([order], rawCards)
       try {
         const aim = [{ source: order.source, number: order.number, sku: line.sku }]
@@ -2852,7 +2875,24 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     return (
       <Page icon="truck" className="orders-hub shipping">
         {/* The order read feeds this stage's order links and pulled counts, so its failure is said here too. */}
-        <ShipStage payload={payload} onReread={() => void reread()} trouble={fetchTrouble} />
+        <ShipStage
+          payload={payload}
+          onReread={() => void reread()}
+          trouble={
+            failure?.from === 'read' && expired === null ? (
+              <SettingsTrouble
+                failure={{ ...failure, title: 'The orders could not be read' }}
+                action={
+                  <Button size="sm" icon="refresh" onClick={() => void reread()}>
+                    Try Again
+                  </Button>
+                }
+              />
+            ) : (
+              fetchTrouble
+            )
+          }
+        />
       </Page>
     )
   }
@@ -2900,8 +2940,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
               failure={failure}
               action={
                 failure?.fetched === true ? (
-                  <Button size="sm" icon="refresh" disabled={busy !== null} onClick={() => onFetch()}>
-                    Fetch from TCGplayer
+                  <Button size="sm" icon="refresh" disabled={busy !== null} onClick={() => onFetch(failure.range)}>
+                    {fetchPress(failure.range)}
                   </Button>
                 ) : undefined
               }
