@@ -2376,6 +2376,7 @@ export function CaptureScreen() {
   useLayoutEffect(() => {
     if (aheadRef.current?.box !== box || pickAhead() !== null) return
     aheadRef.current = null
+    setSectionPickNote(null)
   }, [box, pickAhead])
   /* The row on screen is older than the pick, so nothing is picked off its list: the box is read again, and
    * the Section row says the section stayed. The read starts here, whichever field is open. */
