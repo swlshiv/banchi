@@ -3389,16 +3389,16 @@ def check_pipeline_routes(checks: Checks) -> None:
             status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 3})
             waiting = json.loads(body)
             checks.equal(
-                (status, "3/1" in waiting["keys"], waiting["claimed"], len(waiting["keys"]) > 0),
-                (200, False, 1, True),
-                "POST /pipeline/waiting leaves out the card a live run has claimed, and says it did "
-                "— so Review's strip never offers to buy what is already being paid for",
+                (status, "3/1" in waiting["keys"], waiting["claimed"], len(waiting["keys"]) > 0, waiting.get("held")),
+                (200, False, 1, True, ["3/1"]),
+                "POST /pipeline/waiting leaves out the card a live run has claimed, and names it apart in `held` "
+                "— so Review's strip never offers to buy what is already being paid for, and can still say it waits",
             )
             status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 7})
             checks.equal(
-                (status, json.loads(body)["claimed"]),
-                (200, 0),
-                "and it claims nothing held over a drawer nobody is paying to read",
+                (status, json.loads(body)["claimed"], "held" in json.loads(body)),
+                (200, 0, False),
+                "and it claims nothing held over a drawer nobody is paying to read, and sends no `held`",
             )
             status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 7})
             checks.equal(

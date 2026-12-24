@@ -209,18 +209,22 @@ type Sent = { method: string; url: string; body: unknown }
  *  answered for every case by the file's `beforeEach`, so each one that opens Review is sealed. `/capture/sitting` is the
  *  shell's own stub. A case steers the answer through the returned object, or registers its own routes, which win.
  *  `paidKeys` are the cards waiting for a paid look; `paid` is their count. */
-type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[]; stuckKeys: string[] }
+/* `scoped` answers only about the keys the band asked, as the server does; without it every read gets every key. */
+type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[]; stuckKeys: string[]; scoped?: boolean }
 
 async function stubBandReads(page: Page): Promise<BandSweep> {
   await stubMatchState(page)
   const answer: BandSweep = { paidKeys: [], unread: 0, heldKeys: [], stuckKeys: [] }
-  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
-    route.fulfill({
+  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) => {
+    const asked = new Set((new URL(route.request().url()).searchParams.get('keys') ?? '').split(','))
+    const named = (keys: string[]) => (answer.scoped === true ? keys.filter((key) => asked.has(key)) : keys)
+    const paid = named(answer.paidKeys)
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: answer.paidKeys.length, paid_keys: answer.paidKeys, held_keys: answer.heldKeys, stuck_keys: answer.stuckKeys, unread: answer.unread }),
-    }),
-  )
+      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: paid.length, paid_keys: paid, held_keys: named(answer.heldKeys), stuck_keys: named(answer.stuckKeys), unread: answer.unread }),
+    })
+  })
   return answer
 }
 
@@ -1890,9 +1894,10 @@ function keysOf(n: number, box = 9): string[] {
 type Asked = { path: string; body: Record<string, unknown> | null }
 
 /** Every read the strip, the Runs sheet and its composer make, stubbed and recorded. The
- *  strip's list answers `keys`, and `later` replaces it once the case says so. The spend route
- *  is a 500 here, and a case that spends registers `spendRoute` over it. */
-async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Promise<{ asked: Asked[]; answer: (next: string[]) => void }> {
+ *  strip's list answers `keys`, and `later` replaces it once the case says so. A key in `held`
+ *  is left out of `keys` and named in `held`, as the server answers a claimed card. The spend
+ *  route is a 500 here, and a case that spends registers `spendRoute` over it. */
+async function runsReads(page: Page, runs: unknown[], keys: string[] = [], held: string[] = []): Promise<{ asked: Asked[]; answer: (next: string[]) => void }> {
   const asked: Asked[] = []
   let current = keys
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
@@ -1902,7 +1907,9 @@ async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Prom
     asked.push({ path, body: route.request().method() === 'POST' ? (route.request().postDataJSON() as Record<string, unknown>) : null })
   await page.route(/\/pipeline\/waiting$/, (route) => {
     record('/pipeline/waiting', route)
-    return route.fulfill(json({ keys: current, claimed: 0 }))
+    const locked = current.filter((key) => held.includes(key))
+    const free = current.filter((key) => !held.includes(key))
+    return route.fulfill(json({ keys: free, claimed: locked.length, ...(locked.length > 0 ? { held: locked } : {}) }))
   })
   await page.route(/\/pipeline\/runs$/, (route) => {
     record('/pipeline/runs', route)
@@ -2138,9 +2145,10 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
  * cards that wait for a paid look. The figure keeps every waiting card; the press counts and sends only the free ones. */
 test('the press counts and sends only the cards no run holds', async ({ page }) => {
   await waiting(page, 5)
-  await runsReads(page, PAST, keysOf(5))
+  await runsReads(page, PAST, keysOf(5), keysOf(3))
   const sweep = await paidWait(page, keysOf(5))
-  sweep.heldKeys = ['9/1', '9/2', '9/3']
+  sweep.scoped = true
+  sweep.heldKeys = keysOf(3)
   const spends = await spendRoute(page, { cards: 2 })
   await open(page)
 
@@ -2154,8 +2162,9 @@ test('the press counts and sends only the cards no run holds', async ({ page }) 
 
 test('while a run holds every waiting card, the band offers no press that sends one', async ({ page }) => {
   await waiting(page, 3)
-  await runsReads(page, PAST, keysOf(3))
+  await runsReads(page, PAST, keysOf(3), keysOf(3))
   const sweep = await paidWait(page, keysOf(3))
+  sweep.scoped = true
   sweep.heldKeys = keysOf(3)
   await open(page)
 
