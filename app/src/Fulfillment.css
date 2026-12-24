@@ -1463,7 +1463,6 @@
 .fulfillment .bn-queued-mark svg { width: 16px; height: 16px; }
 
 /* ---- The queued sale (D329) ------------------------------------------------------------- */
-.fulfillment .pull-confirm[data-busy='queued'] { pointer-events: none; }
 /* A copy's sale column is narrow, so the words wrap, centered under the button, in room the sale cell already keeps. */
 .fulfillment .ff-sale-sold .bn-queued-note { justify-content: center; align-self: stretch; white-space: normal; text-align: center; }
 

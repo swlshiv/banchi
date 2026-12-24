@@ -304,18 +304,56 @@ type Sitting = {
   readonly waiting: Sellable[]
 }
 
-/** The cards whose sale the write line holds, waiting or out, by key. At module level as the line is: leaving the screen
- *  stops neither, and only a reload loses a sale that waits. */
-const saleLine = new Map<string, Sellable>()
+/** A sale the write line holds. `ahead` names the write it waits for, null once its turn has come. `sent` says its
+ *  request has left. */
+type InLine = { readonly card: Sellable; readonly ahead: string | null; readonly sent: boolean }
+
+/** The sales the write line holds, by key. At module level as the line is: leaving the screen stops neither, so a screen
+ *  that comes back reads here what waits and what is out. Only a reload loses a sale that waits. */
+let saleLine: ReadonlyMap<string, InLine> = new Map()
+const saleWatchers = new Set<() => void>()
+
+function changeSales(change: (held: Map<string, InLine>) => void): void {
+  const next = new Map(saleLine)
+  change(next)
+  saleLine = next
+  saleWatchers.forEach((watch) => watch())
+}
+
+/** The card whose sale request is out, or null. */
+function sentSale(): Sellable | null {
+  return [...saleLine.values()].find((sale) => sale.sent)?.card ?? null
+}
+
+/** The sales that wait their turn: every one whose request has not left. */
+function waitingSales(): Sellable[] {
+  return [...saleLine.values()].filter((sale) => !sale.sent).map((sale) => sale.card)
+}
+
+/** What a sale's request came to. */
+type SaleAnswer =
+  | { readonly saved: true; readonly pulled: PullResult | null; readonly reversible: boolean }
+  | { readonly saved: false; readonly error: unknown }
+
+/** What the line asks of a screen. `aim` gives the card as a sale sends it at its turn, or null when nothing can be sent,
+ *  and `unsent` says so. `send` makes the request, and `answered` says what it came to. */
+type SaleDesk = {
+  readonly aim: (pressed: Sellable, waited: boolean, undosSeen: number) => Sellable | Promise<Sellable | null>
+  readonly unsent: (card: Sellable) => void
+  readonly send: (card: Sellable) => Promise<void>
+  readonly answered: (card: Sellable, answer: SaleAnswer, again: boolean) => void
+}
+
+/** The newest screen, which the line asks: a sale is said on the screen he is looking at, though an earlier one took the
+ *  press. With no screen open it is the last one. */
+let saleDesk: SaleDesk
+
+/** How many undos have answered, so a sale knows that one ran while it waited. */
+let undosAnswered = 0
 
 /** The presses no read can settle any more, never the one being sent. */
 function settledOver(lost: readonly Lost[], sending: Sellable | null): Sellable[] {
   return lost.filter((press) => press.watch === 'over' && press.card.key !== sending?.key).map((press) => press.card)
-}
-
-/** The sales that wait their turn: every one the line holds but the one being sent. */
-function waitingSales(sending: Sellable | null): Sellable[] {
-  return [...saleLine.values()].filter((card) => card.key !== sending?.key)
 }
 
 /** This tab's sitting (D27): the undo list, the card in hand and the sales with no answer yet, so a reload loses none. */
@@ -1182,10 +1220,14 @@ export function Fulfillment() {
   const [lateKey, setLateKey] = useState<string | null>(restored.hand?.chosen ?? null)
   /** A request in flight. Guards instead of disabling — his controls never grey out. */
   const [busyKey, setBusyKey] = useState<string | null>(null)
-  /** Every card whose sale is out or waiting: the write a waiting one waits for, or null once it is out. */
-  const [selling, setSelling] = useState<ReadonlyMap<string, string | null>>(() => new Map())
-  /** How many undos have answered, so a sale knows that one ran while it waited. */
-  const undosAnswered = useRef(0)
+  /** The sales the write line holds (`saleLine`), as this screen draws them. */
+  const [selling, setSelling] = useState(() => saleLine)
+  useLayoutEffect(() => {
+    const read = () => setSelling(saleLine)
+    saleWatchers.add(read)
+    read()
+    return () => void saleWatchers.delete(read)
+  }, [])
   /** THE SCREEN'S WRITE LINE (D329). A sale and an undo both go through it, so a press made while a write is out waits
    *  behind that write and says so at once. `what` is the write, in the words of `sayQueued`. */
   const inLine = useCallback(
@@ -1193,8 +1235,10 @@ export function Fulfillment() {
       queueWrite(
         () => {
           /* The sales still waiting now wait for this write. */
-          setSelling(
-            (held) => new Map([...held].map(([key, ahead]): [string, string | null] => [key, ahead === null ? null : what])),
+          changeSales((held) =>
+            held.forEach((sale, key) => {
+              if (sale.ahead !== null) held.set(key, { ...sale, ahead: what })
+            }),
           )
           return run()
         },
@@ -1225,13 +1269,11 @@ export function Fulfillment() {
     return [...said, ...restored.sales.filter((sale) => !unsent.some((card) => card.key === sale.card.key))]
   })
   const thisDay = useLocalDay()
-  /** The card whose sale request is out now, kept in the sitting so that a reload during it can still say what became
-   *  of it. */
-  const sending = useRef<Sellable | null>(null)
-  /** Every press that got no answer, lost to the network or cut by a reload, oldest first. */
+  /** Every press that got no answer, lost to the network or cut by a reload, oldest first. A sale still out is not one:
+   *  its answer comes to this screen. */
   const lost = useRef<readonly Lost[]>([
     ...restored.over.map((card): Lost => ({ card, watch: 'over' })),
-    ...restored.out.map((card): Lost => ({ card, watch: 'unsaid' })),
+    ...restored.out.filter((card) => card.key !== sentSale()?.key).map((card): Lost => ({ card, watch: 'unsaid' })),
   ])
   /** Copies sold here, so search results fetched before the sale drop them too. */
   const [soldHere, setSoldHere] = useState<string[]>([])
@@ -1576,23 +1618,38 @@ export function Fulfillment() {
       )
       /* A press of his on this very card got no answer, so an "already sold" now may be that press. */
       const again = lost.current.some((press) => press.card.key === card.key && press.card.cid === card.cid)
-      const others = () => lost.current.filter((press) => press.card.key !== card.key)
       /* Stored before the request leaves: a reload from here on still finds it. */
-      sending.current = card
+      changeSales((held) => held.set(card.key, { card, ahead: null, sent: true }))
       keepSitting({
         ...readSitting(),
         out: unsettled(lost.current, card),
         over: settledOver(lost.current, card),
-        waiting: waitingSales(card),
+        waiting: waitingSales(),
       })
       try {
-        const reversible = await afterWrite(async () => {
-          if (card.order === null) return canTakeBack(await markSold(cardAim(card)))
+        const answer = await afterWrite(async () => {
+          if (card.order === null) return { pulled: null, reversible: canTakeBack(await markSold(cardAim(card))) }
           const pulled = await pullCopy(card.order, [cardAim(card)])
-          noteOwed(pulled)
-          return pulled.sales.every(canTakeBack)
-        })
-        sending.current = null
+          return { pulled, reversible: pulled.sales.every(canTakeBack) }
+        }).then(
+          (saved): SaleAnswer => ({ saved: true, ...saved }),
+          (error: unknown): SaleAnswer => ({ saved: false, error }),
+        )
+        saleDesk.answered(card, answer, again)
+      } finally {
+        setBusyKey(null)
+      }
+    },
+    [],
+  )
+
+  /** What a sale came to, said on this screen, which may not be the one that sent it. */
+  const takeAnswer = useCallback(
+    (card: Sellable, answer: SaleAnswer, again: boolean) => {
+      const others = () => lost.current.filter((press) => press.card.key !== card.key)
+      if (answer.saved) {
+        const { pulled, reversible } = answer
+        if (pulled !== null) noteOwed(pulled)
         lost.current = others()
         drop(card)
         remember({
@@ -1603,60 +1660,77 @@ export function Fulfillment() {
             ? null
             : 'You cannot take this one back here. Ask for help if it is wrong.',
         })
-      } catch (err) {
-        sending.current = null
-        const code = refusalCode(err)
-        /* With no answer (the reload itself can cut the request) the press is kept, and the read this failure starts
-           looks for the card. "Already sold" and "retired" settle an earlier lost press of this card. Any other refusal
-           answers this press alone, so the earlier one stays. */
-        if (gotNoAnswer(err)) lost.current = [...others(), { card, watch: 'said' }]
-        else if (code === ALREADY_SOLD || code === ALREADY_PULLED || code === CARD_RETIRED) lost.current = others()
-        if (code === ALREADY_SOLD || code === ALREADY_PULLED) {
-          drop(card)
-          remember(
-            again
-              ? unprovenSale(card)
-              : {
-                  card,
-                  said: SOLD_SAID,
-                  canUndo: false,
-                  note: 'Somebody else sold this card, so it has come off your list.',
-                  receiptOnly: true,
-                },
-          )
-          return
-        }
-        if (NO_LONGER_NEEDED.has(code) || code === CARD_RETIRED) {
-          const why: Why = code === CARD_RETIRED ? 'retired' : 'needless'
-          const words = failureWords(why, 'refused', false)
-          /* The copy stays where it stands on Cards to Pull, its words on it. */
-          const listed = withHeld(owed, refused).find((item) => item.copies.some((copy) => copy.key === card.key)) ?? null
-          setRefused((held) => new Map(held).set(card.key, { words, card, listed }))
-          setTrouble({ card, why })
-          setPulledKey((held) => (held === card.key ? null : held))
-          return
-        }
-        if (PULL_STALE.has(code)) {
-          setTrouble({ card, why: 'changed' })
-          /* Back to Pull: what asked for this copy may have changed, so no sale is left under his finger. */
-          setPulledKey((held) => (held === card.key ? null : held))
-          return
-        }
-        /* A 5xx or a lost connection may still have committed the sale, so it does not say nothing was saved: the
-         * re-read `afterWrite` started shows where the card stands. A 4xx refusal wrote nothing, so it still says so. */
-        setTrouble({ card, why: gotNoAnswer(err) ? 'unconfirmed' : 'unsaved' })
-      } finally {
-        setBusyKey(null)
+        return
       }
+      const err = answer.error
+      const code = refusalCode(err)
+      /* With no answer (the reload itself can cut the request) the press is kept, and the read this failure starts
+         looks for the card. "Already sold" and "retired" settle an earlier lost press of this card. Any other refusal
+         answers this press alone, so the earlier one stays, also on a screen opened while this one was out. */
+      if (gotNoAnswer(err)) lost.current = [...others(), { card, watch: 'said' }]
+      else if (code === ALREADY_SOLD || code === ALREADY_PULLED || code === CARD_RETIRED) lost.current = others()
+      else if (again && others().length === lost.current.length) lost.current = [...lost.current, { card, watch: 'said' }]
+      if (code === ALREADY_SOLD || code === ALREADY_PULLED) {
+        drop(card)
+        remember(
+          again
+            ? unprovenSale(card)
+            : {
+                card,
+                said: SOLD_SAID,
+                canUndo: false,
+                note: 'Somebody else sold this card, so it has come off your list.',
+                receiptOnly: true,
+              },
+        )
+        return
+      }
+      if (NO_LONGER_NEEDED.has(code) || code === CARD_RETIRED) {
+        const why: Why = code === CARD_RETIRED ? 'retired' : 'needless'
+        const words = failureWords(why, 'refused', false)
+        /* The copy stays where it stands on Cards to Pull, its words on it. */
+        const listed = withHeld(owed, refused).find((item) => item.copies.some((copy) => copy.key === card.key)) ?? null
+        setRefused((held) => new Map(held).set(card.key, { words, card, listed }))
+        setTrouble({ card, why })
+        setPulledKey((held) => (held === card.key ? null : held))
+        return
+      }
+      if (PULL_STALE.has(code)) {
+        setTrouble({ card, why: 'changed' })
+        /* Back to Pull: what asked for this copy may have changed, so no sale is left under his finger. */
+        setPulledKey((held) => (held === card.key ? null : held))
+        return
+      }
+      /* A 5xx or a lost connection may still have committed the sale, so it does not say nothing was saved: the
+       * re-read `afterWrite` started shows where the card stands. A 4xx refusal wrote nothing, so it still says so. */
+      setTrouble({ card, why: gotNoAnswer(err) ? 'unconfirmed' : 'unsaved' })
     },
     [drop, remember, noteOwed, owed, refused],
   )
 
-  /* The newest `runSell`, for a sale whose turn comes after the draw that made its press. */
-  const runSellNow = useRef(runSell)
+  /* This screen takes the line's sales from here on, with what it drew last. */
   useLayoutEffect(() => {
-    runSellNow.current = runSell
-  }, [runSell])
+    saleDesk = {
+      aim: (pressed, waited, undosSeen) => {
+        if (waited && pressed.order !== null) {
+          /* A screen opened while the sale waited may not have read the orders. */
+          if (ordersNow.current.size === 0) return claimAfresh(pressed)
+          const items = planNow.current === null ? [] : owedFrom(planNow.current)
+          return claimsOf(items, ordersNow.current).get(pressed.key) ?? pressed
+        }
+        return undosAnswered === undosSeen ? pressed : claimAfresh(pressed)
+      },
+      unsent: (card) => {
+        /* An earlier press of this card may still have no answer. Then the words cannot say nothing was saved, and a
+           read looks for the card, which the reads left alone while it was in the line. */
+        const unanswered = lost.current.some((press) => press.card.key === card.key && press.watch !== 'over')
+        setTrouble({ card, why: unanswered ? 'unconfirmed' : 'unsaved' })
+        if (unanswered) reread()
+      },
+      send: runSell,
+      answered: takeAnswer,
+    }
+  })
 
   /** A sale pressed while a write is out waits behind it (D329). A second press on a card whose sale is out or waiting
    *  sends nothing. A sale that waited is aimed again at its turn: the write ahead of it may have filled its order, and
@@ -1667,38 +1741,26 @@ export function Fulfillment() {
       const { key } = pressed
       if (saleLine.has(key)) return
       const ahead = writeOut(LINE) ?? (writesInLine(LINE) > 0 ? 'sale' : null)
-      const undosSeen = undosAnswered.current
-      saleLine.set(key, pressed)
-      setSelling((held) => new Map(held).set(key, ahead))
+      const undosSeen = undosAnswered
+      changeSales((held) => held.set(key, { card: pressed, ahead, sent: false }))
       inLine('sale', async () => {
-        setSelling((held) => new Map(held).set(key, null))
+        changeSales((held) => held.set(key, { card: pressed, ahead: null, sent: false }))
         try {
-          let card: Sellable | null = pressed
-          if (ahead !== null && pressed.order !== null) {
-            const items = planNow.current === null ? [] : owedFrom(planNow.current)
-            card = claimsOf(items, ordersNow.current).get(key) ?? pressed
-          } else if (undosAnswered.current !== undosSeen) card = await claimAfresh(pressed)
-          if (card === null) {
-            /* An earlier press of this card may still have no answer. Then the words cannot say nothing was saved, and a
-               read looks for the card, which the reads left alone while it was in the line. */
-            const unanswered = lost.current.some((press) => press.card.key === key && press.watch !== 'over')
-            setTrouble({ card: pressed, why: unanswered ? 'unconfirmed' : 'unsaved' })
-            if (unanswered) reread()
-          } else await runSellNow.current(card)
+          /* The desk is asked at each step: he may have left the screen and come back. */
+          const aimed = saleDesk.aim(pressed, ahead !== null, undosSeen)
+          /* A card ready at once is sent in the turn of the press. */
+          const card = aimed instanceof Promise ? await aimed : aimed
+          if (card === null) saleDesk.unsent(pressed)
+          else await saleDesk.send(card)
         } finally {
-          saleLine.delete(key)
-          setSelling((held) => {
-            const next = new Map(held)
-            next.delete(key)
-            return next
-          })
-          keepSitting({ ...readSitting(), waiting: waitingSales(sending.current) })
+          changeSales((held) => held.delete(key))
+          keepSitting({ ...readSitting(), waiting: waitingSales() })
         }
       })
       /* A sale that waits is stored at once: a reload from here on still says it was not made. */
-      keepSitting({ ...readSitting(), waiting: waitingSales(sending.current) })
+      keepSitting({ ...readSitting(), waiting: waitingSales() })
     },
-    [inLine, reread],
+    [inLine],
   )
 
   /** Has the store put this card back on hand since its sale was pressed? An Undo that waited sends nothing then. A read
@@ -1768,7 +1830,7 @@ export function Fulfillment() {
           return [...next.filter((standing) => standing.missed === undefined), ...next.filter((standing) => standing.missed !== undefined)]
         })
       } finally {
-        undosAnswered.current += 1
+        undosAnswered += 1
         undoOut.current = null
         setBusyKey(null)
       }
@@ -1847,7 +1909,7 @@ export function Fulfillment() {
   /** The words of one copy's sale that waits its turn, or null. */
   const waitsOf = useCallback(
     (key: string): string | null => {
-      const ahead = selling.get(key) ?? null
+      const ahead = selling.get(key)?.ahead ?? null
       return ahead === null ? null : sayQueued(wordsFor(ahead, 'sale'))
     },
     [selling],
@@ -1957,12 +2019,12 @@ export function Fulfillment() {
                 more: openMore,
                 all: allOwed,
               },
-      out: unsettled(lost.current, sending.current),
-      over: settledOver(lost.current, sending.current),
-      waiting: waitingSales(sending.current),
+      out: unsettled(lost.current, sentSale()),
+      over: settledOver(lost.current, sentSale()),
+      waiting: waitingSales(),
     })
-    /* `busyKey`: a sale that ends drops the stored one. */
-  }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, busyKey])
+    /* `selling`: a sale that ends drops the stored one. */
+  }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, selling])
 
   /* R19: the stale notice floats and stays until it is dismissed or its cause clears; a new failure shows it again. */
   /* The page keeps room for the receipt sheet's REAL height, not its cap: a cap-sized room beside the banner's
