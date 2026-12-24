@@ -2,14 +2,15 @@ import { count } from './kit/dataRules'
 import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from 'react'
 
 import type { BoxRecord, SearchCopy, SearchGroup, SectionDetail } from './types'
-import { isDeparted, placeSentence, previewUrl, type PhotoWidth } from './server'
+import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure, type PhotoWidth } from './server'
 import { usePhotoWidth } from './cardCrop'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
 import { placePartsOf, sayPlace, sectionCountOf, type Persona } from './position'
 import { collectorNumber } from './cardNumber'
-import { Icon, IconButton, Pill, type Busy, type LogoVariant } from './kit'
+import { Button, Icon, IconButton, Notice, Pill, type Busy, type LogoVariant } from './kit'
+import type { CopyClaim } from './orderBuyers'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
 import './CardLocations.css'
 import { forSale, IDENTIFIED, readingAgo, readingExact, RETIRED, SOLD, stateLabel, stateTone } from './cardState'
@@ -65,18 +66,61 @@ export function ReadingAge({ at, className }: { readonly at?: string | null; rea
   )
 }
 
-/** An open order that has named one copy, keyed by the copy's store key. Structural, so the
- *  screen's own richer `Wanted` fits without a second import of it. `key` is the order's
- *  `source:number` composite (`ResolvedLine.order_key`) — what `Orders.tsx`'s
- *  `groupForOrderKey` actually matches on, and not the same string as `order`, which is the
- *  buyer-facing number alone. The pill links with `key` for exactly that reason.
- *
- *  REQUIRED, NOT OPTIONAL. `wantedOf` already sets it from `line.order_key` on every path, so
- *  no real producer is missing it — an optional field here would only ever be reached by a
- *  fallback the compiler could not see was dead. A bare `order` number resolves to nothing on
- *  `Orders.tsx` (`groupForOrderKey` matches on the store key), so a caller with no `key` has
- *  not got what the link needs and must not compile rather than silently linking nowhere. */
-export type CopyClaim = { readonly order: string; readonly key: string }
+/** The open orders could not be read: why, the press that reads them again, and whether it is out. */
+export type OrdersUnread = { readonly failure: Failure; readonly busy: boolean; readonly onRetry: () => void }
+
+/** Who waits for a card: the oldest order's buyer, or its number in mono where it names none, and how many
+ *  other buyers wait. The "+1" is its own part, so a cut name never hides it. */
+export function WantedWho({ claim, className }: { readonly claim: CopyClaim; readonly className?: string }) {
+  return (
+    <>
+      <span className={[className, claim.buyer === null ? 'bn-mono' : 'is-buyer'].filter(Boolean).join(' ')}>
+        {claim.buyer ?? claim.order}
+      </span>
+      {claim.more > 0 ? <span className="wanted-more">+{claim.more}</span> : null}
+    </>
+  )
+}
+
+/** The one sentence and the one press for orders that could not be read, on a copy row and beside the set picker.
+ *  `prices` is a price read that failed too. The room beside the picker holds one notice, so one sentence names both
+ *  and one press reads both. */
+export function OrdersUnreadNotice({
+  unread,
+  prices,
+  compact,
+}: {
+  readonly unread: OrdersUnread
+  readonly prices?: OrdersUnread | null
+  readonly compact?: boolean
+}) {
+  const busy = unread.busy || (prices?.busy ?? false)
+  return (
+    <Notice
+      tone="warn"
+      compact={compact}
+      title={prices ? 'Could not read your orders or prices.' : 'Could not read your orders.'}
+      detail={prices?.failure.message}
+      code={prices?.failure.code}
+      action={
+        <Button
+          size="sm"
+          icon="refresh"
+          busy={busy}
+          disabled={busy}
+          onClick={() => {
+            unread.onRetry()
+            prices?.onRetry()
+          }}
+        >
+          Try Again
+        </Button>
+      }
+    >
+      {storeFaultSentence(unread.failure) ?? (prices ? storeFaultSentence(prices.failure) : null)}
+    </Notice>
+  )
+}
 
 /** What the Fulfiller is told about a copy — two sentences, never the raw state word. */
 function saidState(state: string): string {
@@ -196,10 +240,14 @@ export type CardLocationsProps = {
    *  /inventory`. Optional; absent draws `not read yet` rather than a bare live count. */
   listedAt?: string | null
 
-  /** Which copies an open order has already named, by copy key. A claimed copy is DRAWN AND
+  /** What the open orders still owe, by SKU. Every copy still in its box of an owed SKU is DRAWN AND
    *  MARKED, never hidden and never un-pressable: this screen is also where a walk-in sale is
-   *  recorded, and the owner ruled that `Mark sold` stays. */
+   *  recorded, and the owner ruled that `Mark sold` stays. Owner skin only. */
   claims?: ReadonlyMap<string, CopyClaim>
+
+  /** The orders could not be read, so no copy here is known to be free. The row the walk stands on says so with
+   *  the press, and every other copy still in its box wears the warn mark. Owner skin only. */
+  ordersUnread?: OrdersUnread | null
 
   /** Walk to this copy. Owner skin only, optional; never drawn on the current copy or a pooled
    *  one. */
@@ -660,8 +708,9 @@ function isPooled(copy: SearchCopy): boolean {
  *   2. Nothing is preselected and nothing is recommended. The row the walk stands on carries a
  *      quiet `Viewing` marker and a neutral rail — a statement of where you are, not a nudge —
  *      and it keeps its own controls like every other row.
- *   3. A copy an open order has already named is MARKED, never hidden and never disabled: this
- *      is also where a walk-in sale is recorded, and `Mark sold` stays on every live row.
+ *   3. Every copy still in its box of a SKU that an open order owes is MARKED, never hidden and
+ *      never disabled: this is also where a walk-in sale is recorded, and `Mark sold` stays on
+ *      every live row.
  *
  * The position lens is on every row: "how far into the box" is the thing the owner opened the
  * screen to learn, and every bar on screen at once is the feature.
@@ -674,6 +723,7 @@ function OwnerRows({
   sections,
   currentKey,
   claims,
+  ordersUnread = null,
   onGoTo,
   renderAction,
   hideSold = false,
@@ -745,6 +795,13 @@ function OwnerRows({
   /* THE SKU, SET, NUMBER AND CONDITION LINE IS GONE (the owner's call): the card's header and
      `CardHero.tsx`'s Details draw every one of those facts. */
 
+  /* AN ORDER CAN ONLY WANT A COPY STILL IN ITS BOX, AND ONLY BY SKU. */
+  const inBox = (copy: SearchCopy) => !isSold(copy, soldKeys) && !isDeparted(copy.place) && copy.state !== 'moved'
+  const owed = group.sku === null ? null : (claims?.get(group.sku) ?? null)
+  const unread = group.sku === null ? null : ordersUnread
+  /* One sentence per card: on the row the walk stands on, else on the first copy still in its box. */
+  const sayer = unread === null ? undefined : (drawn.find((copy) => copy.key === currentKey && inBox(copy)) ?? drawn.find(inBox))
+
   return (
     <section ref={list} className={['card-locations', 'card-locations-owner', className ?? ''].filter(Boolean).join(' ')}>
       <ul className="card-locations-rows bn-stagger">
@@ -754,7 +811,7 @@ function OwnerRows({
           const departed = isDeparted(copy.place)
           const current = copy.key === currentKey
           const label = copy.place.label
-          const claim = claims?.get(copy.key) ?? null
+          const claim = inBox(copy) ? owed : null
 
           /* The walk-to for THIS copy, or null when there is nowhere to send anyone. */
           const goesTo = onGoTo === undefined || pooled || current ? null : () => onGoTo(copy)
@@ -861,17 +918,21 @@ function OwnerRows({
                   <a
                     className="bn-pill bn-pill-warn card-locations-claim"
                     href={`#/orders?order=${encodeURIComponent(claim.key)}`}
-                    aria-label={`Order ${claim.order} is waiting on this copy`}
-                    title="Still yours to sell from here."
+                    title={`${claim.said} You can still sell it here.`}
                   >
                     <Icon name="cart" size={12} />
                     Wanted
-                    {/* The order number itself is 21 characters. It is drawn where the panel is
-                        wide enough to hold it, and the mark alone where it is not — the number
-                        is in the title and one press away. It used to be on the location card
-                        above as well, which D119 deleted. */}
-                    <span className="card-locations-claim-id">{claim.order}</span>
+                    {/* A buyer's name is drawn at every width. An order number is 21 characters, so it is drawn
+                        only where the panel is wide enough to hold it. */}
+                    <WantedWho claim={claim} className="card-locations-claim-id" />
                   </a>
+                )}
+                {unread === null || !inBox(copy) ? null : copy === sayer ? (
+                  <OrdersUnreadNotice unread={unread} compact />
+                ) : (
+                  <Pill tone="warn" icon="alert" title="Could not read your orders.">
+                    <span className="bn-sr">Could not read your orders.</span>
+                  </Pill>
                 )}
                 {/* A STATE ONLY WHEN IT IS THE EXCEPTION (UX-221): nearly every copy is identified,
                     so the word told the hand nothing, twice per card. NEVER for a departed one
