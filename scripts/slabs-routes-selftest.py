@@ -24,7 +24,7 @@ never a copy bound at import). The route builds the real `pipeline.cardladder.Cl
 
     TRANSPORT  (method, url, headers, body) -> (status, bytes)     None means the client's own
     CLOCK      () -> float, SLEEP (seconds) -> None                 default time.monotonic, time.sleep
-    TODAY      () -> "YYYY-MM-DD", the day a snapshot belongs to    default: the local date
+    TODAY      () -> "YYYY-MM-DD", the day a snapshot belongs to    default: the US Central day
     the token  `envfile.get_live("CARDLADDER_REFRESH_TOKEN")`, read on every add
 
 ONE Client LIVES FOR THE PROCESS, not one per request: the pacing (8 s between callable sends) and
@@ -805,6 +805,16 @@ def case_money_and_dates(routes):
     row = slabs_now().snapshots_for(CERT2, "psa")[0]
     same("a value Card Ladder did not give stays None, never 0.00",
          (row.cl_value, row.estimated_value, row.estimated_confidence), (None, None, None))
+
+    timed = new_world(routes)
+    timed.load(card(cert=CERT3, sales=[
+        raw_sale("s-eve", calendar.timegm((2026, 9, 30, 0, 30, 0)), 10),  # 19:30 Central the day before
+        raw_sale("s-bare", calendar.timegm((2026, 9, 28, 0, 0, 0)), 10),
+    ]))
+    add(routes, CERT3)
+    days = {x.id: x.date for x in slabs_now().sales_for(CERT3, "psa")}
+    same("a sale time in the evening counts on its US Central day", days.get("s-eve"), "2026-09-29")
+    same("and exactly midnight UTC keeps its own date, as a bare date arrives", days.get("s-bare"), "2026-09-28")
 
 
 def case_sale_merge(routes):
