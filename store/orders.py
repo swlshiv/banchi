@@ -1569,19 +1569,21 @@ class Ledger:
             out, key=lambda r: (r.placed_at is None, r.placed_at or "", r.key)
         )
 
-    def open_quantity(self, sku: Any) -> int:
-        """Copies of this SKU that open orders still owe: the sale TCGplayer has made that a
-        card in a box does not yet show (`server/send_routes._sku_snapshot` subtracts it from the
-        shelf). A terminal status owes nothing, a stood-down line owes nothing, and a pulled
-        copy is already sold (`outstanding` counts it off), so no copy is counted twice."""
-        wanted = str(sku).strip()
-        return sum(
-            self.outstanding(key, wanted)
-            for key, record in self.orders.items()
-            if not is_terminal_status(record.status)
-            and record.line_for(wanted) is not None
-            and not self.recorded(key, wanted).closed
-        )
+    def open_quantities(self) -> Dict[str, int]:
+        """SKU -> the copies open orders still owe: the sales TCGplayer has made that a card in a
+        box does not yet show (`server/send_routes._sku_snapshot` subtracts them from the shelf).
+        A terminal status owes nothing, a stood-down line owes nothing, and a pulled copy is
+        already sold (`outstanding` counts it off), so no copy is counted twice.
+
+        ONE PASS OVER THE ORDERS FOR EVERY SKU: a caller that judges many SKUs asks once."""
+        owed: Dict[str, int] = {}
+        for key, record in self.orders.items():
+            if is_terminal_status(record.status):
+                continue
+            for sku in {str(line.sku).strip() for line in record.lines}:
+                if not self.recorded(key, sku).closed:
+                    owed[sku] = owed.get(sku, 0) + self.outstanding(key, sku)
+        return owed
 
     def latest_ingest(self) -> Optional[str]:
         """When the newest order the feed taught this ledger was added or changed, or None for

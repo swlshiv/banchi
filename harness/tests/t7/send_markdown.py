@@ -1132,6 +1132,8 @@ def send_portal():
       `hold`      endpoint -> a `threading.Event` the handler waits on before answering, so a
                   case can look at a press while it is still running.
       `gate`      a `threading.Barrier` the live read waits on, so two presses overlap.
+      `cut`       the bytes of the live export sent before the connection closes, under a
+                  declared length of the whole file.
       `catalog`   the CATALOGUE export a run's match fetches (a POST to the export URL), with
                   `filters` as the set list `getjsonfilters` answers. `signed_out` reaches it.
 
@@ -1149,6 +1151,7 @@ def send_portal():
         "published_then_5xx": False,
         "hold": {},
         "gate": None,
+        "cut": None,
         "catalog": FIXTURE_EXPORT.read_bytes(),
         "filters": {
             "Sets": [
@@ -1204,6 +1207,14 @@ def send_portal():
                 self.send_header("Location", SIGN_IN_REDIRECT)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
+                return
+            if state["cut"] is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv")
+                self.send_header("Content-Length", str(len(state["live"])))
+                self.end_headers()
+                self.wfile.write(state["live"][: state["cut"]])
+                self.close_connection = True
                 return
             self._answer(200, state["live"], "text/csv")
 
@@ -9456,6 +9467,261 @@ def check_tcg_import_post_retries_only_what_was_never_sent(checks: Checks) -> No
         )
 
 
+@contextmanager
+def _writes_held():
+    """A list that is non-empty exactly while this process holds a store write."""
+    held: list = []
+    real = Store.write
+
+    @contextmanager
+    def tracked(self, *args, **kwargs):
+        with real(self, *args, **kwargs) as writable:
+            held.append(1)
+            try:
+                yield writable
+            finally:
+                held.pop()
+
+    with mock.patch.object(Store, "write", tracked):
+        yield held
+
+
+def _two_names_sent(checks: Checks, portal) -> str:
+    """Three Articuno and two Dunsparce sent, none live yet, and the wait over. Returns the stamp."""
+    book = corpus.Corpus.read()
+    book.sub_threshold = "floor"
+    book.write()
+    cards = _articuno_cards(range(1, 4)) + [(3, i, "Dunsparce", "120", "normal") for i in (4, 5)]
+    return _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+
+
+def check_send_live_check_judges_outside_the_write(checks: Checks) -> None:
+    """A LIVE CHECK HOLDS THE STORE'S WRITE ONLY FOR THE ROWS IT CHANGES.
+
+    Judging a card name reads its shelf. Done for every name ever sent inside one store write, a
+    capture or a sale waits behind it and is refused. Articuno's held count changes here and
+    Dunsparce's does not, so Dunsparce's shelf is never read while a write is held.
+    """
+    checks.note("")
+    checks.note("LIVE CHECK — the store's write is held only for the rows that change")
+    with _case(checks, "live check: judging outside the write"), send_portal() as portal, synced_home():
+        _two_names_sent(checks, portal)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2})
+        send_routes.do_live_check({})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 2})
+        reads: list = []
+        with _writes_held() as held:
+
+            def watched(name):
+                real = getattr(master.Inventory, name)
+
+                def read(self, sku):
+                    reads.append((str(sku), bool(held)))
+                    return real(self, sku)
+
+                return mock.patch.object(master.Inventory, name, read)
+
+            with watched("positions_for_sku"), watched("copies_on_hand"), watched("copies_not_sold"):
+                send_routes.do_live_check({"force": True})
+        checks.ok(
+            any(sku == DUNSPARCE_SKU for sku, _ in reads),
+            "PRECONDITION: the check read the unchanged card's shelf, so the watch is on the judging",
+        )
+        checks.equal(
+            sum(1 for sku, locked in reads if locked and sku == DUNSPARCE_SKU),
+            0,
+            "A CARD WHOSE COUNT DOES NOT CHANGE IS NOT JUDGED WHILE THE STORE'S WRITE IS HELD",
+        )
+        checks.equal(
+            (_held(ARTICUNO_SKU), _held(DUNSPARCE_SKU)),
+            (2, 0),
+            "and the counts still land: the two copies the owner removed are held",
+        )
+
+
+def check_send_live_check_keeps_a_sale_made_meanwhile(checks: Checks) -> None:
+    """A SALE THAT LANDS BETWEEN THE JUDGEMENT AND THE WRITE IS COUNTED, never overwritten."""
+    checks.note("")
+    checks.note("LIVE CHECK — a sale made while the check judged is not overwritten")
+    with _case(checks, "live check: a sale meanwhile"), send_portal() as portal, synced_home():
+        _two_names_sent(checks, portal)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2})
+        send_routes.do_live_check({})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 2})
+        real_hold = send_routes._hold_removed
+        sold: list = []
+
+        def hold_after_a_sale(skus):
+            real_write = Store.write
+
+            def write(self, *args, **kwargs):
+                # The order lands just before the check's own write opens.
+                if not sold:
+                    sold.append(1)
+                    _open_order(ARTICUNO_SKU, 1, "O-MEANWHILE")
+                return real_write(self, *args, **kwargs)
+
+            with mock.patch.object(Store, "write", write):
+                real_hold(skus)
+
+        with mock.patch.object(send_routes, "_hold_removed", hold_after_a_sale):
+            send_routes.do_live_check({"force": True})
+        checks.equal(len(sold), 1, "PRECONDITION: the order landed before the check wrote")
+        checks.equal(
+            _held(ARTICUNO_SKU),
+            1,
+            "THE SALE IS COUNTED: one of the two missing copies is the order's, one is held",
+        )
+
+
+def _sends_read_cost(checks: Checks, names: int) -> Tuple[int, int, int]:
+    """(order lines looked up, newest-sync reads, copies offered back) by ONE `do_sends` over
+    three open orders, with `names` card names sent and none live."""
+    with send_portal() as portal, synced_home():
+        for number in ("O-1", "O-2"):
+            _open_order(DUNSPARCE_REVERSE_SKU, 1, number)
+        _open_order(ARTICUNO_SKU, 1, "O-3")
+        if names == 2:
+            stamp = _two_names_sent(checks, portal)
+        else:
+            stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 4)), {ARTICUNO_SKU: 0})
+        send_routes.do_live_check({})
+        lines: list = []
+        syncs: list = []
+        real_line, real_sync = order_store.OrderRecord.line_for, order_store.Ledger.latest_ingest
+
+        def line_for(self, sku):
+            lines.append(1)
+            return real_line(self, sku)
+
+        def latest_ingest(self):
+            syncs.append(1)
+            return real_sync(self)
+
+        with mock.patch.object(order_store.OrderRecord, "line_for", line_for), \
+                mock.patch.object(order_store.Ledger, "latest_ingest", latest_ingest):
+            answer = send_routes.do_sends()
+        offered = next(row for row in answer["sends"] if row["stamp"] == stamp)["takeable"]
+        return len(lines), len(syncs), offered
+
+
+def check_send_sends_read_reads_orders_once(checks: Checks) -> None:
+    """THE SEND STATUS READ WORKS OUT THE ORDER FIGURES ONCE, not once for every card name."""
+    checks.note("")
+    checks.note("SENDS READ — the order figures are worked out once per request")
+    with _case(checks, "sends read: order figures once"):
+        one_lines, _, one_offered = _sends_read_cost(checks, 1)
+        two_lines, two_syncs, two_offered = _sends_read_cost(checks, 2)
+        checks.equal(
+            two_lines,
+            one_lines,
+            "A SECOND CARD NAME WALKS NO ORDER AGAIN: the order lines looked up do not grow with the names sent",
+        )
+        checks.ok(two_syncs <= 1, "THE NEWEST SYNC IS READ ONCE per request", f"read {two_syncs} times")
+        checks.equal(
+            (one_offered, two_offered),
+            (2, 4),
+            "and the answer is unchanged: the open order's Articuno is not offered back",
+        )
+
+
+def check_send_cut_live_export_is_a_failed_download(checks: Checks) -> None:
+    """A LIVE EXPORT CUT SHORT IS A FAILED DOWNLOAD, never a store with fewer copies live.
+
+    TCGplayer holds two Articuno the store does not know it listed. The answer declares its whole
+    length and stops after the Dunsparce row, so the two live copies are missing from the file.
+    Read as whole, the send adds three on top of them with three on hand.
+    """
+    checks.note("")
+    checks.note("LIVE EXPORT — a download cut short sends nothing and keeps nothing")
+    for cut in (True, False):
+        with _case(checks, f"cut live export: cut={cut}"), send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, _articuno_cards(range(1, 4)))
+            portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0, ARTICUNO_SKU: 2})
+            if cut:
+                portal["cut"] = len(b"".join(portal["live"].splitlines(True)[:2]))
+            payload = {"runs": [run_dir.name], "confirm": True}
+            _, caught = attempt(lambda payload=payload: send_routes.do_send(payload))
+            if not cut:
+                checks.equal(
+                    (caught, list(_portal_rows(portal).values())),
+                    (None, ["1"]),
+                    "CONTROL: the whole file adds the one copy that is not already live",
+                )
+                continue
+            checks.equal(
+                getattr(caught, "code", None),
+                "live_check_failed",
+                "THE SEND IS REFUSED: a download shorter than declared could not be read",
+            )
+            checks.equal(
+                [name for name in _posts(portal) if name == "uploadexportcsv"],
+                [],
+                "and NOTHING is added at TCGplayer",
+            )
+            kept = (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv")
+            checks.equal(sorted(path.name for path in kept), [], "and the cut file is not kept")
+
+
+def _live_export_with(cell: Optional[str]) -> bytes:
+    """A live export whose one Articuno row says `cell` for `Total Quantity`, or that has no such
+    column at all when `cell` is None."""
+    column = tcgcsv.LIVE_QUANTITY_COLUMN
+    source = tcgcsv.read_export(FIXTURE_EXPORT)
+    row = dict(source.by_sku()[ARTICUNO_SKU])
+    header = [name for name in source.header if cell is not None or name != column]
+    if cell is None:
+        row.pop(column, None)
+    else:
+        row[column] = cell
+    return tcgcsv.write_csv(Path(tempfile.mkdtemp()) / "live.csv", header, [row])
+
+
+def check_send_bad_live_export_keeps_nothing(checks: Checks) -> None:
+    """A LIVE EXPORT WITH NO QUANTITY COLUMN, OR A CELL THAT IS NOT A WHOLE NUMBER, CHANGES NOTHING.
+
+    It is checked before it is kept or written: the stored live count stays, the file is not left
+    behind as the newest reading, and the refusal is a named one. A blank cell still reads as zero.
+    """
+    checks.note("")
+    checks.note("LIVE EXPORT — a bad column or cell is refused before anything is kept")
+
+    def stored_live() -> int:
+        return Store().read().inventory.listings[ARTICUNO_SKU].live
+
+    for label, cell in (("no quantity column", None), ("a quantity of 3.0", "3.0"), ("a blank cell", "")):
+        with _case(checks, f"bad live export: {label}"), send_portal() as portal, synced_home():
+            _press_and_age(checks, portal, _articuno_cards(range(1, 4)), {ARTICUNO_SKU: 0})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+            send_routes.do_live_check({})
+            checks.equal(stored_live(), 3, f"PRECONDITION ({label}): three are live in the store")
+            portal["live"] = _live_export_with(cell)
+            _, caught = attempt(lambda: send_routes.do_live_check({"force": True}))
+            if cell == "":
+                checks.equal(
+                    (caught, stored_live()), (None, 0), "CONTROL: a blank cell is accepted and reads as zero"
+                )
+                continue
+            checks.equal(
+                getattr(caught, "code", None),
+                "live_check_failed",
+                f"A NAMED REFUSAL ({label}), never a raw error",
+            )
+            said = str(caught)
+            checks.equal(
+                [word for word in ("Traceback", "ValueError", "invalid literal") if word in said],
+                [],
+                f"and the words on the screen carry no program error ({label})",
+            )
+            checks.equal(stored_live(), 3, f"THE STORED LIVE COUNT STAYS ({label})")
+            kept = (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob("*.csv")
+            checks.equal(
+                [path.name for path in kept if path.read_bytes() == portal["live"]],
+                [],
+                f"and the bad file is not kept ({label})",
+            )
+
+
 CHECKS = (
     check_markdown,
     check_send_store_backed_runs,
@@ -9513,6 +9779,11 @@ CHECKS = (
     check_send_auto_hold_unhold_commit_fails,
     check_send_auto_hold_rehold_commit_fails,
     check_send_auto_hold_put_back_keeps_dismissal,
+    check_send_live_check_judges_outside_the_write,
+    check_send_live_check_keeps_a_sale_made_meanwhile,
+    check_send_sends_read_reads_orders_once,
+    check_send_cut_live_export_is_a_failed_download,
+    check_send_bad_live_export_keeps_nothing,
     check_send_hazards,
     check_send_review_r3,
     check_send_review_r4,

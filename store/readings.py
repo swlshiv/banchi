@@ -257,6 +257,7 @@ class Readings:
         """
         held_source = self.sources.get(_source_key(kind, name))
         older = held_source is not None and source is not None and held_source.at > source.at
+        self.entries.load(found)  # one query for the file's SKUs, never one each inside the write
         newest = {str(sku): self.entries[str(sku)] for sku in found if str(sku) in self.entries}
         for old_name in () if older else (supersede if supersede is not None else (name,)):
             old_key = _source_key(kind, old_name)

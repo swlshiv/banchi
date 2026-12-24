@@ -819,7 +819,7 @@ def _portal(refuse: tuple = ()):
         return Path(files_by_category[int(scope.category_id)]).read_bytes()
 
     with mock.patch.object(pipeline_routes.tcg_export, "fetch", fetch), \
-            mock.patch.object(pipeline_routes.tcg_export, "filters", lambda _category: {"Sets": sets}):
+            mock.patch.object(pipeline_routes.tcg_export, "filters", lambda _category, **_limit: {"Sets": sets}):
         yield asked
 
 
