@@ -2556,6 +2556,8 @@ for (const [state, takeable, found] of [
       takeable === 0 ? 0 : 1,
     )
     const way = card.getByRole('link', { name: /orders?/i }).or(card.getByRole('button', { name: /orders?/i }))
+    /* The Orders screen reads the boxes when it opens. */
+    await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
     await way.click()
     await expect(page).toHaveURL(/#\/orders/)
   })
@@ -2589,6 +2591,93 @@ for (const older of [false, true]) {
       'and offers the step that settles it',
     ).toBeVisible()
     await expect(card.getByRole('button', { name: /^Take .* back$/i })).toHaveCount(0)
+  })
+}
+
+/* ONE FETCH ORDERS PRESS ON A RECEIPT. The receipts read `before` until `POST /orders/fetch` is in the wire, then `after`. */
+async function openForFetch(page: Page, before: unknown, after: unknown, answer: { status: number; body: unknown }): Promise<Wire[]> {
+  const wire = await open(page, {
+    sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path === '/orders/fetch') ? after : before] }),
+  })
+  await page.route(/\/orders\/fetch$/, async (route) => {
+    wire.push({ method: 'POST', path: '/orders/fetch', body: route.request().postDataJSON() })
+    await route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) })
+  })
+  return wire
+}
+
+const heldForOrders = (over: Parameters<typeof sendSummary>[0] = {}) =>
+  sendSummary({
+    state: 'short',
+    takeable: 0,
+    awaiting_order_read: true,
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+    ...over,
+  })
+
+/* A FETCH THAT FAILS AFTER THE ORDERS WERE RECORDED leaves a receipt that no longer waits. The card
+   still says to press Fetch Orders again, so it draws that press. */
+for (const [label, before, after] of [
+  [
+    'a checked receipt',
+    {},
+    { state: 'checked', awaiting_order_read: false, check: { export: 'live.csv', found: 3, expected: 3, missing: [] } },
+  ],
+  ['a receipt that offers Take Back', {}, { takeable: 2, awaiting_order_read: false }],
+  ['a receipt that offers Take Back and still waits', { takeable: 2 }, { takeable: 2 }],
+] as const) {
+  test(`send card, ${label}: a failed Fetch Orders press keeps the button`, async ({ page }) => {
+    const wire = await openForFetch(page, heldForOrders(before), heldForOrders(after), {
+      status: 500,
+      body: { error: { code: 'internal', message: 'The server said no.' } },
+    })
+    const card = page.locator('.send-standing')
+    const press = card.getByRole('button', { name: 'Fetch Orders', exact: true })
+    await expect(press, 'the press is drawn while the receipt waits').toBeVisible()
+    await press.click()
+    await expect(card, 'the card names the press').toContainText('Press Fetch Orders again.')
+    await expect(press, 'and draws the press it names').toBeVisible()
+    await expect(card.getByText('What the server said'), 'with what the server said').toBeVisible()
+    await press.click()
+    await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length, { message: 'the second press fetches again' }).toBe(2)
+  })
+}
+
+/* AN ORDER BANCHI CANNOT READ holds its copies until it is pasted, so the card names it and gives that way out. */
+for (const width of [1440, 820]) {
+  test(`send card at ${width}, an unread order: a count, a list with its reason, the paste step and a link, at one height`, async ({
+    page,
+  }) => {
+    await setViewport(page, { width, height: 900 })
+    await openForFetch(page, heldForOrders(), heldForOrders(), {
+      status: 200,
+      body: {
+        orders: [],
+        names: [],
+        remaining: 0,
+        unread: [{ source: 'TCGplayer', number: 'ORDER-77', reason: 'It names no product line.', remedy: 'Paste it by hand.' }],
+      },
+    })
+    const card = page.locator('.send-standing')
+    const press = card.getByRole('button', { name: 'Fetch Orders', exact: true })
+    await expect(press).toBeVisible()
+    const before = (await settledBox(card))!.height
+    await press.click()
+    await expect(card, 'the card says how many orders were not read').toContainText('1 order could not be read')
+    expect((await settledBox(card))!.height, 'the answer to a fetch does not change the height of the card').toBe(before)
+
+    await card.getByRole('button', { name: 'Show 1 Unread Order', exact: true }).click({ timeout: 5_000 })
+    const listed = card.getByRole('listitem').filter({ hasText: 'ORDER-77' })
+    await expect(listed, 'the list names the order').toBeVisible()
+    await expect(listed, 'with why it was not read').toContainText('It names no product line.')
+    await expect(listed, 'and the remedy the server gave').toContainText('Paste it by hand.')
+    await expect(
+      card.getByText(/paste it on Orders under Add Orders.*Then press Fetch Orders/),
+      'the card says the step that frees the copies',
+    ).toBeVisible()
+    await expect(card.getByRole('link', { name: 'Open Orders', exact: true }), 'and links to Orders').toHaveAttribute('href', '#/orders')
+    expect((await settledBox(card))!.height, 'the open list floats and leaves the card its height').toBe(before)
   })
 }
 
