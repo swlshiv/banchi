@@ -628,7 +628,23 @@ def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
         checks.equal(_counted_as(preview, "resolves now"), 1, "1. the preview counts one entry leaving: the paid read's, not the free match")
         checks.equal(_review((free, paid)), held, "1. and writes nothing")
 
-        _refresh(export, write=True)
+        from server import pipeline_routes
+
+        run = Store().read().inventory.cards[free].run
+        with Store().write() as snap:  # the card that leaves is held by a run the screen can name
+            snap.inventory.cards[paid].run = run
+        checks.ok(bool(run), "(precondition) the card that leaves is in a run")
+
+        def in_process(argv, _timeout):
+            _refresh(export, write="--write" in argv)
+            return 0, ""
+
+        with mock.patch.object(pipeline_routes, "_run_sync", in_process):
+            answer = pipeline_routes.do_queue_refresh({"write": True})
+            again = pipeline_routes.do_queue_refresh({"write": True})
+        checks.equal((answer.get("left"), [row["run"] for row in answer.get("runs") or []]), (1, [run]),
+                     "2. the write answers how many cards left Review, and the run that holds them")
+        checks.equal((again.get("left"), again.get("runs")), (0, []), "2. a second write answers that none left")
         checks.equal(_review((free,)), [(free, mismatch)], "2. after --write the free match is still held for Review")
         checks.equal(Store().read().inventory.cards[free].sku, None, "2. and bound to nothing")
         checks.equal(_review((paid,)), [], "control: a paid read whose own name agrees releases the claim on a refresh")

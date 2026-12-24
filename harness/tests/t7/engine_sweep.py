@@ -657,6 +657,10 @@ def check_sweep_crash(checks: Checks) -> None:
         checks.ok(poll() != healthy, "and the screen's poll answers something a healthy queue does not: the fault is named")
         after(run_worker(RuntimeError("bad photo")))
         checks.equal(sorted(sweep.aside()), [lone], "control: a card whose own photograph cannot be read, alone, is still set aside")
+        checks.equal(sweep.aside_causes().get(lone), "RuntimeError: bad photo", "and it keeps the cause the worker caught")
+        other = _capture(game="pokemon", set_hint="sv9")
+        run_worker(OSError(5, "Input/output error", str(root / "photo.jpg")))
+        checks.equal(sweep.aside_causes().get(other), "OSError: the disk could not be read", "an OSError is put plainly, with no path on screen")
 
         sweep.mark_inflight({"9/9": "left-over-1"})
         with mock.patch.object(match, "status", lambda: {"ready": False}), quiet():
@@ -1069,6 +1073,22 @@ def check_claims_correction_requeues(checks: Checks) -> None:
         capture_server.do_put_card(6, i, {"set_hint": "sv8", "cid": cid_at(6, i)})
         checks.ok(e in _queue() and e not in sweep.tried(), "6. card route: a changed claim queues the card again")
         checks.ok(f not in _queue() and f in sweep.tried(), "7. and leaves its neighbour in the box tried")
+
+        def mark_aside(*keys: str) -> None:
+            cards = Store().read().inventory.cards
+            sweep.set_aside({k: (cards[k].capture_id, "an earlier cause") for k in keys})
+
+        with Store().write() as snap:  # e and a keep a product; f and b have none
+            snap.inventory.cards[e].sku = "7000001"
+            snap.inventory.cards[a].sku = "7000002"
+        mark_aside(e, f, a, b)
+        capture_server.do_put_card(6, i, {"set_hint": "sv9", "cid": cid_at(6, i)})
+        checks.ok(e not in sweep.aside() and e not in sweep.aside_causes(), "8. card route: a corrected card with a product leaves the set-aside list")
+        j = int(f.split("/")[1])
+        capture_server.do_put_card(6, j, {"set_hint": "sv8", "cid": cid_at(6, j)})
+        checks.ok(f in sweep.aside(), "9. a corrected card with no product stays set aside")
+        box5({"set_hint": "sv9"})
+        checks.equal((a in sweep.aside(), b in sweep.aside()), (False, True), "10. box claims route: the same, per card")
 
 
 # ------------------------------------------------------------- the band's sheets (identify-engine-pick.md, 10.5)
