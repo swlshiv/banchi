@@ -10,7 +10,7 @@
    its own, so no tile moves when it arrives. */
 .sets-bar { display: flex; align-items: stretch; gap: var(--bn-4); }
 .sets-bar > .sets-controls { flex: 0 1 22rem; min-width: 0; width: 22rem; }
-.sets-said { flex: 1 1 0; min-width: 0; max-width: 30rem; contain: size; display: flex; flex-direction: column; }
+.sets-said { flex: 1 1 0; min-width: 0; max-width: 30rem; contain: size; display: flex; flex-direction: column; gap: var(--bn-1); }
 .sets-said > .bn-notice { padding-block: var(--bn-1); }
 @media (max-width: 639px) {
   .sets-bar { flex-direction: column; }

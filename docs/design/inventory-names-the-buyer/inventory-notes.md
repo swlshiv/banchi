@@ -55,8 +55,7 @@ No item needs the owner.
    (house rule `ux-label-once`).
    Gain: the person sees the claim while walking. No row changes height or place.
    Loss: the buyer is cut with an ellipsis, and a long card name is cut sooner.
-   Pick: at most 128px. Under 1280 the pill draws the cart and the "+1" alone, because a cut name there says no one
-   and cuts the card's name. The buyer stays in the title, for a screen reader, and in the pane.
+   Pick: at most 128px, and 84px under 1280, so a short card name stays whole.
 
 5. **In By Set.** A pill in the tile's mark line: the cart, "Wanted" and the buyer. It takes the place of "Last copy" or
    "In master set", because a buyer waits.
@@ -142,5 +141,5 @@ No item needs the owner.
 13. `CopyClaim` needs the buyer. `CardLocations` needs a way to draw the unread state and its press.
     `SectionPicker` needs a way to be disabled. The red cases for these states are on this branch in
     `app/tests/inventory.spec.ts`, and the sentences above use the words they look for.
-    If a price read and the orders read both fail in Sets, one notice beside the picker names both, and its Try Again
-    reads both: two notices are taller than the room there. This mockup does not draw that case.
+    If a price read and the orders read both fail in Sets, stack both notices in the room beside the picker and check
+    the grid does not move. This mockup does not draw that case.
