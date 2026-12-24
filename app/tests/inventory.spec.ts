@@ -10,6 +10,7 @@ import { heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
 import { phoneOff, setViewport } from './phoneSwitch'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
+import { addStatusToast } from './statusToast'
 
 /* THE OWNER'S ONE VIEW OF STORED CARDS, asserted where nothing else can reach it.
  *
@@ -48,6 +49,11 @@ import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layou
  * loudly rather than as a run of confusing assertions about whatever Vite served. */
 const VIEW_ROUTE = '/#/inventory'
 const VIEW = 'main.inventory'
+
+/* A queued card's `first_seen` as the server writes it: the US Central day. This runs in Node, whose own
+ * zone is not the browser's. `en-CA` prints a day as YYYY-MM-DD. */
+const CENTRAL_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' })
+const centralDaysAgo = (days: number): string => CENTRAL_DAY.format(Date.now() - days * 86400000)
 
 /** A 1x1 SVG, so the photograph resolves without a fixture file on disk. The Fulfillment spec
  *  makes the same choice and gives the reason: a PNG has to be handed to `route.fulfill` as a
@@ -1221,7 +1227,7 @@ async function open(
             confidence: null,
             reason: 'no_catalog_row',
             candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+            first_seen: centralDaysAgo(2),
             market: null,
             cleared_by_human: false,
           },
@@ -6801,7 +6807,24 @@ test('UN-14 back — pressing U twice on a refused undo of a move leaves one toa
   await expect(refusal, 'one refusal stands twice').toHaveCount(1)
 })
 
-test('UN-14 back — a move’s Undo that could not read the boxes says so in one toast with one Try Again', async ({ page }) => {
+/** Walks to `name` and retires it. The write is held until `release`, and then refused: another device retired it first. */
+async function holdRefusedRetirement(page: Page, name: 'Thievul' | 'Inteleon') {
+  const [url, place] = name === 'Thievul' ? [/\/inventory\/2\/1\/retire$/, 'Box 2, Section 1, Card 1'] : [/\/inventory\/2\/6\/retire$/, 'Box 2, Section 2, Card 1']
+  await page.route(url, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'already_retired', message: 'This copy is already retired.' } }) }),
+  )
+  const write = await holdWrite(page, url, () => true)
+  await page.locator('.browse-row', { hasText: name }).first().click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', place)
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: 'Retire' }).click()
+  await page.locator('.inventory-retire-reason').first().click()
+  await expect.poll(() => write.sent.length).toBe(1)
+  return write
+}
+
+/** A move's Undo pressed while `GET /boxes` fails: the Undo's own read and the screen's read after the write both
+ *  fail. `set` says whether the boxes read fails from here on, and after `hang` a read is held until `set`. */
+async function unreadUndo(page: Page) {
   const { cards } = await openAimed(page)
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
   let aims = 0
@@ -6812,8 +6835,10 @@ test('UN-14 back — a move’s Undo that could not read the boxes says so in on
     return aims === 1 ? refusedMove(409, 'section_gone', 'The sections of ME01 commons changed after the screen read them.') : null
   })
   let down = false
+  let held: ReturnType<typeof gate> | null = null
   let failed = 0
   await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (held !== null) await held.promise
     if (!down) return route.fallback()
     failed += 1
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
@@ -6826,11 +6851,81 @@ test('UN-14 back — a move’s Undo that could not read the boxes says so in on
   await expect.poll(() => failed, { message: 'the two reads of the boxes did not fail' }).toBeGreaterThanOrEqual(2)
   await expect(standingTryAgain(page).first()).toBeVisible()
   await afterPaint(page)
+  return {
+    set: (fails: boolean) => {
+      down = fails
+      held?.release()
+      held = null
+    },
+    hang: () => {
+      held = gate()
+    },
+    undoToast: standingToasts(page).filter({ hasText: 'Undo could not read your boxes' }),
+  }
+}
+
+/** The screen's own toast for a box list that is old. */
+const oldListToast = (page: Page) => standingToasts(page).filter({ hasText: 'Could not read your boxes.' })
+
+test('UN-14 back — a move’s Undo that could not read the boxes says so in one toast with one Try Again', async ({ page }) => {
+  const { set, undoToast } = await unreadUndo(page)
   await expect(standingTryAgain(page), 'one failed read of the boxes offers two Try Again presses').toHaveCount(1)
-  down = false
-  await standingTryAgain(page).click()
+  const oldLine = undoToast.getByText('This is the old box list.', { exact: true })
+  await expect(oldLine, 'the Undo’s toast does not say the box list is old').toBeVisible()
+
+  /* A sale of another card writes, and the read after it lands. */
+  set(false)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(toastSaying(page, 'Marked sold')).toBeVisible()
+  await expect(oldLine, 'the toast still says the list is old after a good read').toBeHidden()
+
+  set(true)
+  await page.keyboard.press('u')
+  await expect(oldLine, 'a later failed read does not say the list is old').toBeVisible()
+  await expect(oldListToast(page), 'the later failed read is said in a second toast').toHaveCount(0)
+
+  set(false)
+  await undoToast.getByRole('button', { name: 'Try Again', exact: true }).click()
   await expect(toastSaying(page, 'Move undone'), 'the one Try Again did not finish the Undo').toContainText('Section 2, Card 3')
 })
+
+/* A toast that goes with nothing in its place speaks for no read, so the screen says the old list itself. */
+for (const lost of [
+  { how: 'closed', act: (page: Page, toast: Locator) => toast.getByRole('button', { name: 'Dismiss', exact: true }).click() },
+  {
+    /* The press waits behind a write, and the box sheet takes its card. No read lands or fails after that. */
+    how: 'pressed for a Try Again that sends nothing',
+    /* The read that is out answers the good list by itself, and the screen shares it with any press made meanwhile. */
+    readOut: true,
+    act: async (page: Page, toast: Locator, hang: () => void) => {
+      const write = await holdRefusedRetirement(page, 'Thievul')
+      await toast.getByRole('button', { name: 'Try Again', exact: true }).click()
+      await answerSheetMove(page, '7/41')
+      hang()
+      await sheetMoveBox(page, 7)
+      write.release()
+      await expect(toastSaying(page, 'This press undid nothing.')).toBeVisible()
+    },
+  },
+  {
+    how: 'pushed out by five later toasts',
+    act: async (page: Page) => {
+      for (let n = 1; n <= 5; n += 1) await addStatusToast(page, `Another toast ${n}`)
+    },
+  },
+]) {
+  test(`UN-14 back — the Undo’s unread-boxes toast ${lost.how} leaves the old box list said`, async ({ page }) => {
+    const { set, hang, undoToast } = await unreadUndo(page)
+    await expect(oldListToast(page), 'the old list is said twice while the Undo’s toast stands').toHaveCount(0)
+    await lost.act(page, undoToast, hang)
+    await expect(undoToast).toHaveCount(0)
+    await expect(oldListToast(page), 'no toast says the box list is old').toContainText('This is the old box list.')
+    set(false)
+    if (!lost.readOut) await oldListToast(page).getByRole('button', { name: 'Try Again', exact: true }).click()
+    await expect(oldListToast(page), 'a good read left the old-list toast').toHaveCount(0)
+  })
+}
 
 /** A move back the server cannot place, for a card whose name the screen holds, so it can follow where the card went. */
 const NO_AIM = { token: 'no token takes it', section: 'none', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6, cid: CID_14 }) }
@@ -6969,18 +7064,10 @@ test('UN-14 back — Try Again waiting behind another write, when the box sheet 
   const { cards } = await openAimed(page)
   await builtOnMoves(page, cards, null)
   const seen = await answerMoves(page, (_path, body) => (body.undo === true ? BUSY_UNDO : null))
-  await page.route(/\/inventory\/2\/1\/retire$/, (route) =>
-    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'already_retired', message: 'This copy is already retired.' } }) }),
-  )
-  const write = await holdWrite(page, /\/inventory\/2\/1\/retire$/, () => true)
   const moved = await moveFromSectionTwo(page)
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(standingTryAgain(page)).toHaveCount(1)
-  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
-  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
-  await page.locator('.card-locations-row.is-current').getByRole('button', { name: 'Retire' }).click()
-  await page.locator('.inventory-retire-reason').first().click()
-  await expect.poll(() => write.sent.length).toBe(1)
+  const write = await holdRefusedRetirement(page, 'Thievul')
   await standingTryAgain(page).click()
   await answerSheetMove(page, '7/41')
   await sheetMoveBox(page, 7)
@@ -6991,6 +7078,44 @@ test('UN-14 back — Try Again waiting behind another write, when the box sheet 
   expect(seen, 'the waiting press undid a move of a card the sheet moved').toHaveLength(out)
   await expect(toastSaying(page, 'This press undid nothing.'), 'the press does not say it undid nothing').toContainText('Inteleon has changed since that move.')
 })
+
+/* The same wait for a sale and a retirement: the words name the card and the place that the act was on. */
+for (const act of [
+  { kind: 'sale', said: 'Marked sold', url: /\/inventory\/2\/1\/sold$/ },
+  { kind: 'retirement', said: 'Retired:', url: /\/inventory\/2\/1\/retire$/ },
+] as const) {
+  test(`UN-14 back — the Undo of a ${act.kind} waiting while the box sheet moves its card names the card and its place`, async ({ page }) => {
+    await openAimed(page)
+    await page.route(/\/inventory\/2\/1\/retire$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ position: '2/1', box: 2, index: 1, state: 'retired', restores_to: 'identified', listing: null, card: null }) }),
+    )
+    const undos: string[] = []
+    page.on('request', (request) => {
+      if (act.url.test(request.url()) && (request.postDataJSON() as { undo?: boolean } | null)?.undo === true) undos.push(request.url())
+    })
+    await expandAll(page)
+    await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+    await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
+    const row = page.locator('.card-locations-row.is-current')
+    if (act.kind === 'sale') await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    else {
+      await row.getByRole('button', { name: 'Retire' }).click()
+      await page.locator('.inventory-retire-reason').first().click()
+    }
+    const receipt = standingToasts(page).filter({ hasText: act.said })
+    await expect(receipt).toHaveCount(1)
+
+    const write = await holdRefusedRetirement(page, 'Inteleon')
+    await receipt.getByRole('button', { name: 'Undo' }).click()
+    await answerSheetMove(page, '2/1')
+    await sheetMoveBox(page, 2)
+    write.release()
+
+    const told = toastSaying(page, 'This press undid nothing.')
+    await expect(told, 'the press does not name the card and its place').toContainText(`Box 2, Section 1, Card 1. Thievul has changed since that ${act.kind}.`)
+    expect(undos, 'the waiting press undid an act on a card the sheet moved').toEqual([])
+  })
+}
 
 for (const late of [
   { what: 'the card stays', movedOn: false, where: 'the Map' },
@@ -11909,7 +12034,7 @@ test('a sold card loses its review badge and its pane question without a reload'
             position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
             read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
             confidence: null, reason: 'no_catalog_row', candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), market: null, cleared_by_human: false,
+            first_seen: centralDaysAgo(2), market: null, cleared_by_human: false,
           },
         ]
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review, parked: [] }) })
