@@ -1118,6 +1118,26 @@ def main() -> int:
         said = {sku: pipeline_routes.do_price_facts(sku).get("market_now") for sku in skus}
         ok(said == {"later-reading": "149.71", "older-reading": "129.63", "quarter-only": "129.63"},
            "price-facts market_now is the figure price-now answers", said)
+        # The sheet dates its Market from these two, for a card with a saved reading and for one with
+        # none ("archive-only").
+        with Store().write() as snapshot:
+            snapshot.archive.upsert({
+                _key("archive-only", "month", day): Bucket(
+                    sku="archive-only", product_id=1, range="month", width_days=1, start=day,
+                    market="129.63", quantity=1, transactions=1, low="129.63", high="129.63", at=1,
+                )
+            })
+        dated = {}
+        for sku in ("later-reading", "quarter-only", "archive-only"):
+            facts = pipeline_routes.do_price_facts(sku)
+            dated[sku] = (facts.get("market_now"), facts.get("market_now_at"), facts.get("market_now_source"))
+        archived = ("129.63", pipeline_routes._bucket_at(day), "archive")
+        ok(dated == {
+               "later-reading": ("149.71", pipeline_routes._bucket_at("2026-12-22") + 3600, "live"),
+               "quarter-only": archived,
+               "archive-only": archived,
+           },
+           "price-facts dates its market_now, with a reading and with none", dated)
 
     # ---------------------------------------------- pipeline: parse_ledger_name (sealed subjects)
     print("\n-- pipeline/pricearchive.py: parse_ledger_name, pure, no store, no network --")
@@ -2578,7 +2598,7 @@ def main() -> int:
             return Bucket(sku, 1, "month", 1, start, market, 1, 1, market, market, 5)
 
         def _summary(sku):
-            return [tuple(p) for p in Store().read().archive.summary_for_sku(sku, "month")[1]]
+            return [tuple(p) for p in Store().read().archive.holding_of(sku, "month")[1]]
 
         with Store().write() as snapshot:
             snapshot.archive.upsert({_key("F1", "month", "2026-01-01"):
@@ -2592,9 +2612,9 @@ def main() -> int:
             })
         ok(_summary("F1") == [("2025-12-31", "0.50", 1), ("2026-01-01", "2.00", 1)],
            "a changed price replaces its point, a new start merges in, ascending", _summary("F1"))
-        ok(Store().read().archive.summary_for_sku("F1", "annual") == (True, []),
+        ok(Store().read().archive.holding_of("F1", "annual")[:2] == (True, []),
            "another range of a priced sku is empty but the sku still reads as priced")
-        ok(Store().read().archive.summary_for_sku("NOPE", "month") == (False, []),
+        ok(Store().read().archive.holding_of("NOPE", "month")[:2] == (False, []),
            "a sku the archive never priced reads as not priced")
         read_back = Store().read().archive
         derived = {}

@@ -121,7 +121,7 @@ const card = (over: Record<string, unknown> = {}) => ({
 const sold = (over: Record<string, unknown> = {}) =>
   card({ state: 'Sold', soldWeek: '2026-09-14', soldRecent: 0, ...over })
 const unlisted = (over: Record<string, unknown> = {}) =>
-  card({ state: 'Not listed yet', sku: null, price: null, ...over })
+  card({ state: 'Not matched yet', sku: null, price: null, ...over })
 
 test('8. Sold of captured counts unlisted cards in the divisor, over all time', async () => {
   const measureOf = await need('measureOf')

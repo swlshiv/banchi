@@ -991,8 +991,9 @@ function quarterOf(days: readonly string[]): ProductHistoryPayload {
   }
 }
 
-/** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`). */
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string, marketNow: string | null = null) {
+/** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
+ *  `from` dates it. With no `readingAt` the card has no saved reading. */
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null) {
   await page.clock.setFixedTime(ON)
   await setViewport(page, SIZES[0])
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
@@ -1000,8 +1001,10 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
     route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
-        sku: 'GALLERY-1', name: 'Gardevoir ex', at: Date.parse(readingAt) / 1000, through: null,
-        prices: { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null }, market_now: marketNow, shelf: null, days: [], facts: {},
+        sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through: null,
+        prices: readingAt === null ? null : { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null },
+        market_now: marketNow, market_now_at: from === null ? null : Date.parse(from.at) / 1000, market_now_source: from?.source ?? null,
+        shelf: null, days: [], facts: {},
       }),
     }),
   )
@@ -1012,15 +1015,44 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
 
 const marketFact = (page: Page) => card(page).locator('.hfloat-facts div', { hasText: /^Market/ }).locator('dd')
 
-test('the Market figure is the reading when it is newer than the archive', async ({ page }) => {
-  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z', '2.72')
+/** The product sheet of the same card, read over the same stubs as the history card. */
+async function openSheet(page: Page): Promise<Locator> {
+  await page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ sku: '0', configured: false }) }))
+  await page.route(/\/orders$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payloadOf([], [])) }))
+  await page.route(/\/search\?/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ query: '', groups: [] }) }))
+  await page.goto('/#/product?sku=GALLERY-1')
+  const sheet = page.locator('main.producthistory')
+  await expect(sheet.locator('.pricefacts-section[aria-labelledby="pricefacts-now"]')).toBeVisible()
+  await expect(sheet.locator('.pricefacts[aria-busy]'), 'the sheet has its answer').toHaveCount(0)
+  return sheet
+}
+
+const sheetPrice = (sheet: Locator, label: string) =>
+  sheet.locator('.pricefacts-cell', { has: sheet.page().locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd')
+
+test('the history card and the product sheet show the reading as Market when it is newer than the archive', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z', '2.72', { at: '2026-09-04T12:00:00Z', source: 'live' })
   await expect(marketFact(page)).toContainText('$2.72')
+  const sheet = await openSheet(page)
+  await expect(sheetPrice(sheet, 'Market')).toHaveText('$2.72')
+  await expect(sheet.locator('.pricefacts-when'), 'one read dates all four prices').toContainText(/^Read /)
 })
 
-test('the Market figure is the archive when it is newer than the reading', async ({ page }) => {
+test('the history card and the product sheet show the archive as Market when it is newer than the reading', async ({ page }) => {
   // The history ends at $12.00 and the reading is $2.72, so only `market_now` can say $11.00.
-  await openOver(page, quarterOf(['2026-08-26', '2026-08-29', '2026-09-01']), '2026-08-01T12:00:00Z', '11.00')
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29', '2026-09-01']), '2026-08-01T12:00:00Z', '11.00', { at: '2026-09-01T00:00:00Z', source: 'archive' })
   await expect(marketFact(page)).toContainText('$11.00')
+  const sheet = await openSheet(page)
+  await expect(sheetPrice(sheet, 'Market'), 'the sheet and the history card say one Market').toHaveText('$11.00')
+  await expect(sheet.locator('.pricefacts-when'), 'the Market carries its own day').toContainText('Market from Sep 1, 2026. Other prices read ')
+})
+
+test('the product sheet shows the archive Market, dated, for a card with no saved reading', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29', '2026-09-01']), null, '11.00', { at: '2026-09-01T00:00:00Z', source: 'archive' })
+  const sheet = await openSheet(page)
+  await expect(sheet.locator('.pricefacts-when')).toHaveText('Market from Sep 1, 2026. No other price has been read.')
+  await expect(sheetPrice(sheet, 'Market')).toHaveText('$11.00')
+  for (const label of ['Lowest', 'Lowest with Shipping', 'Direct Low']) await expect(sheetPrice(sheet, label)).toHaveText('—')
 })
 
 test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
