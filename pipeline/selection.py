@@ -42,7 +42,7 @@ import os
 import re
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pipeline import games
 from store import db, files, master
@@ -832,22 +832,25 @@ def _places(
 
 
 def _without_taken_places(
-    captures: Sequence[Any], home: Path, inventory: master.Inventory
+    captures: Sequence[Any], home: Path, inventory: master.Inventory, owned: Mapping[str, Any]
 ) -> Tuple[List[Any], List[Any]]:
     """`(kept, left out)`: a content-store photograph no card holds, whose sidecar names a position
     a card holds, is left out. A capture that failed after its photograph was written leaves one, and
     the next shot takes the same place: read as a second card under one key, it ends every paid read
-    of that card. A stray at a free position is still a card, so no other photograph is skipped."""
-    loose: Dict[str, Tuple[str, str]] = {}  # path -> (cid, the position its sidecar names)
+    of that card. A stray at a free position is still a card, so no other photograph is skipped.
+
+    `owned` is `_places`' answer over at least these photographs, so which ones a card holds is
+    not read a second time: only a stray costs a read here."""
+    loose: Dict[str, str] = {}  # path of a content-store photograph no card holds -> the position its sidecar names
     for capture in captures:
         path = os.fspath(capture.photo)
+        if path in owned or not capture.has_position:
+            continue
         stem = os.path.splitext(os.path.basename(path))[0]
-        if capture.has_position and photos.is_photo_cid(stem) and os.fspath(photos.path(stem, home)) == path:
-            loose[path] = (stem, master.position_key(capture.box, capture.index))
-    owned = {values[0] for _, values in inventory.cards.select_in(("cid",), "cid", [cid for cid, _ in loose.values()])}
-    strays = {path: key for path, (cid, key) in loose.items() if cid not in owned}
-    held = {key for key, _ in inventory.cards.select_in(("box",), "key", list(strays.values()))}
-    taken = {path for path, key in strays.items() if key in held}
+        if photos.is_photo_cid(stem) and os.fspath(photos.path(stem, home)) == path:
+            loose[path] = master.position_key(capture.box, capture.index)
+    held = {key for key, _ in inventory.cards.select_in(("box",), "key", list(loose.values()))}
+    taken = {path for path, key in loose.items() if key in held}
     kept = [capture for capture in captures if os.fspath(capture.photo) not in taken]
     return kept, [capture for capture in captures if os.fspath(capture.photo) in taken]
 
@@ -1017,7 +1020,11 @@ def resolve(
                     raise
         scanned = len(captures)
         if store_file:
-            captures, dropped = _without_taken_places(captures, home, inventory_once())
+            owned = places
+            if owned is None or named_by_time_or_state:  # `_places_of` knows the chosen cards alone
+                owned, _ = _places(home, inventory_once(), (capture.photo for capture in captures))
+                places = owned if places is None else places
+            captures, dropped = _without_taken_places(captures, home, inventory_once(), owned)
             if left_out is not None:
                 left_out.extend(dropped)
     else:

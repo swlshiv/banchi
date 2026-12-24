@@ -210,7 +210,8 @@ an ordinary action.
 - `do_retire` touches no queue entry. Every open-entry read skips a departed card (`Queue.owed_entries`, UN-8).
   A card retired from Review therefore stays out of Review. The retire undo brings it back with no second write.
 - An undo, like every write that names a card by its position, carries that card's `cid` and writes nothing when
-  another card sits there (D332). For the move undo, a move's tombstone counts as naming the card that left it.
+  another card sits there (D332). For the move undo and the capture undo, a move's tombstone counts as naming
+  the card that left it.
 
 ### 11.3 The rules, by id
 
@@ -275,6 +276,9 @@ T7's `check_undo_until_built_on` proves each one.
   card at a time, and only its last card is the newest.
   A move's tombstone above a card blocks that card's capture undo and its mid-box remove. Each refusal names
   the move, says to undo it only while that undo still works, and otherwise says that the card stays.
+  Inventory keeps a move's Undo only while it stays open, so while the move undo still works the capture
+  undo's refusal carries its aim, and Capture draws Undo Move under the refusal. A capture undo aimed at a
+  card that has since moved is told of the move the same way.
 - **A chain of moves undoes one link.** Move a card from A to B, then from B to C. Undo the second move, and the
   card is back at B. The first move is then built on, because box B changed. Its fix is an ordinary move back to A.
 - **The move undo restores the order key too (D294).** The card comes home at its own index and at its own place

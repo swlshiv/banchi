@@ -1385,7 +1385,7 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
               result.skipped_terminal > result.skipped.length
                 ? `, and ${result.skipped_terminal - result.skipped.length} more`
                 : ''
-            }`}
+            }.`}
       </Notice>
     </div>
   )

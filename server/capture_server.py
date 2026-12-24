@@ -4299,7 +4299,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
     if incoming.get("set_hint"):
         in_box = [incoming["game"]] if "game" in incoming else [
             card.game for _at, _key, card in Store().read().inventory.records_in(box)
-            if card.state not in master.TERMINAL_STATES
+            if master.is_on_hand(card)
         ]
         for game in {name or games.DEFAULT_GAME for name in in_box}:
             hints[game] = _resolve_set_hint(incoming["set_hint"], game)
@@ -4640,9 +4640,15 @@ def _clear_move_links(pointing: Dict[str, List[master.Card]], key: str) -> None:
     """A MOVE LINK TO A DELETED CARD IS CLEARED (the R4 and R5 reviews). It names nothing now,
     and after a capture-undo the same key can hold a new card. The join already refuses a
     link whose card has another name (`cli/resolve.py:follow_moved`), and the record says so
-    too. Both deletes, `do_delete_card` and `do_remove_card`, call this."""
-    for tomb in pointing.pop(key, ()):
-        tomb.moved_to = None
+    too. Both deletes, `do_delete_card` and `do_remove_card`, call this.
+
+    A link to a tombstone that loses its own link leads to the same deleted card, so it is
+    cleared with it, however many moves back."""
+    dead = [key]
+    while dead:
+        for tomb in pointing.pop(dead.pop(), ()):
+            tomb.moved_to = None
+            dead.append(tomb.key)
 
 
 def _unlink_moves_into(inventory: master.Inventory, gone: Mapping[str, master.Card]) -> None:
@@ -4651,7 +4657,9 @@ def _unlink_moves_into(inventory: master.Inventory, gone: Mapping[str, master.Ca
     A link into `gone` follows that record's own link onward, when it was itself a tombstone,
     to a card that still stands. It is cleared when the card it named is deleted. Either way no
     link is left naming a position that another card can take."""
-    for key, tombs in _move_links(inventory).items():
+    pointing = _move_links(inventory)
+    dead: List[str] = []
+    for key, tombs in pointing.items():
         onward: Optional[str] = key
         seen: Set[str] = set()
         while onward in gone and onward not in seen:
@@ -4663,16 +4671,33 @@ def _unlink_moves_into(inventory: master.Inventory, gone: Mapping[str, master.Ca
         for tomb in tombs:
             if tomb.key not in gone:
                 tomb.moved_to = onward
+                if onward is None:
+                    dead.append(tomb.key)
+    for key in dead:
+        _clear_move_links(pointing, key)
 
 
 def _moved_marker_words(inventory: master.Inventory, box: int, index: int, card: master.Card, then: str) -> str:
     """What a refusal says about a card's old place after a move. `then` is what to press on the
-    card where it stands now. A link that was cleared means that card was deleted, so there is
-    no place to name and nothing to press on it."""
+    card where it stands now, `{at}` in it being that place, however many moves on. A link that
+    leads to no card means the card was deleted, so there is no place to name and nothing to
+    press on it."""
     where = join.said_place(inventory, box, index)
-    if not card.moved_to:
+    at = _moved_card_stands_at(inventory, box, index)
+    if at is None:
         return f"{where} was moved, and the card was deleted afterwards. This place keeps only the record of the move."
-    return f"{where} was moved to {card.moved_to}. {then}"
+    return f"{where} was moved to {at}. {then.format(at=at)}"
+
+
+def _moved_card_stands_at(inventory: master.Inventory, box: int, index: int) -> Optional[str]:
+    """The key of the card a move's tombstone leads to now (`cli/resolve.py:follow_moved`), or
+    None where it leads to no card."""
+    return run_resolve.follow_moved(inventory, master.position_key(box, index))[0]
+
+
+def _move_undo_aim(tomb: master.Card) -> dict:
+    """The aim of the move undo, sent beside a capture undo's refusal so the screen can offer that press."""
+    return {"undo_move": {"box": int(tomb.box), "index": int(tomb.index), "cid": tomb.cid}}
 
 
 def _not_newest(
@@ -4686,14 +4711,15 @@ def _not_newest(
     above = {int(at): other for at, _key, other in inventory.records_in(box) if at > int(index)}
     top = above.get(int(newest))
     code = "undo_not_newest"
+    data = None
     if top is not None and top.state == master.MOVED:
-        then = (
-            "Undo that move first, on Inventory. If its Undo is gone from there, this capture "
-            "stays: retire the card if it is leaving the box."
-            if _move_still_undoable(store, inventory, top)
-            else "That move can no longer be undone, so this capture stays. Retire the card if "
-            "it is leaving the box."
-        )
+        if _move_still_undoable(store, inventory, top):
+            then, data = "Press Undo Move to undo that move first.", _move_undo_aim(top)
+        else:
+            then = (
+                "That move can no longer be undone, so this capture stays. Retire the card if "
+                "it is leaving the box."
+            )
         said = f"The card after it, {there}, was moved, and Undo cannot reach past its old place. {then}"
     elif top is not None and top.moved_from:
         stuck = any(other.state in master.TERMINAL_STATES for other in above.values())
@@ -4713,6 +4739,7 @@ def _not_newest(
         HTTPStatus.CONFLICT,
         code,
         f"{here} is not the newest capture, and a position is never reused once it is passed. {said}",
+        data=data,
     )
 
 
@@ -4806,7 +4833,8 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
     store = Store()
     with store.write() as snapshot:
         inventory = snapshot.inventory
-        card = inventory.aimed_card(box, index, cid)
+        # `or_left`: a screen that drew the card before it moved is told of the move, below.
+        card = inventory.aimed_card(box, index, cid, or_left=True)
         # The high-water mark minus one: the newest card in this box. Read inside the lock,
         # because a value read before it would be a stale claim about what is undoable.
         newest = inventory.next_index(box) - 1
@@ -4817,10 +4845,16 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # undo that instead" — which invites the operator to delete good captures one at a
         # time on the way to one that could never have been removed at all.
         if card.state == master.MOVED:
+            undoable = _move_still_undoable(store, inventory, card)
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                _moved_marker_words(inventory, box, index, card, "There is no capture here for Undo to remove."),
+                _moved_marker_words(
+                    inventory, box, index, card,
+                    "Press Undo Move to undo that move first." if undoable
+                    else "There is no capture here for Undo to remove.",
+                ),
+                data=_move_undo_aim(card) if undoable else None,
             )
         if card.state not in UNDOABLE_STATES:
             # ONE CODE, AND THE MESSAGE NAMES THE REMEDY THE STATE ACTUALLY HAS. For the two
@@ -5052,7 +5086,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 "card_moved",
                 _moved_marker_words(
                     inventory, box, index, card,
-                    f"Its place stays reserved. Delete the card at {card.moved_to} instead.",
+                    "Its place stays reserved. Delete the card at {at} instead.",
                 ),
             )
         held = _listing_hold(inventory, card)
@@ -5366,7 +5400,7 @@ def _move_one(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "card_moved",
-            _moved_marker_words(inventory, box, index, card, f"Use the card at {card.moved_to} instead."),
+            _moved_marker_words(inventory, box, index, card, "Use the card at {at} instead."),
         )
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
@@ -5508,7 +5542,7 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
     inventory = snapshot.inventory
     key = master.position_key(box, index)
     card = inventory.cards[key]
-    if card.state == master.MOVED and not card.moved_to:
+    if card.state == master.MOVED and _moved_card_stands_at(inventory, box, index) is None:
         raise BadRequest(HTTPStatus.CONFLICT, "move_built_on", _moved_marker_words(inventory, box, index, card, ""))
     if card.state != master.MOVED:
         raise BadRequest(
@@ -6312,9 +6346,11 @@ def do_move_sections_batch(payload: dict) -> dict:
             # EACH BOX'S STATE FROM BEFORE THE FIRST MOVE THAT REACHES IT, which is what undo
             # puts back. A box this draft made has none.
             for number in (move_box, master.int_or_none(move.get("to_box"))):
-                if number is not None and number not in pre_state and number not in created_boxes:
-                    if inventory.box(number) is not None:
-                        pre_state[number] = _box_state(inventory, number)
+                if (
+                    number is not None and number not in pre_state and number not in created_boxes
+                    and inventory.box(number) is not None
+                ):
+                    pre_state[number] = _box_state(inventory, number)
             if move_kind == "section":
                 _reject_unknown(move, MOVE_BATCH_SECTION_STEP_FIELDS)
                 # THE DIGESTS ARE A SECTION STEP'S AIM, so a box the draft never drew has none.
@@ -11121,7 +11157,7 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                _moved_marker_words(snapshot.inventory, box, index, card, f"Mark the card at {card.moved_to} sold instead."),
+                _moved_marker_words(snapshot.inventory, box, index, card, "Mark the card at {at} sold instead."),
             )
         restored = master.SOLD
 
@@ -11469,7 +11505,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
                 raise BadRequest(
                     HTTPStatus.CONFLICT,
                     "card_moved",
-                    _moved_marker_words(snapshot.inventory, box, index, card, f"Retire the card at {card.moved_to} instead."),
+                    _moved_marker_words(snapshot.inventory, box, index, card, "Retire the card at {at} instead."),
                 )
             # `Inventory.retire` is the state write, the reason write and the history line
             # in one method — see its docstring for why the three must not come apart. The
@@ -11589,7 +11625,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                _moved_marker_words(inventory, box, index, card, f"Re-shoot the card at {card.moved_to} instead."),
+                _moved_marker_words(inventory, box, index, card, "Re-shoot the card at {at} instead."),
             )
 
         holder = inventory.card_by_capture_id(capture_id)

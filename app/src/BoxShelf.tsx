@@ -3,7 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import { Button, FailureNotice, Icon, IconButton, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
-import { cardAim, describeFailure, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove } from './server'
+import { cardAim, describeFailure, failureGotNoAnswer, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove, unconfirmedLine, unconfirmedWrite } from './server'
 import type { Failure } from './server'
 import type {
   BoxRecord,
@@ -721,6 +721,14 @@ function failureTitle(code: string): string {
     : 'That layout did not save.'
 }
 
+/** The same for a refused Undo, which saves nothing and names its own act. A press with no answer
+ *  may have gone through, so it says what the map now shows. */
+function undoFailureTitle(failure: Failure): string {
+  return failureGotNoAnswer(failure)
+    ? unconfirmedLine(unconfirmedWrite('undo', 'The map shows what the store holds now.'))
+    : 'That layout was not put back.'
+}
+
 function LiftBar({
   name,
   source,
@@ -1113,7 +1121,7 @@ function MoveReceipt({
         <Button onClick={onDone}>Done</Button>
         {failure === null ? null : (
           <Answer above>
-            <FailureNotice failure={failure} title={failureTitle(failure.code)} compact />
+            <FailureNotice failure={failure} title={undoFailureTitle(failure)} compact />
           </Answer>
         )}
       </div>

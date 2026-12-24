@@ -6,6 +6,7 @@ import { PositionLabel } from './PositionLabel'
 import { usePoll } from './usePoll'
 import type {
   BoxRecord,
+  CardAim,
   CardSummary,
   CaptureSitting,
   FinishClaim,
@@ -34,6 +35,10 @@ import {
   type PhotoRef,
   removeCardInPlace,
   undoCapture,
+  undoMove,
+  gotNoAnswer,
+  unconfirmedLine,
+  unconfirmedWrite,
   closeSection,
   updateCard,
   cardAim,
@@ -655,7 +660,14 @@ function readSessionCaptureIds(): string[] {
 
 /** A save refused to send because an earlier save failed: that card is held, in order, for Retry saving. */
 class SaveHeld extends Error {}
-type HeldSave = { id: string; label: string; run: () => Promise<void> }
+/** `letGo` hands back the card number a held frame took, when it is dropped and takes no card. */
+type HeldSave = { id: string; label: string; run: () => Promise<void>; letGo: () => void }
+
+/** The move a capture undo's refusal names, where the server says its undo still goes through. */
+function moveInTheWay(err: unknown): CardAim | null {
+  if (!(err instanceof ServerError)) return null
+  return (err.data as { undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
 
 function describe(err: unknown): Note {
   // The server's own message, unchanged. docs/DESIGN.md's copy rules already reach these
@@ -1559,6 +1571,9 @@ export function CaptureScreen() {
        * closed it, or the card was moved) — and it names the box the fix-after link goes to.
        * Null otherwise, including for every other refusal, which keeps its plain sentence. */
       builtOnBox?: number | null
+      /** The move that stands above the card `U` reached for, while its undo still goes through.
+       *  "Undo Move" takes it back from here: Inventory keeps a move's Undo only while it stays open. */
+      moveInTheWay?: CardAim | null
     }) | null
   >(null)
   /* SECTION 6'S GRANULARITY: A SEPARATE PRESS BESIDE `U`, NOT INSTEAD OF IT. `undoBack` above
@@ -3065,6 +3080,27 @@ export function CaptureScreen() {
      person's press. A sitting that aged out was not changed by another window, so it says nothing. */
   const drawnShots = useRef({ shots, sitting })
   drawnShots.current = { shots, sitting }
+  /* THE STRIP, DRAWN FROM A FRESH SITTING READ, `held` being the shots it replaces: the return read
+     below and the move undo's re-read both draw it. */
+  const drawSitting = useCallback(
+    (cards: CaptureSitting['cards'], boxes: BoxRecord[], held: readonly Shot[]) => {
+      if (registry === null) return
+      const byId = new Map(held.map((shot) => [shot.card.capture_id, shot]))
+      setShots(
+        cards.map((card) => {
+          const known = byId.get(card.capture_id)
+          if (known === undefined || known.card.key !== card.key) stampSlot(card.box, card.index)
+          /* A kept card keeps its claims and takes the store's place words. */
+          return known === undefined
+            ? shotOf(card, registry)
+            : { ...known, cardNo: null, card: { ...known.card, ...card } }
+        }),
+      )
+      setBoxRecords(boxes)
+      setNextIndex((prev) => ({ ...prev, ...Object.fromEntries(boxes.map((row) => [String(row.box), row.next_index])) }))
+    },
+    [registry, stampSlot],
+  )
   useChangedElsewhere(async () => {
     if (registry === null) return null
     const saving = () => busyRef.current || savesOut.current > 0
@@ -3085,19 +3121,7 @@ export function CaptureScreen() {
     const boxes = (await getBoxes()).boxes
     return () => {
       if (!unmoved()) return
-      const byId = new Map(held.shots.map((shot) => [shot.card.capture_id, shot]))
-      setShots(
-        cards.map((card) => {
-          const known = byId.get(card.capture_id)
-          if (known === undefined || known.card.key !== card.key) stampSlot(card.box, card.index)
-          /* A kept card keeps its claims and takes the store's place words. */
-          return known === undefined
-            ? shotOf(card, registry)
-            : { ...known, cardNo: null, card: { ...known.card, ...card } }
-        }),
-      )
-      setBoxRecords(boxes)
-      setNextIndex((prev) => ({ ...prev, ...Object.fromEntries(boxes.map((row) => [String(row.box), row.next_index])) }))
+      drawSitting(cards, boxes, held.shots)
       setUndoNote(null)
       setReplayed(null)
     }
@@ -3228,6 +3252,8 @@ export function CaptureScreen() {
    * fails, or a box with no card there, offers nothing. */
   const serverNewest = sitting.length === 0 && box !== null && nextForBox !== undefined ? nextForBox - 1 : 0
   const [head, setHead] = useState<{ box: number; card: InventoryCard } | null>(null)
+  /* A move undo can change the card at the same number, so it asks for this read again. */
+  const [headRead, setHeadRead] = useState(0)
   useEffect(() => {
     if (box === null || serverNewest < 1) return
     let live = true
@@ -3242,7 +3268,7 @@ export function CaptureScreen() {
     return () => {
       live = false
     }
-  }, [box, serverNewest])
+  }, [box, serverNewest, headRead])
   const undoStack = useMemo<UndoTarget[]>(() => {
     if (sitting.length === 0) {
       if (box === null || head === null || head.box !== box || head.card.index !== serverNewest) return []
@@ -3447,6 +3473,11 @@ export function CaptureScreen() {
       const given = assignedRef.current
       const slotNumber = given !== null && given.box === slot.box ? given.n + 1 : slot.n
       assignedRef.current = { box: slot.box, n: slotNumber }
+      /* A frame that is let go takes no card, so the number it was given is the next card's again. */
+      const giveBackNumber = () => {
+        const last = assignedRef.current
+        if (last !== null && last.box === slot.box) assignedRef.current = { box: last.box, n: last.n - 1 }
+      }
       const heldLabel = slot.box === null ? 'A photo' : `${boxTitle(null, slot.box)}, Card ${slotNumber}`
       // The photo is taken: the shutter is free again, the save carries on behind it.
       saving = true
@@ -3597,6 +3628,7 @@ export function CaptureScreen() {
         if (err instanceof ServerError && (err.code === 'section_gone' || err.code === 'layout_token_required')) {
           // Nothing was written and the section's own halt answers it: no held frame, no block on the next.
           sent = true
+          giveBackNumber()
           void handleSectionMismatch(err.code, describe(err).text)
           return
         }
@@ -3604,12 +3636,13 @@ export function CaptureScreen() {
         if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
           sent = true
           settleCaptureId(captureId)
+          giveBackNumber()
           setHalt({ where: 'server', ...describe(err) })
           return
         }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
         // earlier failure raises no halt of its own: the earlier one already did.
-        holdUnsaved({ id: captureId, label: heldLabel, run: async () => applyAnswer(await sendFrame()) })
+        holdUnsaved({ id: captureId, label: heldLabel, run: async () => applyAnswer(await sendFrame()), letGo: giveBackNumber })
         if (err instanceof SaveHeld) return
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
@@ -3687,6 +3720,7 @@ export function CaptureScreen() {
         setHalt({ where: 'server', ...describe(err) })
         if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
           settleCaptureId(held.id)
+          held.letGo()
           letGo = true
           continue
         }
@@ -3784,6 +3818,7 @@ export function CaptureScreen() {
             // walk never reached. undo.md 11.1's own fix-after for Capture, once its sitting
             // is built on, is "Manage box removes the card" — offered below by box.
             builtOnBox: failed.code === 'capture_built_on' ? (plan[did]?.box ?? null) : null,
+            moveInTheWay: moveInTheWay(failure),
           })
         }
       } finally {
@@ -3923,6 +3958,36 @@ export function CaptureScreen() {
     }
     await undoBack(1)
   }, [undoBack, undoDivider, sitting])
+
+  /** The move in the way of `U`, taken back here. The card returns to its number, so the strip, the
+   *  counts and the next number are read again, whether or not the store answered the press. */
+  const undoTheMove = useCallback(
+    async (aim: CardAim) => {
+      if (refuseWhileSaving()) return
+      busyRef.current = true
+      setBusy(true)
+      try {
+        await undoMove(aim)
+        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 1, want: 1 })
+      } catch (err) {
+        const said = gotNoAnswer(err)
+          ? { text: unconfirmedLine(unconfirmedWrite('undo', 'The strip shows what the store holds now.')), code: null }
+          : describe(err)
+        setUndoNote({ done: false, position: null, did: 0, want: 1, ...said })
+      }
+      try {
+        const [fresh, answer] = await Promise.all([getCaptureSitting(), getBoxes()])
+        drawSitting(undoable(fresh), answer.boxes, drawnShots.current.shots)
+        setHeadRead((read) => read + 1)
+      } catch {
+        // The strip stays as it was drawn until the next read.
+      } finally {
+        busyRef.current = false
+        setBusy(false)
+      }
+    },
+    [drawSitting, refuseWhileSaving],
+  )
 
   /** Section 6's one card, at any row the strip shows — `removeCardInPlace`, D10 ruling 1's
    *  other route, aimed by the row's own card id. Shares `busyRef`/`busy` with every other
@@ -6064,6 +6129,20 @@ export function CaptureScreen() {
               words="word-only-control"
             >
               Manage box
+            </Button>
+          )}
+          {undoNote?.moveInTheWay == null ? null : (
+            /* words="word-only-control" (rule 5): the refusal above names this press by its words. */
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="undo"
+              busy={busy}
+              disabled={busy}
+              onClick={() => void undoTheMove(undoNote.moveInTheWay!)}
+              words="word-only-control"
+            >
+              Undo Move
             </Button>
           )}
         </footer>

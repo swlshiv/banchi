@@ -2068,9 +2068,10 @@ class Inventory:
         come to hold another card (a mid-box delete, an undo then a capture, a reused box
         number), and `cid` is the one id that follows the card (D172). Call it inside the
         write's own lock, before the state refusals, so a stale screen is told the card
-        changed. `or_left` is the move undo's alone: there a move's tombstone (`moved:<cid>`)
-        also names the card that left it. Every other write wants the `cid` on record, so a
-        screen that drew the card before it moved is told the card changed.
+        changed. `or_left` is for the two undos, the move's and the capture's: there a move's
+        tombstone (`moved:<cid>`) also names the card that left it, and the capture undo
+        refuses it as moved. Every other write wants the `cid` on record, so a screen that
+        drew the card before it moved is told the card changed.
 
         Raises `CidRequired`, `NoCardThere`, `CardUnnamed` or `CardChanged`.
         """

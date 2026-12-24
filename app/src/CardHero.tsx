@@ -872,6 +872,17 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     )
   }
 
+  /* A moved card's old place: its photograph left with the card and the server takes no new one
+     here, so the panel says where the card went and offers no re-shoot. Ahead of the empty-`photo`
+     test, which such a record also meets. */
+  if (isMovedCid(row.card.cid)) {
+    return (
+      <div className="bn-photo browse-absent">
+        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)} icon="arrowRight" />
+      </div>
+    )
+  }
+
   if (row.card.photo === null) {
     return (
       <div className="bn-photo browse-absent">
@@ -891,12 +902,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
   if (src === null) {
     return (
       <div className="bn-photo browse-absent">
-        <AbsentPhotoNote
-          sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)}
-          icon={isMovedCid(row.card.cid) ? 'arrowRight' : 'image'}
-          reshoot={reshoot}
-          at={isMovedCid(row.card.cid) ? null : { box: row.card.box, cid: row.card.cid }}
-        />
+        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)} reshoot={reshoot} at={{ box: row.card.box, cid: row.card.cid }} />
       </div>
     )
   }
