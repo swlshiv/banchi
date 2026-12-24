@@ -943,7 +943,8 @@ test('a sold spare does not tick the strip while another copy is still to pick',
   await expect(page.locator(STRIP_CARD)).toHaveCount(1)
   await expectOnlyFirstStopPicked(page)
   await page.locator(STRIP_CARD).click()
-  await expect(page.locator('img.browse-photo'), 'the strip goes to the stop still to pick').toHaveAttribute('src', new RegExp(cidOf('e')))
+  await expect.soft(page.locator('img.browse-photo'), 'the strip goes to the stop still to pick').toHaveAttribute('src', new RegExp(cidOf('e')))
+  await expect.soft(page.locator('.orders-pick-chip .orders-pick-live'), 'the chip there still reads Pick').toHaveText(/^Pick /)
 })
 
 /** One sale pressed at stop 1 picks stop 1 and leaves stop 2 to pick. */
@@ -962,7 +963,8 @@ test('another stop\'s copy sold from a stop\'s fold counts against the stop it w
 
   await expectOnlyFirstStopPicked(page)
   await page.locator(STRIP_CARD).click()
-  await expect(page.locator('img.browse-photo'), 'the strip goes to the stop still to pick').toHaveAttribute('src', new RegExp(cidOf('f')))
+  await expect.soft(page.locator('img.browse-photo'), 'the strip goes to the stop still to pick').toHaveAttribute('src', new RegExp(cidOf('f')))
+  await expect.soft(page.locator('.orders-pick-chip .orders-pick-live'), 'the chip there still reads Pick').toHaveText(/^Pick /)
 })
 
 test('takes of 2 and 1 filled as 1 and 2 tick the card only when every line of it reads picked', async ({ page }) => {

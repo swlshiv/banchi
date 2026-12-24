@@ -2677,6 +2677,7 @@ test('a pasted order the screen cannot read says whether the store already holds
 
 /* A buyer with nothing on hand is hidden at rest. Standing the order down closes it, and the Undo reopens it: it is hidden again. */
 test('after Stand Down and its Undo the list counts the buyers it counted before', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
   /* A shipped word the store does not count as finished: the server still answers it open, and the backlog press offers it. */
   const gone = order({ key: 'TCGplayer:B-1', number: 'B-1', buyer: 'Gone Buyer', status: 'Shipped - Awaiting Scan', placed_at: '2020-01-01T00:00:00+00:00' })
   const answer = (of: typeof gone, lines: ReturnType<typeof line>[]) => ({ key: of.key, number: of.number, complete: false, outstanding: 1, lines })
@@ -5924,6 +5925,7 @@ for (const pulled of [0, 1]) {
       ? 'a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"'
       : 'a canceled order with a pulled copy still names that copy, and names none to mark sold'
   test(title, async ({ page }) => {
+    test.slow() // each soft assert waits out its own timeout on a red run
     const wanted = pulled + 1
     const canceled = order({
       key: `TCGplayer:${OTHER_ORDER}`,
@@ -5966,9 +5968,23 @@ for (const pulled of [0, 1]) {
     const putBack = /put[^.]{0,40}back|still (here|in)/i
     if (pulled === 0) {
       await expect.soft(opened, 'nothing was pulled, so nothing is to be put back').not.toContainText(putBack)
+      await expect.soft(opened.getByRole('button', { name: putBack }), 'and there is no press for it').toHaveCount(0)
     } else {
       await expect.soft(opened, 'the pulled card is named').toContainText('Volcanion')
       await expect.soft(opened, 'the pulled card is listed to put back').toContainText(putBack)
+      /* The press may reverse the pull (`/orders/pull` with `undo`) or say the card is still here (`/sold`). */
+      const reversed: string[] = []
+      await page.route(/\/orders\/pull$|\/inventory\/3\/21\/sold$/, async (route) => {
+        const body = route.request().postDataJSON() as { undo?: boolean; still_here?: boolean; cid?: string; targets?: { box: number; index: number; cid: string }[] }
+        const path = new URL(route.request().url()).pathname
+        if (path.endsWith('/sold')) reversed.push(body.still_here === true ? `3/21 ${body.cid}` : `not a still-here write to ${path}`)
+        else reversed.push(body.undo === true ? (body.targets ?? []).map((at) => `${at.box}/${at.index} ${at.cid}`).join(',') : `not an undo sent to ${path}`)
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ undone: true, sales: [], places: [], refreshed: [] }) })
+      })
+      const press = opened.getByRole('button', { name: putBack })
+      await expect(press, 'there is a press that puts the pulled card back').toBeEnabled()
+      await press.click()
+      await expect.poll(() => reversed, { message: 'the press reverses the sale of that one copy' }).toEqual(['3/21 cap-a'])
     }
   })
 }
@@ -6151,6 +6167,7 @@ test('a buyer whose one order shipped in transit and owes nothing reads "Shipped
 })
 
 test('a buyer whose copies all sold reads "All N Sold", with N the copies sold', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
   const sold = order({ buyer: 'Grace Hopper', open: false, terminal: true, recorded: 2, wanted: 2, progress: progressOf({ wanted: 2, recorded: 2 }) })
   /* The same buyer also holds a canceled order with a pulled copy: the sold one still has to ship, and the canceled one never does. */
   const canceled = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, status: 'Canceled', open: false, terminal: true, recorded: 1, progress: progressOf({ wanted: 1, recorded: 1 }) })
