@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import re
+import subprocess
+import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
@@ -38,8 +42,10 @@ _MARKER = ("${{ !cancelled() && github.event_name == 'pull_request' && needs.sco
 _ROLLUP = ("${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' "
            "|| !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}")
 # The default shell of every workflow with a run step: claude-settings' `bin/hang-shell` runs the
-# script and stops it only on a hang, so no job and no step carries a time cap.
-_HANG = r'''python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}'''
+# script and stops it only on a hang, so no job and no step carries a time cap. It is a copy of the line
+# in claude-settings `skills/ci-hygiene/snippets.md`, "Hang stop in a child repo": another repository
+# holds that file, so no pointer can work here.
+_HANG = r'''python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}'''
 # The counted-skip shape written out as literal lines. A change to SKIP_COUNT_STEP must show up
 # here as a red case, never as a silent re-pin of the expectation.
 _STATIC_STEP = [
@@ -289,8 +295,182 @@ def _try_is_callable_cases(ok) -> None:
        "try.yml has no `workflow_call` trigger" if called is None else f"workflow_call takes {called}")
 
 
+def _live_hang_line_cases(ok) -> None:
+    """The six workflows with a run step hold the shared line itself. The row holds them equal to
+    `checks.yml` and no more, so all six may hold an older form and pass it."""
+    wrong = []
+    for name in ("checks.yml", "demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml", "mac.yml", "try.yml"):
+        text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        # try.yml's line names `bash` before `{0}`, which keeps `pipefail` in its steps.
+        want = _HANG.replace("{0}", "bash {0}") if name == "try.yml" else _HANG
+        if "\ndefaults:\n  run:\n" not in text or f"    shell: {want}\n" not in text:
+            wrong.append(name)
+    ok(not wrong, "each workflow's default shell is the shared hang line word for word, and try.yml's keeps `bash`",
+       f"another line in: {wrong}")
+
+
+_SELFTEST_WORDS = re.compile(r"self-?tests?", re.IGNORECASE)
+_DRAFT_WORKFLOW = ROOT / ".github" / "workflows" / "lane-touched-tests.yml"
+# A stand-in for claude-settings' `actions/touched-tests`, with the names the summary step reads. The
+# patterns are those of its `banchi` profile: the real module is in no checkout of this repository.
+_FAKE_ACTION = r"""
+import re
+import subprocess
+
+
+class mutate_guard:
+    REPLAY_PROFILES = {"banchi": {"parts": {
+        "harness": {"tests": r"^harness/tests/[^/]+\.py$"},
+        "selftest_py": {"tests": r"^scripts/(?!map-check-selftest\.)[^/]*-selftest\.py$"},
+        "selftest_sh": {"tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$"},
+    }}}
+
+
+class mutate_shared:
+    @staticmethod
+    def _changed_files(repo, base, head):
+        out = subprocess.check_output(["git", "-C", repo, "diff", "--name-status", "--no-renames", base, head], text=True)
+        return {path: status for status, path in (line.split("\t", 1) for line in out.splitlines())}
+
+    @staticmethod
+    def edited_suites(repo, sha, part, files):
+        return sorted(p for p, s in files.items() if s != "D" and re.search(part["tests"], p))
+
+
+def batch_prefix():
+    return "batch/"
+"""
+
+
+def _job_steps(text: str, job: str) -> List[Dict[str, str]]:
+    """Each step of one job as its `name` and its `run:` script, block bodies dedented."""
+    body = re.split(r"\n  (?=[A-Za-z_][\w-]*:[ \t]*\n)", text.split(f"\n  {job}:\n", 1)[1])[0]
+    steps = []
+    for chunk in re.split(r"(?m)^      - ", body)[1:]:
+        chunk = "        " + chunk
+        name = re.search(r"(?m)^        name: (.*)$", chunk)
+        run = re.search(r"(?m)^        run: \|\n((?:(?:          .*)?\n)*(?:          .*)?)", chunk)
+        one = re.search(r"(?m)^        run: (?!\|)(.+)$", chunk)
+        script = textwrap.dedent(run.group(1)) if run else (one.group(1) if one else "")
+        steps.append({"name": name.group(1) if name else "", "run": script})
+    return steps
+
+
+def _change_repo(repo: Path, paths) -> None:
+    """A repository whose HEAD^1..HEAD adds `paths`."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.email=check@example.com", "-c", "user.name=check",
+                        "-c", "core.hooksPath=/dev/null", *args], check=True, capture_output=True, env=env)
+
+    repo.mkdir(parents=True)
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    for path in paths:
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text("\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", "change")
+
+
+def _run_step(script: str, repo: Path, env: Dict[str, str]) -> subprocess.CompletedProcess:
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_", "RUNNER_"))}
+    return subprocess.run(["bash", "-e", "-c", script], cwd=repo, env={**base, **env}, capture_output=True,
+                          text=True)
+
+
+def _draft_install_cases(ok, run_dir: Path) -> None:
+    """A self-test can start `./banchi` or import the app's packages with the runner's own `python3`, so
+    the draft installs them for an edited one, and still installs nothing for any other change."""
+    steps = [s for s in _job_steps(_DRAFT_WORKFLOW.read_text(encoding="utf-8"), "touched")
+             if "pip install" in s["run"]]
+    ok(len(steps) == 1, "control: the job `touched` has one step that installs the packages", str(steps))
+    if len(steps) != 1:
+        return
+    step = steps[0]
+    bin_dir = run_dir / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "python3"
+    stub.write_text('#!/bin/sh\ncase "$*" in *"pip install"*) echo "$*" >> "$PIP_LOG"; exit 0;; esac\n'
+                    f'exec "{sys.executable}" "$@"\n', encoding="utf-8")
+    stub.chmod(0o755)
+
+    def installs(name, path):
+        _change_repo(run_dir / name, [path])
+        log = run_dir / f"{name}.pip"
+        done = _run_step(step["run"], run_dir / name,
+                         {"PIP_LOG": str(log), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
+        return log.exists(), done
+
+    for name, path, label, wanted in (
+        ("py", "scripts/serve-selftest.py", "an edited Python self-test installs the packages", True),
+        ("sh", "scripts/janitor-selftest.sh", "an edited shell self-test installs the packages", True),
+        ("harness", "harness/tests/t7_x.py", "control: an edited harness module installs the packages", True),
+        ("other", "scripts/serve.py", "control: a script that is no self-test installs nothing", False),
+        ("docs", "docs/notes/x.md", "control: a change with no test file installs nothing", False),
+    ):
+        got, done = installs(name, path)
+        ok(done.returncode == 0 and got is wanted, label,
+           f"exit {done.returncode}, installed {got}: {done.stdout}{done.stderr}")
+        if name == "docs":
+            ok(bool(_SELFTEST_WORDS.search(done.stdout)), "the line for a skipped install names the self-tests",
+               done.stdout)
+    ok(bool(_SELFTEST_WORDS.search(step["name"])), "the install step's name names the self-tests", step["name"])
+
+
+def _draft_summary_cases(ok, run_dir: Path) -> None:
+    """The summary says what a green draft run proves: it names the self-tests beside the unit files and
+    harness modules, and each one the profile leaves out stands as not run, with why."""
+    text = _DRAFT_WORKFLOW.read_text(encoding="utf-8")
+    head = text.split("\nname:", 1)[0]
+    ok(bool(_SELFTEST_WORDS.search(head)), "the head comment of the draft workflow names the self-tests", head)
+    script = next((s["run"] for s in _job_steps(text, "summary") if s["run"]), "")
+    action = run_dir / "work" / "_actions" / "swlshiv" / "claude-settings" / "stable" / "actions" / "touched-tests"
+    action.mkdir(parents=True)
+    (action / "touched_tests.py").write_text(_FAKE_ACTION, encoding="utf-8")
+
+    def summary(name, *paths):
+        _change_repo(run_dir / name, paths)
+        out = run_dir / f"{name}.md"
+        done = _run_step(script, run_dir / name, {
+            "RUNNER_WORKSPACE": str(run_dir / "work" / "repo"), "GITHUB_STEP_SUMMARY": str(out), "SHARDS": "[]",
+            "PICK": "success", "TOUCHED": "success", "BROWSER": "skipped", "PYTHONDONTWRITEBYTECODE": "1"})
+        said = out.read_text(encoding="utf-8") if out.exists() else ""
+        ran, _, left = said.partition("### Changed test files this run did not run")
+        return done, ran.split("### Browser specs")[0], left
+
+    left_out = ("scripts/map-check-selftest.py", "scripts/githooks-selftest.sh",
+                "scripts/worktree-provision-selftest.sh")
+    picked = ("scripts/serve-selftest.py", "scripts/janitor-selftest.sh")
+    done, ran, left = summary("edited", *picked, *left_out)
+    listed = all(f"`{p}`" in ran and f"`{p}`" not in left for p in picked)
+    ok(done.returncode == 0 and listed, "control: a self-test that ran is named as run, not as not run",
+       f"{ran}{left}{done.stderr}")
+    bare = [p for p in left_out
+            if not re.search(rf"(?m)^- `{re.escape(p)}`(?! \(deleted\)$)[^\w\n]*\w.*$", left)]
+    ok(not bare and not any(f"`{p}`" in ran for p in left_out),
+       "each self-test the profile leaves out is listed as not run, with why", f"no reason for {bare}: {left}")
+    heading = ran.strip().splitlines()[0] if ran.strip() else ""
+    ok(bool(_SELFTEST_WORDS.search(heading)), "the summary's heading for what ran names the self-tests", heading)
+    done, ran, left = summary("none", "docs/notes/x.md")
+    none = ran.strip().partition("\n")[2]
+    ok(done.returncode == 0 and bool(_SELFTEST_WORDS.search(none)),
+       "with nothing picked, the summary says that no self-test is proved", f"{ran}{done.stderr}")
+
+
+def _draft_workflow_cases(ok) -> None:
+    from .selftest_paths_commands_2 import _run_folder
+    with _run_folder() as run_dir:
+        for name, cases in (("install", _draft_install_cases), ("summary", _draft_summary_cases)):
+            (run_dir / name).mkdir()
+            cases(ok, run_dir / name)
+
+
 def run(ok) -> None:
     _try_is_callable_cases(ok)
+    _live_hang_line_cases(ok)
+    _draft_workflow_cases(ok)
     try:
         with contextlib.redirect_stderr(io.StringIO()):
             entry_parser().parse_args(["--no-such-flag"])
@@ -1246,8 +1426,10 @@ jobs:
         default = fill("defaults:\n  run:\n    shell: @HANG@\n")
         # A line that looks the file up under any ref, and one that names a ref no `uses:` line holds.
         searched = _HANG.replace("import os,", "import glob,os,").replace(
-            "p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and ",
-            "p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and ")
+            "p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; "
+            "os.path.exists(p) and ",
+            "p=(glob.glob(os.path.dirname(os.environ['RUNNER_WORKSPACE'])"
+            "+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and ")
         other_ref = _HANG.replace("/claude-settings/stable/", "/claude-settings/main/")
 
         def x_row(run_dir, name, text):
