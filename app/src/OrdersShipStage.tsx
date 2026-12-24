@@ -626,7 +626,7 @@ export function ShipStage({
      Pirate Ship, so a newer download does not end the warning. More than one saved file may hold
      the order, so the sentence names no single file. It speaks of a new download only where there
      is a press for it. */
-  const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
+  const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && (hub.savedOrders.has(row.order) ? isOut(row) : row.canceled === true)
   const canceledSince = batch.rows.filter(inSavedFile).length
   /* The card holds this room from the first read, so neither a download nor a later cancel
      resizes anything. */
