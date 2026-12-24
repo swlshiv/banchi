@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from pipeline import games
 from store import clock, files, photos
@@ -236,6 +236,37 @@ def describe_source(path) -> Dict[str, Any]:
         "sha256": sha256_of(path),
         "bytes": stat.st_size,
     }
+
+
+OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")  # the counts of a run whose read is not finished
+
+
+def in_flight(manifest: Dict[str, Any]) -> List[str]:
+    """The places of a create whose end the record does not hold, so the send may have gone. Empty once
+    the run noted how it ended.
+
+    A record with no `in_flight` key noted no create of its own, and its `sending` covers the wait for
+    the answers too. A batch id taken for it shows that the create ended and that a resume can collect
+    it. With no batch id, it names every place its send may have held."""
+    if not manifest.get("sending"):
+        return []
+    places = manifest.get("in_flight")
+    if places is None:
+        if len(manifest.get("batch_ids") or []) > int(manifest.get("batches_before") or 0):
+            return []
+        places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
+    return sorted(places)
+
+
+def written_before(written: Sequence, record: Optional[Dict[str, Any]]) -> bool:
+    """Whether a save of this run wrote an answer for the card a send record names (`sent_cards`).
+    `written` is the manifest's list of `(cid, capture_id)`, one for each row saved with an answer."""
+    if record is None:
+        return False
+    rows = {tuple(row) for row in written or []}
+    if "cid" in record:
+        return (record["cid"], record["capture_id"]) in rows
+    return any(cid == record["digest"] for cid, _ in rows)
 
 
 def _merge(base: Any, new: Any, disk: Any) -> Any:

@@ -46,9 +46,11 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
 /** The pill of a run whose read is not finished, in the fewest words that are true. */
 function openStage(row: RunSummary): Stage {
   const { read, out, unsent } = openCounts(row)
+  /* OF THE CARDS THE RUN WAS SENT OVER. A card whose read failed is in none of the open counts, and it
+     is still one of them. A run that recorded no send list has only the counts. */
   const label =
     read > 0
-      ? `${read} of ${read + out + unsent + (row.unconfirmed ?? 0)} read`
+      ? `${read} of ${row.photographed ?? read + out + unsent + (row.unconfirmed ?? 0)} read`
       : unsent > 0 && out === 0
         ? 'Not sent'
         : 'Not read'
@@ -69,8 +71,10 @@ export function stageOf(row: RunSummary): Stage {
   switch (row.phase) {
     case 'ready': {
       const { read, unsent } = openCounts(row)
-      /* A refused send takes no batch, so the run reads ready with cards it tried to send. */
-      return read > 0 || unsent > 0 ? openStage(row) : { label: 'Pending', tone: 'default', filled: 0, live: false, step: 0 }
+      /* A refused send takes no batch, so the run reads ready with cards it tried to send. So does a
+         run whose lost send was released: it is not waiting to start. */
+      const tried = read > 0 || unsent > 0 || (row.released ?? 0) > 0
+      return tried ? openStage(row) : { label: 'Pending', tone: 'default', filled: 0, live: false, step: 0 }
     }
     case 'identify':
       return openStage(row)

@@ -3,7 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import { Button, EmptyState, FailureNotice, Icon, IconButton, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
-import { cardAim, describeFailure, failureGotNoAnswer, getBoxes, getInventoryBox, moveSectionsBatch, unconfirmedLine, unconfirmedWrite, undoSectionMove } from './server'
+import { cardAim, describeFailure, failureGotNoAnswer, getBoxes, getInventoryBox, moveSectionsBatch, storeFaultSentence, unconfirmedLine, unconfirmedWrite, undoSectionMove } from './server'
 import type { Failure } from './server'
 import type {
   BoxRecord,
@@ -647,7 +647,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             />
           </div>
         ) : readFailure === null || records !== null ? null : (
-          <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Try Again" busy={rereading} onRetry={readAgain} />
+          <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Try Again" busy={rereading} onRetry={readAgain}>
+            {storeFaultSentence(readFailure)}
+          </Retry>
         )
       }
     >
@@ -679,7 +681,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
                 busy={rereading}
                 onRetry={readAgain}
                 compact
-              />
+              >
+                {storeFaultSentence(readFailure)}
+              </Retry>
             )}
           </Answer>
         )}

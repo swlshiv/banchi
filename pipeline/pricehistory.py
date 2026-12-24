@@ -319,6 +319,15 @@ LOST_CALL_MESSAGES = (
 )
 
 
+STALE_LIST_PHRASE = "the catalog did not answer with a new"
+
+
+def stale_list_message(saved_list: str, wanted: str, why: str, new_list: str = "set list") -> str:
+    """The refusal for a thing a saved list lacks while the refresh that might hold it failed. It
+    carries that failure's own text, so a reader knows a lost call by it."""
+    return f"{STALE_LIST_PHRASE} {new_list}, and the saved {saved_list} does not hold {wanted}: {why}"
+
+
 def lost_call(refusal: str) -> bool:
     """Whether a refusal holds the text of a lost call. Contained, never equal: one SKU's refusal
     holds each different fault its reads met."""
@@ -327,6 +336,11 @@ def lost_call(refusal: str) -> bool:
 
 class PriceHistoryError(RuntimeError):
     """The reader could not answer. Every refusal below is one of these."""
+
+    def __init__(self, message: str, shown: str = "") -> None:
+        super().__init__(message)
+        # The sentence a screen prints, where the message itself is a command's report line.
+        self.shown = shown or message
 
 
 class UnknownRange(PriceHistoryError):
@@ -1189,7 +1203,7 @@ class Market:
         # list is asked for again after an outage and not only after a restart.
         self._stale_since: Dict[str, float] = {}
         # `slug -> the refusal that failed refresh raised`, so a reader can tell a lost call from a 403.
-        self._stale_why: Dict[str, str] = {}
+        self._stale_why: Dict[str, PriceHistoryError] = {}
 
     # ------------------------------------------------------------------------ caching
 
@@ -1254,6 +1268,10 @@ class Market:
             # A cache that cannot be written is slower, not wrong.
             pass
 
+    def saved(self, slug: str) -> Optional[Dict]:
+        """The list last saved for `slug`, however old, with no request. None when none is."""
+        return self._cached(slug, float("inf"))
+
     def refetch(self, url: str, slug: str) -> Dict:
         """Refetch a catalogue list after a miss against the cached one: `get` past any TTL."""
         asked = self._attempted.get(slug)
@@ -1288,7 +1306,7 @@ class Market:
         except PriceHistoryError as exc:
             if stale is not None:
                 self._stale_since[slug] = self._now()
-                self._stale_why[slug] = str(exc)
+                self._stale_why[slug] = exc
                 return stale
             raise
         self._stale_since.pop(slug, None)
@@ -1310,7 +1328,14 @@ class Market:
         """The failed refresh's own refusal while this category's saved set list stands in for a
         new one (`serving_stale`), else an empty string."""
         slug = f"tcgcsv/{int(category_id)}/groups"
-        return self._stale_why[slug] if self.serving_stale(slug) else ""
+        return str(self._stale_why[slug]) if self.serving_stale(slug) else ""
+
+    def _refuse_stale_miss(self, slug: str, kind: str, wanted: str) -> None:
+        """A saved list that stands in for one that never came says nothing about what it lacks:
+        raise the failed refresh's own class. A screen shows the refresh's own sentence."""
+        if self.serving_stale(slug):
+            why = self._stale_why[slug]
+            raise type(why)(stale_list_message(kind, wanted, str(why), new_list=kind), shown=why.shown)
 
     # -------------------------------------------------------------------- the catalog
 
@@ -1345,9 +1370,8 @@ class Market:
             slug = f"tcgcsv/{int(category_id)}/groups"
             payload = self.refetch(f"{CATALOG_HOST}/tcgplayer/{int(category_id)}/groups", slug)
             row = index_by_name(payload.get("results") or ()).get(name)
-        if row is None and self.serving_stale(slug):
-            # The list could not be refreshed, so its silence says nothing about the set.
-            raise Unreachable(UNREACHABLE_MESSAGE)
+            if row is None:
+                self._refuse_stale_miss(slug, "set list", f"the set {set_name!r}")
         if row is None:
             raise NotResolvable(
                 f"No tcgcsv group in category {category_id} is named {set_name!r}. All 19 "
@@ -1416,8 +1440,10 @@ class Market:
         if product_id is None:
             # Same rule as `group_id`: a product list pulled before the card was added.
             product_id = self.products(category_id, group_id, refresh=True).find(number, name)
-        if product_id is None and self.serving_stale(f"tcgcsv/{int(category_id)}/{int(group_id)}/products"):
-            raise Unreachable(UNREACHABLE_MESSAGE)
+            if product_id is None:
+                self._refuse_stale_miss(
+                    f"tcgcsv/{category_id}/{group_id}/products", "product list", f"{name!r} {number!r}"
+                )
         if product_id is None:
             raise NotResolvable(
                 "No single tcgcsv product matches "

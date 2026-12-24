@@ -5,6 +5,7 @@ import { card as inventoryCard } from './cardFixtures'
 import { sealEveryTest, settleAnimations } from './shell'
 import { afterPaint } from './motionSettled'
 import { markNow, watchShifts } from './layoutShift'
+import { addStatusToast } from './statusToast'
 import { changedToast, gate, rectOf, returnToWindow, shiftsSince, showAgain } from './changedElsewhere'
 import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, searchFor, type InventoryStore } from './inventoryWire'
 
@@ -155,12 +156,7 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     await returnToWindow(page)
     await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
 
-    await page.evaluate(async () => {
-      const kit = (await import('/src/kit/toast.tsx' as string)) as {
-        toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
-      }
-      for (let n = 1; n <= 5; n += 1) kit.toast({ kind: 'status', title: `Another toast ${n}`, ttlMs: 0 })
-    })
+    for (let n = 1; n <= 5; n += 1) await addStatusToast(page, `Another toast ${n}`)
     await expect(page.locator('.bn-toast', { hasText: 'Another toast 5' }), 'the five later toasts are drawn').toBeVisible()
 
     await expect(changedToast(page), 'a later toast pushed the changed toast out of the stack').not.toHaveAttribute('data-leaving', 'true')
@@ -187,15 +183,6 @@ async function recordPress(page: Page): Promise<void> {
 }
 const pressFinished = (page: Page) => page.evaluate(() => (window as unknown as { __press?: { finished: boolean } }).__press?.finished === true)
 
-/** A standing status toast that stays until it is dismissed, added by the case as the other toasts are. */
-async function addStatusToast(page: Page, title: string): Promise<void> {
-  await page.evaluate(async (words) => {
-    const kit = (await import('/src/kit/toast.tsx' as string)) as {
-      toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
-    }
-    kit.toast({ kind: 'status', title: words, ttlMs: 0 })
-  }, title)
-}
 const dismissStatusToast = (page: Page, title: string) =>
   page.locator('.bn-toast', { hasText: title }).getByRole('button', { name: 'Dismiss', exact: true }).click()
 

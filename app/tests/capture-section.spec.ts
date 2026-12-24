@@ -599,6 +599,9 @@ test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
   const receipt = page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })
   await expect(receipt).toBeVisible()
+  // At rest before the press. A press on a moving button is retried with a page scroll, and this toast, anchored to
+  // the last-capture photo, reports its old position until the next frame: the click then lands where it was.
+  await settleMotion(page)
   await receipt.getByRole('button', { name: 'Undo' }).click()
   await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
   await pickBox(page, 6)

@@ -456,20 +456,23 @@ function mixedSku(sku: string, bucket: string, add: number) {
   }
 }
 
+/** One run: two priced copies, and one card with no market price. */
+function mixedWorklist() {
+  return {
+    runs: [],
+    roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 3 }],
+    skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
+    written_at: {},
+    skipped: [],
+    asked: [],
+    threshold: '0.49',
+    floor: '0.49',
+  }
+}
+
 test('a mixed run: Home sends the priced copies and names the unpriced card apart', async ({ page }) => {
   await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
-  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
-    json(route, {
-      runs: [],
-      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 3 }],
-      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
-      written_at: {},
-      skipped: [],
-      asked: [],
-      threshold: '0.49',
-      floor: '0.49',
-    }),
-  )
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => json(route, mixedWorklist()))
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
   const say = page.locator('.home-standing .home-standing-say')
@@ -697,6 +700,61 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
 })
 
+/* A RESTART CUTS OFF WHATEVER WAS BEING READ. The new server's id arrives on the next status poll, which the
+ * window's focus asks for at once, and an open Home then reads the worklist and the typed prices again. */
+test('after a server restart, an open Home reads a cut-off pricing read again', async ({ page }) => {
+  let down = true
+  let boot = 'boot-1'
+  let pricingReads = 0
+  const cutOff = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+  await page.route(/\/status$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      /* Cross-origin, so the browser hides the id without the second header. */
+      headers: { 'X-Banchi-Boot': boot, 'Access-Control-Expose-Headers': 'X-Banchi-Boot' },
+      body: JSON.stringify({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 4, states: {}, queues: { review: 0, parked: 0 }, next_index: {} }),
+    }),
+  )
+  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => {
+    pricingReads += 1
+    return down ? route.fulfill(cutOff) : json(route, mixedWorklist())
+  })
+  await page.route(
+    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      return down
+        ? route.fulfill(cutOff)
+        : json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: {} }, path: '/tmp/prices.json', revision: 'rev-1' })
+    },
+  )
+  const pollStatus = async () => {
+    const answered = page.waitForResponse(/\/status$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await answered
+  }
+
+  await page.goto('/#/')
+  const tile = page.locator('a.home-stage[href="#/pricing"]')
+  const say = page.locator('.home-standing .home-standing-say')
+  await expect(tile).toContainText('worklist not read')
+  await expect(say).toBeVisible()
+
+  /* The same server answering again is no restart, so nothing is read again. */
+  down = false
+  const before = pricingReads
+  await pollStatus()
+  await expect(tile).toContainText('worklist not read')
+  expect(pricingReads, 'a poll of the same server read the worklist again').toBe(before)
+
+  boot = 'boot-2'
+  await pollStatus()
+  await expect(tile, 'the pricing figure stayed cut off after the restart').toContainText('to price, 2 ready')
+  await expect(say, 'the standing line stayed cut off after the restart').toContainText('send 2 copies to TCGplayer')
+})
+
 /* `running` TOOK NOTHING: another tab or a price refresh holds the run's match, so it is still out. */
 test('a match someone else holds stays out on Home, is asked again, and the counts are read when it ends', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
@@ -900,9 +958,13 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     await page.goto('/#/', { waitUntil: 'networkidle' })
     await page.clock.pauseAt(new Date('2026-09-10T12:01:00Z'))
     down = true
-    await page.clock.runFor(16_000)
     const banner = page.locator('.bn-banner')
-    await expect(banner, 'the server went away and the shell does not say so').toBeVisible()
+    /* The next status read is timed from when the last reply lands. A reply that lands after a single step sets its
+     * timer past the stopped clock, so the clock steps until the banner stands. */
+    await expect(async () => {
+      await page.clock.runFor(16_000)
+      await expect(banner).toBeVisible({ timeout: 1_000 })
+    }, 'the server went away and the shell does not say so').toPass({ timeout: 15_000 })
     down = false
     expect(asked, 'the first read of the boxes is not the one the case holds').toBe(0)
     await page.evaluate((body) => {
