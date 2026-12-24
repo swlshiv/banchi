@@ -4118,7 +4118,7 @@ export function CaptureScreen() {
           if (owed.ahead > 0) {
             // A card the note asked for first. The last of them ends the ask. Only the screen's own retake is
             // known to be such a card: any other is taken for one, and the note's words hold for either.
-            owed.took.push({ id, asked: true, spare, counted: !spare && countOut(), guessed: owed.taking !== true })
+            owed.took.push({ id, asked: true, spare, counted: !spare && countOut(), guessed: true })
             owed.ahead -= 1
             owed.taking = false
             if (owed.ahead === 0)
@@ -4645,7 +4645,7 @@ export function CaptureScreen() {
               code: null,
               text: '',
               // An S with no answer stays unanswered: this press does not settle it.
-              failed: note?.failed === 'unanswered' ? 'unanswered' : undefined,
+              failed: undefined,
             },
       )
     }
