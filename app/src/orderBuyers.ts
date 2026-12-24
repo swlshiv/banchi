@@ -32,7 +32,7 @@
  * receipt above it so the two cannot disagree about what "today" means mid-render.
  */
 
-import { isCanceled } from './revenueMath'
+import { isCanceled, isClosedNotShipping } from './revenueMath'
 import type { OrderLineReason, OrderRow, ResolvedLine, ResolvedOrder } from './types'
 
 /** How long a buyer with nothing open still counts as RECENT rather than sinking under the
@@ -263,15 +263,28 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
 }
 
-/** THE ONE RULE FOR WHAT WAS SOLD: the copies recorded on orders that were not canceled. A canceled
- *  order's copies are never a sale to ship; `canceledSoldCopiesOf` counts them, to be said apart. */
-export function soldCopiesOf(orders: readonly OrderRow[]): number {
-  return orders.reduce((sum, order) => (isCanceled(order.status) ? sum : sum + order.recorded), 0)
+/** The lines of an order whose copies are not going out: every line of a canceled order, and any line stood down as
+ *  not shipping. */
+export function unshippingLines(order: OrderRow): OrderRow['progress'] {
+  return isCanceled(order.status) ? order.progress : order.progress.filter((line) => isClosedNotShipping(order, line.sku))
 }
 
-/** The copies recorded on canceled orders. */
-export function canceledSoldCopiesOf(orders: readonly OrderRow[]): number {
-  return orders.reduce((sum, order) => (isCanceled(order.status) ? sum + order.recorded : sum), 0)
+/** The recorded copies that are not going out, by how each was recorded: `sold` is a card pulled and marked sold,
+ *  `byHand` a copy closed with no card behind it. */
+export function heldBackCopiesOf(order: OrderRow): { readonly sold: number; readonly byHand: number } {
+  const lines = unshippingLines(order)
+  const byHand = lines.reduce((sum, line) => sum + line.by_hand, 0)
+  const recorded = isCanceled(order.status) ? order.recorded : lines.reduce((sum, line) => sum + line.recorded, 0)
+  return { sold: recorded - byHand, byHand }
+}
+
+/** THE ONE RULE FOR WHAT WAS SOLD: the recorded copies that are going out. The rest (`heldBackCopiesOf`) are never a
+ *  sale to ship, and are said apart. */
+export function soldCopiesOf(orders: readonly OrderRow[]): number {
+  return orders.reduce((sum, order) => {
+    const held = heldBackCopiesOf(order)
+    return sum + order.recorded - held.sold - held.byHand
+  }, 0)
 }
 
 /** A buyer's orders that still own a walkable body: what the walk is over. */

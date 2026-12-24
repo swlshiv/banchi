@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, canceledSoldCopiesOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -1081,7 +1081,7 @@ function pullFailure(err: unknown, place: string | null, name: string): Failure 
 }
 
 /** The server's `sale_built_on` refusal of an undo says where to go on another screen ("This card is still here") and
- *  quotes the order's status. This screen has neither control, so it says only what holds. */
+ *  quotes the order's status. Neither control stands where a pull is undone, so it says only what holds. */
 function undoFailure(err: unknown, place: string, name: string): Failure {
   /* A 5xx or a lost connection may have reversed the sale, so the server's "Try again" is not said. */
   if (gotNoAnswer(err)) return noAnswerFailure(err, () => unconfirmedSaleUndo(name, sayPlace(place)))
@@ -1207,18 +1207,19 @@ type FillHandler = (order: OrderRow, line: ResolvedLine, count: number, reason: 
 type KindHandler = (order: OrderRow, line: ResolvedLine, kind: 'sealed' | 'accessory' | null) => void
 type StandDownHandler = (rows: readonly OrderRow[], reason: OrderCloseReason) => void
 type CloseLineHandler = (order: OrderRow, line: ResolvedLine, reason: OrderCloseReason) => void
-type PutBackHandler = (card: InventoryCard) => void
+/** Answers true where the store refused the plain reversal as built on, so the row asks whether the card is here. */
+type PutBackHandler = (card: InventoryCard, stillHere: boolean) => Promise<boolean>
 
 const PUT_BACK_LABEL = 'Put Back'
+const STILL_HERE_LABEL = 'This Card Is Still Here'
 
-/** THE COPIES PULLED FOR ANY CANCELED ORDER, by capture id (`progress.copies`): sold cards the store read must
- *  keep, so each can be named and put back. */
-function canceledCopiesOf(payload: OrdersPayload | null): { readonly skus: string[]; readonly captures: string[] } {
+/** THE COPIES PULLED FOR ANY LINE THAT IS NOT GOING OUT (`unshippingLines`), by capture id (`progress.copies`): sold
+ *  cards the store read must keep, so each can be named and put back. */
+function putBackCopiesOf(payload: OrdersPayload | null): { readonly skus: string[]; readonly captures: string[] } {
   const skus = new Set<string>()
   const captures: string[] = []
   for (const order of payload?.orders ?? []) {
-    if (!isCanceled(order.status)) continue
-    for (const row of order.progress) {
+    for (const row of unshippingLines(order)) {
       if (row.copies.length === 0) continue
       skus.add(row.sku)
       captures.push(...row.copies)
@@ -1637,10 +1638,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      `void (async () => ...)` body that has already `await`ed a fresh `reread()`, see that
      fresh answer regardless of whether React has re-rendered this component yet. */
   const rereadStore = useCallback(async () => {
-    const held = canceledCopiesOf(hubState().payload)
+    const held = putBackCopiesOf(hubState().payload)
     const skus = [...new Set([...skusOf(hubState().payload), ...held.skus])]
     if (skus.length === 0) {
-      /* Nothing open owes a copy and no canceled order holds one, so there is nothing to widen — an empty map draws
+      /* Nothing open owes a copy and no line holds one to put back, so there is nothing to widen — an empty map draws
          exactly what the resolver's own picks would have drawn alone, same as a failed fetch below except that this is
          not a failure. */
       if (live.current) {
@@ -2325,24 +2326,33 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     })()
   }
 
-  /* A CARD PULLED FOR A CANCELED ORDER GOES BACK as "This card is still here" (UN-7): the one reversal of a sale
-     that works whether or not the order had shipped before the cancel. */
-  const onPutBack: PutBackHandler = (card) => {
-    void (async () => {
-      const name = card.name ?? card.sku ?? 'this card'
-      setBusy(`putback/${card.cid}`)
-      setFailure(null)
-      try {
-        const done = await afterWrite(() => saleStillHere(cardAim(card)))
-        /* A sale of this copy made on this screen no longer stands, so its receipt and `U` offer no undo. */
-        if (card.cid != null) forgetPull(card.cid)
-        toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: `${name} is back in stock.${stillHereOrderNote(done.order_effect)}` })
-      } catch (err) {
-        toast({ ...noAnswerToast(err, () => unconfirmedStillThere(PUT_BACK_LABEL, name)), icon: 'alert' })
-      } finally {
-        if (live.current) setBusy(null)
+  /* A CARD PULLED FOR AN ORDER THAT IS NOT GOING OUT GOES BACK. The first press is the plain reversal of the pull,
+     which the store refuses (`sale_built_on`) where it cannot know the card never left. Only then is the person asked,
+     and the second press is "This card is still here" (UN-7), the order `BoxBrowse.tsx`'s `CardOps` keeps too. */
+  const onPutBack: PutBackHandler = async (card, stillHere) => {
+    const name = card.name ?? card.sku ?? 'this card'
+    setBusy(`putback/${card.cid}`)
+    setFailure(null)
+    try {
+      let effect: Parameters<typeof stillHereOrderNote>[0] = 'released'
+      if (stillHere) effect = (await afterWrite(() => saleStillHere(cardAim(card)))).order_effect
+      else await afterWrite(() => undoPull([cardAim(card)]))
+      /* A sale of this copy made on this screen no longer stands, so its receipt and `U` offer no undo. */
+      if (card.cid != null) forgetPull(card.cid)
+      toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: `${name} is back in stock.${stillHereOrderNote(effect)}` })
+    } catch (err) {
+      const { code } = describeFailure(err)
+      if (!stillHere && code === SALE_BUILT_ON) return true
+      if (code === PULL_NOT_RECORDED) {
+        toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${name} was put back from somewhere else.` })
+      } else {
+        const label = stillHere ? STILL_HERE_LABEL : PUT_BACK_LABEL
+        toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert' })
       }
-    })()
+    } finally {
+      if (live.current) setBusy(null)
+    }
+    return false
   }
 
   /* ONE ORDER, STOOD DOWN BY THE LINES THAT ARE OPEN NOW (the Manage panel). `Ledger.close_line` skips
@@ -4656,21 +4666,34 @@ function anyShipped(orders: BuyerGroup['orders']): boolean {
   return orders.some((one) => one.terminal && !isCanceled(one.status))
 }
 
-/** What a walk with no open order left reads, over the walked buyers' orders. A canceled order's
- *  sold copies are never counted as sales to ship: they are said apart. "All N Sold" only where N is
- *  above zero. With nothing sold, "Shipped" reads only where the feed shipped an order; otherwise the
- *  orders were stood down and nothing shipped, so it reads "Not Shipping". */
+/** The held-back copies of these orders (`heldBackCopiesOf`) in words, or null where there are none. A copy with a card
+ *  marked sold is "Already Sold"; one closed with no card behind it is "Closed by Hand", never called a sale. */
+function heldBackSay(orders: BuyerGroup['orders']): string | null {
+  const held = orders.map(heldBackCopiesOf)
+  const sold = held.reduce((sum, one) => sum + one.sold, 0)
+  const byHand = held.reduce((sum, one) => sum + one.byHand, 0)
+  const said = [sold > 0 ? `${sold} Already Sold` : null, byHand > 0 ? `${byHand} Closed by Hand` : null]
+  return said.filter((part) => part !== null).join(' and ') || null
+}
+
+/** What a walk with no open order left reads, over the walked buyers' orders. A copy that is not going out is never
+ *  counted as a sale to ship: it is said apart. "All N Sold" only where N is above zero. With nothing sold, "Shipped"
+ *  reads only where the feed shipped an order; otherwise the orders were stood down and nothing shipped, so it reads
+ *  "Not Shipping". */
 function buyerDoneSay(orders: BuyerGroup['orders']): string {
   const sold = soldCopiesOf(orders)
-  const canceled = canceledSoldCopiesOf(orders)
+  const held = heldBackSay(orders)
   if (allCanceled(orders)) {
     const said = orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
-    return canceled > 0 ? `${said}, ${canceled} Already Sold` : said
+    return held === null ? said : `${said}, ${held}`
   }
   const said = sold > 0 ? `All ${sold} Sold` : anyShipped(orders) ? 'Shipped' : 'Not Shipping'
-  if (canceled === 0) return said
-  const several = orders.filter((one) => isCanceled(one.status) && one.recorded > 0).length > 1
-  return `${said}, ${canceled} Already Sold on ${several ? 'Canceled Orders' : 'a Canceled Order'}`
+  if (held === null) return said
+  const holders = orders.filter((one) => heldBackSay([one]) !== null)
+  const several = holders.length > 1
+  if (holders.every((one) => isCanceled(one.status))) return `${said}, ${held} on ${several ? 'Canceled Orders' : 'a Canceled Order'}`
+  if (said === 'Not Shipping') return `${said}, ${held}`
+  return `${said}, ${held} on ${several ? 'Orders' : 'an Order'} Not Shipping`
 }
 
 /** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the open orders
@@ -5060,7 +5083,7 @@ function OrderDetail({
           {/* THE OWED COUNT IS `copiesOwedOf`'s, the one home every other owed figure reads: with a
               stood-down line, `wanted - recorded` counts copies that line no longer owes. */}
           {canceled ? (
-            <>{order.recorded} already sold</>
+            <>{heldBackSay([order])?.toLowerCase()}</>
           ) : order.recorded >= order.wanted ? (
             <>All {order.wanted} sold</>
           ) : owedCopies === 0 ? (
@@ -5092,15 +5115,16 @@ function OrderDetail({
       )}
 
       {stoodNote}
-      {canceled ? <PutBackList order={order} cards={rawCards} busy={busy} onPutBack={onPutBack} /> : null}
+      <PutBackList order={order} cards={rawCards} busy={busy} onPutBack={onPutBack} />
       {body}
     </article>
   )
 }
 
-/** THE COPIES PULLED FOR A CANCELED ORDER, TO PUT BACK. The order names them by capture id (`progress.copies`); each is
- *  found in the store read, which answers these sold cards (`canceledCopiesOf`). Until it has, the row is drawn under the
- *  feed's name with its press disabled, so nothing moves when the card lands (D313). */
+/** THE COPIES PULLED FOR LINES THAT ARE NOT GOING OUT, TO PUT BACK (`unshippingLines`). The order names them by capture id
+ *  (`progress.copies`); each is found in the store read, which answers these sold cards (`putBackCopiesOf`). Until it
+ *  has, the row is drawn under the feed's name with its press disabled, so nothing moves when the card lands (D313). A
+ *  row the store refused to reverse plainly asks whether the card is here, and its press says so. */
 function PutBackList({
   order,
   cards,
@@ -5112,18 +5136,28 @@ function PutBackList({
   readonly busy: string | null
   readonly onPutBack: PutBackHandler
 }) {
-  const pulled = order.progress.flatMap((row) => row.copies.map((capture) => ({ capture, sku: row.sku })))
+  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set())
+  const pulled = unshippingLines(order).flatMap((row) => row.copies.map((capture) => ({ capture, sku: row.sku })))
   if (pulled.length === 0) return null
   const byCapture = new Map([...cards.values()].map((card) => [card.capture_id, card]))
+  const why = isCanceled(order.status) ? 'This order was canceled.' : 'Stood down as not shipping.'
   return (
     <section className="orders-putback" aria-label="Cards to put back">
-      <p className="orders-putback-says">This order was canceled. Put each card back in its box.</p>
+      <p className="orders-putback-says">{why} Put each card that is still here back in its box.</p>
       <ul className="orders-putback-list">
         {pulled.map(({ capture, sku }) => {
           const card = byCapture.get(capture)
           const fed = order.lines.find((line) => line.sku === sku)?.name ?? null
           const name = card?.name ?? (fed === null ? sku : feedName(fed).name)
           const label = card?.place?.label ?? null
+          const asks = asked.has(capture)
+          const press = asks ? STILL_HERE_LABEL : PUT_BACK_LABEL
+          const onClick = () => {
+            if (card === undefined) return
+            void onPutBack(card, asks).then((builtOn) => {
+              if (builtOn) setAsked((held) => new Set([...held, capture]))
+            })
+          }
           return (
             <li key={capture} className="orders-putback-row">
               <span className="orders-putback-name">{name}</span>
@@ -5131,13 +5165,14 @@ function PutBackList({
               <Button
                 size="sm"
                 icon="undo"
-                aria-label={`${PUT_BACK_LABEL}: ${name}`}
+                aria-label={`${press}: ${name}`}
                 busy={card !== undefined && busy === `putback/${card.cid}`}
                 disabled={busy !== null || card?.state !== 'sold'}
-                onClick={() => card !== undefined && onPutBack(card)}
+                onClick={onClick}
               >
-                {PUT_BACK_LABEL}
+                {press}
               </Button>
+              {asks ? <p className="orders-putback-says orders-putback-asks">This card may have left already. Press only if it is in your hand.</p> : null}
             </li>
           )
         })}
