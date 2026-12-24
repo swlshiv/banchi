@@ -227,6 +227,11 @@ def test_near_duplicate_name():
         ok(not got, f"two names that differ only in {what} are not near duplicates", str(got))
     got = flagged("Charizard ex", "Charizard")
     ok(not got, "a name that is the start of the other is not counted", str(got))
+    # Unlike names that only a score with punctuation or spacing stripped lifts over the cutoff.
+    for what, pair in (("a short title beside another champion's full name", ("Vex, Gloomist", "Gloomist")),
+                       ("two unlike names", ("Zaun Punk", "Zagen, Punk"))):
+        got = flagged(*pair)
+        ok(not got, f"{what} are not near duplicates", str(got))
     got = flagged("KAI'SA, SURVIVOR", "Kai'Sa Survivour")
     ok(len(got) == 2, "control: a misread letter is still flagged when the case differs too",
        str(got))
