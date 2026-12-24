@@ -584,12 +584,21 @@ def open_run(path) -> Run:
     return Run(directory=directory, manifest=manifest)
 
 
-def latest(root: Optional[Path] = None) -> Optional[Run]:
+def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
+    """The run made last among the folders `pattern` names, by its own `created_at`. The name
+    cannot answer this: it holds a calendar day and not a moment, and that day may be ahead of a
+    later folder's. A folder with no readable manifest is passed over, and one with no readable
+    stamp counts as oldest, by name."""
     base = Path(root) if root else files.runs_dir()
     if not base.is_dir():
         return None
-    candidates = sorted(
-        (d for d in base.iterdir() if d.is_dir() and (d / MANIFEST).is_file()),
-        key=lambda d: d.name,
-    )
-    return open_run(candidates[-1]) if candidates else None
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    made = []
+    for directory in base.glob(pattern):
+        try:
+            manifest = files.read_json(directory / MANIFEST)
+        except (files.StoreError, OSError, ValueError):
+            continue
+        if manifest is not None:
+            made.append((clock.parse(manifest.get("created_at")) or oldest, directory.name, directory))
+    return open_run(max(made)[2]) if made else None

@@ -645,7 +645,7 @@ CALENDAR_DAY_ALLOWED: Dict[Tuple[str, str, str], str] = {
     ("pipeline/realized.py", "read_sales", "[:10]"): "the export's order date is a bare day: no zone to shift",
     ("identify/match.py", "_release_day", "[:10]"): "a release date is a day written with a zone-less midnight",
     ("server/slabs_routes.py", "_day_of_seconds", ".date()"):
-        "exactly midnight UTC is a bare date; the sender's form is unmeasured",
+        "exactly midnight, UTC or US Eastern, is a bare date; the sender's form is unmeasured",
     ("scripts/backup-daily.py", "snapshot", "strftime"): "a dated copy's file name, by the Mac's own day",
     ("scripts/primary_sync.py", "_sync", "[:10]"): "the first ten changed files, not a date",
     ("scripts/session-cookie-selftest.py", "UTC_DATE", "strftime"):

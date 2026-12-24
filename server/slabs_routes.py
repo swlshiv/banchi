@@ -37,6 +37,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from typing import Any, List, Optional
+from zoneinfo import ZoneInfo
 
 import envfile
 from store import clock, db, files
@@ -59,6 +60,9 @@ def TODAY() -> str:  # noqa: N802 - a seam, assigned like the other three
 _WINDOWS = ("twoWeekData", "oneMonthData", "oneQuarterData", "sixMonthData", "oneYearData")
 _ISO_DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$")
 _EPOCH_MS = 1e11  # a number at or above this is milliseconds: as seconds it would be the year 5138
+# The midnights a bare date may be written at. A Central or western midnight already has its own
+# Central day, so it needs no entry.
+_BARE_DATE_ZONES = (datetime.timezone.utc, ZoneInfo("America/New_York"))
 
 _inflight = threading.Lock()  # held for the whole of one add, taken without waiting
 _client: Optional[cardladder.Client] = None
@@ -155,11 +159,14 @@ def _fraction(value: Any) -> Optional[float]:
 
 
 def _day_of_seconds(seconds: float) -> str:
-    """The day of a time in seconds. Exactly midnight UTC is how a bare date arrives, so it keeps
-    that date. Any other time is a moment, and counts by its US Central day."""
+    """The day of a time in seconds. Exactly midnight, UTC or US Eastern, is how a bare date
+    arrives, so it keeps that date: the Central day of an Eastern midnight is the day before.
+    Any other time is a moment, and counts by its US Central day."""
     moment = datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
-    if moment.time() == datetime.time():
-        return moment.date().isoformat()
+    for zone in _BARE_DATE_ZONES:
+        local = moment.astimezone(zone)
+        if local.time() == datetime.time():
+            return local.date().isoformat()
     return clock.central_day(moment).isoformat()
 
 
