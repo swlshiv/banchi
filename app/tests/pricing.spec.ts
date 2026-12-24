@@ -2731,15 +2731,18 @@ test('a downloaded file that takes held cards off says it takes them off, never 
 const TAKE_OFF_ONLY: { over: NonNullable<Parameters<typeof sendSummary>[0]>; says: string[] }[] = [
   {
     over: { state: 'unknown', published_at: null, held: true, check_after: '2026-09-24T12:17:00+00:00' },
-    says: ['TCGplayer has not confirmed the take-off of 1 copy.', 'It may have gone.'],
+    says: ['TCGplayer has not confirmed the take-off of 1 copy of Thievul.', 'It may have gone.'],
   },
-  { over: { state: 'written', kind: 'download', published_at: null }, says: ['A file that takes 1 copy off is written, not confirmed at TCGplayer'] },
-  { over: { state: 'waiting' }, says: ['TCGplayer accepted: 1 copy is off.'] },
+  { over: { state: 'written', kind: 'download', published_at: null }, says: ['A file that takes 1 copy of Thievul off is written, not confirmed at TCGplayer'] },
+  { over: { state: 'waiting' }, says: ['TCGplayer accepted: 1 copy of Thievul is off.'] },
+  /* TWO CARDS ARE NAMED BY NEITHER: one name over two cards' copies would be false. */
+  { over: { state: 'waiting', taken_off: 2, taken_off_names: ['Thievul', 'Pikachu'] }, says: ['TCGplayer accepted: 2 copies are off.'] },
   { over: { state: 'checked', check: { export: 'live.csv', found: 0, expected: 0, missing: [] } }, says: ['Banchi checked TCGplayer after your last take-off.'] },
 ]
 for (const only of TAKE_OFF_ONLY) {
-  test(`a take-off alone, ${only.over.state}, counts the copies coming off and never says 0 copies`, async ({ page }) => {
-    const sent = sendSummary({ copies: 0, prices: 0, taken_off: 1, checked_at: new Date().toISOString(), ...only.over })
+  const cards = Array.isArray(only.over.taken_off_names) ? ' of two cards' : ''
+  test(`a take-off alone, ${only.over.state}${cards}, counts the copies coming off and never says 0 copies`, async ({ page }) => {
+    const sent = sendSummary({ copies: 0, prices: 0, taken_off: 1, taken_off_names: ['Thievul'], checked_at: new Date().toISOString(), ...only.over })
     await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sent] }) })
     const card = page.locator('.send-standing')
     for (const sentence of only.says) await expect(card).toContainText(sentence)
@@ -9779,6 +9782,10 @@ for (const failure of [
     await expect.poll(() => readAfterWrite(sent, 'POST', TAKE_OFF_PATH, '/pipeline/sends/owed'), {
       message: `the take-off that failed with ${failure.label} is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it`,
     }).toBe(true)
+    /* A TAKE-OFF IS A SEND: the status holds its receipt, and reading it is what sets its check's timer. */
+    await expect.poll(() => readAfterWrite(sent, 'POST', TAKE_OFF_PATH, '/pipeline/sends'), {
+      message: `the take-off that failed with ${failure.label} is followed by a read of the send status: no GET /pipeline/sends reached the server after it`,
+    }).toBe(true)
   })
 }
 
@@ -9873,10 +9880,10 @@ test('reread follow-on: one of two accepted take-offs keeps its answer once the 
   expect(shown.join(' '), 'the accepted answer for Thievul is gone once the owed list is read again without it').toContain('TCGplayer accepted: 2 copies')
 })
 
-/* THE UNCONFIRMED ANSWER THROUGH THE OWED RE-READ. A 5xx may have committed (D73), so the owed list is read again after it. An answer stands
-   only while the list still lists its entry: a re-read that drops the entry says TCGplayer no longer owes it, so the line that says
-   the take-off was not confirmed and the head's count of its copies must not stay. Each case answers the press with a 5xx, then the owed read. */
-test('reread follow-on: a lone 5xx take-off the owed read drops shows no unconfirmed line and no Try again', async ({ page }) => {
+/* THE UNCONFIRMED ANSWER THROUGH THE OWED RE-READ. A 5xx may have committed (D73), so the owed list is read again after it. A take-off the
+   server holds leaves that list, so the named line stays (a press is never answered with nothing), offers no second press, and the head no
+   longer counts its copies as listed. Each case answers the press with a 5xx, then the owed read. */
+test('reread follow-on: a lone 5xx take-off the owed read drops keeps its unconfirmed line, with no Try again', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const owedRead = gate()
   const wire = await open(page, { takeOffsOwed: [THIEVUL], takeOffsOwedAfterPress: [], takeOff: () => TAKE_OFF_5XX, onOwedAfterPress: owedRead.open })
@@ -9890,9 +9897,9 @@ test('reread follow-on: a lone 5xx take-off the owed read drops shows no unconfi
   }).toBe(true)
   await expect(page.getByText(AS_OF), 'the header is read again once the owed list has been read').not.toHaveText(headerBefore ?? '')
   await expect(
-    page.locator(OWED_SHOWN).filter({ hasText: 'did not confirm the take-off of Thievul' }),
-    'the owed read dropped Thievul, so the line must not still say its take-off was not confirmed',
-  ).toHaveCount(0)
+    page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer did not confirm the take-off of Thievul, so it may have gone.' }),
+    'the owed read dropped Thievul, so the line that answers the press must stay and name it',
+  ).toHaveCount(1)
   await expect(page.locator('.send-owed').getByRole('button', { name: 'Try again' }), 'the owed read dropped Thievul, so no Try again is offered for it').toHaveCount(0)
 })
 
@@ -9918,6 +9925,10 @@ test('reread follow-on: one of two 5xx take-offs the owed read drops is not coun
     head,
     'the owed read dropped Thievul, so the head counts only Pikachu\'s one copy, never Thievul\'s two',
   ).toContainText('TCGplayer still lists 1 copy')
+  await expect(head, 'the head says the dropped copies may have gone').toContainText('TCGplayer did not confirm the take-off of 2 copies, so they may have gone.')
+  const row = owed.locator('.send-names li', { hasText: 'Thievul' })
+  await expect(row, 'the dropped card keeps its row').toContainText('Not confirmed')
+  await expect(row.getByRole('button', { name: 'Try again' }), 'a card the list no longer holds takes no second press').toHaveCount(0)
 })
 
 test('reread follow-on: a 5xx take-off the owed read still lists keeps its unconfirmed line and Try again', async ({ page }) => {
