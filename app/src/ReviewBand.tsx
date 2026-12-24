@@ -110,7 +110,7 @@ export function ReviewBand({
     restartKey: keys === null ? null : keys.join(','),
   })
   /* A Start or a release in the runs sheet moves what is locked: the band reads again at once (D73). */
-  useRereadOnWrite(async () => refresh())
+  useRereadOnWrite(async () => undefined)
 
   /* Open review rows in scope; with no named scope every open row counts. A card with one counts here and nowhere else.
      The parent's own queue read is the answer (`reviewKeys`), so a visit and an answered card cost no read here. Only the
