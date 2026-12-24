@@ -316,7 +316,7 @@ _INDEXES = (
     # D219: `PriceArchive.for_sku` filters on `sku`, and a table this
     # never deletes from grows without bound, so a scan-per-lookup would only get worse.
     ("price_history", "sku"),
-    # `PriceArchive.summary_for_sku`'s lookup (Holdings): one indexed read per on-hand SKU.
+    # `PriceArchive.holding_of`'s lookup (Holdings): one indexed read per on-hand SKU.
     ("price_history_summary", "sku"),
     # D320: `Slabs.snapshots_for` filters on the slab's cert.
     ("slab_snapshots", "cert"),

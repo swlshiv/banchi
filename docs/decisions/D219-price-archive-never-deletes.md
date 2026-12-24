@@ -94,7 +94,7 @@ table, not a cache, by D189's argument, and no RAM is held while Banchi idles.
 `price_history_summary` holds one row per `(sku, range)`, with that range's `(start, market,
 width_days)` points ascending. `PriceArchive.upsert` merges into it in the same
 `Store().write()` transaction as the buckets. Schema 14 builds it once, under the lock, from
-`price_history`. `PriceArchive.summary_for_sku` is the indexed read `pipeline/holdings.py` uses.
+`price_history`. `PriceArchive.holding_of` is the indexed read `pipeline/holdings.py` uses.
 Measured, 162k rows and 2,500 on-hand SKUs: 2288 ms to 242 ms, response byte-identical. The
 never-delete rule is unchanged: the merge only adds or replaces a start.
 The one-time build holds the store lock for about 1.4 s. The first open takes about 3.35 s on a 162k-row archive. So captures queue behind it and do not fail (30 s lock timeout), and the build stays inside the lock by design.
