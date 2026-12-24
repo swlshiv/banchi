@@ -866,6 +866,15 @@ export function RunsComposer({
     void doQuote()
   }, [open, scoped, stage, quote, busy, doQuote, free, matchReady])
 
+  /* Whether the dialog is on screen when a held start answers. */
+  const onScreen = useRef(false)
+  useEffect(() => {
+    onScreen.current = open
+    return () => {
+      onScreen.current = false
+    }
+  }, [open])
+
   const doStart = () =>
     guard('start', async () => {
       /* THE RUNS LIST IS RE-READ WHATEVER THE START CAME TO (`afterWrite`, D73): a start the server failed may still have started a run. `RunPanel` registers that read. */
@@ -883,11 +892,14 @@ export function RunsComposer({
       const first = answer.started[0]
       if (first !== undefined) {
         onStarted(first.run)
-        toast({
-          kind: 'ok',
-          title: `${runLabel(first, boxes) ?? line} started`,
-          body: `${money(quote?.total.estimate_usd ?? quote?.total.ceiling_usd)} (${nounCount(quote?.total.to_send ?? 0, 'card')})`,
-        })
+        /* The open dialog's own Started stage says it. */
+        if (!onScreen.current) {
+          toast({
+            kind: 'ok',
+            title: `${runLabel(first, boxes) ?? line} started`,
+            body: `${money(quote?.total.estimate_usd ?? quote?.total.ceiling_usd)} (${nounCount(quote?.total.to_send ?? 0, 'card')})`,
+          })
+        }
       }
     })
 

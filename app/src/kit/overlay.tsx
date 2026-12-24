@@ -6,6 +6,7 @@ import { Button, IconButton, useLeave } from './index'
 import { usePageRoute } from './Page'
 import { setSheetOpen } from '../server'
 import { closeSheet, useOpenSheet, type OpenSheet } from './sheets'
+import { keepToastsOff } from './toast'
 import { isEditableTarget } from '../keys'
 import './dialog.css'
 
@@ -84,6 +85,12 @@ function restack(from: number): void {
 
 function isTop(root: HTMLElement): boolean {
   return stack[stack.length - 1] === root
+}
+
+/** Tells the toast stack which dialog or sheet is on top, after the layers change. The drawer is the
+ *  shell's own, on the far side of the window from the stack. */
+function keepToastsOffTop(): void {
+  keepToastsOff([...stack].reverse().find((root) => root.matches('.bn-dialog, .bn-sheet:not(.bn-drawer)')) ?? null)
 }
 
 /** `.bn-scrim`/`.bn-dialog`'s own z-index (kit.css) — the floor a layer's inline z-index never
@@ -267,9 +274,11 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
      * still lands above whatever was already open, without the count ever growing unbounded
      * across a long session. */
     restack(at)
+    keepToastsOffTop()
     return () => {
       const at = stack.lastIndexOf(root)
       if (at >= 0) stack.splice(at, 1)
+      keepToastsOffTop()
       if (scrimEl !== null) {
         const sat = scrimmedStack.lastIndexOf(root)
         if (sat >= 0) scrimmedStack.splice(sat, 1)

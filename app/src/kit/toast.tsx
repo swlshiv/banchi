@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon, type IconName } from './Icon'
 import { IconButton } from './index'
 
@@ -180,13 +180,143 @@ export function ToastLine({ current, states }: { readonly current: string; reado
   )
 }
 
+/* ---- the stack keeps off a dialog -------------------------------------------------------------
+   A refusal stays until dismissed, so it must not stand on the title or the buttons of the dialog or
+   sheet on top. The stack is never moved in the tree (that restarts each drain bar and reads each alert
+   again) and takes no room in the dialog (that moves its buttons). It stays in its corner while the
+   corner crosses no part of the panel. Otherwise it stands over the panel's body, right above the foot,
+   as one cell (kit.css `.bn-toasts[data-over]`), and the body gets as much extra scroll at its end. */
+
+const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
+const FOOT = '.bn-overlay-foot, .inv-dialog-foot, .runs-composer-foot'
+/** Between the stack and what it stands above, and between it and the panel's side. */
+const GAP = 8
+const SIDE = 16
+
+/** The dialog or sheet on top, as the overlay stack tells it (`kit/overlay.tsx`). */
+let panelOnTop: HTMLElement | null = null
+const panelWatchers = new Set<(panel: HTMLElement | null) => void>()
+/** The panel the stack was last put over. */
+let stoodOver: HTMLElement | null = null
+
+export function keepToastsOff(panel: HTMLElement | null): void {
+  panelOnTop = panel
+  for (const watcher of panelWatchers) watcher(panel)
+}
+
+function crosses(a: DOMRect, b: DOMRect): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+/** Extra scroll at the end of a body that scrolls, which never changes its size. It never shrinks past
+ *  where the scroll stands, so a toast that goes moves nothing. */
+function makeRoom(body: HTMLElement | null, wanted: number): void {
+  if (body === null || !/auto|scroll/.test(getComputedStyle(body).overflowY)) return
+  const content = document.createRange()
+  content.selectNodeContents(body)
+  const end = content.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + parseFloat(getComputedStyle(body).paddingBottom)
+  const room = Math.max(wanted, body.scrollTop + body.clientHeight - end, 0)
+  if (room === 0 && body.dataset.bnToastRoom === undefined) return
+  body.dataset.bnToastRoom = ''
+  body.style.setProperty('--bn-toast-room-top', `${end}px`)
+  body.style.setProperty('--bn-toast-room', `${room}px`)
+}
+
+function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void {
+  /* Once over a panel the stack stays there until the panel goes, so a dismissed toast uncovers the
+     next one in the same place. */
+  const stays = stack !== null && stack.dataset.over !== undefined && stoodOver === panel
+  stack?.removeAttribute('data-over')
+  stack?.removeAttribute('style')
+  if (panel === null) return
+  const body = panel.querySelector<HTMLElement>(BODY)
+  const bounds = panel.getBoundingClientRect()
+  if (stack === null || (!stays && !crosses(stack.getBoundingClientRect(), bounds))) {
+    makeRoom(body, 0)
+    return
+  }
+  /* The window's usable right and bottom edges, without a scrollbar's gutter. Inline, so it wins over
+     each screen's own place for the stack. */
+  Object.assign(stack.style, { position: 'fixed', inset: 'auto 0 0 auto' })
+  const edge = stack.getBoundingClientRect()
+  stack.dataset.over = ''
+  stoodOver = panel
+  stack.style.right = `${edge.right - bounds.right + SIDE}px`
+  stack.style.width = `${Math.min(380, bounds.width - 2 * SIDE)}px`
+  const stand = (above: number) => {
+    stack.style.bottom = `${edge.bottom - above + GAP}px`
+    return stack.getBoundingClientRect()
+  }
+  const floor = Math.min(panel.querySelector(FOOT)?.getBoundingClientRect().top ?? bounds.bottom, bounds.bottom)
+  let at = stand(floor)
+  const ceiling = body?.getBoundingClientRect().top ?? bounds.top
+  /* A button or a tick box of the body that stands in that place lifts the stack above it, lowest first. */
+  const presses = [...(body?.querySelectorAll('.bn-btn, .bn-check') ?? [])].map((el) => el.getBoundingClientRect()).sort((a, b) => b.top - a.top)
+  for (const press of presses) {
+    if (press.height > 0 && crosses(at, press) && press.top - GAP - at.height >= ceiling) at = stand(press.top)
+  }
+  /* A body too short to hold it would put it on the title. One cell is low enough for the corner under
+     most short dialogs: it goes back there when that is clear. */
+  if (at.top < ceiling) {
+    const over = stack.style.cssText
+    stack.removeAttribute('style')
+    if (!crosses(stack.getBoundingClientRect(), bounds)) {
+      makeRoom(body, 0)
+      return
+    }
+    stack.style.cssText = over
+  }
+  makeRoom(body, floor - at.top)
+}
+
+/** Places the stack again when its list changes, when the panel on top or what it holds changes size,
+ *  and when the window does. Never on a scroll. */
+function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
+  const [panel, setPanel] = useState(panelOnTop)
+  useLayoutEffect(() => {
+    panelWatchers.add(setPanel)
+    setPanel(panelOnTop)
+    return () => {
+      panelWatchers.delete(setPanel)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const place = () => standClear(stack.current, panel)
+    place()
+    if (panel === null) return
+    const seen = new Set<Element>()
+    const sizes = new ResizeObserver(place)
+    const watch = () => {
+      for (const el of [panel, ...panel.children, ...(panel.querySelector(BODY)?.children ?? [])]) {
+        if (seen.has(el)) continue
+        seen.add(el)
+        sizes.observe(el)
+      }
+    }
+    watch()
+    const content = new MutationObserver(() => {
+      watch()
+      place()
+    })
+    content.observe(panel, { childList: true, subtree: true })
+    window.addEventListener('resize', place)
+    return () => {
+      sizes.disconnect()
+      content.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [stack, panel, list])
+}
+
 const ICONS: Record<ToastKind, IconName> = { receipt: 'undo', status: 'info', ok: 'check', refusal: 'alert' }
 
 export function Toaster() {
   const list = useToasts()
+  const stack = useRef<HTMLDivElement | null>(null)
+  useStandClear(stack, list)
   if (list.length === 0) return null
   return (
-    <div className="bn-toasts" aria-live="polite">
+    <div ref={stack} className="bn-toasts" aria-live="polite">
       {list.map((t) => (
         <div key={t.id} className={`bn-toast bn-toast-${t.kind}${t.tone === 'danger' ? ' bn-toast-fault' : ''}`} role={t.kind === 'refusal' ? 'alert' : 'status'} data-leaving={t.leaving ? 'true' : undefined} aria-hidden={t.leaving ? true : undefined}>
           <Icon name={t.icon ?? ICONS[t.kind]} size={16} className="bn-toast-icon" />
