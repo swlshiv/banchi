@@ -135,6 +135,23 @@ def check_weekly_recheck_asks_only_the_old_no_photo(checks: Checks) -> None:
         checks.equal(again.asked, [], "a second look at once asks nothing")
 
 
+def check_prepare_progress_counts_sets(checks: Checks) -> None:
+    checks.note("")
+    checks.note("PREPARE PROGRESS — the figure the screen reads as sets counts sets, not printings")
+    with isolated_home():
+        stock = _Catalog({name: [(f"{name}{i}", f"Card {name}{i}", f"{name}-u{i}") for i in range(3)] for name in ("a", "b")})
+        urls = {f"{name}-u{i}" for name in ("a", "b") for i in range(3)}
+        seen: list = []
+        with mock.patch.object(match, "_session", lambda *_a, **_k: _Embedder()), quiet(), match.Index() as index:
+            report = match.build_index(
+                index, [("pokemon", "a"), ("pokemon", "b")], stock, model=_model(), fetch=_fetcher(urls), workers=1,
+                progress=lambda done, total, _name: seen.append((done, total)),
+            )
+        checks.equal(report.embedded, 6, "(precondition) six printings are read, in two sets")
+        checks.equal({total for _done, total in seen}, {2}, "the total is the number of sets")
+        checks.equal([done for done, _total in seen], [0, 0, 1, 1, 1, 2], "a set counts when its last printing is read")
+
+
 def check_cut_prepare_keeps_a_no_photo_answer(checks: Checks) -> None:
     checks.note("")
     checks.note("PHOTO RECHECK — a Prepare with no network does not unsay that a printing has no photo")
@@ -595,6 +612,7 @@ def check_recheck_guards(checks: Checks) -> None:
 
 CHECKS = (
     check_weekly_recheck_asks_only_the_old_no_photo,
+    check_prepare_progress_counts_sets,
     check_cut_prepare_keeps_a_no_photo_answer,
     check_recent_check_asks_nothing,
     check_gained_photo_is_matchable_and_retried,

@@ -4027,6 +4027,23 @@ test('a prepared reader says how many stock photos it holds, and the quote is op
   await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
 })
 
+for (const [unresolved, said] of [
+  [1, 'The card list for 1 set could not be read. Press Refresh stock photos to try again.'],
+  [3, 'The card lists for 3 sets could not be read. Press Refresh stock photos to try again.'],
+  [0, null],
+] as const) {
+  test(`the sets line after a Prepare that could not read ${unresolved} of the card lists`, async ({ page }) => {
+    await open(page, {
+      matchState: { progress: { state: 'done', phase: 'fingerprints', done: 3, total: 3, message: '', unresolved } },
+    })
+    await atReading(page, 9, 'free')
+    const line = page.locator('.runs-match-ready')
+    await expect(line).toContainText('stock photos read')
+    if (said === null) await expect(line).not.toContainText('could not be read')
+    else await expect(line).toContainText(said)
+  })
+}
+
 test('a ready reader that is refreshing shows no one-time setup', async ({ page }) => {
   await open(page, {
     matchState: { running: true, progress: { state: 'running', phase: 'fingerprints', done: 1, total: 3, message: '' } },
