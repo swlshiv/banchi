@@ -7651,7 +7651,13 @@ def do_product_history(sku: str) -> dict:
             "A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.",
         ) from None
     except pricehistory.NotResolvable as exc:
-        raise PipelineRefusal(HTTPStatus.CONFLICT, "history_unresolved", str(exc)) from None
+        # The reader's own words name its mirror and its files, so they go to the log, not the screen.
+        files.log_cause("price mirror", exc)
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "history_unresolved",
+            "Banchi could not match this card to a price listing.",
+        ) from None
 
     ranges = [
         _history_series(reading.series[r])
@@ -8551,36 +8557,41 @@ def do_price_facts(sku: str) -> dict:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")
     # ONLY THIS SKU'S OWN RUN LEGS: the runs holding a copy of it, and nothing of any other run, so the
     # cost does not grow with the store.
+    # A STORE THAT CANNOT BE READ IS A REFUSAL, NEVER AN EMPTY ANSWER: empty values read on the screen
+    # as "no price has been read" and "no sale is saved", and neither is known here.
     try:
-        snapshot: Optional[Snapshot] = Store().read()
-    except (files.StoreError, OSError, ValueError, TypeError):
-        snapshot = None
-    reading = None if snapshot is None else snapshot.readings.entries.get(sku)
-    saved = pricerefresh.read_trends().get(sku) or {}
+        snapshot: Snapshot = Store().read()
+        saved = pricerefresh.read_trends(strict=True).get(sku) or {}
+    except (files.StoreError, OSError, ValueError, TypeError, AttributeError) as exc:
+        files.log_cause("price facts", exc)
+        raise PipelineRefusal(
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            "store_unavailable",
+            "The saved prices and sales could not be read.",
+        ) from None
+    reading = snapshot.readings.entries.get(sku)
     row = None
     ledger: Optional[UnsentLedger] = None
-    if snapshot is not None:
-        legs = {str(card.run) for card in snapshot.inventory.copies_on_hand(sku) if card.run}
-        # THE READING'S OWN RUN IS A LEG TOO: a copy no run has claimed yet still has a reading from
-        # a run table, and its read time is that table's export second, the one the worklist row
-        # carries, never the join's own moment (the table's mtime).
-        if reading is not None and reading.kind == store_readings.KIND_RUN:
-            legs.add(str(reading.source))
-        legs = sorted(legs)
-        tables: List[Tuple["run_files.Run", dict]] = []
-        for leg in legs:
-            try:
-                directory = _open_run(leg)
-                parsed = json.loads((directory / run_files.PRICING).read_text("utf-8"))
-            except (PipelineRefusal, OSError, ValueError):
-                continue
-            mine = [one for one in parsed.get("skus") or [] if str(one.get("sku")) == sku]
-            if not mine:
-                continue
-            row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
-            tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
-        if tables:
-            ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
+    legs = {str(card.run) for card in snapshot.inventory.copies_on_hand(sku) if card.run}
+    # THE READING'S OWN RUN IS A LEG TOO: a copy no run has claimed yet still has a reading from
+    # a run table, and its read time is that table's export second, the one the worklist row
+    # carries, never the join's own moment (the table's mtime).
+    if reading is not None and reading.kind == store_readings.KIND_RUN:
+        legs.add(str(reading.source))
+    tables: List[Tuple["run_files.Run", dict]] = []
+    for leg in sorted(legs):
+        try:
+            directory = _open_run(leg)
+            parsed = json.loads((directory / run_files.PRICING).read_text("utf-8"))
+        except (PipelineRefusal, OSError, ValueError):
+            continue
+        mine = [one for one in parsed.get("skus") or [] if str(one.get("sku")) == sku]
+        if not mine:
+            continue
+        row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
+        tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
+    if tables:
+        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
     at = None if reading is None else int(reading.at)
     prices = None if reading is None else {
         "market": reading.market,
@@ -8615,6 +8626,8 @@ def do_price_facts(sku: str) -> dict:
         },
         "days": saved.get("days") or [],
         "facts": saved.get("facts") or {},
+        # THE CARD'S SALES HISTORY WAS READ, so no sale in `days` means none sold.
+        "sales_read": "facts" in saved,
     }
 
 

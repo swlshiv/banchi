@@ -192,6 +192,11 @@ export function useScreenKeys(onKey: (event: KeyboardEvent) => void, rules: Scre
   useLayoutEffect(() => listenScreenKeys((event) => latest.current(event), first.current), [])
 }
 
+/** True while every dimmed layer the stack can shade is open, so the shell opens no further one. */
+export function layersFull(): boolean {
+  return scrimmedStack.length >= MAX_LAYER_DEPTH
+}
+
 export type OverlayLayerOptions = {
   /** The layer is open. */
   readonly active: boolean
