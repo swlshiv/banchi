@@ -8320,13 +8320,14 @@ def _game_lookup(card) -> Tuple[str, dict]:
 
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
-#: card's own run, because a run's fetch may ask only for the sets of its cards. It names the Match step, because
-#: the button is inside it and a matched run keeps it shut.
+#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's date and not
+#: its name, so the date is what to pick by. It names the Match step, because the button is inside it and a matched
+#: run keeps it shut.
 def _sku_unknown_remedy(cards: int = 1) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
     return (
-        f"On Review, open Past Runs, pick {whose} run, open Match, press Fetch from TCGplayer, then try again. "
-        f"{holder} Details on Inventory name its run."
+        f"On Review, open Past Runs, pick the run with the date in {whose} run name, open Match, press Fetch from "
+        f"TCGplayer, then try again. {holder} Details on Inventory name its run."
     )
 
 
@@ -9176,6 +9177,8 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
             # it as present-or-null and never for its contents: both members are legitimately
             # null for a card that had no answer before this one, which is most of them.
             "restores_to": None if held else restores_to,
+            # The name Inventory holds now, so a later notice names what its search finds.
+            "name": _card_name(snapshot.inventory, int(box), int(index)),
             # Reported the way undo reports what it removed, and for the same reason: a
             # write says what it touched. Both true is the entry-in-both-queues case, which
             # is worth seeing rather than smoothing over — and it is the case the client
@@ -9336,6 +9339,8 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
             # no listing hold can stand on it. Stated as a field anyway so one client shape reads
             # this route and the answer route alike.
             "reversible": True,
+            # The name Inventory holds for the card, which the photo's read may not be.
+            "name": _card_name(snapshot.inventory, int(box), int(index)),
         }
 
 
@@ -10752,6 +10757,7 @@ def do_review_group_answer(payload: dict) -> dict:
                     "restores_to": restores_to,
                     "review_cleared": cleared[queues.MAIN],
                     "parked_cleared": cleared[queues.PARKED],
+                    "name": _card_name(snapshot.inventory, int(target["box"]), int(target["index"])),
                 }
             )
 
@@ -11469,6 +11475,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
             # null after a reversal. The history line is where a reversed retirement's
             # reason survives.
             "reason": card.retire_reason,
+            "name": _card_name(snapshot.inventory, int(box), int(index)),
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
 

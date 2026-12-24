@@ -84,8 +84,8 @@ No item needs the owner. Each one follows the lane brief or a repo rule.
    were answered. The notice above it keeps today's words.
 
 10. **The listing that is not on file** (`sku_unknown`). Words: "That listing is in no export on this Mac. Nothing was
-    written. On Review, open Past Runs, pick the card's run, open Match, press Fetch from TCGplayer, then try again.
-    The card's Details on Inventory name its run." A refused group says it once for all its cards, and names each card
+    written. On Review, open Past Runs, pick the run with the date in the card's run name, open Match, press Fetch
+    from TCGplayer, then try again. The card's Details on Inventory name its run." A refused group says it once for all its cards, and names each card
     with its box. It draws Reload the Queue only where a card is also stale, which the reply says in `data.stale`.
     Change the sentence where the server makes it (`_row_for_bind` and `_bind_identity`), so each screen and the group
     refusal lose the number. "What the server said" then holds the code alone.
