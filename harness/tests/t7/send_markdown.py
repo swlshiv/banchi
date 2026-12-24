@@ -3643,7 +3643,7 @@ def _check_bought_empty_reason(checks: Checks) -> None:
             run_dir, _ = seam_run(checks, held, live={ARTICUNO_SKU: 0}, market=market)
             _open_order(ARTICUNO_SKU, 4, "O-ALL", _ORDERED_BEFORE)
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-            _, refused = attempt(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+            _, refused = attempt(lambda name=run_dir.name: send_routes.do_send({"runs": [name], "confirm": True}))
             said = str(refused)
             empty = (getattr(refused, "data", None) or {}).get("empty") or {}
             checks.equal(getattr(refused, "code", None), code, f"AN EMPTY PRESS ({label}): the code")
