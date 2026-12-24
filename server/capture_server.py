@@ -18201,20 +18201,16 @@ def _install_failures() -> List[str]:
     try:
         build = json.loads(files.REPO_ROOT.joinpath(*files.APP_BUILD_PATH).read_text("utf-8"))
         if build.get("verdict") == "install-failed":
-            found.append(
-                "The screens are old: installing what the app needs failed. "
-                "Restart the app on the Mac once the network is back."
-            )
+            found.append("The screens are old: installing what the app needs failed.")
     except (OSError, ValueError, AttributeError):
         pass
     try:
         if files.REPO_ROOT.joinpath(*files.PIP_OWED_PATH).read_text("utf-8").startswith("failed"):
-            found.append(
-                "A newer part of the server could not be installed, so it runs on the older one. "
-                "Restart the app on the Mac once the network is back."
-            )
+            found.append("A newer part of the server could not be installed, so it runs on the older one.")
     except OSError:
         pass
+    if found:
+        found.append("Restart the app on the Mac once the network is back.")
     return found
 
 

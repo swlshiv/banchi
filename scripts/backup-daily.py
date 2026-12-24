@@ -186,7 +186,7 @@ def keep_earlier(dst, dest_root):
 
 def copy_answers(source_root, dest_root):
     """(copied, bad). Unlike a photograph these change, so a changed one replaces its copy and the replaced
-    copy is kept (`keep_earlier`). Judged by `stat` alone, as `copy_tree` judges."""
+    copy is kept (`move_in`'s `keep_under`). Judged by `stat` alone, as `copy_tree` judges."""
     copied = 0
     bad = []
     for src in answer_files(source_root, bad):
@@ -197,24 +197,27 @@ def copy_answers(source_root, dest_root):
                 d = dst.stat()
                 if d.st_size == s.st_size and abs(d.st_mtime_ns - s.st_mtime_ns) < SLACK_NS:
                     continue
-                keep_earlier(dst, dest_root)
-            move_in(src, dst)
+            move_in(src, dst, keep_under=dest_root)
             copied += 1
         except OSError:
             bad.append(src)
     return copied, len(bad)
 
 
-def move_in(local, dst, replace=True):
+def move_in(local, dst, replace=True, keep_under=None):
     """Copy a finished local file beside `dst` and rename it into place: a reader never sees half a file.
     `replace=False` never touches an existing `dst` (the check and the rename are not atomic together, which
-    the run's lock covers). Returns whether `dst` was written."""
+    the run's lock covers). With `keep_under`, the old `dst` is moved by `keep_earlier` only after the new
+    copy is whole, so a source that cannot be read or a full destination leaves it where it is. Returns
+    whether `dst` was written."""
     if not replace and dst.exists():
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".tmp")
     try:
         shutil.copy2(local, tmp)
+        if keep_under is not None and dst.exists():
+            keep_earlier(dst, keep_under)
         os.replace(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)

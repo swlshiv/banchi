@@ -381,14 +381,13 @@ def _sync(root: Path, confirm: bool, fetch: bool, notes: List[str]) -> Verdict:
     if local_main is None:
         return _quiet("no-local-main")
 
-    if fetch:
-        # OPT-IN, AND THE DEFAULT IS OFF FOR A MEASURED REASON. Two of the three callers are on
-        # a path where a network call that hangs is the whole cost: a SessionStart hook and a
-        # supervisor tick. Neither needs one — every `make merge` fetches before it moves
-        # anything, so the `origin/main` this clone holds is current the moment it matters. The
-        # deliberate `--fetch` is for a person who wants to ask the network first.
-        if not _git(subject, "fetch", "origin", timeout=120.0).ok:
-            notes.append("  origin could not be read (git fetch failed), so origin/main here may be old.")
+    # FETCH IS OPT-IN, AND THE DEFAULT IS OFF FOR ONE REASON. Two of the three callers are
+    # on a path where a network call that hangs is the whole cost: a SessionStart hook and a
+    # supervisor tick. Neither needs one — every `make merge` fetches before it moves anything, so
+    # the `origin/main` this clone holds is current the moment it matters. The deliberate `--fetch`
+    # is for a person who wants to ask the network first.
+    if fetch and not _git(subject, "fetch", "origin", timeout=120.0).ok:
+        notes.append("  origin could not be read (git fetch failed), so origin/main here may be old.")
 
     origin_main = _rev(subject, ORIGIN_MAIN_REF)
     if origin_main is None:

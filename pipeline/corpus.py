@@ -189,7 +189,7 @@ class Corpus:
         for name, held in (("policy", policy), ("skus", priced)):
             if not isinstance(held, dict):
                 raise decisions_mod.MalformedDecisions(
-                    f"The price settings are not in a shape Banchi reads: the {name} part is not a list of entries."
+                    f"The price settings are not in a shape Banchi reads: the {name} part does not give each entry a name."
                 )
         answers: Dict[str, Answer] = {}
         for sku, row in priced.items():

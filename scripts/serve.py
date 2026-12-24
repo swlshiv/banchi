@@ -1571,7 +1571,9 @@ class Supervisor:
         return 0
 
     def _reap(self) -> None:
-        """A child that exited without us asking."""
+        """A child that exited without us asking, and one that came up later than the wait for it."""
+        if self.capture is not None and not self.capture_started and not self.giving_up:
+            self._note_late_ready()
         if self.capture is not None and self.capture.poll() is not None:
             code = self.capture.returncode
             log(f"capture server exited ({code}).")
@@ -1622,6 +1624,16 @@ class Supervisor:
         else:
             log("capture server did not come back up:")
             self._tail(CAPTURE_LOG)
+
+    def _note_late_ready(self) -> None:
+        """A start slower than `READY_SECONDS` was logged as no answer, so the log says when it does
+        come up. `lsof` runs only once the port answers."""
+        if self.capture.poll() is not None:
+            return
+        port = ports.capture_port(self.root)
+        if port_answering(port) and _holds_port(port, self.capture.pid):
+            self.capture_started = time.time()
+            log(f"capture server ready on :{port} (pid {self.capture.pid}), later than {READY_SECONDS:.0f}s")
 
     def _note_exit(self) -> None:
         """Count this death only if it was a FAST one, which is what the limit is about.
