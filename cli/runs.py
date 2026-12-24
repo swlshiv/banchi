@@ -27,6 +27,8 @@ from pipeline import games
 from store import clock, files, photos
 
 MANIFEST = "manifest.json"
+# What a run printed, as the Runs screen shows it. The app's child prints into it; a resume appends.
+CONSOLE = "console.log"
 # The per-run flock a manifest write holds. Apart from any press's own lock (`match.lock`): this one guards one read-modify-write.
 MANIFEST_LOCK = "manifest.lock"
 IDENTIFICATIONS = "identifications.json"

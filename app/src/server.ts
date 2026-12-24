@@ -303,6 +303,8 @@ export type Failure = {
   message: string
   /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
   title?: string
+  /** The server's own words, where `message` is a screen's sentence in their place. Drawn behind "What the server said". */
+  detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
    *  same press will get again. Optional, so a failure a screen builds by hand still types. */
@@ -381,6 +383,12 @@ export const ROW_CONTROL_SEEN = { sale: '$', undo: 'hooked arrow', retire: 'lidd
 export function unconfirmedCopyMove(name: string, place: string | null): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
   return unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`)
+}
+
+/** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
+ *  press, so a touch screen has one. `place` is where the move put the card. */
+export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
+  return unconfirmedWrite('undo', `${name}, ${place}. Press Try Again. A card that already went back is not moved twice.`)
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -4355,8 +4363,9 @@ export async function walkPlan(keys: readonly string[], cost?: string): Promise<
  * being stored with the extra fields trimmed.
  *
  * A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE and answers `wrote_nothing: true`.
- * Each order is stored on its own: one carrying a SKU on two lines is named in `unread` and the
- * rest are stored. Refusals worth branching on: `orders_required` (an empty list, which is not the
+ * Each order is stored on its own: one that cannot be read or held (a SKU on two lines, a date
+ * that is not one, a number on two entries) is named in `unread` and the rest are stored.
+ * Refusals worth branching on: `orders_required` (an empty list, which is not the
  * same answer as "learned nothing"), `too_many_orders`, and
  * `order_key_invalid`, whose only real cause is a colon in the SOURCE.
  */

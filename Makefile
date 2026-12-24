@@ -482,14 +482,14 @@ check: ci-check
 # `scripts/checks.py` is the one list (`--targets [shard]`); adding a check is one entry there.
 RUN_CHECKS = t="$$(python3 scripts/checks.py --targets $(1))" && $(MAKE) --no-print-directory $$t
 
-# The same list as `check`, from `scripts/checks.py`. CI runs it as six shards, `revert-guard` apart.
+# The same list as `check`, from `scripts/checks.py`. CI runs it as six shards, and the targets with no shard as job steps.
 ci-check:
 	@$(call RUN_CHECKS)
 
 # CI RUNS `ci-check` AS PARALLEL SHARDS (D161, amended): the serial job took 600s on run
 # 36509895299. Each entry's `shard` field in scripts/checks.py names its shard, product first,
-# the guards' self-tests last, balanced by the times that run measured. `revert-guard` has no
-# shard: the `revert-guard` job runs it, one of the jobs `all-jobs-passed` rolls up, and `ci-check` runs it locally.
+# the guards' self-tests last, balanced by the times that run measured. A target with no shard
+# runs as a step of its own job in `checks.yml`, and `ci-check` runs it locally with the rest.
 ci-check-product:
 	@$(call RUN_CHECKS,product)
 
