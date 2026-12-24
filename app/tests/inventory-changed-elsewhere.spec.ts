@@ -6,7 +6,7 @@ import { sealEveryTest, settleAnimations } from './shell'
 import { afterPaint } from './motionSettled'
 import { markNow, watchShifts } from './layoutShift'
 import { changedToast, gate, rectOf, returnToWindow, shiftsSince, showAgain } from './changedElsewhere'
-import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, searchFor, type InventoryStore } from './inventoryWire'
+import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, ordersBody, searchFor, type InventoryStore } from './inventoryWire'
 
 sealEveryTest({ store: true })
 
@@ -44,6 +44,27 @@ for (const width of [1440, 820]) {
     })
   })
 }
+
+/* THE OPEN ORDERS ARE READ ON RETURN TOO. An order fetched elsewhere wants a copy on screen: with no second read the copy
+ * reads as free. The mark is drawn by the press, never by the return. */
+test('an order fetched elsewhere marks the wanted copy after "Show it again"', async ({ page }) => {
+  const first = page.waitForResponse(/\/orders$/)
+  await openInventory(page, rengarStore())
+  await first
+  const claims = page.locator('.card-locations-owner .card-locations-claim')
+  await expect(page.locator('.card-locations-owner .card-locations-row'), 'the walk shows no copy to mark').toHaveCount(1)
+  await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+  await expect(claims, 'a copy is marked before any order wants it').toHaveCount(0)
+
+  const lines = ['9300001', '9300002', '9300003'].map((sku) => ({ sku, outstanding: 1 }))
+  await page.route(/\/orders$/, (route) => route.fulfill({ json: ordersBody([{ number: '90201', lines }]) }))
+  await returnToWindow(page)
+
+  await expect(changedToast(page), 'a return that reads a new order shows no toast').toBeVisible()
+  await expect(claims, 'the return drew the mark with no press').toHaveCount(0)
+  await showAgain(page).click()
+  await expect(claims, 'the press drew no mark on the wanted copy').toHaveCount(1)
+})
 
 /* BOX BROWSE WITH THE MANAGE SHEET OPEN. Another window added a card to box 1. The toast sits left of the
  * sheet, and the box stays as it was until the press. */

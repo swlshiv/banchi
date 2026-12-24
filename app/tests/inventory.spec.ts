@@ -1558,6 +1558,26 @@ test('a failed orders read says so with Try Again, and the press brings the Want
   await expect(again).toHaveCount(0)
 })
 
+test('with the copies search failed too, the orders Try Again stands outside the list that is off', async ({ page }) => {
+  await open(page)
+  const failed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+  let asked = 0
+  await page.route(/\/orders$/, (route) => {
+    asked += 1
+    return route.fulfill(failed)
+  })
+  await page.route(/\/search(\?|$)/, (route) => route.fulfill(failed))
+  await page.reload()
+  await expect(page.locator('.inventory-copies .bn-notice', { hasText: 'The search did not answer' })).toBeVisible()
+  const notice = page.locator('.inventory-copies .bn-notice', { hasText: 'Could not read your orders.' })
+  await expect(notice, 'the failed orders read is not said once beside the copies').toHaveCount(1)
+  const again = notice.locator('button', { hasText: 'Try Again' })
+  expect(await again.evaluate((el) => el.closest('[inert]') === null), 'the orders Try Again is inside the list that is off').toBe(true)
+  const before = asked
+  await again.click()
+  await expect.poll(() => asked, { message: 'Try Again read no orders' }).toBeGreaterThan(before)
+})
+
 test('a copy sold here since the reading is drawn beside it, and headroom follows', async ({
   page,
 }) => {
