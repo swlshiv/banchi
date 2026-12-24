@@ -1042,6 +1042,28 @@ def check_a_name_or_a_persons_answer_blocks_the_retire(checks: Checks) -> None:
                      "and the person's flags are left as they were")
 
 
+def check_run_summary_names_the_retired_cards(checks: Checks) -> None:
+    """What a run retired as empty slots is on its summary, off the manifest and not off the console.
+
+    INTERFACE ASSUMED: `retired_empty`, a list of position keys (`app/tests/run-panel.spec.ts` mocks it).
+    """
+    from cli import runs
+    from server import pipeline_routes
+
+    checks.note("")
+    checks.note("RETIRED CARDS ARE SAID — the run summary names the cards its read retired")
+    with isolated_home() as home:
+        _store_captures(7, 2)
+        caps = _caps(Path(home) / "caps", 7, {1: DARK, 2: CARD})
+        code, _lines = _press(caps, reader=_reader({"7-001.jpg": 0.2}, []))
+        checks.equal(code, 0, "`identify --engine marqo-b` exits 0")
+        checks.equal(_retired_keys(["7/1", "7/2"]), ["7/1"], "control: the press retired one card")
+        run = runs.latest()
+        (run.directory / "console.log").write_text("")
+        checks.equal(pipeline_routes._summary(run.directory).get("retired_empty"), ["7/1"],
+                     "the summary names the retired card, with no console to read it off")
+
+
 def check_quote_counts_what_the_press_retires(checks: Checks) -> None:
     from store import master
 
@@ -1209,6 +1231,7 @@ CHECKS = (
     check_haiku_press_never_sends_an_empty_slot,
     check_dry_run_quote_leaves_the_empty_slot_out,
     check_dark_weak_retires_captured_card,
+    check_run_summary_names_the_retired_cards,
     check_dark_strong_stays_captured,
     check_bright_photograph_is_not_empty,
     check_dark_without_score_stays_in_main,

@@ -5367,6 +5367,19 @@ def check_queue_refresh_command(checks: Checks) -> None:
             )
             return code, lines
 
+        def routed(write: bool) -> dict:
+            """`POST /queues/refresh` with the command run in process, over this case's export."""
+            from unittest import mock
+
+            from server import pipeline_routes
+
+            def in_process(argv, _timeout):
+                code, lines = run_command("--write" in argv)
+                return code, "\n".join(lines)
+
+            with mock.patch.object(pipeline_routes, "_run_sync", in_process):
+                return pipeline_routes.do_queue_refresh({"write": write})
+
         checks.equal(
             open_positions(),
             OPEN_BEFORE,
@@ -5378,6 +5391,11 @@ def check_queue_refresh_command(checks: Checks) -> None:
         stored_before = stored_payloads("queues", {"queue": queues.MAIN})
         code, lines = run_command(write=False)
         checks.equal(code, 0, "the preview exits 0")
+        checks.equal(
+            [line for line in lines if re.search(r"\bD\d{1,3}\b|--write", line)],
+            [],
+            "the preview is read on the Re-Check sheet: no line names a decision id or a terminal flag",
+        )
         checks.ok(
             any(
                 line.startswith("DRY RUN — nothing written. 4 entry(ies) would change.")
@@ -5416,7 +5434,9 @@ def check_queue_refresh_command(checks: Checks) -> None:
         )
 
         # --------------------------------------------------------------- the write
-        code, lines = run_command(write=True)
+        answer = routed(write=True)
+        code, lines = answer["exit_code"], answer["console"].split("\n")
+        checks.equal((answer["ok"], answer["wrote"]), (True, True), "control: a write that changed the store says wrote")
         checks.equal(code, 0, "the write exits 0")
         checks.ok(
             any(line.startswith("written") and "-1 resolved" in line for line in lines),
@@ -5458,6 +5478,12 @@ def check_queue_refresh_command(checks: Checks) -> None:
             open_positions(),
             after,
             "and the open entries after it are the same five",
+        )
+        again = routed(write=True)
+        checks.equal(
+            (again["ok"], again["wrote"]),
+            (True, False),
+            "an Apply that had nothing to write answers that nothing was written",
         )
 
 
