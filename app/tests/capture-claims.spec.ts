@@ -1999,7 +1999,14 @@ for (const [width, height] of [
     const many = {
       boxes: Array.from({ length: 9 }, (_, i) => ({ ...HAND_BOXES.boxes[0]!, box: i + 1, bid: 200 + i, name: `Drawer ${i + 1}` })),
     }
+    let readsOut = 0
+    const isRead = (r: { url: () => string; method: () => string }) => r.method() === 'GET' && /\/boxes$/.test(r.url())
+    page.on('request', (r) => void (readsOut += isRead(r) ? 1 : 0))
+    page.on('requestfinished', (r) => void (readsOut -= isRead(r) ? 1 : 0))
     await open(page, undefined, GAMES, many)
+    // A read still open when `b` is pressed is joined, not sent again, so the failing route below is never asked.
+    await afterPaint(page)
+    await expect.poll(() => readsOut).toBe(0)
     let fail = true
     await page.route(/\/boxes$/, (route) =>
       fail
