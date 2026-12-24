@@ -2027,7 +2027,19 @@ export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[] }> {
  * denial of service you write by accident — and it is why the hook below never sends one.
  */
 export async function search(q: string): Promise<SearchResult> {
-  return (await request(`/search?q=${encodeURIComponent(q)}`, NO_CACHE)) as SearchResult
+  const answer = (await request(`/search?q=${encodeURIComponent(q)}`, NO_CACHE)) as SearchResult
+  for (const group of answer.groups ?? []) for (const copy of group.copies) copy.place ??= unreadPlace(copy.key)
+  return answer
+}
+
+/* `_copy_row` keeps a copy whose place will not render and sends `place: null` for it. This stands in and claims no
+   place: no label, no section, no fraction. `box` and `index` are the store key's two halves, which a write aims by. */
+function unreadPlace(key: string): Place {
+  const [box, index] = key.split('/')
+  return {
+    label: null, box: Number(box), index: Number(index), slot: null, section: null, card: null,
+    box_name: null, section_start: 0, section_end: null, box_total: 0, fraction: null,
+  }
 }
 
 /**

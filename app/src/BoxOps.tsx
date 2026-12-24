@@ -1057,6 +1057,16 @@ export type ClaimPatch = {
   note?: string | null
 }
 
+/** Each claim's name on screen, for the editor's row and for the receipt of a write. */
+export const CLAIM_LABELS: Readonly<Record<keyof ClaimPatch, string>> = {
+  game: 'Game',
+  setHint: 'Set Hint',
+  variant: 'Finish',
+  rarityClaim: 'Rarity',
+  product: 'Product',
+  note: 'Note',
+}
+
 export function ClaimEditor({
   scope,
   scopeLabel,
@@ -1131,6 +1141,11 @@ export function ClaimEditor({
     setArmed((held) =>
       on ? [...held.filter((f) => f !== field), field] : held.filter((f) => f !== field),
     )
+  /* Typing in a text field switches its row on, so Apply never ignores what was typed. */
+  const typed = (field: ClaimField, set: (next: string) => void) => (next: string) => {
+    set(next)
+    arm(field, true)
+  }
 
   /* A ROW THAT IS NOT DRAWN IS NOT ARMED. Arm Product against the code-card game, change the
      game select to Pokemon, and without this the row is gone from the screen while its claim
@@ -1163,7 +1178,7 @@ export function ClaimEditor({
       <p className="boxops-claim-scope">Change claims on {scope}</p>
       <p className="bn-field-hint">Switch a field on to change it. Empty clears it.</p>
 
-      <ClaimRow field="game" label="Game" armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">
+      <ClaimRow field="game" label={CLAIM_LABELS.game} armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">
         <Select
           label="Game"
           value={entries === null ? null : key}
@@ -1173,13 +1188,13 @@ export function ClaimEditor({
         />
       </ClaimRow>
 
-      <ClaimRow field="setHint" label="Set Hint" armed={isArmed('setHint')} onArm={arm} says="leave empty to clear it">
-        <PlainInput value={setHint} onChange={setSetHint} placeholder="ME01" label="Set Hint" mono />
+      <ClaimRow field="setHint" label={CLAIM_LABELS.setHint} armed={isArmed('setHint')} onArm={arm} says="leave empty to clear it">
+        <PlainInput value={setHint} onChange={typed('setHint', setSetHint)} placeholder="ME01" label="Set Hint" mono />
       </ClaimRow>
 
       <ClaimRow
         field="variant"
-        label="Finish"
+        label={CLAIM_LABELS.variant}
         armed={isArmed('variant')}
         onArm={arm}
         says="none chosen clears it, and the ladder infers the finish instead"
@@ -1215,7 +1230,7 @@ export function ClaimEditor({
         )}
       </ClaimRow>
 
-      <ClaimRow field="rarityClaim" label="Rarity" armed={isArmed('rarityClaim')} onArm={arm} says="none chosen clears it">
+      <ClaimRow field="rarityClaim" label={CLAIM_LABELS.rarityClaim} armed={isArmed('rarityClaim')} onArm={arm} says="none chosen clears it">
         {(entry?.rarities ?? []).length === 0 ? (
           <p className="boxops-machine">
             {entry === null ? 'rarities: unread' : `rarities: none for ${entry.display}`}
@@ -1248,7 +1263,7 @@ export function ClaimEditor({
       {!showsProduct ? null : (
         <ClaimRow
           field="product"
-          label="Product"
+          label={CLAIM_LABELS.product}
           armed={isArmed('product')}
           onArm={arm}
           says="which sealed product the stack came out of — none chosen clears it"
@@ -1272,8 +1287,8 @@ export function ClaimEditor({
         </ClaimRow>
       )}
 
-      <ClaimRow field="note" label="Note" armed={isArmed('note')} onArm={arm} says="free text — the only handle an unidentified card has">
-        <PlainInput value={note} onChange={setNote} placeholder="blue-eyes, japanese" label="Note" />
+      <ClaimRow field="note" label={CLAIM_LABELS.note} armed={isArmed('note')} onArm={arm} says="free text — the only handle an unidentified card has">
+        <PlainInput value={note} onChange={typed('note', setNote)} placeholder="blue-eyes, japanese" label="Note" />
       </ClaimRow>
 
       {!showsProduct ? null : (

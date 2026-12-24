@@ -646,6 +646,11 @@ function isPooled(copy: SearchCopy): boolean {
   return copy.place.located === false
 }
 
+/* A pool is a count, and a copy whose place will not render stands in no box (`server.ts:search`). */
+function hasNoBar(copy: SearchCopy): boolean {
+  return isPooled(copy) || (copy.place.label === null && copy.place.box_total === 0)
+}
+
 // ------------------------------------------------------------------------- the owner's skin
 
 /* EVERY COPY OF THIS CARD, AND WHERE EACH ONE PHYSICALLY IS — the panel the owner picks a copy
@@ -772,8 +777,8 @@ function OwnerRows({
              row beneath the sold one moved under a pointer that had just pressed. The bar stays
              and the mark falls out of it instead.
 
-             What is left is the one copy that has no coordinate at all: a pool is a count. */
-          const noBar = pooled
+             What is left is a copy that has no coordinate at all (`hasNoBar`). */
+          const noBar = hasNoBar(copy)
 
           return (
             <li
@@ -807,7 +812,7 @@ function OwnerRows({
                         because this is a list: the figures land in a hard column. Where the
                         caller offers a walk-to, the same rendering sits inside a button. */}
                     <span className="card-locations-label">
-                      {label === null ? null : goesTo === null ? (
+                      {label === null ? 'Place unknown' : goesTo === null ? (
                         <RowIdentity
                           label={label}
                           boxName={copy.place.box_name}
@@ -1044,7 +1049,7 @@ function FulfillerCard({
                 )}
                 {between === null ? null : <p className="card-locations-say">{between}</p>}
 
-                {isPooled(copy) ? null : (
+                {hasNoBar(copy) ? null : (
                   <PositionBar
                     place={copy.place}
                     persona="fulfiller"

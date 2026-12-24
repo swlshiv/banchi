@@ -136,6 +136,14 @@ export function claimList(claim: string | string[] | null): string[] {
   )
 }
 
+/** The finish a card is said to have. A card with a SKU is the printing its SKU names, and a plain
+ *  SKU names none. The claim made at the shutter speaks only for a card with no SKU. `printing` is
+ *  for a screen whose card route sends no listing facts (the `#/orders` walk). */
+function finishWords(card: InventoryCard, printing: string | null | undefined = card.listing?.printing): string[] {
+  if (card.sku) return printing ? [printing] : []
+  return claimList(card.metadata_finish).map((member) => titleCase(member, true))
+}
+
 /* ------------------------------------------------------------------------------ the market */
 
 export type MarketRead =
@@ -174,11 +182,11 @@ type Detail = { label: string; value: string; kind?: 'mono' | 'money'; node?: Re
 function marketFact(card: InventoryCard, read: MarketRead | undefined): Detail {
   const value = marketText(card, read)
   if (!value.startsWith('$') || read === undefined || read.kind !== 'table') {
-    return { label: 'At capture', value, kind: isCode(value) ? 'mono' : undefined }
+    return { label: 'At last match', value, kind: isCode(value) ? 'mono' : undefined }
   }
   const price = read.rows[`${card.box}/${card.index}`]
   return {
-    label: 'At capture',
+    label: 'At last match',
     value,
     kind: 'money',
     node: (
@@ -301,7 +309,7 @@ export function factGroupsOf(
     {
       title: 'Claims',
       facts: [
-        { label: 'Finish', value: claimText(card.metadata_finish, (member) => titleCase(member, true)) },
+        { label: 'Finish', value: claimText(finishWords(card)) },
         { label: 'Rarity', value: claimText(card.rarity_claim) },
         { label: 'Note', value: card.note ?? 'none' },
       ],
@@ -363,7 +371,7 @@ export type HeroFigures = {
  *  `card.sku` out of the pricing payload's `held_market_readings`, else the snapshot the card's own
  *  run was priced with (`marketTable`). The latest reading comes first because copies of one SKU
  *  from different runs hold different snapshots, and the band must draw one figure per SKU. Details'
- *  At capture row is the run's snapshot and its age, not this. One home, called by `CardPane`, so
+ *  At last match row is the run's snapshot and its age, not this. One home, called by `CardPane`, so
  *  `#/inventory` and the `#/orders` walk draw the same figure from the same read. Null while it
  *  loads, on a failed read, and where neither a reading nor a run row exists for this card: the
  *  band draws a quiet dash and never a made-up figure. */
@@ -584,7 +592,10 @@ export function CardHeroHead({
   figuresNote = null,
   market = null,
   standDown,
+  printing,
 }: {
+  /** The SKU's printing, where the card's own route sends none (`finishWords`). */
+  readonly printing?: string | null
   /** What a Bring Back press learned (`useStandDown`). It takes the "Closed on Review" pill down before the next read. */
   readonly standDown?: StandDown
   readonly card: InventoryCard
@@ -637,9 +648,9 @@ export function CardHeroHead({
               ))}
           </span>
           {preChips}
-          {claimList(card.metadata_finish).map((finish) => (
-            <Pill key={`f-${finish}`} icon="sparkles" outline title={titleCase(finish, true)}>
-              {titleCase(finish, true)}
+          {finishWords(card, printing).map((finish) => (
+            <Pill key={`f-${finish}`} icon="sparkles" outline title={finish}>
+              {finish}
             </Pill>
           ))}
           {/* THE CATALOG'S RARITY, NEVER THE SHUTTER CLAIM (D023).
@@ -729,9 +740,11 @@ export type CardPaneProps = {
   readonly detail?: ReactNode
   /** Inventory only: the same value `CardDetailsSection` takes. */
   readonly standDown?: StandDown
+  /** The `#/orders` walk's own: the SKU's printing, off the walk plan's take. */
+  readonly printing?: string | null
 }
 
-export function CardPane({ row, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown }: CardPaneProps) {
+export function CardPane({ row, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, printing }: CardPaneProps) {
   const market = useMarketPrice(row.card)
   return (
     <section
@@ -740,7 +753,7 @@ export function CardPane({ row, game, dimmed = false, preChips, postChips, queue
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} standDown={standDown} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} standDown={standDown} printing={printing} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph
@@ -1323,7 +1336,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
             // `Written.via`'s own comment above for why drawing this note for a confirm too
             // would grow this reserved slot for no card panel ever needs.
             <p className="card-correction-note">
-              Now {name ?? 'unnamed'}, SKU {sku}. The rest of this panel updates on the next reload.
+              Now {name ?? 'unnamed'}, SKU {sku}.
             </p>
           ) : null}
           {!open ? (
@@ -1346,7 +1359,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
                 </Button>
               )}
               <Button variant="quiet" size="sm" icon="search" onClick={openPanel}>
-                Correct
+                Wrong card?
               </Button>
             </div>
           ) : (
