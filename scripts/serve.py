@@ -76,7 +76,7 @@ CAPTURE_LOG = "capture.log"
 # `.serve/design-check.json` already uses: a verdict, a stamp, and the first line of what went
 # wrong. `make status` is the only reader; nothing in the product asks, because the app cannot
 # report on the build that produced it.
-APP_BUILD_VERDICT = "app-build.json"
+APP_BUILD_VERDICT = store_files.APP_BUILD_PATH[-1]
 
 # launchd appends to StandardOutPath forever, so a Mac left on for a month grows a few hundred
 # megabytes in a directory nobody looks at. Rotated at startup rather than on every write: the
@@ -121,6 +121,11 @@ WAITING_FILE = "waiting"
 
 RESTART_BACKOFF = (1, 2, 4, 8, 15, 30)
 
+# How long a refused sync is left before it is asked again, and only while NO SERVER RUNS. The
+# reason for a refusal can go (the edit is committed, the merge is finished) with nobody telling
+# this process, and then the app would stay down.
+SYNC_RETRY_SECONDS = 300.0
+
 # After this many fast failures, stop respawning and KEEP WATCHING. See `_note_exit`.
 #
 # FAST IS THE LOAD-BEARING WORD AND IT WAS DECLARED AND NEVER READ. `FAST_FAILURE_SECONDS`
@@ -156,7 +161,8 @@ WATCH_DIRS = (
     # imports and this tuple does not name is a tree whose edits silently do not take.
     "codes",
 )
-WATCH_FILES = ("envfile.py", "scripts/serve.py")
+# `requirements.txt` restarts the child once its packages are installed (`install_python_packages`).
+WATCH_FILES = ("envfile.py", "scripts/serve.py", "requirements.txt")
 
 # ---------------------------------------------------------------- the app's own watch set
 
@@ -199,6 +205,12 @@ BUILD_STAMP = ".built"
 # 1.2 seconds and is measured; a spurious INSTALL costs about thirty and would land on every
 # branch switch, which is often enough to teach the operator to distrust the supervisor.
 NPM_RECEIPT = "app/node_modules/.banchi-lock"
+
+# THE MARKS OF AN OWED INSTALL, in `.serve/` and never inside what the install rewrites: `npm ci`
+# deletes `node_modules` before it installs. A mark is written before the install and removed when
+# one succeeds, so a failed or cut-off install stays owed.
+NPM_OWED = "npm-owed"
+PIP_OWED = store_files.PIP_OWED_PATH[-1]
 
 # Every line the build child writes is prefixed, because it shares the supervisor's log with
 # the restart lines and a bare `vite` banner in there reads as the supervisor talking.
@@ -655,12 +667,69 @@ def npm_install_owed(root: Path = REPO_ROOT) -> bool:
     """
     if not (root / "app" / "package-lock.json").is_file():
         return False
-    if not (root / "app" / "node_modules").is_dir():
+    if (state_dir(root) / NPM_OWED).is_file() or not (root / "app" / "node_modules").is_dir():
         return True
     try:
         return (root / NPM_RECEIPT).read_text("utf-8").strip() != lock_digest(root)
     except OSError:
         return False
+
+
+def mark_install_owed(name: str, root: Path = REPO_ROOT, said: str = "") -> None:
+    """Write the mark of an owed install. `said` is empty while it runs, else why it failed."""
+    path = state_dir(root) / name
+    with contextlib.suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(said, "utf-8")
+
+
+def clear_install_owed(name: str, root: Path = REPO_ROOT) -> None:
+    with contextlib.suppress(OSError):
+        (state_dir(root) / name).unlink()
+
+
+def pip_install_owed(root: Path = REPO_ROOT) -> bool:
+    """Is `.venv` behind `requirements.txt`? The Makefile's `VENV_GUARD` rule (`.venv/.deps-stamp`),
+    plus the mark of an install that did not finish. A tree with no `.venv` of its own is left
+    alone: a linked one would install into another checkout."""
+    venv = root / ".venv"
+    requirements = root / "requirements.txt"
+    if venv.is_symlink() or not (venv / "bin" / "python").is_file() or not requirements.is_file():
+        return False
+    if (state_dir(root) / PIP_OWED).is_file():
+        return True
+    try:
+        return requirements.stat().st_mtime_ns > (venv / ".deps-stamp").stat().st_mtime_ns
+    except OSError:
+        return True
+
+
+def install_python_packages(root: Path = REPO_ROOT) -> None:
+    """Install a moved `requirements.txt` into `.venv`, as `make venv` does, before a server starts.
+
+    A FAILURE NEVER STOPS A START: the server runs on the packages it has, the mark keeps the
+    install owed, and `GET /status` says it failed.
+    """
+    if not pip_install_owed(root):
+        return
+    log(f"{BUILD_PREFIX} requirements.txt moved — pip install")
+    mark_install_owed(PIP_OWED, root)
+    started = time.time()
+    code, first = _run_build_step(
+        [str(root / ".venv" / "bin" / "python"), "-m", "pip", "install", "--quiet",
+         "-r", str(root / "requirements.txt")],
+        root, "pip install", cwd=root,
+    )
+    if code != 0:
+        log(f"{BUILD_PREFIX} pip install failed ({code}) — the server starts on the packages it has")
+        mark_install_owed(PIP_OWED, root, f"failed: {first or code}\n")
+        return
+    stamp = root / ".venv" / ".deps-stamp"
+    with contextlib.suppress(OSError):
+        stamp.touch()
+        # The time the install BEGAN: a requirements file that moved while pip ran stays owed.
+        os.utime(stamp, (started, started))
+    clear_install_owed(PIP_OWED, root)
 
 
 def write_build_verdict(verdict: str, detail: str = "", root: Path = REPO_ROOT) -> None:
@@ -712,7 +781,8 @@ def read_build_verdict(root: Path = REPO_ROOT) -> dict:
         return {}
 
 
-def _run_build_step(argv: list[str], root: Path, label: str) -> tuple[int, str]:
+def _run_build_step(argv: list[str], root: Path, label: str,
+                    cwd: Optional[Path] = None) -> tuple[int, str]:
     """One child, its output into the supervisor's log under `BUILD_PREFIX`.
 
     CAPTURED RATHER THAN INHERITED, because the verdict has to carry the first line of what
@@ -722,7 +792,7 @@ def _run_build_step(argv: list[str], root: Path, label: str) -> tuple[int, str]:
     """
     try:
         finished = subprocess.run(  # noqa: S603
-            argv, cwd=str(root / "app"), env=_child_env(root),
+            argv, cwd=str(cwd or root / "app"), env=_child_env(root),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, timeout=BUILD_TIMEOUT_SECONDS,
         )
@@ -764,11 +834,13 @@ def build_app(root: Path = REPO_ROOT) -> bool:
     """
     if npm_install_owed(root):
         log(f"{BUILD_PREFIX} package-lock.json moved — npm ci")
+        mark_install_owed(NPM_OWED, root)
         code, first = _run_build_step(["npm", "ci"], root, "npm ci")
         if code != 0:
             log(f"{BUILD_PREFIX} npm ci failed ({code}) — the app was NOT rebuilt")
             write_build_verdict("install-failed", first or f"npm ci exited {code}", root)
             return app_built(root)
+        clear_install_owed(NPM_OWED, root)
     elif not (root / "app" / "node_modules").is_dir():
         # Deliberately not an install. The Makefile's NPM_GUARD argument stands and predates
         # this: an implicit 80 MB fetch inside a command that says "serve" is a surprise. What
@@ -975,7 +1047,9 @@ def wait_for_port(port: int, timeout: float,
     served fine off the squatter and silently stopped reloading on edit, which is the exact
     failure the supervisor exists to prevent.
 
-    A liveness probe another process can satisfy is not a liveness probe.
+    A liveness probe another process can satisfy is not a liveness probe. So with a child, an
+    answering port counts only when the child is one of its listeners: another server on the
+    port answers while ours is still importing.
     """
     started = time.monotonic()
     deadline = started + timeout
@@ -985,9 +1059,18 @@ def wait_for_port(port: int, timeout: float,
             # success on it is how the half-started stack got called started.
             return -1.0
         if port_answering(port):
-            return time.monotonic() - started
+            if child is None or _holds_port(port, child.pid):
+                return time.monotonic() - started
+            time.sleep(0.25)
         time.sleep(0.1)
     return -1.0
+
+
+def _holds_port(port: int, pid: int) -> bool:
+    """Is `pid` one of the listeners on `port`? Unknown (no `lsof`, or it names nobody) counts as
+    yes: a probe that cannot be made must not keep a good server from reading as ready."""
+    listeners = port_listeners(port)
+    return not listeners or any(row[0] == pid for row in listeners)
 
 
 # ---------------------------------------------------------------------------- report
@@ -1221,8 +1304,15 @@ class Supervisor:
         # The branch a SYNC was last attempted for, or None. Memoised for `stood_down`'s reason
         # and a sharper one: this loop ticks once a second, and a sync retried every tick would
         # run `git switch` against a tree somebody is standing in, sixty times a minute, for as
-        # long as it kept refusing. One attempt per distinct branch, re-armed by `_recover`.
+        # long as it kept refusing. One attempt per distinct branch, re-armed by `_recover`,
+        # which also asks again every `SYNC_RETRY_SECONDS` while no server runs.
         self.sync_tried: Optional[str] = None
+        self.sync_at = 0.0
+        self.sync_said: list = []
+        # WHAT A STAND-DOWN REFUSED TO ADOPT, kept until the tree is on main again. Its files are
+        # the same after the switch back, so no watcher would ever notice them.
+        self.owed_files: set[str] = set()
+        self.owed_app = False
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -1261,19 +1351,25 @@ class Supervisor:
         if branch is not None:
             self._stand_down(branch)
             return
+        # After the refusal above, never before it: a refused start leaves a server that answers.
+        clear_orphan(self.root)
+        install_python_packages(self.root)
         if self.watch and not app_built(self.root):
             log("no build to serve — building the app before opening the port")
             build_app(self.root)
         capture_port = ports.capture_port(self.root)
+        self.capture_started = 0.0
         self.capture = spawn_capture(self.root)
         if self.capture is None:
             return
         took = wait_for_port(capture_port, READY_SECONDS, self.capture)
         if took < 0:
             self._refuse_capture(capture_port)
-            return
-        self.capture_started = time.time()
-        log(f"capture server ready on :{capture_port} (pid {self.capture.pid}) in {took:.1f}s")
+            if self.giving_up:
+                return
+        else:
+            self.capture_started = time.time()
+            log(f"capture server ready on :{capture_port} (pid {self.capture.pid}) in {took:.1f}s")
 
         if self.watch and app_stale(self.root):
             # Behind the capture server rather than in front of it: the old bundle is already
@@ -1282,16 +1378,19 @@ class Supervisor:
             build_app(self.root)
 
     def _refuse_capture(self, capture_port: int) -> None:
-        """The capture server did not come up. Say why, and stop — do not retry a wall.
+        """The capture server did not come up in time. Say why, and stop only for a held port.
 
         A PORT SOMEBODY ELSE HOLDS IS NOT A CRASH, and treating it as one is what burned five
         retries and a backoff on a condition that cannot change without a human. `_note_exit`
         below is right for a child that started and died; this is for one that never got to
         start, and the two want opposite behaviour.
+
+        A SLOW START IS NEITHER. The child is alive and may serve a second later, so it stays
+        watched: `_reap` starts it again if it dies.
         """
-        self.giving_up = True
         held = port_holder(capture_port)
         if held is not None and (self.capture is None or held[0] != self.capture.pid):
+            self.giving_up = True
             pid, command = held
             log(f"NOT STARTING: :{capture_port} is already held by pid {pid}")
             if command:
@@ -1334,43 +1433,73 @@ class Supervisor:
         per second at a directory the refusal has already established is not this process's.
         `_recover` re-arms it, so `git switch main` followed by a re-park is tried again.
 
-        IT RE-READS `off_main` RATHER THAN TRUSTING THE VERDICT. `sync()` answers about the
-        PRIMARY checkout of the clone, which is this tree for every caller here — but saying so
-        is an inference, and `off_main(self.root)` is the measurement. They agree today; a
-        future arm where they do not is one where the measurement is right.
+        IT READS `off_main` WHATEVER THE VERDICT SAYS. A sync can switch to main and then fail to
+        fast-forward, so a verdict that moved nothing does not mean the tree is where it was.
         """
         if self.sync_tried == branch:
             return branch
         self.sync_tried = branch
+        self.sync_at = time.monotonic()
         mark_busy("sync", self.root)
         verdict = primary_sync.sync(self.root, confirm=True)
-        for line in verdict.lines:
-            log(line)
-        if not verdict.moved:
-            return branch
+        # SAID ONCE: a retry refused for the same reason adds no lines.
+        if verdict.lines != self.sync_said:
+            self.sync_said = list(verdict.lines)
+            for line in verdict.lines:
+                log(line)
         still = off_main(self.root)
         if still is None:
             # The stand-down that was about to happen is cancelled, so the memo behind it goes
             # too — otherwise a later re-park onto the same branch would be silent.
             self.stood_down = None
             self.sync_tried = None
+            self.sync_said = []
+            self._hand_back()
         return still
+
+    def _hand_back(self) -> None:
+        """The tree is on main again: what a stand-down refused goes back to the watchers, so the
+        restart and the build still wait for an idle owner (`_held`)."""
+        if self.owed_files:
+            self.pending.update(self.owed_files)
+            self.owed_files = set()
+            self.quiet_since = time.monotonic()
+        if self.owed_app:
+            self.owed_app = False
+            self.app_pending = True
+            self.app_quiet_since = time.monotonic()
 
     def _recover(self) -> None:
         """Standing down is not terminal: `git switch main` undoes it with nothing typed.
 
         Called only while standing down, so the ordinary tick pays nothing for it.
         """
-        if off_main(self.root) is not None:
-            return
+        branch = off_main(self.root)
+        if branch is not None:
+            # WITH NO SERVER, ASK AGAIN ON A TIMER. With one, never: a sync switches the tree,
+            # and a session may be working in it.
+            if self.capture is not None or time.monotonic() - self.sync_at < SYNC_RETRY_SECONDS:
+                return
+            self.sync_tried = None
+            still = self._sync_attempt(branch)
+            clear_busy(self.root)
+            if still is not None:
+                self._stand_down(still)
+                return
         self.stood_down = None
         # RE-ARMED HERE, so a tree that goes back to main by hand and is parked again later gets
         # a fresh sync attempt rather than one memo standing for the rest of the process's life.
         self.sync_tried = None
+        self.sync_said = []
+        self._hand_back()
         if self.capture is not None:
-            # Never stopped, so it is still serving main's code. The switch back is a file
-            # change like any other and `_check_files` reloads into it on the next window.
+            # Never stopped, so it is still serving main's code. What the stand-down refused is
+            # pending again, and the watchers restart and build into it.
             log("back on main — the watcher will reload into it.")
+            return
+        mine = self._touches_self(sorted(self.pending))
+        if mine:  # `start` alone would leave this process running the old image of these
+            self._reexec(mine)
             return
         log("back on main — serving again.")
         self.start()
@@ -1401,6 +1530,14 @@ class Supervisor:
             # restart the very thing `make down` just stopped.
             self.stop()
             sys.exit(0)
+
+        # ONE SUPERVISOR PER CHECKOUT. A second one would report another's server as its own and
+        # take over its pidfiles. Exit 0, so launchd does not start this one again. A re-exec keeps
+        # the pid, so its own record passes.
+        other = supervisor_pid(self.root)
+        if other is not None and other != os.getpid():
+            log(f"a supervisor is already running in this checkout (pid {other}) — not starting.")
+            return 0
 
         signal.signal(signal.SIGTERM, _term)
         signal.signal(signal.SIGINT, _term)
@@ -1434,7 +1571,9 @@ class Supervisor:
         return 0
 
     def _reap(self) -> None:
-        """A child that exited without us asking."""
+        """A child that exited without us asking, and one that came up later than the wait for it."""
+        if self.capture is not None and not self.capture_started and not self.giving_up:
+            self._note_late_ready()
         if self.capture is not None and self.capture.poll() is not None:
             code = self.capture.returncode
             log(f"capture server exited ({code}).")
@@ -1446,6 +1585,19 @@ class Supervisor:
                 delay = RESTART_BACKOFF[min(self.fast_failures, len(RESTART_BACKOFF) - 1)]
                 log(f"restarting in {delay}s")
                 time.sleep(delay)
+                # A RESPAWN IS AN ADOPTION (D158): the new child loads whatever the tree holds
+                # now. So it syncs first, and a tree still off main gets no server.
+                branch = off_main(self.root)
+                if branch is not None:
+                    branch = self._sync_attempt(branch)
+                if branch is not None:
+                    # Set, so `_recover` starts the server once the tree is on main.
+                    self.stood_down = branch
+                    log(f"NOT RESTARTING: the server exited and this checkout is on {branch}, not main.")
+                    log("  A new one would run that branch's code over the real store.")
+                    log("  `git switch main` starts it again.")
+                    return
+                self.capture_started = 0.0
                 self.capture = spawn_capture(self.root)
                 # AND SAY WHETHER IT WORKED. This path used to end here, so the log's last
                 # word on a recovery was "restarting in 4s" and nothing ever confirmed the
@@ -1472,6 +1624,16 @@ class Supervisor:
         else:
             log("capture server did not come back up:")
             self._tail(CAPTURE_LOG)
+
+    def _note_late_ready(self) -> None:
+        """A start slower than `READY_SECONDS` was logged as no answer, so the log says when it does
+        come up. `lsof` runs only once the port answers."""
+        if self.capture.poll() is not None:
+            return
+        port = ports.capture_port(self.root)
+        if port_answering(port) and _holds_port(port, self.capture.pid):
+            self.capture_started = time.time()
+            log(f"capture server ready on :{port} (pid {self.capture.pid}), later than {READY_SECONDS:.0f}s")
 
     def _note_exit(self) -> None:
         """Count this death only if it was a FAST one, which is what the limit is about.
@@ -1611,6 +1773,7 @@ class Supervisor:
                 branch = self._sync_attempt(branch)
             if branch is not None:
                 clear_busy(self.root)
+                self.owed_app = True
                 self._stand_down(branch)
                 return
             if app_stale(self.root):
@@ -1674,9 +1837,13 @@ class Supervisor:
             # so the re-exec below adopts main's `serve.py` rather than a branch's.
             branch = self._sync_attempt(branch)
         if branch is not None:
+            self.owed_files.update(changed)
             self._stand_down(branch)
             return
         self.stood_down = None
+        # One restart covers what a sync just handed back.
+        changed = sorted(set(changed) | self.pending)
+        self.pending.clear()
         bad = self._first_syntax_error(changed)
         if bad is not None:
             path, message = bad
@@ -1716,9 +1883,12 @@ class Supervisor:
         more = f" (+{len(changed) - 3} more)" if len(changed) > 3 else ""
         log(f"restarting: {len(changed)} file(s) changed — {shown}{more}")
 
+        # Before the stop, so the old server answers while pip runs.
+        install_python_packages(self.root)
         if self.capture is not None:
             stop_child(self.capture, DRAIN_GRACE_SECONDS, "capture server")
             clear_pidfile(CAPTURE, self.root)
+        self.capture_started = 0.0
         self.capture = spawn_capture(self.root)
         self.restarts += 1
         self.fast_failures = 0
@@ -1776,12 +1946,14 @@ def do_up(args: argparse.Namespace) -> int:
         verdict = primary_sync.sync(REPO_ROOT, confirm=True)
         for line in verdict.lines:
             print(line)
-        if verdict.moved:
-            branch = off_main()
+        # Whatever the verdict says: a sync can switch and then fail to fast-forward.
+        branch = off_main()
     if branch is not None:
         for line in stand_down_lines(branch, running=False):
             print(line)
         return 1
+    # THIS TREE'S OWN ORPHAN FIRST, so the preflight below does not refuse on it.
+    clear_orphan(REPO_ROOT)
     # PREFLIGHT, BEFORE ANYTHING IS SPAWNED. `supervisor_pid()` above answers "is OUR
     # supervisor up"; it says nothing about the port, and the port is what actually decides
     # whether a capture server can start. Checking here means the refusal costs no processes
@@ -1811,6 +1983,8 @@ def do_up(args: argparse.Namespace) -> int:
     argv = [python_executable(), str(Path(__file__).resolve()), "run"]
     if args.no_watch:
         argv.append("--no-watch")
+    # A moved requirements.txt is installed before the port opens, so that wait is no failure.
+    wait = READY_SECONDS + (BUILD_TIMEOUT_SECONDS if pip_install_owed(REPO_ROOT) else 0.0)
     supervisor = subprocess.Popen(
         argv, cwd=str(REPO_ROOT),
         stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT,
@@ -1824,9 +1998,9 @@ def do_up(args: argparse.Namespace) -> int:
     # pid). `reap_mark.write_mark` is the same writer every foreground launcher uses; this is
     # the one caller that must hand it a pid instead of reading `os.getppid()` itself.
     reap_mark.write_mark(str(REPO_ROOT), supervisor.pid, "up")
-    took = wait_for_port(ports.capture_port(), READY_SECONDS)
+    took = wait_for_port(ports.capture_port(), wait)
     if took < 0:
-        print(f"the capture server did not answer within {READY_SECONDS:.0f}s.")
+        print(f"the capture server did not answer within {wait:.0f}s.")
         print(f"  see {STATE_DIRNAME}/{SUPERVISOR_LOG} and {STATE_DIRNAME}/{CAPTURE_LOG}")
         return 1
     print_where()
@@ -1865,6 +2039,26 @@ def _sweep_orphans(root: Path = REPO_ROOT) -> None:
     stopped = match_sweep.stop_watcher_of(root)
     if stopped is not None:
         print(f"stopping the background reader (pid {stopped})")
+
+
+def clear_orphan(root: Path = REPO_ROOT) -> None:
+    """Stop a capture server that a supervisor of this tree left behind, and wait until it is gone,
+    so the port is judged after it. Nothing reloads that server, and it may drain for a while."""
+    pid = live_pid(CAPTURE, root)
+    if pid is None:
+        return
+    _sweep_orphans(root)
+    deadline = time.monotonic() + DRAIN_GRACE_SECONDS
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return
+        time.sleep(0.1)
+    log(f"the orphaned capture server (pid {pid}) did not stop — killing it.")
+    with contextlib.suppress(OSError):
+        os.killpg(os.getpgid(pid), signal.SIGKILL)
+    time.sleep(1.0)
 
 
 def owned_by_agent(root: Path = REPO_ROOT) -> bool:

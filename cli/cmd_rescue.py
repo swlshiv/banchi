@@ -42,7 +42,7 @@ import hashlib
 import json
 import shutil
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from cli import resolve, runs
 from store import files
@@ -176,6 +176,20 @@ def _rebound(payload: dict, moved: Dict[str, str], inventory: master.Inventory) 
     # re-addressing against the source run without walking 99 records.
     out["rescued_from_positions"] = {new: old for old, new in sorted(moved.items())}
     return out
+
+
+def _without_photo(payload: dict) -> dict:
+    """The payload as the already-rescued compare reads it: no card carries `photo`.
+
+    `photo` is the full path of a file, derived from where the store sat when the payload was
+    written. A store that has moved holds the same cards at the same positions under another
+    path, so the field says nothing about whether a rescue already holds them.
+    """
+    cards = {
+        key: {name: value for name, value in record.items() if name != "photo"}
+        for key, record in (payload.get("cards") or {}).items()
+    }
+    return {**payload, "cards": cards}
 
 
 def _sort_key(position: str) -> Tuple[int, int]:
@@ -364,12 +378,13 @@ def run(args, say) -> int:
     # COMPARED AS DATA AND NOT AS BYTES. Two `json.dumps` call sites agreeing on `indent`,
     # `sort_keys` and `default` is a coupling nothing checks; what "already rescued" means is
     # that the same records landed at the same positions.
+    wanted = _without_photo(json.loads(json.dumps(rebuilt, default=str)))
     for other in _existing_rescues(source.name, files.runs_dir()):
         try:
             already = json.loads(other.path(runs.IDENTIFICATIONS).read_text("utf-8"))
         except (OSError, ValueError):
             continue
-        if already == json.loads(json.dumps(rebuilt, default=str)):
+        if _without_photo(already) == wanted:
             report["already_rescued"] = other.name
             say(f"already rescued: {other.name} holds exactly these {len(moved)} card(s).")
             say("Nothing written — this command is re-runnable and had nothing to add.")
@@ -495,8 +510,8 @@ def _carry_exports(source: runs.Run, rescued: runs.Run) -> Dict[str, dict]:
     for game, entry in recorded.items():
         if not isinstance(entry, dict) or not entry.get("path"):
             continue
-        origin = Path(entry["path"])
-        if not origin.is_file():
+        origin = _export_file(source, Path(entry["path"]), entry.get("sha256"))
+        if origin is None:
             continue
         target = rescued.path(origin.name)
         shutil.copy2(origin, target)
@@ -505,6 +520,21 @@ def _carry_exports(source: runs.Run, rescued: runs.Run) -> Dict[str, dict]:
         carried["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
         out[game] = carried
     return out
+
+
+def _export_file(source: runs.Run, stored: Path, sha256: object) -> Optional[Path]:
+    """The export the source recorded, or None when no file holds it.
+
+    The stored path is a full path, so it goes stale when the store moves. The file of that
+    name in the source run's folder stands in only with the recorded sha256, and after it the
+    file under `inventory/.exports/` that holds the same digest.
+    """
+    if stored.is_file():
+        return stored
+    beside = source.path(stored.name)
+    if beside.is_file() and runs.sha256_of(beside) == sha256:
+        return beside
+    return runs.recorded_digest_file(source, stored)
 
 
 def _few(keys: List[str], limit: int = 4) -> str:

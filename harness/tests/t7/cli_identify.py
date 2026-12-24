@@ -5360,6 +5360,11 @@ def check_rescue_stranded_run(checks: Checks) -> None:
         )
         run.write_identifications(stranded_payload(moved))
         export = write_export(run.path("export.csv"))
+        export_sha = hashlib.sha256(export.read_bytes()).hexdigest()
+        # THE PATH THE MANIFEST STORED IS GONE, as it is after the checkout moved: the file of
+        # that name still sits in the run's own folder, with the recorded digest.
+        gone = home / "old-checkout" / "runs" / run.name / "export.csv"
+        run.set(exports={"pokemon": {"path": str(gone), "sha256": export_sha}})
 
         with Store().write() as snapshot:
             snapshot.inventory.ensure_box(3, name="RB Epics")
@@ -5490,6 +5495,14 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             "record of what was read",
         )
 
+        carried = (rescued.manifest.get("exports") or {}).get("pokemon") or {}
+        checks.equal(
+            [carried.get("path"), carried.get("sha256")],
+            [str(rescued.path("export.csv")), export_sha],
+            "A NEW RESCUE CARRIES THE SOURCE'S EXPORT when the stored path is gone: the file of "
+            "that name in the source run's folder, matched by its sha256",
+        )
+
         # (c) THE RESCUE RUN JOINS, WHICH IS THE POINT.
         plan = resolve.exports_for(rescued, [str(export)])
         checks.equal(
@@ -5513,6 +5526,35 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             "and says so by name rather than silently doing nothing",
             said.getvalue(),
         )
+
+        # AND THE SAME CARDS ARE STILL THE SAME RESCUE AFTER THE STORE MOVED. `photo` is the
+        # full path of a file, derived from where the store sat when the first rescue ran.
+        first = rescued.read_identifications()
+        elsewhere = json.loads(json.dumps(first))
+        for record in elsewhere["cards"].values():
+            record["photo"] = "/old-checkout/captures/cards/" + record["photo"].rsplit("/", 1)[-1]
+        rescued.write_identifications(elsewhere)
+        dirs = {d.name for d in files.runs_dir().iterdir() if d.is_dir()}
+        with quiet() as said:
+            code = cmd_rescue.run(Args(run.directory, write=True), print)
+        extra = sorted({d.name for d in files.runs_dir().iterdir() if d.is_dir()} - dirs)
+        checks.equal(
+            extra,
+            [],
+            "A RUN ALREADY REBOUND IS NOT WRITTEN A SECOND TIME because the first rescue's "
+            "photo path differs",
+        )
+        checks.ok(
+            f"already rescued: {rescued.name}" in said.getvalue(),
+            "and the answer names the rescue that already holds these cards",
+            said.getvalue(),
+        )
+        # Put back, so the cases below start from one rescue.
+        for name in extra:
+            for child in (files.runs_dir() / name).iterdir():
+                child.unlink()
+            (files.runs_dir() / name).rmdir()
+        rescued.write_identifications(first)
 
         # (e) A HEALTHY RUN IS REFUSED. Rescuing one would put a second run over the same
         # positions in runs/, which is the shape D86 measured a capped send over.
@@ -5567,6 +5609,26 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             [rescued.name, 2, box3_bid + 50],
             "naming the run it came from, counting its own cards, and taking the drawer's NEW "
             "id — not the one it was derived from",
+        )
+
+        # A FILE OF THE SAME NAME IS NOT THE SAME EXPORT. The stored path is gone and the file in
+        # the source's folder has another digest, so nothing is carried.
+        changed = runs.create("box1")
+        changed.set(created_at="2026-08-29T22:37:47+00:00")
+        changed.write_identifications(stranded_payload(moved))
+        write_export(changed.path("export.csv"))
+        changed.set(
+            exports={"pokemon": {"path": str(home / "old-checkout" / "export.csv"), "sha256": "0" * 64}}
+        )
+        dirs = {d.name for d in files.runs_dir().iterdir() if d.is_dir()}
+        with quiet():
+            code = cmd_rescue.run(Args(changed.directory, write=True), print)
+        new = sorted({d.name for d in files.runs_dir().iterdir() if d.is_dir()} - dirs)
+        checks.equal([code, len(new)], [0, 1], "a run whose export file changed is still rescued")
+        checks.equal(
+            [runs.open_run(files.runs_dir() / name).manifest.get("exports") for name in new],
+            [None],
+            "and an export whose sha256 does not match the recorded one is NOT carried",
         )
 
     # ------------------------------------------------------------------ the refusals
@@ -8633,6 +8695,44 @@ def check_join_lock_held_answers_running(checks: Checks) -> None:
             text,
         )
         checks.ok(manifest.get("joined") is not True, "and the locked press joins nothing", text)
+
+
+def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
+    """A join killed by a signal (a restart stops the server's process group) leaves no standing problem."""
+    checks.note("")
+    checks.note("MATCH CUT OFF — a killed join is asked again by itself; a refusing join still stands")
+    not_waiting = {"ran": False, "reason": "not_waiting", "summary": {}}
+    for box, name, exit_code in ((5, "t7-killed", -15), (6, "t7-refused", 1)):
+        with isolated_home() as home, _stand_in_portal():
+            caps = Path(home) / f"{name}-caps"
+            _paid_caps(caps, [(box, 1)])
+            run = runs.create(name)
+            _as_child(run.directory)
+            with mock.patch.object(pipeline_routes, "do_run_match", return_value=not_waiting):
+                _run_press_with_log(run, caps, {f"{box}/1": DUNSPARCE_PAYLOAD})
+            step = {"ok": False, "exit_code": exit_code, "console": ""}
+            with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                    mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step) as joined:
+                first = pipeline_routes.do_run_match(run.directory.name, {})
+                second = pipeline_routes.do_run_match(run.directory.name, {})
+            standing = (pipeline_routes._read_match(run.directory) or {}).get("problem")
+            checks.equal(first.get("ran"), True, f"exit {exit_code}: the fixture's run is waiting to match")
+            if exit_code < 0:
+                checks.ok(not standing, "a join a restart killed leaves no problem on the run", repr(standing))
+                checks.equal(
+                    (second.get("ran"), joined.call_count), (True, 2),
+                    "and the next automatic match joins it again")
+                with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                        mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step):
+                    refreshed = pipeline_routes.do_prices_refresh(history=None)
+                checks.equal(
+                    ((refreshed.get("steps") or {}).get("join") or {}).get("message"),
+                    "A match was stopped before it finished. Banchi tries it again.",
+                    "the refresh says a stopped match is tried again")
+            else:
+                checks.equal(
+                    (second.get("reason"), joined.call_count), ("problem_stands", 1),
+                    "control: a join that refused still stands until the owner retries")
 
 
 def check_join_refusals_say_their_reason(checks: Checks) -> None:
@@ -11721,6 +11821,7 @@ CHECKS = (
     check_run_dir_outside_store_is_not_joined,
     check_join_lock_held_answers_running,
     check_join_refusals_say_their_reason,
+    check_match_cut_off_by_a_restart_is_tried_again,
     check_identify_export_starts_at_the_join,
     check_run_of_only_retired_empty_slots_joins_nothing,
     check_match_settles_an_unmarked_run_of_empty_slots,
