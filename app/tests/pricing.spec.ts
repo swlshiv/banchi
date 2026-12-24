@@ -80,6 +80,9 @@ function owedRow(over: Partial<OwedRow> & Pick<OwedRow, 'name' | 'sku' | 'box' |
   return { state, excess: 2, taken_off: 0, stamp: null, failure: null, press: state === 'offered' || state === 'failed', set_name: 'ME01: Mega Evolution', ...over }
 }
 
+/** One held card still for sale, as `GET /pipeline/sends/owed` names it. */
+type HeldRow = { sku: string; name: string; copies: number }
+
 /** One press's answer, as `POST /inventory/<box>/<index>/take-off` shapes it when TCGplayer takes the entry's copies. */
 function pressAnswer(entry: OwedRow) {
   return {
@@ -347,8 +350,11 @@ async function open(
     savedFailures?: number
     /** The master-set take-offs still owed (`GET /pipeline/sends/owed`), one entry per SKU. Default: none owed. */
     takeOffsOwed?: OwedRow[]
-    /** The held cards' take-offs that the next send makes, beside the owed list on the same read (`held_take_offs`). Default: none. */
-    heldTakeOffs?: { sku: string; name: string; copies: number }[]
+    /** The held cards' take-offs that the next send makes, beside the owed list on the same read (`held_take_offs`), or a function
+     *  of the wire so far, so a case can answer as the server would after a press or a hold. Default: none. */
+    heldTakeOffs?: HeldRow[] | ((wire: Wire[]) => HeldRow[])
+    /** The held cards no send can take off, on the same read (`held_unfiled`). Default: none. */
+    heldUnfiled?: HeldRow[]
     /** The owed list the read answers once a take-off is in the wire, so a case can drop the entry a press took. Default: `takeOffsOwed`. */
     takeOffsOwedAfterPress?: OwedRow[]
     /** The owed list a read answers after the press's own re-read, such as a Refresh's. Default: `takeOffsOwedAfterPress`. */
@@ -442,7 +448,8 @@ async function open(
     const readsSincePress = wire.slice(at).filter((call) => call.method === 'GET' && call.path === '/pipeline/sends/owed').length
     const afterPress = pressed && options.takeOffsOwedAfterPress !== undefined ? options.takeOffsOwedAfterPress : (options.takeOffsOwed ?? [])
     const owed = pressed && readsSincePress > 1 && options.takeOffsOwedLater !== undefined ? options.takeOffsOwedLater : afterPress
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owed, held_take_offs: options.heldTakeOffs ?? [] }) })
+    const held = typeof options.heldTakeOffs === 'function' ? options.heldTakeOffs(wire) : (options.heldTakeOffs ?? [])
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owed, held_take_offs: held, held_unfiled: options.heldUnfiled ?? [] }) })
     if (pressed) options.onOwedAfterPress?.()
   })
   /* HOLD AND UNHOLD (D273, R-S4): the copies the owner took down by hand. Each POST is recorded; a failure option answers it with a refusal or a 5xx. */
@@ -2886,6 +2893,137 @@ test('a send that skipped cards no longer in the store says so in one sentence, 
     if (sentence) await expect(page.locator('.send-card')).toContainText(sentence)
     else await expect(page.locator('.send-card')).not.toContainText('Not sent')
   }
+})
+
+/* A PRESS IS ANSWERED ON SCREEN with no run and no live row left, where the old read would otherwise take the bar. */
+const NOTHING_LOADED = { worklist: { runs: [], skus: [] } }
+const tookAlone = sendSummary({ copies: 0, rows: 1, taken_off: 3 })
+const answeredPresses: [string, Opening, string, string][] = [
+  ['its receipt', { send: () => ({ status: 200, body: { send: tookAlone, console: '' } }), sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [tookAlone] } : SENDS_NONE) }, '.send-standing', '3 copies came off TCGplayer'],
+  ['its refusal', { send: () => ({ status: 409, code: 'nothing_to_take_off' }) }, '.send-failure', 'there is nothing to take off'],
+]
+for (const [what, options, card, says] of answeredPresses) {
+  test(`a take-off press that leaves nothing to send still draws ${what}`, async ({ page }) => {
+    await open(page, {
+      ...NOTHING_LOADED,
+      ...options,
+      heldTakeOffs: (seen) => (sendPosts(seen).length > 0 ? [] : [{ sku: '8608859', name: 'Articuno', copies: 3 }]),
+    })
+    await page.locator('.send-press').click()
+    await expect(page.locator(card), 'the press is answered on the send bar').toContainText(says)
+  })
+}
+
+test('a master-set take-off press that leaves nothing owed keeps the send bar', async ({ page }) => {
+  const entry = owedRow({ name: 'Thievul', sku: '8937370', box: 2, index: 1 })
+  const wire = await open(page, { ...NOTHING_LOADED, takeOffsOwed: [entry], takeOffsOwedAfterPress: [] })
+  await page.locator('.send-owed').getByRole('button', { name: /take it off tcgplayer/i }).click()
+  await expect.poll(() => readAfterPost(wire, '/inventory/2/1/take-off', '/pipeline/sends/owed')).toBe(true)
+  await expect(page.locator('.send-owed'), 'the answered entry stays on the bar').toContainText('Thievul')
+})
+
+/* A RECEIPT FROM AN EARLIER VISIT THAT STILL ASKS SOMETHING keeps the bar too, a file or not. */
+const askingTakes: [string, Record<string, unknown>, string][] = [
+  ['an unconfirmed take-off', { state: 'unknown', held: true, published_at: null, unknown: null }, '.send-unknown'],
+  ['a take-off with a row turned away', { turned_away: 1, accepted: 1, rows: 2 }, '.send-turned-away'],
+]
+for (const [what, receipt, card] of askingTakes) {
+  test(`${what} is drawn with nothing left to send`, async ({ page }) => {
+    await open(page, { ...NOTHING_LOADED, sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ copies: 0, taken_off: 3, ...receipt })] }) })
+    await expect(page.locator(card), 'the receipt is on screen').toBeVisible()
+  })
+}
+
+/* A TAKE-OFF ALONE HOLDS NO COPY, so a refusal that finds nothing says there is nothing to take off. */
+for (const [code, says] of [
+  ['nothing_to_send', 'Nothing was sent. There is nothing to take off.'],
+  ['nothing_to_take_off', 'Nothing was sent. TCGplayer shows no held card for sale, so there is nothing to take off.'],
+] as const) {
+  test(`a take-off alone refused as ${code}, with a run loaded, says there is nothing to take off`, async ({ page }) => {
+    await open(page, {
+      skus: [liveSku('8608459', 'Dunsparce')],
+      heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies: 3 }],
+      send: () => ({ status: 409, code }),
+    })
+    await page.locator('.send-press').click()
+    await expect(page.locator('.send-failure .bn-notice-title')).toHaveText(says)
+  })
+}
+
+test('a held card of a game with no list is named apart, to be taken off by hand', async ({ page }) => {
+  await open(page, { ...NOTHING_LOADED, heldUnfiled: [{ sku: '9000001', name: 'Black Lotus', copies: 2 }] })
+  const notice = page.locator('.send-unfiled')
+  await expect(notice).toContainText('2 held copies are still for sale, and Banchi files no list for their game. Take them off at TCGplayer yourself.')
+  await expect(notice).toContainText('Black Lotus')
+  await expect(page.locator('.send-press'), 'no send takes it off, so Send stays off').toBeDisabled()
+  await expect(page.locator('[data-tile="held"]'), 'and it is counted as kept off').toContainText('1 kept off TCGplayer')
+})
+
+/* A PRICE CHANGE THAT ALSO TAKES A HELD CARD OFF never calls a doubted take-off done. */
+const doubted: [string, Record<string, unknown>, string][] = [
+  ['with a row turned away', { turned_away: 1, accepted: 1 }, 'TCGplayer took 1 of 2 cards.'],
+  [
+    'with the take-off lapsed',
+    { state: 'checked', take_lapsed: true, checked_at: '2026-09-24T13:00:00+00:00', check: { export: 'live.csv', found: 0, expected: 0, missing: [] } },
+    'Not every held card came off TCGplayer.',
+  ],
+]
+for (const [when, over, title] of doubted) {
+  test(`a price change and a take-off ${when} says the held copies go with the next send`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-09-24T14:00:00Z'))
+    const sent = sendSummary({ copies: 0, prices: 1, rows: 2, taken_off: 2, ...over })
+    await open(page, {
+      send: () => ({ status: 200, body: { send: sent, console: '' } }),
+      sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sent] } : SENDS_NONE),
+    })
+    await sendPress(page).click()
+    const card = page.locator('.send-card')
+    await expect(card).toContainText(title)
+    await expect(card).toContainText('Any held copies still for sale go with your next send.')
+    await expect(card).not.toContainText(/cop(y|ies) came off/i)
+    await expect(card).not.toContainText('Your last send is live.')
+  })
+}
+
+test('copies in an older file are titled with its day, and point at nothing below', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-24T14:00:00Z'))
+  await open(page, { send: () => ({ status: 409, code: 'copies_in_file', data: { file_at: '2026-09-20T14:00:00+00:00' } }) })
+  await sendPress(page).click()
+  const title = page.locator('.send-failure .bn-notice-title')
+  await expect(title).toContainText(/Copies on this list are in the file written at .+(days ago|Sep)/)
+  await expect(title).not.toContainText(/below/i)
+})
+
+/* ONE HELD COPY IS "IT", on the tile, on the press and while the press runs. */
+for (const [copies, tile, label, doing] of [
+  [1, '1 copy still for sale. This send takes it off.', 'Take 1 Copy Off', 'Checking TCGplayer, then taking it off…'],
+  [3, '3 copies still for sale. This send takes them off.', 'Take 3 Copies Off', 'Checking TCGplayer, then taking them off…'],
+] as const) {
+  test(`a take-off of ${copies} is worded by its count before and during the press`, async ({ page }) => {
+    await open(page, { skus: [liveSku('8608459', 'Dunsparce')], heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies }], sendDelayMs: 3000 })
+    await expect(page.locator('[data-tile="held"]')).toContainText(tile)
+    await expect(page.locator('.send-press')).toContainText(label)
+    await page.locator('.send-press').click()
+    await expect(page.locator('.send-card').getByRole('status').filter({ hasText: 'Checking' })).toHaveText(doing)
+  })
+}
+
+test('an unconfirmed take-off of one copy says it, not they', async ({ page }) => {
+  const sent = sendSummary({ copies: 0, rows: 1, taken_off: 1, state: 'unknown', held: true, published_at: null, unknown: unclearUpload })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sent] }) })
+  const card = page.locator('.send-unknown')
+  await expect(card).toContainText('It may still be for sale.')
+  await expect(card).toContainText('no send takes it off again.')
+})
+
+test('a hold that is saved reads the owed take-offs again, and the send bar counts the new one', async ({ page }) => {
+  await open(page, {
+    heldTakeOffs: (seen) => (seen.some((call) => call.method === 'PUT') ? [{ sku: '8608859', name: 'Articuno', copies: 3 }] : []),
+  })
+  await page.locator('.pricing-hold').first().click()
+  await page.getByRole('button', { name: /Bullish/ }).click()
+  await page.getByRole('button', { name: 'Keep it off' }).click()
+  await expect(page.locator('.pricing-bar')).toContainText('3 copies still for sale')
 })
 
 test('a dropped connection reads the receipt: a press still running shows, and no second press is offered', async ({
