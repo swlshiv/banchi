@@ -623,6 +623,46 @@ case "$out" in
   *) bad "the worktree cannot reap its own process, which is a worse leak than the one fixed"
      printf '%s\n' "$out" | sed 's/^/         /' ;;
 esac
+
+# NAMING IT DOES NOT MAKE IT THIS CHECKOUT'S. From the main tree, `pid:` and `match:` with --confirm
+# refuse a nested worktree's server. Each form gets its own process, because a wrong verdict kills it.
+# The third runs a script of the MAIN tree with the worktree as its directory: any one of its paths
+# inside a nested tree places it there.
+named_script="$(fixture_script bypid "$tmp")"
+matched_script="$(fixture_script bymatch "$tmp")"
+borrowed_script="$(fixture_script borrowed "$tmp")"
+sleeper "$tmp/checkout/.wt/$named_script"
+sleeper "$tmp/checkout/.wt/$matched_script"
+sleeper "$tmp/checkout/$borrowed_script"
+named_pid="$(spawn "$tmp/checkout/.wt/$named_script" "$tmp/checkout/.wt")"
+matched_pid="$(spawn "$tmp/checkout/.wt/$matched_script" "$tmp/checkout/.wt")"
+borrowed_pid="$(spawn "$tmp/checkout/$borrowed_script" "$tmp/checkout/.wt")"
+kids="$kids $named_pid $matched_pid $borrowed_pid"
+sleep 1
+
+refused_from_main() {   # refused_from_main <what> <target> <pid>
+  local out
+  out="$(cd "$tmp/checkout" && python3 "$REAP" "$2" --confirm 2>&1)"
+  sleep 1
+  kill -0 "$3" 2>/dev/null && ok "$1: a nested worktree's process survives a named stop from the main tree" \
+    || bad "$1: a named stop from the main tree STOPPED a nested worktree's process"
+  case "$out" in
+    *REFUSED*pid\ $3\ *) ok "$1: and it is refused out loud" ;;
+    *) bad "$1: the named stop did not refuse it"
+       printf '%s\n' "$out" | sed 's/^/         /' ;;
+  esac
+}
+refused_from_main "pid:" "pid:$named_pid" "$named_pid"
+refused_from_main "match:" "match:$matched_script" "$matched_pid"
+refused_from_main "a main-tree script run inside the worktree" "pid:$borrowed_pid" "$borrowed_pid"
+
+out="$(cd "$tmp/checkout/.wt" && python3 "$REAP" "pid:$nested_pid" --confirm 2>&1)"
+sleep 1
+kill -0 "$nested_pid" 2>/dev/null \
+  && bad "control: the worktree could not stop its own process by name" \
+  || ok "control: the worktree stops its own process by name"
+# The later sections run with none of these alive.
+kill "$named_pid" "$matched_pid" "$borrowed_pid" 2>/dev/null
 fi
 
 # --------------------------------------------------------------- ownership: whose, not only where
