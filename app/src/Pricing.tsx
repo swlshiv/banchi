@@ -1545,7 +1545,7 @@ export function Pricing() {
   const retype = useCallback((clear: string | undefined, restored: readonly string[]) => {
     const taken = typedCleared.current.get(clear ?? '')
     if (taken === undefined) return
-    setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.includes(sku))]))
+    void restored
   }, [])
 
   const afterSend = useCallback(() => {
