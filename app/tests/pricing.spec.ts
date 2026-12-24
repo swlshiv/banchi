@@ -1152,12 +1152,11 @@ test('the run picker leads with the box, and the directory is what tells two run
      already applies to its reason codes, pointed at a picker. */
   await open(page, {
     runs: [
-      /* ONE SITTING OVER TWO DRAWERS, WHICH IS D180's CART AS IT ACTUALLY LANDS — the owner's
-         2026-09-01 send joined three boxes in the same SECOND, so `created_at` cannot separate
-         them and the box number is what orders them. Given here out of order deliberately: the
-         server answers in directory order and the strip is what puts them on a shelf. */
-      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-30T07:37:30+00:00' },
-      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T07:37:30+00:00' },
+      /* ONE DAY OVER TWO DRAWERS, AT 19:30 AND 17:00 CENTRAL: the later stamp is already the next day in
+         UTC, and both chips say Aug 30, so the box number orders them. Given here out of order
+         deliberately: the server answers in directory order and the strip puts them on a shelf. */
+      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-31T00:30:00+00:00' },
+      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T22:00:00+00:00' },
       { run: '2026-08-29-box1-01', box: 1, box_name: 'UNL Rares', skus: 50, created_at: '2026-08-29T22:37:47+00:00' },
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
@@ -1173,7 +1172,7 @@ test('the run picker leads with the box, and the directory is what tells two run
   const chips = page.locator('.pricing-run')
   await expect(chips).toHaveCount(4)
 
-  /* NEWEST SITTING FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
+  /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
      against the rule `Runs.tsx` states for the same choice: *"Boxes ascending, which is the
      order they sit on a shelf and the order the strip on `#/inventory` already draws."* Two
@@ -1185,6 +1184,8 @@ test('the run picker leads with the box, and the directory is what tells two run
   await expect(chips.nth(1).locator('.pricing-run-name')).toContainText('RB Epics')
   await expect(chips.nth(2).locator('.pricing-run-name')).toContainText('UNL Rares')
   await expect(chips.nth(3).locator('.pricing-run-name')).toContainText('Box 2')
+  /* The order agrees with the day each chip shows. */
+  await expect(chips.locator('.pricing-run-day')).toHaveText(['Aug 30, 2026', 'Aug 30, 2026', 'Aug 29, 2026', 'Aug 23, 2026'])
 
   /* THE DIRECTORY IS STILL DRAWN, and on the two chips whose headline is identical it is the
      whole of the difference. An assertion on the headline alone would go green against a chip

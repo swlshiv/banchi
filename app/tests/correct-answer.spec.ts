@@ -1,6 +1,6 @@
 // Protects: The "this answer was wrong" listing-correction control is reachable on Inventory and sends the correction.
 // Governs: D77, D252
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest } from './shell'
 
@@ -127,7 +127,7 @@ function undoneBody() {
   }
 }
 
-async function open(page: Page): Promise<void> {
+async function open(page: Page, card: typeof CARD & { stood_down?: boolean } = CARD): Promise<void> {
   await page.route(/\/status$/, async (route) => {
     await route.fulfill({
       status: 200,
@@ -169,14 +169,14 @@ async function open(page: Page): Promise<void> {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards: { '2/1': CARD }, boxes: {}, listings: {} }),
+      body: JSON.stringify({ version: 2, cards: { '2/1': card }, boxes: {}, listings: {} }),
     })
   })
   await page.route(/\/inventory$/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards: { '2/1': CARD }, boxes: {}, listings: {} }),
+      body: JSON.stringify({ version: 2, cards: { '2/1': card }, boxes: {}, listings: {} }),
     })
   })
   await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
@@ -282,4 +282,85 @@ test('the listing-correction control is reachable on #/inventory for a card not 
   // The body names the place from the card's own label, never the box and store index alone.
   await expect(undoneToast).toContainText('Box 2, Section 1, Card 1 — back to 8937370')
   await expect(undoneToast).not.toContainText('Box 2, Card 1')
+})
+
+test('a card stood down on Review says it is not sent, and Bring Back to Review takes the stand-down back', async ({ page }) => {
+  await open(page, { ...CARD, stood_down: true })
+  const sent: { method: string; body: unknown }[] = []
+  await page.route(/\/review\/2\/1\/stand-down$/, async (route) => {
+    const request = route.request()
+    sent.push({ method: request.method(), body: request.postDataJSON() })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ position: '2/1', box: 2, index: 1, stood_down: false, undone: true }) })
+  })
+
+  await expect(page.locator('.browse-hero-sub').getByText('Closed on Review', { exact: true })).toBeVisible()
+
+  const note = page.locator('.card-stood-down')
+  await expect(note).toContainText('Not sent until you bring it back.')
+  const back = note.getByRole('button', { name: 'Bring Back to Review' })
+  await back.click()
+
+  await expect(note).toContainText('This card is waiting on Review again.')
+  await expect(back).toBeDisabled()
+  /* The read still says stood down, so only what the press learned can take the head's pill off. */
+  await expect(page.locator('.browse-hero-sub').getByText('Closed on Review', { exact: true }), 'the head pill stayed after Bring Back').toHaveCount(0)
+  expect(sent).toEqual([{ method: 'POST', body: expect.objectContaining({ undo: true }) }])
+})
+
+/* A Bring Back with no answer may have written; only a refusal says that the card was not brought back. */
+for (const [how, fail, title] of [
+  ['a 502', (route: Route) => route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad Gateway' }), 'The store did not confirm the return to Review'],
+  ['a dropped connection', (route: Route) => route.abort(), 'The store did not confirm the return to Review'],
+  [
+    'a refusal',
+    (route: Route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'card_changed', message: 'Nothing was changed.' } }) }),
+    'The card was not brought back',
+  ],
+] as const) {
+  test(`Bring Back to Review that meets ${how} says what the store knows`, async ({ page }) => {
+    await open(page, { ...CARD, stood_down: true })
+    await page.route(/\/review\/2\/1\/stand-down$/, fail)
+    const back = page.locator('.card-stood-down').getByRole('button', { name: 'Bring Back to Review' })
+
+    await back.click()
+
+    await expect(page.locator('.bn-toast-title')).toHaveText(title)
+    await expect(back).toBeEnabled()
+  })
+}
+
+test('Bring Back to Review in a stale tab says that the card is no longer closed, then draws what it is now', async ({ page }) => {
+  await open(page, { ...CARD, stood_down: true })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let refused = false
+  await page.route(/\/review\/2\/1\/stand-down$/, async (route) => {
+    refused = true
+    const error = { code: 'not_stood_down', message: 'Box 2, Section 1, Card 1 is already waiting in its queue.' }
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error }) })
+  })
+  /* The read after the press is held, so the block is seen before the fresh card replaces it. */
+  await page.route(/\/inventory(\/\d+)?$/, async (route) => {
+    if (route.request().method() !== 'GET' || !refused) return route.fallback()
+    await held
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 3, cards: { '2/1': CARD }, boxes: {}, listings: {} }) })
+  })
+  const note = page.locator('.card-stood-down')
+  const back = note.getByRole('button', { name: 'Bring Back to Review' })
+  const pill = page.locator('.browse-hero-sub').getByText('Closed on Review', { exact: true })
+  await expect(pill).toBeVisible()
+
+  await back.click()
+
+  await expect(note).toContainText('This card is no longer closed on Review.')
+  await expect(back).toBeDisabled()
+  await expect(pill, 'the head pill stayed while the block said the card is no longer closed').toHaveCount(0)
+
+  release()
+
+  await expect(note).toHaveCount(0)
+  await expect(pill).toHaveCount(0)
 })

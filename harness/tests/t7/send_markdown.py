@@ -56,6 +56,7 @@ from harness.tests.t7.common import (
     attempt,
     capture_payload,
     command,
+    entry,
     error_code,
     hermetic,
     isolated_home,
@@ -1996,6 +1997,26 @@ def check_master_take_off(checks: Checks) -> None:
             _portal_rows(portal),
             {ARTICUNO_SKU: "1"},
             "THE NEXT ORDINARY SEND LISTS THE RESTORED COPY: one row, add one",
+        )
+
+    # ------------------------------------------------ a stood-down copy is not on hand to back a listing (D37)
+    with _case(checks, "stood-down copy"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(3, 2, market="0.05"))
+        capture_server.do_review_stand_down(3, 2, {"reason": "not_listing", "cid": cid_at(3, 2)})
+        retire(3)
+        checks.equal(
+            state(3).get("excess"),
+            2,
+            "THE CARD'S STATE DOES NOT COUNT THE STOOD-DOWN COPY ON HAND: one sellable, three live",
+        )
+        portal["rows"].clear()
+        press(3)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-2"},
+            "THE TAKE-OFF DOES NOT COUNT IT EITHER: live 3 less the one sellable copy",
         )
 
     # ------------------------------------------------ live equal to on hand: nothing is sent

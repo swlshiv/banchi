@@ -247,7 +247,7 @@ def known_sets(game: str) -> Tuple[str, ...]:
         return ()
     names: Dict[str, None] = {}
     for path in sorted(directory.glob("*.csv")):
-        for name in _file_set_names(path):
+        for name in file_set_names(path):
             names.setdefault(name, None)
     return tuple(names)
 
@@ -258,7 +258,7 @@ def known_sets(game: str) -> Tuple[str, ...]:
 _SET_NAMES = None
 
 
-def _file_set_names(path: Path) -> Tuple[str, ...]:
+def file_set_names(path: Path) -> Tuple[str, ...]:
     """The distinct `Set Name`s of one export, or empty for a file that will not read."""
     global _SET_NAMES
     from store import files
@@ -276,7 +276,7 @@ def _parse_set_names(path: Path) -> Tuple[str, ...]:
 
     # Parsed here, not through `tcgcsv.read_export`: its row cache holds 32 exports, and a
     # scan of every file would evict the ones other readers need.
-    # An `OSError` is not caught here, so it reaches `_file_set_names` without being kept: a file
+    # An `OSError` is not caught here, so it reaches `file_set_names` without being kept: a file
     # that could not be read this time is read again next time, whatever its version.
     try:
         export = tcgcsv.parse(path.read_bytes(), source=path)
