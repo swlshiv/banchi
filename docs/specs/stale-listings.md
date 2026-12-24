@@ -496,7 +496,7 @@ Two readers draw from it. Neither holds a second copy:
 
 **One time per card.** A Live tab "read again" also re-joins the open runs, by the owner's
 ruling. So the row and the T panel never show two read times for one card. Where `market_now` is
-not that read's figure, the T panel dates its Market apart. The Live press ends in the same steps 2
+not that read's figure, the T panel and the history card date Market apart. The Live press ends in the same steps 2
 and 3 as a refresh, and it records the same `steps.<name>` notes.
 
 ### Bug: the trend lines must draw at first paint

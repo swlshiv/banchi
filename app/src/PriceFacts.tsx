@@ -104,6 +104,16 @@ function percent(fraction: string | null | undefined): string {
   return `${value > 0 ? 'Up' : value < 0 ? 'Down' : 'Flat'} ${Math.abs(value) >= 10 ? Math.round(Math.abs(value)) : Math.abs(value).toFixed(1)}%`
 }
 
+/** THE DAY OF A `market_now` THAT IS NOT THE SAVED READING'S OWN FIGURE, or null where it is or
+ *  carries no day. An archive day is a UTC day. The product sheet and the history card both date
+ *  Market by this. */
+export function marketDay(facts: Pick<PriceFacts, 'market_now' | 'market_now_at' | 'market_now_source' | 'prices'>): string | null {
+  if (facts.market_now == null || facts.market_now_at == null) return null
+  if (facts.market_now_source === 'live' && facts.market_now === facts.prices?.market) return null
+  const at = facts.market_now_at * 1000
+  return facts.market_now_source === 'archive' ? dayDate(utcDay(at)) : absoluteDate(at)
+}
+
 /** WHAT A CELL DRAWS WHILE THE READ IS OUT: a dash in the same place, so the block holds its size
  *  from the first paint (D313). */
 const BLANK: PriceFacts = { sku: '', name: null, at: null, through: null, prices: { market: '', low: null, low_with_shipping: null, direct_low: null }, market_now: null, market_now_at: null, market_now_source: null, shelf: { on_hand: null, can_be_sent: null, listed_now: null, asking: null }, days: [], facts: {} }
@@ -125,14 +135,12 @@ export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readon
   const perSale = f.sales_30d ? (sold / f.sales_30d).toFixed(1) : '—'
   const prices = shown.prices
   /* MARKET IS `market_now`, the figure Sales and the history card draw. The other three prices are the
-   * saved reading's own, so a Market that is not that read's carries its own day. An archive day is a
-   * UTC day. */
+   * saved reading's own, so a Market that is not that read's carries its own day. */
   const market = shown.market_now ?? prices?.market
   const readAt = shown.at === null || shown.at === undefined ? null : `${relativeDate(shown.at * 1000)}, ${clockTime(shown.at * 1000)}`
-  const marketAt = shown.market_now == null || shown.market_now_at == null ? null : shown.market_now_at * 1000
-  const apart = marketAt !== null && !(shown.market_now_source === 'live' && shown.market_now === prices?.market)
-  const when = apart
-    ? `Market from ${shown.market_now_source === 'archive' ? dayDate(utcDay(marketAt)) : absoluteDate(marketAt)}. ${prices === null ? 'No other price has been read.' : `Other prices read ${readAt}.`}`
+  const day = marketDay(shown)
+  const when = day !== null
+    ? `Market from ${day}. ${prices === null ? 'No other price has been read.' : `Other prices read ${readAt}.`}`
     : readAt === null ? null : `Read ${readAt}`
   const shelf = shown.shelf
   return (

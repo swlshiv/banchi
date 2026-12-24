@@ -283,7 +283,8 @@
 }
 .revenue-mix-split span:first-child { background: var(--bn-accent); }
 .revenue-mix-split span + span { background: var(--bn-ink-4); }
-.revenue-mix-split span + span + span { background: var(--bn-line-strong); }
+/* "Finish not recorded" is data, so its fill reaches 3:1 on the card and stands apart from Normal's. */
+.revenue-mix-split span + span + span { background: var(--bn-ink-2); }
 .revenue-mix-legend {
   display: flex;
   justify-content: space-between;
@@ -296,7 +297,7 @@
 .revenue-mix-legend span { display: inline-flex; align-items: center; gap: var(--bn-1); }
 .revenue-mix-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--bn-accent); }
 .revenue-mix-swatch-b { background: var(--bn-ink-4); }
-.revenue-mix-swatch-c { background: var(--bn-line-strong); }
+.revenue-mix-swatch-c { background: var(--bn-ink-2); }
 .revenue-mix-rarity {
   display: grid;
   /* LABEL CAPPED, NEVER `auto` (same trap as `.revenue-summary`): a long rarity name's one-line

@@ -1000,8 +1000,12 @@ function SalesView() {
   const drawnFirst = drawnTotals[0]
   const leftEarly = holdings === null || drawnFirst === undefined ? 0 : holdings.totals.indexOf(drawnFirst)
   const leftLate = holdings === null ? 0 : holdings.totals.length - leftEarly - drawnTotals.length
-  const leftOff = leftEarly + leftLate
-  const leftWhich = [leftEarly === 0 ? '' : `${leftEarly} early`, leftLate === 0 ? '' : `${leftLate} recent`].filter(Boolean).join(' and ')
+  /* An early reading is left off for pricing under half of the best one; a recent one for pricing
+     almost all of it, so only the early ones may say "too few" (`plottedTotals`). */
+  const leftNotes = [
+    { count: leftEarly, which: 'early', why: 'too few of your cards had prices' },
+    { count: leftLate, which: 'recent', why: 'not all of your cards had prices' },
+  ].filter((left) => left.count > 0)
   const drawnLast = drawnTotals[drawnTotals.length - 1]
   const drawnFrom = drawnFirst === undefined ? null : parseIsoDate(drawnFirst.start)
   const drawnTo = drawnLast === undefined ? null : parseIsoDate(drawnLast.start)
@@ -1073,11 +1077,11 @@ function SalesView() {
                     : `${drawnDays} days ending ${dayDate(drawnLast.start)}`
                 }`}
           </p>
-          {leftOff === 0 ? null : (
-            <p className="revenue-shelf-note">
-              {`${leftWhich} ${leftOff === 1 ? 'reading' : 'readings'} left off because too few of your cards had prices.`}
+          {leftNotes.map((left) => (
+            <p key={left.which} className="revenue-shelf-note">
+              {`${left.count} ${left.which} ${left.count === 1 ? 'reading' : 'readings'} left off because ${left.why}.`}
             </p>
-          )}
+          ))}
           <p className="revenue-shelf-note">{`${holdings.unmarked.names} ${holdings.unmarked.names === 1 ? 'card has' : 'cards have'} never had a price`}</p>
           <p className="revenue-shelf-note">{`${holdings.sealed_excluded.names} sealed`}</p>
         </>

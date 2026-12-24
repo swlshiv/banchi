@@ -19,9 +19,10 @@
  * and the archive (the figure Sales compares against); where the store holds neither, or that read
  * failed, the history just read answers. The history route carries no listing price, so Lowest,
  * Lowest shipped and Direct Low come off `getPriceFacts` too (the figures the product sheet's
- * "Prices Now" draws). A price no reading carries shows "not carried", a card nobody has read shows
- * "not read yet", and a read that failed shows a dash. The chart draws the last 90 days of the
- * 90-day range.
+ * "Prices Now" draws). A Market that is not the saved reading's own figure has its day under it, by
+ * `PriceFacts.tsx:marketDay`; the history's figure is dated by its own point. A price no reading
+ * carries shows "not carried", a card nobody has read shows "not read yet", and a read that failed
+ * shows a dash. The chart draws the last 90 days of the 90-day range.
  *
  * A FAILED READ SAYS SO AND OFFERS IT AGAIN. A failed history read fills the chart box. A failed
  * price or sales read is one line beside the heading, so the card keeps its height.
@@ -44,7 +45,8 @@ import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './t
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
 import { bucketDays, GUTTER_B, historyFailureTitle, ProductChart, rangeSince, type Fill } from './ProductHistory'
-import { localDay } from './dates'
+import { dayDate, localDay } from './dates'
+import { marketDay } from './PriceFacts'
 import './HistoryFloat.css'
 
 export type HistoryFloatMode = 'focus' | 'door'
@@ -68,10 +70,21 @@ function useWide(): boolean {
   return wide
 }
 
-/** The 90-day range when the payload has it, else the first one, cut to the last 90 days and to
- * where the history begins. The source's buckets reach further back than the heading says. */
+/** The 90-day range when the payload has it, else the first one. */
+const sourceRange = (payload: ProductHistoryPayload): ProductHistoryRange | undefined =>
+  payload.ranges.find((r) => r.range === 'quarter') ?? payload.ranges[0]
+
+/** The day of the history's newest Market, read off the uncut range: `latest_market` can be older
+ * than every point the chart draws. */
+function latestMarketDay(payload: ProductHistoryPayload | null): string | null {
+  const at = payload === null ? null : [...(sourceRange(payload)?.points ?? [])].reverse().find((p) => p.market !== null)?.at
+  return at ? dayDate(at) : null
+}
+
+/** `sourceRange`, cut to the last 90 days and to where the history begins. The source's buckets
+ * reach further back than the heading says. */
 function pickRange(payload: ProductHistoryPayload, now: Date = new Date()): ProductHistoryRange | null {
-  const range = payload.ranges.find((r) => r.range === 'quarter') ?? payload.ranges[0]
+  const range = sourceRange(payload)
   if (range === undefined) return null
   const span = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90))
   const begins = payload.history_begins
@@ -135,7 +148,7 @@ export function HistoryFloat({
   const wide = useWide()
   const cardRef = useRef<HTMLElement>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly marketNow: string | null; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
+  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly marketNow: string | null; readonly marketNowDay: string | null; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
   /* One press reads every failed part again. A read that answered is kept, so it sends nothing. */
   const [again, setAgain] = useState(0)
   const retry = () => {
@@ -161,8 +174,8 @@ export function HistoryFloat({
         .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeReadFailure(error) }))
       getFloatPriceFacts(sku)
         /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
-        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, prices: f.prices ?? sample?.prices ?? null, failed: false }))
-        .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, prices: sample.prices, failed: false } : { sku, again, marketNow: null, prices: null, failed: describeFailure(error).code !== 'aborted' }))
+        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: marketDay(f), prices: f.prices ?? sample?.prices ?? null, failed: false }))
+        .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, marketNowDay: null, prices: sample.prices, failed: false } : { sku, again, marketNow: null, marketNowDay: null, prices: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
       alive = false
@@ -179,6 +192,8 @@ export function HistoryFloat({
   const read = mine !== null && facts?.sku === sku
   const prices = read ? facts.prices : null
   const pricesFailed = read && facts.failed
+  const market = read ? (facts.marketNow ?? range?.latest_market) : null
+  const marketDayShown = !read || !market ? null : facts.marketNow == null ? latestMarketDay(payload) : facts.marketNowDay
   const historyBusy = mine !== null && mine.again !== again
   const unreadBusy = (pricesFailed && facts?.again !== again) || (salesFailed && salesBusy)
   const price = (v: string | null | undefined) =>
@@ -327,7 +342,13 @@ export function HistoryFloat({
       </div>
       <footer className="hfloat-foot">
         <dl className="hfloat-facts">
-          <div><dt>Market</dt><dd>{price(read ? (facts.marketNow ?? range?.latest_market) : null)}</dd></div>
+          <div>
+            <dt>Market</dt>
+            <dd className="hfloat-market">
+              <span>{price(market)}</span>
+              <span className="hfloat-day">{marketDayShown}</span>
+            </dd>
+          </div>
           <div><dt>Lowest</dt><dd>{price(prices?.low)}</dd></div>
           <div><dt>Lowest, shipped</dt><dd>{price(prices?.low_with_shipping)}</dd></div>
           <div><dt>Direct Low</dt><dd>{price(prices?.direct_low)}</dd></div>
