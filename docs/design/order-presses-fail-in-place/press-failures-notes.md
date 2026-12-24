@@ -6,24 +6,26 @@ One version per state, so there is nothing to cull. Every name, number and place
 ## Links
 
 Add `&o=today` or `&o=new` to show one side. Change `t=` to `light`, `dark`, `abyssal-bloom` or
-`carnival-midway`. The dashed marks take no space.
+`carnival-midway`, and `w=` to a width in the table.
 
-| State | Link | Sizes |
+| State | Link | Widths |
 | --- | --- | --- |
 | Fetch refused, in Add Orders | `press-failures.html#s=sheet-refused&w=1440&t=light` | 1440, 820 |
 | Two years refused, in Add Orders | `press-failures.html#s=sheet-two-years&w=1440&t=light` | 1440, 820 |
 | No answer to a fetch, in Add Orders | `press-failures.html#s=sheet-lost&w=1440&t=light` | 1440, 820 |
+| Fetch refused, both old-order panels up | `press-failures.html#s=sheet-backlog&w=1440&t=light` | 1440, 820 |
 | Fetch refused, on the empty list | `press-failures.html#s=empty&w=1440&t=light` | 1440, 820 |
 | Second Already Sent It | `press-failures.html#s=sent&w=1440&t=light` | 1440, 820 |
-| Card sheet, sale receipt | `press-failures.html#s=sold&t=light` | 520 |
-| Card sheet, sale refused | `press-failures.html#s=unsold&t=light` | 520 |
+| Card sheet, sale receipt | `press-failures.html#s=sold&w=520&t=light` | 520, 820, 1440 |
+| Card sheet, sale not confirmed | `press-failures.html#s=unsold&w=520&t=light` | 520, 820, 1440 |
 
-The device list of this repo reads "unknown", so the sizes are the brief's. The heights are mine:
-1440 by 900, 820 by 1180 and 520 by 900.
+The device list of this repo reads "unknown", so the widths are the brief's, plus 520. The heights
+are mine: 1440 by 900, 820 by 1180 and 520 by 900. The card sheet at 820 is 800 tall.
 
 The card sheet opens only when the column is narrower than 560 pixels
-(`app/src/Orders.tsx` `openCardSheet`). At 1440 and 820 the card sits beside the walk, so no sheet
-exists to draw. The two card states are drawn at 520.
+(`app/src/Orders.tsx` `openCardSheet`). At 520 it is a bottom sheet. At 820 and 1440 the column is
+narrowed to open it, as the card-sheet cases in `app/tests/orders.spec.ts` do. It is then a side
+sheet.
 
 ## What the code does today, where it differs from the brief
 
@@ -39,12 +41,14 @@ exists to draw. The two card states are drawn at 520.
 
 Each frame prints what it measured: the parts that moved, and the controls a toast covers.
 
-1. **Add Orders: the failure is the last thing in the sheet.** It sits after the old-orders panel,
+1. **Add Orders: the failure is the last thing in the sheet.** It sits after the old-order panels,
    one `--bn-5` gap down.
    - Gain: nothing moves when it appears or clears, and it covers no control.
-   - Loss: it is further from the fetch press than today's notice. It is in view at 1440 by 900
-     with the old-orders panel (at least 96 pixels above the foot). With the panel of backlog prompts
-     (`app/src/Orders.tsx` `BacklogPrompt`) it can fall below the fold. That case was not measured.
+   - Loss: it is further from the fetch press than today's notice. With one old-order panel it is
+     whole at 1440 by 900. With both panels (`app/src/Orders.tsx` `BacklogPrompt` and
+     `ReconcileBacklogPanel`) its title shows at the foot and 72 pixels are below the fold. At 820
+     by 1180 it is whole. A longer list of live orders in the second panel was not measured.
+   - No scroll is added. A scroll would move the sheet under the person's hand.
    - Rejected: the sheet foot, because an opened "What the server said" grows upward there. A blank
      slot held at rest, because it changes the resting sheet. An overlay, because it covers a press.
    - Pick: the last place.
@@ -71,28 +75,27 @@ Each frame prints what it measured: the parts that moved, and the controls a toa
 3. **Empty list: the failure sits under the empty state.** It uses the same words, with a small
    "Fetch from TCGplayer" button in the notice.
    - Gain: today the list says nothing. Nothing sits under it, so nothing moves.
-   - Loss: on a short window it can fall below the fold. At 1440 by 900 and 820 by 1180 it does not.
-   - Pick: under the panel. The expired sign-in stays above the panel, where it is today
-     (`app/src/Orders.tsx` `signInRefused`).
+   - Loss: on a short window it can fall below the fold. At 1440 by 900 and 820 by 1180 it is whole.
+   - Pick: under the panel. It is drawn only while Add Orders is closed, so it is said once. The
+     expired sign-in stays above the panel, where it is today (`app/src/Orders.tsx`
+     `signInRefused`).
 
-4. **Second Already Sent It: the refusal is written into the line.** The banner stays where it is.
-   It turns from red to amber (declined, not broken). Its two sentences change to "This line was
-   already closed" and "Nothing more was written." The raw text moves behind "What the server said". The
-   Already Sent It slot becomes its result: the same words and box, a check mark, no button face.
-   It Isn't Shipping is off. The line's figure reads "All 1 sold".
-   - The result stays a `button` with `aria-disabled`, so keyboard focus does not drop. The two new
-     sentences need `role="status"` on an element that is already there before the press.
-   - Old and new words share one grid cell, so the line keeps the old height. The "Code" column is
-     hidden but keeps its width.
+4. **Second Already Sent It: one notice in the line's own box.** An amber notice (declined, not
+   broken) stands where the red banner and its two presses were. It reads "This line was already
+   closed" and "Nothing more was written." The server's text is behind "What the server said". The
+   line's figure reads "All 1 sold".
+   - The old banner stays laid out under the notice, unseen and out of reach, so the line keeps its
+     height. The two old presses are not offered.
+   - The legend above the order stays too. Today it leaves with the banner and pulls the order up.
    - The state clears when the person presses All Settings or closes the sheet.
-   - Nothing is drawn on the list behind the sheet, and nothing is drawn at the foot of the editor.
+   - Nothing is drawn on the list behind the sheet, and nothing at the foot of the editor.
    - A lost answer is not this state. It keeps `app/src/kit/settings.tsx` `SettingsTrouble` in the
      sheet, and it is not drawn on the list behind.
    - If copies are still owed after the re-read, the line draws its ordinary banner with the new
      count. Only the first sentence changes, to "Some copies were already closed". Not drawn.
    - Gain: the answer is where the press was, and no press is offered that cannot work.
-   - Loss: the line shows a state the store no longer holds, until the person leaves the order.
-     The builder must keep the refused line's banner through the re-read.
+   - Loss: the notice is shorter than the banner, so its tint has empty room at the bottom. The line
+     shows a state the store no longer holds until the person leaves the order.
    - Pick: in the line.
 
 5. **Second Already Sent It: the order's meter waits.** The order figure updates its words in
@@ -103,19 +106,20 @@ Each frame prints what it measured: the parts that moved, and the controls a toa
    - Departs from: `app/src/Orders.tsx` `OrderDetail`, which draws the meter as soon as one copy is
      recorded.
 
-6. **Card sheet: toasts stand above the sheet, not over it.** Under 640 pixels, while the card
-   sheet is open, the toast stack moves to the top of the screen. The sheet is at most the screen
-   height less two `--bn-10`. `app/src/BoxBrowse.css` already moves the stack for its action bar
-   (`body:has(.browse-actionbar) .bn-toasts`), and this is the same move.
+6. **Card sheet: toasts stand clear of the sheet.** While the card sheet is open:
+   - At 640 pixels and up, it is a side sheet. The toast stack moves to the lower left, beside it.
+   - Under 640, it is a bottom sheet. The toast stack moves to the top of the screen, and the sheet
+     is at most the screen height less two `--bn-10`.
+   - `app/src/BoxBrowse.css` already moves the stack for its action bar
+     (`body:has(.browse-actionbar) .bn-toasts`), and this is the same move.
    - Gain: no toast covers Mark Sold, Undo or an arrow, so "press it again" can be done.
-   - Loss: the sheet is 20 pixels shorter at 900 tall. A toast moves to the bottom again when the
-     sheet closes, which the person did.
-   - Not covered: from 640 to 655 pixels of window the card sheet is a side sheet. Not drawn and
-     not measured.
-   - Pick: above the sheet.
+   - Loss: under 640 the answer is at the top and the press is at the bottom, and the sheet is 20
+     pixels shorter at 900 tall. From 640 pixels the toast beside the sheet is narrow (188 pixels at
+     640, full width from about 832). The widths from 640 to 819 were not drawn.
+   - Pick: clear of the sheet.
 
-7. **Card sheet: one toast shows at a time.** The newest one is on top. The older one is hidden
-   until the newest is dismissed or times out.
+7. **Bottom sheet: one toast shows at a time.** Under 640 only. The newest is on top. The older one
+   is hidden until the newest is dismissed or times out.
    - Gain: two toasts do not fit above the sheet. A hidden button cannot take focus.
    - Loss: an earlier receipt's Undo is out of sight for that time. Each sold row keeps its own
      Undo button, so the sale can still be taken back.
@@ -127,7 +131,12 @@ Each frame prints what it measured: the parts that moved, and the controls a toa
 - The sheet and the list share one `failure` state (`app/src/Orders.tsx` `runFetch`, `onFill`).
   Draw it in the sheet only for a press made in the sheet, and clear it at the next press there.
 - Remember which fetch was pressed, so the body can name it.
-- The "new" rules are one block in the mockup's page script, `FRAME_CSS`. The rest of the frame is
+- The new notice needs a `role="status"` element that is there before the press. Focus was on a
+  button that leaves: move it to the notice.
+- A walk sale refused with a 409 uses the same toast place. Its words must hold no order key and no
+  SKU, as the cases in `app/tests/orders.spec.ts` ask. Those words are not drawn here.
+- Those cases were read and not run: no product code exists yet.
+- The new rules are one block in the mockup's page script, `FRAME_CSS`. The rest of the frame is
   the app's own style sheets, inlined.
 - The page behind a sheet, the card photograph and the card head are simple stand-ins.
 
@@ -154,17 +163,19 @@ Total 27 of 36.
 
 Fixed after the review:
 
-- The pressed "Already Sent It" slot kept a button outline and looked pressable. It now has no face.
+- A first version kept a pressed "Already Sent It" slot that looked pressable. The slot is gone.
 - "Nothing was read" repeated the title "No orders were fetched". It is gone.
 - "There is nothing left to press here" sat above two buttons. It is gone.
-- The three new themes drew as light: the frames set the theme as the app does not. They now set
-  `data-theme` and `data-palette`.
+- Abyssal Bloom and Carnival Midway drew as light. The frames now set `data-theme` and
+  `data-palette`, as the app does.
 
 Left, with its reason:
 
 - P2: the Add Orders failure is away from the press (item 1). Every nearer place moves or covers a
   control.
-- P2: on a narrow window the sale refusal is at the top and the press is at the bottom (item 6). The
+- P2: on a narrow window the sale answer is at the top and the press is at the bottom (item 6). The
   only free room is above the sheet.
+- P3: the tint under the second Already Sent It notice has empty room (item 4). It holds the line's
+  height.
 - Detector: 3 findings (Inter, the skeleton shimmer, repeating stripes). All three are the app's own
   style sheets, inlined. None is new.

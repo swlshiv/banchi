@@ -5597,6 +5597,7 @@ const STATES = {
   'sheet-refused': 'Sheet: fetch refused',
   'sheet-two-years': 'Sheet: two years refused',
   'sheet-lost': 'Sheet: no answer',
+  'sheet-backlog': 'Sheet: refused, two panels',
   'empty': 'Empty list: refused',
   'sent': 'Second Already Sent It',
   'sold': 'Card sheet: receipt',
@@ -5663,15 +5664,16 @@ function sheet({ cls, title, icon, body }) {
     <div class="bn-overlay-head" data-k="sheet head">${icon ? `<span class="bn-overlay-icon">${ic(icon, 18)}</span>` : ''}<h2 class="bn-overlay-title">${title}</h2>${iconBtn('x', 'Close', 'width:28px;height:28px', 'bn-overlay-close')}</div>
     <div class="bn-overlay-body">${body}</div></div>`
 }
-function addSheet(failureBetween, failureEnd) {
+function addSheet(failureBetween, failureEnd, shipped) {
   const well = `<section class="orders-paste" aria-label="Add Orders" data-k="paste well"><label class="bn-field"><span class="bn-field-label">Paste an order (JSON text)</span><textarea class="bn-textarea bn-input-mono orders-paste-box" rows="6" placeholder="Paste the copied order text…" data-k="paste box"></textarea></label>
     <div class="orders-paste-row">${btn('Read this paste', { icon: 'paste', attrs: 'data-k="read paste"' })}${btn('Fetch from TCGplayer', { icon: 'refresh', variant: 'primary', attrs: 'data-k="fetch"' })}${btn('Fetch two years', { icon: 'clock', attrs: 'data-k="two years"' })}${btn('All statuses', { icon: 'filter', right: 'plus', attrs: 'data-k="statuses"' })}</div></section>`
   const signin = `<div class="orders-signin" data-k="sign-in group"><section class="bn-set-group"><h3 class="bn-label">TCGplayer Sign-in</h3><div class="bn-set-ops"><button type="button" class="bn-set-op"><span class="bn-set-op-icon">${ic('key', 16)}</span><span class="bn-set-op-label">Use Chrome’s Sign-in</span><span class="bn-set-op-detail">Saved 3 days ago</span></button></div></section></div>`
+  const backlog = `<section class="orders-backlog" data-k="shipped panel"><h3 class="bn-section-title">6 open orders are already shipped</h3><p>TCGplayer says “Shipped - In Transit” and “Shipped - Delivered”, and here they still owe copies. Standing down marks nothing sold.</p><div class="orders-standdown-row">${btn('Stand down 6 shipped orders')}</div></section>`
   const reconcile = `<section class="orders-reconcile" data-k="old orders panel"><h3 class="bn-section-title">Stand down old orders</h3><p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold.</p>
     <div class="bn-field orders-reconcile-cutoff"><label class="bn-field-label">Placed before</label><input class="bn-input" type="date" value="2030-01-15"></div>
     <p class="orders-reconcile-span">4 orders, placed Jan 2 to Jan 12. Status: 4 completed - paid.</p>
     <div class="orders-standdown-row">${btn('Stand down 4 orders', { attrs: 'data-k="stand down"' })}</div></section>`
-  return sheet({ cls: 'orders-store-sheet', title: 'Add Orders', icon: 'plus', body: well + failureBetween + signin + reconcile + failureEnd })
+  return sheet({ cls: 'orders-store-sheet', title: 'Add Orders', icon: 'plus', body: well + failureBetween + signin + (shipped ? backlog : '') + reconcile + failureEnd })
 }
 
 function lineTop(name, figureNew, figureOld, sku, detail, key) {
@@ -5688,15 +5690,12 @@ function manageSheet(mode) {
   const refused = mode === 'new'
   const settled = mode === 'today'
   const legend = settled ? '' : `<dl class="orders-manage-legend" data-k="legend"><dt>Already Sent It</dt><dd>The copy left through a sale on Inventory. Nothing is marked sold twice.</dd><dt>It Isn't Shipping</dt><dd>Closes the line with no copy sent: a refund, a cancellation or a damaged card.</dd></dl>`
-  const hold = (oldHtml, newHtml) => (refused ? `<div class="mk-hold"><div class="mk-old" aria-hidden="true">${oldHtml}</div><div>${newHtml}</div></div>` : oldHtml)
-  const says = hold(`<p class="orders-line-says">Every copy has left the boxes</p>`, `<p class="orders-line-says mk-new">This line was already closed</p>`)
-  const remedy = hold(`<p class="orders-line-remedy">Sold, retired or pooled — the counts beside this line say which.</p>`, `<p class="orders-line-remedy">Nothing more was written.</p>`)
-  const counts = hold(`<p class="orders-line-breakdown">1 sold</p>`, `<details class="bn-notice-said orders-line-said"><summary>What the server said</summary><div class="bn-notice-said-body"><div>${FILL_SERVER}</div><code class="bn-notice-code">over_fulfilled</code></div></details>`)
-  const row = refused
-    ? `<div class="orders-standdown-row"><button type="button" class="bn-btn orders-standdown-done" aria-disabled="true" data-k="sent button">${ic('check', 16)}Already Sent It</button>${btn("It Isn't Shipping", { attrs: 'disabled title="This line is already closed." data-k="not shipping"' })}</div>`
-    : `<div class="orders-standdown-row">${btn('Already Sent It', { icon: 'hand', variant: 'primary', attrs: 'data-k="sent button"' })}${btn("It Isn't Shipping", { attrs: 'data-k="not shipping"' })}</div>`
-  const banner = settled ? '' : `<div class="orders-reason orders-reason-${refused ? 'warn' : 'danger'}" data-k="reason banner">${ic(refused ? 'alert' : 'box', 16)}<div>${says}${remedy}${counts}<div class="orders-standdown">${row}</div></div>
-      <details class="orders-line-code" ${refused ? 'style="visibility:hidden"' : ''}><summary>Code</summary><code>no_copies_on_hand</code></details></div>`
+  const row = `<div class="orders-standdown-row">${btn('Already Sent It', { icon: 'hand', variant: 'primary', attrs: 'data-k="sent button"' })}${btn("It Isn't Shipping", { attrs: 'data-k="not shipping"' })}</div>`
+  const old = `<div class="orders-reason orders-reason-danger" data-k="reason banner">${ic('box', 16)}<div><p class="orders-line-says">Every copy has left the boxes</p><p class="orders-line-remedy">Sold, retired or pooled — the counts beside this line say which.</p><p class="orders-line-breakdown">1 sold</p><div class="orders-standdown">${row}</div></div>
+      <details class="orders-line-code"><summary>Code</summary><code>no_copies_on_hand</code></details></div>`
+  /* New: the old banner is still laid out, unseen and unreachable, so the notice stands in its box. */
+  const said = notice({ tone: 'warn', title: 'This line was already closed', body: 'Nothing more was written.', detail: FILL_SERVER, code: 'over_fulfilled', cls: 'mk-new-part orders-line-refused' })
+  const banner = settled ? '' : refused ? `<div class="mk-hold"><div class="mk-old" aria-hidden="true" inert>${old}</div>${said}</div>` : old
   const closed = mode !== 'press'
   const lineA = `<li class="orders-line orders-line-no_copies_on_hand">${lineTop('Sunrise', closed ? ALLSOLD : REMAIN(1), closed && refused ? REMAIN(1) : null, '9197754', ['Origins', '101/298', 'Foil'], 'line')}${banner}</li>`
   const lineB = `<li class="orders-line">${lineTop('Volcanion', REMAIN(1), null, '8841207', ['Steam Siege', '025/114', 'Near Mint'], 'next line')}</li>`
@@ -5760,7 +5759,7 @@ function content(state, side, width, cleared) {
         end = `<div class="mk-end">${end}</div>`
       }
     }
-    return populatedPage(width) + addSheet(between, end)
+    return populatedPage(width) + addSheet(between, end, state === 'sheet-backlog')
   }
   if (state === 'empty') {
     const failure = cleared || !isNew ? '' : notice({ tone: 'warn', title: 'No orders were fetched', body: 'Wait a minute, then fetch again.', detail: SERVER_SLOW, code: 'order_rate_limited', action: btn('Fetch from TCGplayer', { icon: 'refresh', size: 'sm' }), cls: 'mk-new-part', attrs: 'id="new-part" data-k="notice"' })
@@ -5807,13 +5806,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 .mk-hold > * { grid-area: 1 / 1; min-width: 0; }
 .mk-hold > .mk-old { visibility: hidden; }
 .orders-line-top .mk-hold { justify-items: end; align-items: center; }
-.orders-line-said { padding-left: 0; margin-top: var(--bn-1); font-size: var(--bn-fs-xs); }
-.orders-line-said > summary { position: relative; font-size: var(--bn-fs-xs); }
-.orders-line-said > summary::after { content: ''; position: absolute; inset: -12px 0; }
-/* The pressed slot becomes its result: the same box and the same words, no face to press. It stays a button, so focus does not drop. */
-.bn-btn.orders-standdown-done[aria-disabled='true'] { background: transparent; border-color: transparent; box-shadow: none; color: var(--bn-ink-2); opacity: 1; cursor: default; translate: none; }
-/* The card sheet under 640: toasts stand above the sheet, one on top of the other, never over its presses.
-   The same move BoxBrowse.css makes for its action bar (body:has(.browse-actionbar) .bn-toasts). */
+.mk-hold > .orders-line-refused { align-self: stretch; align-content: start; }
+/* The card sheet: no toast may lie on it. The same move BoxBrowse.css makes for its action bar
+   (body:has(.browse-actionbar) .bn-toasts). At 640 and up it is a side sheet, and the toasts stand beside it. */
+@media (min-width: 640px) {
+  body.is-new:has(.orders-card-sheet) .bn-toasts { right: auto; left: var(--bn-4); width: min(380px, calc(100vw - 420px - var(--bn-4) * 2)); }
+}
+/* Under 640 it is a bottom sheet: the toasts stand above it, one on top of the other. */
 @media (max-width: 639px) {
   .is-new .bn-sheet.orders-card-sheet:not(.bn-drawer) { max-height: min(88dvh, calc(100dvh - 2 * var(--bn-10))); }
   body.is-new:has(.orders-card-sheet) .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); bottom: auto; display: grid; }
@@ -5823,7 +5822,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 }
 /* ===== mockup marks: dashed outlines only, they take no space ===== */
 body.tags .mk-new-part { outline: 2px dashed var(--bn-ink-3); outline-offset: 3px; }
-body.tags .mk-new { text-decoration: underline dashed var(--bn-ink-3); text-underline-offset: 4px; }
 body.tags.is-new:has(.orders-card-sheet) .bn-toasts { outline: 2px dashed var(--bn-ink-3); outline-offset: 3px; }
 `
 
@@ -5882,7 +5880,10 @@ function measure(d, was, now, state) {
     }
     const top = d.querySelector('.orders-card-sheet').getBoundingClientRect().top
     say += covered.size === 0 ? ' Controls covered: none.' : ` Controls covered: ${[...covered].join(', ')}.`
+    const sheetBox = d.querySelector('.orders-card-sheet').getBoundingClientRect()
+    const widest = Math.max(...list.map((t) => t.getBoundingClientRect().right))
     if (lowest <= top) say += ` The toast ends ${Math.round(top - lowest)}px above the sheet.`
+    else if (widest <= sheetBox.left) say += ` The toasts end ${Math.round(sheetBox.left - widest)}px left of the sheet.`
   }
   const end = d.getElementById('new-part')
   if (end && state.startsWith('sheet-')) {
@@ -5908,12 +5909,13 @@ function load(frame, html) {
 
 const CAPTIONS = {
   'sheet-refused': { today: 'Between the presses and the sign-in, in the server’s words. It pushes all below it down.', new: 'The last thing in the sheet, in plain words. Nothing moves.' },
+  'sheet-backlog': { today: 'Between the presses and the sign-in, above both panels of old orders.', new: 'The worst case for the last place: both panels of old orders stand above it.' },
   'sheet-two-years': { today: 'The same notice, whichever fetch was pressed.', new: 'It names the press that failed.' },
   'sheet-lost': { today: 'True words, between the presses and the sign-in.', new: 'The same title, at the end, and what a second press does.' },
   'empty': { today: 'Nothing at all. The fetch failed and the list does not say so.', new: 'Under the empty state, with the fetch press.' },
-  'sent': { today: 'After the re-read (read from code): the banner is gone, and the raw notice is under the lines and again behind the sheet. Until the re-read lands, the button is still offered.', new: 'The refusal is written into the line, where the press was. The line keeps its box until the order is left.' },
-  'sold': { today: 'The receipt sits over the sheet and over its rows.', new: 'It stands above the sheet.' },
-  'unsold': { today: 'The refusal covers the row it asks him to press.', new: 'It stands above the sheet, on top of the earlier receipt.' },
+  'sent': { today: 'After the re-read (read from code): the banner is gone, and the raw notice is under the lines and again behind the sheet. Until the re-read lands, the button is still offered.', new: 'One notice, in the box where the press was. The line keeps its size until the order is left.' },
+  'sold': { today: 'The receipt sits over the sheet and over its rows.', new: 'It stands clear of the sheet.' },
+  'unsold': { today: 'The refusal covers the row it asks him to press.', new: 'It stands clear of the sheet, with the earlier receipt.' },
 }
 
 async function render() {
@@ -5921,7 +5923,8 @@ async function render() {
   const state = STATES[hash.get('s')] ? hash.get('s') : 'sheet-refused'
   const card = CARD_STATES.includes(state)
   const show = ['today', 'new', 'both'].includes(hash.get('o')) ? hash.get('o') : 'both'
-  const width = card ? 520 : SIZES[hash.get('w')] && hash.get('w') !== '520' ? Number(hash.get('w')) : 1440
+  const asked = Number(hash.get('w'))
+  const width = card ? (SIZES[asked] ? asked : 520) : asked === 820 ? 820 : 1440
   const theme = THEMES.includes(hash.get('t')) ? hash.get('t') : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   const at = themeAttrs(theme)
   document.documentElement.dataset.theme = at.theme
@@ -5943,20 +5946,22 @@ async function render() {
   }
   group('g-s', Object.entries(STATES), state)
   group('g-o', [['both', 'Today and new'], ['today', 'Today'], ['new', 'New']], show)
-  group('g-w', card ? [['520', '520']] : [['1440', '1440'], ['820', '820']], String(width))
+  group('g-w', card ? [['520', '520'], ['820', '820'], ['1440', '1440']] : [['1440', '1440'], ['820', '820']], String(width))
   group('g-t', THEMES.map((t) => [t, t]), theme)
   document.getElementById('say').textContent = card
-    ? 'The card sheet opens only under 560px of column. At 1440 and 820 the card is drawn beside the walk, so these two states are drawn at 520 by 900.'
+    ? 'The card sheet opens only under 560px of column. At 520 it is a bottom sheet. At 820 and 1440 it is a side sheet, drawn with the column narrowed, as the tests on this branch do.'
     : 'Each frame is a real window of that size, so the sheet and the breakpoints are the screen’s own. The page behind a sheet is a stand-in.'
   const stage = document.getElementById('stage')
-  stage.className = card ? 'mk-stage mk-row' : 'mk-stage'
+  stage.className = card && width === 520 ? 'mk-stage mk-row' : 'mk-stage'
   stage.textContent = ''
   document.body.dataset.ready = ''
   for (const side of show === 'both' ? ['today', 'new'] : [show]) {
     const fig = document.createElement('figure')
     fig.className = 'mk-frame'
     fig.style.maxWidth = `${width}px`
-    fig.innerHTML = `<figcaption class="mk-cap"><b>${side === 'new' ? 'New' : 'Today'}: ${STATES[state].toLowerCase()}</b><span>${CAPTIONS[state][side]}</span></figcaption><iframe title="${side} ${state}" width="${width}" height="${SIZES[width]}" scrolling="no"></iframe><p class="mk-measure"></p>`
+    /* The side card sheet is drawn 800 tall, where its presses meet the foot of the window. */
+    const height = card && width === 820 ? 800 : SIZES[width]
+    fig.innerHTML = `<figcaption class="mk-cap"><b>${side === 'new' ? 'New' : 'Today'}: ${STATES[state].toLowerCase()}</b><span>${CAPTIONS[state][side]}</span></figcaption><iframe title="${side} ${state}" width="${width}" height="${height}" scrolling="no"></iframe><p class="mk-measure"></p>`
     stage.append(fig)
     const frame = fig.querySelector('iframe')
     const d = await load(frame, doc(state, side, width, false, theme))
@@ -5968,6 +5973,8 @@ async function render() {
     }
     const was = read(true)
     const now = read(false)
+    fig.dataset.unloaded = String([...d.fonts].filter((face) => face.status !== 'loaded').length)
+    fig.dataset.faces = String(d.fonts.size)
     fig.querySelector('.mk-measure').textContent = measure(d, was, now, state)
   }
   document.body.dataset.ready = 'yes'
