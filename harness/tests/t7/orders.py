@@ -5207,6 +5207,7 @@ def check_inventory_copies_route(checks: Checks) -> None:
         # SKU not asked for, and `b3c1` a retired copy of the one that is.
         capture_server.do_mark_sold(2, 1, {"cid": cid_at(2, 1)})
         capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "damaged"})
+        mock.patch.object(master, "SOLD", "throwaway-mutant").start()  # no SOLD exception
         for captures, want, why in (
             (["b1c2"], ["1/1", "1/2"], "a sold copy named by its capture id is answered"),
             (["nobody"], ["1/1"], "a sold copy the request does not name stays out"),
