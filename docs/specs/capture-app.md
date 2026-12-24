@@ -206,14 +206,18 @@ A card that passes is recorded, or the screen says why not:
   asks first.
 - A held photo that `Retry saving` cannot send says so, and that a reload drops every held
   photo. Those cards are captured again, in order. It offers `Reload Page` and no `Retry saving`.
-  A page on the wrong address offers neither, because a reload does not move it.
+  A page on the wrong address offers neither, because a reload does not move it. A stop banner
+  over such a photo offers `Close`, not `Resume captures`: nothing can resume.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
-  on the Section row and offers `Ask Again` there.
+  on the Section row and offers `Ask Again` there. A pick pressed while the list lags moves
+  nothing, and the row says `Section not changed` until the next pick or capture.
 - Cards that pass behind an `S` that started no section, pressed or declined, are counted until
   an `S` lands, the box changes or a card is saved there without one. The note under Section gives
   that number. The viewfinder also counts cards missed before the `S`, and says to feed those
-  first. Once the `S` lands, it says to feed the cards again and then press `Set aside`.
+  first. Once the `S` lands, it says to feed again the cards not fed yet and then press
+  `Set aside`. A stop banner that counts cards while the viewfinder warning counts others says
+  its cards are more.
 
 ### 5.6 — New section
 
