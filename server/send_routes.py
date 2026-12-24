@@ -2904,8 +2904,9 @@ def _settle_takes(
     further sale. A downloaded file is not judged not landed before its second check, since the
     owner may not have uploaded it.
 
-    Each SKU is judged once (`take_settled`, `take_lapsed`). A take that never landed is taken
-    again by the next send, off a fresh read, so the same copies are never counted off twice."""
+    Each SKU is judged once (`take_settled`, `take_lapsed`). A held card's take that never landed
+    is taken again by the next send whose runs hold its game, off a fresh read, so the same copies
+    are never counted off twice. A send of prices alone takes nothing off."""
     done = list(record.get("take_settled") or [])
     lapsed = list(record.get("take_lapsed") or [])
     seen = dict(record.get("take_seen") or {})

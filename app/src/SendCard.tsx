@@ -1063,7 +1063,7 @@ function StillForSale({ sends }: { readonly sends: readonly SendSummary[] }) {
           The take-off did not land{send.take_lapsed_names?.length ? ` for ${send.take_lapsed_names.join(', ')}` : ''}.{' '}
           {send.take_master
             ? 'Take it off from the master set list above, or lower the quantity at TCGplayer.'
-            : 'Your next send takes it off again, or lower the quantity at TCGplayer.'}
+            : 'Your next send with new copies of the same game takes it off again, or lower the quantity at TCGplayer.'}
           <StagedWarning send={send} />
         </Notice>
       )
