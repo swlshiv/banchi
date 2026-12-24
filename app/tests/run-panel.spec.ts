@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, settleAnimations } from './shell'
 import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -3139,6 +3139,17 @@ test('the release names its receipt and confirms, and the page does not move und
   expect(release.map((call) => [call.path, call.body])).toEqual([
     ['/pipeline/submissions/sub-dead-1/release', { confirm: true }],
   ])
+
+  /* A SECOND ENTER CLOSES NOTHING. The Release button that asked is gone, so the focus goes back to the Runs sheet that
+     holds the panel, and never to its Close. */
+  const sheet = page.locator('.review-runs-sheet')
+  const close = sheet.getByRole('button', { name: 'Close', exact: true })
+  await expect(close).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus went nowhere').toBe(true)
+  await expect.soft(close, 'after the release the focus stands on the Runs sheet’s Close').not.toBeFocused()
+  await page.keyboard.press('Enter')
+  await settleAnimations(page)
+  await expect(sheet, 'a second Enter after the release closed the Runs sheet').toBeVisible()
 })
 
 /* THE OFFLINE BANNER LIES FOR UP TO FIFTEEN SECONDS, AND THE FIX IS NOT IN THE BANNER (D207).
