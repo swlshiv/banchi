@@ -368,9 +368,9 @@ write refuses a full line.
   (D63). A sale in the walk leaves it as it is. The orders read can only lower it: after a stand-down
   or a hand fill. The pane's chip reads the same figure.
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
-  it, less what was waived. A sold copy counts for one line and no more (`countedOf`): a copy a stop
-  reaches for that stop, and a spare, or a copy past what its stop wants, for the line it was sold
-  from, else for the card's first line with room. The list row's `N`, the pane, the strip's badge, the
+  it, less what was waived. A sold copy counts for one line and no more (`pickedByOf`): the line it was
+  pressed at, whichever stop's copy it was. A sale past what that line has room for counts for the
+  card's next line that is still short, in the walk's order. The list row's `N`, the pane, the strip's badge, the
   next place and the walk head read it, and a card's badge is the sum of its lines. A card that asks
   for nothing more shows a check in the strip, with no number. A
   return does not read the orders, so for a card with a copy sold or gone, `M` follows the held plan

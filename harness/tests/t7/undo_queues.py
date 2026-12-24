@@ -25,6 +25,7 @@ from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
     _refusal_text,
+    ARTICUNO_SKU,
     CANDIDATES,
     DUNSPARCE_REVERSE_SKU,
     DUNSPARCE_SKU,
@@ -537,6 +538,8 @@ def check_queue_supersede(checks: Checks) -> None:
         with Store().write() as snapshot:
             # Run two re-identifies the same box: 5/1 resolves outright (freed), and 5/2
             # and 5/3 now route to parked — the review->parked re-route the bug leaked on.
+            # 5/2 was answered, and a question closed in one list is closed in both, so
+            # only 5/3 moves.
             added_main, added_parked, released = queues.apply_run(
                 snapshot.review,
                 snapshot.parked,
@@ -550,11 +553,11 @@ def check_queue_supersede(checks: Checks) -> None:
 
         after = Store().read()
         checks.equal(added_main, 0, "run two queued nothing to main")
-        checks.equal(added_parked, 2, "and two cards to parked")
+        checks.equal(added_parked, 1, "and one card to parked: the answered one is not asked again")
         checks.equal(
             sorted(after.parked.entries),
-            ["5/2", "5/3"],
-            "both re-routed positions hold live parked entries",
+            ["5/3"],
+            "only the unanswered position holds a parked entry",
         )
         checks.ok(
             "5/3" not in after.review.entries,
@@ -578,6 +581,69 @@ def check_queue_supersede(checks: Checks) -> None:
 # Mint, and no live run covers their boxes. An entry seeded with today's date could not fail
 # the case below, because `Queue.upsert` writes today's date when it finds none.
 FROZEN_SEEN = "2026-08-24"
+
+
+def _refresh_names_the_held_card_first(checks: Checks) -> None:
+    """The Re-Check log: each card held for a person stands above the skipped cards and outside
+    their cap, by its place, under a sentence that fits the count, on lines the console does not cut."""
+    checks.note("")
+    checks.note("QUEUE REFRESH LOG — the card held for a person")
+    for holding, sentence in (
+        (1, "holds another product, so answer it on Review"),
+        (2, "hold another product, so answer each on Review"),
+    ):
+        with isolated_home() as home:
+            keys = [master.position_key(1, index) for index in range(1, 12 + holding)]
+            for _ in keys:
+                capture_server.do_capture(capture_payload(1))
+            export = write_export(home / "held-export.csv")
+            with Store().write() as snapshot:
+                for index, key in enumerate(keys, start=1):
+                    snapshot.inventory.record_identification(
+                        key, name="Articuno", number="161", printed_total="159", confidence="high",
+                    )
+                    snapshot.review.upsert(entry(1, index))
+                    if index < 12:
+                        snapshot.inventory.set_state(key, master.SOLD)
+                    else:
+                        # The reading settles on Articuno, and the card already holds another product.
+                        _bind(snapshot, key, DUNSPARCE_SKU)
+            inventory = Store().read().inventory
+            places = [join.said_place(inventory, 1, index) for index in range(12, 12 + holding)]
+            said = command(checks, "queue", "refresh", "--export", str(export))
+            lines = said.splitlines()
+            start = next((at for at, line in enumerate(lines) if line.startswith("skipped ")), len(lines))
+            block = lines[start:]
+            departed = [at for at, line in enumerate(block) if requeue.SKIP_SENTENCES[requeue.DEPARTED] in line]
+            held = [at for at, line in enumerate(block) if line.strip() in places]
+            checks.ok(len(departed) > 0, f"{holding} held: (scope) the log lists the cards that have left", said)
+            checks.ok(
+                len(held) == holding and len(departed) > 0 and held[-1] < departed[0],
+                f"{holding} held: the cards held for a person stand first, each by its place",
+                said,
+            )
+            above = block[held[0] - 1] if held and held[0] else ""
+            checks.ok(
+                above.strip().endswith(sentence),
+                f"{holding} held: the line above the places says what to do, in words that fit the count",
+                said,
+            )
+            checks.ok(
+                bool(held) and all(len(block[at]) - len(block[at].lstrip()) > above.find("hold") >= 0 for at in held),
+                f"{holding} held: each place is indented under its sentence",
+                said,
+            )
+            checks.ok(
+                all(len(line) < 73 for line in block[1:(held or [0])[-1] + 1]),
+                f"{holding} held: no line is long enough to be cut",
+                said,
+            )
+            checks.ok(
+                all(key not in said for key in keys[11:]),
+                f"{holding} held: a held card is never named by its store key",
+                said,
+            )
+            checks.ok("... and 3 more" in said, f"{holding} held: (control) the departed cards are still capped", said)
 
 
 def check_queue_refresh(checks: Checks) -> None:
@@ -606,6 +672,8 @@ def check_queue_refresh(checks: Checks) -> None:
     the pass is not writing what it planned or it is planning off something that moves. Both
     are silent, and both are fatal to a command that is meant to be re-runnable and free.
     """
+    _refresh_names_the_held_card_first(checks)
+
     checks.note("")
     checks.note("QUEUE REFRESH — cli/requeue.py, store-wide")
 
@@ -2576,13 +2644,20 @@ def check_review_answer(checks: Checks) -> None:
             "an answer for a position that holds no card refuses — this route answers a "
             "card that exists and never creates one",
         )
-        refusal(
-            checks,
-            lambda: capture_server.do_review_answer(3, 2, dict(dict(good, cid=cid_at(3, 2)), cid=cid_at(3, 2))),
-            "not_in_queue",
+        unasked = _refusal_text(
+            lambda: capture_server.do_review_answer(3, 2, dict(good, cid=cid_at(3, 2)))
+        )
+        checks.ok(
+            unasked is not None and unasked[0] == "not_in_queue",
             "a card that is not waiting in either queue refuses in its OWN code, not as "
             "card_not_found — the position is real and the client is asking about the "
             "wrong card",
+            f"got {unasked!r}",
+        )
+        checks.ok(
+            unasked is not None and unasked[1].endswith("Reload the queue."),
+            "and the answer's refusal names the button that the screen draws",
+            f"got {unasked!r}",
         )
         caught = checks.raises(
             capture_server.BadRequest,
@@ -2934,12 +3009,19 @@ def check_review_answer(checks: Checks) -> None:
             "an undo against a position holding no card refuses as card_not_found — a "
             "position with no record has nothing to reverse ONTO",
         )
-        refusal(
-            checks,
-            lambda: capture_server.do_review_answer(3, 3, {"undo": True, "cid": cid_at(3, 3)}),
-            "not_in_queue",
+        gone = _refusal_text(
+            lambda: capture_server.do_review_answer(3, 3, {"undo": True, "cid": cid_at(3, 3)})
+        )
+        checks.ok(
+            gone is not None and gone[0] == "not_in_queue",
             "a card in NEITHER queue file refuses in its own code: the question is gone "
             "entirely, and the remedy is another card, not a retry",
+            f"got {gone!r}",
+        )
+        checks.ok(
+            gone is not None and gone[1].endswith("Reload the queue."),
+            "and the undo's refusal names the button that the screen draws",
+            f"got {gone!r}",
         )
         refusal(
             checks,
@@ -3228,6 +3310,81 @@ def check_review_answer(checks: Checks) -> None:
             "and the failed reversal changed nothing",
         )
 
+    _answer_refuses_a_departed_card(checks)
+
+
+def _answer_refuses_a_departed_card(checks: Checks) -> None:
+    """A card that has left takes no answer and no Undo: its SKU is what its sale points at."""
+    chosen = CANDIDATES[1]
+    pick = {"sku": chosen["sku"], "condition": chosen["condition"]}
+
+    def said_left(fn, label: str, code: Optional[str] = "card_departed") -> None:
+        got = _refusal_text(fn)
+        checks.ok(
+            got is not None and (code is None or got[0] == code) and "left" in got[1],
+            label,
+            f"got {got!r}",
+        )
+
+    with isolated_home():
+        for _ in range(4):
+            capture_server.do_capture(capture_payload(8))
+        with Store().write() as snapshot:
+            for index in (1, 2, 3, 4):
+                snapshot.inventory.set_state(f"8/{index}", master.IDENTIFIED)
+                one_row = {"candidates": [dict(chosen)]} if index > 2 else {}
+                snapshot.review.upsert(entry(8, index, market="12.00", **one_row))
+            _seed_sku_table(snapshot, CANDIDATES)
+
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(8, 1, dict(pick, cid=cid_at(8, 1))),
+            "setup: a card is answered",
+        )
+        for index in (1, 2, 4):
+            answers(
+                checks,
+                lambda at=index: capture_server.do_mark_sold(8, at, {"cid": cid_at(8, at)}),
+                f"setup: card {index} is sold",
+            )
+
+        said_left(
+            lambda: capture_server.do_review_answer(8, 1, {"undo": True, "cid": cid_at(8, 1)}),
+            "the Undo of an answer on a sold card refuses and says the card has left",
+        )
+        checks.equal(
+            Store().read().inventory.cards["8/1"].sku,
+            chosen["sku"],
+            "and the sold card keeps its SKU",
+        )
+        said_left(
+            lambda: capture_server.do_review_answer(8, 2, dict(pick, cid=cid_at(8, 2))),
+            "an answer to a sold card refuses and says the card has left",
+        )
+        checks.equal(Store().read().inventory.cards["8/2"].sku, None, "and the sold card gains no SKU")
+        group = _refusal_text(
+            lambda: capture_server.do_review_group_answer(
+                {"answers": [dict(pick, box=8, index=i, cid=cid_at(8, i)) for i in (3, 4)]}
+            )
+        )
+        checks.ok(
+            group is not None and "left" in group[1],
+            "a group answer holding a sold card refuses and says a card has left",
+            f"got {group!r}",
+        )
+        checks.ok(
+            group is not None and group[1].count("Section 1, Card 2") == 1,
+            "a refused group names the sold card's place once, its own sentence naming it already",
+            f"got {group!r}",
+        )
+        inventory = Store().read().inventory
+        checks.equal(
+            (inventory.cards["8/3"].sku, inventory.cards["8/4"].sku),
+            (None, None),
+            "and the group writes no SKU onto either card",
+        )
+
+
 # ------------------------------------------------------------------------ the group answer
 
 
@@ -3436,7 +3593,7 @@ def check_group_answer(checks: Checks) -> None:
             )
             checks.ok(
                 # D196: same fix — the raw key is gone, the said place is not.
-                "Section 1, Card 6" in str(caught) and "4/6" not in str(caught) and "not_in_queue" not in str(caught),
+                str(caught).count("Section 1, Card 6") == 1 and "4/6" not in str(caught) and "not_in_queue" not in str(caught),
                 "and the failing position is named in plain words, so one 409 still "
                 "reports per position, said the way the screens say it",
                 f"message was: {caught}",
@@ -5276,6 +5433,12 @@ def check_queue_refresh_command(checks: Checks) -> None:
             "N - 1 OPEN ENTRIES SURVIVE BY NAME: the one the catalogue settles is the only "
             "one gone. The sold card and the unread card are kept, and so are the three "
             "that refreshed. None is dropped without being named",
+        )
+        checks.equal(
+            Store().read().inventory.cards["1/4"].sku,
+            ARTICUNO_SKU,
+            "THE CARD THAT LEFT THE QUEUE LEFT WITH A PRODUCT: it carries the SKU the catalogue "
+            "settled it on",
         )
         stored_after = stored_payloads("queues", {"queue": queues.MAIN})
         checks.equal(

@@ -227,6 +227,8 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D193`
 - `app/tests/unit/orders-ship-to-paste.unit.ts` — `orderPaste.ts` keeps a pasted order's `ship_to` name and drops anything but a string.
   - Decisions: `D193`, `D69`
+- `app/tests/unit/position-sentences.unit.ts` — The sentence of a sold copy whose section holds no card now: the section is empty, never that its part of the box is not recorded. The product's own functions are lifted from `position.ts`.
+  - Decisions: `D155`
 - `app/tests/unit/pricing-send-refusals.unit.ts` — Every refusal the Send press raises before TCGplayer is asked has its own sentence in SendCard, so none falls to the line that blames TCGplayer.
   - Decisions: `D196`
 - `app/tests/unit/slab-graders.unit.ts` — The grader list the Slabs screen offers (`src/slabGraders.ts`) equals `store/slabs.py` `GRADERS`, in order, read by running Python.

@@ -72,6 +72,14 @@
 }
 .bn-filtercount-clear:hover { color: var(--bn-accent-hover); background: var(--bn-accent-tint); }
 
+/* `UnreadLine`: a failed part said in one line. Its press keeps a 40px target under a thumb. */
+.bn-unread { font-size: var(--bn-fs-xs); color: var(--bn-ink-2); }
+/* Centered, so the busy ring `kit.css` draws sits on the press. */
+.bn-unread .bn-filtercount-clear { position: relative; display: inline-flex; align-items: center; justify-content: center; line-height: 16px; }
+@media (pointer: coarse) {
+  .bn-unread .bn-filtercount-clear::before { content: ''; position: absolute; inset: min(0px, calc((100% - 40px) / 2)) -4px; }
+}
+
 /* ---- StatusBadge: a pill in its meaning's one tone -------------------------------------------- */
 .bn-status { font-family: var(--bn-font-ui); }
 

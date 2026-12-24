@@ -28,6 +28,11 @@ already read something successfully, it rewrites the message to `pipeline.pricea
 throttle. It leaves the User-Agent alone. With no such evidence, the message stays exactly as
 `Blocked` phrased it. There is no evidence yet that authorization is not the real problem.
 
+A saved catalog list that lacks a set or a product, served because its refresh was refused,
+carries that 403's text. It is not a throttle: it is not rewritten, counted or paced. A batch
+that holds only such misses asked the price host nothing, so it is not a batch the host
+answered nothing.
+
 ### The pace is measured, and never guessed
 
 Guessing a request rate risks the same throttle again. It can also waste time going slower
