@@ -6861,6 +6861,43 @@ def check_send_store_backed_runs(checks: Checks) -> None:
                 f"READERS, {label}: `identify --run` takes every card the run answered",
             )
 
+    # 4c. A STARTED RUN WITH NO ANSWERS YET records `selection.keys` too, and its paid batch may be out and
+    # billed. It is not store-backed: Fetch says nothing is identified yet, and Preview claims nothing about
+    # what was sent. `started_by` marks a composer Start, `submitted` a command-line run.
+    not_yet = "Nothing has been identified for this run yet"
+    no_identities = "records no card identities"
+    for label, marker, started in (
+        ("a composer Start", {"started_by": "app"}, True),
+        ("a command-line identify", {"submitted": ["3/1"]}, True),
+        ("control: keys alone", {}, False),
+    ):
+        with synced_home() as home:
+            run = runs.create("t7-unanswered")
+            run.set(selection={"keys": ["3/1"]}, **marker)
+            try:
+                pipeline_routes.do_pipeline_export(run.name, {"scope": "category"})
+                fetch = "not refused"
+            except pipeline_routes.PipelineRefusal as refused:
+                fetch = str(refused)
+            export = write_export(home / "unanswered-export.csv")
+            with quiet() as said:
+                try:
+                    code = entry.main(["join", str(run.directory), "--dry-run", "--export", str(export)])
+                    preview = said.getvalue()
+                except runs.RunError as caught:
+                    code, preview = None, said.getvalue() + str(caught)
+            checks.equal(
+                (not_yet in fetch, no_identities in fetch),
+                (started, not started),
+                f"NO ANSWERS, {label}: Fetch from TCGplayer gives the refusal that is true of this run: {fetch!r}",
+            )
+            checks.equal(
+                (code == 0, no_identities in preview, "Nothing was sent" in preview),
+                (False, not started, not started),
+                f"NO ANSWERS, {label}: Preview refuses, and says nothing was sent only of a run with no send "
+                f"mark: {preview[-300:]!r}",
+            )
+
     # 2. SEND over the wire, 3. MIXED SEND with a classic run
     for mixed in (False, True):
         label = "MIXED SEND" if mixed else "SEND"
