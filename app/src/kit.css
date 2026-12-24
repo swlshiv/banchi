@@ -372,7 +372,8 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 }
 .bn-btn-primary:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
 .bn-btn-primary:active { background: var(--bn-accent-press); }
-.bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
+/* A light wash only: more of the label's color under it and the keycap's letter falls under 4.5:1. */
+.bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border-color: transparent; }
 
 .bn-btn-ghost { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
 .bn-btn-ghost:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
@@ -1217,7 +1218,7 @@ span.bn-slot { display: inline-block; }
 .bn-notice-title { font-weight: 600; }
 .bn-notice { flex-wrap: wrap; }
 .bn-notice-text { display: flex; flex-direction: column; gap: var(--bn-0-5); flex: 1 1 16rem; min-width: 0; }
-.bn-notice-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); flex: none; align-self: center; }
+.bn-notice-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); flex: none; align-self: center; max-width: 100%; }
 .bn-notice-code { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 
 /* "WHAT THE SERVER SAID" (D269): the machine's own words, one press away and never in
