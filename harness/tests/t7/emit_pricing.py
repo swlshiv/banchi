@@ -795,7 +795,7 @@ def check_prices_adopt(checks: Checks) -> None:
         command(checks, "prices", "adopt", "--write")
         answered_corpus()
         standing_policy()
-        legacy_run({**third_doc, "rule": "match", "basis": "market"})
+        legacy_run({**third_doc, "rule": "match", "basis": "low"})
 
         preview = command(checks, "prices", "adopt", "--force")
         said = command(checks, "prices", "adopt", "--write", "--force")
