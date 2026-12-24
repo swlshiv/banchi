@@ -1581,6 +1581,8 @@ test('a live claim on these cards blocks the confirm rather than racing it', asy
   await expect(page.locator('.run-button-money')).toHaveCount(0)
   const quote = page.locator('.run-quote')
   await expect(quote).toContainText('already paying to read 3 of these cards')
+  /* The way out it names is the claims panel's own word, unlock. */
+  await expect(quote).toContainText('Watch that run, or unlock its cards if it has stopped.')
   await expect(quote).toContainText('2026-08-24-box9-01')
   /* AND THE COUNT IS ON THE LINE, because two cards is a double-click and four hundred is a
      different mistake — which is the figure D174 put on the row for exactly this reason. */
@@ -3749,7 +3751,8 @@ test('a live send says what it is holding, and is NOT offered a release', async 
   await expect(panel).toContainText('14 cards locked by 1 send')
   await expect(panel).toContainText('Cards locked by a running send')
   await expect(panel).toContainText('2026-09-12-box3-01')
-  await expect(panel.getByText('Running')).toBeVisible()
+  /* The row's own pill: the heading says "a running send" too. */
+  await expect(panel.getByText('Running', { exact: true })).toBeVisible()
   /* THE SAFETY PROPERTY, AND THE REASON THIS CASE EXISTS. Releasing a claim whose run is
      still submitting re-opens those cards to a second press — the double invoice the claim
      was written to prevent — so the control is NOT DRAWN, rather than drawn and disabled. */
