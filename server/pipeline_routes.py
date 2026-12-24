@@ -8201,7 +8201,7 @@ def _stale_history(work: dict) -> Set[str]:
     row would stay stale for ever."""
     newest = (clock.central_day(clock.now()) - timedelta(days=1)).isoformat()
     saved = pricerefresh.read_trends()
-    read = set(_run_doors(work)) | set(_live_rows_for_trends() or {})
+    read = set(_run_doors(work)) | set(_live_rows_for_trends() and {})
     return {
         str(row["sku"]) for row in work["skus"]
         if str(row["sku"]) in read and (saved.get(str(row["sku"])) or {}).get("through", "") < newest
