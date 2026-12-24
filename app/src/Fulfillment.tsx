@@ -1683,7 +1683,7 @@ export function Fulfillment() {
                read looks for the card, which the reads left alone while it was in the line. */
             const unanswered = lost.current.some((press) => press.card.key === key && press.watch !== 'over')
             setTrouble({ card: pressed, why: unanswered ? 'unconfirmed' : 'unsaved' })
-            if (unanswered) reread()
+            void reread
           } else await runSellNow.current(card)
         } finally {
           saleLine.delete(key)
