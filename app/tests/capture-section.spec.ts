@@ -2600,10 +2600,8 @@ test('a change of trigger with the section stop up keeps the count of cards that
   await expect(passedLine(page), 'the count went with the mode').toContainText('2 cards')
 })
 
-test('the cards set aside before a stopped S are asked for first, and one taken back is asked for again', async ({ page }) => {
-  const wire = await open(page)
-  await pickRares(page)
-  await motionOn(page)
+/** Answers every removal of a card, U's and Remove's, as the store does for the newest card. */
+async function mockRemovals(page: Page): Promise<void> {
   await page.route(/\/inventory\/\d+\/\d+(\/remove)?(\?.*)?$/, (route) => {
     const method = route.request().method()
     if (method !== 'DELETE' && method !== 'POST') return route.fallback()
@@ -2614,6 +2612,14 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
       body: JSON.stringify({ deleted: `5/${index}`, box: 5, index, shifted: 0, next_index: index, on_hand: index - 1 }),
     })
   })
+}
+
+test('the cards set aside before a stopped S are asked for first, and one taken back is asked for again', async ({ page }) => {
+  const failGrab = await breakableGrab(page)
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await mockRemovals(page)
   const posts = capturePosts(page)
   const note = sectionNoteLine(page)
   const asksTwo = 'No section was started. Capture the cards set aside, then press S.'
@@ -2633,6 +2639,9 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(note, 'the answered stop forgot the cards set aside').toContainText(asksTwo)
+  const line = stageWarn(page)
+  const twoLeft = '2 cards passed and were not saved. Set them aside. 1 of them passed before S.'
+  await expect(line).toContainText('3 cards passed and were not saved. Set them aside. 2 of them passed before S.')
 
   const captured = async (level: number, total: number) => {
     await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
@@ -2643,15 +2652,61 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   const sent = posts.length
   await captured(CARD + 40, sent + 1)
   await expect(note).toContainText(asksOne)
+  await expect.soft(line, 'the line still asks for the card that was captured').toContainText(twoLeft)
+  await expect.soft(note, 'the screen cannot know which card it saved, and does not say so').toContainText(
+    'If a card that passed before S is not captured yet, capture it first.',
+  )
   await captured(CARD, sent + 2)
   await expect(note, 'both are captured, so only S is left').toContainText('No section was started. Press S again.')
+  await expect.soft(line, 'the line counts cards that are saved').toContainText(
+    '1 card passed and was not saved. Set it aside. Press S again first',
+  )
+  await expect.soft(line, 'the line asks for cards from before S that are saved').not.toContainText('passed before S')
+  // A stop's banner states the same count.
+  await failGrab(true)
+  await feed(page, CARD - 80)
+  await expect(halted(page)).toContainText('no frame came from the camera')
+  await failGrab(false)
+  await expect.soft(passedLine(page), 'the banner counts cards that are saved').toContainText('1 card passed and was not saved.')
+  await expect.soft(passedLine(page), 'the banner asks for cards from before S that are saved').not.toContainText('passed before S')
+  await page.getByRole('button', { name: /^Resume captures/ }).click()
+  await expect(halted(page)).toHaveCount(0)
   await page.keyboard.press('u')
   await expect(note, 'U took the card back and the note does not ask for it').toContainText(asksOne)
+  await expect(line, 'U took the card back and the line does not count it').toContainText(twoLeft)
   await captured(CARD - 40, sent + 3)
   await expect(note).toContainText('No section was started. Press S again.')
   await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
   await page.getByRole('button', { name: 'Remove this card' }).click()
   await expect(note, 'Remove took the card back and the note does not ask for it').toContainText(asksOne)
+})
+
+test('a card of the stack saved before the set-aside ones leaves no sentence that is untrue', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const posts = capturePosts(page)
+  wire.bumpToken()
+  await feed(page, CARD)
+  await expect(halted(page)).toContainText('Nothing was written')
+  await feed(page, CARD - 40)
+  await expect(passedLine(page)).toContainText('2 cards')
+  await page.keyboard.press('s')
+  await feed(page, CARD - 80)
+  await expect(passedLine(page)).toContainText('3 cards')
+  await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(stageWarn(page)).toContainText('2 of them passed before S.')
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  // The next card of the stack, not one of the three set aside: both cards from before S are still not saved.
+  const sent = posts.length
+  await feed(page, CARD + 40)
+  await expect.poll(() => posts.length).toBe(sent + 1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await expect(sectionNoteLine(page)).toContainText('If a card that passed before S is not captured yet, capture it first.')
+  await expect(stageWarn(page), 'the line states one card from before S, and two are not saved').toContainText(
+    /2 of them passed before S|not captured yet/,
+  )
 })
 
 test('a refusal that lands after a box change leaves that box\'s pick, counts the card and takes no other', async ({ page }) => {
@@ -3049,6 +3104,7 @@ test('a motion card behind the dropped-S note is photographed once, and the note
   await expect.poll(() => posts.length).toBe(2)
   await expect(sectionNoteLine(page), 'the note asks for a second photo of that card').toContainText('not recorded at first. Press S again.')
   await expect(sectionNoteLine(page)).not.toContainText('Capture that card')
+  await expect(sectionNoteLine(page), 'the screen doubts the card it took again itself').not.toContainText('not captured yet')
   await page.keyboard.press('s')
   await expect.poll(() => wire.opens.length).toBe(1)
   await afterPaint(page)
@@ -3075,6 +3131,69 @@ for (const how of ['refused', 'unanswered'] as const) {
     expect(posts).toEqual([])
   })
 }
+
+for (const since of ['no card', 'one card'] as const) {
+  test(`an S with no answer, ${since} saved since, then a stop and Keep: no photo at the lens, and the reload comes first`, async ({ page }) => {
+    const wire = await open(page)
+    await pickRares(page)
+    await motionOn(page)
+    const posts = capturePosts(page)
+    const release = await failS(page, 'unanswered')
+    await release()
+    await expect(sectionNoteLine(page)).toContainText('The store did not confirm the new section')
+    if (since === 'one card') {
+      await feed(page, CARD - 40)
+      await expect.poll(() => posts.length).toBe(1)
+      await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+      await expect(sectionNoteLine(page)).toContainText(SINCE_UNANSWERED)
+    }
+    const sent = since === 'one card' ? 2 : 1
+    wire.bumpToken()
+    await feed(page, CARD)
+    await expect(halted(page)).toContainText('Nothing was written')
+    expect(posts).toHaveLength(sent)
+    await expect.soft(halted(page), 'the stop offers to photograph a card the S may be behind').not.toContainText('photographed again')
+    await expect.soft(passedLine(page), 'the stop does not count the card').toContainText('1 card')
+    // An S pressed under that stop does not settle the one that got no answer.
+    if (since === 'one card') await page.keyboard.press('s')
+    await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+    await expect(halted(page)).toHaveCount(0)
+    await expect(stageWarn(page), 'the card was taken again, or dropped from the count').toContainText('1 card passed')
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+    await afterPaint(page)
+    expect(posts, 'a photo was taken of the card at the lens').toHaveLength(sent)
+    await expect.soft(sectionNoteLine(page), 'the note does not send the person to the reload first').toContainText('Reload the page')
+    await expect(sectionNoteLine(page), 'the S may have written, and the note says it did not').not.toContainText('No section was started')
+  })
+}
+
+test('a refused card that cannot be taken again is counted before the S that was dropped behind it', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const release = await holdRoute(page, /\/capture$/)
+  const posts = capturePosts(page)
+  wire.bumpToken()
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await page.keyboard.press('s')
+  await feed(page, CARD - 40)
+  await expect(page.locator('.capture-motion-hud')).toContainText('dropped 1')
+  release()
+  await expect(halted(page)).toContainText('Nothing was written')
+  await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(stageWarn(page), 'the refused card is not asked for before S').toContainText(
+    '2 cards passed and were not saved. Set them aside. 1 of them passed before S.',
+  )
+  // That card is captured: it leaves both numbers.
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await feed(page, CARD - 80)
+  await expect.poll(() => posts.length).toBe(2)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await expect(stageWarn(page), 'the saved card is still counted').toContainText('1 card passed and was not saved.')
+  await expect(stageWarn(page), 'the saved card is still asked for before S').not.toContainText('passed before S')
+})
 
 test('two cards behind one refused S are both counted by the note and the viewfinder', async ({ page }) => {
   await open(page, { spans: sectionsHolding([5, 5, 3]) })
@@ -3113,6 +3232,7 @@ test('two cards behind one refused S are both counted by the note and the viewfi
 })
 
 test('motion cards declined before an S, behind it and after it failed are told apart', async ({ page }) => {
+  await mockRemovals(page)
   await open(page)
   await pickRares(page)
   await motionOn(page)
@@ -3148,6 +3268,18 @@ test('motion cards declined before an S, behind it and after it failed are told 
     '2 cards were not saved',
   )
   expect(posts).toHaveLength(1)
+  // The card from before the S is fed and saved: it leaves the total and the number before S.
+  await storePick(page, { token: 'tok1' })
+  await feed(page, CARD - 40)
+  await expect.poll(() => posts.length).toBe(2)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await expect(sectionNoteLine(page)).toContainText(SINCE_REFUSED)
+  await expect.soft(stageWarn(page), 'the saved card is still counted').toContainText('2 cards passed and were not saved.')
+  await expect.soft(stageWarn(page), 'the saved card is still asked for before S').not.toContainText('passed before S')
+  await page.keyboard.press('u')
+  await expect(stageWarn(page), 'U took the card back and the line does not count it').toContainText(
+    '3 cards passed and were not saved. Set them aside. 1 of them passed before S.',
+  )
 })
 
 test('a second S refused because the section moved stops for the card behind the first one', async ({ page }) => {
