@@ -35,9 +35,11 @@ After the stand-down, 14 lines were open. Two of those three resolve. The third 
 | `record_fill` | `fulfilled` + `by_hand` | yes; there is no card to sell | `forget_fill`, by count |
 | `close_line` | `closed_at` + `closed_reason` | **no** | `reopen_line` |
 
-`FILL_REASONS` is `sealed` / `off_system` / `sold_separately`. `CLOSE_REASONS` is `shipped_elsewhere` / `not_shipping`.
+`FILL_REASONS` is `sealed` / `off_system` / `sold_separately`. `CLOSE_REASONS` is `shipped_elsewhere` / `not_shipping` / `order_not_shipping`.
 
 **`not_shipping` is on the stand-down, not the fill.** A refund or cancellation stops a line owing, and nothing goes anywhere. Closing it through `fulfilled` would record a shipment that never happened.
+
+**A line and a whole order say different words.** `not_shipping` closes what one line still owes. The copies already pulled for that line still ship. `order_not_shipping` is the whole order, stood down in one press. No copy recorded on the order ships, and each pulled card is listed to put back. So that press names every open line, fully pulled ones included.
 
 ### The walk's edge case, and the third fill reason
 

@@ -32,7 +32,7 @@
  * receipt above it so the two cannot disagree about what "today" means mid-render.
  */
 
-import { isCanceled, isClosedNotShipping } from './revenueMath'
+import { isCanceled } from './revenueMath'
 import type { OrderLineReason, OrderRow, ResolvedLine, ResolvedOrder } from './types'
 
 /** How long a buyer with nothing open still counts as RECENT rather than sinking under the
@@ -263,10 +263,12 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
 }
 
-/** The lines of an order whose copies are not going out: every line of a canceled order, and any line stood down as
- *  not shipping. */
+/** The lines of an order whose copies are not going out: every line where the feed canceled the order or it was stood
+ *  down whole (`order_not_shipping`), else none. A line closed `not_shipping` on its own stops only what it still owes,
+ *  so the copies pulled for it still ship. */
 export function unshippingLines(order: OrderRow): OrderRow['progress'] {
-  return isCanceled(order.status) ? order.progress : order.progress.filter((line) => isClosedNotShipping(order, line.sku))
+  const whole = isCanceled(order.status) || order.progress.some((line) => line.closed_reason === 'order_not_shipping')
+  return whole ? order.progress : []
 }
 
 /** The recorded copies that are not going out, by how each was recorded: `sold` is a card pulled and marked sold,

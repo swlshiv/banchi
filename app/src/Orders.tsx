@@ -1105,7 +1105,7 @@ const SEALED_LABEL = 'Sealed Product'
 const NOT_SHIPPING_LABEL = "It Isn't Shipping"
 const STOOD_DOWN_ORDER_RECEIPT = 'Stood down 1 order'
 const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
-const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
+const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
 function fillLabel(reason: OrderFillReason, owed: number): string {
@@ -2359,14 +2359,15 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      a line already closed with the same reason and re-stamps one closed with another, and
      `reopen_line` reopens every closed line it is given. So the order-shaped call, and an Undo over
      it, would reopen a line closed earlier on purpose. This names only the open lines, and Undo
-     names that same list. Nothing open, or nothing moved, is a plain sentence with no Undo. */
+     names that same list. A whole order that is not going out names its fully pulled lines too,
+     so their cards are held back. Nothing open, or nothing moved, is a plain sentence with no Undo. */
   const onStandDownOrder = (order: OrderRow, reason: OrderCloseReason) => {
     void (async () => {
       setBusy('close')
       setFailure(null)
       try {
         const aim = order.progress
-          .filter((row) => row.closed_at == null && row.outstanding > 0)
+          .filter((row) => row.closed_at == null && (reason === 'order_not_shipping' || row.outstanding > 0))
           .map((row) => ({ source: order.source, number: order.number, sku: row.sku }))
         const done = aim.length === 0 ? null : await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
@@ -4583,7 +4584,7 @@ function ManagePanel({
             <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note="Marks nothing sold" danger>
               {(
                 [
-                  ['not_shipping', STAND_DOWN_REASON_LABEL.not_shipping, 'x'],
+                  ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
                   ['shipped_elsewhere', STAND_DOWN_REASON_LABEL.shipped_elsewhere, 'truck'],
                 ] as const
               ).map(([reason, label, icon]) => (
@@ -4992,7 +4993,8 @@ function OrderDetail({
      order otherwise drew only "Done", which reads as filled. The reason is named when the stood-down
      lines share one. */
   const stood = order.progress.filter((row) => row.closed_at != null)
-  const reasons = new Set(stood.map((row) => row.closed_reason))
+  /* The line's and the whole order's "not shipping" are one reason in words. */
+  const reasons = new Set(stood.map((row) => (row.closed_reason === 'order_not_shipping' ? 'not_shipping' : row.closed_reason)))
   const stoodWord =
     stood.length === 0
       ? null

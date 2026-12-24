@@ -175,7 +175,12 @@ FILL_REASONS = (FILL_SEALED, FILL_OFF_SYSTEM, FILL_SOLD_SEPARATELY)
 # counted, and D113 records that this is where it went.
 CLOSE_SHIPPED_ELSEWHERE = "shipped_elsewhere"  # it went out; this store did not track it
 CLOSE_NOT_SHIPPING = "not_shipping"            # refunded, cancelled — nothing will go
-CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING)
+# THE WHOLE ORDER IS NOT GOING OUT, stood down in one press. A SEPARATE WORD from `not_shipping`,
+# which closes one line's owed copies while the copies already pulled for it still ship. A line
+# carrying this word holds back every copy recorded on the order, so the press writes it on every
+# open line, fully pulled ones included.
+CLOSE_ORDER_NOT_SHIPPING = "order_not_shipping"
+CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
 
 # THE TERMINAL-STATUS VOCABULARY, D63 amended 2026-09-13 on the owner's two rulings: a
 # Canceled order is never open, and an order the feed reports Shipped or Delivered closes on

@@ -3810,7 +3810,7 @@ export type OrderLineProgress = {
   /** When this line was stood down, and why — `POST /orders/close`, D113. A stood-down line
    *  needs nothing further from this store EVEN WHERE `outstanding` is positive: no copy is
    *  claimed to have gone, it is simply no longer ours to account for. Null is the normal
-   *  state. `closed_reason` is `shipped_elsewhere` or `not_shipping`. */
+   *  state. `closed_reason` is an `OrderCloseReason`. */
   closed_at: string | null
   closed_reason: OrderCloseReason | null
   at: string | null
@@ -3826,10 +3826,12 @@ export type OrderLineKind = 'single' | 'sealed' | 'accessory'
  *  All three say a copy WENT, which is what separates them from `OrderCloseReason`. */
 export type OrderFillReason = 'sealed' | 'off_system' | 'sold_separately'
 
-/** Why a line was stood down. NEITHER CLAIMS A COPY LEFT, which is what separates these from
+/** Why a line was stood down. NONE CLAIMS A COPY LEFT, which is what separates these from
  *  `OrderFillReason`: `shipped_elsewhere` is an order that went out without this store
- *  tracking the copies, `not_shipping` is one that will never go — a refund, a cancellation. */
-export type OrderCloseReason = 'shipped_elsewhere' | 'not_shipping'
+ *  tracking the copies. `not_shipping` is one line's owed copies that will never go, while the
+ *  copies already pulled for it still do. `order_not_shipping` is the whole order stood down as
+ *  refunded or cancelled, so none of its copies go. */
+export type OrderCloseReason = 'shipped_elsewhere' | 'not_shipping' | 'order_not_shipping'
 
 /** One order as the feed said it, with our progress beside it.
  *

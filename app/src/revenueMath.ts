@@ -67,8 +67,8 @@ export type Sale = {
  *  already; this screen was simply never reading it. NOT THE MARKETPLACE'S WORD: the value
  *  is recorded by a person during fulfilment, so a line can be a real refund the operator
  *  never got around to closing, and this can only ever undercount, never overcount. */
-export function isClosedNotShipping(order: OrderRow, sku: string): boolean {
-  return order.progress.some((p) => p.sku === sku && p.closed_reason === 'not_shipping')
+function isClosedNotShipping(order: OrderRow, sku: string): boolean {
+  return order.progress.some((p) => p.sku === sku && (p.closed_reason === 'not_shipping' || p.closed_reason === 'order_not_shipping'))
 }
 
 /** `null` for a `unit_price` this screen cannot read as a real number: TCGplayer's `null`
