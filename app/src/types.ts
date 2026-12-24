@@ -1233,6 +1233,10 @@ export type OwedTakeOff = MasterTakeOff & {
   cid?: string | null
 }
 
+/** One held card still for sale (`GET /pipeline/sends/owed`): the next send takes its copies off.
+ *  `copies` is the store's last reading of what is live; the send sizes the take-off off its own. */
+export type HeldTakeOff = { sku: string; name: string; copies: number }
+
 /** What `POST /inventory/<box>/<index>/take-off` answers: the card's state, and the receipt when a row went. */
 export type MasterTakeOffAnswer = { take_off: MasterTakeOff; send?: SendSummary }
 
@@ -4859,7 +4863,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' }
     | {
         sku: string
         name: string
@@ -4895,6 +4899,8 @@ export type SendSummary = {
   trimmed_copies: number
   /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
   taken_off: number
+  /** True when a check found one of those take-offs still for sale. */
+  take_lapsed?: boolean
   accepted: number | null
   /** Rows TCGplayer's own count turned away. The screen never says more went live than it took. */
   turned_away: number

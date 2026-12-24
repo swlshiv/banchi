@@ -148,7 +148,8 @@ import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
-import { refusalTitle, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
+import { count } from './kit/dataRules'
+import { fileWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
@@ -340,6 +341,15 @@ function floorsOf(book: PricingCorpus | null): string {
     .filter(([, figure]) => figure !== null)
     .sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify([writtenCut(book?.policy), own])
+}
+
+/** The held cards a corpus names, as one key: a save that moves it changes which take-offs are owed. */
+function holdsOf(book: PricingCorpus | null): string {
+  return Object.entries(book?.skus ?? {})
+    .filter(([, answer]) => isWithheld(answer?.value))
+    .map(([sku]) => sku)
+    .sort()
+    .join()
 }
 
 function runCut(book: PricingCorpus | null, run: string | null): string | undefined {
@@ -1086,6 +1096,8 @@ export function Pricing() {
   const failedBook = useRef<PricingCorpus | null>(null)
   /* THE SAVE THAT FAILED GOT NO ANSWER, so it may have committed: the Send line says so rather than "could not be saved". */
   const failedUnconfirmed = useRef(false)
+  /* The owed take-offs' re-read, set where they are read below. */
+  const reloadOwed = useRef<() => void>(() => {})
   const touched = useRef(new Set<string>())
   const phone = usePhone()
 
@@ -1437,6 +1449,8 @@ export function Pricing() {
     setSaving(true)
     /* A SAVE THAT MOVES A FLOOR MOVES THE PRESETS TOO, which the server floors: that one reads the rows as well (`other`). */
     const floorMoved = floorsOf(sent) !== floorsOf(savedBook.current)
+    /* A SAVE THAT HOLDS OR RELEASES A CARD MOVES THE TAKE-OFFS OWED, so the send card reads them again. */
+    const holdsMoved = holdsOf(sent) !== holdsOf(savedBook.current)
     void (async () => {
       try {
         /* THE PRICES ARE READ AGAIN WHATEVER THE SAVE CAME TO (`afterWrite`, D73): a save the server failed may still have been written. */
@@ -1458,6 +1472,8 @@ export function Pricing() {
       } finally {
         inFlight.current = false
         setSaving(false)
+        /* Whatever the save came to: one the server failed may still have been written. */
+        if (holdsMoved) reloadOwed.current()
       }
     })()
   }, [dirty, book, saving, takeRevision])
@@ -3440,8 +3456,26 @@ export function Pricing() {
 
   /* THE MASTER-SET TAKE-OFFS STILL OWED are read with the worklist, so the bar's first paint holds their line (D313). */
   const owedTakeOffs = useOwedTakeOffs()
+  useEffect(() => {
+    reloadOwed.current = owedTakeOffs.reload
+  }, [owedTakeOffs.reload])
   /* THE WORKLIST, OR THE OWED LIST, IS STILL IN FLIGHT on the one list. */
   const barLoading = !readView && ((loading && table === null) || owedTakeOffs.loading)
+
+  /* THE HELD CARDS STILL FOR SALE (D100), off the server: one of a game with no loaded batch draws no
+     row, and is counted all the same. */
+  const heldForSale = owedTakeOffs.held.reduce((sum, card) => sum + card.copies, 0)
+  const drawnHeld = new Set(rows.filter((row) => isWithheld(answerFor(row))).map((row) => row.sku))
+  const keptOff = progress.held + owedTakeOffs.held.filter((card) => !drawnHeld.has(card.sku)).length
+  const takeOffsWait = owedTakeOffs.owed.length > 0 || owedTakeOffs.held.length > 0
+  /* NOTHING ELSE WOULD DRAW THE BAR: the card that reads the send status is not mounted, so the screen
+     reads it here, and a written file never saved keeps the bar and its link. */
+  const nothingToSend = !readView && !barLoading && loaded.length === 0 && listed.size === 0 && !takeOffsWait
+  useEffect(() => {
+    if (nothingToSend) void refreshLive()
+  }, [nothingToSend])
+  /* What keeps the bar when no batch and no live row is loaded. */
+  const barKept = takeOffsWait || fileWaiting(sends.status?.sends ?? [])
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
@@ -3488,8 +3522,12 @@ export function Pricing() {
   const tally = (
     <div className="pricing-tally">
       {pricedTile}
-      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${progress.held} kept off TCGplayer`} room="Not in this send.">
-        {progress.held > 0 ? 'Not in this send.' : 'None kept off.'}
+      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`${ROOM_COUNT} copies still for sale. This send takes them off.`}>
+        {heldForSale > 0
+          ? `${count(heldForSale, 'copy', 'copies')} still for sale. This send takes them off.`
+          : keptOff > 0
+            ? 'Not in this send.'
+            : 'None kept off.'}
       </Tile>
       <Tile
         data-tile="ready"
@@ -3516,7 +3554,7 @@ export function Pricing() {
      will be and the list lands under it, not over it. */
   /* A READ OLDER THAN A DAY OFFERS READ AGAIN IN PLACE OF SEND: on a read opened by its stamp, and on the
      one list when no new copy waits to go and nothing is owed (a new copy can always be sent). */
-  const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
+  const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && !barKept))
 
   const startPress = (press: 'sending' | 'writing') => {
     setLinkHeld(wroteUpload)
@@ -3578,7 +3616,7 @@ export function Pricing() {
     ) : null
 
   const bar =
-    !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || owedTakeOffs.owed.length > 0) ? (
+    !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || barKept) ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send to TCGplayer" aria-busy={barLoading ? 'true' : undefined}>
         {figures === null ? tally : null}
         {barLoading || figures === null ? null : (
@@ -3599,7 +3637,7 @@ export function Pricing() {
                 <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
               </span>
               <span>
-                <b>{progress.held}</b> kept off TCGplayer, not in this send
+                <b>{keptOff}</b> kept off TCGplayer, {heldForSale > 0 ? `${count(heldForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
               </span>
             </p>
           </div>
@@ -3610,7 +3648,7 @@ export function Pricing() {
           <div className="send-card">
             <div className="send-act">
               <Button variant="primary" size="lg" icon="send" className="pricing-emit send-press" disabled>
-                Send to TCGplayer
+                <RestingLabel />
               </Button>
               <IconButton icon="more" label="More Send Options" className="send-more-press" disabled />
               <Button variant="quiet" icon="download" className="send-door" words="word-only-control" disabled>
@@ -3819,8 +3857,8 @@ export function Pricing() {
       status={hasStatus ? status : undefined}
       loading={loading && table === null && !barLoading}
       empty={
-        showList || empty === null || owedTakeOffs.owed.length === 0 ? (showList ? undefined : empty) : (
-          /* A TAKE-OFF OWED KEEPS THE BAR, even with nothing else to send: the empty state sits under it. */
+        showList || empty === null || !barKept ? (showList ? undefined : empty) : (
+          /* A TAKE-OFF OWED, OR A FILE NEVER SAVED, KEEPS THE BAR even with nothing else to send: the empty state sits under it. */
           <div className="pricing-body">
             {bar}
             {empty}

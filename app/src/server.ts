@@ -28,6 +28,7 @@ import type {
   QueueSnapshot,
   MasterTakeOff,
   MasterTakeOffAnswer,
+  HeldTakeOff,
   OwedTakeOff,
   RetireReason,
   RetireResult,
@@ -1939,11 +1940,13 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
   return (await cardWrite('inventory', at, '/take-off', { confirm: true })) as MasterTakeOffAnswer
 }
 
-/** Every master_set take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`).
- *  Opens no socket on the server. An entry leaves once it is sent and settled, the listing
- *  matches, or the retirement is undone. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[] }
+/** Every take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`). Opens no
+ *  socket on the server. `owed` is the master_set pulls, each with its own press; an entry leaves
+ *  once it is sent and settled, the listing matches, or the retirement is undone.
+ *  `held_take_offs` is the held cards still for sale, which the next send takes off; the demo
+ *  answers none. */
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes
