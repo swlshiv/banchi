@@ -47,9 +47,11 @@ from harness.tests.t7.common import (
     _spawn_server,
     attempt,
     error_code,
+    fresh_hosts,
     identifications_for,
     isolated_home,
     net_cases,
+    quiet,
     request,
     scripted_wire,
     sdk_http,
@@ -3314,6 +3316,67 @@ def check_scope_preview_reads_identifications_once(checks: Checks) -> None:
     )
 
 
+@contextmanager
+def _declaring_server(declared: Optional[int], body: bytes):
+    """A loopback answer that declares `declared` bytes (None: no length), sends `body` and closes."""
+
+    class Answer(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):  # noqa: A003
+            pass
+
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            if declared is not None:
+                self.send_header("Content-Length", str(declared))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    server.daemon_threads = True
+    thread = _spawn_server(server)
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/export.csv"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+
+
+def check_net_short_body_is_a_failed_download(checks: Checks) -> None:
+    """A BODY SHORTER THAN ITS DECLARED LENGTH IS A FAILED DOWNLOAD, for every way of reading it.
+
+    `http.client` hands a bounded or a block read the short body with no error, so a connection
+    that closed early read as a whole file."""
+    checks.note("")
+    checks.note("NET — a download shorter than declared is a failure")
+    from pipeline import net
+
+    ways = (
+        ("a whole read", lambda url: net.request(url)),
+        ("a read capped by max_bytes", lambda url: net.request(url, max_bytes=4096)),
+        ("a streamed read", lambda url: net.request(url, on_chunk=lambda block, headers: None)),
+    )
+    for label, read in ways:
+        fresh_hosts()
+        with _declaring_server(1000, b"x" * 100) as url, quiet():
+            answer, caught = attempt(lambda read=read, url=url: read(url))
+        checks.ok(
+            isinstance(caught, net.NetError),
+            f"100 of 1000 declared bytes is a failed download ({label})",
+            f"answered {len(answer or b'')} bytes, raised {caught!r}",
+        )
+    for label, declared, size, cap, want in (
+        ("a whole body", 100, 100, None, 100),
+        ("a body over the caller's own cap", 100, 100, 10, 11),
+        ("a body with no declared length", None, 100, 4096, 100),
+    ):
+        fresh_hosts()
+        with _declaring_server(declared, b"x" * size) as url, quiet():
+            answer, caught = attempt(lambda url=url, cap=cap: net.request(url, max_bytes=cap))
+        checks.equal((len(answer or b""), caught), (want, None), f"CONTROL: {label} is read")
+    fresh_hosts()
+
+
 CHECKS = (
     check_crop_preview,
     check_export_fetch,
@@ -3328,5 +3391,6 @@ CHECKS = (
     check_net_portal_write_that_drops_is_not_unreachable,
     check_tcg_export_reads_retry_through_the_one_home,
     check_batch_create_is_never_retried,
+    check_net_short_body_is_a_failed_download,
     check_scope_preview_reads_identifications_once,
 )

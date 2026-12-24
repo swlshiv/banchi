@@ -291,7 +291,7 @@ def open(  # noqa: A001 - the module's one verb; callers say `net.open`
 
 def _once(opener, request, timeout, max_bytes, on_chunk):
     """One attempt. Returns `(status, raw headers, body)`. A connect failure propagates as it came;
-    a failure while reading a body that began is `Dropped`."""
+    a failure while reading a body that began, or a body shorter than declared, is `Dropped`."""
     try:
         response = opener(request, timeout=timeout)
     except urllib.error.HTTPError as exc:
@@ -320,6 +320,11 @@ def _once(opener, request, timeout, max_bytes, on_chunk):
             body = b""
         else:
             body = read(max_bytes + 1 if max_bytes else None)
+        # A SHORT BODY RAISES NOTHING on a bounded or a block read: `http.client` hands back what
+        # came. `length` is what the declared `Content-Length` still owes (None where no length
+        # was declared). A body cut by the caller's own `max_bytes` owes some too, and is not short.
+        if getattr(response, "length", None) and not (max_bytes and len(body) > max_bytes):
+            raise Dropped("The connection closed before the whole answer arrived.")
     finally:
         close = getattr(response, "close", None)
         if close is not None:
