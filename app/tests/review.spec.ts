@@ -3313,15 +3313,16 @@ test.describe('the Review band sheets', () => {
       }
 
       /* the not-filed sheet's own press: two Pokemon cards and one Riftbound card wait for a price list */
-      const waitingForLists = {
+      /* built for each case: a case moves a card out of the fates it was given */
+      const waitingForLists = () => ({
         fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'unadopted' } as Record<string, Fate>,
         games: { '3/3': ['riftbound', 'Riftbound'] } as Record<string, [string, string]>,
         sitting: ['3/1', '3/2', '3/3'],
         why: {},
-      }
+      })
 
       test('the not-filed sheet fetches one price list per game, says when it was not fetched, and reads the cards again', async ({ page }) => {
-        const wire = await seed(page, waitingForLists)
+        const wire = await seed(page, waitingForLists())
         const sent: string[] = []
         const refusal = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) => {
@@ -3357,7 +3358,7 @@ test.describe('the Review band sheets', () => {
       })
 
       test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {
-        await seed(page, waitingForLists)
+        await seed(page, waitingForLists())
         const release: Record<string, () => void> = {}
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, async (route) => {
           const game = new URL(route.request().url()).pathname.split('/').at(-2) ?? ''
@@ -3380,6 +3381,8 @@ test.describe('the Review band sheets', () => {
           await expect.poll(() => release[game]).toBeDefined()
           await close()
           await open()
+          await page.waitForTimeout(3000)
+          console.log('PROBE', await page.locator('[role=dialog]').evaluateAll((all) => all.map((d) => d.outerHTML)))
           await expect(pokemon, 'the press that is still out holds both buttons').toBeDisabled()
           await expect(riftbound).toBeDisabled()
           await close()
@@ -3406,7 +3409,7 @@ test.describe('the Review band sheets', () => {
       })
 
       test('a whole-game list over the download limit is not offered another press', async ({ page }) => {
-        await seed(page, waitingForLists)
+        await seed(page, waitingForLists())
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
           route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_too_large', message: 'The download passed 32 MB and was abandoned.' } }) }),
         )
