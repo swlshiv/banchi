@@ -2973,7 +2973,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         emptyTrouble={
           storeOpen || expired !== null ? null : (
             <SettingsTrouble
-              failure={failure?.fetched === true ? failure : pageFailure}
+              failure={pageFailure}
               action={
                 failure?.fetched === true ? (
                   <Button size="sm" icon="refresh" disabled={busy !== null} onClick={() => onFetch(failure.range)}>
