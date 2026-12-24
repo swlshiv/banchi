@@ -2301,7 +2301,7 @@ export function Pricing() {
     /* THE THREE GROUPS IN THE SPEC'S ORDER, each named for what the owner does there. An empty one still
        draws, with its count of 0 and its sentence. A heading is Chicago Title Case (docs/DESIGN.md R5). */
     const groups: { head: string; rows: MergedSku[]; lede?: string }[] = filterHeld
-      ? [{ head: titleCase('Kept off', true), lede: 'Not in this send. Release one to put it back.', rows: kept }]
+      ? [{ head: titleCase('Kept off', true), lede: 'No send lists these, and a send takes off any still for sale. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
           { head: titleCase('Suggested changes', true), lede: 'Ticked rows go with the next send. Untick one to keep its live price.', rows: suggested },
@@ -5191,7 +5191,7 @@ function HoldPanel({
         }
       }}
     >
-      <p className="pricing-holdpanel-says">This card stays out of every file until you release it.</p>
+      <p className="pricing-holdpanel-says">Until you release it, no send lists this card, and your next send takes off any copies for sale.</p>
       <div className="pricing-holdpanel-reasons" role="group" aria-label="Why">
         {WITHHOLD_REASONS.map((option) => (
           <button
