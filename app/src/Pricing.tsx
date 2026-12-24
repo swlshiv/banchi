@@ -3828,7 +3828,7 @@ export function Pricing() {
         failure={pressTrouble}
         title={shipTroubleTitle(pressTrouble.code, pressTrouble.step)}
         retryLabel="Try Again"
-        onRetry={pushable.length === 0 ? undefined : () => startPress(pressTrouble.press)}
+        onRetry={() => startPress(pressTrouble.press)}
         busy={push !== 'idle'}
       />
     ) : result !== null && !checkNews ? (
