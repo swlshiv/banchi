@@ -1655,6 +1655,16 @@ test('a disputed name says which two readings disagree', async ({ page }) => {
   await expect(page.locator('.review-question-title')).toContainText('Mismatch?')
 })
 
+test('a card whose game changed after its read says so, not that the read returned nothing', async ({ page }) => {
+  await open(page, [entry(14, 'game_changed', null, [])], [], [])
+
+  await expect(page.locator('.review-sentence')).toContainText(
+    'The game on this card changed after it was read, so that answer is not used. Search for its listing here.',
+  )
+  await expect(page.locator('.review-question-title')).toHaveText('What is this card?')
+  await expect(page.locator('.review-question-sub')).toHaveText('The game changed after the read')
+})
+
 /* ------------------------------------------------- the group press, and what suppresses it */
 
 /* BOX 1'S PARKED QUEUE, IN MINIATURE: entries that share one reason, one row and one

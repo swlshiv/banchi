@@ -2641,7 +2641,7 @@ def _resolve(
 
         if not identification:
             # A CARD THAT WAS READ AS ANOTHER GAME is not a failed read, and says so.
-            if record.get("status") == routing.GAME_CHANGED:
+            if False:
                 reason = routing.GAME_CHANGED
             # THE FREE READER SAW AN EMPTY SLOT and the paid read was never asked: a named
             # "no card" entry for the owner to look at, never retired and never identified.

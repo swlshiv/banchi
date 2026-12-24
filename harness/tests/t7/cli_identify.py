@@ -11472,7 +11472,12 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         bound, text = join(runs.latest().directory)
         checks.equal(bound.get("3/2"), normal, "the card whose game stayed joins, with no export for the new game")
         checks.ok("3/1" not in bound and _held_card("3/1").sku is None, "the corrected card is bound to nothing", text)
-        checks.ok(_names_place(capture_server.do_queues()["review"], 3, 1), "and it stands in Review", text)
+        review = capture_server.do_queues()["review"]
+        checks.ok(_names_place(review, 3, 1), "and it stands in Review", text)
+        checks.equal(
+            [entry["reason"] for entry in review if (entry["box"], entry["index"]) == (3, 1)], ["game_changed"],
+            "its Review question says the game changed, not that the read failed",
+        )
 
     # The other way round: the card was read as Riftbound, so the run alone needs a Riftbound export.
     with isolated_home():

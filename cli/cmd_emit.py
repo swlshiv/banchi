@@ -1685,7 +1685,10 @@ def run(args, say) -> int:
         if not _recorded(snapshot, position)
     )
     if missing:
-        _refuse_unjoined(run_dir.name, missing, snapshot.inventory, say)
+        say("REFUSING to write: cards were routed to a queue but are not in one on disk.")
+        say("Run `banchi join` first — nothing may be written before they are recorded.")
+        for position in missing[:10]:
+            say(f"    {position}")
         _warn_stale(run_dir, say)
         return 1
 

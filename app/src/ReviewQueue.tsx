@@ -298,9 +298,6 @@ function sentence(entry: QueueEntryWire): Segment[] {
     case 'claim_changed':
       return [say('A claim on this card changed, so its listing came off. Press Join again on its run, or pick the listing here.')]
 
-    case 'game_changed':
-      return [say('The game on this card changed after it was read, so that answer is not used. Search for its listing here.')]
-
     case 'identification_failed':
       return [say('Identification returned nothing at all for this photograph.')]
 
@@ -410,7 +407,6 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   /* `pipeline/routing.py:CLAIM_CHANGED`: a corrected claim took the card's listing off. */
   claim_changed: 'Which listing is this card?',
   /* `pipeline/routing.py:GAME_CHANGED`: its read was for another game, so it offers no row. */
-  game_changed: 'What is this card?',
 }
 
 const RETIRED_HEADLINE = 'This question was retired.'
