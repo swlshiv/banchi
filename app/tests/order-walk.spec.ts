@@ -1607,18 +1607,18 @@ test('a card no order owes any more, its copy still on the shelf, reads Not need
   await returnRead(page)
   const line = walkLines(page).first()
   await expect(line.locator('.orders-walk-pick'), 'the list line says the card is not needed').toHaveText('Not needed')
-  await expect.soft(pickChip(page), 'the pane chip says the same').toHaveText('Not needed')
-  await expect.soft(line, 'a line nothing was picked for is not marked done').not.toHaveClass(/is-done/)
-  await expect.soft(page.locator(`${STRIP_CARD}.is-done`), 'and the strip does not tick its card').toHaveCount(0)
-  await expect.soft(line.locator('.orders-walk-slot'), 'the line names no card number').toHaveText('—')
-  await expect.soft(page.locator(`${STRIP_CARD}[title="Volcanion"]`), 'its strip card is muted').toHaveClass(/is-unneeded/)
-  await expect.soft(page.locator(`${STRIP_CARD}[title="Volcanion"] .orders-strip-count`), 'its strip card shows no count').toHaveCount(0)
-  await expect.soft(row, 'the row keeps its neighbor line').toContainText('Keeper of Masks')
-  await expect.soft.poll(async () => Math.round((await row.boundingBox())!.height), 'the row keeps its height').toBe(height)
-  await expect.soft(row.getByRole('button', { name: /^Mark Sold/ }), 'the row offers no sale').toHaveCount(0)
+  await expect.soft(pickChip(page), 'the pane chip says the same').toHaveText('Not needed', { timeout: 2000 })
+  await expect.soft(line, 'a line nothing was picked for is not marked done').not.toHaveClass(/is-done/, { timeout: 2000 })
+  await expect.soft(page.locator(`${STRIP_CARD}.is-done`), 'and the strip does not tick its card').toHaveCount(0, { timeout: 2000 })
+  await expect.soft(line.locator('.orders-walk-slot'), 'the line names no card number').toHaveText('—', { timeout: 2000 })
+  await expect.soft(page.locator(`${STRIP_CARD}[title="Volcanion"]`), 'its strip card is muted').toHaveClass(/is-unneeded/, { timeout: 2000 })
+  await expect.soft(page.locator(`${STRIP_CARD}[title="Volcanion"] .orders-strip-count`), 'its strip card shows no count').toHaveCount(0, { timeout: 2000 })
+  await expect.soft(row, 'the row keeps its neighbor line').toContainText('Keeper of Masks', { timeout: 2000 })
+  await expect.soft.poll(async () => Math.round((await row.boundingBox())!.height), { message: 'the row keeps its height', timeout: 2000 }).toBe(height)
+  await expect.soft(row.getByRole('button', { name: /^Mark Sold/ }), 'the row offers no sale').toHaveCount(0, { timeout: 2000 })
   await page.keyboard.press('1')
   await afterPaint(page)
-  await expect.soft(row.getByRole('button', { name: /^Undo/ }), 'its key sells nothing').toHaveCount(0)
+  await expect.soft(row.getByRole('button', { name: /^Undo/ }), 'its key sells nothing').toHaveCount(0, { timeout: 2000 })
   expect.soft(pullsOf(wire), 'no pull was sent').toHaveLength(0)
 
   /* The Picked toggle folds the picked lines at the press that turns it on. */
@@ -1800,17 +1800,22 @@ function allInBoxes(volcanion?: ResolvedLine): OrdersPayload {
   return { ...both, resolution: { ...both.resolution, orders: [{ ...only!, outstanding: 0, lines }] } }
 }
 
-/** `allInBoxes` where Volcanion was wanted twice and `owed` copies are still owed. */
-const twoWanted = (owed: number): OrdersPayload => allInBoxes(oneOpenOrder(0, owed).resolution.orders[0]!.lines[0]!)
+/** `allInBoxes` where Volcanion was wanted twice and `owed` copies are still owed, the order's own row saying so too. */
+function twoWanted(owed: number): OrdersPayload {
+  const payload = allInBoxes(oneOpenOrder(0, owed).resolution.orders[0]!.lines[0]!)
+  const [row] = payload.orders
+  const [volcanion] = progressOf({ wanted: 2, recorded: 2 - owed })
+  return { ...payload, orders: [{ ...row!, wanted: 3, recorded: 2 - owed, progress: [volcanion!, row!.progress[1]!] }] }
+}
 
 /** Volcanion has one copy left to pick and Tricksy Tentacles one, with the walk standing on Volcanion. Every place that
- *  counts them says so: the list, the pane, the strip's badges (two, of 1 each), the walk head and the buyer's panel. */
+ *  counts them says so: the list, the pane, the strip's badges (two, of 1 each), the chip's line and the buyer's panel, which heads the walk of one buyer. */
 async function expectOneFigure(page: Page, listSays: string, when: string): Promise<void> {
-  await expect.soft(walkLines(page).first().locator('.orders-walk-pick'), `${when}: the list`).toHaveText(listSays)
-  await expect.soft(pickChip(page), `${when}: the pane`).toHaveText('Pick 1')
-  await expect.soft(page.locator('.orders-strip-count'), `${when}: the badges, which add up to the head's 2`).toHaveText(['1', '1'])
-  await expect.soft(page.locator('.orders-walk-sub'), `${when}: the walk head`).toContainText('2 cards to pick')
-  await expect.soft(panelFigure(page, 'to pick'), `${when}: the buyer's panel`).toHaveText('2')
+  await expect.soft(walkLines(page).first().locator('.orders-walk-pick'), `${when}: the list`).toHaveText(listSays, { timeout: 2000 })
+  await expect.soft(pickChip(page), `${when}: the pane`).toHaveText('Pick 1', { timeout: 2000 })
+  await expect.soft(page.locator('.orders-strip-count'), `${when}: the badges, which add up to the head's 2`).toHaveText(['1', '1'], { timeout: 2000 })
+  await expect.soft(page.locator('.orders-buyerchip-text'), `${when}: the line that heads the walk on a narrow column`).toContainText('2 cards to pick', { timeout: 2000 })
+  await expect.soft(panelFigure(page, 'to pick'), `${when}: the buyer's panel`).toHaveText('2', { timeout: 2000 })
 }
 
 test('after a sale in the walk, before and after a return, a line that wants two says one figure everywhere, and Picked counts its rows', async ({ page }) => {
