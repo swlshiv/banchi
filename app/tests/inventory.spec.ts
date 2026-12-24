@@ -5954,10 +5954,10 @@ test('UX-244 — a stale section on Move re-opens the pick with one plain senten
   await dialog.locator('.bn-section-pick-item').click()
   await dialog.getByRole('button', { name: 'Move', exact: true }).click()
 
-  /* THE DIALOG STAYS OPEN, on the same box, with the server's own sentence and a fresh
+  /* THE DIALOG STAYS OPEN, on the same box, with one plain sentence and a fresh
      section list rather than a toast the owner has to reopen the whole flow to answer. */
   await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText('Read the box again and choose a section.')
+  await expect(dialog.locator('.bn-notice-title')).toHaveText('Section 1 is gone. Choose another, then press Move.')
   const move = dialog.getByRole('button', { name: 'Move', exact: true })
   await expect(move).toBeDisabled()
 
