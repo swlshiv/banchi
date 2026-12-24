@@ -2732,6 +2732,8 @@ test('[ with the Section list open while the box list lags the pick asks for the
   wire.respaceOnCapture()
   await captureLands(page, posts)
   await expect.poll(() => reads.length).toBe(1)
+  // With no read left out, the press has to ask for one itself: a read still out would be shared.
+  await reads[0]!(true)
   await sectionRow(page).click()
   await expect(page.locator('.capture-opt').first()).toBeVisible()
   await page.keyboard.press('[')
@@ -2835,6 +2837,8 @@ for (const how of ['refused', 'unanswered'] as const) {
     await page.keyboard.press('c')
     await first()
     await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
+    // The card is dropped before the next S: an S pressed while it is still in flight waits on it instead.
+    await expect(stageWarn(page)).toContainText('1 card passed')
     const second = await failS(page, how)
     await second()
     if (how === 'unanswered') await expect(sectionNoteLine(page)).toContainText('The store did not confirm the new section')
@@ -2907,6 +2911,7 @@ test('a second S refused because the section moved stops for the card behind the
   await page.keyboard.press('c')
   await release()
   await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
+  await expect(stageWarn(page)).toContainText('1 card passed')
   await page.route(/\/boxes\/5\/sections/, (route) =>
     route.fulfill({
       status: 409,
