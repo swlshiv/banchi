@@ -301,9 +301,11 @@ export class ServerError extends Error {
 export type Failure = {
   code: string
   message: string
-  /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
+  /** Set when a screen says the failure in its own words (a write that got no answer, a refusal whose sentence names a
+   *  store key): `message` is then its body, and this is its title (`failureParts`). */
   title?: string
-  /** The server's own words, where `message` is a screen's sentence in their place. Drawn behind "What the server said". */
+  /** The server's own words, where a screen's words stand in their place (`message`, with or without `title`). Drawn
+   *  behind "What the server said". */
   detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
@@ -392,9 +394,11 @@ export function unconfirmedCopyMove(name: string, place: string | null): Unconfi
 }
 
 /** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
- *  press, so a touch screen has one. `place` is where the move put the card. */
-export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
-  return unconfirmedWrite('undo', `${name}, ${place}. Press Try Again. A card that already went back is not moved twice.`)
+ *  press, so a touch screen has one. `place` is where the move put the card. `canPress` is false once the screen that
+ *  holds the receipt is gone: the toast then has no press, so it says where to look. */
+export function unconfirmedMoveUndo(name: string, place: string, canPress = true): Unconfirmed {
+  const next = canPress ? 'Press Try Again. A card that already went back is not moved twice.' : 'Search for the card to see where it is.'
+  return unconfirmedWrite('undo', `${name}, ${place}. ${next}`)
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -437,9 +441,11 @@ export function unconfirmedPressUndo(subject: string, label: string): Unconfirme
   return unconfirmedWrite(`undo for ${subject}`, `If ${label} is not back, press Undo again.`)
 }
 
-/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. */
-export function unconfirmedListRead(thing: string): Unconfirmed {
-  return unconfirmedWrite(thing, 'The list shows what the store holds now.')
+/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. `again` is a fetch's own button, safe
+ *  to press again: the store keeps one order for each source and number. */
+export function unconfirmedListRead(thing: string, again?: string): Unconfirmed {
+  const repeat = again === undefined ? '' : ` Pressing ${again} again adds no order twice.`
+  return unconfirmedWrite(thing, `The list shows what the store holds now.${repeat}`)
 }
 
 /** WHAT THE PRICING SCREEN SAYS OF A WRITE THAT GOT NO ANSWER. The fields are not read back (only the clear lists are), so for an undo,
@@ -454,6 +460,10 @@ export function unconfirmedPriceSave(): Unconfirmed {
 /** The code of the failure a Send holds when the save before it got no answer (`gotNoAnswer`), so its title is the line below. */
 export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
 
+/** The order service's seller key is not set. The server's sentence names the settings file and its path, so a screen
+ *  draws this one and keeps that one behind "What the server said". */
+export const SELLER_KEY_LINE = 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
+
 /** A read, a save, a clear or a send refused because the typed-prices file is gone or damaged, or holds a setting that
  *  cannot be used. The server's sentence names the file, the command or the setting's key, so a screen draws one of
  *  these and keeps that one behind "What the server said". A way out through default settings says what it drops. */
@@ -465,6 +475,7 @@ const PRICES_UNREADABLE_LINE =
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
   corpus_unreadable: PRICES_UNREADABLE_LINE,
+  order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
     'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.',
 }
