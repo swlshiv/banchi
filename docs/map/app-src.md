@@ -345,7 +345,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D68`, `D92`, `D67`, `D58`, `D41`
 - `app/src/tabTitle.ts` — The tab title function, one fixed string per screen: its own module so a unit test imports it without the shell's CSS and React.
   - Decisions: `D5`, `D275`
-- `app/src/takeOff.ts` — The master-set take-off's one vocabulary: where a take-off stands as the screens say it (offer, sent, failed, matches, onway, nosession), one card's press with every refusal read as a view, and one entry of the owed list's press answered the same way.
+- `app/src/takeOff.ts` — The master-set take-off's one vocabulary: where a take-off stands as the screens say it (offer, sent, failed, lost, matches, onway, nosession), one card's press with every refusal read as a view, and one entry of the owed list's press answered the same way.
   - Decisions: `D100`, `D196`, `D269`
 - `app/src/tokens.css` — BANCHI'S TOKENS, and the only file in app/ allowed to write a color.
   - Decisions: `D110`, `D50`, `D197`, `D309`, `D272`, `D313`, `D5`, `D13`, `D18`, `D32`, `D94`

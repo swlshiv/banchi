@@ -57,7 +57,7 @@ from typing import Dict, List, Optional, Tuple
 
 import time
 
-from cli import cmd_prices, cmd_sku_contradictions, cmd_sku_name_contradictions, resolve
+from cli import cmd_sku_contradictions, cmd_sku_name_contradictions, resolve
 from pipeline import games as games_module
 from pipeline import identity_binding as ib
 from pipeline import identity_checks
@@ -610,7 +610,6 @@ def _identity(args, say) -> int:
     }
     refreshed: List[str] = []
     blocked_entries: List[Tuple[str, str, str]] = []
-    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         for p in plan.plans:
             card = snapshot.inventory.cards.get(p.key)

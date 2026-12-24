@@ -56,8 +56,9 @@ has the store open, or when the named file is not a sound store. It copies the n
 `store.sqlite` with its `-wal` and `-shm` together into `inventory/before-restore-<time>/` and puts the copy in
 their place. A snapshot copied over the store by hand is wrong: SQLite applies the old `-wal` to it. When the
 snapshot sits in a folder named `inventory`, what else the backup holds beside it comes back too: a missing
-file is copied, a `prices.json` that differs is replaced (the old one goes beside the old store), and every
-other file that differs is left as it is. Nothing is deleted.
+file is copied, a `prices.json` that differs is replaced (the old one goes beside the old store), a damaged
+`.json` or `.jsonl` file is replaced by a sound copy the same way, and every other file that differs is left
+as it is. Nothing is deleted.
 """
 import argparse
 import contextlib
@@ -451,6 +452,37 @@ def swap_in(staged, live, aside):
         raise
 
 
+def damaged(path):
+    """Whether the app refuses to read this file. Only the two kinds it parses are judged."""
+    from store import files
+
+    read = {".json": files.read_json, ".jsonl": files.read_jsonl}.get(path.suffix)
+    try:
+        if read:
+            read(path)
+    except (files.StoreError, ValueError):
+        return True
+    return False
+
+
+def replace_damaged(backup, home, differs, aside):
+    """(replaced, bad). A file that differs is left as it is, but a damaged one holds nothing to keep
+    over the backup's sound copy: it goes into `aside` and the copy takes its place."""
+    replaced = bad = 0
+    for rel in differs:
+        held, here = backup / rel, home / rel
+        try:
+            if not damaged(here) or damaged(held):
+                continue
+            (aside / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(here, aside / rel)
+            move_in(held, here)
+            replaced += 1
+        except OSError:
+            bad += 1
+    return replaced, bad
+
+
 def left_out_of_a_restore(rel):
     """The store snapshots are not files to bring back, and `prices.json` has its own rule."""
     name = rel.name
@@ -500,7 +532,12 @@ def restore(named, home):
             copied, _, differs, bad = copy_tree(
                 backup, home, trees=RESTORE_TREES, need_photos=False, leave=left_out_of_a_restore
             )
-            print("files            %d missing file(s) copied back, %d that differ left as they are" % (copied, len(differs)))
+            replaced, failed = replace_damaged(backup, home, differs, aside)
+            bad += failed
+            if replaced:
+                print("damaged          %d damaged file(s) are now the backup's; the damaged ones are in %s" % (replaced, aside))
+            print("files            %d missing file(s) copied back, %d that differ left as they are"
+                  % (copied, len(differs) - replaced))
             if bad:
                 print("failed           %d file(s) in the backup could not be copied; run the restore again" % bad)
         if not any(aside.iterdir()):

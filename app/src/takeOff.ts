@@ -1,12 +1,13 @@
-import { describeFailure, masterTakeOff, type Failure } from './server'
+import { describeFailure, masterTakeOff, PRICES_LOST_CODE, type Failure } from './server'
 import type { CardAim, MasterTakeOff } from './types'
 
 /* THE MASTER-SET TAKE-OFF'S ONE VOCABULARY (`docs/specs/master-set.md`, section 5), read by the
  * retire receipt (`TakeOffLine.tsx`) and the owed list on the send card (`SendCard.tsx`). A
- * press has one answer in the same six words wherever it was pressed. */
+ * press has one answer in the same words wherever it was pressed. */
 
-/** Where a take-off stands, as the screens say it. `offer` is the press, before it is pressed. */
-export type TakeOffView = 'offer' | 'sent' | 'failed' | 'matches' | 'onway' | 'nosession'
+/** Where a take-off stands, as the screens say it. `offer` is the press, before it is pressed.
+ *  `lost` is a press refused over a lost price file: TCGplayer was never asked. */
+export type TakeOffView = 'offer' | 'sent' | 'failed' | 'lost' | 'matches' | 'onway' | 'nosession'
 
 /** What one press came to. `taken` is the copies the take-off row removes; `checkAfter` is when
  *  the live check can settle it, known only for a press made through the card's own route. */
@@ -38,9 +39,11 @@ function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutc
   return { view: view === 'offer' ? 'failed' : view, taken: take.taken_off, checkAfter, failure: null }
 }
 
-/** A refusal or a failed push, as a view. A take-off already on its way and a missing sign-in
- *  are states of their own; any other refusal leaves the take-off owed, with the press again. */
+/** A refusal or a failed push, as a view. A take-off already on its way, a missing sign-in and a
+ *  lost price file are states of their own; any other refusal leaves the take-off owed, with the
+ *  press again. */
 export function refused(failure: Failure): TakeOffOutcome {
+  if (failure.code === PRICES_LOST_CODE) return { view: 'lost', taken: 0, checkAfter: null, failure }
   if (failure.code === 'take_off_outstanding') return { view: 'onway', taken: 0, checkAfter: null, failure }
   if (failure.code === 'take_off_no_session') return { view: 'nosession', taken: 0, checkAfter: null, failure }
   return { view: 'failed', taken: 0, checkAfter: null, failure }

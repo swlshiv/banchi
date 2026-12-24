@@ -30,7 +30,7 @@ from store import files
 from store.session import Store
 
 #: What the run panel draws for a join the lost file stopped, with no file name.
-LOST_JOIN_LINE = "Your typed prices are missing, so nothing was matched."
+LOST_JOIN_LINE = "Typed prices are missing. See Pricing."
 
 
 class PricesLost(RuntimeError):
@@ -69,12 +69,16 @@ def start_prices_file() -> None:
 
 
 def start_new_store_prices_file() -> None:
-    """`start_prices_file` for a write that can give a store its first SKU outside a join or a
-    send: a card named on Review, or bound by the identity migration. It writes nothing over a
-    lost file, so that store stays refused. Call it before the `Store.write`, never inside one.
+    """The default `prices.json` for a Review answer or group answer, which can give a store its
+    first SKU outside a join or a send. It writes nothing over a lost file, so that store stays
+    refused.
+
+    CALL IT LAST INSIDE THE `Store.write`, past every refusal: a refused press writes nothing, and
+    the file is there before the commit. That write's lock is the corpus's own, so this takes no
+    second one. `lost_prices` reads the store as last committed: the store this press found.
     """
     if not files.prices_path().is_file() and lost_prices() is None:
-        start_prices_file()
+        corpus.Corpus().write()
 
 
 def _priced_before(store: Store) -> bool:

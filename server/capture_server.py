@@ -8865,7 +8865,6 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
 
     key = master.position_key(box, index)
 
-    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         # EVERY REFUSAL LIVES IN `_answer_target`, which is this route's validation moved
         # whole so the group route can run the identical checks — card before queue, one
@@ -9048,6 +9047,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
             "parked_cleared": cleared[queues.PARKED],
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     return body
 
@@ -9714,7 +9714,6 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
 
     key = master.position_key(box, index)
 
-    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         if card.state in master.TERMINAL_STATES:
@@ -9997,7 +9996,6 @@ def do_confirm_identity(box: int, index: int, payload: dict) -> dict:
     _reject_unknown(payload, CONFIRM_FIELDS)
     key = master.position_key(box, index)
 
-    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         if card.state in master.TERMINAL_STATES:
@@ -10362,7 +10360,6 @@ def do_review_group_answer(payload: dict) -> dict:
     """
     parsed = _require_group_answers(payload)
 
-    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         # PHASE ONE — every position validated, nothing touched. `_answer_target` writes
         # nothing, so a group refused here leaves the block having made no edit for
@@ -10600,6 +10597,7 @@ def do_review_group_answer(payload: dict) -> dict:
             "grade": grades[0],
             "results": results,
         }
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     return body
 
