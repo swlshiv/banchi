@@ -1353,7 +1353,7 @@ class Listing:
         nothing has released — see the field, and `from_record` for why a legacy row's `at` is
         not read here."""
         if self.live_as_of is None or newer_stamp(self.released_at, self.live_as_of) is True:
-            return self.released_at
+            return self.live_as_of
         return self.live_as_of
 
     def live_reading(self, quantity: Optional[int], as_of: Optional[str]) -> int:
