@@ -1346,7 +1346,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
                 </Button>
               )}
               <Button variant="quiet" size="sm" icon="search" onClick={openPanel}>
-                Correct
+                Wrong card?
               </Button>
             </div>
           ) : (
