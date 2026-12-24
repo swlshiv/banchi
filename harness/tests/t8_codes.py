@@ -36,6 +36,7 @@ import tempfile
 from pathlib import Path
 
 from harness.tests import Checks, Result
+from harness.tests.home import central_clock, isolated_home
 
 NAME = "T8"
 DESCRIPTION = "Code cards: QR decode, product tier, ledger, and the channel seam"
@@ -97,6 +98,218 @@ def _frame(payload: str, card_fraction: float = 0.75, blank: bool = False):
     card.paste(symbol.resize((side, side), Image.LANCZOS), (int(card_w * 0.10), int(card_h * 0.74)))
     frame.paste(card, ((3840 - card_w) // 2, (height - card_h) // 2))
     return frame.convert("RGB")
+
+
+def _lot_names_carry_the_central_day(c: Checks, rng) -> None:
+    """A lot built with no name is named for the US Central day it was built on."""
+    from codes import ledger
+    from server import codes_routes
+
+    for wall, day in (
+        ("2026-12-22T20:00", "2026-12-22"),
+        ("2026-12-23T00:01", "2026-12-23"),
+        ("2026-06-23T20:00", "2026-06-23"),
+        ("2026-06-24T00:01", "2026-06-24"),
+    ):
+        with isolated_home(), central_clock(wall, ledger):
+            ledger.write([ledger.Entry(code=_a_code(rng), box=20, index=1, product="booster")])
+            _status, body = codes_routes.do_codes_lot({"box": 20, "confirm": True})
+            c.equal(body.get("lot_id"), f"lot-{day}-box20",
+                    f"a lot built at {wall} Central with no name carries {day}")
+
+
+def _scan_after_a_renumber(c: Checks, rng) -> None:
+    """A card in front was removed, so every sidecar behind it names an old position. `banchi scan`
+    over `<home>/photos` writes each code onto the card whose photograph it read, and skips and names
+    a photograph with no card, or whose card is of another game. No message here prints a code."""
+    import hashlib
+    import io
+
+    from cli import cmd_scan
+    from codes import ledger
+    from harness.tests.home import isolated_home
+    from store import photos
+    from store.session import Store
+
+    codes = {name: _a_code(rng) for name in ("first", "second", "orphan", "other_game")}
+
+    def jpeg(payload, blank=False):
+        out = io.BytesIO()
+        _frame(payload, blank=blank).save(out, "JPEG", quality=88)
+        return out.getvalue()
+
+    blobs = {name: jpeg(_BASE_QUERY + code) for name, code in codes.items()}
+    blobs["single"] = jpeg("", blank=True)
+    cids = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
+
+    def file_photo(home, name, index, game):
+        photos.write(cids[name], blobs[name], home)
+        photos.write_sidecar(cids[name], {"box": 1, "index": index, "game": game, "product": "booster"}, home)
+
+    with isolated_home() as home:
+        (home / "inventory").mkdir(parents=True, exist_ok=True)
+        # (name, the record's game, the sidecar's claim). The last one's game was corrected on the record.
+        held = [("first", "pokemon_code", "pokemon_code"),
+                ("single", "pokemon", "pokemon"), ("second", "pokemon_code", "pokemon_code"),
+                ("other_game", "pokemon", "pokemon_code")]
+        with Store().write() as snapshot:
+            for index, (name, game, claimed) in enumerate(held, start=1):
+                card, _ = snapshot.inventory.allocate_capture(1, capture_id=name, cid=cids[name], game=game)
+                if name in ("single", "other_game"):
+                    card.name, card.number = "Charizard ex", "199"
+                file_photo(home, name, index + 1, claimed)
+        file_photo(home, "orphan", 2, "pokemon_code")
+
+        said = []
+        args = type("A", (), {"capture_dir": str(home / "photos"), "box": None, "dry_run": False})()
+        c.equal(cmd_scan.run(args, said.append), 0, "`banchi scan <home>/photos` runs")
+        out = "\n".join(said)
+        cards = {card.cid: card for card in Store().read().inventory.cards.values()}
+        by_code = {entry.code: entry for entry in ledger.read()}
+
+        for name in ("single", "other_game"):
+            c.ok((cards[cids[name]].name, cards[cids[name]].number) == ("Charizard ex", "199"),
+                 f"after the renumber the {name} card keeps its name and number",
+                 f"name {cards[cids[name]].name!r}")
+        for name, position in (("first", (1, 1)), ("second", (1, 3))):
+            c.ok(cards[cids[name]].number == codes[name],
+                 f"the {name} code card carries the code read off its own photograph")
+            entry = by_code.get(codes[name])
+            at = None if entry is None else (entry.box, entry.index)
+            c.ok(at == position, f"and its ledger line names where the {name} code card is now",
+                 f"line at {at}, want {position}")
+        c.ok(codes["orphan"] not in by_code, "a photograph with no card adds no ledger line")
+        c.ok(cids["orphan"][:12] in out, "and is named as skipped")
+        c.ok(codes["other_game"] not in by_code, "a photograph whose card is another game adds no ledger line")
+        c.ok(cids["other_game"][:12] in out or "1/4" in out, "and is named as skipped")
+
+
+def _rescan_after_a_remove(c: Checks, rng) -> None:
+    """Scan, then lay the store out as a remove of the card in front leaves it, then scan again. Each
+    code card changed its number and not its photograph, so each ledger line follows it and nothing
+    reads as a duplicate. The sidecars keep their old numbers, as a remove leaves them."""
+    import hashlib
+    import io
+
+    from cli import cmd_scan
+    from codes import ledger
+    from harness.tests.home import isolated_home
+    from store import photos
+    from store.session import Store
+
+    codes = {name: _a_code(rng) for name in ("first", "second")}
+    blobs = {}
+    for name, payload in [(n, _BASE_QUERY + code) for n, code in codes.items()] + [("single", "")]:
+        out = io.BytesIO()
+        _frame(payload, blank=not payload).save(out, "JPEG", quality=88)
+        blobs[name] = out.getvalue()
+    cids = {name: hashlib.sha256(blob).hexdigest() for name, blob in blobs.items()}
+
+    with isolated_home() as home:
+        (home / "inventory").mkdir(parents=True, exist_ok=True)
+        with Store().write() as snapshot:
+            for index, name in enumerate(("single", "first", "second"), start=1):
+                game = "pokemon" if name == "single" else "pokemon_code"
+                snapshot.inventory.allocate_capture(1, capture_id=name, cid=cids[name], game=game)
+                photos.write(cids[name], blobs[name], home)
+                photos.write_sidecar(
+                    cids[name], {"box": 1, "index": index, "game": game, "product": "booster"}, home
+                )
+
+        args = type("A", (), {"capture_dir": str(home / "photos"), "box": None, "dry_run": False})()
+
+        def lines():
+            by_code = {entry.code: entry for entry in ledger.read()}
+            return {name: by_code.get(code) for name, code in codes.items()}
+
+        cmd_scan.run(args, lambda _line: None)
+        before = {name: e and (e.box, e.index) for name, e in lines().items()}
+        c.ok(before == {"first": (1, 2), "second": (1, 3)},
+             "the first scan files each code at its card's number", f"lines at {before}")
+        with Store().write() as snapshot:
+            cards = snapshot.inventory.cards
+            del cards["1/1"]
+            for index in (2, 3):
+                card = cards.pop(f"1/{index}")
+                card.index = index - 1
+                cards[f"1/{card.index}"] = card
+        photos.path(cids["single"], home).unlink()
+        photos.sidecar_path(cids["single"], home).unlink()
+        held = {key: card.cid for key, card in Store().read().inventory.cards.items()}
+        c.ok(held == {"1/1": cids["first"], "1/2": cids["second"]},
+             "scope: each code card slid down one number", f"cards at {sorted(held)}")
+
+        said = []
+        cmd_scan.run(args, said.append)
+        c.ok("DUPLICATE" not in "\n".join(said),
+             "a rescan after a remove reports no duplicate")
+        after = lines()
+        at = {name: e and (e.box, e.index) for name, e in after.items()}
+        c.ok(at == {"first": (1, 1), "second": (1, 2)},
+             "and each ledger line names where its card is now", f"lines at {at}")
+        c.ok(all(e is not None and not e.duplicate_positions for e in after.values()),
+             "and no line holds a second position")
+
+
+def _reads_of_a_card_that_moved(c: Checks, rng) -> None:
+    """A read is matched to its line by the photograph's name, whatever number the card has now."""
+    from codes import ledger
+
+    code = _a_code(rng)
+    mine, other = (f"photos/{ch * 2}/{ch * 64}.jpg" for ch in "ab")
+
+    def read(index, photo, box=1):
+        return ledger.Entry(code=code, box=box, index=index, photo=photo, product="booster")
+
+    entries, _ = ledger.merge([], [read(1, mine)])
+    entries, _ = ledger.merge(entries, [read(2, other)])
+    entries, counts = ledger.merge(entries, [read(5, other, box=4)])
+    held = [(p["box"], p["index"]) for p in entries[0].duplicate_positions]
+    c.ok(held == [(4, 5)] and counts["duplicate"] == 0,
+         "a second card with the same code that moved updates its row and adds none",
+         f"rows at {held}, {counts['duplicate']} new")
+
+    entries, _ = ledger.merge([], [read(1, mine)])
+    ledger.reserve(entries, code, order_id="order-1", buyer="somebody")
+    ledger.deliver(entries, code)
+    sold = (entries[0].state, entries[0].order_id, entries[0].buyer)
+    entries, counts = ledger.merge(entries, [read(3, mine, box=2)])
+    line = entries[0]
+    c.ok((line.box, line.index) == (2, 3),
+         "a delivered line follows its card", f"line at {(line.box, line.index)}")
+    c.ok((line.state, line.order_id, line.buyer) == sold and not line.duplicate_positions,
+         "and keeps its state and sale, with no duplicate")
+
+
+def _apply_after_the_slot_changed(c: Checks, rng) -> None:
+    """Between the read and the write another thing happened to the slot: its card's game was
+    corrected, or a different code card took it. The code is stamped on neither."""
+    import hashlib
+
+    from codes import ledger
+    from codes import scan as codescan
+    from harness.tests.home import isolated_home
+    from store.session import Store
+
+    read_cid, other_cid = (hashlib.sha256(seed).hexdigest() for seed in (b"read", b"other"))
+    slots = [
+        ("the same card, its game corrected", read_cid, "pokemon", False),
+        ("a different code card", other_cid, "pokemon_code", False),
+        ("the card that was read", read_cid, "pokemon_code", True),
+    ]
+    for what, cid, game, stamps in slots:
+        code = _a_code(rng)
+        with isolated_home() as home:
+            (home / "inventory").mkdir(parents=True, exist_ok=True)
+            with Store().write() as snapshot:
+                snapshot.inventory.allocate_capture(1, capture_id="a", cid=cid, game=game)
+            entry = ledger.Entry(code=code, box=1, index=1, photo=f"photos/{read_cid[:2]}/{read_cid}.jpg")
+            with Store().write() as snapshot:
+                _, _, stamped = codescan.apply(snapshot, [entry])
+            card = Store().read().inventory.get("1/1")
+            c.ok((card.number == code) is stamps and stamped == int(stamps),
+                 f"apply {'stamps' if stamps else 'does not stamp'} a slot holding {what}",
+                 f"stamped {stamped}")
 
 
 def run() -> Result:
@@ -285,6 +498,12 @@ def run() -> Result:
              "right most of the time, which is exactly the problem: the times it is wrong a "
              "premium code leaves in a penny lot and nobody ever finds out")
 
+    # ------------------------------------------- 4b. `banchi scan` over the photograph store
+    _scan_after_a_renumber(c, rng)
+    _rescan_after_a_remove(c, rng)
+    _reads_of_a_card_that_moved(c, rng)
+    _apply_after_the_slot_changed(c, rng)
+
     # -------------------------------------------------------------- 5. the lot builder
     from codes import lots
 
@@ -381,5 +600,7 @@ def run() -> Result:
     c.ok("THE WHOLE BOX" in slip and "Box 20" in slip,
          "and the packing slip says to pull the whole box, which the check above is what "
          "makes true")
+
+    _lot_names_carry_the_central_day(c, rng)
 
     return c.result()

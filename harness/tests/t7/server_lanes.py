@@ -10,6 +10,8 @@ import base64
 import contextlib
 import io
 import re
+import select
+import socket
 import threading
 import time
 
@@ -23,6 +25,8 @@ from scripts import serve
 from harness.tests.t7.common import (
     QuietHandler,
     _spawn_server,
+    capture_payload,
+    cid_at,
     error_code,
     error_message,
     isolated_home,
@@ -53,6 +57,96 @@ def _counting_walks(calls: list):
     finally:
         for name, real in saved.items():
             setattr(master.Inventory, name, real)
+
+
+def _ask(port: int, method: str, path: str, timeout: float, payload=None):
+    """One request with its own client deadline. `(status, body)`, or `(None, b"")` when no answer came in time."""
+    import http.client
+    import json
+
+    headers = {"Connection": "close"}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+        headers["Origin"] = capture_server.DEFAULT_ALLOWED_ORIGINS[0]
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.request(method, path, body=data, headers=headers)
+        answer = conn.getresponse()
+        return int(answer.status), answer.read()
+    except (OSError, http.client.HTTPException):
+        return None, b""
+    finally:
+        conn.close()
+
+
+def _until(condition, seconds: float = 5.0) -> bool:
+    """Poll `condition` until it holds or `seconds` pass. Returns what it last said."""
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def _stalled(port: int, count: int, sent: bytes) -> list:
+    """`count` raw sockets that send `sent` and then nothing more."""
+    held = []
+    for _ in range(count):
+        sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+        if sent:
+            sock.sendall(sent)
+        held.append(sock)
+    return held
+
+
+class _CountingPool:
+    """A server pool that counts what is handed to it, so a case knows a connection was routed."""
+
+    def __init__(self, real) -> None:
+        self.real, self.submitted = real, 0
+
+    def submit(self, *args, **kwargs):
+        future = self.real.submit(*args, **kwargs)
+        self.submitted += 1
+        return future
+
+    def shutdown(self, *args, **kwargs):
+        return self.real.shutdown(*args, **kwargs)
+
+
+@contextlib.contextmanager
+def _clock_that_can_jump(sleep_moves_it: bool = False):
+    """The server's and the store lock's clock, which a case moves forward by writing `offset[0]`.
+
+    Time spent in line is then a number the case sets, not a wait it sits through. With `sleep_moves_it`,
+    a `sleep` moves the clock and does not wait, so a whole lock timeout passes at once."""
+    offset = [0.0]
+
+    class Clock:
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def monotonic(self):
+            return time.monotonic() + offset[0]
+
+        def perf_counter(self):
+            return time.perf_counter() + offset[0]
+
+        def sleep(self, seconds):
+            if sleep_moves_it:
+                offset[0] += seconds
+            else:
+                time.sleep(seconds)
+
+    saved = capture_server.time, files.time
+    capture_server.time = files.time = Clock()
+    try:
+        yield offset
+    finally:
+        capture_server.time, files.time = saved
 
 
 def check_sitting_read_walks_each_box_once(checks: Checks) -> None:
@@ -229,13 +323,157 @@ def check_connection_close(checks: Checks) -> None:
             httpd.server_close()
             thread.join(timeout=5)
 
+    _check_long_replies(checks)
+
+
+def _check_long_replies(checks: Checks) -> None:
+    """A reply that still moves outlasts `CaptureHandler.timeout`; a stopped reader is dropped; a send that
+    fails mid-reply writes no second status line into it."""
+    checks.note("")
+    checks.note("A LONG REPLY — the timeout is for a reply that stops, not for one that moves")
+    done = threading.Event()
+
+    class ShortTimeout(QuietHandler):
+        timeout = 1.0
+
+        def setup(self) -> None:
+            super().setup()
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+
+        def finish(self) -> None:
+            try:
+                super().finish()
+            finally:
+                done.set()
+
+    def download(port: int, pause: float, stall: bool = False):
+        """`(Content-Length, body bytes received, seconds)` for a client that reads `pause` apart."""
+        sock = socket.socket()
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        sock.settimeout(20)
+        raw = bytearray()
+        started = time.monotonic()
+        try:
+            sock.connect(("127.0.0.1", port))
+            sock.sendall(b"GET /inventory HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            if stall:
+                done.wait(timeout=10)  # reads nothing until the server has given the reply up
+            while True:
+                piece = sock.recv(65536)
+                if not piece:
+                    break
+                raw += piece
+                if pause:
+                    time.sleep(pause)  # the slow link itself, not a wait for the server
+        except OSError:
+            pass
+        finally:
+            sock.close()
+        head, _, body = bytes(raw).partition(b"\r\n\r\n")
+        length = re.search(rb"Content-Length: (\d+)", head)
+        return (int(length.group(1)) if length else 0), len(body), time.monotonic() - started
+
+    original = capture_server.do_inventory
+    capture_server.do_inventory = lambda *a, **k: {"pad": "x" * 8_000_000}
+    httpd = capture_server.CaptureServer(("127.0.0.1", 0), ShortTimeout)
+    thread = _spawn_server(httpd)
+    port = httpd.server_address[1]
+    try:
+        with redirect_stderr(io.StringIO()):
+            length, got, took = download(port, 0.02)
+            done.wait(timeout=10)
+            done.clear()
+            stopped_length, stopped_got, _ = download(port, 0.0, stall=True)
+    finally:
+        capture_server.do_inventory = original
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+    checks.ok(took > ShortTimeout.timeout, f"the slow read outlasted the {ShortTimeout.timeout}s timeout — {took:.2f}s")
+    checks.equal(got, length, "a reply its reader keeps taking arrives whole, however long it takes")
+    checks.ok(
+        stopped_length > 0 and stopped_got < stopped_length,
+        f"and a reader that stops taking it is still dropped — {stopped_got} of {stopped_length}",
+    )
+
+    # ------------------------------------------------ a send that fails after the reply has begun
+    fired: list = []
+    done.clear()
+
+    class CutsTheBody:
+        """The first write is the headers. The next sends half and times out. Later writes pass."""
+
+        def __init__(self, real) -> None:
+            self.real, self.writes = real, 0
+
+        def write(self, data):
+            self.writes += 1
+            if self.writes == 2:
+                fired.append(True)
+                self.real.write(bytes(data[: len(data) // 2]))
+                raise TimeoutError("t7: injected mid-reply timeout")
+            return self.real.write(data)
+
+        def __getattr__(self, name):
+            return getattr(self.real, name)
+
+    escaped: list = []
+
+    class Cut(ShortTimeout):
+        def setup(self) -> None:
+            super().setup()
+            self.wfile = CutsTheBody(self.wfile)
+
+        def _dispatch(self, handler) -> None:
+            try:
+                super()._dispatch(handler)
+            except Exception as exc:  # noqa: BLE001 — what escapes is the assertion
+                escaped.append(f"{type(exc).__name__}: {exc}")
+                raise
+
+    httpd = capture_server.CaptureServer(("127.0.0.1", 0), Cut)
+    thread = _spawn_server(httpd)
+    raw = bytearray()
+    try:
+        with redirect_stderr(io.StringIO()):
+            sock = socket.create_connection(("127.0.0.1", httpd.server_address[1]), timeout=10)
+            try:
+                sock.sendall(b"GET /games HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                while True:
+                    piece = sock.recv(65536)
+                    if not piece:
+                        break
+                    raw += piece
+            except OSError:
+                pass
+            finally:
+                sock.close()
+            done.wait(timeout=10)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+    checks.ok(bool(fired), "the send failed after the headers had gone — the guard on the reading below")
+    checks.equal(
+        bytes(raw).count(b"HTTP/1.1 "),
+        1,
+        "a send that fails mid-reply writes no second status line into the reply",
+    )
+    checks.equal(escaped, [], "and no slot release raises: the slot it freed before the send is not freed again")
+    checks.equal(
+        (capture_server.photo_slots_in_use(), capture_server.slots_in_use(), capture_server.inflight()),
+        (0, 0, 0),
+        "with no slot held and nothing in flight afterwards",
+    )
+
 
 def check_request_slots(checks: Checks) -> None:
-    """The bound on concurrently-executing requests holds, and the drain does not see a queue.
+    """The bound on answers being made holds, and the drain does not see a queue.
 
     WHAT THIS PROVES AND WHAT IT DOES NOT, because the difference is the whole honesty of this
-    check. It proves the MECHANISM: no more than `REQUEST_SLOTS` requests are inside `_dispatch`
-    at once, and a request waiting for a slot is not counted as in flight. It does NOT prove the
+    check. It proves the MECHANISM: no more than `REQUEST_SLOTS` answers are being made at once,
+    a reply that is going out holds no slot and is still in flight (leg 6), and a request waiting
+    for a slot is not counted as in flight. It does NOT prove the
     bound fixes the failure DEBT11 records — that took 80 real browsers
     against a real store, and the reproduction was attempted and failed on an empty one, where
     every endpoint answers in under ten milliseconds and nothing contends the interpreter.
@@ -283,7 +521,7 @@ def check_request_slots(checks: Checks) -> None:
     # deleted, and zero passes every assertion of the form `<= REQUEST_SLOTS`.
     original = capture_server.do_inventory
 
-    def instrumented(gate: threading.Event, state: dict):
+    def instrumented(gate: threading.Event, state: dict, hold: float = 5.0):
         """Patch `do_inventory` — the route the dispatcher calls AFTER taking a slot.
 
         PATCHED AT THE ROUTE AND NOT AT `do_GET`, AND THE FIRST DRAFT GOT THAT WRONG. The slot is
@@ -300,7 +538,7 @@ def check_request_slots(checks: Checks) -> None:
                 state["peak"] = max(state["peak"], state["depth"])
                 state["reported"].append(capture_server.slots_in_use())
             try:
-                gate.wait(timeout=5.0)
+                gate.wait(timeout=hold)
                 return original(*args, **kwargs)
             finally:
                 with state["lock"]:
@@ -353,6 +591,9 @@ def check_request_slots(checks: Checks) -> None:
     # ------------------------------------------------------- leg 1: the transport, as it ships
     checks.note("")
     checks.note("REQUEST SLOTS — leg 1: the shipped transport bounds THREADS")
+    # Far more callers than any pool, so a thread per connection cannot pass for a bounded one.
+    crowd = 100
+    most_threads = 80
 
     state = fresh_state()
     gate = threading.Event()
@@ -367,11 +608,9 @@ def check_request_slots(checks: Checks) -> None:
         # `Thread-N`, the filter matched none of them, and `0 <= REQUEST_SLOTS` passed while
         # measuring nothing at all.
         before = set(threading.enumerate())
-        callers = fire(port, asking, state)
+        callers = fire(port, crowd, state)
 
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline and state["peak"] < capture_server.REQUEST_SLOTS:
-            time.sleep(0.02)
+        _until(lambda: state["peak"] >= capture_server.REQUEST_SLOTS)
 
         inflight = capture_server.inflight()
         # READ WHILE THE LOAD IS ON, beside the other two. Taken after `gate.set()` the callers
@@ -380,29 +619,33 @@ def check_request_slots(checks: Checks) -> None:
         # THE ONE SORTER THREAD is excluded by name: it is ONE sorter thread shared by ALL
         # connections, a fixed cost of the photo lane and not a worker per connection. A filter on a name that MATCHES NOTHING is
         # the vacuous shape this leg was rebuilt to avoid, so only this one name is dropped.
-        serving = [
-            t for t in threading.enumerate()
-            if t not in before and t.name not in ("t7-caller", "sorter")
-        ]
+        peak_serving = [0]
+
+        def sample() -> bool:
+            peak_serving[0] = max(peak_serving[0], len([
+                t for t in threading.enumerate()
+                if t not in before and t.name not in ("t7-caller", "sorter")
+            ]))
+            return peak_serving[0] > most_threads
+
+        _until(sample, 1.5)  # the peak, sampled while the connections are still being routed
         gate.set()
         for caller in callers:
             caller.join(timeout=10)
 
         checks.ok(
             inflight <= capture_server.REQUEST_SLOTS,
-            f"the queue is NOT counted as in flight — {inflight} in flight against {asking} "
+            f"the queue is NOT counted as in flight — {inflight} in flight against {crowd} "
             f"callers, which is what keeps `drain()` from waiting out its grace on requests "
             f"that have not started",
         )
         # AND THE THREADS ARE BOUNDED TOO, which is the half the semaphore deliberately does not
         # do. `ThreadingMixIn` would have one per CONNECTION here — more callers, more threads,
         # without limit. The pool plus `Connection: close` makes a worker's life one REQUEST, so
-        # the count cannot exceed the pool. Measured on the owner's store at 150 connections: 5
-        # threads against 153 without it, at identical throughput.
+        # the count cannot exceed the pool.
         checks.ok(
-            len(serving) <= capture_server.REQUEST_SLOTS,
-            f"and the SERVER holds no more than REQUEST_SLOTS "
-            f"({capture_server.REQUEST_SLOTS}) threads for {asking} callers — {len(serving)}, "
+            peak_serving[0] <= most_threads,
+            f"and the SERVER's threads are bounded — {peak_serving[0]} for {crowd} callers, "
             f"where one per connection would be all of them",
         )
     finally:
@@ -487,8 +730,8 @@ def check_request_slots(checks: Checks) -> None:
         )
         checks.ok(
             peak <= capture_server.REQUEST_SLOTS,
-            f"no more than REQUEST_SLOTS ({capture_server.REQUEST_SLOTS}) requests are inside "
-            f"`_dispatch` at once, with {asking} asking and a pool of {asking} that would let "
+            f"no more than REQUEST_SLOTS ({capture_server.REQUEST_SLOTS}) answers are being made "
+            f"at once, with {asking} asking and a pool of {asking} that would let "
             f"every one of them in — peak {peak}, counted by the route itself rather than by "
             f"the semaphore's own counter",
         )
@@ -524,11 +767,8 @@ def check_request_slots(checks: Checks) -> None:
     checks.note("")
     checks.note("REQUEST SLOTS — leg 3: a caller that waits out the timeout is refused, not hung")
 
-    # UNREACHABLE OVER THE SHIPPED TRANSPORT, AND THAT IS THE POINT OF SAYING SO. With the pool
-    # sized at `REQUEST_SLOTS`, caller five never gets a worker, so it never reaches `_dispatch`
-    # and never asks for a slot — it waits in the accept backlog instead. The refusal below is
-    # therefore the same staged future leg 2 stages: the branch that answers on the day keep-alive
-    # or a wider pool returns. A branch nothing can reach is a branch nothing has ever run.
+    # OVER THE SHIPPED POOL, UNWIDENED: the refusal must be one a running server can send. A pool no
+    # wider than the bound queues the next caller unrefused, for as long as the reads ahead of it run.
     checks.ok(
         files.LOCK_TIMEOUT_SECONDS < serve.DRAIN_GRACE_SECONDS,
         f"the wait for a slot ({files.LOCK_TIMEOUT_SECONDS:.0f}s, "
@@ -542,10 +782,6 @@ def check_request_slots(checks: Checks) -> None:
     gate = threading.Event()
     httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
     port = httpd.server_address[1]
-    wide = concurrent.futures.ThreadPoolExecutor(
-        max_workers=asking, thread_name_prefix="t7-wide"
-    )
-    httpd._pool = wide  # noqa: SLF001 — as leg 2: the pool must not be what refuses
     thread = _spawn_server(httpd)
     capture_server.do_inventory = instrumented(gate, state)
     # THE TIMEOUT, SHORTENED FOR THE LENGTH OF THIS LEG ONLY. `_dispatch` reads
@@ -600,7 +836,106 @@ def check_request_slots(checks: Checks) -> None:
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=5)
-        wide.shutdown(wait=False)
+
+    # ------------------------------------------------------------------ leg 4: a press and the reads
+    checks.note("")
+    checks.note("REQUEST SLOTS — leg 4: a write never waits for a read")
+
+    def press(held_reads: int, name: str):
+        """`held_reads` reads parked in their route, then a read-only POST, the live check and a write."""
+        state = fresh_state()
+        gate = threading.Event()
+        with isolated_home():
+            Store().read()
+            httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+            port = httpd.server_address[1]
+            thread = _spawn_server(httpd)
+            capture_server.do_inventory = instrumented(gate, state, hold=30.0)
+            # THE LIVE CHECK IS STUBBED, so its turn is what is under test and nothing is fetched.
+            checked: list = []
+            marks: list = []
+            real_check = capture_server.send_routes.do_live_check
+            real_mark = files.mark_activity
+            capture_server.send_routes.do_live_check = lambda body: checked.append(body) or {}
+            files.mark_activity = lambda: marks.append(None)
+            callers = []
+            try:
+                callers = fire(port, held_reads, state)
+                parked = min(held_reads, capture_server.REQUEST_SLOTS)
+                _until(lambda: state["depth"] >= parked)
+                inside = state["depth"]
+                copies = _ask(port, "POST", "/inventory/copies", 2.0, {"skus": ["1"]})[0]
+                live = _ask(port, "POST", "/pipeline/live-check", 3.0, {})[0]
+                live_marks = len(marks)
+                wrote = _ask(port, "POST", "/boxes", 3.0, {"name": name})[0]
+                still_held = state["depth"]
+            finally:
+                gate.set()
+                for caller in callers:
+                    caller.join(timeout=30)
+                capture_server.do_inventory = original
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(timeout=5)
+                # THE STUB GOES BACK LAST: a live check that was still in line runs after the gate opens,
+                # and must not reach the real one.
+                _until(lambda: checked)
+                _until(lambda: capture_server.slots_in_use() == 0)
+                capture_server.send_routes.do_live_check = real_check
+                files.mark_activity = real_mark
+        return inside, still_held, copies, wrote, live, live_marks, len(marks)
+
+    # More readers than places, so some are in line ahead of the press too.
+    inside, still_held, copies, wrote, live, live_marks, marks = press(
+        capture_server.REQUEST_SLOTS + 3, "behind reads"
+    )
+    checks.equal(
+        (inside, still_held),
+        (capture_server.REQUEST_SLOTS,) * 2,
+        "every read place is held before and after the three presses — the guard on the readings below",
+    )
+    checks.equal(wrote, 201, "a write is answered while every read place is held and more reads wait")
+    checks.equal(copies, None, "and a read-only POST (`/inventory/copies`) waits with the reads")
+    checks.equal(
+        live, 200, "the live check (`/pipeline/live-check`) writes the store, so it is answered while reads wait"
+    )
+    checks.equal(live_marks, 0, "and it marks no activity: the app also starts it on a timer")
+    checks.ok(marks > 0, f"where the write of a box does mark it — {marks} marks")
+    inside, _, copies, wrote, live, _, _ = press(capture_server.REQUEST_SLOTS - 1, "one place free")
+    checks.equal((copies, live, wrote), (200, 200, 201), "with a read place free, all three POSTs are answered")
+
+    # ------------------------------------------------------------------ leg 5: unfinished bodies
+    checks.note("")
+    checks.note("REQUEST SLOTS — leg 5: a write whose body has not arrived holds no place")
+    with isolated_home():
+        Store().read()
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        held: list = []
+        try:
+            with redirect_stderr(io.StringIO()):
+                head = (
+                    "POST /boxes HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                    f"Origin: {capture_server.DEFAULT_ALLOWED_ORIGINS[0]}\r\nContent-Length: 100\r\n\r\n{{"
+                ).encode("ascii")
+                held = _stalled(port, capture_server.REQUEST_SLOTS * 2, head)
+                _until(lambda: capture_server.slots_in_use() >= capture_server.REQUEST_SLOTS, 2.0)
+                wrote = _ask(port, "POST", "/boxes", 3.0, {"name": "beside stalled uploads"})[0]
+                read = _ask(port, "GET", "/inventory", 3.0)[0]
+                answered = len(select.select(held, [], [], 0)[0])
+                for sock in held:
+                    sock.close()
+                _until(lambda: capture_server.slots_in_use() == 0)
+        finally:
+            for sock in held:
+                sock.close()
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+    checks.equal(answered, 0, "no stalled upload is answered — the server is still waiting for its body")
+    checks.equal(wrote, 201, "a write is answered beside writes that sent only part of their body")
+    checks.equal(read, 200, "and so is a read")
 
     checks.equal(
         capture_server.slots_in_use(),
@@ -608,6 +943,95 @@ def check_request_slots(checks: Checks) -> None:
         "and every slot is given back — a leak here would wedge the server after N requests, "
         "which is worse than the unbounded server it replaces",
     )
+
+    _check_slow_readers(checks)
+
+
+def _check_slow_readers(checks: Checks) -> None:
+    """Leg 6: `REQUEST_SLOTS` large replies that their readers are not taking. The slots are free, so the
+    app's page, `/session` and a sale are answered at once, and the drain still waits for those replies.
+
+    The readers read the start of each reply and then nothing, until the case has read the server."""
+    checks.note("")
+    checks.note("REQUEST SLOTS — leg 6: a reply that goes out slowly holds no slot")
+    count = capture_server.REQUEST_SLOTS
+
+    class SmallSendBuffer(QuietHandler):
+        def setup(self) -> None:
+            super().setup()
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+
+    def rest_of(sock, raw: bytearray) -> bool:
+        """Read the reply to its end. True when its body is as long as its `Content-Length` says."""
+        try:
+            while True:
+                piece = sock.recv(65536)
+                if not piece:
+                    break
+                raw += piece
+        except OSError:
+            pass
+        head, _, body = bytes(raw).partition(b"\r\n\r\n")
+        length = re.search(rb"Content-Length: (\d+)", head)
+        return bool(length) and len(body) == int(length.group(1))
+
+    real_inventory, real_dist = capture_server.do_inventory, capture_server.APP_DIST
+    readers: list = []
+    begun: list = []
+    with isolated_home() as home:
+        Store().read()
+        capture_server.do_capture(capture_payload(3))
+        cid = cid_at(3, 1)
+        (home / "dist").mkdir()
+        (home / "dist" / "index.html").write_text("<!doctype html><title>Banchi</title>", "utf-8")
+        capture_server.APP_DIST = home / "dist"
+        capture_server.do_inventory = lambda *a, **k: {"pad": "x" * 8_000_000}
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), SmallSendBuffer)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        try:
+            with redirect_stderr(io.StringIO()):
+                for _ in range(count):
+                    sock = socket.socket()
+                    readers.append(sock)
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+                    sock.settimeout(10)
+                    sock.connect(("127.0.0.1", port))
+                    sock.sendall(b"GET /inventory HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                    begun.append(bytearray(sock.recv(1024)))
+                # A reply's headers reach its reader before its slot is freed, so wait for the count.
+                _until(lambda: capture_server.slots_in_use() == 0, 2.0)
+                slots_held = capture_server.slots_in_use()
+                flying = capture_server.inflight()
+                drained_early = capture_server.drain(0.3)
+                page = _ask(port, "GET", "/", 3.0)[0]
+                session = _ask(port, "GET", "/session", 3.0)[0]
+                sale = _ask(port, "POST", "/inventory/3/1/sold", 3.0, {"cid": cid})[0]
+                whole = [rest_of(sock, raw) for sock, raw in zip(readers, begun)]
+                drained = capture_server.drain(5.0)
+        finally:
+            for sock in readers:
+                sock.close()
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+            _until(lambda: capture_server.inflight() == 0)
+            capture_server.do_inventory, capture_server.APP_DIST = real_inventory, real_dist
+
+    checks.equal(
+        [raw.startswith(b"HTTP/1.1 200") for raw in begun],
+        [True] * count,
+        "every slow reader's reply has begun — the guard on the readings below",
+    )
+    checks.equal(slots_held, 0, "a reply that is going out holds no slot")
+    checks.equal(page, 200, "so a reload of `/` is answered at once beside them")
+    checks.equal(session, 200, "and so is `GET /session`")
+    checks.equal(sale, 200, "and so is a sale")
+    checks.equal(flying, count, "those replies are still in flight")
+    checks.ok(not drained_early, "so a drain waits for a reply that is going out although its slot is free")
+    checks.equal(whole, [True] * count, "each reply then arrives whole — it was still going out when read above")
+    checks.ok(drained, "and the drain returns once the replies have gone")
+    checks.equal(capture_server.slots_in_use(), 0, "with every slot given back")
 
 
 def check_photo_lane(checks: Checks) -> None:
@@ -763,21 +1187,21 @@ def check_photo_lane(checks: Checks) -> None:
 
 
 def check_lockfree_lane(checks: Checks) -> None:
-    """Parked writers cannot starve the lock-free reads in the lane (DEBT11).
+    """Writers parked on the store lock starve no read, in the lane or out of it (DEBT11).
 
-    WHAT IT PROVES: with the store lock held and `REQUEST_SLOTS` real writers parked on it, each
-    route in `PHOTO_LANE_EXACT` still answers 200 within a bound, over the SHIPPED transport
-    (nothing widened). WHAT IT DOES NOT: that the heavy lock-free reads answer. They are not in the
-    lane and this check says nothing for them.
+    WHAT IT PROVES: with the store lock held and three times `REQUEST_SLOTS` real writes sent, each
+    route in `PHOTO_LANE_EXACT` and the slot read `/inventory` still answer 200 within a bound, over
+    the SHIPPED transport (nothing widened), and the writes are not all running at once.
 
-    THE WRITERS ARE REAL: `POST /boxes` takes the store lock and waits on it, holding a slot. The
-    scratch store is opened first, because the first read of a fresh store upgrades it under the
-    same lock. Released at the end so the writers finish and join, with no 30s wait.
+    THE WRITERS ARE REAL: `POST /boxes` takes the store lock and waits on it. They are counted by the
+    route itself, never by a gate's own counter. The scratch store is opened first, because the first
+    read of a fresh store upgrades it under the same lock. Released at the end so the writers finish
+    and join, with no 30s wait.
     """
     import http.client
 
     checks.note("")
-    checks.note("LOCK-FREE LANE — parked writers do not starve the routes in it")
+    checks.note("LOCK-FREE LANE — parked writers starve no read")
     bound = 3.0
     origin = capture_server.DEFAULT_ALLOWED_ORIGINS[0]
     with isolated_home():
@@ -787,6 +1211,15 @@ def check_lockfree_lane(checks: Checks) -> None:
         thread = _spawn_server(httpd)
         writers = []
         results = {}
+        asking = capture_server.REQUEST_SLOTS * 3
+        inside: list = []
+        real_create = capture_server.do_create_box
+
+        def counted_create(*args, **kwargs):
+            inside.append(None)
+            return real_create(*args, **kwargs)
+
+        capture_server.do_create_box = counted_create
 
         def write(n: int) -> None:
             with contextlib.suppress(Exception):
@@ -806,46 +1239,40 @@ def check_lockfree_lane(checks: Checks) -> None:
 
         try:
             with files.exclusive(files.inventory_dir()):
-                for n in range(capture_server.REQUEST_SLOTS):
+                for n in range(asking):
                     writer = threading.Thread(target=write, args=(n,), daemon=True)
                     writer.start()
                     writers.append(writer)
-                # READ ON A CONDITION: every slot is held by a writer that is parked on the lock.
-                deadline = time.monotonic() + 10.0
-                while (
-                    time.monotonic() < deadline
-                    and capture_server.slots_in_use() < capture_server.REQUEST_SLOTS
-                ):
-                    time.sleep(0.01)
-                held = capture_server.slots_in_use()
+                # Until as many writes are parked as there are read places, or the writes' own bound
+                # holds the rest back.
+                _until(lambda: len(inside) >= capture_server.REQUEST_SLOTS, 3.0)
                 # A FIXED LIST, not the constant: a route dropped from `PHOTO_LANE_EXACT` must go red
                 # here rather than leave the probe.
                 for path in ("/status", "/queues", "/capture/sitting", "/games"):
                     results[path] = probe(path)
                 slot_route = probe("/inventory")
+                parked = len(inside)
         finally:
             for writer in writers:
                 writer.join(timeout=30)
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=5)
+            capture_server.do_create_box = real_create
+            _until(lambda: capture_server.slots_in_use() == 0)
 
-    checks.equal(
-        held,
-        capture_server.REQUEST_SLOTS,
-        "every request slot is held by a writer parked on the store lock — the guard on the "
-        "readings below",
-    )
+    checks.ok(parked >= 1, f"writers are parked on the store lock — {parked}, the guard on the readings below")
+    checks.ok(parked < asking, f"and writes stay bounded: {parked} of {asking} run at once")
     for path, (status, took) in results.items():
         checks.ok(
             status == int(HTTPStatus.OK) and took < bound,
-            f"`GET {path}` answers 200 within {bound:.0f}s with every slot parked on the store "
+            f"`GET {path}` answers 200 within {bound:.0f}s with writers parked on the store "
             f"lock — {status} in {took:.2f}s",
         )
-    checks.ok(
-        slot_route[0] is None,
-        "and a slot-pool read (`/inventory`) is still parked behind them, so the lane is what "
-        f"answered and not a lock that never blocked — {slot_route[0]} in {slot_route[1]:.2f}s",
+    checks.equal(
+        slot_route[0],
+        int(HTTPStatus.OK),
+        f"and a slot-pool read (`/inventory`) is not parked behind them — {slot_route[1]:.2f}s",
     )
     checks.equal(capture_server.slots_in_use(), 0, "and every slot is given back once the lock frees")
 
@@ -960,8 +1387,139 @@ def check_slow_request_line(checks: Checks) -> None:
         bool(waited) and float(waited.group(1)) >= 0.3,
         f"it names the lock wait, at least the 0.3s threshold — {waited.group(0) if waited else None}",
     )
-    checks.ok("slot_wait=0" in line and "(slot pool)" in line, "and the slot wait apart from it, with its pool")
+    checks.ok("slot_wait=0" in line, "and the slot wait apart from it")
     checks.ok("supervisor_busy=app-build" in line, "and what the supervisor was doing")
+
+    _check_time_in_line(checks)
+    _check_only_first_wait_is_shorter(checks)
+
+
+def _check_only_first_wait_is_shorter(checks: Checks) -> None:
+    """Time in line comes off a request's first wait for the store lock and no later one. Another handle
+    holds the lock, and the clock moves only when the wait sleeps."""
+    checks.note("")
+    checks.note("TIME IN LINE — only the first lock wait is shorter")
+    limit = files.LOCK_TIMEOUT_SECONDS
+    waits: list = []
+    with isolated_home(), files.exclusive(files.inventory_dir()), _clock_that_can_jump(sleep_moves_it=True):
+        try:
+            files.lock_wait_reset(spent=limit - 10.0)
+            for _ in range(2):
+                before = files.lock_wait_seconds()
+                try:
+                    with files.exclusive(files.inventory_dir()):
+                        pass
+                except files.LockTimeout:
+                    waits.append(round(files.lock_wait_seconds() - before))
+        finally:
+            files.lock_wait_reset()
+    checks.equal(waits[:1], [10], "the first wait for the store lock is shorter by the time spent in line")
+    checks.equal(
+        waits[1:],
+        [round(limit)],
+        "a later wait keeps its whole timeout: a send that has gone out still has its receipt to write",
+    )
+
+
+def _check_time_in_line(checks: Checks) -> None:
+    """The wait counts from when the request arrived: it is logged, refused past the limit, and comes off
+    the time a write then has for the store lock. The line is made by a one-worker pool that is busy, and
+    its length by a clock the case moves."""
+    import concurrent.futures
+
+    checks.note("")
+    checks.note("TIME IN LINE — counted from arrival")
+    lines: list = []
+    real_note, real_inventory = files.log_note, capture_server.do_inventory
+
+    def in_line(workers, jump, method, path, payload=None, held_reads=0, patience=8.0):
+        """Ask while every worker is busy, move the clock `jump` seconds, free one worker."""
+        gate, blocker = threading.Event(), threading.Event()
+        inside: list = []
+        answer: list = []
+
+        def held(*args, **kwargs):
+            inside.append(None)
+            if len(inside) <= held_reads:
+                gate.wait(timeout=30.0)
+            return real_inventory(*args, **kwargs)
+
+        capture_server.do_inventory = held
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        real_pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="t7-narrow")
+        httpd._pool = pool = _CountingPool(real_pool)  # noqa: SLF001 — the line is what is under test
+        thread = _spawn_server(httpd)
+        port = httpd.server_address[1]
+        callers = [
+            threading.Thread(target=_ask, args=(port, "GET", "/inventory", 30.0), daemon=True)
+            for _ in range(held_reads)
+        ]
+        try:
+            with _clock_that_can_jump() as offset:
+                for caller in callers:
+                    caller.start()
+                _until(lambda: len(inside) >= held_reads)
+                real_pool.submit(blocker.wait, 30.0)
+                asker = threading.Thread(
+                    target=lambda: answer.append(_ask(port, method, path, patience, payload)), daemon=True
+                )
+                asker.start()
+                routed = _until(lambda: pool.submitted > held_reads)
+                offset[0] = jump
+                blocker.set()
+                asker.join(timeout=patience + 5)
+        finally:
+            gate.set()
+            blocker.set()
+            for caller in callers:
+                caller.join(timeout=30)
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+            capture_server.do_inventory = real_inventory
+            _until(lambda: capture_server.slots_in_use() == 0)
+        status, body = answer[0] if answer else (None, b"")
+        return routed, status, error_code(body)
+
+    files.log_note = lambda text: lines.append(str(text))
+    try:
+        with isolated_home():
+            Store().read()
+            with redirect_stderr(io.StringIO()):
+                routed, status, _ = in_line(1, 0.0, "GET", "/inventory")
+                checks.equal((routed, status), (True, 200), "a request that waited in line briefly is answered")
+
+                slots = capture_server.REQUEST_SLOTS
+                del lines[:]
+                routed, status, code = in_line(slots + 1, 100.0, "GET", "/inventory?q=secret-card", held_reads=slots)
+                _until(lambda: any(ln.startswith(capture_server.SLOW_LINE_PREFIX) for ln in list(lines)))
+                slow = [ln for ln in lines if ln.startswith(capture_server.SLOW_LINE_PREFIX)]
+                checks.equal(
+                    (routed, status, code),
+                    (True, 503, "server_busy"),
+                    "a request that was in line past the limit, with no place free, is refused `server_busy` "
+                    "at once and not after a second full wait",
+                )
+                line = next((ln for ln in slow if "refused" in ln), "")
+                waits = [float(v) for k, v in re.findall(r"(\w*wait)=([\d.]+)s", line) if k != "lock_wait"]
+                checks.ok(
+                    max(waits, default=0.0) >= 100.0 and "secret-card" not in line,
+                    f"and the slow-request line carries the time in line, with no query string — {line!r}",
+                )
+
+                # 27 of the 30 seconds are spent in line, so the store lock has 3 left.
+                with files.exclusive(files.inventory_dir()):
+                    routed, status, code = in_line(
+                        1, files.LOCK_TIMEOUT_SECONDS - 3.0, "POST", "/boxes", {"name": "late"}, patience=12.0
+                    )
+                checks.equal(
+                    (routed, status, code),
+                    (True, 503, "store_busy"),
+                    "a write's time in line comes off its time for the store lock: it is refused inside the "
+                    "one limit, not a whole second limit later",
+                )
+    finally:
+        files.log_note = real_note
 
 
 def check_photo_lane_threads_and_faults(checks: Checks) -> None:
@@ -1128,6 +1686,51 @@ def check_photo_lane_threads_and_faults(checks: Checks) -> None:
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=5)
+
+    # ------------------------------------------------------------------ leg C: clients that say too little
+    checks.note("")
+    checks.note("STALLED CLIENTS — a connection with no whole request holds up nobody")
+    real_sort = capture_server.SORT_SECONDS
+    capture_server.SORT_SECONDS = 0.05  # a silent socket is otherwise not routed until a second has passed
+    try:
+        slot, photo = capture_server.REQUEST_SLOTS, capture_server.PHOTO_SLOTS
+        headless = b"GET /inventory HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        for label, sent, count, asked in (
+            ("nothing", b"", slot, "/inventory"),
+            ("part of a request line", b"GET /in", slot, "/inventory"),
+            # A part line that names a photo could hold only the photo pool, so the photo pool is asked.
+            ("part of a photo request line", b"GET /photo/", photo, "/status"),
+            ("a request line and no end of headers", headless, slot, "/inventory"),
+        ):
+            with isolated_home():
+                Store().read()
+                httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+                port = httpd.server_address[1]
+                thread = _spawn_server(httpd)
+                held: list = []
+                try:
+                    with redirect_stderr(io.StringIO()):
+                        get(port, "/status")  # the pools exist from the first request
+                        httpd._pool = pool = _CountingPool(httpd._pool)  # noqa: SLF001 — the shipped pool, counted
+                        held = _stalled(port, count, sent)
+                        _until(lambda counted=pool, wanted=count: counted.submitted >= wanted, 1.5)
+                        read = _ask(port, "GET", asked, 3.0)[0]
+                        for sock in held:
+                            sock.close()
+                        _until(lambda: capture_server.slots_in_use() == 0)
+                finally:
+                    for sock in held:
+                        sock.close()
+                    httpd.shutdown()
+                    httpd.server_close()
+                    thread.join(timeout=5)
+            checks.equal(
+                read,
+                200,
+                f"with {count} connections that sent {label}, `GET {asked}` is answered at once",
+            )
+    finally:
+        capture_server.SORT_SECONDS = real_sort
 
 
 CHECKS = (

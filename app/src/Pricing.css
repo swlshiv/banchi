@@ -60,6 +60,34 @@
    the press past the bar's edge. */
 .pricing-bar .send-card { flex: 1 1 0; min-width: min-content; }
 
+/* THE READ VIEW'S SAYS LINE AND ITS FAILURES SHARE ONE RESERVED LINE: every state in one grid cell, only the current one
+   drawn, so the press below never moves (D313). */
+.pricing-says-slot { flex: 1 1 100%; min-width: 0; display: grid; align-items: center; min-height: var(--bn-control-h-lg); }
+.pricing-says-slot > * { grid-area: 1 / 1; min-width: 0; }
+.pricing-says-slot > [data-off] { visibility: hidden; }
+.pricing-says .pricing-bar-says, .pricing-bar-next { line-height: var(--bn-lh-snug); }
+.pricing-bar-next { margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+.pricing-says-slot > .pricing-send-trouble.bn-notice-compact { min-height: var(--bn-control-h-lg); padding-block: var(--bn-0-5); }
+.pricing-send-trouble.bn-notice-compact .bn-notice-text { min-height: 0; padding-block: 0; line-height: var(--bn-lh-snug); }
+/* At 820 and on a wider touch screen the notice keeps its said line and its button on the title's row. A phone has no
+   room for that, and keeps the kit's two rows. */
+@media (min-width: 640px) and (max-width: 1023px), (min-width: 640px) and (hover: none) and (pointer: coarse) {
+  .pricing-says-slot > .pricing-send-trouble.bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .pricing-send-trouble.bn-notice-compact .bn-notice-text { grid-column: 2; grid-row: 1; }
+  .pricing-send-trouble.bn-notice-compact .bn-notice-said { grid-column: 3; grid-row: 1; }
+  .pricing-send-trouble.bn-notice-compact .bn-notice-action { grid-column: 4; grid-row: 1; }
+  /* The longest title beside its two controls is three lines here. The line holds three, so the press does not move
+     when a title changes. */
+  .pricing-says-slot,
+  .pricing-says-slot > .pricing-send-trouble.bn-notice-compact { min-height: calc(3 * var(--bn-lh-snug) * var(--bn-fs-md) + var(--bn-2)); }
+}
+/* A phone's bar is fixed to the bottom, so there the line of an unsent read takes no room. A failure, and what a sent read
+   says (`.pricing-bar-next` is drawn on one only), take a row of their own above the Send card, so the card never lies over it. */
+@media (max-width: 639px) {
+  .pricing-says-slot:not(:has(.pricing-send-trouble, .pricing-bar-next)) { display: none; }
+  .pricing-bar:has(.pricing-send-trouble, .pricing-bar-next) { flex-wrap: wrap; }
+}
+
 /* ---- the rule line (Q5) -------------------------------------------------------------------- */
 .pricing-rule-line,
 .pricing-read-line {
@@ -609,7 +637,10 @@ span.pricing-thumb { cursor: default; }
     border-bottom: 0;
     box-shadow: var(--bn-shadow-2);
   }
-  .pricing-bar-says, .pricing-tally { display: none; }
+  .pricing-says, .pricing-bar-says, .pricing-tally { display: none; }
+  /* A SENT READ STILL SAYS SO, and how to change a price: its Send is off, and nothing else says why. */
+  .pricing-says:has(.pricing-bar-next):not([data-off]),
+  .pricing-says:has(.pricing-bar-next):not([data-off]) .pricing-bar-says { display: block; }
   .pricing-bar:has(.pricing-tally) .send-more-press { display: inline-flex; }
   .pricing-bar:has(.pricing-tally) .send-act:not([data-more='open']) .send-door { display: none; }
   .pricing-bar .send-card, .pricing-bar:has(.pricing-tally) .send-card { flex: 1 1 auto; }

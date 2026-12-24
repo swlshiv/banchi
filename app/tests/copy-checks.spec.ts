@@ -9,7 +9,7 @@ import ts from 'typescript'
 
 import { settleFonts } from './fontsReady'
 import { card, sealEveryTest } from './shell'
-import { POPULATED_ROUTE_SEEDS, line, order, payloadOf } from './routeFixtures'
+import { POPULATED_ROUTE_SEEDS, line, order, payloadOf, seedPopulatedCodes } from './routeFixtures'
 import { sweepEveryRoute } from './routeSweep'
 import { setViewport } from './phoneSwitch'
 import { casingProblems, fieldLabelProblems, isSentence, isSpokenSentences, labelsOf, sentenceProblems, spokenNameProblems, statProblems, stripTyped, voiceHits } from './copyRules'
@@ -1236,4 +1236,53 @@ for (const [state, withLive] of [['the send tiles', false], ['the send figures',
     expect(labels[0], 'the press says what it does, in the heading\'s casing').toMatch(/^Show Kept Off\b/)
     expect(casingProblems(labels[0]!), `"${labels[0]}" takes Title Case`).toEqual([])
   })
+}
+
+/* `server/codes_routes.py:_lot_id` names a lot with no typed name `lot-<US Central day>-box<N>`, or `-mixed` for a
+ * lot chosen by count. The venue is no part of it. The preview reply below is `do_codes_lot`'s, without `confirm`. */
+for (const [when, at, day] of [
+  ['8 PM, winter', '2026-12-22T20:00:00-06:00', '2026-12-22'],
+  ['12:01 AM, summer', '2026-06-24T00:01:00-05:00', '2026-06-24'],
+] as const) {
+  for (const delivery of ['physical', 'digital'] as const) {
+    test(`an empty Lot name previews the name a ${delivery} lot will get, at ${when}`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date(at))
+      await seedPopulatedCodes(page)
+      await page.route(/\/codes\/lots$/, (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        /* The server hands back the box and scope it was sent, and for a lot chosen by count the screen sends the
+           typed number as the box too. */
+        const asked = route.request().postDataJSON() as { box?: number; scope: string; count?: number }
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            count: asked.count ?? 3,
+            box: asked.box ?? null,
+            scope: asked.scope,
+            delivery,
+            by_product: [{ product: 'booster', display: 'Booster pack', premium: false, count: 3 }],
+            sets: [],
+            premium_in_lot: 0,
+            venue: 'ebay',
+            built: false,
+            sample: [],
+            note: 'PREVIEW. Nothing is reserved.',
+          }),
+        })
+      })
+      await page.goto(`/${hashOf('codes')}`)
+      await page.getByRole('button', { name: /Build a Lot/ }).first().click()
+      const sheet = page.getByRole('dialog', { name: 'Build a Lot' })
+      if (delivery === 'digital') {
+        await sheet.getByRole('button', { name: 'Digital' }).click()
+        await sheet.getByPlaceholder('1000').fill('3')
+      } else {
+        await sheet.getByRole('button', { name: /Choose a box/ }).click()
+        await page.getByRole('option', { name: /SV commons/ }).click()
+      }
+      await sheet.getByRole('button', { name: 'Plan the lot' }).click()
+      await expect(sheet.getByLabel('Lot name')).toHaveAttribute('placeholder', `lot-${day}-${delivery === 'digital' ? 'mixed' : 'box2'}`)
+    })
+  }
 }

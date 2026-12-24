@@ -49,7 +49,12 @@ invent that case.
 A sold SKU with a row in the `skus` table (any game, any condition), or with an
 archived productId, is read with no name parse. The refusal is `CLAUDE.md`'s
 both-directions rule. An unshaped name, an uncatalogued product line, and a group the
-mirror's own list does not carry all report the SKU and why. `rows_from_store`'s new
+mirror's own list does not carry all report the SKU and why. A catalog lookup that the host
+did not answer says that instead, and a lost call there fails the pass. It does not where a saved
+catalog list holds the set, where a card covers the sold SKU, or where the `skus` table or an
+archived productId identifies it. A saved set list that lacks the set, served because the host did
+not send a new one, is no answer: the refusal says that the catalog did not answer and that the
+saved list does not hold the set, and a lost call there fails the pass too. `rows_from_store`'s
 `refusals` out-parameter carries them. `cli/cmd_pricearchive.py` prints them before the
 pass begins.
 
@@ -93,14 +98,15 @@ sold-price history for the price research in PR #964, not only the owner's own n
   and how long the sweep holds the refresh lock. Rotation holds because every asked SKU is
   stamped: `archive sweep --write` records each SKU it sent a request for, answered empty or
   refused too, in `archive-attempts.json` beside the throttle pace file. A SKU whose call was
-  lost, or whose whole batch the host answered nothing, is recorded as owed instead
-  (`pipeline/pricearchive.py` `OWED`). It is asked for again first, also when a range read before
-  the loss left a new bucket. A SKU a throttle stop never reached is not stamped. The stamp is
+  lost, or whose batch failed (the text of `cli/cmd_pricearchive.py` says what that is), is recorded
+  as owed instead (`pipeline/pricearchive.py` `OWED`). It is asked for again first, also when a range
+  read before the loss left a new bucket. A SKU a throttle stop never reached is not stamped. The stamp is
   the only per-SKU record of "asked", since an empty
-  answer leaves no bucket. A missing or unreadable file reads as empty. One limit: when a whole
-  tail batch with at least `net.PAUSE_AFTER_FAILURES` products keeps answering with a plain server
-  error, it is asked first at every start and the pass stops there, so the tail behind it is not
-  read until that batch answers.
+  answer leaves no bucket. A missing or unreadable file reads as empty. A whole batch of at least
+  `net.PAUSE_AFTER_FAILURES` products that answers only with a plain server error is asked first at
+  every start and fails the pass, and the pass reads on behind it. One limit: the pass stops at
+  `REFUSED_BATCHES_TO_STOP` such batches in a row, so the tail behind that many is not read until
+  one of them answers.
 - `cli/cmd_pricearchive.py:_sweep` passes `include_catalog=True`, so `banchi archive sweep`
   and the daily price job reach it. Pacing, throttle handling, resume and freshness (D222,
   D224) are untouched.

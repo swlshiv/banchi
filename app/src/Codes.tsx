@@ -1677,7 +1677,7 @@ export function Codes() {
                     className="bn-input"
                     value={lotId}
                     onChange={(e) => setLotId(e.target.value)}
-                    placeholder={`${lotVenue}-${localDay()}${lotPlan.box === null ? '' : `-box${lotPlan.box}`}`}
+                    placeholder={`lot-${localDay()}-${lotPlan.scope === 'box' && lotPlan.box !== null ? `box${lotPlan.box}` : 'mixed'}`}
                   />
                   <span className="bn-field-hint">
                     For matching to a settlement statement later. Blank generates one.

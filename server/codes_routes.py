@@ -32,6 +32,7 @@ from typing import List, Optional, Tuple
 from codes import ledger, lots, products, qr
 from codes import scan as codescan
 from server.refusal import require_box
+from store import clock
 from store.session import Store
 
 # The two lanes C11 settles. A lane is not a channel — it is which of the two POPULATIONS a
@@ -145,7 +146,7 @@ def do_codes_scan(payload: dict, captures_root) -> Tuple[HTTPStatus, dict]:
         "photographs": reading.photographs,
         "code_cards": reading.code_cards,
         "decoded": len(reading.entries),
-        "unread": reading.problems,
+        "unread": reading.problems + reading.skipped,
         "malformed": [e.code for e in reading.malformed],
         "preview": preview,
     }
@@ -363,7 +364,7 @@ def do_codes_lot(payload: dict) -> Tuple[HTTPStatus, dict]:
         )
         return HTTPStatus.OK, body
 
-    stamp = ledger.now()[:10]
+    stamp = clock.central_day(clock.now()).isoformat()
     lot_id = _lot_id(payload, scope=scope, box=box, stamp=stamp)
     buyer = str(payload.get("buyer") or "").strip() or None
 

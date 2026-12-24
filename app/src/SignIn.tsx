@@ -11,6 +11,7 @@ import { Button, Notice, useTip } from './kit'
 import { Icon } from './kit/Icon'
 import { SettingsGroup, SettingsOp } from './kit/settings'
 import { count } from './kit/dataRules'
+import { calendarDays, toDate } from './dates'
 import { clearToastAction, toast } from './kit/toast'
 import {
   describeFailure,
@@ -22,7 +23,7 @@ import {
   unconfirmedWrite,
   type Failure,
 } from './server'
-import type { SessionSaved, SessionStatus } from './types'
+import type { SessionProfile, SessionSaved, SessionStatus } from './types'
 
 const ACT = 'Use Chrome’s Sign-in'
 const COPIED = 'Use a Copied Header'
@@ -181,6 +182,25 @@ function OpenTcgplayer() {
 
 type Refused = { title: string; body?: string; presses: 'key' | 'signed-out' | 'copied' | 'profiles' | 'none' }
 
+/* The profiles a refusal offers as a choice. */
+function offered(failure: Failure): SessionProfile[] {
+  return (failure.data as { profiles?: SessionProfile[] } | undefined)?.profiles ?? []
+}
+
+/* A confirmed save says where it came from. An unconfirmed one says what to fix: the seller key, where
+ * that is what the order service refused or lacked, since a new sign-in does not fix it. */
+function savedSays(answer: SessionSaved, from: string): string {
+  if (answer.state === 'saved') return from
+  switch (answer.checks.find((check) => check.code.startsWith('order_seller_key_'))?.code) {
+    case 'order_seller_key_missing':
+      return 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
+    case 'order_seller_key_rejected':
+      return 'The order service refused the check, usually because of the seller key. Check the seller key in the Mac’s settings file.'
+    default:
+      return 'If the next read is refused, sign in to TCGplayer in Chrome again.'
+  }
+}
+
 /* What each refusal of a save says, in the app's words. The server's sentence stays behind the disclosure. */
 function refused(failure: Failure, source: Source): Refused {
   const state = (failure.data as { state?: string } | undefined)?.state
@@ -197,8 +217,21 @@ function refused(failure: Failure, source: Source): Refused {
       }
     case 'no_login':
       return { title: 'Chrome holds no TCGplayer sign-in. Nothing was saved.', body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.', presses: 'signed-out' }
-    case 'profiles':
-      return { title: 'More than one Chrome profile is signed in to TCGplayer. Which one is the store?', body: 'Press the profile to take its sign-in.', presses: 'profiles' }
+    case 'profiles': {
+      /* The store's profile may not be offered: signed out, or its cookie file unread. */
+      const elsewhere = `sign in to TCGplayer in Chrome as the store, then press ${ACT}. If the store is already signed in there, copy its header and press ${COPIED}.`
+      return offered(failure).length === 1
+        ? {
+            title: 'Is this Chrome profile the store’s? Nothing was saved.',
+            body: `Press the profile only if it is. If it is not, ${elsewhere}`,
+            presses: 'profiles',
+          }
+        : {
+            title: 'More than one Chrome profile is signed in to TCGplayer. Which one is the store?',
+            body: `Press a profile only if it is the store’s. If none is, ${elsewhere}`,
+            presses: 'profiles',
+          }
+    }
     case 'keychain_refused':
       return { title: 'The Mac did not let Banchi read Chrome’s key. Nothing was saved.', body: 'Press this again, and choose Allow when the Mac asks.', presses: 'key' }
     case 'clipboard_refused':
@@ -263,11 +296,7 @@ export function SignInNotice({
         title={confirmed ? 'Saved. TCGplayer accepted the new sign-in.' : 'Saved, but TCGplayer did not confirm it.'}
         action={again}
       >
-        {answer.shadowed
-          ? 'The Mac also has a sign-in set outside the app, and that one is still used.'
-          : confirmed
-            ? from
-            : 'If the next read is refused, sign in to TCGplayer in Chrome again.'}
+        {answer.shadowed ? 'The Mac also has a sign-in set outside the app, and that one is still used.' : savedSays(answer, from)}
       </Notice>
     )
   }
@@ -305,17 +334,21 @@ export function SignInNotice({
 
   if (phase.kind === 'failed') {
     const said = refused(phase.failure, phase.source)
-    const names = (phase.failure.data as { profiles?: string[] } | undefined)?.profiles ?? []
     const key = sheet ? null : <KeyPress signIn={signIn} />
     const presses =
       said.presses === 'profiles' ? (
-        <span className="bn-row-wrap" role="group" aria-label="Chrome profile">
-          {names.map((name) => (
-            <Button key={name} size="sm" onClick={() => signIn.press('chrome', name)}>
-              {name}
-            </Button>
-          ))}
-        </span>
+        <>
+          <span className="bn-row-wrap" role="group" aria-label="Chrome profile">
+            {offered(phase.failure).map(({ label, folder }) => (
+              <Button key={folder} size="sm" onClick={() => signIn.press('chrome', folder)}>
+                {label}
+              </Button>
+            ))}
+          </span>
+          {/* No offered profile may be the store's: keep the ways to the store's sign-in. */}
+          {key}
+          <CopiedPress signIn={signIn} />
+        </>
       ) : said.presses === 'signed-out' ? (
         <>
           <OpenTcgplayer />
@@ -367,7 +400,9 @@ export function SignInNotice({
 
 /** The row in the Add Orders sheet: the press before anything expires, and how old the sign-in is. */
 export function SignInRow({ signIn }: { readonly signIn: SignIn }) {
-  const days = signIn.status?.saved_days_ago ?? null
+  /* Calendar days from the save itself: the wire's `saved_days_ago` counts whole blocks of 24 hours. */
+  const savedAt = toDate(signIn.status?.saved_at)
+  const days = savedAt === null ? null : Math.max(0, calendarDays(savedAt, new Date()))
   const detail = signIn.off
     ? 'On the Mac only'
     : signIn.phase.kind === 'done'

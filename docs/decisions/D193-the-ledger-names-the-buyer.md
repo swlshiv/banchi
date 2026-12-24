@@ -45,24 +45,22 @@ the license this entry declines to take.
 
 **`buyer` and `ship_to` are feed-owned content, not facts this pipeline derives.** They live in
 `OrderRecord._content` beside `status` and the lines. `ship_to` is a field of the stored order and has no
-column, so an order stored before it reads back with none and the next Export Shipping read fills it. So a changed buyer stamps `changed_at`
-exactly as a changed status does. D63's ruling that the ledger holds only what a sync can
+column, so an order stored before it reads back with none and the next Export Shipping read fills it. So a buyer an ingest changes stamps `changed_at`
+exactly as a changed status does. A name write (`/orders/names`, the shipping file) does not: `changed_at` is when an order was read. D63's ruling that the ledger holds only what a sync can
 justify is unchanged. This is one more thing a sync can justify. `Ledger.ingest` now carries
-three fields across an upsert instead of one: `first_seen`, D63's own named exception, and a
-buyer and a ship-to the new record did not mention. A paste built from `orderPaste.ts`'s narrower shape
-must not erase a name a fetch already wrote. D63's "exactly one field is carried over" is
-false the moment a second one is. It is rewritten in place below, rather than left to
-contradict a paragraph three sections down.
+five fields across an upsert: `first_seen`, and a `status`, a `placed_at`, a `buyer` and a
+`ship_to` that the new record did not mention. A paste built from `orderPaste.ts`'s narrower shape
+must not erase a name a fetch already wrote. D63 names the same five, and `seen_shipped` beside them.
 
 **A new route, chosen for what it does NOT cost.** `POST /orders/names` writes names for
 orders the ledger already knows, from search SUMMARIES alone. It makes zero detail calls, because
 `fetch_open_orders` already parses a `buyerName` off every summary before it drops the known
-ones. `/orders/fetch` keeps its documented `writes_nothing` contract. Its answer carries the
-names a names-only pass would still need to write, filtered against what the ledger already
-holds. So the steady-state press (everything already named) writes zero of them. Widening
-`/orders/fetch` to write as a side effect was rejected. So was overloading `/orders/ingest`'s
-`lines_required` shape to carry a name with no lines. Both put a write behind a route whose
-contract says it has none.
+ones. `/orders/fetch` stores no order; it may write only the time of a sync that brought no
+order (`_note_order_sync`). Its answer carries the names a names-only pass would still need to
+write, filtered against what the ledger already holds. So the steady-state press (everything
+already named) writes zero of them. Widening `/orders/fetch` to write names as a side effect was
+rejected, because it puts a name write behind a route that has none. So was overloading
+`/orders/ingest`'s `lines_required` shape to carry a name with no lines, which it refuses.
 
 **`{all_statuses: true}` is the explicit "every one" D91's refusal already asks for.** D91
 built `statuses_required` on the ground that guessing a status vocabulary risks dropping an

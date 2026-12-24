@@ -37,6 +37,24 @@ export type Stage = {
   readonly step: 0 | 1 | 2 | 3 | 4
 }
 
+/** The counts `identify` writes on a run it leaves open: cards read and saved, cards sent with no answer
+ *  yet, and cards never sent. All zero on any other run. */
+export function openCounts(row: RunSummary): { read: number; out: number; unsent: number } {
+  return { read: row.counts?.cards_read ?? 0, out: row.counts?.cards_out ?? 0, unsent: row.counts?.cards_unsent ?? 0 }
+}
+
+/** The pill of a run whose read is not finished, in the fewest words that are true. */
+function openStage(row: RunSummary): Stage {
+  const { read, out, unsent } = openCounts(row)
+  const label =
+    read > 0
+      ? `${read} of ${read + out + unsent + (row.unconfirmed ?? 0)} read`
+      : unsent > 0 && out === 0
+        ? 'Not sent'
+        : 'Not read'
+  return { label, tone: 'warn', filled: 0, live: false, step: 0 }
+}
+
 export function stageOf(row: RunSummary): Stage {
   if (row.live || row.phase === 'identifying') {
     return { label: runningFor(row), tone: 'live', filled: 0, live: true, step: 0 }
@@ -45,11 +63,17 @@ export function stageOf(row: RunSummary): Stage {
     /* FINISHED, NOT ON THE WAY: a full bar and the done tone, because there is no join, file or compare left. */
     return { label: 'Empty slots', tone: 'ok', filled: 6, live: false, step: 4 }
   }
+  if (row.unconfirmed && (row.phase === 'ready' || row.phase === 'identify')) {
+    return { label: 'Not confirmed', tone: 'warn', filled: 0, live: false, step: 0 }
+  }
   switch (row.phase) {
-    case 'ready':
-      return { label: 'Pending', tone: 'default', filled: 0, live: false, step: 0 }
+    case 'ready': {
+      const { read, unsent } = openCounts(row)
+      /* A refused send takes no batch, so the run reads ready with cards it tried to send. */
+      return read > 0 || unsent > 0 ? openStage(row) : { label: 'Pending', tone: 'default', filled: 0, live: false, step: 0 }
+    }
     case 'identify':
-      return { label: 'Not read', tone: 'warn', filled: 0, live: false, step: 0 }
+      return openStage(row)
     case 'join':
       /* THE MATCH RUNS BY ITSELF (flow interview, Q4), so "needs matching" is no longer a job
          for the owner. What the row says is the match in progress, or the problem that stopped

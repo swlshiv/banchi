@@ -20,7 +20,7 @@ CSV, variant ladder, pricing, join, routing, run decisions, per-game taxonomy.
   - Decisions: `D76`, `D65`, `D21`, `D3`, `D11`, `D23`, `D22`, `D24`, `D14`, `D25`, `D12`, `D2`, `D10`, `D8`, `D16`, `D18`, `D137`, `D170`, `D333`
 - `pipeline/holdings.py` — `on_hand_quantities`/`on_hand_names` walk the `cards` table once for every SKU not in `TERMINAL_STATES`.
   - Decisions: `D236`, `D278`, `D277`, `D189`, `D212`, `D219`, `D225`, `D247`, `D224`
-- `pipeline/identity_binding.py` — §`7.2`'s ladder — T3 (a human act chose this SKU), T5 (the read disputes the row, or is blank, no human act), T4s (number disagrees, name names more than one product), T4u (the same, but exactly one — D162), T1 (name equal after the fold), T2 (a near miss, not disputed), T6 (no SKU), `sku_unknown`.
+- `pipeline/identity_binding.py` — §`7.2`'s ladder — settled (a person or an earlier press bound it), T3 (a human act chose this SKU), T5 (the read disputes the row, or is blank, no human act), T4s (number disagrees, name names more than one product), T4u (the same, but exactly one — D162), T1 (name equal after the fold), T2 (a near miss, not disputed), T6 (no SKU), `sku_unknown`, `game_mismatch` (the card's game and its row's product line disagree).
   - Decisions: `D162`, `D242`, `D37`, `D55`, `D63`, `D67`, `D81`, `D23`, `D167`, `D172`, `D253`
 - `pipeline/identity_checks.py` — Four review-signal checks over already-stored card fields, no catalog, no network: a name too long to be a name, a denominator or digit count that disagrees with its set's own dominant reading, and a name one edit from a different name this store holds in the same set.
   - Decisions: `D239`, `D23`, `D173`, `D234`, `D247`

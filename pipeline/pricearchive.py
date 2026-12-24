@@ -84,6 +84,12 @@ from store.session import Store
 # below is what answers "how fast", this only answers "how much unwritten work at once".
 CHUNK_SKUS = 20
 
+# A failed batch (the text of `cli/cmd_pricearchive.py` says what one is) with no lost call stops
+# the pass only when this many come in a row. One or two can be products that fail every night,
+# sorted to the front as owed, with SKUs behind them that still answer. A failed batch with a lost
+# call stops the pass at once.
+REFUSED_BATCHES_TO_STOP = 3
+
 # At most this many catalog-only SKUs (`rows_from_store(include_catalog=True)`) join one pass.
 # The whole Riftbound catalog is thousands of SKUs and each costs a request per range, so
 # an unbounded tail would let one nightly refresh run for hours while it holds the refresh
@@ -137,10 +143,9 @@ PACE_EASE_FACTOR = 0.9
 # What `classify_refusals` writes in place of a 403 that came after a success. A reader of the
 # rewritten text (`cli/archive_review.py:_NETWORK_SIGNATURES`) points at this constant.
 THROTTLE_REWRITE = (
-    "the host answered HTTP 403 after this pass had already read other "
-    "SKUs successfully — a throttle, not an authorization problem. Re-run "
-    "`archive sweep --write` later; it will not re-read what this pass "
-    "already archived."
+    "the host answered HTTP 403 after it had already answered this pass — a "
+    "throttle, not an authorization problem. Re-run `archive sweep --write` "
+    "later; it skips each SKU that has a recent bucket in every range."
 )
 
 
@@ -328,6 +333,11 @@ class UnresolvedLedgerName(ValueError):
     ledger-only subject exactly as it does to a live fetch."""
 
 
+class UnknownLedgerGroup(UnresolvedLedgerName):
+    """No set in the list handed over prefixes the name. It is the one refusal of a name that a
+    saved list, standing in for a list the catalog did not send, can cause."""
+
+
 def _longest_group_prefix(remainder: str, groups: Dict[str, dict]) -> Optional[Tuple[str, str]]:
     """The longest prefix of `remainder` that, followed by `": "`, names a real group in
     `groups` (`pipeline/pricehistory.py:Market.groups`'s own return shape — keyed by
@@ -420,7 +430,7 @@ def parse_ledger_name(name: str, groups: Dict[str, dict]) -> dict:
     line = line.strip()
     match = _longest_group_prefix(remainder, groups)
     if match is None:
-        raise UnresolvedLedgerName(
+        raise UnknownLedgerGroup(
             f"No group tcgcsv lists for {line!r} prefixes {remainder!r} — either the "
             "mirror does not carry that set or this name is not shaped like a real export"
         )
@@ -452,7 +462,9 @@ def _ledger_export_rows(
     BOTH DIRECTIONS, PER `CLAUDE.md`. `refusals` names, by SKU, every one of `skus` that
     could not be resolved and why — no name, a name that does not fit the grammar, or a
     product line/group the catalog mirror does not carry. Never dropped, never resolved on
-    a partial match.
+    a partial match. A set that only a saved list lacks, served because the refresh failed, is
+    not "not carried": the refusal says so and holds that failure's own text, so a lost call
+    there reads as one (`pipeline/pricehistory.py` `lost_call`).
 
     ONE `Market.groups` CALL PER DISTINCT PRODUCT LINE SEEN, NEVER PER SKU — `Market.groups`
     is already a cached, whole-category read; asking it once per line and reusing the
@@ -471,6 +483,8 @@ def _ledger_export_rows(
     rows: Dict[str, dict] = {}
     refusals: Dict[str, str] = {}
     groups_by_line: Dict[str, Optional[Dict[str, dict]]] = {}
+    unanswered: Dict[str, str] = {}  # product line -> the network text its lookup failed with
+    stale: Dict[str, str] = {}  # product line -> why its set list is the saved one
 
     for sku, name in candidates.items():
         if not name:
@@ -490,17 +504,27 @@ def _ledger_export_rows(
                 # the header — this module reads no exception type of
                 # `pipeline/pricehistory.py`, only its message constants)
                 groups_by_line[product_line] = None
-                _ = exc
+                if any(signature in str(exc) for signature in pricehistory.NETWORK_SIGNATURES):
+                    unanswered[product_line] = str(exc)
+            else:
+                stale_why = getattr(market, "groups_stale_why", None)  # a stand-in may have none
+                stale[product_line] = stale_why(category_id) if stale_why else ""
         groups = groups_by_line[product_line]
         if groups is None:
+            why = unanswered.get(product_line)
             refusals[sku] = (
-                f"{product_line!r} could not be resolved against the tcgcsv category list"
+                f"{product_line!r} was not looked up in the tcgcsv category list: {why}" if why
+                else f"{product_line!r} could not be resolved against the tcgcsv category list"
             )
             continue
         try:
             row = parse_ledger_name(name, groups)
         except UnresolvedLedgerName as exc:
-            refusals[sku] = str(exc)
+            why = stale.get(product_line) if isinstance(exc, UnknownLedgerGroup) else ""
+            refusals[sku] = (
+                f"the catalog did not answer with a new set list, and the saved {product_line!r} "
+                f"list does not hold the set of {name!r}: {why}" if why else str(exc)
+            )
             continue
         row[tcgcsv.SKU_COLUMN] = sku
         rows[sku] = row
@@ -982,7 +1006,8 @@ def classify_refusals(
         if pricehistory.BLOCKED_MESSAGE in message:
             blocked += 1
             if had_earlier_success:
-                rewritten[sku] = THROTTLE_REWRITE
+                # Only the 403's own text: another fault beside it, a lost call too, stays.
+                rewritten[sku] = message.replace(pricehistory.BLOCKED_MESSAGE, THROTTLE_REWRITE)
                 continue
         rewritten[sku] = message
     return rewritten, blocked

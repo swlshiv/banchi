@@ -112,7 +112,7 @@ counts as neither held nor sold, so the route leaves it out.
 - **State.** `Sold` is state `sold`. `On hand` has a SKU and is not sold. `Not matched yet` has no
   SKU.
 - **Dimensions, nine.** Game, Set, Rarity, Finish, State, Box, Capture week, Sale week, Price band.
-  - Capture week and Sale week are the Monday that starts the week, as an ISO date. Sale week of a
+  - Capture week and Sale week are the Monday that starts the US Central week, as an ISO date. Sale week of a
     card that has not sold is `Not sold`.
   - Price band is `No price yet`, `Under $1`, `$1 to $5`, `$5 to $20` or `$20 and up`, from the
     card's price. The browser derives it. The wire carries no band.

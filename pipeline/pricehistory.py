@@ -317,6 +317,12 @@ LOST_CALL_MESSAGES = (
 )
 
 
+def lost_call(refusal: str) -> bool:
+    """Whether a refusal holds the text of a lost call. Contained, never equal: one SKU's refusal
+    holds each different fault its reads met."""
+    return any(text in refusal for text in LOST_CALL_MESSAGES)
+
+
 class PriceHistoryError(RuntimeError):
     """The reader could not answer. Every refusal below is one of these."""
 
@@ -1179,6 +1185,8 @@ class Market:
         # `_attempted`'s latch once `OFFLINE_WAIT_SECONDS` has passed, so a stale catalogue
         # list is asked for again after an outage and not only after a restart.
         self._stale_since: Dict[str, float] = {}
+        # `slug -> the refusal that failed refresh raised`, so a reader can tell a lost call from a 403.
+        self._stale_why: Dict[str, str] = {}
 
     # ------------------------------------------------------------------------ caching
 
@@ -1267,9 +1275,10 @@ class Market:
         self.requests += 1
         try:
             payload = self._fetch(url)
-        except PriceHistoryError:
+        except PriceHistoryError as exc:
             if stale is not None:
                 self._stale_since[slug] = self._now()
+                self._stale_why[slug] = str(exc)
                 return stale
             raise
         self._stale_since.pop(slug, None)
@@ -1286,6 +1295,12 @@ class Market:
         """True while `slug`'s last refresh FAILED and `get` answered with the stale list. An
         answer built on it, a set it lacks, says nothing about the catalogue."""
         return slug in self._stale_since
+
+    def groups_stale_why(self, category_id: int) -> str:
+        """The failed refresh's own refusal while this category's saved set list stands in for a
+        new one (`serving_stale`), else an empty string."""
+        slug = f"tcgcsv/{int(category_id)}/groups"
+        return self._stale_why[slug] if self.serving_stale(slug) else ""
 
     # -------------------------------------------------------------------- the catalog
 
@@ -1487,8 +1502,12 @@ class Market:
                 try:
                     per_range[range_] = self.history(product_id, range_)
                 except PriceHistoryError as exc:
+                    # EVERY DIFFERENT FAULT IS KEPT. A lost call or a 403 on one range must not
+                    # hide behind an earlier range's other error: the caller acts on each.
                     for sku in skus:
-                        refusals.setdefault(sku, str(exc))
+                        said = refusals.get(sku, "")
+                        if str(exc) not in said:
+                            refusals[sku] = f"{said} {exc}".lstrip()
                     if _worth_retrying(exc):
                         break  # one product adds at most one URL to a run (D319)
             for sku in skus:

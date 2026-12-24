@@ -45,7 +45,7 @@ Each row names the role in section 4 that answers it. "None" means no role here 
 | Durability | `price_history` is the only copy once a bucket leaves the source's 357-day window. | D219, D222 | R1 |
 | Durability | A photo reclaim deletes the sold photo with no undo. | D89 | R1 |
 | Durability | `.env` holds the Anthropic key and the TCGplayer cookie on this Mac only. | `envfile.get_live` | R1, R2 |
-| Fetching | A catalog export holds one of four request slots for up to 120 s. | D104, D166 | R2 |
+| Fetching | A catalog export holds one of four write slots for up to 120 s. | D104, D166 | R2 |
 | Fetching | An orders fetch is about 115 requests against a 120 a minute budget, in the request. Two presses in a minute can break the budget. An unattended fetch needs its own entry. | D91, `order_transport.fetch_open_orders` | R2 |
 | Fetching | The price-history sweep is 3,656 requests, about an hour, run nightly by the daily price job. | D224, DEBT32 | R2 |
 | Fetching | Stock photos are hotlinked from two CDNs with no disk cache. pokemontcg.io ends on 2027-03-01. | D301, DEBT44 | R2 |
@@ -100,7 +100,7 @@ One writer stays one writer (D88, D138). The Green never writes `store.sqlite`.
 
   An nginx `proxy_cache` in front of the stock-photo CDNs keeps each image once, revalidates it, and
   serves it stale when the CDN is down. After 2027-03-01 the cache is the Pokemon stock-photo source.
-- **Solves.** No fetch holds a request slot. Jobs run on time with the Mac asleep. Fetches stay paced
+- **Solves.** No fetch holds a write slot. Jobs run on time with the Mac asleep. Fetches stay paced
   from one place. DEBT32 and DEBT44.
 - **Cost.** Medium to large. The fetch code moves behind a drop-folder contract, and ingest becomes a
   server step. The Green is aarch64 Linux. Banchi's fetch modules are stdlib Python, but `server.ports`

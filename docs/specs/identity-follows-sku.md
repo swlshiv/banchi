@@ -156,9 +156,9 @@ The model's reading lives in three places. They are the run's `identifications.j
 writes `read_*` in the same call that writes the reading. So the copy moves with its source. `read_*` is never a
 key, and it never binds a slot. The digest does that.
 
-The migration recovers `read_*` from the `identifications` entry under the card's `cid`. Where no entry matches
-the `cid`, `pipeline/identity_binding.py` falls back to the card's current fields. Those may hold a correction's
-overwrite, so an entry is the better source.
+A stored `read_*` stays. The migration recovers it only for a card that has none, from the `identifications`
+entry under the card's `cid`. Where no entry matches the `cid`, `pipeline/identity_binding.py` falls back to the
+card's current fields. Those may hold a correction's overwrite, so an entry is the better source.
 
 ## 4. The writers
 
@@ -213,8 +213,12 @@ D173 (a rule that can be enforced is enforced) needs a mechanism, not a sentence
    - a card bound `sku` whose identity differs from its row.
    - a card or `listings` row whose SKU is absent from the table.
    - a product whose SKUs disagree on `rarity`.
+   - a card whose game claim differs from its row's product line.
 
-   It is read-only and never on the commit path, because no commit check reads the owner's store.
+   It is read-only and never on the commit path, because no commit check reads the owner's store. It names what
+   it counts, and its verdict is its exit status (0 pass, 1 fail, 2 not known). Not known means no card bound `sku`
+   was compared with its row. A pass counts the cards it compared, and a held card is not one of them. `--write` ends
+   with the same verdict over the store as written.
 3. **The residue count.** The same report prints how many SKU-bound cards carry `identity_source = read`.
    **NOT MECHANIZED as a ratchet:** the count lives in the owner's store, which no commit reads. The review
    queue carries each held card (7.3). Home's Review tile counts it (D121).
@@ -267,9 +271,9 @@ noun on screen).
 `./banchi cards identity` (4.3) is the one report. It has a name half and a number half. Both compare `read_*`
 against the SKU table's row. They use the join's own tests (`pipeline/join.name_disputes`, and the number fold in section 6).
 
-Both halves exclude a card whose `bound_by` is `answer`, `group_answer`, `correction` or `confirm`. A human chose
-that SKU from the photograph, so the question is answered. Without the exclusion, the report flags the same card
-forever, and a guard that cries wolf is spent. The report also carries the residue count and the three audit
+Both halves exclude a card whose `bound_by` is `answer`, `group_answer`, `correction`, `confirm` or `migration`
+(`pipeline/identity_binding.py` `APPROVED_BOUND_BY`). A human chose or approved that SKU, so the question is
+answered. Without the exclusion, the report flags the same card forever, and a guard that cries wolf is spent. The report also carries the residue count and the three audit
 failures of 4.3.
 
 `cards sku-names` and `cards contradictions` are retired. Each prints one line that names `cards identity`. A guard
@@ -338,6 +342,8 @@ It fills the SKU table. It writes `read_*`, the binding bookkeeping and the iden
 
 | class | test | ruling |
 |---|---|---|
+| game_mismatch | the card's game claim differs from its row's product line | named, and left as it is |
+| settled | bound `sku`, and `bound_by` is in `APPROVED_BOUND_BY` | kept. It wins over every class below |
 | T3 human | the newest human act on THIS card (answer or correction, after its own capture) chose this SKU | derive. The press previews the names the read disputes once |
 | T5 held | the read name disputes the SKU, or is blank, and there is no human act | held |
 | T4s held | the read name agrees, the number does not, and the name names more than one product in the game's export | held |
@@ -364,8 +370,8 @@ store: unmeasured here.
 2. **Fill the table:** `./banchi skus adopt --write` (3.2).
 3. **The press:** `./banchi cards identity --write`. It previews by default. It never runs at open time, because its
    answer depends on what the table holds, and the table grows.
-   - Every card: backfill `read_*` from the `identifications` entry for its `cid`. If none matches, use the card's
-     current fields.
+   - A card with no stored `read_*`: backfill it from the `identifications` entry for its `cid`. If none matches,
+     use the card's current fields. A stored reading stays.
    - T1, T2, T3, T4u: `bind_sku(bound_by=migration)`, with the class recorded on the event.
    - T4s, T5: write `identity_source = read`. Leave every identity field as it is. No held card changes on screen.
    - Each held card that is identified opens a review entry under `listing_disputed` (`pipeline/routing.LISTING_DISPUTED`).
@@ -373,8 +379,14 @@ store: unmeasured here.
      queues, because a person may have cleared the card in either (`held_review_entry`).
    - Each held card that is sold: report only. D252 refuses to correct a departed card (`card_departed`), and the sale
      went out under the SKU.
-   - The press is re-runnable. It skips a card already bound. It also skips a card whose SKU moved between the
-     preview and the write (an in-lock re-check).
+   - The press is re-runnable. It keeps a settled card. Any other card bound `sku`, such as one the join bound, is
+     classified again (7.2): a T5 or T4s card is held, and the rest stay bound. A bound card that the press does not
+     hold, and whose identity differs from its row (4.3), is derived again and keeps `bound_by` and `bound_at`. A card whose game
+     claim differs from its row's product line is named and left as it is. The press also skips a card that was bound,
+     confirmed or re-read between the preview and the write (an in-lock re-check).
+   - A choice on a review entry is a listable row: a Near Mint finish or `Unopened`. The listing's own row is a choice
+     whenever it is listable. The claimed or read finish narrows the other rows, those of the listing's product
+     included. A product with the listing's own set and number is offered as its own choice.
 4. **Answering a held card.** Section 8.
 
 ### 7.4 The replay, before any write
@@ -386,12 +398,13 @@ It runs the classifier and its would-be writes in memory. It prints the class ta
 2. No card's `sku`, `condition`, `state`, `cid` or `photo` differs. No `listings` or `queues` row differs, except the new
    `listing_disputed` entries.
 3. Every card bound `sku` has identity fields equal to its SKU row.
-4. Every T3 card's SKU equals the newest human act ON THAT CARD, scoped by the card's own capture time. A moved card falls
-   to a later class, which errs toward holding.
-5. Every card whose drawn identity moves is in T3 or T4u.
+4. Every T3 card's SKU equals the newest human act ON THAT CARD, scoped by the card's own capture time. A moved card with no
+   settled binding falls to a later class, which errs toward holding.
+5. Every card whose drawn identity moves is in T3 or T4u, or is bound `sku` and follows its row's changed facts (4.3).
+   The replay names each card of the second group.
 6. Every SKU on a card or in `listings` is in the SKU table.
 
-**The bar: zero identity moves outside T3 and T4u.** The store moves under a measurement. Run the replay on the day of the write.
+**The bar: zero identity moves outside T3, T4u and a bound card that follows its row.** The store moves under a measurement. Run the replay on the day of the write.
 
 ## 8. The right SKU, the wrong name
 

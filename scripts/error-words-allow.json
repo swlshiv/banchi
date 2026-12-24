@@ -52,7 +52,6 @@
   "reason was {}; send one of {}. The reason is required because it is the one fact about the departure the record cannot re-derive later.": "wire-shape validation, caller-facing; reword lane owed",
   "`cost` is {}; send one of the wire's cost names as a string, or leave it out for {}.": "wire-shape validation, caller-facing; reword lane owed",
   "preview: true walks the summaries and details nothing; statuses, all_statuses and skip_known all belong to the fetch body. Send one body or the other.": "wire-shape validation, caller-facing; reword lane owed",
-  "Send statuses: [...] — the strings the preview answered, ticked — or all_statuses: true for every order in the window, or preview: true to see them first. Since D91 a fetch details only the statuses you asked for: this account's window alone holds hundreds of orders, and one press taking all of them is what never worked without a cap on the DETAIL calls, which all_statuses still respects.": "wire-shape validation, caller-facing; reword lane owed",
   "Refresh {} is not an object. Send {\"box\": …, \"index\": …}.": "wire-shape validation, caller-facing; reword lane owed",
   "Refresh {} names index {}; send a whole number. This is the STORED index, never the slot a person counts to (D58).": "wire-shape validation, caller-facing; reword lane owed",
   "section_names key {} is not a section number.": "wire-shape validation, caller-facing; reword lane owed",

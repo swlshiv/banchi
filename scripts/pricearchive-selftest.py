@@ -37,9 +37,10 @@ import functools
 import importlib.util
 import io
 import json
+import sqlite3
 import sys
 import time
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, nullcontext, redirect_stderr
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -323,11 +324,14 @@ class _HistoryHost:
     """The history host, under the REAL `pricehistory.Market`: only `net.request` is stubbed, so
     the request count, the refusal texts and the retry rules are the reader's own. Product ids
     name the SKUs (`pid_of`). `offline` answers no connection for those SKUs, `broken` answers
-    500 for them, `blocked` is the request numbers answered 403, `drop` is `(sku, range, error)`,
-    raised for the first request of that one range only. Every request advances the synthetic
-    clock by `latency`; `Market`'s own courtesy waits advance it too."""
+    500 for them, `blocked` is the request numbers answered 403, `drop` is `(sku, range, error)`
+    triples, each raised for the first request of that one range only. `lookup` answers the
+    catalog's own requests, an error to raise or a body to return, in place of the one group held
+    in memory. Every request advances the synthetic clock by `latency`; `Market`'s own courtesy
+    waits advance it too."""
 
-    def __init__(self, skus, *, offline=(), broken=(), sales=(), blocked=range(0), latency=0.1, drop=None):
+    def __init__(self, skus, *, offline=(), broken=(), sales=(), blocked=range(0), latency=0.1, drop=(),
+                 lookup=None):
         self.pid_of = {sku: 1000 + n for n, sku in enumerate(skus)}
         self.offline = {self.pid_of[s] for s in offline}
         self.broken = {self.pid_of[s] for s in broken}
@@ -338,17 +342,22 @@ class _HistoryHost:
         self.count = 0
         self.asked = set()
         self.order = []  # the SKUs, in the order first asked
-        self.drop = (self.pid_of[drop[0]], drop[1], drop[2]) if drop else None
+        self.drop = {(self.pid_of[sku], range_): error for sku, range_, error in drop}
+        self.lookup = lookup
 
     def request(self, url, **_kwargs):
+        if self.lookup is not None and "/price/history/" not in url:
+            if isinstance(self.lookup, BaseException):
+                raise self.lookup
+            return self.lookup
         product = int(url.split("/price/history/")[1].split("/")[0])
         self.count += 1
         self.clock += self.latency
         if product not in self.asked:
             self.order += [sku for sku, pid in self.pid_of.items() if pid == product]
         self.asked.add(product)
-        if self.drop and self.drop[0] == product and url.endswith(f"range={self.drop[1]}"):
-            error, self.drop = self.drop[2], None
+        error = self.drop.pop((product, url.split("range=")[1]), None)
+        if error is not None:
             raise error
         if product in self.offline:
             raise net.Offline("no connection")
@@ -373,20 +382,33 @@ class _HistoryHost:
     def live(self):
         # The catalog walk an order line's name needs: one Riftbound group, held in memory.
         groups = {join_module.normalize_set("Origins"): {"name": "Origins", "groupId": 1}}
-        with mock.patch.object(net, "request", self.request), \
-                mock.patch.object(pricehistory.Market, "category_id", lambda _self, _line: 89), \
-                mock.patch.object(pricehistory.Market, "groups", lambda _self, _id: groups), \
+        held = {} if self.lookup is not None else {
+            "category_id": lambda _self, _line: 89, "groups": lambda _self, _id: groups,
+        }
+        catalog = mock.patch.multiple(pricehistory.Market, **held) if held else nullcontext()
+        with mock.patch.object(net, "request", self.request), catalog, \
                 mock.patch.object(time, "sleep", self._sleep), \
                 mock.patch.object(time, "monotonic", lambda: self.clock), \
                 redirect_stderr(io.StringIO()):
             yield self
 
-    def seed(self, at: int = OLD_READ, *, catalog=False, sold=()) -> None:
+    def seed(self, at: int = OLD_READ, *, catalog=False, sold=(), unheld=()) -> None:
         """One card per SKU, its productId already archived, read at `at` in every range.
         `catalog` seeds a `skus` row in place of the card, so the SKU is in the catalog tail.
-        `sold` also gives those SKUs an order line, so each has a ledger row to retry with."""
+        `sold` also gives those SKUs an order line, so each has a ledger row to retry with.
+        `unheld` SKUs get the order line alone, so only the catalog lookup can name them."""
         with Store().write() as snapshot:
             for n, (sku, product) in enumerate(self.pid_of.items()):
+                if sku in sold or sku in unheld:
+                    snapshot.ledger.orders[f"tcg:{sku}"] = OrderRecord(
+                        source="tcgplayer", number=sku, status="Open",
+                        lines=[OrderLine(
+                            sku=sku, quantity=1, unit_price="5.00",
+                            name=f"{RIFTBOUND_LINE} - Origins: Card {sku} - #1/100 - Near Mint",
+                        )],
+                    )
+                if sku in unheld:
+                    continue
                 if catalog:
                     snapshot.skus.entries[sku] = _catalog_sku(
                         sku, RIFTBOUND_LINE, f"Card {sku}", "Near Mint",
@@ -395,14 +417,6 @@ class _HistoryHost:
                     snapshot.inventory.cards[f"1:{n + 1}"] = Card(
                         box=1, index=n + 1, sku=sku, name=f"Card {sku}", number="1/100",
                         set_name="Origins", game="riftbound", condition="Near Mint",
-                    )
-                if sku in sold:
-                    snapshot.ledger.orders[f"tcg:{sku}"] = OrderRecord(
-                        source="tcgplayer", number=sku, status="Open",
-                        lines=[OrderLine(
-                            sku=sku, quantity=1, unit_price="5.00",
-                            name=f"{RIFTBOUND_LINE} - Origins: Card {sku} - #1/100 - Near Mint",
-                        )],
                     )
                 for range_ in pricehistory.RANGES:
                     snapshot.archive.upsert({_key(sku, range_, "2025-01-01"): Bucket(
@@ -474,6 +488,24 @@ def _outage_arm() -> None:
            "a broken product ALONE in the last, short batch does not fail the pass either",
            (code, said))
 
+        # Every SKU of the first batch is read in one range and refused in the rest, so the pass
+        # holds buckets and no SKU read whole. Then the whole second batch is answered 403.
+        ranges = pricehistory.RANGES
+        code, said, read, host = _night(skus, sales=skus, drop=[
+            (sku, range_, price_refusals.net_error(500))
+            for sku in skus[:2] for range_ in ranges[1:]
+        ] + [
+            (sku, range_, price_refusals.net_error(403)) for sku in skus[2:4] for range_ in ranges
+        ])
+        ok({"P1", "P2"} <= read and "4 sku(s) asked for and never answered" in said,
+           "SETUP: the first batch is read in part and the second is refused", (read, said))
+        ok("refused from the first sku" not in said and "No bucket was written" not in said,
+           "a 403 after batches read only in part is not a refusal from the first SKU", said)
+        ok(said.count("the host throttled this session") == 1 and "and continuing" in said,
+           "that 403 is a throttle: the pass backs off once and goes on", said)
+        ok(code == 0 and {"P5", "P6"} <= read,
+           "the third batch answers, and that pass ends ok", (code, read, said))
+
         # The job itself: the next start of the same day tries again.
         with isolated_home():
             job, lines = _daily_job()
@@ -514,10 +546,20 @@ def _outage_arm() -> None:
        "a catalog product whose call was lost is asked again at the next start, before the "
        "products behind it", (asked, told))
     asked, told = _next_start(
-        2, chunk=2, cap=1, sales=["K1"], drop=("K1", "quarter", net.Offline("no connection")),
+        2, chunk=2, cap=1, sales=["K1"], drop=[("K1", "quarter", net.Offline("no connection"))],
     )
     ok(asked == ["K1"],
        "a lost call is still owed when a range read before it left a new bucket", (asked, told))
+    for label, error in (("no connection", net.Offline("no connection")),
+                         ("HTTP 503", price_refusals.net_error(503))):
+        asked, told = _next_start(2, chunk=2, cap=1, drop=[
+            ("K1", "month", price_refusals.net_error(500)), ("K1", "quarter", error),
+        ])
+        ok(told[0] == 1,
+           f"a plain 500 on an earlier range does not hide a later lost call ({label}): the "
+           "pass ends as failed", told)
+        ok(asked == ["K1"],
+           f"and that product ({label} after a 500) is asked again first", (asked, told))
     asked, told = _next_start(6, chunk=3, cap=3, broken=["K1", "K2", "K3"])
     ok(asked == ["K1", "K2", "K3"],
        "a whole batch answered 500 is owed too: the next start asks it again first",
@@ -525,25 +567,235 @@ def _outage_arm() -> None:
 
     # A sold SKU a card also covers has a ledger row to retry with. A lost range is not the
     # row's fault, so no retry may clear the refusal.
-    def _one_range_lost(error):
+    def _ranges_lost(*faults, skus=("P1",)):
+        """One pass in which P1's ranges fail as `faults` say, in range order: `(exit code, said,
+        the delay saved for the next start)`."""
         with isolated_home():
-            host = _HistoryHost(["P1"], sales=["P1"], drop=("P1", "quarter", error))
-            host.seed(sold=["P1"])
+            host = _HistoryHost(skus, sales=skus, drop=[
+                ("P1", range_, error) for range_, error in zip(pricehistory.RANGES, faults) if error
+            ])
+            host.seed(sold=skus)
             with host.live():
                 code, said = _sweep_write()
-        return code, said
+            delay = archive_walk.load_pace(cmd_pricearchive._pace_file())
+        return code, said, delay
 
     for label, error in (("no connection", net.Offline("no connection")),
                          ("HTTP 503", price_refusals.net_error(503))):
-        code, said = _one_range_lost(error)
+        code, said, _delay = _ranges_lost(None, error)
         ok("1 sku(s) asked for and never answered" in said,
            f"a sold, card-covered SKU that lost one range ({label}) stays refused", said)
         ok(code == 1, f"and that pass ({label}) ends as failed", (code, said))
-    code, said = _one_range_lost(price_refusals.net_error(403))
+    throttle = "the host throttled this session: 1 sku(s)"
+    code, said, _delay = _ranges_lost(None, price_refusals.net_error(403))
     ok("1 sku(s) asked for and never answered" in said,
        "a sold, card-covered SKU that lost one range (HTTP 403) stays refused", said)
-    ok("the host throttled this session: 1 sku(s)" in said,
-       "a 403 after ranges that were read counts as a throttle", (code, said))
+    ok(throttle in said, "a 403 after ranges that were read counts as a throttle", (code, said))
+
+    plain = pricehistory.status_message("Internal Server Error")
+    code, said, delay = _ranges_lost(price_refusals.net_error(500), price_refusals.net_error(403))
+    ok(throttle in said, "a plain 500 on an earlier range does not hide a later 403", (code, said))
+    ok(delay > archive_walk.DEFAULT_COURTESY_DELAY_SECONDS,
+       "and that 403 saves a slower delay for the next start", (delay, said))
+    ok(plain in said, "and the throttle's words replace the 403's alone, not the 500's", said)
+
+    code, said, _delay = _ranges_lost(
+        price_refusals.net_error(403), net.Offline("no connection"), skus=("P1", "P2"),
+    )
+    ok(throttle in said and code == 1,
+       "a throttle's words leave a lost call read after the 403: the pass ends as failed",
+       (code, said))
+
+    # A sold SKU known only from an order line needs the catalog to be named. A lookup that got no
+    # answer is an outage; a product line the catalog does not list is not.
+    def _lookup(lookup, *, held=(), at=OLD_READ):
+        with isolated_home():
+            host = _HistoryHost([*held, "S1"], lookup=lookup)
+            host.seed(at, unheld=["S1"])
+            with host.live():
+                return _sweep_write()
+
+    unresolved = "could not be resolved against the tcgcsv category list"
+    for label, error in (("no connection", net.Offline("no connection")),
+                         ("HTTP 503", price_refusals.net_error(503))):
+        for night, seeded in (("no SKU to sweep", {}),
+                              ("nothing left to read", {"held": ["P1"], "at": int(time.time())}),
+                              ("cards to read", {"held": ["P1"]})):
+            code, said = _lookup(error, **seeded)
+            where = f"({label}, {night})"
+            ok(code == 1, f"a catalog lookup that got no answer fails the pass {where}",
+               (code, said))
+            ok("was not looked up" in said and unresolved not in said,
+               f"and the line says the lookup got no answer {where}", said)
+            ok("every sku asked for came back" not in said and "no sale" not in said,
+               f"and the pass claims no full answer and no night with no sale {where}", said)
+    code, said = _lookup(b'{"results": []}', held=["P1"])
+    ok(code == 0 and unresolved in said,
+       "CONTROL: a product line the catalog does not list does not fail the pass", (code, said))
+
+    # A batch refused whole with no call lost may be products that fail every night, with others
+    # behind them that answer. Batches of three, so one is as many products as a degraded host.
+    tail = [f"B{n:02d}" for n in range(1, 19)]
+
+    def _batches(*refused, **faults):
+        """One pass in which the batches numbered `refused` answer 500: `(the batches asked, exit
+        code, said)`."""
+        broken = [sku for n in refused for sku in tail[3 * n - 3:3 * n]]
+        with isolated_home(), mock.patch.object(archive_walk, "CHUNK_SKUS", 3):
+            host = _HistoryHost(tail, **{"broken": broken, **faults})
+            host.seed()
+            with host.live():
+                code, said = _sweep_write()
+        return sorted({tail.index(sku) // 3 + 1 for sku in host.order}), code, said
+
+    every = [1, 2, 3, 4, 5, 6]
+    asked, code, said = _batches(1)
+    ok(asked == every, "one batch refused whole does not hide the batches behind it",
+       (asked, said))
+    asked, code, said = _batches(1, 2, 4, 5)
+    ok(asked == every, "an answered batch starts the count of refused batches again",
+       (asked, said))
+    asked, code, said = _batches(1, 2, 3)
+    ok(asked == [1, 2, 3] and code == 1,
+       "the third batch refused whole in a row stops the pass, and it ends as failed",
+       (asked, code, said))
+    asked, code, said = _batches(offline=tail[:3])
+    ok(asked == [1], "a batch refused whole with a lost call stops the pass at once",
+       (asked, said))
+
+
+def _press(**args):
+    """One `archive` press over the current store: `(exit code, every line it said)`. A press
+    that raises answers no code and the exception as its one line, so the case fails on its
+    assert."""
+    lines: List[str] = []
+    try:
+        code = cmd_pricearchive.run(SimpleNamespace(sku=None, **args), lines.append)
+    except Exception as exc:  # noqa: BLE001 - returned, so the caller asserts on it
+        return None, f"raised {type(exc).__name__}: {exc}"
+    return code, "\n".join(lines)
+
+
+def _not_a_database() -> None:
+    """The store file is replaced by bytes that are no database: the open itself refuses."""
+    folder = files.inventory_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "store.sqlite").write_bytes(b"this file is no database. " * 400)
+
+
+def _damaged_page() -> None:
+    """A store that opens, with the first page of its price history overwritten: only a later
+    read meets the damage."""
+    _HistoryHost(["P1"]).seed()
+    target = files.inventory_dir() / "store.sqlite"
+    conn = sqlite3.connect(str(target))
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    size = conn.execute("PRAGMA page_size").fetchone()[0]
+    page = conn.execute(
+        "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'price_history'"
+    ).fetchone()[0]
+    conn.close()
+    with open(target, "r+b") as handle:
+        handle.seek((page - 1) * size)
+        handle.write(b"\xa5" * size)
+
+
+def _store_fault_arm() -> None:
+    """A store that cannot be read is said in one line by every press, and fails the daily job's
+    step without failing the job."""
+    print("\n-- cli/cmd_pricearchive.py: a store that cannot be read is said, not raised --")
+    fault = "the store could not be read or written"
+    presses = (
+        ("sweep --write", {"archive_command": "sweep", "write": True}),
+        ("the sweep preview", {"archive_command": "sweep", "write": False}),
+        ("show", {"archive_command": "show"}),
+    )
+    for label, damage in (("no database", _not_a_database), ("a damaged page", _damaged_page)):
+        for name, args in presses:
+            with isolated_home():
+                damage()
+                with _HistoryHost(["P1"]).live():
+                    code, said = _press(**args)
+            ok(code == 1 and sum(fault in line for line in said.splitlines()) == 1,
+               f"{name} over a store with {label} says so in one line and ends 1", (code, said))
+
+    with isolated_home():
+        _damaged_page()
+        later = None
+        snapshot = Store().read()
+        try:
+            list(snapshot.archive.entries)
+        except sqlite3.DatabaseError as exc:
+            later = exc
+    ok(later is not None,
+       "SETUP: the damaged store opens, and the price history read after it refuses", later)
+
+    with isolated_home():
+        _not_a_database()
+        job, lines = _daily_job()
+        code, raised = None, ""
+        with mock.patch.object(job, "refresh", lambda *_args: None), \
+                mock.patch.object(job, "read_daily_prices", lambda *_args: None):
+            try:
+                code = job.run()
+            except Exception as exc:  # noqa: BLE001 - asserted on below
+                raised = f"{type(exc).__name__}: {exc}"
+        step = ((pricerefresh.read_status() or {}).get("steps") or {}).get("archive") or {}
+    ok(step.get("ok") is False,
+       "the daily job notes a failed `archive` step over a store it cannot read",
+       (step, raised, lines))
+    ok(code == 0, "and the daily job still ends 0", (code, raised, lines))
+
+
+def _stale_list_arm() -> None:
+    """A saved set list that lacks a sold SKU's set, served because the refresh failed, is said to
+    be that, and fails the pass only when the refresh was a lost call."""
+    print("\n-- pipeline/pricearchive.py: a saved set list that stands in for a new one --")
+    silent = "the catalog did not answer with a new set list"
+    unlisted = "No group tcgcsv lists for"
+
+    def _night(lookup, saved_set="Proving Grounds"):
+        """One pass over a held card and the sold S1, whose set is `Origins`, with a saved set
+        list holding `saved_set` and older than its life: `(exit code, said, SKUs read)`."""
+        with isolated_home():
+            host = _HistoryHost(["P1", "S1"], sales=["P1", "S1"], lookup=lookup)
+            host.seed(unheld=["S1"])
+            cache = cmd_pricearchive.market_cache_dir() / "tcgcsv"
+            (cache / "89" / "1").mkdir(parents=True, exist_ok=True)
+            for path, results in (
+                (cache / "categories.json", [{"name": RIFTBOUND_LINE, "categoryId": 89}]),
+                (cache / "89" / "groups.json", [{"name": saved_set, "groupId": 1}]),
+                (cache / "89" / "1" / "products.json", [{
+                    "productId": host.pid_of["S1"], "name": "Card S1",
+                    "extendedData": [{"name": "Number", "value": "1/100"}],
+                }]),
+            ):
+                path.write_text(json.dumps({"fetched_at": 0, "payload": {"results": results}}))
+            with host.live():
+                code, said = _sweep_write()
+            read = {b.sku for b in Store().read().archive.entries.values()
+                    if b.start == "2026-01-01"}
+        return code, said, read
+
+    for label, error, ends in (
+        ("no connection", net.Offline("no connection"), 1),
+        ("HTTP 503", price_refusals.net_error(503), 1),
+        ("HTTP 403", price_refusals.net_error(403), 0),
+        ("HTTP 500", price_refusals.net_error(500), 0),
+    ):
+        code, said, _read = _night(error)
+        ok(silent in said and unlisted not in said,
+           f"a saved list that lacks the set says the catalog did not answer ({label})", said)
+        ok(code == ends, f"and that pass ({label}) ends {ends}", (code, said))
+
+    code, said, _read = _night(b'{"results": [{"name": "Proving Grounds", "groupId": 1}]}')
+    ok(unlisted in said and silent not in said and code == 0,
+       "CONTROL: a new list that lacks the set keeps its refusal, and the pass ends ok",
+       (code, said))
+    code, said, read = _night(net.Offline("no connection"), saved_set="Origins")
+    ok("S1" in read and code == 0,
+       "CONTROL: a name the saved list resolves is read, and the pass ends ok",
+       (code, read, said))
 
 
 def _pace_arm() -> None:
@@ -2315,6 +2567,8 @@ def main() -> int:
 
         _sold_and_identified_arm()
         _outage_arm()
+        _store_fault_arm()
+        _stale_list_arm()
         _pace_arm()
 
         # ------------------- price_history_summary: Holdings' stored read (D219, amended)
@@ -2365,7 +2619,6 @@ def main() -> int:
 
         # The one-time build: an archive with no summary (a schema-13 store) is summarised on
         # first open, under the lock, and matches the writer's own rows.
-        import sqlite3
         from store import db
         conn = sqlite3.connect(str(db.path(files.inventory_dir())))
         good = conn.execute(

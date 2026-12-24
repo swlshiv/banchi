@@ -88,6 +88,8 @@ PHOTOS_RELOCATED = "photos_relocated"
 # The background reader's switch (`identify/sweep.py`): "on" or absent. A store row, not a device
 # key, because it is a fact about this store and not about the browser that flipped it.
 MATCH_SWEEP = "match_sweep"
+# The `meta` key holding `Ledger.synced_at`, when the last complete order sync ended.
+ORDERS_SYNCED_AT = "orders_synced_at"
 # FIVE, FOR THE SAME REASON FOUR WAS. `docs/specs/stable-card-id.md` §5's warning about a
 # concurrent step landing under one number applies to every schema bump since, not only the
 # one it was written about — so this one is claimed the same way: added as its own step,
@@ -531,7 +533,7 @@ def _upgrade(
     # OPTIMISATION. `docs/specs/stable-card-id.md` §0.6 hazard 1: this step runs on the first
     # `Store.read()` after a `git pull`, `make launch-agent` keeps the capture server alive at
     # login over the owner's real store, and 2.68-3.00 s of hashing 4.45 GB with the flock
-    # held is ~5 captures arriving against `REQUEST_SLOTS = 4` at the feeder's measured
+    # held is ~5 captures arriving against `WRITE_SLOTS = 4` at the feeder's measured
     # 623 ms cadence. A capture lost mid-feeder leaves a physical card in the drawer with no
     # record, which renumbers every card behind it — silent, and physical. So the reading is
     # taken out here, where it blocks nobody, and re-checked inside the lock.
@@ -1706,6 +1708,21 @@ def box_ids_issued(conn: sqlite3.Connection) -> int:
         return max(0, int(row[0]))
     except (TypeError, ValueError):
         return 0
+
+
+def orders_synced_at(conn: sqlite3.Connection) -> Optional[str]:
+    """When the last complete order sync ended, or None."""
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (ORDERS_SYNCED_AT,)).fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
+def set_orders_synced_at(conn: sqlite3.Connection, value: Optional[str]) -> None:
+    """Record it. None, or the figure the file already holds, writes nothing."""
+    if value is None or value == orders_synced_at(conn):
+        return
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (ORDERS_SYNCED_AT, value)
+    )
 
 
 def match_sweep_on(conn: sqlite3.Connection) -> bool:

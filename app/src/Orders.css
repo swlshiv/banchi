@@ -139,12 +139,12 @@
   .orders-walk { padding: var(--bn-3); }
 }
 
-/* ---- THE FILTER BAR IS ONE LINE at every width (the owner, 2026-09-24: "i question whether
-   they deserve all that real estate"): the search, ONE Filters button with its count badge, and
-   the count line beside them. Show, the TCGplayer status, the sort and the hide toggle live in
-   the Filters sheet. The kit's own default is one line plus the popover (D270 amended by
-   kit-tighten), so this file only sizes ITS OWN row: the trigger's own `flex: none` and how the
-   search field and the count line share the rest. */
+/* ---- THE FILTER BAR IS ONE ROW: the search, ONE Filters button with its count badge, and the count
+   line beside them. Only a column too narrow to hold the count beside Start Walk gives the count a
+   second row. Show, the TCGplayer status, the sort and the hide toggle live in the Filters sheet.
+   The kit's own default is one line plus the popover (D270 amended by kit-tighten), so this file
+   only sizes ITS OWN row: the trigger's own `flex: none` and how the search field and the count
+   line share the rest. */
 /* The bar keeps the walk button's height when no button is drawn, so an undo that brings it back moves nothing (D313). */
 .orders-filterbar { flex-direction: row; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-lg); }
 .orders-filterbar .bn-filterbar-controls { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
@@ -163,9 +163,26 @@
 .orders-filterbar .bn-icon-btn:hover { border-color: var(--bn-ink-3); }
 .orders-filterbar .bn-icon-btn .bn-icon { width: 16px; height: 16px; flex: none; }
 .orders-filterbar .bn-filtercount { flex: 1 1 auto; min-width: 0; margin: 0; }
+/* The count sentence wraps and is never cut: Start Walk stands beside it under several filters, and a
+   cut sentence hides which filter is on. Two lines fit inside the bar's height. */
+.orders-filterbar .bn-filtercount-text { white-space: normal; overflow: visible; }
 @container bn-page (max-width: 559px) {
   .orders-filterbar .bn-filterbar-lead { flex: 1 1 auto; max-width: none; }
   .orders-filterbar .bn-filtercount { display: none; }
+}
+/* The controls keep their width and the sentence takes what is left, so it never squeezes the search. */
+@container bn-page (min-width: 560px) {
+  .orders-filterbar .bn-filterbar-controls { flex-shrink: 0; }
+}
+/* In a narrower column the search holds about the least width that shows its whole placeholder, plus
+   the two squares beside it, which are larger under a thumb. */
+@container bn-page (min-width: 560px) and (max-width: 859px) {
+  .orders-filterbar .bn-filterbar-lead { flex: none; width: calc(11.25rem + 2 * var(--bn-control-h) + 2 * var(--bn-2)); }
+}
+/* Too narrow to hold the sentence beside Start Walk: the sentence takes a row of its own. */
+@container bn-page (min-width: 560px) and (max-width: 659px) {
+  .orders-filterbar { flex-wrap: wrap; row-gap: var(--bn-1); }
+  .orders-filterbar .bn-filtercount { flex-basis: 100%; }
 }
 
 /* ---- WALK MODE (the owner's ruling, 2026-09-24) -------------------------------------------
@@ -327,7 +344,9 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
    `.orders-panel-who`, one step looser than the rest of the column. */
 .orders-panel-who { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 0; }
 .orders-panel-facts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bn-3) var(--bn-5); }
-.orders-panel-figures { display: flex; gap: var(--bn-5); }
+.orders-panel-figures { display: flex; flex-wrap: wrap; gap: var(--bn-3) var(--bn-5); }
+/* A figure's words stay on one line: the row of figures wraps, never a label. */
+.orders-panel-figures .bn-stat-label { white-space: nowrap; }
 .orders-walk-note {
   display: flex;
   align-items: flex-start;
@@ -349,6 +368,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 .orders-walk-done p { display: flex; align-items: center; gap: var(--bn-2); }
 .orders-walk-done .bn-icon { color: var(--bn-ok); }
+/* A canceled order is no success: a plain ground. */
+.orders-walk-done.is-canceled { background: var(--bn-surface-2); }
 .orders-walk-tools {
   display: flex;
   align-items: center;
@@ -958,6 +979,12 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-paste-dropped { background: var(--bn-warn-tint); }
 .orders-paste-dropped .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
+/* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
+.orders-unread ul { display: flex; flex-direction: column; gap: var(--bn-2); list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
+/* A refused press under the Add Orders presses, and the fetch receipt under the sign-in, keep the
+   sheet's gap between groups. */
+.orders-store-sheet .orders-paste + .bn-notice,
+.orders-store-sheet .orders-signin + .orders-receipt { margin-top: var(--bn-5); }
 
 /* ---- the empty ledger ----------------------------------------------------------- */
 .orders-empty { display: flex; flex-direction: column; }
@@ -1054,6 +1081,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   font-variant-numeric: tabular-nums;
 }
 .orders-receipt-more { margin-top: var(--bn-3); }
+/* The box of orders not stored hangs with the lines above it. */
+.orders-receipt .orders-unread { margin: var(--bn-1) 0 0 calc(15px + var(--bn-2)); }
 
 /* Under the empty ledger the receipt sits inside the panel, so it drops its own ground. */
 .orders-empty-receipt { padding: 0 var(--bn-6) var(--bn-5); }
@@ -1069,6 +1098,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   .orders-receipt { padding: var(--bn-4); }
   .orders-receipt-line,
   .orders-receipt-more { padding-left: 0; }
+  .orders-receipt .orders-unread { margin-left: 0; }
   .orders-receipt-line { display: flex; flex-direction: column; gap: var(--bn-0-5); }
   .orders-receipt-clause + .orders-receipt-clause::before { content: none; }
   .orders-empty-receipt { padding: 0 var(--bn-4) var(--bn-4); }

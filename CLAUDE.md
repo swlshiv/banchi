@@ -36,6 +36,8 @@ writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<t
 `gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub
 (`.github/workflows/try.yml` names its other inputs). The branch must hold `try.yml`, so merge main in first.
 The full run stays the proof before a merge.
+On a busy Mac, commit, push to the draft pull request and read its `lane-touched-tests` run, which runs the test files
+the pull request edits, and start `try.yml` for one case.
 
 - **Ask the owner before `make up`, `make down`, `make up ARGS=--restart` or `make restart-now`, and name the reason.**
   The capture server is threaded and holds the owner's live store (`.claude/rules/server.md`).
@@ -122,7 +124,7 @@ whole repo:
 - **A screen answers to the system.** `--bn-*` tokens only, checked at 1440 and 820, in every theme (`app/src/deviceMemory.ts` `THEMES`).
   `docs/DESIGN.md` is the record. The `design tokens` row of `make docs-audit` locks every name and hex both ways.
 - **Main moves by pull request. A session never commits to main or pushes it** (D42, main moves by pull request; shared rule `git-main-only-by-pr`).
-  Who merges: parent decisions `standing-merge-grant` and `session-tiers`. The relayed-yes merge form: parent decision `auto-mode-owner-acts`. Use `make merge ARGS="<n> --confirm"`, never `--admin`.
+  Each session merges its own pull request with `make merge ARGS="<n> --confirm"`, never `--admin`. Who else merges, and what a cloud lane does: D307 (rulings CLAUDE.md carried) and parent decisions `standing-merge-grant` and `session-tiers`. The relayed-yes merge form: parent decision `auto-mode-owner-acts`.
   One standing exception (D042, main moves by pull request): any session may publish a refreshed demo mirror with no ask, buyer full names included.
   A mirror-only PR (whole diff under `demo-assets/mirror/`) merges with no ask once `assert_scrubbed` passed and CI is green. The weekly job stays on hold (`docs/notes/demo-mirror-frozen.md`).
   GitHub branch protection has 0 reviews and `strict: false`. The one check it is to require is `all-jobs-passed`,
@@ -146,7 +148,7 @@ whole repo:
 - One session has full purview over Banchi work: `local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4`. When it needs something that another
   Banchi session is on, it says what that session lands and what it takes over. It is expected to do nearly all of the work itself.
 - When compacting, also keep the fixture schema facts.
-- The session that merges or closes a lane's PR archives that lane once it is idle, without asking the owner (claude-settings decision `session-tiers`, the session roles).
+- Archive a finished lane with no ask of the owner. Who archives it: claude-settings decision `session-tiers`, Archive.
 
 ### Writing a brief
 

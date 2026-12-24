@@ -414,8 +414,8 @@ def build_parser() -> argparse.ArgumentParser:
         "identity",
         help="docs/specs/identity-follows-sku.md §5.5/§7 (lane 2): the migration's own "
         "classifier and the merged `contradictions`/`sku-names` report — every card's "
-        "class (T1-T6, sku_unknown), the store's own audit, and the name/number "
-        "contradiction halves. Previews by default; `--write` performs the one-time "
+        "class (settled, T1-T6, sku_unknown, game_mismatch), the store's own audit, and the "
+        "name/number contradiction halves, ending in pass, fail or not known. Previews by default; `--write` performs the one-time "
         "migration — held cards never change identity.",
     )
     cards_identity.add_argument(
@@ -423,7 +423,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="bind every deriving class (T1, T2, T3, T4u) to its SKU's own identity, hold "
         "the rest (T4s, T5), and open a review entry for every held card that is "
-        "identified. Re-runnable: a card already correctly bound is skipped.",
+        "identified. Re-runnable: a card a person or an earlier press bound is kept, and one "
+        "whose SKU's facts changed takes them.",
     )
     cards_contradictions = cards_sub.add_parser(
         "contradictions",
@@ -462,6 +463,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="perform the move. Without it nothing is touched. Safe to interrupt: each "
         "card is linked, re-hashed at its new name, and only then unlinked at the old one.",
+    )
+    cards_photos.add_argument(
+        "--accept",
+        action="store_true",
+        help="with --write: stamp the move as done although some cards are not at their name. "
+        "Each is named, and no file of theirs is deleted.",
     )
     cards_photos.add_argument(
         "--limit",
