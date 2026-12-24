@@ -1873,7 +1873,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     }
     /* Every order refused: nothing is sent, so nothing is said of what did not leave the browser. */
     if (reading.orders.length === 0) {
-      setFailure(readFailure.current)
+      setFailure(null)
       setPasteNote('No order added.')
       setPasteUnread(reading.refused)
       setDropped([])
@@ -2840,7 +2840,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      is said in its own sheet. */
   const sheetTrouble = (panel?: Trouble['panel']) =>
     expired === null && failure !== null && failure.from !== 'manage' && failure.panel === panel ? (
-      <div className="orders-store-trouble" ref={panel === undefined ? undefined : showAnswer}>
+      <div className="orders-store-trouble" ref={panel === 'backlog' && panel !== 'backlog' ? showAnswer : undefined}>
         {fetchTrouble}
       </div>
     ) : null
