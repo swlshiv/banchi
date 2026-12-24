@@ -116,7 +116,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { askedSinceRead, walkOwedOf, pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   IngestResult,
@@ -2979,7 +2979,7 @@ function OrderPickPane({
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
 
   const waived = walk.waived.get(currentRow.takeKey) ?? 0
-  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys, shippedBySku, walk.pickedKeys, waived)
+  const figure = pickFigureOf(currentRow.take, walkOwedOf(owedBySku, walk), walk.soldKeys, walk.homedKeys, shippedBySku, walk.pickedKeys, waived)
   /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and never a "short" off the server's lagging figure. */
   const picked = figure.done
   /* The line wants nothing and nothing was picked for it: its order dropped it, or another stop took it on. */
@@ -4190,7 +4190,11 @@ function PullStage({
 
   /* ---------------------------------------------------------------------- the walk */
 
-  const { toPick: cardsToPull, notInBoxes, shipped: onShipped } = totalCopies(walkedCounts)
+  const { toPick: owedToPick, notInBoxes, shipped: onShipped } = totalCopies(walkedCounts)
+  /* The orders read lags the walk's own sales, and a return reads the plan alone. For a card a copy of which is sold or
+     gone, the walk head counts no more than the walk still asks of it. */
+  const behind = [...askedSinceRead(walk)].reduce((sum, [sku, asked]) => sum + Math.max(0, (walkedCounts.get(sku)?.toPick ?? 0) - asked), 0)
+  const cardsToPull = owedToPick - behind
 
   /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
      moves nothing. No sections: large in the card pane (in the walk column where the pane is hidden).
@@ -4225,7 +4229,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} onManage={() => setManageOpen(true)} />
+      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} behind={behind} onManage={() => setManageOpen(true)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -4761,11 +4765,14 @@ function OrderPanel({
   group,
   answers,
   status,
+  behind,
   onManage,
 }: {
   readonly group: BuyerGroup
   readonly answers: ReadonlyMap<string, ResolvedOrder>
   readonly status: Status
+  /** The copies the walk no longer asks for that the orders read still counts to pick. */
+  readonly behind: number
   readonly onManage: () => void
 }) {
   const figures = figuresOf(group, answers)
@@ -4804,7 +4811,7 @@ function OrderPanel({
               same two words the headline uses. Then what was already sold to this buyer. */}
           {isShippedOnly(group) ? null : (
             <>
-              <Stat size="sm" value={figures.owed - figures.short} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
+              <Stat size="sm" value={Math.max(0, figures.owed - figures.short - behind)} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
               <Stat size="sm" value={figures.short} label="not in boxes" valueClassName="bn-live-count bn-live-count-start" />
               {figures.shipped === null ? null : (
                 <Stat size="sm" value={figures.shipped} label="on shipped orders" valueClassName="bn-live-count bn-live-count-start" />
