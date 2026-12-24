@@ -569,10 +569,7 @@ export function CardHeroHead({
   figuresEmpty = false,
   figuresNote = null,
   market = null,
-  standDown,
 }: {
-  /** What a Bring Back press learned (`useStandDown`). It takes the "Closed on Review" pill down before the next read. */
-  readonly standDown?: StandDown
   readonly card: InventoryCard
   readonly game: string | null
   /** Before the finish/rarity pills — `BoxBrowse.tsx`'s own printing-chooser chip. */
@@ -640,7 +637,7 @@ export function CardHeroHead({
               rule, moved with the rest of the head. The dead copy of this component always
               drew the pill; that was the divergence this move fixes. */}
           {card.state === IDENTIFIED ? null : <Pill tone={stateTone(card.state)}>{stateLabel(card.state)}</Pill>}
-          {card.stood_down === true && standDownNow(card, standDown) === 'closed' ? <Pill tone="warn">Closed on Review</Pill> : null}
+          {card.stood_down === true ? <Pill tone="warn">Closed on Review</Pill> : null}
           {postChips}
         </p>
         {/* THE SIDE FACTS: history, quieter than the lead figures and equal to each other. Hidden
@@ -713,11 +710,9 @@ export type CardPaneProps = {
   /** The copies list beside the photo — `Inventory.tsx`'s `CopiesPanel`, handed down because
    *  the caller already knows which card is selected. */
   readonly detail?: ReactNode
-  /** Inventory only: the same value `CardDetailsSection` takes. */
-  readonly standDown?: StandDown
 }
 
-export function CardPane({ row, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown }: CardPaneProps) {
+export function CardPane({ row, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail }: CardPaneProps) {
   const market = useMarketPrice(row.card)
   return (
     <section
@@ -726,7 +721,7 @@ export function CardPane({ row, game, dimmed = false, preChips, postChips, queue
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} standDown={standDown} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph
@@ -956,9 +951,7 @@ export function CardDetailsSection({
   phone,
   boxes = [],
   correctable = false,
-  standDown,
 }: {
-  readonly standDown: StandDown
   readonly card: InventoryCard
   readonly market: MarketRead | undefined
   readonly listings: Readonly<Record<string, Listing>>
@@ -991,7 +984,7 @@ export function CardDetailsSection({
           </div>
         ))}
       </div>
-      {correctable && card.stood_down === true ? <StoodDown key={standDownId(card)} card={card} standDown={standDown} /> : null}
+      {correctable && card.stood_down === true ? <StoodDown key={card.cid ?? `${card.box}/${card.index}`} card={card} /> : null}
       {correctable ? <ListingCorrection card={card} /> : null}
     </details>
   )
@@ -999,34 +992,12 @@ export function CardDetailsSection({
 
 /* ------------------------------------------------------------- a card stood down on Review */
 
-/** What a Bring Back press learned of one card: it is back on Review, or another act had already brought it back or
- *  answered it. The head's pill and the Details block read this one value, so they cannot disagree. */
-export type StandDown = {
-  readonly news: { readonly card: string; readonly now: 'waiting' | 'open' } | null
-  readonly learn: (card: string, now: 'waiting' | 'open') => void
-}
-
-const standDownId = (card: InventoryCard) => card.cid ?? `${card.box}/${card.index}`
-
-const standDownNow = (card: InventoryCard, standDown: StandDown | undefined) =>
-  standDown?.news?.card === standDownId(card) ? standDown.news.now : 'closed'
-
-/** Held by the screen that draws both. The news lasts while its card is the one drawn and a read still says stood
- *  down, so a later stand-down shows again and an answer that lands after another card is picked is dropped. */
-export function useStandDown(card: InventoryCard | null): StandDown {
-  const [news, setNews] = useState<StandDown['news']>(null)
-  useEffect(() => {
-    if (card === null) return
-    setNews((was) => (was !== null && (was.card !== standDownId(card) || card.stood_down !== true) ? null : was))
-  }, [card, news])
-  return { news, learn: (id, now) => setNews({ card: id, now }) }
-}
-
 /** D37: a card stood down on Review is not sent until the owner brings it back. The receipt's Undo
  *  there is gone after a reload, so the card's own pane says so and holds the way back. */
-function StoodDown({ card, standDown }: { readonly card: InventoryCard; readonly standDown: StandDown }) {
+function StoodDown({ card }: { readonly card: InventoryCard }) {
   const [busy, setBusy] = useState(false)
-  const now = standDownNow(card, standDown)
+  /* What a press learned: the card is back on Review, or another act had already brought it back or answered it. */
+  const [now, setNow] = useState<'closed' | 'waiting' | 'open'>('closed')
 
   const bringBack = () => {
     setBusy(true)
@@ -1034,12 +1005,12 @@ function StoodDown({ card, standDown }: { readonly card: InventoryCard; readonly
     // `screen-freshness`): the card the caller handed over is re-read by the caller.
     afterWrite(() => undoStandDown(cardAim(card)))
       .then((result) => {
-        if (result.undone) standDown.learn(standDownId(card), 'waiting')
+        if (result.undone) setNow('waiting')
         toast({ kind: 'ok', icon: 'undo', title: 'Back in Review', body: 'The card is waiting for an answer again.' })
       })
       .catch((err: unknown) => {
         if (err instanceof ServerError && err.code === 'not_stood_down') {
-          standDown.learn(standDownId(card), 'open')
+          setNow('open')
           toast({ ...refusalToast(err, 'Nothing to bring back') })
           return
         }

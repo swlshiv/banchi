@@ -118,9 +118,6 @@ SKIP_SENTENCES = {
     HOLDS_ANOTHER: "holds another product, so answer it on Review",
 }
 
-#: The same sentence under a count of two or more cards.
-HOLD_ANOTHER_MANY = "hold another product, so answer each on Review"
-
 
 @dataclass(frozen=True)
 class Skipped:

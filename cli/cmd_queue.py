@@ -207,11 +207,10 @@ def refresh(args, say) -> int:
         # A CARD HELD FOR A PERSON COMES FIRST AND IS NEVER CAPPED, each by its place and never its store key.
         held = [s for s in plan.skipped if s.reason == requeue.HOLDS_ANOTHER]
         if held:
-            sentence = requeue.SKIP_SENTENCES[requeue.HOLDS_ANOTHER] if len(held) == 1 else requeue.HOLD_ANOTHER_MANY
-            say(f"    {len(held):>5}  {sentence}")
+            say(f"    {len(held):>5}  {requeue.SKIP_SENTENCES[requeue.HOLDS_ANOTHER]}")
             for skip in held:
                 box, _, index = skip.position.partition("/")
-                say(f"             {join.said_place(snapshot.inventory, int(box), int(index))}")
+                say(f"      {join.said_place(snapshot.inventory, int(box), int(index))}")
         rest = [s for s in plan.skipped if s.reason != requeue.HOLDS_ANOTHER]
         for reason, count in Counter(s.reason for s in rest).most_common():
             say(f"    {count:>5}  {requeue.SKIP_SENTENCES.get(reason, reason)}")
