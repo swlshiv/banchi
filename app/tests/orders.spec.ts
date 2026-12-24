@@ -3075,15 +3075,21 @@ for (const { how, remedy, message } of EXPIRED) {
       await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
 
       const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: 'order_session_expired' }) })
-      await expect(notice, 'the refusal is on the screen').toHaveCount(1)
-      await expect(notice, 'what to do about it stays').toContainText(remedy)
-      if (later) {
-        await expect(notice.locator('.bn-notice-title'), 'the title does not deny the earlier batch').toContainText('no more orders were read')
-        await expect(notice, 'no words deny the orders already read').not.toContainText('Nothing was read')
-      } else {
-        await expect(notice.locator('.bn-notice-title'), 'control: nothing came before').toContainText('so no orders were read')
-        await expect(notice, "control: on the first batch the server's sentence is true and stays").toContainText('Nothing was read')
+      const says = async (where: Locator, place: string) => {
+        await expect(where, `the refusal is ${place}`).toHaveCount(1)
+        await expect(where, `what to do about it stays ${place}`).toContainText(remedy)
+        if (later) {
+          await expect(where.locator('.bn-notice-title'), `the title ${place} does not deny the earlier batch`).toContainText('no more orders were read')
+          await expect(where, `no words ${place} deny the orders already read`).not.toContainText('Nothing was read')
+        } else {
+          await expect(where.locator('.bn-notice-title'), `control: nothing came before, ${place}`).toContainText('so no orders were read')
+          await expect(where, `control: on the first batch the server's sentence is true and stays ${place}`).toContainText('Nothing was read')
+        }
       }
+      await says(page.locator('.orders-signin').locator(notice), 'in the Add Orders sheet')
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+      await says(notice, 'on the page')
     })
   }
 }
@@ -3108,8 +3114,9 @@ for (const { press, later, range } of [
     await openStore(page)
     await page.locator('.orders-paste').getByRole('button', { name: press }).click()
     const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: 'order_session_expired' }) })
-    await expect(notice, 'control: the press stopped on the sign-in').toHaveCount(1)
+    await expect(page.locator('.orders-signin').locator(notice), 'control: the press stopped on the sign-in').toHaveCount(1)
     await page.keyboard.press('Escape')
+    await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
     await notice.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
 
     const calls = () => wire.filter((one) => one.path.endsWith('/orders/fetch'))
@@ -3139,7 +3146,7 @@ for (const remaining of [150, 40]) {
 }
 
 test('the status picker says a held order whose status changed comes in whatever is ticked', async ({ page }) => {
-  await remember(page, ['Ready to Ship'])
+  await remember(page, ['Ready to Ship', 'Cancelled'])
   await open(page)
   await openStore(page)
   await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
