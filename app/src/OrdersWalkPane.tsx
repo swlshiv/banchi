@@ -23,7 +23,6 @@ import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, Queued
 import { dismissToast, toast } from './kit/toast'
 import { sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel } from './orderView'
-import { ownsAWalkableBody, shippedShareOf } from './orderBuyers'
 import { SectionTitle } from './SectionTitle'
 import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
@@ -760,28 +759,10 @@ function unansweredOf(receipts: ReadonlyMap<string, Receipt>, sku: string): Map<
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
-/** The plan's orders that shipped and still owe copies. `open` alone is false too for an order a sale has just filled. */
-function shippedIn(plan: WalkPlan, ordersByKey: ReadonlyMap<string, OrderRow>): string[] {
-  const keys = plan.stops.flatMap((stop) => stop.takes.flatMap((take) => take.for.map((ref) => ref.key)))
-  return [...new Set(keys)].filter((key) => {
-    const order = ordersByKey.get(key)
-    return order !== undefined && !order.open && ownsAWalkableBody(order)
-  })
-}
-
 /** The copies of each walk row that are for orders already shipped (D63), by take, for every take of a card a shipped
  *  order wants, 0 included. Open orders take the copies first, in walk order, so a card's last rows carry the share.
- *  Copies are interchangeable (D212): which row carries it is for display, and says nothing of where a sale is recorded.
- *  `receipts` are this walk's sales, taken off what is on hand and still owed. A row already picked keeps its figure
- *  from `drawn`. */
-function shippedSharesOf(
-  plan: WalkPlan,
-  shipped: ReadonlySet<string>,
-  receipts: ReadonlyMap<string, Receipt>,
-  drawn: ReadonlyMap<string, number>,
-): ReadonlyMap<string, number> {
-  const sold = new Set(receipts.keys())
-  const homed = new Set(rowsOf(plan).map((row) => row.copy.key))
+ *  Copies are interchangeable (D212): which row carries it is for display, and says nothing of where a sale is recorded. */
+function shippedSharesOf(plan: WalkPlan, ordersByKey: ReadonlyMap<string, OrderRow>): ReadonlyMap<string, number> {
   const bySku = new Map<string, { takes: { takeKey: string; take: WalkPlanTake }[]; owed: Map<string, number> }>()
   for (const stop of plan.stops) {
     for (const take of stop.takes) {
@@ -792,22 +773,18 @@ function shippedSharesOf(
     }
   }
   const out = new Map<string, number>()
-  for (const [sku, { takes, owed }] of bySku) {
-    const waiting = unansweredOf(receipts, sku)
-    let openOwed = 0
-    let shippedOwed = 0
+  for (const { takes, owed } of bySku.values()) {
+    let open = 0
+    let shipped = 0
     for (const [key, count] of owed) {
-      const still = Math.max(0, count - (waiting.get(key) ?? 0))
-      if (shipped.has(key)) shippedOwed += still
-      else openOwed += still
+      if (ordersByKey.get(key)?.open === false) shipped += count
+      else open += count
     }
-    if (shippedOwed === 0 && !takes.some(({ takeKey }) => drawn.has(takeKey))) continue
-    const onHand = takes[0]!.take.copies.filter((copy) => !sold.has(copy.key)).length
-    let left = shippedShareOf(shippedOwed, onHand, openOwed)
+    if (shipped === 0) continue
+    let left = Math.min(shipped, Math.max(0, takes[0]!.take.copies.length - open))
     for (const { takeKey, take } of takes.reverse()) {
-      const room = Math.max(0, take.wanted - soldAgainstOf(take, sold, homed))
-      const share = Math.min(left, room)
-      out.set(takeKey, room === 0 ? (drawn.get(takeKey) ?? 0) : share)
+      const share = Math.min(left, take.wanted)
+      out.set(takeKey, share)
       left -= share
     }
   }
@@ -817,14 +794,8 @@ function shippedSharesOf(
 const NO_SHARES: ReadonlyMap<string, number> = new Map()
 
 /** A plan and the key set it was read for, held as one value so neither can move without the other. `shares` is
- *  `shippedSharesOf` the plan with the orders in `shipped`: it is worked when a plan is read and when an order in it
- *  ships. A sale's answer patches the plan and leaves the rows' words as drawn. */
-type ReadPlan = {
-  readonly sig: string
-  readonly plan: WalkPlan
-  readonly shipped: ReadonlySet<string>
-  readonly shares: ReadonlyMap<string, number>
-}
+ *  `shippedSharesOf` the plan as it was read: a sale's answer patches the plan and leaves the rows' words as drawn. */
+type ReadPlan = { readonly sig: string; readonly plan: WalkPlan; readonly shares: ReadonlyMap<string, number> }
 
 /** THE WALK, OVER THE UNION `#/orders`' rail hands it — the selected order plus every ticked
  *  one, re-solved every time that set changes (§13: "each tick re-plans"). There is no frozen
@@ -894,8 +865,7 @@ export function useOrderWalk({
     const got = keepNewerOwed(answer, held?.plan ?? null, answeredAt.current, issued)
     /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
     if (held === null || held.sig !== sig || JSON.stringify(got) !== JSON.stringify(held.plan)) {
-      const shipped = new Set(shippedIn(got, ordersNow.current))
-      planNow.current = { sig, plan: got, shipped, shares: shippedSharesOf(got, shipped, receiptsRef.current, NO_SHARES) }
+      planNow.current = { sig, plan: got, shares: shippedSharesOf(got, ordersNow.current) }
       setRead(planNow.current)
     }
     setFailure(null)
@@ -1046,14 +1016,6 @@ export function useOrderWalk({
 
   const soldKeys = useMemo(() => new Set(receipts.keys()), [receipts])
   const homedKeys = useMemo(() => new Set(rows.map((row) => row.copy.key)), [rows])
-
-  /* AN ORDER THAT SHIPS WHILE ITS WALK IS UP changes no key and no plan, so the rows' shares are worked again here:
-     no card goes into its parcel unsaid (D63). Only a newly shipped order does it. */
-  const newlyShipped = read === null ? [] : shippedIn(read.plan, ordersByKey).filter((key) => !read.shipped.has(key))
-  if (read !== null && newlyShipped.length > 0) {
-    const shipped = new Set([...read.shipped, ...newlyShipped])
-    setRead({ ...read, shipped, shares: shippedSharesOf(read.plan, shipped, receipts, read.shares) })
-  }
 
   /* A COPY SOLD THIS WALK KEEPS ITS REAL CARD. `Orders.tsx` refills `readCards` after every
      write from a route that leaves sold cards out (so they stay unpickable), which would drop
