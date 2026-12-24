@@ -86,7 +86,7 @@ import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
 import { PricesAsOf, asOfOf, usePricesRefresh } from './PricesAsOf'
-import { afterWrite, corpusKind, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
+import { afterWrite, corpusKind, rereadNow, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
 import { runBoxLabel } from './runScope'
 import {
@@ -148,7 +148,7 @@ import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
-import { PricesList, refusalTitle, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
+import { PricesList, refusalTitle, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
@@ -955,6 +955,11 @@ export function Pricing() {
   const [landed, setLanded] = useState(0)
   /** SKU -> presets and `rule_price` read again since `work` was loaded (`rereadTicks`): the server's figures at the floor and rule in force. */
   const [repriced, setRepriced] = useState<ReadonlyMap<string, Pick<PricingSku, 'presets' | 'rule_price'>> | null>(null)
+  /** WHETHER THE DRAWN FIGURES ARE AT THE SAVED RULE AND FLOOR: `reading` from a save that moves one until the rows are
+   *  read again, `unread` when that read failed. The send is off while it is not `read`. */
+  const [pricesRead, setPricesRead] = useState<PricesRead>('read')
+  /** The saves that move a rule or a floor, sent and answered. A read is current only when it began after the last answered. */
+  const figureSaves = useRef({ sent: 0, answered: 0 })
   /** THE MARKDOWN STAMP ON THE HASH, and the table it names (D103). Null is the one list, which reads no
    *  mark-down table: every live row draws from the worklist itself. */
   const [hashStamp, setStamp] = useState<string | null>(() => markdownInHash())
@@ -1169,6 +1174,7 @@ export function Pricing() {
     loadWalk.current += 1
     const mine = loadWalk.current
     setLoading(true)
+    const answeredSaves = figureSaves.current.answered
     try {
       const [worked, readTable, held] = await Promise.all([
         markdown === null ? getPricingWorklist([...wanted].sort()) : getPricingWorklist([...wanted].sort()).catch(() => null),
@@ -1193,6 +1199,7 @@ export function Pricing() {
       setWork(answer)
       setLanded(mine)
       setRepriced(null)
+      if (answeredSaves === figureSaves.current.sent) setPricesRead('read')
       setSheet(table)
       setBook(held.corpus)
       setClearable(held.clearable ?? null)
@@ -1263,7 +1270,14 @@ export function Pricing() {
     /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
     if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
     const walk = loadWalk.current
-    const fresh = await getPricingWorklist([...picked].sort())
+    const answeredSaves = figureSaves.current.answered
+    /* Only a read of all of it, begun after the last such save answered, says whether the figures are current. */
+    const figuresCurrent = () => kind === 'other' && answeredSaves === figureSaves.current.sent && walk === loadWalk.current
+    const fresh = await getPricingWorklist([...picked].sort()).catch((err: unknown) => {
+      if (figuresCurrent()) setPricesRead((was) => (was === 'read' ? was : 'unread'))
+      throw err
+    })
+    if (figuresCurrent()) setPricesRead('read')
     /* THE FRESH FIGURES LIE OVER THE ROWS. Nothing is laid where no figure differs, or over a newer load. */
     const figuresOf = (one: Pick<PricingSku, 'presets' | 'rule_price'>) => JSON.stringify([one.presets, one.rule_price])
     const drawnNow = new Map(latestRows.current.map((one) => [one.sku, figuresOf(one)]))
@@ -1289,20 +1303,25 @@ export function Pricing() {
     }
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
+    /* A SEND PUTS A CARD HELD FOR A DISPUTED READ IN REVIEW, even one that is refused: the row's next step changes. */
+    const freshBy = new Map(fresh.skus.map((one) => [one.sku, one]))
+    const queuedNow = (one: MergedSku) => one.held_to_queue === true && freshBy.get(one.sku)?.held_to_queue === false
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
       if (held === null) return held
       const live = held.live?.map(laid)
       const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
-      const copies = held.skus.some(heldMoved)
+      const copies = held.skus.some((one) => heldMoved(one) || queuedNow(one))
       if (!listings && !copies) return held
+      const relaid = (one: MergedSku): MergedSku => {
+        const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
+        return queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: freshBy.get(one.sku)?.nothing_to_add ?? null } : counted
+      }
       return {
         ...held,
         ...(listings ? { live } : {}),
-        ...(copies
-          ? { skus: held.skus.map((one) => (heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one)) }
-          : {}),
+        ...(copies ? { skus: held.skus.map(relaid) } : {}),
       }
     })
   }, [readView, picked])
@@ -1441,15 +1460,26 @@ export function Pricing() {
     inFlight.current = true
     setSaving(true)
     /* A SAVE THAT MOVES A FLOOR OR A RULE MOVES THE SERVER'S FIGURES TOO: that one reads the rows as well (`other`). */
-    const figuresMoved = figureInputsOf(sent) !== figureInputsOf(savedBook.current)
+    /* A save that failed may still have been written, so the save after it is measured against that one too. */
+    const inputs = figureInputsOf(sent)
+    const figuresMoved =
+      inputs !== figureInputsOf(savedBook.current) || (failedBook.current !== null && inputs !== figureInputsOf(failedBook.current))
+    if (figuresMoved) {
+      figureSaves.current.sent += 1
+      setPricesRead('reading')
+    }
     void (async () => {
       try {
         /* THE PRICES ARE READ AGAIN WHATEVER THE SAVE CAME TO (`afterWrite`, D73): a save the server failed may still have been written. */
         /* THE RECEIPT IS TAKEN INSIDE THE WRITE, so the re-read it starts is the one that follows the receipt (`refreshCorpus`). */
         await afterWrite(async () => {
-          const answer = await putPricingCorpus(sent, revision.current)
-          takeRevision(answer.revision)
-          return answer
+          try {
+            const answer = await putPricingCorpus(sent, revision.current)
+            takeRevision(answer.revision)
+            return answer
+          } finally {
+            if (figuresMoved) figureSaves.current.answered += 1
+          }
         }, figuresMoved ? 'other' : corpusKind)
         savedBook.current = sent
         failedBook.current = null
@@ -1925,9 +1955,10 @@ export function Pricing() {
     (row: PricingSku): string => (row.bucket !== 'no_market_data' && doc?.basis === 'low' ? 'No lowest listing' : 'No market price'),
     [doc],
   )
-  /** The reason line of a row the load found with no price, in place of its other reason. */
+  /** The reason line of a row the load found with no price, in place of its other reason. A row offered a
+   *  suggestion keeps the server's reason: its Send box is for that price, so the line says why it is held. */
   const behindLine = (row: PricingSku): string | null => {
-    if (readView || !unpricedAtLoad.has(row.sku)) return null
+    if (readView || !unpricedAtLoad.has(row.sku) || offeredAtLoad.has(row.sku)) return null
     const live = liveOf(row).copies > 0
     if (isWithheld(answerFor(row)) || owesPrice(row)) return `${lacks(row)} for your rule. ${live ? 'New copies are not' : 'Not'} in this send.`
     if (waitsForTick(row)) return 'Tick it to send it.'
@@ -3729,6 +3760,10 @@ export function Pricing() {
     setFilterHeld(held)
     setFacetPicks(picks)
   }
+  const readPricesAgain = () => {
+    setPricesRead('reading')
+    rereadNow()
+  }
   const priceThem = (owed: readonly PricingSku[]) => {
     setNeedShown(new Set(owed.map((row) => row.sku)))
     showRows({ need: ['none'] }, false)
@@ -3918,7 +3953,10 @@ export function Pricing() {
             liveMoves={liveMoves}
             cards={cards}
             carried={carried}
+            heldToQueue={rows.some((row) => row.held_to_queue === true)}
             settled={!dirty && !saving && ticksPending === 0}
+            pricesRead={pricesRead}
+            onReadPrices={readPricesAgain}
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
@@ -4240,7 +4278,7 @@ export function Pricing() {
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
                     behind={behindLine(sku)}
-                    unpriced={!readView && !unpricedAtLoad.has(sku.sku) && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
+                    unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!oneList ? undefined : (() => {
                       const one = own ?? offer
                       if (one === undefined) return null

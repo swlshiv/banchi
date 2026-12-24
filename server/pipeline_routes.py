@@ -3173,6 +3173,27 @@ def _policy_threshold(book, run_name: Optional[str] = None) -> str:
         return str(pricing_mod.THRESHOLD)
 
 
+_HELD_FOR_READ = "Held back: the name read from the photo does not match this card."
+
+
+def _read_hold(keys: Set[str], snapshot: "Snapshot") -> Tuple[str, bool, bool]:
+    """What a row says about its copies held for a disputed read, whether a send still has one to put in
+    Review, and whether any waits on the person. A send writes the Review entry (`cli/cmd_emit.py`
+    `_queue_withheld`), and never over a question a person closed."""
+    unqueued = waiting = False
+    for key in keys:
+        entries = [queue.entries.get(key) for queue in (snapshot.review, snapshot.parked)]
+        if any(entry is not None and not entry.cleared_by_human for entry in entries):
+            waiting = True
+        elif entries[0] is None:
+            unqueued = True
+    if unqueued:
+        return f"{_HELD_FOR_READ} Press Send to put it in Review.", True, True
+    if waiting:
+        return f"{_HELD_FOR_READ} Answer it in Review.", False, True
+    return _HELD_FOR_READ, False, False
+
+
 # ----------------------------------------- every unsent copy in the store, counted live
 
 
@@ -3194,8 +3215,8 @@ class UnsentLedger(NamedTuple):
     live_out: Dict[str, int]
     # sku -> copies still in a box store-wide (`Inventory.copies_on_hand`'s test), on screen or not.
     on_hand: Dict[str, int]
-    # sku -> copies a send holds back because their read disputes the listing (`join.read_holds_back`). Out of
-    # `matched` and `stamped`, so never counted as ready; still on hand.
+    # sku -> on-hand copies a send holds back because their read disputes the listing (`join.read_holds_back`).
+    # Out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
@@ -3470,7 +3491,7 @@ def _unsent_ledger(
     for sku, cells in listed_as.items():
         for key in positions.get(sku, ()):
             owner, card = bound.get(key) or (None, inventory.cards.get(key))
-            if card is None:
+            if card is None or not master.is_on_hand(card):
                 continue
             if join.read_holds_back(card.read_name, card.bound_by if owner == sku else None, cells):
                 disputed.setdefault(sku, set()).add(key)
@@ -3976,9 +3997,13 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # OPEN WHILE ONE OF ITS SKUS HOLDS COPIES THE OWNER REMOVED BY HAND (D273, R-S4): the
         # row is the only place Unhold can be pressed, so a closed run must not take it away.
         listings = snapshot.inventory.listings
+        # OPEN, TOO, WHILE A COPY HELD FOR A DISPUTED READ WAITS ON THE PERSON: a send puts it in Review, so
+        # its run must stay on the list that sends.
+        held_for_read = {sku for sku, keys in ledger.disputed.items() if _read_hold(keys, snapshot)[2]}
         for run, parsed in tables:
             if any(
                 getattr(listings.get(str(one.get("sku"))), "held_copies", 0) > 0
+                or str(one.get("sku")) in held_for_read
                 for one in parsed.get("skus") or []
             ):
                 for row in roster:
@@ -4226,13 +4251,13 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["backstock"] = 0
             row["copies_out"] = ledger.held_out.get(sku, row.get("copies_out") or 0)
             row["at_cap"] = free == 0
-            row["nothing_to_add"] = (
-                None
-                if free
-                else "Held back: the name read from the photo does not match this card."
-                if ledger.disputed.get(sku)
-                else "every copy is already at TCGplayer or has left the box"
+            disputed_keys = ledger.disputed.get(sku)
+            said, row["held_to_queue"], _waits = (
+                _read_hold(disputed_keys, snapshot)
+                if disputed_keys and snapshot is not None
+                else ("every copy is already at TCGplayer or has left the box", False, False)
             )
+            row["nothing_to_add"] = None if free else said
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {

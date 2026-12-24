@@ -41,6 +41,9 @@ import { emptySendTitle } from './standing'
 import { current as liveState, readIfUnanswered, refresh as refreshLive, useLiveCheck } from './liveCheck'
 import './SendCard.css'
 
+/** Whether the figures the screen draws are at the saved rule and floor. */
+export type PricesRead = 'read' | 'reading' | 'unread'
+
 /* The public demo refuses the send status by design, so it draws no box for a failed read of it. */
 const IS_DEMO = __BN_DEMO__
 
@@ -668,7 +671,7 @@ function ResendPrices({
 }: {
   readonly rows: readonly RefusedPrice[]
   readonly busy: boolean
-  /** The send status is unknown, so the press is off. */
+  /** The send status is unknown, or the figures are not read, so the press is off. */
   readonly held?: boolean
   /** Left out, the press sends these rows again. A listing row cannot go again alone (it needs its run), so it passes none: the card names it and draws no button. */
   readonly onSend?: () => void
@@ -1165,7 +1168,10 @@ export function SendCard({
   liveMoves = [],
   cards,
   carried = [],
+  heldToQueue = false,
   settled,
+  pricesRead,
+  onReadPrices,
   saveFailed,
   saveUnconfirmed,
   quantities,
@@ -1195,8 +1201,14 @@ export function SendCard({
   readonly cards: PriceCards
   /** Kept suggestions on cards whose new copies go in this press. They travel with it and are counted nowhere. */
   readonly carried?: readonly PriceChange[]
+  /** A card held for a disputed read is not in Review yet, and a send puts it there. */
+  readonly heldToQueue?: boolean
   /** True when every price typed on the screen is saved. A press waits for it. */
   readonly settled: boolean
+  /** Send and the file are off until the figures are `read`: they would carry a price the screen has not shown. */
+  readonly pricesRead: PricesRead
+  /** Reads the figures again, after a read that failed. */
+  readonly onReadPrices: () => void
   /** True when the last save failed. A press refuses rather than sending old prices. */
   readonly saveFailed: () => boolean
   /** True when that save got no answer (`gotNoAnswer`), so it may have committed: the press says so rather than that the prices could not be saved. */
@@ -1222,6 +1234,9 @@ export function SendCard({
   /* A SEND STATUS THAT COULD NOT BE READ HOLDS SEND AND EVERY RESEND: what stands at TCGplayer is unknown. The owed
      take-off presses stay on. */
   const unread = live.unread !== null
+  const stale = pricesRead !== 'read'
+  /* One line says why Send is off, in the one place kept for it: the send status first. */
+  const offLine = unread ? 'Could not read your last sends, so Send is off.' : pricesRead === 'unread' ? 'Could not read your new prices, so Send is off.' : null
   const [rereading, setRereading] = useState(false)
   const reread = async () => {
     setRereading(true)
@@ -1284,7 +1299,11 @@ export function SendCard({
       )
       return
     }
-    if (!settled) return
+    if (pricesRead === 'unread') {
+      setPhase('idle')
+      return
+    }
+    if (!settled || pricesRead !== 'read') return
     const download = intent === 'download'
     setPhase(download ? 'downloading' : 'sending')
     void (async () => {
@@ -1333,7 +1352,7 @@ export function SendCard({
         void refreshLive()
       }
     })()
-  }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, onSent])
+  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, onSent])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -1372,8 +1391,8 @@ export function SendCard({
     press(intent)
   }
   const offered = confirmable(failure)
-  /* The failure's own Try again repeats the press that failed: only a send is held. */
-  const retryHeld = unread && intent === 'send'
+  /* The failure's own Try again repeats the press that failed: an unread send status holds a send alone. */
+  const retryHeld = (unread && intent === 'send') || stale
   /* ONLY THE PRICES THE PRESS LEFT OUT, each at the live price the owner is shown, and no more: the
      rest of the press already went. A price keeps the source and kept tick the left-out note carries. */
   const resendLeft = (rows: readonly RefusedPrice[]) =>
@@ -1427,8 +1446,9 @@ export function SendCard({
   const incomplete = blocking !== null
   const busy = phase !== 'idle' || running || taking !== null
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy and no price change the press could
-     only be refused, so it is disabled until a copy is ready. */
-  const empty = copies === 0 && priceChanges.length === 0 && listed.length === 0
+     only be refused, so it is disabled until a copy is ready. A held card not yet in Review is the
+     exception: the refused send is what puts it there. */
+  const empty = copies === 0 && priceChanges.length === 0 && listed.length === 0 && !heldToQueue
   /* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313: a press changes what is on the
      screen, never where the rest of it is). Its label named the live copies on two lines at a
      phone width and became one short line under the finger, so the sticky bar shrank and the
@@ -1537,8 +1557,8 @@ export function SendCard({
           icon="send"
           className="pricing-emit send-press send-press-wide"
           busy={phase === 'sending' || phase === 'waiting' || running}
-          disabled={busy || empty || incomplete || unread}
-          aria-describedby={[incomplete ? whyId : null, unread ? unreadId : null].filter(Boolean).join(' ') || undefined}
+          disabled={busy || empty || incomplete || unread || stale}
+          aria-describedby={[incomplete ? whyId : null, offLine !== null ? unreadId : null].filter(Boolean).join(' ') || undefined}
           onClick={() => press('send')}
         >
           {label}
@@ -1575,13 +1595,13 @@ export function SendCard({
           Refresh
         </Button>
         <UnreadSlot>
-          {unread ? (
+          {offLine !== null ? (
             <>
               <Icon name="alert" size={16} />
               <span id={unreadId} className="send-why">
-                Could not read your last sends, so Send is off.
+                {offLine}
               </span>
-              <Button size="sm" icon="refresh" busy={rereading} disabled={rereading} onClick={() => void reread()}>
+              <Button size="sm" icon="refresh" busy={unread && rereading} disabled={unread && rereading} onClick={unread ? () => void reread() : onReadPrices}>
                 Try Again
               </Button>
             </>
@@ -1609,7 +1629,7 @@ export function SendCard({
             <input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} />
             <span>Split in two files at the floor</span>
           </label>
-          <Button icon="download" busy={phase === 'downloading'} disabled={busy} onClick={() => press('download')}>
+          <Button icon="download" busy={phase === 'downloading'} disabled={busy || stale} onClick={() => press('download')}>
             {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): `busy` draws the
                 spinner, and the status line above says what it is doing. */}
             {split ? 'Write the two files' : 'Write the file'}
@@ -1632,7 +1652,7 @@ export function SendCard({
       <PricesList prices={[...priceChanges, ...listed]} moves={liveMoves} cards={cards} />
 
       {offered.length > 0 ? (
-        <ResendPrices rows={offered} busy={busy} held={unread} onSend={() => resend(offered)} />
+        <ResendPrices rows={offered} busy={busy} held={unread || stale} onSend={() => resend(offered)} />
       ) : failure === null ? null : expired !== null ? (
         <SignInNotice
           signIn={signIn}
@@ -1734,7 +1754,7 @@ export function SendCard({
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TookOff taken={standing.taken_off} download={false} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}
           {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && movedLeft(standing).length > 0 ? (
-            <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread} onSend={() => resendLeft(movedLeft(standing))} />
+            <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread || stale} onSend={() => resendLeft(movedLeft(standing))} />
           ) : null}
           {sent !== null && sent.stamp === standing.stamp && movedLeft(standing, true).length > 0 ? (
             <ResendPrices leftOut rows={movedLeft(standing, true)} busy={busy} />

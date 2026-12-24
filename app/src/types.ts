@@ -2499,6 +2499,9 @@ export type PricingSku = {
    *  nothing auditing the two against each other — the drift D16 exists to catch. The
    *  client performs no arithmetic on money and none on the cap either (D59). */
   nothing_to_add: string | null
+  /** True while a copy held for a disputed read is not yet in Review: a send puts it there, so Send stays on with no
+   *  copy ready. Only the pricing worklist answers it. */
+  held_to_queue?: boolean
   /** The engine's own call on this new copy (`suggest.review` for a listing that is not live):
    *  `needs_you` with no market price or a rule price at or above the value line, else `at_rule`.
    *  Only the pricing worklist answers it; a run's own table does not. The tests also state `suggested`, the

@@ -278,31 +278,51 @@ _SETTING_WORDS = {
 }
 
 
+def _listed(parts: Sequence[str]) -> str:
+    """"a", "a and b", "a, b and c"."""
+    return "".join(parts) if len(parts) < 2 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
 def _places(resolved_list, inventory) -> str:
     """The boxes these runs hold cards in, by name, as one phrase."""
     boxes = sorted(
         {p.box for one in resolved_list for match in one.matches.values() for p in match.positions}
     )
-    names = [join.said_place(inventory, box) for box in boxes]
-    if len(names) < 2:
-        return "".join(names) or "One batch"
-    return f"{', '.join(names[:-1])} and {names[-1]}"
+    return _listed([join.said_place(inventory, box) for box in boxes]) or "One batch"
 
 
 def _disagreement_sentence(setting: str, book, resolved_by_run, inventory) -> str:
-    """Why runs with different settings cannot go in one file: which setting, and whose."""
-    own = [name for name in resolved_by_run if book.overrides.get(name, {}).get(setting) is not None]
-    own = own or list(resolved_by_run)
-    where = _places([resolved_by_run[name] for name in own], inventory)
+    """Why runs with different settings cannot go in one file: which setting, and whose.
+
+    Runs are grouped by their value, as `pipeline/merge.py` `_agree_policy` compares them. Where one group
+    differs from runs that all take the store's value, that group can go on its own. Otherwise no one group
+    is the odd one, and every run is named."""
+    groups: "OrderedDict[str, List[str]]" = OrderedDict()
+    for name in resolved_by_run:
+        groups.setdefault(merge._token(book.policy_for(name).get(setting)), []).append(name)
+    usual = merge._token(book.policy_for().get(setting))
     word = _SETTING_WORDS.get(setting, "price setting")
-    figures = ""
+
+    def where(names) -> str:
+        return _places([resolved_by_run[name] for name in names], inventory)
+
+    def figure(name) -> str:
+        return pricing.money(book.policy_for(name)[setting])
+
+    end = f"One send takes one {word}, so nothing was sent."
+    if len(groups) == 2 and usual in groups:
+        (own,) = [names for value, names in groups.items() if value != usual]
+        figures = f" ({figure(own[0])} against your {pricing.money(book.policy_for()[setting])})" if setting == "threshold" else ""
+        return (
+            f"The {word} for {where(own)} differs from the rest of this send{figures}. {end} "
+            f"Make them match, or send {where(own)} on its own."
+        )
     if setting == "threshold":
-        theirs = sorted({pricing.money(book.policy_for(name)[setting]) for name in own})
-        figures = f" ({', '.join(theirs)} against your {pricing.money(book.policy_for()[setting])})"
-    return (
-        f"The {word} for {where} differs from the rest of this send{figures}. One send takes one "
-        f"{word}, so nothing was sent. Make them match, or send {where} on its own."
-    )
+        each = _listed([f"{figure(names[0])} for {where(names)}" for names in groups.values()])
+        said = f"The floors on this list differ: {each}."
+    else:
+        said = f"The {word} is not the same for {where(list(resolved_by_run))}."
+    return f"{said} {end} Make them match, or send one batch at a time."
 
 
 def _say_disputed(withheld: List[dict], say) -> None:

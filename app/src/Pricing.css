@@ -313,11 +313,11 @@ span.pricing-thumb { cursor: default; }
   .pricing-list[data-copies='some'] .pricing-row > * { grid-row: 1 / 3; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-id,
   .pricing-list[data-copies='some'] .pricing-refs > .pricing-ref,
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-col-trend { grid-row: 1; }
+  .pricing-list[data-copies='some'] .pricing-row > :is(.pricing-col-range, .pricing-col-trend) { grid-row: 1; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-reason { grid-row: 2; grid-column: item / reason-end; }
   /* A row with no reason gives its second line to the name and figures, so the price source under the
      price on a narrow desk adds no height. */
-  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-trend),
+  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-range, .pricing-col-trend),
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) .pricing-refs > .pricing-ref { grid-row: 1 / 3; }
 }
 .pricing-reason[data-tone='warn'] { color: var(--bn-warn); }
@@ -697,7 +697,7 @@ span.pricing-thumb { cursor: default; }
 /* THE PRESS KEEPS ITS BOX AT A COUNT OF 0, so the line never changes its wrap. Its hit area reaches less far down than a tile's:
    the send press sits under the words and would paint over it. */
 .pricing-figures-parts [data-off] { visibility: hidden; }
-.pricing-figures .pricing-figures-parts .bn-btn.bn-tile-act::after { inset: -14px -8px -8px; }
+.pricing-figures .pricing-figures-parts .bn-btn.bn-tile-act::after { inset: calc(-1 * var(--bn-4)) calc(-1 * var(--bn-2)) calc(-1 * var(--bn-2)); }
 .pricing-value-line { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 /* WHAT TCGPLAYER HOLDS NOW and an arrow, up to the field, on the field's line. The track is `auto`, and every row draws the same
    hidden ghost of the widest price a row shows ("$9,999.99", mono as `.bn-money`), plus the arrow where it is drawn, so the track is
