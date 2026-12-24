@@ -101,6 +101,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # holds an auto-restart and an app build while it is fresh. Here because the server and the pipeline
 # both reach `store.files` and the supervisor already imports it: one path, one writer.
 ACTIVITY_PATH = (".serve", "activity")
+# The supervisor's two notes about an install, which `GET /status` reads: the app build's verdict,
+# and the mark of an owed `pip install`.
+APP_BUILD_PATH = (".serve", "app-build.json")
+PIP_OWED_PATH = (".serve", "pip-owed")
 
 
 def activity_path(root: Path = REPO_ROOT) -> Path:
