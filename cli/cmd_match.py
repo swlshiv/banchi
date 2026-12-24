@@ -164,8 +164,8 @@ class _Session:
         if self.resumed:
             return
         self.resumed = True
-        for directory in sorted(store_files.runs_dir().glob("*-match-sweep-*"), reverse=True)[:1]:
-            run = runs.open_run(directory)
+        run = runs.latest(pattern="*-match-sweep-*")
+        if run is not None:
             keys = list((run.manifest.get("selection") or {}).get("keys") or [])
             cards = store.read().inventory.cards
             held = [k for k in keys if k in cards and cards[k].state != "captured"]
