@@ -1281,6 +1281,37 @@ for (const late of [
   })
 }
 
+/* BETWEEN A READ CHANGE AND THE LANDING OF ITS TABLE the other read's rows stand under the new stamp, so no press is on until it lands. */
+test('no press is on while the table of the read just opened has not landed', async ({ page }) => {
+  await open(page, { answers: RIDES, applyFailure: { status: 503, code: 'store_unavailable' }, applyFailures: 1 })
+  const download = page.getByRole('button', { name: 'Download File' })
+  const send = sendCard(page).locator('.send-press')
+  const tryAgain = sendCard(page).getByRole('button', { name: 'Try again' })
+  await download.click()
+  await expect(tryAgain, 'precondition: the first read holds a failed download').toBeVisible()
+  await goToLoadedRead(page, OTHER)
+
+  const held = gate()
+  let asked = false
+  await page.route(new RegExp(`/pipeline/markdowns/${STAMP}/table$`), async (route) => {
+    asked = true
+    await held.wait
+    await route.fallback()
+  })
+  await page.evaluate((hash) => (window.location.hash = hash), `#/pricing?markdown=${STAMP}`)
+  await expect.poll(() => asked, { message: 'the table of the first read is asked for' }).toBe(true)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  const on = (name: string | RegExp) => sendCard(page).getByRole('button', { name, disabled: false })
+  await expect.soft(page.getByRole('button', { name: 'Download File', disabled: false }), 'Download File is held').toHaveCount(0)
+  await expect.soft(on(/^Send /), 'Send is held').toHaveCount(0)
+  await expect.soft(on('Try again'), 'Try again is held').toHaveCount(0)
+
+  held.end()
+  await expect(download, 'control: once the table lands, the presses are on').toBeEnabled()
+  await expect(send).toBeEnabled()
+  await expect(tryAgain).toBeEnabled()
+})
+
 test('Reload on a read drops the failed press and file link of that read, and keeps those of the other', async ({ page }) => {
   /* Each read writes its file once, then fails: both reads hold a file link and a failed press. */
   await open(page, { answers: RIDES, applyFailure: { status: 503, code: 'store_unavailable' }, applyFailuresFrom: 3 })
@@ -1987,6 +2018,23 @@ test('Mark down fills the rule price to the cent, and Send counts and sends exac
     { sku: '8608464', price: '4.50' },
   ])
   expect(sent.kind).toBeUndefined()
+})
+
+test('U after a mark-down takes the mark-down back, and leaves the price typed before it', async ({ page }) => {
+  await open(page, {
+    skus: [live({ sku: '8608859', name: 'Articuno', proposed: '18.00' }), live({ sku: '8608000', name: 'Kled', standing: 'refused', skip: 'too_young', proposed: null })],
+    counts: { considered: 2, offered: 1, deferred: 0, refused: 1 },
+  })
+  const articuno = page.getByRole('textbox', { name: 'Price for Articuno' })
+  const kled = page.getByRole('textbox', { name: 'Price for Kled' })
+  await kled.fill('3.00')
+  await kled.press('Tab')
+  await page.getByRole('button', { name: 'Mark down 1' }).click()
+  await expect(articuno, 'precondition: the mark-down filled the price').toHaveValue('18.00')
+  await page.locator(`${VIEW} h1`).click() // a key press in a field types, so leave the field first
+  await page.keyboard.press('u')
+  await expect.soft(articuno, 'the newest change was the mark-down, so it is taken back').toHaveValue('')
+  await expect(kled, 'the older typed price stays').toHaveValue('3.00')
 })
 
 test('a card with no market price is never marked down, and leads the list for the owner to price', async ({ page }) => {
