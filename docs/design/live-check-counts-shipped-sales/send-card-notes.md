@@ -77,6 +77,11 @@ measured moves: the Send button, Prices as of, and the press beside Send.
 10. **One move remains, and it is today's.** A receipt that arrives where no receipt was, and a
    waiting receipt that turns short with its card list, grow as they do now, under the Send button.
    The Send button holds (`app/tests/pricing.spec.ts` pins that). Pick: leave it.
+11. **One line for the sends that are not drawn.** An earlier receipt is drawn only when it offers a
+   press. The shipped copies of every receipt the card does not draw are one line under it, with one
+   "Show N Orders" list, one row per order. Gain: the bar stays compact and the worklist stays in
+   view. Loss: the line does not say which send. Pick: this. The mockup shows one receipt and not
+   this line.
 
 ## For the builder
 
@@ -87,7 +92,8 @@ measured moves: the Send button, Prices as of, and the press beside Send.
   what the current case presses. Add a case for the list.
 - Words drawn only to hold a box must stay out of `textContent`, so draw them with CSS `content`.
   A case that reads the card's words would otherwise read a sentence that is not shown. The hidden
-  "Deal with your last send first." appears only after a fetch in this visit, never at first paint.
+  "Deal with your last send first." is drawn only after a fetch that was pressed while that
+  sentence showed, never at first paint.
 - The shipped count is what sits in shipped orders, not the size of the old gap. The two can differ.
 - Say each SKU's shipped copies on one receipt only, the newest that counts it, as `_sku_snapshot`
   does for the offer. Two receipts must not say the same copies twice.
@@ -96,8 +102,8 @@ measured moves: the Send button, Prices as of, and the press beside Send.
   the last send's. The same test picks its title.
 - After a fetch, keep the receipt's rows and lines until the screen is left. A row then reads
   "4 of 4 found". The line "Deal with your last send first." is hidden, not removed.
-- The orders line goes with the green receipt after `app/src/SendCard.tsx` `STANDS_MS`. The copies
-  still count as sold, so no press offers them back. The reminder alone is lost.
+- The last receipt stays while it names shipped copies, past `app/src/SendCard.tsx` `STANDS_MS`.
+  The copies count as sold, so no press offers them back.
 - The fetch belongs in one place. Lift the batch step out of `app/src/Orders.tsx` `runFetch`
   rather than write a second one.
 - An order that cannot be read keeps its copies waiting. It is let go when the order is pasted on
