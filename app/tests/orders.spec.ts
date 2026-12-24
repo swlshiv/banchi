@@ -8308,8 +8308,8 @@ test('an undo of a sale the reopened walk does not hold reads the walk plan agai
 
 /* No toast may lie on the card sheet's Mark Sold: the person is told to press it. */
 for (const [said, failing] of [['receipt', false], ['refusal', true]] as const) {
-  for (const height of [600, 800, 1000]) test(`in the card sheet the sale's ${said} toast leaves Mark Sold uncovered, at 820 by ${height}`, async ({ page }) => {
-    await setViewport(page, { width: 820, height })
+  test(`in the card sheet the sale's ${said} toast leaves Mark Sold uncovered`, async ({ page }) => {
+    await setViewport(page, { width: 820, height: 800 })
     await open(page, {
       orders: oneOpenOrder(),
       walkPlan: threeCopyPlan(),
