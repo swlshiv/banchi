@@ -7,6 +7,7 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import contextlib
+import csv
 import errno
 import json
 import http.client
@@ -3243,6 +3244,205 @@ def _check_shipped_order_old_send(checks: Checks, cards) -> None:
             _open_order(DUNSPARCE_SKU, 1, f"O-MORE-{number}", _from_press(stamp, 1), shipped)
         checks.ok(before > 0, "control: the meter sees the read's statements")
         checks.equal(statements(), before, "FIVE MORE SHIPPED ORDERS ADD NO STATEMENT to the sends read")
+
+
+# ------------------------------------------------------------ a copy an order has bought is not offered
+
+#: Order dates on either side of any live reading a case takes, so no assert reads the real date.
+_ORDERED_BEFORE = "2020-01-01T00:00:00+00:00"
+_ORDERED_AFTER = "2099-01-01T00:00:00+00:00"
+_IN_TRANSIT = "Shipped - In Transit"
+_WAY_ORDER = "O-WAY"
+
+
+def _bought_run(checks: Checks, live: int):
+    """Four Articuno copies in box 3, joined while TCGplayer shows `live` of them."""
+    run_dir, _ = seam_run(checks, _articuno_cards(range(1, 5)), live={ARTICUNO_SKU: live})
+    return run_dir
+
+
+def _bought_row() -> dict:
+    return next(row for row in pipeline_routes.do_pipeline_worklist([])["skus"] if row["sku"] == ARTICUNO_SKU)
+
+
+def _bought_emit(run_dir) -> Tuple[int, str]:
+    """The copies `banchi emit` writes for the Articuno, and what it printed. Nothing to add is exit 1."""
+    from cli import __main__ as entry
+
+    with quiet() as said:
+        entry.main(["emit", str(run_dir.directory)])
+    path = run_dir.path(runs.IMPORT_MERGED)
+    rows = tcgcsv.read_export(path).rows if path.is_file() else []
+    written = sum(int(row[tcgcsv.QUANTITY_COLUMN]) for row in rows if row[tcgcsv.SKU_COLUMN] == ARTICUNO_SKU)
+    return written, said.getvalue()
+
+
+def _bought_send(portal, run_dir, live: int) -> Tuple[int, Optional[str]]:
+    """The copies one press sends for the Articuno while the fresh export shows `live`, and the
+    refusal's text when the press was refused."""
+    portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+    portal["rows"].clear()
+    _, refused = attempt(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+    sent = sum(int(row["AddToQuantity"]) for row in portal["rows"] if row["ProductConditionId"] == ARTICUNO_SKU)
+    return sent, None if refused is None else f"{type(refused).__name__}: {refused}"
+
+
+def check_bought_copies_not_offered(checks: Checks) -> None:
+    """A copy an order has bought is never offered for sale again (D273: open orders count as sold).
+
+    Four copies are on hand. A sale lowers TCGplayer's live figure at once, and the card stands in
+    its box until it is pulled, so on hand less live offers the sold copy back. Each row of the
+    table says what orders stand against the card, and the copies that may still be sent. The
+    worklist, `banchi emit`'s file and the send press answer the same figure. No order claims a
+    certain copy (D212): copies are counted, none is named.
+    """
+    checks.note("")
+    checks.note("BOUGHT COPIES — a copy an order has bought is not offered again")
+    # label, live at TCGplayer, orders (copies, placed at, status), copies to send, copies held for orders
+    open_, shipped = "Pending", _IN_TRANSIT
+    rows = (
+        ("control: no order", 1, (), 3, 0),
+        ("an open order before the reading", 1, ((1, _ORDERED_BEFORE, open_),), 2, 1),
+        ("control: an open order after the reading is still inside TCGplayer's figure", 1,
+         ((1, _ORDERED_AFTER, open_),), 3, 0),
+        ("an open order with no time", 1, ((1, None, open_),), 2, 1),
+        ("an open order whose time cannot be read", 1, ((1, "soon", open_),), 2, 1),
+        ("a shipped order with no pull", 1, ((1, _ORDERED_BEFORE, shipped),), 2, 1),
+        ("control: a shipped order after the reading", 1, ((1, _ORDERED_AFTER, shipped),), 3, 0),
+        ("a shipped order with no time", 1, ((1, None, shipped),), 2, 1),
+        ("control: a canceled order", 1, ((1, _ORDERED_BEFORE, "Canceled"),), 3, 0),
+        ("two orders of one card", 1, ((1, _ORDERED_BEFORE, open_), (1, _ORDERED_BEFORE, shipped)), 1, 2),
+        ("every copy not at TCGplayer is bought", 1, ((3, _ORDERED_BEFORE, open_),), 0, 3),
+        ("more bought than are unsent: never under 0", 1, ((9, _ORDERED_BEFORE, open_),), 0, None),
+    )
+    for label, live, orders, free, held in rows:
+        def place(orders=orders) -> None:
+            for number, (copies, placed_at, status) in enumerate(orders, start=1):
+                _open_order(ARTICUNO_SKU, copies, f"O-{number}", placed_at, status)
+
+        with _case(checks, f"bought, worklist: {label}"), synced_home():
+            _bought_run(checks, live)
+            place()
+            listing = pipeline_routes.do_pipeline_worklist([])
+            row = next(each for each in listing["skus"] if each["sku"] == ARTICUNO_SKU)
+            checks.equal(row["add_to_quantity"], free, f"bought, worklist ({label}): copies that can be sent")
+            checks.equal(row["on_hand"], 4, f"bought, worklist ({label}): an order takes no card off the shelf")
+            checks.equal(
+                sum(chip["unsent"] for chip in listing["roster"]), free,
+                f"bought, worklist ({label}): the run's own count of copies to send",
+            )
+            if held is not None:
+                checks.equal(row.get("bought", 0), held, f"bought, worklist ({label}): the row's `bought` count")
+            if held:
+                named = row.get("bought_orders") or []
+                checks.equal(
+                    (sorted(each["key"] for each in named), sum(each["copies"] for each in named)),
+                    (sorted(order_store.order_key("TCGplayer", f"O-{n}") for n in range(1, len(orders) + 1)), held),
+                    f"bought, worklist ({label}): the row names the orders that hold the copies",
+                )
+            if not free:
+                reason = str(row.get("nothing_to_add") or "")
+                checks.equal(row["at_cap"], True, f"bought, worklist ({label}): the row stands as a row at its limit")
+                checks.ok("bought" in reason.lower(), f"bought, worklist ({label}): the reason says bought", reason)
+                for stale in ("already at TCGplayer", "has left the box"):
+                    checks.ok(stale not in reason, f"bought, worklist ({label}): the reason never says {stale!r}", reason)
+
+        with _case(checks, f"bought, emit: {label}"), synced_home():
+            run_dir = _bought_run(checks, live)
+            place()
+            written, said = _bought_emit(run_dir)
+            checks.equal(written, free, f"bought, emit ({label}): copies in the file\n{said}")
+            if not free:
+                checks.ok("bought" in said.lower(), f"bought, emit ({label}): the left-out card says bought", said)
+                for stale in ("already listed or has left the box", "already holds every copy"):
+                    checks.ok(stale not in said, f"bought, emit ({label}): never says {stale!r}", said)
+
+        with _case(checks, f"bought, send: {label}"), send_portal() as portal, synced_home():
+            run_dir = _bought_run(checks, live)
+            place()
+            sent, refused = _bought_send(portal, run_dir, live)
+            checks.equal(sent, free, f"bought, send ({label}): copies TCGplayer received ({refused})")
+
+    # THE PRESS READS TCGPLAYER AGAIN, so an order placed after the join and before the press is
+    # already off the figure the press reads.
+    with _case(checks, "bought, send: an order between the join and the press"), send_portal() as portal, synced_home():
+        run_dir = _bought_run(checks, 1)
+        _open_order(ARTICUNO_SKU, 1, "O-BETWEEN", clock.iso(datetime.now(timezone.utc)), open_)
+        sent, refused = _bought_send(portal, run_dir, 1)
+        checks.equal(sent, 2, f"bought, send (between): copies TCGplayer received ({refused})")
+
+    _check_bought_ways_out(checks)
+
+    # THE PRICE CHANGE STILL GOES when the orders leave no copy to add.
+    with _case(checks, "bought, send: a price change with every copy bought"), send_portal() as portal, synced_home():
+        run_dir = _bought_run(checks, 1)
+        _open_order(ARTICUNO_SKU, 3, "O-ALL", _ORDERED_BEFORE, open_)
+        book = corpus.Corpus.read()
+        book.answers[ARTICUNO_SKU] = corpus.Answer(value="24.00")
+        book.write()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        was = str(next(iter(csv.DictReader(portal["live"].decode("utf-8-sig").splitlines())))[tcgcsv.PRICE_COLUMN])
+        _, refused = attempt(lambda: send_routes.do_send({
+            "runs": [run_dir.name],
+            "confirm": True,
+            "prices": [{"sku": ARTICUNO_SKU, "price": "24.00", "was": was}],
+        }))
+        got = {row["ProductConditionId"]: (row["AddToQuantity"], row["MyPrice"]) for row in portal["rows"]}
+        checks.equal(got, {ARTICUNO_SKU: ("0", "24.00")}, f"bought: the price goes with no copy added ({refused})")
+
+
+def _check_bought_ways_out(checks: Checks) -> None:
+    """A wrong hold is lifted by what already exists, at once, and undoing that puts it back."""
+    line = {"source": "TCGplayer", "number": _WAY_ORDER, "sku": ARTICUNO_SKU}
+    target = {"box": 3, "index": 1}
+
+    def close(reason):
+        return (
+            lambda: capture_server.do_order_close({"lines": [line], "reason": reason}),
+            lambda: capture_server.do_order_close({"lines": [line], "undo": True}),
+        )
+
+    def pull():
+        with Store().write() as snapshot:  # a pull is recorded against the card's capture id
+            snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-1"
+        capture_server.do_order_pull({**line, "targets": [dict(target, cid=cid_at(3, 1))]})
+
+    def put_back():
+        capture_server.do_order_pull({"undo": True, "targets": [dict(target, cid=cid_at(3, 1))]})
+
+    # label, status, (the act, its undo), after the act: (copies to send, on hand)
+    ways = (
+        ("cancelled or refunded", "Pending", close(order_store.CLOSE_NOT_SHIPPING), (3, 4)),
+        ("shipped elsewhere", _IN_TRANSIT, close(order_store.CLOSE_SHIPPED_ELSEWHERE), (3, 4)),
+        ("recorded by hand", "Pending", (
+            lambda: capture_server.do_order_fill({**line, "count": 1, "reason": order_store.FILL_OFF_SYSTEM}),
+            lambda: capture_server.do_order_fill({**line, "count": 1, "undo": True}),
+        ), (3, 4)),
+        # The pulled card leaves the shelf, and TCGplayer still holds the one copy it held.
+        ("pulled, on an open order", "Pending", (pull, put_back), (2, 3)),
+        ("pulled, on a shipped order", _IN_TRANSIT, (pull, put_back), (2, 3)),
+    )
+
+    def figures() -> tuple:
+        row = _bought_row()
+        return row["add_to_quantity"], row["on_hand"], row.get("bought", 0)
+
+    for label, status, (act, undo), (free, on_hand) in ways:
+        with _case(checks, f"bought, way out: {label}"), synced_home():
+            _bought_run(checks, 1)
+            _open_order(ARTICUNO_SKU, 1, _WAY_ORDER, _ORDERED_BEFORE, status)
+            checks.equal(figures(), (2, 4, 1), f"bought ({label}): held while the line owes the copy")
+            act()
+            checks.equal(figures(), (free, on_hand, 0), f"bought ({label}): the count of held copies falls at once")
+            undo()
+            checks.equal(figures(), (2, 4, 1), f"bought ({label}): undo holds the copy again")
+
+    # ONE SALE IS TAKEN OFF ONCE: a card marked sold by hand is the shipped order's own copy.
+    with _case(checks, "bought: a shipped copy marked sold by hand"), synced_home():
+        _bought_run(checks, 1)
+        _open_order(ARTICUNO_SKU, 1, _WAY_ORDER, _ORDERED_BEFORE, _IN_TRANSIT)
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        checks.equal(figures(), (2, 3, 0), "control: a copy marked sold by hand is not held a second time")
 
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:
@@ -9521,6 +9721,7 @@ CHECKS = (
     check_send_sold_after_check,
     check_send_snapshot_lagging_then_newer,
     check_send_snapshot_open_order,
+    check_bought_copies_not_offered,
     check_send_snapshot_reading_before_wait,
     check_send_snapshot_rise_before_press,
     check_send_snapshot_shared_sku,
