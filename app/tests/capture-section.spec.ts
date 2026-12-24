@@ -2634,6 +2634,14 @@ test('an S behind a card that was not recorded says that no section was started'
   await dropS(page, wire)
   await expect(page.locator('.capture-section-note'), 'S was dropped with no word').toContainText('No section was started')
   expect(wire.opens).toEqual([])
+  // No card stands behind that S: the card the note asks for, then one that goes on without the S.
+  await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  const posts = capturePosts(page)
+  await captureLands(page, posts)
+  await expect(sectionNoteLine(page), 'the card the note asks for ended the ask').toContainText('Capture that card, then press S again.')
+  await captureLands(page, posts)
+  await expect(sectionNoteLine(page), 'S is still asked for after he went on without it').toHaveCount(0)
 })
 
 test('a U pressed while such an S waits deletes nothing', async ({ page }) => {
@@ -3081,6 +3089,10 @@ test('a second S refused because the section moved stops for the card behind the
   await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(stageWarn(page), "the answered stop dropped its own card from the count").toContainText('2 cards passed and were not saved')
+  await expect(sectionNoteLine(page), 'the note asks for a section that is chosen already').toContainText(
+    '2 cards were not saved. Press S, then capture those cards.',
+  )
+  await expect(sectionNoteLine(page)).not.toContainText('Choose a section')
 })
 
 test('a card of another box, pressed while an S is still out, is saved there when the S fails', async ({ page }) => {
