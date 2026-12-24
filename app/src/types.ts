@@ -2968,6 +2968,9 @@ export type RunFile = {
   is_import: boolean
 }
 
+/** A run that holds cards a re-check moved out of Review, with how many of its cards left. */
+export type MovedRun = RunSummary & { left: number }
+
 export type RunSummary = {
   run: string
   path: string
@@ -3145,7 +3148,7 @@ export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'una
 
 /** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
- *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) an unadopted one; `cause` ("" where none was kept), `has_product` and the card's own
+ *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) and `game_id` an unadopted one;`cause` ("" where none was kept), `has_product` and the card's own
  *  `name`, `set` and `number` ride a set-aside one. */
 export type MatchSweepCard = {
   key: string
@@ -3162,6 +3165,7 @@ export type MatchSweepCard = {
   number?: string
   accept?: string
   game?: string
+  game_id?: string
   cause?: string
   has_product?: boolean
 }

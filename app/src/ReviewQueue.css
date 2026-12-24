@@ -1212,6 +1212,25 @@
 .review-recheck-safe .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-ink-4); }
 .review-recheck-safe strong { color: var(--bn-ink-2); font-weight: 700; }
 
+/* One link for each run that holds moved cards. The whole row is the press. */
+.review-recheck-runs p { margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+.review-recheck-runs ul { list-style: none; margin: var(--bn-2) 0 0; padding: 0; border-block-start: 1px solid var(--bn-line); }
+.review-recheck-runs li { border-block-end: 1px solid var(--bn-line); }
+.review-recheck-runs a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bn-3);
+  min-block-size: 40px;
+  padding: var(--bn-1);
+  font-size: var(--bn-fs-md);
+  color: var(--bn-ink);
+}
+.review-recheck-runs a:hover { box-shadow: inset 0 0 0 100vmax var(--bn-hover); }
+.review-recheck-runs a:focus-visible { outline-offset: -2px; }
+.review-recheck-runs a > span:first-child { text-decoration: underline; }
+.review-recheck-runs-count { flex: none; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+
 .review-recheck-status {
   display: flex;
   align-items: center;

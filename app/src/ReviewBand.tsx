@@ -192,22 +192,27 @@ export function ReviewBand({
     if (kind === 'matched') return (answer.matched_keys ?? []).filter((key) => !inReview.has(key)).join(',')
     return String(answer[kind] ?? 0)
   }
-  const openSheet = async (kind: MatchSweepDetail) => {
-    setShown(true)
+  /* The sheet's one read. It opens nothing and writes nothing over another count's sheet, so one that answers after
+     the person has closed the sheet, or opened another, moves nothing. */
+  const readSheet = async (kind: MatchSweepDetail) => {
     setAgain(true)
-    if (sheet === null || sheet.kind !== kind) setSheet({ kind, cards: null, failed: false, sig: '', on: false })
     try {
       const answer = await getMatchSweep([...(keys ?? [])], kind)
       /* The box number is the key's own first part: the wire need not repeat it. */
       const cards = (answer.cards ?? [])
         .filter((card) => kind !== 'matched' || !inReview.has(card.key))
         .map((card) => ({ ...card, box: Number(card.key.split('/')[0]) }))
-      setSheet({ kind, cards, failed: false, sig: sigOf(kind, answer), on: answer.on })
+      setSheet((now) => (now !== null && now.kind !== kind ? now : { kind, cards, failed: false, sig: sigOf(kind, answer), on: answer.on }))
     } catch {
-      setSheet((now) => (now !== null && now.kind === kind && now.cards !== null ? now : { kind, cards: null, failed: true, sig: '', on: false }))
+      setSheet((now) => (now !== null && (now.kind !== kind || now.cards !== null) ? now : { kind, cards: null, failed: true, sig: '', on: false }))
     } finally {
       setAgain(false)
     }
+  }
+  const openSheet = async (kind: MatchSweepDetail) => {
+    setShown(true)
+    if (sheet === null || sheet.kind !== kind) setSheet({ kind, cards: null, failed: false, sig: '', on: false })
+    await readSheet(kind)
   }
   const moved = sheet !== null && sheet.cards !== null && sheet.sig !== sigOf(sheet.kind, sweep)
   const press = (kind: 'matched' | 'paid' | 'unread') => ({
@@ -298,7 +303,7 @@ export function ReviewBand({
         moved={moved}
         busy={again}
         readerOn={sheet?.on === true}
-        onAgain={() => sheet !== null && void openSheet(sheet.kind)}
+        onAgain={() => sheet !== null && void readSheet(sheet.kind)}
       />
       <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Paused" icon="alert" className="review-band-sheet">
         <p className="rbs-pointer">The store could not be used because {why.cause}. The free reader tries again by itself.</p>

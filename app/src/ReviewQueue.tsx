@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { PositionLabel } from './PositionLabel'
 import type {
   AnswerResult,
@@ -15,6 +15,7 @@ import type {
   StandDownReason,
   CardAim,
   RunSummary,
+  MovedRun,
 } from './types'
 import type { Failure } from './server'
 import {
@@ -75,6 +76,7 @@ import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './R
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { money } from './money'
+import { count as nounCount } from './kit/dataRules'
 import { sinceText } from './dates'
 import { runBoxLabel } from './runScope'
 import { whenLabel } from './RunsStage'
@@ -856,6 +858,7 @@ export function ReviewQueue() {
     setRunsOpen(true)
   }, [])
   const closeRuns = useCallback(() => setRunsOpen(false), [])
+  const openOneRun = useCallback((run: string) => openRuns(false, run), [openRuns])
 
   /* THE STRIP: "Identify N cards, ~$X" (D291). N IS ONE LIST, AND EVERY HALF READS IT: the
    * count, the estimate, the "Identify now" spend. The list is `POST /pipeline/waiting` over the
@@ -1835,7 +1838,7 @@ export function ReviewQueue() {
         )}
       </div>
 
-      <QueueRefresh open={recheckOpen} onClose={closeRecheck} onWrote={reload} />
+      <QueueRefresh open={recheckOpen} onClose={closeRecheck} onWrote={reload} onOpenRun={openOneRun} />
 
       {/* D291: every Runs capability, reachable from here. Mounted only
           while open (`Sheet`'s own `useLeave`), so its GET /boxes and GET /pipeline/runs
@@ -3063,19 +3066,10 @@ function Waiting({
 
 // ------------------------------------------------------- the store-wide re-check (a sheet)
 
-/** The runs that hold the cards a re-check moved, each named as the run list names its row (its box and its age). Runs
- *  that read the same are said once, with their number. */
-function runsSaid(runs: readonly RunSummary[]): string {
-  if (runs.length === 0) return ''
-  const names = new Map<string, number>()
-  for (const row of runs) {
-    const when = whenLabel(row.updated_at ?? row.created_at)
-    const name = `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
-    names.set(name, (names.get(name) ?? 0) + 1)
-  }
-  const said = [...names].map(([name, n]) => (n === 1 ? name : `${name} (${n} runs)`))
-  const more = said.length > 3 ? `; and ${said.length - 3} more` : ''
-  return ` ${runs.length === 1 ? 'Its run' : 'Their runs'}: ${said.slice(0, 3).join('; ')}${more}.`
+/** A run named as the run list names its row: its box and its age. */
+function runName(row: RunSummary): string {
+  const when = whenLabel(row.updated_at ?? row.created_at)
+  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
 }
 
 /* EVERY WAITING CARD, PUT BACK THROUGH THE LADDER — `POST /queues/refresh`, reachable from
@@ -3106,15 +3100,20 @@ function QueueRefresh({
   open,
   onClose,
   onWrote,
+  onOpenRun,
 }: {
   readonly open: boolean
   readonly onClose: () => void
   /** The screen's own queue re-read, pressed once a write has landed. */
   readonly onWrote: () => void
+  /** Opens one run over this sheet, which stays with the other runs on it. */
+  readonly onOpenRun: (run: string) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
   const [wrote, setWrote] = useState(false)
+  /** The runs that hold the cards the write moved out of Review. */
+  const [moved, setMoved] = useState<readonly MovedRun[]>([])
   /** The command's own exit code when it refused; null while it has not. */
   const [refused, setRefused] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -3129,10 +3128,11 @@ function QueueRefresh({
         setWrote(answer.ok && answer.wrote)
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
+          setMoved(answer.runs ?? [])
           const next =
             answer.left === 0
               ? ''
-              : ` To give each a product and a price, open Runs, open its run and press Fetch from TCGplayer.${runsSaid(answer.runs ?? [])}`
+              : ' To give each a product and a price, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
@@ -3165,8 +3165,17 @@ function QueueRefresh({
     setWrote(false)
     setRefused(null)
     setFailure(null)
+    setMoved([])
     void send(false)
   }, [open, send])
+
+  /* The link stays a link, and a plain press opens the run over this sheet: following the address would draw Review
+     again and lose the other runs' links. A modified press is the browser's own. */
+  const openHere = (event: MouseEvent<HTMLAnchorElement>, run: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onOpenRun(run)
+  }
 
   /* The press that writes exists only while there is a preview to have read and nothing has
      been written yet. A refusal takes it away too: the write would refuse identically, and
@@ -3202,14 +3211,14 @@ function QueueRefresh({
       }
     >
       <div className="review-recheck-body">
-        <span className="bn-eyebrow review-fact-multi">
+        <span className="bn-eyebrow">
           <span>Store-wide</span>
           <span>free</span>
         </span>
         <p className="review-recheck-says">
           Re-resolves every waiting card against the current export. A card it can place
-          leaves Review. To give it a product and a price, open Runs, open its run and press
-          Fetch from TCGplayer. The rest stay, often with a better reason.{' '}
+          leaves Review. To give it a product and a price, open Runs, open its run, open its
+          Match step and press Fetch from TCGplayer. The rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
         </p>
@@ -3268,6 +3277,20 @@ function QueueRefresh({
               <Notice tone="info" title="Preview — nothing written yet">
                 Read what would move, then apply it below.
               </Notice>
+            )}
+            {moved.length === 0 ? null : (
+              <div className="review-recheck-runs">
+                <p>Open each run below, open its Match step and press Fetch from TCGplayer.</p>
+                <ul>
+                  {moved.map((row) => (
+                    <li key={row.run}>
+                      <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
+                        <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             <LogWell
               text={report}

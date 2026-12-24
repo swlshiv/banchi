@@ -92,6 +92,7 @@ import type {
   RunStepResult,
   TcgSets,
   RunSummary,
+  MovedRun,
   IngestResult,
   OrderIngestOrder,
   OrderName,
@@ -2958,16 +2959,17 @@ export async function reconcileLive(
  * AN ANSWERED ENTRY IS NEVER RE-QUEUED. `store/queues.py:upsert` refuses a cleared position
  * and `release` refuses to drop one, so D28's undo stays the only door back out of an answer.
  *
- * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them.
+ * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them,
+ * each with its own `left`.
  */
 export async function refreshQueues(
   options: { write?: boolean } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: RunSummary[] }> {
+): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }> {
   return (await request('/queues/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ write: Boolean(options.write) }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: RunSummary[] }
+  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }
 }
 
 /* ------------------------------------------------- the stale-listing markdown (D100) */
@@ -4065,6 +4067,16 @@ export async function getExportScope(
     `/pipeline/runs/${encodeURIComponent(name)}/scope${tail === '' ? '' : `?${tail}`}`,
     NO_CACHE,
   )) as ExportScope
+}
+
+/** Fetch one game's whole TCGplayer price list, with no run: the press on the matched-but-not-filed
+ *  sheet. FREE. A list already taken today is reused. */
+export async function fetchGameExport(game: string): Promise<{ ok: boolean; game: string; rows: number; reused: boolean }> {
+  return (await request(`/pipeline/games/${encodeURIComponent(game)}/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })) as { ok: boolean; game: string; rows: number; reused: boolean }
 }
 
 export async function fetchExport(

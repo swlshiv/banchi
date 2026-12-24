@@ -185,7 +185,8 @@ def refresh(args, say) -> int:
         say("                   the ladder settles these against a current catalog,")
         say("                   so these cards leave Review.")
         say("                   To give each a product and a price, open Runs,")
-        say("                   open its run and press Fetch from TCGplayer.")
+        say("                   open its run, open its Match step and press")
+        say("                   Fetch from TCGplayer.")
         for change in plan.resolved[:12]:
             say(f"    {change.describe}")
         if len(plan.resolved) > 12:

@@ -94,6 +94,7 @@
     GET    /pipeline/runs/<name>/pricing   the per-SKU pricing table and this run's answers
     GET    /pipeline/runs/<name>/scope    what a fetch would ask TCGplayer for, and why
     POST   /pipeline/runs/<name>/export   fetch this run's Filtered Export from TCGplayer
+    POST   /pipeline/games/<game>/export  fetch one game's whole price list, with no run
     GET    /pipeline/runs/<name>/history   what one SKU has been selling for. Public hosts
     GET    /pipeline/runs/<name>/trends    many SKUs' shape at once, for the row strip
     GET    /pipeline/products/<sku>/history   one product's market history, addressed by the
@@ -241,7 +242,8 @@ refused. The argument, the allowlist and the environment variable that extends i
 THE REASON IT USED TO GIVE FOR THAT IS NOW FALSE, AND IT IS CORRECTED RATHER THAN LEFT
 STANDING (D65). This sentence read "there are no credentials in this product and this adds
 none", and the first half was deleted by a change made later: `server/tcg_export.py` reads a
-TCGplayer session cookie out of `.env` and `POST /pipeline/runs/<name>/export` spends it. A
+TCGplayer session cookie out of `.env` and `POST /pipeline/runs/<name>/export` spends it, as
+does `POST /pipeline/games/<game>/export`. A
 premise quietly falsified by a later change, with its conclusion left in place, is the
 failure D41 records for a comment that had outlived a layout — and here it would understate
 what this gate is for, by telling a reader there is nothing behind it worth reaching.
@@ -737,6 +739,8 @@ _RUN_PRICING_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/pricing$")
 # site is what keeps this route from being refused as `no_such_step` — the same care every
 # GET-only sibling below needs, and the reason they are declared together.
 _RUN_EXPORT_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/export$")
+# The same fetch with no run: one game's whole price list.
+_GAME_EXPORT_RE = re.compile(r"^/pipeline/games/([A-Za-z0-9._-]+)/export$")
 # D145's rescue, offered from a screen. Matched before `_RUN_STEP_RE` for `_RUN_EXPORT_RE`'s
 # own reason: `rescue` is `[a-z]+` too, and the more specific pattern has to read first.
 _RUN_RESCUE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/rescue$")
@@ -18144,6 +18148,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.OK,
                     pipeline_routes.do_pipeline_export(match.group(1), self._body()),
                 )
+            match = _GAME_EXPORT_RE.match(path)
+            if match:
+                # The not-filed sheet's press: one game's whole price list, where no run exists.
+                return self._json(HTTPStatus.OK, pipeline_routes.do_game_export(match.group(1)))
             # D145's repair, offered from a screen. Before `_RUN_STEP_RE`, whose `[a-z]+`
             # would otherwise match `rescue` and refuse it as a step that does not exist —
             # the same hazard `/export` above it carries and the same remedy.

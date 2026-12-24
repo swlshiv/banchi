@@ -1,17 +1,19 @@
 import { useMemo, useState } from 'react'
 import type { MatchSweepCard, MatchSweepDetail } from './types'
-import { previewUrl } from './server'
+import { describeFailure, failureTone, fetchGameExport, previewUrl, serverDidNotAnswer, type Failure } from './server'
 import { titleCase } from './CardHero'
 import { NO_REASON, NO_REASON_OFF, TURN_ON_READER, unreadGroup } from './reasons'
-import { Button, EmptyState, Loading, Sheet, Slot } from './kit'
+import { Button, EmptyState, Loading, Notice, Sheet, Slot } from './kit'
+import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import './ReviewBandSheet.css'
 
 /* THE REVIEW BAND'S SHEETS (`docs/specs/identify-engine-pick.md`, section 10). One sheet per count: waiting for a paid look
  * (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched but not filed (by
  * set), the cards that need a set named (by box) and the set-aside cards (by whether each keeps a product). A sheet's ROWS are a SNAPSHOT taken at open (D313, D181): when the band's count later differs it says so in a held
  * line and offers "Show it again", and never rewrites its rows. Its TITLE COUNT is the one exception (D313): it follows the
- * band's live count. It builds no fix. It points at the free fix the app already has,
- * and a row press goes to the card's own place on Inventory, where the claim and the set hint are corrected.
+ * band's live count. It points at the free fix the app already has, and builds one press of its own: the not-filed sheet
+ * fetches a game's price list (`PriceLists`). A row press goes to the card's own place on Inventory, where the claim and
+ * the set hint are corrected.
  *
  * A GROUP SHOWS ITS FIRST 50 ROWS, then "Show 50 more", so a 2,000-card group paints 50 photographs. */
 
@@ -219,6 +221,63 @@ function GroupView({ group, kind, readerOn }: { readonly group: Group; readonly 
   )
 }
 
+/* ONE PRESS PER GAME. A run's own fetch needs a run, and a game's first cards have none: a run over cards that hold a
+   free answer has nothing to send, so none starts. The press fetches the game's list and the free reader files them. */
+function PriceLists({ cards, onFetched }: { readonly cards: readonly MatchSweepCard[]; readonly onFetched: () => void }) {
+  const games = new Map(cards.flatMap((card) => (card.game_id === undefined ? [] : [[card.game_id, card.game ?? card.game_id] as const])))
+  const [busy, setBusy] = useState<string | null>(null)
+  const [here, setHere] = useState<ReadonlySet<string>>(new Set())
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const signIn = useSignIn(expired, expired !== null)
+  const fetchList = async (game: string) => {
+    setBusy(game)
+    setFailure(null)
+    try {
+      await fetchGameExport(game)
+      setHere((was) => new Set(was).add(game))
+      onFetched()
+    } catch (err) {
+      setFailure(describeFailure(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <div className="rbs-lists">
+      {[...games].map(([game, name]) =>
+        here.has(game) ? (
+          <p key={game} className="rbs-list-here" role="status">
+            The {name} price list is here.
+          </p>
+        ) : (
+          <Button key={game} size="sm" icon="refresh" busy={busy === game} disabled={busy !== null} onClick={() => void fetchList(game)}>
+            Fetch {name} Price List
+          </Button>
+        ),
+      )}
+      {failure === null ? null : expired !== null ? (
+        <SignInNotice
+          signIn={signIn}
+          compact={false}
+          title="The TCGplayer sign-in has expired, so the price list was not fetched."
+          code={expired.code}
+          detail={expired.message}
+        />
+      ) : (
+        <Notice
+          tone={failureTone(failure)}
+          title={serverDidNotAnswer(failure) ? 'The app got no answer about the price list.' : 'The price list was not fetched.'}
+          code={failure.code}
+          detail={failure.message}
+        >
+          Press the button to try again.
+        </Notice>
+      )}
+    </div>
+  )
+}
+
 export function BandSheet({
   open,
   onClose,
@@ -279,13 +338,14 @@ export function BandSheet({
         <>
           {kind === 'unhinted' ? <p className="rbs-pointer">Name the set on the card.</p> : null}
           {kind === 'unadopted' ? (
-            <p className="rbs-pointer">
-              Each waits for a TCGplayer price list of its whole game. To get one, open a run of that game on{' '}
-              <a href="#/runs">Runs</a>, open its Match step, press Options, pick Every set in the category, then press Fetch from
-              TCGplayer. {readerOn ? 'The free reader then files it by itself.' : `${TURN_ON_READER} to file it then.`} If the game
-              has no run yet, start a run over these cards on Runs. If the set named on a card is wrong, press its row to
-              correct it.
-            </p>
+            <>
+              <p className="rbs-pointer">
+                Each waits for a TCGplayer price list of its whole game. Fetch each game’s list below.{' '}
+                {readerOn ? 'The free reader then files it by itself.' : `${TURN_ON_READER} to file it then.`} If the set named
+                on a card is wrong, press its row to correct it.
+              </p>
+              <PriceLists cards={cards} onFetched={onAgain} />
+            </>
           ) : null}
           {groups.map((group) => (
             <GroupView key={group.key} group={group} kind={kind} readerOn={readerOn} />

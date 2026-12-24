@@ -13,6 +13,11 @@
 .rbs-pointer { margin: var(--bn-1) 0 var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink-3); }
 .rbs-pointer a { color: var(--bn-ink-2); text-decoration: underline; }
 
+/* The not-filed sheet's presses, one per game. A fetched list's line holds its button's height (D313). */
+.rbs-lists { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); margin-block-end: var(--bn-4); }
+.rbs-lists .bn-notice { align-self: stretch; }
+.rbs-list-here { display: flex; align-items: center; min-block-size: var(--bn-control-h-sm); margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+
 .rbs-list { list-style: none; margin: var(--bn-2) 0 0; padding: 0; display: flex; flex-direction: column; border-block-start: 1px solid var(--bn-line); }
 .rbs-row { border-block-end: 1px solid var(--bn-line); }
 .rbs-row-link {

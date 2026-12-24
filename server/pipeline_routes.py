@@ -115,7 +115,7 @@ import sys
 import contextvars
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass, fields as dataclass_fields
 from decimal import Decimal
 from http import HTTPStatus
@@ -1341,6 +1341,7 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
             row.update(said.get(key, {"name": "", "set": "", "number": "", "accept": "baseline"}))
             if detail == "unadopted":
                 row["game"] = str((game_registry.get(game) or {}).get("display") or game)
+                row["game_id"] = game  # what the sheet's price list press names (`do_game_export`)
         elif detail == "aside":
             row.update(said.get(key, {}), cause=causes.get(key, ""))
         rows.append(row)
@@ -5400,9 +5401,9 @@ def do_queue_refresh(payload: dict) -> dict:
     names what it would change, what it refuses and why, and a structured summary here would
     be a second description of it to keep in step.
 
-    A WRITE ALSO ANSWERS `left`, how many cards left Review, and `runs`, the runs that hold them, so
-    the screen can name the run to open. Read off the queues before and after: a released entry is
-    gone, and an answered or moved one is not.
+    A WRITE ALSO ANSWERS `left`, how many cards left Review, and `runs`, the runs that hold them, each
+    with its own `left`, so the screen can link each run to open. Read off the queues before and after:
+    a released entry is gone, and an answered or moved one is not.
     """
     argv = [str(BANCHI), "queue", "refresh"]
     write = bool(payload.get("write"))
@@ -5418,10 +5419,12 @@ def do_queue_refresh(payload: dict) -> dict:
         left = before - set(after.review.entries) - set(after.parked.entries)
         cards = after.inventory.cards
         names = _box_names()
-        runs = sorted({cards[key].run for key in left if key in cards and cards[key].run})
+        moved = Counter(cards[key].run for key in left if key in cards and cards[key].run)
         answer["left"] = len(left)
         answer["runs"] = [
-            _summary(files.runs_dir() / run, names) for run in runs if (files.runs_dir() / run / run_files.MANIFEST).is_file()
+            {**_summary(files.runs_dir() / run, names), "left": moved[run]}
+            for run in sorted(moved)
+            if (files.runs_dir() / run / run_files.MANIFEST).is_file()
         ]
     return answer
 
@@ -9742,6 +9745,137 @@ def _too_large_sentence(asked: Optional[dict]) -> str:
     )
 
 
+def _covering_export(scope: "tcg_export.Scope", asked: dict, *, refresh: bool = False) -> Tuple[Path, float, bool, bool]:
+    """The game's file that answers `scope`, as `(path, age in seconds, fresh, reused)`: today's
+    covering one, or one fetched now and kept in the game's own directory. `fresh` says this press
+    wrote the file, so a refusal may delete it."""
+    game = str(asked["game"])
+    store_dir = _exports_dir(game)
+    store_dir.mkdir(parents=True, exist_ok=True)
+
+    # ------------------------------------------------ THE REQUEST THAT IS NOT SENT
+    #
+    # A PRESS WHOSE GAME ALREADY HOLDS A COVERING, RECENT EXPORT OPENS NO SOCKET. This is the
+    # saving, and it is the one thing here that no assertion over the OUTPUT can see: a reuse
+    # and a fetch answer with the same file, the same figures and the same join.
+    # The measurement it is built for is on the owner's store — seven presses over nine
+    # minutes re-joining one store, five of them eighteen seconds apart, every one of them
+    # asking TCGplayer for bytes the machine already had.
+    #
+    # `refresh: true` FORCES THE SOCKET OPEN, and the receipt says `reused` with the file's
+    # age either way. An operator who means to take a new reading must be able to, and one
+    # who did not mean to must be able to see that they did not.
+    held = None if refresh else _reusable(game, scope)
+    if held is not None:
+        # THE MTIME IS NOT TOUCHED HERE, AND THAT IS THE DIFFERENCE BETWEEN THIS ARM AND THE
+        # DEDUPE ARM OF `_keep_export`. `describe_source` reads an export's OBSERVATION TIME off
+        # its mtime, and `Listing.live_reading` weighs that against the store's own stamps. A
+        # re-fetch of identical bytes really is a fresh observation and is touched; a reuse
+        # observed nothing, and touching it would date a reading that was never taken —
+        # letting a stale export outrank a newer sale.
+        return held[0], held[1], False, True
+    try:
+        body = tcg_export.fetch(scope)
+    except tcg_export.FetchRefusal as caught:
+        # A BAD GATEWAY AND NOT A 500. The failure is at TCGplayer or in the credential
+        # this machine holds for it, and every one of these carries a sentence saying
+        # which — plus, for the one refusal a SCOPE can cause, what made it wide.
+        message = caught.message
+        if caught.code == "tcg_export_too_large":
+            message += _too_large_sentence(asked)
+        raise PipelineRefusal(
+            HTTPStatus.BAD_GATEWAY, caught.code, message
+        ) from None
+    target, fresh, age = _keep_export(store_dir, body)
+    return target, age, fresh, False
+
+
+def _export_refuser(target: Path, fresh: bool) -> Callable[..., PipelineRefusal]:
+    """A refusal over a fetched file, which first deletes the file where this press wrote it."""
+
+    def refuse(status, code, message):
+        if fresh:
+            target.unlink(missing_ok=True)
+            _note_path(target).unlink(missing_ok=True)
+        return PipelineRefusal(status, code, message)
+
+    return refuse
+
+
+def _not_csv(refuse, caught: Exception) -> PipelineRefusal:
+    """The refusal for a fetched file that does not parse."""
+    return refuse(
+        HTTPStatus.BAD_GATEWAY,
+        "tcg_not_csv",
+        f"What TCGplayer sent does not parse as an export: {caught}. Nothing was kept.",
+    )
+
+
+def _keep_reading(target: Path, asked: dict, export: "tcgcsv.Export") -> None:
+    """What a freshly fetched file owes once every refusal is past: its scope note and the SKU table.
+
+    THE NOTE IS WRITTEN LAST, AFTER EVERY REFUSAL A ROUTE CAN RAISE. It is what makes the
+    file reusable without a request, so writing it before the file has been ruled on would
+    let the NEXT press answer out of an export this one was about to tear down."""
+    _write_note(target, asked, target.stat().st_size)
+    # identity-follows-sku.md §3.2, fill point 1: "A fetched Filtered Export (D65,
+    # D166), in server/pipeline_routes._keep_export, in the same press that keeps the
+    # file." A caller comes here only where `_keep_export` answered `fresh` — bytes nothing
+    # on disk carried before this press — so a REUSE folds in nothing, on the spec's own
+    # reasoning: "the file is already in", meaning its rows were folded the press that first
+    # wrote it. `export` is already parsed by the caller, so this never re-reads the file.
+    # `at` is the file's OWN stamp, off its name — never the moment of this press — matching
+    # `pipeline/skus.py`'s own rule (D166: "a reuse never touches the reading's time") so a
+    # later `skus adopt` walking this same file computes the identical `at`.
+    stamp = sku_fill.stamp_of(target.name)
+    if stamp is not None:
+        with Store().write() as writable:
+            sku_fill.apply_rows(
+                export.rows, at=stamp, source=target.name,
+                skus=writable.skus, events=writable.inventory.events,
+            )
+
+
+def do_game_export(game: str) -> dict:
+    """`POST /pipeline/games/<game>/export` — fetch one game's whole price list, with no run.
+
+    A CARD WITH A FREE ANSWER WAITS ON ITS GAME'S WHOLE LIST (`cli/cmd_match.py` `_export_for`),
+    and `do_pipeline_export` needs a run. A game's first cards have none, and a run over them has
+    nothing to send, so none can be started. The free reader files the waiting cards by itself
+    once the file lands. FREE."""
+    category = (
+        game_registry.get(game).get("tcgplayer_category_id")
+        if game in set(game_registry.keys())  # noqa: SIM118 — pipeline.games MODULE
+        else None
+    )
+    if category is None:
+        raise PipelineRefusal(
+            HTTPStatus.BAD_REQUEST,
+            "export_no_category",
+            f"{game!r} has no TCGplayer category id, so there is nothing to ask for.",
+        )
+    scope = tcg_export.Scope(category_id=int(category))
+    asked = {"game": game, "category_id": int(category), "set_ids": [], "scope": "category", "widened": True}
+    target, age, fresh, reused = _covering_export(scope, asked)
+    refuse = _export_refuser(target, fresh)
+    try:
+        export = tcgcsv.read_export(target)
+        claimed = run_resolve.games_claimed(export)
+    except Exception as caught:  # noqa: BLE001 — a file we cannot parse is the refusal
+        raise _not_csv(refuse, caught) from None
+    if game not in claimed:
+        lines = ", ".join(tcgcsv.product_lines(export)) or "no product line at all"
+        raise refuse(
+            HTTPStatus.CONFLICT,
+            "export_wrong_game",
+            f"Asked TCGplayer for category {category} ({game}) and the file that came back "
+            f"carries {lines}. Nothing was kept.",
+        )
+    if fresh:
+        _keep_reading(target, asked, export)
+    return {"ok": True, "game": game, "file": target.name, "rows": len(export.rows), "reused": reused, "age_s": int(age)}
+
+
 def do_pipeline_export(name: str, payload: dict) -> dict:
     """`POST /pipeline/runs/<name>/export` — fetch this run's export from TCGplayer.
 
@@ -9781,62 +9915,15 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
         ) from None
 
     game = str(asked["game"])
-    store_dir = _exports_dir(game)
-    store_dir.mkdir(parents=True, exist_ok=True)
-
-    # ------------------------------------------------ THE REQUEST THAT IS NOT SENT
-    #
-    # A PRESS WHOSE GAME ALREADY HOLDS A COVERING, RECENT EXPORT OPENS NO SOCKET. This is the
-    # saving, and it is the one thing about this route that no assertion over its OUTPUT can
-    # see: a reuse and a fetch answer with the same file, the same figures and the same join.
-    # The measurement it is built for is on the owner's store — seven presses over nine
-    # minutes re-joining one store, five of them eighteen seconds apart, every one of them
-    # asking TCGplayer for bytes the machine already had.
-    #
-    # `refresh: true` FORCES THE SOCKET OPEN, and the receipt says `reused` with the file's
-    # age either way. An operator who means to take a new reading must be able to, and one
-    # who did not mean to must be able to see that they did not.
-    reused = None if payload.get("refresh") else _reusable(game, scope)
-    if reused is not None:
-        target, age = reused
-        body = target.read_bytes()
-        fresh = False
-        # THE MTIME IS NOT TOUCHED HERE, AND THAT IS THE DIFFERENCE BETWEEN THIS ARM AND THE
-        # DEDUPE ARM BELOW. `describe_source` reads an export's OBSERVATION TIME off its
-        # mtime, and `Listing.live_reading` weighs that against the store's own stamps. A
-        # re-fetch of identical bytes really is a fresh observation and is touched; a reuse
-        # observed nothing, and touching it would date a reading that was never taken —
-        # letting a stale export outrank a newer sale.
-    else:
-        try:
-            body = tcg_export.fetch(scope)
-        except tcg_export.FetchRefusal as caught:
-            # A BAD GATEWAY AND NOT A 500. The failure is at TCGplayer or in the credential
-            # this machine holds for it, and every one of these carries a sentence saying
-            # which — plus, for the one refusal a SCOPE can cause, what made it wide.
-            message = caught.message
-            if caught.code == "tcg_export_too_large":
-                message += _too_large_sentence(asked)
-            raise PipelineRefusal(
-                HTTPStatus.BAD_GATEWAY, caught.code, message
-            ) from None
-        target, fresh, age = _keep_export(store_dir, body)
-
-    def refuse(status, code, message):
-        if fresh:
-            target.unlink(missing_ok=True)
-            _note_path(target).unlink(missing_ok=True)
-        return PipelineRefusal(status, code, message)
+    target, age, fresh, reused = _covering_export(scope, asked, refresh=bool(payload.get("refresh")))
+    store_dir = target.parent
+    refuse = _export_refuser(target, fresh)
 
     try:
         fetched_export = tcgcsv.read_export(target)
         claimed = run_resolve.games_claimed(fetched_export)
     except Exception as caught:  # noqa: BLE001 — a file we cannot parse is the refusal
-        raise refuse(
-            HTTPStatus.BAD_GATEWAY,
-            "tcg_not_csv",
-            f"What TCGplayer sent does not parse as an export: {caught}. Nothing was kept.",
-        ) from None
+        raise _not_csv(refuse, caught) from None
 
     # THE MANIFEST IS READ AFTER THE FETCH, NOT BEFORE IT. The download can take a minute, and
     # what it is about to be compared against is whatever this run was last joined with — so
@@ -9938,29 +10025,8 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
             continue
         previous[game] = {"file": was["file"], "rows": was["rows"], "skus": was["skus"]}
 
-    # THE NOTE IS WRITTEN LAST, AFTER EVERY REFUSAL THIS ROUTE CAN RAISE. It is what makes the
-    # file reusable without a request, so writing it before the file has been ruled on would
-    # let the NEXT press answer out of an export this one was about to tear down.
     if fresh:
-        _write_note(target, asked, len(body))
-        # identity-follows-sku.md §3.2, fill point 1: "A fetched Filtered Export (D65,
-        # D166), in server/pipeline_routes._keep_export, in the same press that keeps the
-        # file." `fresh` is the SAME condition `_keep_export` itself answers `True` for —
-        # bytes nothing on disk carried before this press — so a REUSE (`fresh=False`, the
-        # `else` branch above) folds in nothing, on the spec's own reasoning: "the file is
-        # already in", meaning its rows were folded the press that first wrote it.
-        # `fetched_export` is already parsed (`tcgcsv.read_export(target)` above), so this
-        # never re-reads the file. `at` is the file's OWN stamp, off its name — never the
-        # moment of this press — matching `pipeline/skus.py`'s own rule (D166: "a reuse
-        # never touches the reading's time") so a later `skus adopt` walking this same file
-        # computes the identical `at`.
-        stamp = sku_fill.stamp_of(target.name)
-        if stamp is not None:
-            with Store().write() as writable:
-                sku_fill.apply_rows(
-                    fetched_export.rows, at=stamp, source=target.name,
-                    skus=writable.skus, events=writable.inventory.events,
-                )
+        _keep_reading(target, asked, fetched_export)
 
     report = _export_report(target, answers_for)
     report.update(
@@ -9980,7 +10046,7 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
             # SKUs and the same join; the only difference is the work done to get there, so it
             # is said rather than left to be inferred. `age_s` is how old the reading is —
             # zero for anything observed by this press.
-            "reused": reused is not None,
+            "reused": reused,
             "age_s": int(age),
             "kept": True,
             # WHERE THE FILE IS, WHICH IS NO LONGER INSIDE THE RUN (D166). A
