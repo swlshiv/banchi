@@ -53,7 +53,12 @@
   flex-wrap: wrap;
 }
 
+/* The history's loading and failed area keeps one floor, so a retry moves nothing above the fold of it. */
+.producthistory-wait { min-height: 10rem; }
+.producthistory-gapline { position: absolute; left: 0; top: 100%; display: flex; align-items: center; height: var(--bn-5); margin: 0; }
+
 .producthistory-product {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--bn-2);
