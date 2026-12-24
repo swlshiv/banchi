@@ -334,13 +334,30 @@ function shotOf(card: CaptureSitting['cards'][number], registry: GameRegistry): 
   }
 }
 
-/** Whether the store's row still says what a shot draws: its slot, its section and its place words. A card this
- *  window slid down has no label until a press, so its label and number are not compared. The sitting read sends
- *  no divider key, so `section_div` is compared only where both sides name one. */
+/** Whether the store's row still says what a shot draws: its slot, its section and its place words. A card whose
+ *  place this window moved has no label until a read, so its label and number are not compared. The sitting read
+ *  sends no divider key, so `section_div` is compared only where both sides name one. */
 function standsAs(held: CardSummary, card: CardSummary): boolean {
   if (card.key !== held.key || card.section !== held.section) return false
   if (card.section_div !== undefined && held.section_div !== undefined && card.section_div !== held.section_div) return false
   return held.label === '' || (card.label === held.label && card.card === held.card)
+}
+
+/** A shot whose place words a write made stale: the label goes until a read brings the store's, and `cardNo`
+ *  keeps the card's number, moved by `by`. This screen composes no label of its own (D67). */
+function retireLabel(shot: Shot, card: CardSummary, by: 0 | -1): Shot {
+  const number = shot.cardNo ?? placePartsOf(shot.card.label)?.card ?? null
+  return { ...shot, cardNo: number === null ? null : number + by, card: { ...card, label: '' } }
+}
+
+/** A divider put in or taken out mid-box moves each later section by one and changes no card's number. The strip
+ *  takes the new section numbers at the write, so a failed read leaves no old one to draw or to compare. */
+function sectionsMoved(shots: Shot[], box: number, first: number, by: 1 | -1): Shot[] {
+  return shots.map((shot) => {
+    const { section } = shot.card
+    if (shot.card.box !== box || section === null || section < first) return shot
+    return retireLabel(shot, { ...shot.card, section: section + by }, 0)
+  })
 }
 
 /** A message the app shows verbatim. `code` is the server's own error code, or null when
@@ -4328,7 +4345,10 @@ export function CaptureScreen() {
       try {
         const record = await closeSection(target.box, target.div)
         const asked = nextAsk()
-        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
+        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them. Its section
+        // joins the one picked before its S, so the sections two or more past that one move.
+        const joined = record.sections_detail?.find((span) => span.div === target.priorDiv)?.section
+        if (joined !== undefined) setShots((prev) => sectionsMoved(prev, target.box, joined + 2, -1))
         await refreshShotLabels()
         takeBoxes([record], asked)
         // RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES (finding 3) — never leave
@@ -4424,10 +4444,8 @@ export function CaptureScreen() {
                 const slid = { ...shot.card, index: shot.card.index - 1, key: `${shot.card.box}/${shot.card.index - 1}` }
                 // A card number counts inside its own section, so another section's label still holds.
                 if (shot.card.section !== gone?.card.section) return { ...shot, card: slid }
-                // Its own section: the old label is retired, and the number drops by one until the read below
-                // brings the store's words. This screen composes no label of its own (D67).
-                const number = shot.cardNo ?? placePartsOf(shot.card.label)?.card ?? null
-                return { ...shot, cardNo: number === null ? null : number - 1, card: { ...slid, label: '' } }
+                // Its own section: the number drops by one until the read below brings the store's words.
+                return retireLabel(shot, slid, -1)
               })
           )
         })
@@ -4630,7 +4648,10 @@ export function CaptureScreen() {
         if (newDiv !== null) setPendingDivider({ box, div: newDiv, at: Date.now(), priorDiv: aim.div })
         // A mid-box S renumbers every later section, and a shot's label was rendered against
         // the layout before it (D58) — reload the sitting and patch the strip by key.
-        if (renumbered !== null) void refreshShotLabels()
+        if (renumbered !== null) {
+          setShots((prev) => sectionsMoved(prev, box, renumbered.from, 1))
+          void refreshShotLabels()
+        }
         return {
           box,
           div: opened !== null ? newDiv : aim.div,
