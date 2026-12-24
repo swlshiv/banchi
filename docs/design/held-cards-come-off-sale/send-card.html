@@ -4385,7 +4385,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
     return '<div class="pricing-tally">' +
       tile('priced', 'ok', 'check', 'Every card is priced', 'None typed.', 'Price Them 8888 typed. 8888 typed quantities.') +
       tile('held', 'info', 'lock', '6 kept off TCGplayer', o.note || 'Not in this send.', o.room || 'Not in this send.', o.note ? ' mk-new' : ' mk-today') +
-      tile('ready', 'idle', 'send', 'Nothing ready yet', '', READY_ROOM) + '</div>'
+      (o.ready ? tile('ready', 'accent', 'send', o.ready + ' ready to go', 'Copies on 9 SKUs.', READY_ROOM) : tile('ready', 'idle', 'send', 'Nothing ready yet', '', READY_ROOM)) + '</div>'
   }
   function figures(o) {
     return '<div class="pricing-figures"><p class="pricing-figures-head">0 copies ready to send.</p><p class="pricing-figures-parts">' +
@@ -4408,7 +4408,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   function act(o) {
     var on = o.take > 0 || o.on
     return '<div class="send-act">' +
-      '<button type="button" class="bn-btn bn-btn-primary bn-btn-lg pricing-emit send-press' + (o.mark ? ' mk-' + o.mark : '') + '" data-m="press"' + (on ? '' : ' disabled') + '>' + icon('send') + label(o) + '</button>' +
+      '<button type="button" class="bn-btn bn-btn-primary bn-btn-lg pricing-emit send-press' + (o.mark ? ' mk-' + o.mark : '') + '" data-m="press"' + (o.busy ? ' data-busy="true" aria-busy="true" disabled' : on ? '' : ' disabled') + '>' + icon('send') + label(o) + '</button>' +
       '<button type="button" class="bn-btn bn-icon-btn send-more-press" aria-label="More Send Options">' + icon('more', 16) + '</button>' +
       '<button type="button" class="bn-btn bn-btn-quiet send-door" data-m="download"' + (o.panel ? ' aria-expanded="true"' : '') + '>' + icon('download') + 'Download</button>' +
       '<button type="button" class="bn-btn bn-btn-quiet send-door" data-m="refresh">' + icon('refresh') + 'Refresh</button>' +
@@ -4422,7 +4422,8 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   /* The receipts are drawn under a bar whose press reads as it does with nothing to send. */
   function under(body, o) {
     o = o || {}
-    return bar({ cell: o.cell, take: 0, body: body, panel: o.panel, label: o.label, on: o.on })
+    var tiles = o.owed ? { note: TOOK_NEW, room: HELD_ROOM } : { ready: o.ready }
+    return bar({ cell: o.cell, take: o.owed ? 5 : 0, busy: o.busy, body: body, panel: o.panel, label: o.label, on: o.on, tiles: tiles })
   }
 
   /* ---- notices ----------------------------------------------------------------------------- */
@@ -4479,7 +4480,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
     ] },
     { id: 'take-off-receipts', tab: 'Take-off receipts', head: 'What the card says after a take-off', why: 'A take-off alone holds no copy to send and no price. Today every receipt would count 0 copies. These speak of the copies that come off.', cases: [
       one('Running', 'Today’s words for a send with no copies.', function () { return under(notice({ cls: 'send-standing send-sending', m: 'receipt', mark: 'today', title: 'Sending to TCGplayer.', body: 'Started at 2:10 PM. The result shows here when TCGplayer answers.' })) }, 'Today: running',
-        'Names the take-off.', function () { return under(notice({ cls: 'send-standing send-sending', m: 'receipt', mark: 'new', title: 'Taking 5 copies off TCGplayer.', body: 'Started at 2:10 PM. The result shows here when TCGplayer answers.' }), { cell: true }) }, 'New: running'),
+        'Names the take-off.', function () { return under(notice({ cls: 'send-standing send-sending', m: 'receipt', mark: 'new', title: 'Taking 5 copies off TCGplayer.', body: 'Started at 2:10 PM. The result shows here when TCGplayer answers.' }), { cell: true, owed: true, busy: true }) }, 'New: running'),
       one('Accepted', 'Today’s card would count no copies.', function () { return under(notice({ tone: 'ok', m: 'receipt', mark: 'today', title: '0 copies went live at 2:14 PM.', body: 'Banchi checks TCGplayer again after 2:31 PM.' })) }, 'Today: 0 copies',
         'One notice. It says what came off and where the cards are. The "came off TCGplayer" notice is not drawn a second time.', function () { return under(notice({ tone: 'ok', m: 'receipt', mark: 'new', title: '5 copies came off TCGplayer at 2:14 PM.', body: 'The cards stay in their box, held. Banchi checks TCGplayer again after 2:31 PM.' }), { cell: true }) }, 'New: came off'),
       one('Not confirmed', 'Today’s words.', function () { return under(notice({ tone: 'warn', cls: 'send-standing send-unknown', m: 'receipt', mark: 'today', title: 'TCGplayer has not confirmed 0 copies.', body: 'They may be live. Until Banchi checks, after 2:31 PM, they stay out of every send. Any not found can come back then.' })) }, 'Today: 0 copies',
@@ -4490,8 +4491,8 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
         'No take back is offered or promised. The file is here to fetch.', function () { return under(written({ mark: 'new', title: 'Take-off of 5 copies written, not confirmed at TCGplayer', body: '', action: files(['import.csv']) }), { cell: true }) }, 'New: take-off file')
     ] },
     { id: 'take-off-refused', tab: 'Take-off refused', head: 'TCGplayer turns a take-off away', why: 'A take-off alone has no copy to put back on the list. The sentence says what is still for sale.', cases: [
-      one('', 'Today’s title for a turned-away send.', function () { return under(notice({ tone: 'danger', cls: 'send-failure bn-retry', m: 'receipt', mark: 'today', title: 'TCGplayer did not take the send. Nothing is live, and the copies are back on the list.', said: 'tcg_write_refused', action: btn({ icon: 'refresh', label: 'Try again' }) }), { cell: true }) }, 'Today: copy words',
-        'True for a refusal, which wrote nothing.', function () { return under(notice({ tone: 'danger', cls: 'send-failure bn-retry', m: 'receipt', mark: 'new', title: 'TCGplayer did not take anything off, so 5 copies are still for sale.', said: 'tcg_write_refused', action: btn({ icon: 'refresh', label: 'Try again' }) }), { cell: true }) }, 'New: refused take-off')
+      one('', 'Today’s title for a turned-away send.', function () { return under(notice({ tone: 'danger', cls: 'send-failure bn-retry', m: 'receipt', mark: 'today', title: 'TCGplayer did not take the send. Nothing is live, and the copies are back on the list.', said: 'tcg_write_refused', action: btn({ icon: 'refresh', label: 'Try again' }) }), { cell: true, owed: true }) }, 'Today: copy words',
+        'True for a refusal, which wrote nothing.', function () { return under(notice({ tone: 'danger', cls: 'send-failure bn-retry', m: 'receipt', mark: 'new', title: 'TCGplayer did not take anything off, so 5 copies are still for sale.', said: 'tcg_write_refused', action: btn({ icon: 'refresh', label: 'Try again' }) }), { cell: true, owed: true }) }, 'New: refused take-off')
     ] },
     { id: 'file', tab: 'Saved file', head: 'A file that was written and never saved', why: 'The receipt keeps the file. It is the one place for the link, so it is still there after a reload or a lost reply.', cases: [
       one('After a reload, one file', 'No way to fetch the file.', function () { return under(written({ mark: 'today', action: undefined })) }, 'Today: written, no link',
@@ -4502,10 +4503,10 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
         'A downloaded file that was not found yet keeps its links.', function () { return under(short({ mark: 'new', action: files(['import-listed.csv', 'import-subthreshold.csv']) + TAKE_BACK + ANYWAY })) }, 'New: two file links')
     ] },
     { id: 'file-again', tab: 'Pressed again', head: 'A second press while that file is not confirmed', why: 'The copies sit in the earlier file, so the refusal says that, and the receipt under it holds the link.', cases: [
-      one('Download again', 'Today’s title says TCGplayer may already have the copies. It does not.', function () { return under(notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'today', title: 'Nothing to send. Every copy on this list is already at TCGplayer or held back.', said: 'nothing_to_send' }) + written({}), { on: true, label: 'Send 17 copies to TCGplayer' }) }, 'Today: wrong reason',
-        'Names the file’s time. The link is directly below.', function () { return under(notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'new', title: 'Nothing was written. These copies are in the file written at 1:58 PM, below.', said: 'copies_in_file' }) + written({ action: files(['import.csv']) }), { on: true, label: 'Send 17 copies to TCGplayer' }) }, 'New: earlier file'),
-      one('Send', 'The same wrong reason.', function () { return under(notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'today', title: 'Nothing to send. Every copy on this list is already at TCGplayer or held back.', said: 'nothing_to_send' }) + written({}), { on: true, label: 'Send 17 copies to TCGplayer' }) }, 'Today: wrong reason',
-        'The same sentence for a send.', function () { return under(notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'new', title: 'Nothing was sent. These copies are in the file written at 1:58 PM, below.', said: 'copies_in_file' }) + written({ action: files(['import.csv']) }), { on: true, label: 'Send 17 copies to TCGplayer' }) }, 'New: earlier file')
+      one('Download again', 'Today’s title says TCGplayer may already have the copies. It does not.', function () { return under(panel(null) + notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'today', title: 'Nothing to send. Every copy on this list is already at TCGplayer or held back.', said: 'nothing_to_send' }) + written({}), { on: true, label: 'Send 17 copies to TCGplayer', ready: 17, panel: true }) }, 'Today: wrong reason',
+        'Names the file’s time. The link is directly below.', function () { return under(panel(null) + notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'new', title: 'Nothing was written. These copies are in the file written at 1:58 PM, below.', said: 'copies_in_file' }) + written({ action: files(['import.csv']) }), { on: true, label: 'Send 17 copies to TCGplayer', ready: 17, panel: true }) }, 'New: earlier file'),
+      one('Send', 'The same wrong reason.', function () { return under(notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'today', title: 'Nothing to send. Every copy on this list is already at TCGplayer or held back.', said: 'nothing_to_send' }) + written({}), { on: true, label: 'Send 17 copies to TCGplayer', ready: 17 }) }, 'Today: wrong reason',
+        'The same sentence for a send.', function () { return under(notice({ tone: 'warn', cls: 'send-failure bn-refusal', m: 'refusal', mark: 'new', title: 'Nothing was sent. These copies are in the file written at 1:58 PM, below.', said: 'copies_in_file' }) + written({ action: files(['import.csv']) }), { on: true, label: 'Send 17 copies to TCGplayer', ready: 17 }) }, 'New: earlier file')
     ] },
     { id: 'price-refused', tab: 'Price refused', head: 'A send of one price change, turned away', why: 'No copy moved. The card is still live at its old price.', cases: [
       one('', 'Says nothing is live, though the card is.', function () { return price(notice({ tone: 'danger', cls: 'send-failure bn-retry', m: 'receipt', mark: 'today', title: 'TCGplayer did not take the send. Nothing is live, and the copies are back on the list.', said: 'tcg_write_refused', action: btn({ icon: 'refresh', label: 'Try again' }) })) }, 'Today: copy words',

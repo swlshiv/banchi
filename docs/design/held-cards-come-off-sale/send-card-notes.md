@@ -160,8 +160,10 @@ What the screen must not miss:
 5. This visit's own download must draw its receipt from `sent` until the status read lists it.
    `openReceipts` reads the status only, so a failed status read would lose the link.
 6. The master-set line keeps its own press. The new count holds held cards only.
-7. The unread status and the short-send lock hold the take-off press, as they hold Send.
-8. The new CSS is the block marked PROPOSED in the mockup. `send-one-file` is a receipt with one
+7. While a take-off runs, the press keeps its "Take 5 Copies Off" words and spins, as today's press
+   keeps its words. A refused take-off is still owed, so the press stays on.
+8. The unread status and the short-send lock hold the take-off press, as they hold Send.
+9. The new CSS is the block marked PROPOSED in the mockup. `send-one-file` is a receipt with one
    file and no other press.
 
 Not drawn: phone width and the public demo.
