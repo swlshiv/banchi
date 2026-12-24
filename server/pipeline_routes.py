@@ -5787,20 +5787,28 @@ def do_live_export() -> dict:
 
     name = f"{LIVE_PREFIX}{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.csv"
     path = directory / name
-    path.write_bytes(body)
 
+    # COLUMNS AND CELLS ARE CHECKED BEFORE THE FILE IS KEPT OR ANY ROW IS WRITTEN. A kept file is
+    # the newest reading every later read takes, and a missing column zeroed the stored counts.
     try:
-        export = tcgcsv.read_export(path)
-    except (tcgcsv.MalformedCsv, OSError) as exc:
-        # A REFUSAL TEARS DOWN WHAT IT BUILT — `do_pipeline_export`'s rule again. A directory
-        # accumulating one dead file per mis-timed press stops explaining itself.
-        path.unlink(missing_ok=True)
+        export = tcgcsv.parse(body, source=path)
+    except (tcgcsv.MalformedCsv, UnicodeDecodeError) as exc:
         files.log_cause('export read', exc)
         raise PipelineRefusal(
             HTTPStatus.BAD_GATEWAY,
             "tcg_unexpected_response",
             "TCGplayer answered with something that is not an export. Nothing was kept. Try again.",
         ) from None
+    try:
+        sendguard.live_by_sku(export.rows, export.header)  # the send guard's own read
+    except sendguard.BadLiveExport as said:
+        files.log_cause('export read', said)
+        raise PipelineRefusal(
+            HTTPStatus.BAD_GATEWAY,
+            "tcg_unexpected_response",
+            f"{said} Nothing was kept. Try again.",
+        ) from None
+    path.write_bytes(body)
 
     live_rows = 0
     live_copies = 0
