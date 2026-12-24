@@ -701,6 +701,79 @@ judge_agent "$tmp/main" "BANCHI_GUARD_SCOPE=all echo hi"
 if [ $? -eq 0 ]; then ok "a run-everything scope switch is allowed"; else bad "BANCHI_GUARD_SCOPE=all was refused"; fi
 
 echo ""
+echo "  the server over the live store: stopping or starting it is the owner's call, so the hook asks"
+
+# AN ASK IS NOT A REFUSAL: the hook exits 0 and prints the harness's permission reply on stdout,
+# so stdout is read apart from stderr, and a quiet verdict is one with no decision in it.
+# Nothing here is run: the fixture has no server, and each command is only judged.
+decision() {   # decision <cwd> <command> -> exit code; $said is `<decision>\t<reason>`, empty when none
+  local reply status
+  reply="$(printf '%s' "$2" \
+        | CWD="$1" python3 -c 'import json,os,sys; print(json.dumps({"cwd":os.environ["CWD"],"tool_input":{"command":sys.stdin.read()}}))' \
+        | python3 "$GUARD" --hook 2>/dev/null)"
+  status=$?
+  said="$(printf '%s' "$reply" | python3 -c 'import json,sys
+text = sys.stdin.read().strip()
+if text:
+    out = json.loads(text)["hookSpecificOutput"]
+    if out["hookEventName"] == "PreToolUse":
+        print(out["permissionDecision"] + "\t" + " ".join(out["permissionDecisionReason"].split()))' 2>/dev/null)"
+  return $status
+}
+asks() {   # asks <label> <cwd> <command> [word the reason must hold]...
+  local label="$1" word
+  decision "$2" "$3"
+  local status=$?
+  shift 3
+  case "$status:$said" in
+    "0:ask	"*) ;;
+    *) bad "$label: the guard did not ask (exit $status, reply [$said])"; return ;;
+  esac
+  for word in server store "$@"; do
+    case "$(printf '%s' "${said#ask	}" | tr '[:upper:]' '[:lower:]')" in
+      *"$word"*) ;;
+      *) bad "$label: the reason does not say \`$word\`: ${said#ask	}"; return ;;
+    esac
+  done
+  ok "asks: $label"
+}
+quiet() {   # quiet <label> <cwd> <command>
+  decision "$2" "$3"
+  local status=$?
+  if [ $status -eq 0 ] && [ -z "$said" ]; then ok "no ask: $1"
+  else bad "$1: the guard must let this pass (exit $status, reply [$said])"; fi
+}
+
+asks  "make down"                      "$tmp/main" "make down" stop
+asks  "make up"                        "$tmp/main" "make up"
+asks  "make up ARGS=--restart"         "$tmp/main" "make up ARGS=--restart"
+asks  "make restart-now"               "$tmp/main" "make restart-now"
+asks  "behind compile-queue run --"    "$tmp/main" "compile-queue run -- make down" stop
+asks  "behind verdict"                 "$tmp/main" "verdict make up"
+asks  "behind env VAR=x"               "$tmp/main" "env FOO=bar make restart-now"
+asks  "in a chain"                     "$tmp/main" "git status --porcelain && make down" stop
+asks  "-C into the primary checkout, from a worktree" "$WT" "make -C $tmp/main down" stop
+
+quiet "make down in a worktree, which has its own store"      "$WT" "make down"
+quiet "make up ARGS=--restart in a worktree"                  "$WT" "make up ARGS=--restart"
+quiet "-C into a worktree, from the primary checkout"         "$tmp/main" "make -C $WT down"
+quiet "make with no target"            "$tmp/main" "make"
+quiet "make help"                      "$tmp/main" "make help"
+quiet "make help ARGS=down"            "$tmp/main" "make help ARGS=down"
+quiet "make update"                    "$tmp/main" "make update"
+quiet "another target behind a wrapper" "$tmp/main" "compile-queue run -- make docs-audit"
+quiet "the words in a string"          "$tmp/main" "echo 'make down' and \"make restart-now\""
+quiet "the words in a comment"         "$tmp/main" "git status --porcelain # then make down"
+quiet "the words in a commit message"  "$tmp/main" "git commit -m 'make up and make down ask first'"
+quiet "a commit message with the words on their own line" "$tmp/main" "git commit -m 'the guard asks
+make down
+make up ARGS=--restart'"
+quiet "a lone quote in text beside the words" "$tmp/main" "echo \"don't make down\""
+quiet "the words in a heredoc fed to a non-shell" "$tmp/main" "cat <<E | wc -l
+make down
+E"
+
+echo ""
 echo "  the escape hatches: inline lifts, a mention does not"
 
 allows "wait, inline"     "$tmp/main" "BANCHI_WAIT=off until ! pgrep -f x; do sleep 5; done"
