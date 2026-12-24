@@ -5863,7 +5863,9 @@ def do_live_export() -> dict:
             "tcg_unexpected_response",
             f"{said} Nothing was kept. Try again.",
         ) from None
-    path.write_bytes(body)
+    # WHOLE OR NOT AT ALL: the newest file here is what Pricing reads, so a full disk must not leave
+    # a cut one.
+    files.write_atomic(path, body)
 
     live_rows = 0
     live_copies = 0
@@ -8266,7 +8268,7 @@ def do_price_trends_preload() -> dict:
 #: `GET /pipeline/prices/refresh`'s own state, one per process. A press starts one worker; a second
 #: press while it runs starts nothing. `finished_at` holds the next press off for `REFRESH_DEBOUNCE_S`.
 _REFRESH_LOCK = threading.Lock()
-_REFRESH: Dict[str, Any] = {"state": "idle", "step": None, "done": 0, "total": 0, "finished_at": None}
+_REFRESH: Dict[str, Any] = {"state": "idle", "step": None, "done": 0, "total": 0, "finished_at": None, "ran": False}
 
 
 def _open_runs() -> Tuple[dict, List[str]]:
@@ -8501,7 +8503,7 @@ def _refresh_worker(history: Optional[str]) -> None:
         answer = do_prices_refresh(progress, history=history)
         skipped = bool(answer.get("running"))
         if answer.get("running"):
-            pricerefresh.note_skip(SKIPPED_SENTENCE)
+            pricerefresh.note_skip(SKIPPED_SENTENCE, busy=True)
         state = "failed" if answer.get("running") or not answer["ok"] else "done"
     except Exception as caught:  # noqa: BLE001 - named in the note, never silent
         files.log_cause("prices refresh", caught)
@@ -8509,7 +8511,10 @@ def _refresh_worker(history: Optional[str]) -> None:
     finally:
         with _REFRESH_LOCK:
             # ONLY A "Refresh now" THAT RAN ARMS THE DOUBLE-PRESS GUARD; the Live tab's press is its own, and a skip fetched nothing.
-            _REFRESH.update(state=state, step=None, **({"finished_at": time.time()} if history is not None and not skipped else {}))
+            _REFRESH.update(
+                state=state, step=None, ran=not skipped,
+                **({"finished_at": time.time()} if history is not None and not skipped else {}),
+            )
 
 
 def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> Tuple[HTTPStatus, dict]:
@@ -8529,7 +8534,7 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
                 "refresh_too_soon",
                 "Prices were refreshed a moment ago. Wait a few minutes before pressing again.",
             )
-        _REFRESH.update(state="running", step="listings", done=0, total=0)
+        _REFRESH.update(state="running", step="listings", done=0, total=0, ran=False)
     threading.Thread(target=_refresh_worker, args=(history,), name="prices-refresh", daemon=True).start()
     return HTTPStatus.ACCEPTED, {"state": "running", "started": True}
 
@@ -8538,7 +8543,12 @@ def do_prices_refresh_state() -> dict:
     """`GET /pipeline/prices/refresh` — `{state, step, done, total, note}`. A local read."""
     with _REFRESH_LOCK:
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
-    return {**state, "note": pricerefresh.read_status()}
+        ran = _REFRESH["ran"]
+    note = pricerefresh.read_status()
+    # A RUN THAT HELD THE LOCK TURNED THE OTHERS AWAY ITSELF, so a busy skip noted beside it says nothing of this run.
+    if ran and ((note or {}).get("skipped") or {}).get("busy"):
+        note = {key: value for key, value in note.items() if key != "skipped"}
+    return {**state, "note": note}
 
 
 def _export_words(moment) -> str:
@@ -9032,7 +9042,7 @@ def do_tcg_sets(game: str) -> dict:
     category = int(category)
     if category not in _SETS_CACHE:
         try:
-            vocabulary = tcg_export.filters(category)
+            vocabulary = tcg_export.filters(category, timeout=tcg_export.LIST_TIMEOUT_S)
         except tcg_export.FetchRefusal as caught:
             # NOT AN ERROR TO THE SCREEN. The operator is mid-capture; a refusal here is a
             # missing convenience, not a failed capture, and the reason is carried so the
@@ -9157,7 +9167,9 @@ def settle_nothing_to_join(directory: Path) -> bool:
     return True
 
 
-def _scope_for_run(directory: Path, payload: dict, counts=None) -> Tuple[object, dict]:
+def _scope_for_run(
+    directory: Path, payload: dict, counts=None, list_timeout: Optional[float] = None
+) -> Tuple[object, dict]:
     """What to ask TCGplayer for: the run's own claims, the game's rule, and the operator.
 
     THE CLAIMS THE OPERATOR ALREADY MADE ARE THE DEFAULT SCOPE (D65). A card carries its game
@@ -9184,6 +9196,9 @@ def _scope_for_run(directory: Path, payload: dict, counts=None) -> Tuple[object,
       the game       `games.export_scope` — `category` where the whole catalogue is measured
                      to come down in one file (riftbound), `sets` everywhere else.
       the cards      under `sets`: every card hinted and every hint resolved, or it widens.
+
+    `list_timeout` is how long the set list is waited for: `tcg_export.LIST_TIMEOUT_S` from a read.
+    A press that goes on to download passes none, and keeps the long limit.
     """
     payload_game = payload.get("game")
     by_game, catalogued = counts or _scope_counts(directory)
@@ -9245,7 +9260,7 @@ def _scope_for_run(directory: Path, payload: dict, counts=None) -> Tuple[object,
         """
         nonlocal vocabulary
         if vocabulary is None:
-            vocabulary = tcg_export.filters(category)
+            vocabulary = tcg_export.filters(category, timeout=list_timeout)
         return vocabulary
 
     def _names(ids) -> List[str]:
@@ -9425,7 +9440,7 @@ def do_pipeline_scope(name: str, payload: dict) -> dict:
     message: Optional[str] = None
     if games:
         try:
-            _, asked = _scope_for_run(directory, payload, counts)
+            _, asked = _scope_for_run(directory, payload, counts, list_timeout=tcg_export.LIST_TIMEOUT_S)
         except PipelineRefusal as caught:
             # THE REFUSAL IS DATA HERE, NOT A STATUS. `game_required` over a two-game run is
             # the screen's cue to draw a picker, and `set_ids_unknown` over a stale tick is

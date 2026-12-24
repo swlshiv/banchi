@@ -3340,7 +3340,7 @@ def _markdown_unchecked(record: Optional[dict]) -> bool:
     )
 
 
-#: How long a result that found every price live stays listed, as a checked send does.
+#: How long a result that found every price live, with no card left out, stays listed, as a checked send does.
 ALL_LIVE_SHOWN = timedelta(hours=24)
 
 
@@ -3377,10 +3377,6 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
         outcome = record.get("outcome")
         if not outcome or outcome.get("dismissed_at"):
             continue
-        at = store_clock.parse(outcome.get("at"))
-        all_live = outcome.get("state") == "live" and not outcome.get("unchanged") and not outcome.get("unread")
-        if all_live and at is not None and now - at > ALL_LIVE_SHOWN:
-            continue
         unchanged = list(outcome.get("unchanged") or [])
         if unchanged:
             repriced = _priced_since(stamp, record.get("published_at") or outcome.get("at"))
@@ -3395,6 +3391,11 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
             # A DAMAGED LIST NAMES NOTHING, and never takes the status read with it.
             refused = []
         stayed = refused + list(record.get("left") or [])
+        # A CARD THAT NEVER WENT IS A WARNING, so its result is not all live and stays until it is dismissed.
+        at = store_clock.parse(outcome.get("at"))
+        all_live = outcome.get("state") == "live" and not outcome.get("unchanged") and not outcome.get("unread") and not stayed
+        if all_live and at is not None and now - at > ALL_LIVE_SHOWN:
+            continue
         # `kept` is the later price a `priced_after` row keeps: the screen names it.
         named = [
             {"sku": row.get("sku"), "name": row.get("name") or row.get("sku"), "why": row.get("why"), "kept": row.get("kept")}

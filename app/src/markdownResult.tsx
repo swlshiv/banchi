@@ -192,6 +192,8 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; sta
   const unchanged = new Map<string, MarkdownOutcome['unchanged'][number]>()
   /* THE LIST IS NEWEST FIRST, so a card two results name keeps the newer one's figures. */
   for (const row of group.flatMap((one) => one.unchanged ?? [])) if (!unchanged.has(row.sku)) unchanged.set(row.sku, row)
+  const left = new Map<string, NonNullable<MarkdownOutcome['left_rows']>[number]>()
+  for (const row of group.flatMap((one) => one.left_rows ?? [])) if (!left.has(row.sku)) left.set(row.sku, row)
   return {
     outcome: {
       ...first,
@@ -199,8 +201,8 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; sta
       staged: group.some((one) => one.staged),
       unread: group.some((one) => one.unread),
       unreadSent: group.filter((one) => one.unread).map((one) => one.sent_at),
-      left: group.reduce((sum, one) => sum + (one.left ?? 0), 0),
-      left_rows: group.flatMap((one) => one.left_rows ?? []),
+      left: left.size,
+      left_rows: [...left.values()],
     },
     stamps: group.map((one) => one.stamp),
   }
@@ -256,9 +258,9 @@ function unreadWords(sentAt: readonly (string | null | undefined)[]): string {
     .sort((a, b) => a.getTime() - b.getTime())[0]
   const at = first === undefined ? null : atClockTime(first)
   if (sentAt.length > 1) {
-    return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first ${at}`}. Check their prices on TCGplayer.`
+    return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first sent ${at}`}. Check their prices on TCGplayer.`
   }
-  return `Banchi could not read ${at === null ? 'a price change' : `the price change ${at}`}. Check its prices on TCGplayer.`
+  return `Banchi could not read ${at === null ? 'a price change' : `the price change sent ${at}`}. Check its prices on TCGplayer.`
 }
 
 function checkWords(outcome: JoinedOutcome): ReactNode {
