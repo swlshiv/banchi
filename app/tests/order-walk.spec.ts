@@ -933,6 +933,7 @@ test('one card at two stops with copies not in boxes keeps one thumbnail showing
 })
 
 test('a sold spare does not tick the strip while another copy is still to pick', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
   await openGrouped(page, groupedPlan({ ...ONE_AND_ONE, spare: true }))
 
   await page.getByRole('button', { name: /more elsewhere$/ }).click()
@@ -953,6 +954,7 @@ async function expectOnlyFirstStopPicked(page: Page): Promise<void> {
 }
 
 test('another stop\'s copy sold from a stop\'s fold counts against the stop it was pressed at', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
   await openGrouped(page, groupedPlan({ first: { wanted: 1, here: ['a'] }, last: { wanted: 1, here: ['e', 'f'] } }))
 
   await page.getByRole('button', { name: /more elsewhere$/ }).click()

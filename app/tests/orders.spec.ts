@@ -2677,7 +2677,8 @@ test('a pasted order the screen cannot read says whether the store already holds
 
 /* A buyer with nothing on hand is hidden at rest. Standing the order down closes it, and the Undo reopens it: it is hidden again. */
 test('after Stand Down and its Undo the list counts the buyers it counted before', async ({ page }) => {
-  const gone = order({ key: 'TCGplayer:B-1', number: 'B-1', buyer: 'Gone Buyer', status: 'Completed - Paid', placed_at: '2020-01-01T00:00:00+00:00' })
+  /* A shipped word the store does not count as finished: the server still answers it open, and the backlog press offers it. */
+  const gone = order({ key: 'TCGplayer:B-1', number: 'B-1', buyer: 'Gone Buyer', status: 'Shipped - Awaiting Scan', placed_at: '2020-01-01T00:00:00+00:00' })
   const answer = (of: typeof gone, lines: ReturnType<typeof line>[]) => ({ key: of.key, number: of.number, complete: false, outstanding: 1, lines })
   const short = line({ order: 'B-1', order_key: 'TCGplayer:B-1', reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [] })
   /* A stood-down order is closed line by line, and the server resolves it no longer. */
@@ -5993,6 +5994,8 @@ for (const besideCanceled of [false, true]) {
     ? 'a canceled order with a pulled copy beside a stood-down one never reads "All 1 Sold", and offers no Shipping'
     : 'a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"'
   test(title, async ({ page }) => {
+    /* Several soft asserts each wait out their own timeout on a red run. */
+    test.slow()
     /* A stand-down writes the line's `closed_reason`, not the feed's status: the feed still says
        Ready to ship, and `open` and `terminal` stay false. The done line must read the operator's close. */
     const stood = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, open: false, terminal: false, recorded: 0 })
@@ -6020,14 +6023,12 @@ for (const besideCanceled of [false, true]) {
 
     const done = page.locator('.orders-walk-done')
     if (besideCanceled) {
-      await expect(done, 'the canceled order and its sold copy are named').toContainText(/cancel/i)
+      await expect.soft(done, 'the canceled order and its sold copy are named').toContainText(/cancel/i)
       await expect.soft(done, 'the canceled copy is not counted as a sale to ship').not.toContainText(/all 1 sold/i)
     } else {
       await expect(done).toContainText('Not Shipping')
       await expect(done).not.toContainText('Shipped')
     }
-    await expect.soft(done.locator('.bn-icon'), 'nothing was sold to ship, so no tick').toHaveCount(0)
-    await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
     /* The success ground is the kit's ok tint. */
     const grounds = await done.evaluate((el) => {
       const probe = document.createElement('div')
@@ -6039,6 +6040,8 @@ for (const besideCanceled of [false, true]) {
     })
     expect(grounds.ok, 'control: the ok tint resolves to a color').not.toBe('rgba(0, 0, 0, 0)')
     expect.soft(grounds.own, 'a buyer with nothing to ship stands on a plain ground').not.toBe(grounds.ok)
+    await expect.soft(done.locator('.bn-icon'), 'nothing was sold to ship, so no tick').toHaveCount(0)
+    await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
   })
 }
 
