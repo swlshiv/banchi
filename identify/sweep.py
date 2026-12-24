@@ -32,7 +32,8 @@ to 30 minutes) and its stderr goes to `.serve/match-sweep.log`. The cards it was
 are one met while its photograph is read, and one in its own data as its answer is put on it. Any
 other (the store, the disk, a shared file) is named for the screen (`set_fault`) and retried. A card
 that crashes a chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted
-in `.serve/match-sweep` state as `aside` until it is re-shot or the model changes.
+in `.serve/match-sweep` state as `aside` until it is re-shot or the model changes. So is a card of a
+run whose own data stops a later join of that run.
 
 ONE WATCHER, BY ONE LOCK. The watcher holds an `flock` on `inventory/match-sweep.lock` for its whole
 life. A held lock is the only thing that reads as running: a pid is reused and a lock is not. The
@@ -127,6 +128,18 @@ def _crash_record() -> dict:
 def aside() -> Dict[str, str]:
     keys = _crash_record().get("aside")
     return {str(k): str(v) for k, v in keys.items()} if isinstance(keys, dict) else {}
+
+
+def set_aside(cards: Dict[str, Tuple[str, str]]) -> None:
+    """`{key: (capture id, cause)}`: add to `aside`, keeping each cause beside its mark."""
+    record = _crash_record()
+    causes = record.get("causes") if isinstance(record.get("causes"), dict) else {}
+    _write_json(crash_path(), {
+        **record,
+        "model": MODEL_SHA256,
+        "aside": {**aside(), **{key: capture_id for key, (capture_id, _) in cards.items()}},
+        "causes": {**causes, **{key: cause for key, (_, cause) in cards.items()}},
+    })
 
 
 def chunk_limit(default: int) -> int:
