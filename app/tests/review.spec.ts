@@ -1739,6 +1739,7 @@ async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Prom
         ok: true,
         exit_code: 0,
         selection: { state: 'captured' },
+        keys: current,
         sentence: 'captured',
         scope: null,
         capture_dirs: ['/tmp/captures/cards'],

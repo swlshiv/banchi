@@ -1422,11 +1422,13 @@ test('the estimate is spent by the confirm, and the start message gives the serv
   await page.locator('.run-button-money').click()
 
   const receipt = page.locator('.runs-receipt')
-  await expect(receipt).toContainText(/\b34 cards\b/)
-  await expect(receipt).not.toContainText(/\b36 cards\b/)
+  await expect(receipt).toBeVisible()
+  const line = receipt.locator('.runs-receipt-line')
+  await expect.soft(line, 'the receipt gives the server’s count').toContainText(/\b34 cards\b/)
+  await expect.soft(line).not.toContainText(/\b36 cards\b/)
   const toastBody = page.locator('.bn-toast', { hasText: 'started' })
-  await expect(toastBody).toContainText(/\b34 cards\b/)
-  await expect(toastBody).not.toContainText(/\b36 cards\b/)
+  await expect.soft(toastBody, 'the start toast gives the server’s count').toContainText(/\b34 cards\b/)
+  await expect.soft(toastBody).not.toContainText(/\b36 cards\b/)
 
   /* The quote is cleared on success rather than left standing. Without this, pressing the
      confirm twice would start two runs on one estimate — and the second would be a second
@@ -1747,7 +1749,7 @@ test('several drawers are one selection, one estimate and one confirm', async ({
 /* A CHECK THAT FAILED IS NOT A QUOTE. The route answers 200 with `ok: false`, a non-zero exit, no figure, and the
  * command's own refusal as the last line of its console. */
 test('a failed cost check says why, and offers no figure and no spend', async ({ page }) => {
-  const reason = 'Nothing to identify: the cards of 2026-08-24-box9-01 names no photograph, out of 40 scanned'
+  const reason = 'Nothing to identify: box 9 names no photograph, out of 40 scanned'
   await open(page)
   await atReading(page)
   await page.route(/\/pipeline\/preflight$/, (route) =>
@@ -1773,19 +1775,21 @@ test('a failed cost check says why, and offers no figure and no spend', async ({
   await answered
 
   const composer = page.locator('.runs-composer')
-  await expect(composer, 'the reason is on screen with no disclosure opened').toContainText('Nothing to identify')
-  await expect(page.locator('.run-button-money'), 'no spend button').toHaveCount(0)
-  await expect(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0)
-  await expect(composer).not.toContainText(/\b0 cards to (send|match)/)
-  await expect(composer).not.toContainText('quoted for exactly these cards')
+  /* Four claims, each soft, so one failure does not hide the others. */
+  await expect.soft(composer, 'the reason is on screen with no disclosure opened').toContainText('Nothing to identify')
+  await expect.soft(page.locator('.run-button-money'), 'no spend button').toHaveCount(0)
+  await expect.soft(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0)
+  await expect.soft(composer).not.toContainText(/\b0 cards to (send|match)/)
+  await expect.soft(composer, 'no claim of a quote').not.toContainText('quoted for exactly these cards')
 })
 
 /* TWO RUNS OF ONE BOX ON ONE DAY CAN BE TOLD APART: each row carries its card count and its clock time. */
 test('the run picker’s rows carry each run’s card count and time', async ({ page }) => {
-  const row = (run: string, created_at: string, cards: number) =>
-    runRow({ run, created_at, photographed: cards, counts: { cards_in: cards } })
+  /* `photographed` counts what was SENT: a run answered wholly from the store sent 0 cards and still holds 37. */
+  const row = (run: string, created_at: string, sent: number, cards: number) =>
+    runRow({ run, created_at, photographed: sent, counts: { cards_in: cards } })
   await open(page, {
-    runs: [row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 37), row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58)],
+    runs: [row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 0, 37), row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58, 58)],
   })
   await openComposer(page)
   await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()

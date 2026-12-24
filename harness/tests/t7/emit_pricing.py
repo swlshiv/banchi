@@ -2929,8 +2929,8 @@ def check_pipeline_routes(checks: Checks) -> None:
             # THE QUOTE NAMES ITS CARDS, and the press sends that list, so a later photograph is never bought.
             quoted = single.get("keys") or []
             checks.equal(
-                (len(quoted), sorted({k.split("/")[0] for k in quoted})),
-                (2, ["3"]),
+                sorted(quoted),
+                ["3/1", "3/2"],
                 "QUOTE KEYS: the preflight names the position keys of the cards it counted",
             )
             checks.equal(
@@ -3006,6 +3006,13 @@ def check_pipeline_routes(checks: Checks) -> None:
                 (len(filed), "3/9" in filed),
                 (3, True),
                 "QUOTE KEYS: and the quote names that card by the key its sidecar gives, from the resolved captures",
+            )
+            # 3/9 is the card photographed after the first quote of box 3: the quoted list does not buy it.
+            status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"keys": quoted or ["3/1"]})
+            checks.equal(
+                (len(quoted), status, json.loads(body)["total"]["cards"]),
+                (2, 200, 2),
+                "QUOTE KEYS: the earlier quote's keys still name its own two cards, not the later photograph",
             )
             status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 7})
             checks.equal(
