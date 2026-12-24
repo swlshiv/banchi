@@ -2954,7 +2954,7 @@ test.describe('the Review band sheets', () => {
         await expect(margin).toContainText('Name the rarity on the card. A claim settles the printing.')
         const row = margin.getByRole('listitem').first()
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(new RegExp(`#/inventory\\?box=3&card=${cidOf(3, 4)}`))
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=3&card=${cidOf(3, 4)}`))
       })
 
       test('14. the sheet holds its rows while the count moves behind it, says so, and reads once on "Show it again"', async ({ page }) => {
@@ -3026,7 +3026,7 @@ test.describe('the Review band sheets', () => {
         await expect(row.locator('img')).toHaveCount(1)
         await expectSizedPhoto(row.locator('img'), 'a row of the sheet')
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(new RegExp(`#/inventory\\?box=4&card=${cidOf(4, 1)}`))
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=4&card=${cidOf(4, 1)}`))
       })
     })
   }
