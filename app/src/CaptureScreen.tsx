@@ -3755,6 +3755,8 @@ export function CaptureScreen() {
   const photoTakenRef = useRef<(save: () => Promise<unknown>) => Promise<unknown>>((save) => save())
   /* The dispenser's `photosSaved`, for `retrySaving`, which is built above `useDealer`. */
   const photosSavedRef = useRef<() => void>(() => {})
+  /* Hands on the cards of a server stop that `retrySaving` takes down. */
+  const serverStopClearedRef = useRef<() => void>(() => {})
   /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
   const mayPhotographRef = useRef<() => boolean>(() => true)
@@ -4188,6 +4190,7 @@ export function CaptureScreen() {
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
     if (ok) {
       setHalt((prev) => (prev?.where === 'server' ? null : prev))
+      serverStopClearedRef.current()
       photosSavedRef.current()
     }
   }, [haltOnFailure, showHeld])
@@ -4885,12 +4888,23 @@ export function CaptureScreen() {
   /* A refused card that motion was to take again is one of the stop's cards once it cannot be taken again. */
   const passedCount = () =>
     swallowed.halted + (halt !== null && halt.where === 'section' && halt.retake === true && !willRetake() ? 1 : 0)
+  /* The stop's cards that passed behind an owed S. A refused card still owed in front of that S is not one of them. */
+  const passedBehindS = () => {
+    const owed = owedSRef.current
+    const owedAhead =
+      halt?.where === 'section' && halt.retake === true && !willRetake() && owed?.ahead === true && owed.box === halt.box
+    return passedCount() - (owedAhead ? 1 : 0)
+  }
   /* The banner's cards go to the viewfinder's count when the banner goes, behind the S where one is owed. */
   const carryPassed = () => {
     const carried = passedCount()
+    const behind = passedBehindS()
     setDeclined((n) => n + carried)
-    if (behindSRef.current > 0) setBehindS((n) => n + carried)
+    if (behindSRef.current > 0) setBehindS((n) => n + behind)
     setSwallowed((prev) => ({ ...prev, halted: 0 }))
+  }
+  serverStopClearedRef.current = () => {
+    if (halt?.where === 'server') carryPassed()
   }
   const answerSectionStop = (div: string | null) => {
     if (halt === null || halt.where !== 'section') return
@@ -5418,8 +5432,10 @@ export function CaptureScreen() {
       </p>
     ) : null
   /* HOW MANY CARDS WAIT ON THAT S. Only those that passed behind it: the note asks for them after the S. A reload
-     drops the count, so the note says the number before it asks for one. */
-  const waitingCards = behindS > 0 ? behindS : sectionNote?.cardBehind === true ? 1 : 0
+     drops the count, so the note says the number before it asks for one. A drawn banner counts its stop's cards,
+     so the note counts those behind the S too. */
+  const waitingCards =
+    behindS > 0 ? behindS + (haltShown ? passedBehindS() : 0) : sectionNote?.cardBehind === true ? 1 : 0
   const waitingNotSaved = waitingCards === 1 ? 'the next card was not saved' : `${waitingCards} cards were not saved`
   const waitingSaid = `${waitingNotSaved.charAt(0).toUpperCase()}${waitingNotSaved.slice(1)}.`
   const waitingThose = waitingCards === 1 ? 'that card' : 'those cards'
