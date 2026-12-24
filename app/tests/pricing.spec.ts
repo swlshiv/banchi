@@ -1150,12 +1150,11 @@ test('the run picker leads with the box, and the directory is what tells two run
      already applies to its reason codes, pointed at a picker. */
   await open(page, {
     runs: [
-      /* ONE SITTING OVER TWO DRAWERS, WHICH IS D180's CART AS IT ACTUALLY LANDS — the owner's
-         2026-09-01 send joined three boxes in the same SECOND, so `created_at` cannot separate
-         them and the box number is what orders them. Given here out of order deliberately: the
-         server answers in directory order and the strip is what puts them on a shelf. */
-      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-30T07:37:30+00:00' },
-      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T07:37:30+00:00' },
+      /* ONE DAY OVER TWO DRAWERS, AT 19:30 AND 17:00 CENTRAL: the later stamp is already the next day in
+         UTC, and both chips say Aug 30, so the box number orders them. Given here out of order
+         deliberately: the server answers in directory order and the strip puts them on a shelf. */
+      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-31T00:30:00+00:00' },
+      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T22:00:00+00:00' },
       { run: '2026-08-29-box1-01', box: 1, box_name: 'UNL Rares', skus: 50, created_at: '2026-08-29T22:37:47+00:00' },
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
@@ -1171,7 +1170,7 @@ test('the run picker leads with the box, and the directory is what tells two run
   const chips = page.locator('.pricing-run')
   await expect(chips).toHaveCount(4)
 
-  /* NEWEST SITTING FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
+  /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
      against the rule `Runs.tsx` states for the same choice: *"Boxes ascending, which is the
      order they sit on a shelf and the order the strip on `#/inventory` already draws."* Two
@@ -1183,6 +1182,8 @@ test('the run picker leads with the box, and the directory is what tells two run
   await expect(chips.nth(1).locator('.pricing-run-name')).toContainText('RB Epics')
   await expect(chips.nth(2).locator('.pricing-run-name')).toContainText('UNL Rares')
   await expect(chips.nth(3).locator('.pricing-run-name')).toContainText('Box 2')
+  /* The order agrees with the day each chip shows. */
+  await expect(chips.locator('.pricing-run-day')).toHaveText(['Aug 30, 2026', 'Aug 30, 2026', 'Aug 29, 2026', 'Aug 23, 2026'])
 
   /* THE DIRECTORY IS STILL DRAWN, and on the two chips whose headline is identical it is the
      whole of the difference. An assertion on the headline alone would go green against a chip
@@ -8736,9 +8737,9 @@ test('one list: 300 listed cards with nothing to add each carry their suggestion
   const ids = MANY_IDS
   const wire = await openManyListed(page)
   const press = page.getByRole('button', { name: /^Send .*to TCGplayer$/i })
-  await expect(press, 'the button counts the 200 ticked changes, as price changes and never as copies').toHaveText(/^Send 200 Price Changes to TCGplayer$/)
+  await expect(press, 'the button counts the 200 ticked changes, as price changes and never as copies').toHaveText(/^Send 200 Price\s+Changes to TCGplayer$/)
   await page.getByRole('checkbox', { name: 'Send the new price for Card 250', exact: true }).check()
-  await expect(press, 'a tick adds that one change').toHaveText(/^Send 201 Price Changes to TCGplayer$/)
+  await expect(press, 'a tick adds that one change').toHaveText(/^Send 201 Price\s+Changes to TCGplayer$/)
   await press.click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const prices = sentPrices(wire)
@@ -8862,6 +8863,8 @@ type OfferedAct = {
   /** The run's own group for the card is at the rule, so only its listing asks for a tick. Under a custom rule alone:
    *  a ready-made rule moves such a row to the rule's figure by name. The page is loaded again after the act. */
   atRule?: true
+  /** The act ends with the offer back on the row, and it is still there after a reload. */
+  offersAgain?: true
   press: (page: Page, wire: Wire[], custom: boolean) => Promise<void>
 }
 const ahriBox = (page: Page) => rowNamed(page, 'Ahri').getByRole('checkbox', { name: 'Send the new price for Ahri' }).first()
@@ -8871,7 +8874,53 @@ async function clearTyped(page: Page): Promise<void> {
   await page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true }).getByRole('button', { name: /^Clear 1 / }).click()
   await expect(page.locator('.bn-toast', { hasText: '1 typed price cleared' })).toBeVisible()
 }
+/* A PRICE TYPED OVER THE OFFER, THEN CLEARED: a cleared price is no longer a typed one, so the row takes its offer back.
+ * The Restore and the toast's Undo of that clear make it a typed price again, the live one included. */
+async function typeOverOffer(page: Page, wire: Wire[], typed: string): Promise<void> {
+  await ahriField(page).fill(typed)
+  await ahriField(page).press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000006'], 'the typed price is saved').toBe(typed)
+}
+const ahriMove = (page: Page) => page.getByRole('button', { name: /Live Cop/ })
+async function readsTyped(page: Page, typed: string, when: string): Promise<void> {
+  await expect(ahriField(page), `${when}: the field holds the typed price`).toHaveValue(typed)
+  await expect(rowNamed(page, 'Ahri').getByText('You', { exact: true }), `${when}: the price reads as the owner's`).toBeVisible()
+  await expect(ahriBox(page), `${when}: no Send box`).toHaveCount(0)
+  /* A typed price equal to the live one moves no live copy. */
+  if (typed === '3.40') await expect(ahriMove(page), `${when}: the press names no move`).toHaveCount(0)
+  else await expect(ahriMove(page), `${when}: the press names the move`).toContainText(`2 Live Copies Move to $${typed}`)
+}
+const RESTORE_WAYS = [
+  ['Restore', (page: Page) => page.getByRole('button', { name: 'Restore 1 cleared' }).click()],
+  ["the toast's Undo", (page: Page) => page.locator('.bn-toast', { hasText: '1 typed price cleared' }).getByRole('button', { name: 'Undo' }).click()],
+] as const
+const TYPED_THEN_PUT_BACK: readonly OfferedAct[] = RESTORE_WAYS.flatMap(([way, putBack]) =>
+  ['9.00', '3.40'].map((typed) => ({
+    act: `${typed} typed over the offer, Clear Typed Prices and ${way}`,
+    want: typed,
+    press: async (page: Page, wire: Wire[]) => {
+      await typeOverOffer(page, wire, typed)
+      await readsTyped(page, typed, 'typed')
+      await clearTyped(page)
+      await expect(ahriField(page), 'cleared: the field holds the suggestion').toHaveValue('12.41')
+      await putBack(page)
+      await expect(page.locator('.bn-toast', { hasText: '1 price undone' })).toBeVisible()
+      await readsTyped(page, typed, 'put back')
+    },
+  })),
+)
 const OFFERED_ACTS: readonly OfferedAct[] = [
+  ...TYPED_THEN_PUT_BACK,
+  {
+    act: 'a price typed over the offer, then Clear Typed Prices',
+    want: '12.41',
+    offersAgain: true,
+    press: async (page, wire) => {
+      await typeOverOffer(page, wire, '9.00')
+      await readsTyped(page, '9.00', 'typed')
+      await clearTyped(page)
+    },
+  },
   { act: 'Clear Typed Prices', want: '12.41', press: (page) => clearTyped(page) },
   { act: 'Clear Typed Prices on a row at the rule', want: '12.41', atRule: true, press: (page) => clearTyped(page) },
   {
@@ -8962,7 +9011,7 @@ for (const [ruled, rule, figure] of [
   ['a custom rule', 'markup:15', ''],
   ['a ready-made rule', 'match', '22.03'],
 ] as const) {
-  for (const { act, want, cleared, atRule, press } of OFFERED_ACTS) {
+  for (const { act, want, cleared, atRule, offersAgain, press } of OFFERED_ACTS) {
     if (atRule && figure !== '') continue
     test(`offered row, under ${ruled}: the field and the press agree after ${act}`, async ({ page }) => {
       await setViewport(page, { width: 1440, height: 900 })
@@ -8980,6 +9029,8 @@ for (const [ruled, rule, figure] of [
         ...(cleared ? { lastClear: { count: 1, at: 1_790_000_000 } } : { clearable: { days: { '9000006': 5 }, holds: 0, unknown: 0 } }),
       })
       /* A STORE THAT MOVES: a save, a clear and a restore each change what the next read answers. */
+      let gone: { value: string } = { value: '3.40' }
+      let keptClear: { id: string; count: number; at: number } | null = null
       await page.route(/(?<!pipeline)\/pricing$/, async (route) => {
         if (route.request().method() === 'PUT') {
           const { corpus } = route.request().postDataJSON() as { corpus: { policy: Record<string, unknown>; skus: Record<string, { value: string }> } }
@@ -8996,20 +9047,23 @@ for (const [ruled, rule, figure] of [
             path: '/tmp/prices.json',
             revision: 'rev-live',
             ...(store['9000006'] === undefined ? {} : { clearable: { days: { '9000006': 5 }, holds: 0, unknown: 0 } }),
+            ...(keptClear === null ? {} : { last_clear: keptClear, clears: [keptClear] }),
           }),
         })
       })
       await page.route(/\/pricing\/clear$/, async (route) => {
-        const gone = { '9000006': store['9000006'] }
+        gone = store['9000006']!
+        keptClear = { id: 'c1', count: 1, at: 1_790_000_000 }
         delete store['9000006']
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ ok: true, cleared: gone, count: 1, holds: 0, unknown: 0, undated: 0, answers: 0, revision: 'rev-cleared' }),
+          body: JSON.stringify({ ok: true, cleared: { '9000006': gone }, count: 1, holds: 0, unknown: 0, undated: 0, answers: 0, revision: 'rev-cleared', clear_id: keptClear.id }),
         })
       })
       await page.route(/\/pricing\/restore$/, async (route) => {
-        store['9000006'] = { value: '3.40' }
+        store['9000006'] = gone
+        keptClear = null
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -9020,7 +9074,7 @@ for (const [ruled, rule, figure] of [
 
       await press(page, wire, custom)
       await expect(ahriField(page), 'the field after the act').toHaveValue(want)
-      if (atRule) {
+      if (atRule || offersAgain) {
         const offer = async (when: string) => {
           await expect(ahriField(page), `${when}: the field holds the suggestion`).toHaveValue(want)
           await expect(ahriBox(page), `${when}: the box stays ticked`).toBeChecked()
@@ -9407,6 +9461,23 @@ for (const [how, tickedOnServer] of [
   })
 }
 
+/* A PRICE TYPED ON THIS VISIT GOES WHATEVER ITS BOX SAYS, so no sentence may say an untick keeps the live price. */
+test('one list: a price typed over a saved price equal to the live one goes with its box unticked, and no sentence says otherwise', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, savedSmite('3.40'))
+  await expect(smiteBox(page), 'precondition: the suggestion starts ticked').toBeChecked()
+  await smiteField(page).fill('9.00')
+  await smiteField(page).press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000004'], 'the typed price is saved').toBe('9.00')
+  await smiteBox(page).uncheck()
+  await expect(smiteField(page), 'the typed price stands').toHaveValue('9.00')
+  await expect(listGroup(page, 'Suggested Changes').getByText('Ticked rows, and prices typed on this visit, go with the next send.'), 'the group says a typed price goes').toBeVisible()
+  await expect(page.getByText(/keep its live price/i), 'nothing says an untick keeps the live price').toHaveCount(0)
+  await expect(rowNamed(page, 'Smite').getByText('Saved, not sent', { exact: true }), 'and the row does not say the price stays').toHaveCount(0)
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'the typed price goes').toEqual([{ sku: '9000004', price: '9.00', was: '3.40' }])
+})
+
 test('one list: a price typed over an unticked box posts no tick change', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const wire = await open(page, savedSmite(null, 'needs_you'))
@@ -9443,8 +9514,8 @@ test('one list: with no live listing the three groups still draw, an empty one w
   const heads = page.getByRole('heading', { name: /^(Needs You|Suggested Changes|Going at the Rule)\b/ })
   await expect(heads).toHaveCount(3)
   await expect(heads.nth(0)).toHaveText(/^Needs You\s*0\s*Nothing here goes until you tick it or type a price\.$/)
-  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows and newly typed prices go with the next send\. Untick a row to keep its live price\.$/)
-  await expect(heads.nth(2)).toHaveText(/^Going at the Rule\s*1\s*These go at your rule, at the floor, or at a price you typed\.$/)
+  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows, and prices typed on this visit, go with the next send\.$/)
+  await expect(heads.nth(2)).toHaveText(/^Going at the Rule\s*1\s*These go at your rule or the floor, unless you typed a price\.$/)
   /* "Needs You" is the one list's own first heading (Chicago Title Case), so only the tabbed screen's "Ready" can say the tabs are back; `heads` above is exactly three, so a second "Needs You" would fail there. */
   await expect(page.getByRole('heading', { name: /^Ready\b/ }), 'the tabbed screen heading is gone').toHaveCount(0)
 })
@@ -11600,4 +11671,88 @@ test('release toast: it says a row goes out only when the send carries it', asyn
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
+})
+
+/* A LOST OR DAMAGED PRICES FILE, or a setting that cannot be used, is said in the screen's own words. The server's sentence
+   names a file, a command or the setting's key, so it waits behind "What the server said". */
+const LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const DAMAGED_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SETTING_LINE =
+  'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.'
+const SERVER_SAID = 'prices.json is missing. The server says so.'
+const SERVER_SAID_KEY = 'The setting "sub_threshold" cannot be used. The server says so.'
+
+for (const [code, line, said] of [
+  ['prices_lost', LOST_LINE, SERVER_SAID],
+  ['corpus_unreadable', DAMAGED_LINE, SERVER_SAID],
+  ['setting_unusable', SETTING_LINE, SERVER_SAID_KEY],
+] as const) {
+  test(`a price read refused as ${code} is titled in the screen's own words`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pricing$/, (route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: said } }) }),
+    )
+    await page.reload()
+    await expect(page.getByText(line, { exact: true })).toBeVisible()
+    await expect(page.getByText(said), 'the server\'s sentence is closed away').toBeHidden()
+    await page.getByText('What the server said', { exact: true }).click()
+    await expect(page.getByText(said), 'the server\'s sentence is one press away').toBeVisible()
+  })
+}
+
+test('a Clear refused over a lost prices file says so in the sheet, in the screen\'s own words', async ({ page }) => {
+  await open(page, { skus: CLEAR_ROWS, clearable: CLEARABLE })
+  await page.route(/\/pricing\/clear$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'prices_lost', message: SERVER_SAID } }) }),
+  )
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+  await sheet.getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ }).click()
+  await expect(sheet.getByText(LOST_LINE, { exact: true })).toBeVisible()
+})
+
+test('a restore refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    lastClear: { count: 49, at: CLEAR_AT },
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.locator('.pricing-restore-clear').getByRole('button').first().click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-body')).toHaveText(LOST_LINE)
+})
+
+test('a Clear whose Undo is refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    skus: CLEAR_ROWS,
+    clearable: CLEARABLE,
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+    .getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ })
+    .click()
+  await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-title')).toHaveText(LOST_LINE)
+})
+
+test('a second press on Restore while the first is in flight sends no second restore', async ({ page }) => {
+  const wire = await open(page, { lastClear: { count: 49, at: CLEAR_AT } })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let posts = 0
+  await page.route(/\/pricing\/restore$/, async (route) => {
+    posts += 1
+    await held
+    await route.fallback()
+  })
+  const restore = page.locator('.pricing-restore-clear').getByRole('button').first()
+  await restore.click()
+  await expect.poll(() => posts, { message: 'the restore reached the server' }).toBe(1)
+  await expect(restore, 'Restore is off while its restore is in flight').toBeDisabled()
+  await restore.click({ force: true })
+  release()
+  await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
+  expect(posts, 'one restore, not two').toBe(1)
 })
