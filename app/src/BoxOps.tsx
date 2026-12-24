@@ -340,9 +340,7 @@ export function BoxOps({
      box the hand was likeliest to reach for. */
   const others = boxesMostRecentFirst(boxes.filter((candidate) => candidate.box !== record.box))
 
-  /* The chosen destination's own sections, for the picker beside it. `moveTo` is free text
-   * (the no-registry fallback above), so this looks it up by number rather than reading
-   * `others`'s own list directly. */
+  /* The chosen destination's own sections, for the picker beside it. */
   const moveToNumber = moveTo.trim() === '' ? null : Number.parseInt(moveTo.trim(), 10)
   const moveTarget =
     moveToNumber === null || !Number.isInteger(moveToNumber)
@@ -364,7 +362,6 @@ export function BoxOps({
   const sectionStillThere =
     sectionDiv !== null && moveTargetToken !== null && moveTargetSections.some((detail) => detail.div === sectionDiv)
   const [proposed, setProposed] = useState<number[] | null>(null)
-  const moveId = useId()
   const readAt = oldestReading(listings)
   /* Said in full once, so the note and its hover cannot drift apart. */
   const boundHelp =
@@ -754,7 +751,7 @@ export function BoxOps({
               onApply={(patch) => void applyClaims(patch)}
               onCancel={closeEdit}
             />
-            <SettingsTrouble failure={trouble} />
+            <SettingsTrouble failure={trouble} reveal />
           </SettingsEditor>
         ) : editing === 'name' ? (
           <SettingsEditor title="Rename" onBack={closeEdit}>
@@ -778,55 +775,40 @@ export function BoxOps({
           </SettingsEditor>
         ) : editing === 'move' ? (
           <SettingsEditor title="Move to box" onBack={closeEdit}>
-            {picker}
-            <div className="bn-field">
-              {others.length > 0 ? (
-                <Select
-                  label="Destination box"
-                  value={moveTo === '' ? null : moveTo}
-                  placeholder="Choose a box…"
-                  options={others.map((candidate) => ({
-                    value: String(candidate.box),
-                    label: candidate.name ?? UNNAMED_BOX,
-                  }))}
-                  onChange={(next) => {
-                    setMoveTo(next)
-                    setSectionDiv(null)
-                  }}
-                />
-              ) : (
-                <input
-                  id={moveId}
-                  className="bn-input bn-input-mono"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="e.g. 7"
-                  autoComplete="off"
-                  value={moveTo}
-                  onChange={(event) => {
-                    setMoveTo(event.target.value)
-                    setSectionDiv(null)
-                  }}
-                />
-              )}
-              <p className="bn-field-hint">
-                {selection.length > 0
-                  ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
-                  : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
-              </p>
-            </div>
-            {/* F6 — SAY WHY MOVE IS DISABLED. With no other registered box, nothing below
-                this field will ever draw, so a box and a section have to come from
-                somewhere else on screen — this is the one sentence saying so. */}
-            {others.length > 0 ? null : (
-              <Notice tone="info" title="There is no other box in the registry yet. Type its number above, then choose a section." />
+            {/* With no other box no press can ever work, so the sheet says so and draws no field and no Move. */}
+            {others.length === 0 ? (
+              <Notice tone="info" title="There is no other box to move these cards to." />
+            ) : (
+              <>
+                {picker}
+                <div className="bn-field">
+                  <Select
+                    label="Destination box"
+                    value={moveTo === '' ? null : moveTo}
+                    placeholder="Choose a box…"
+                    options={others.map((candidate) => ({
+                      value: String(candidate.box),
+                      label: candidate.name ?? UNNAMED_BOX,
+                    }))}
+                    onChange={(next) => {
+                      setMoveTo(next)
+                      setSectionDiv(null)
+                    }}
+                  />
+                  <p className="bn-field-hint">
+                    {selection.length > 0
+                      ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
+                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
+                  </p>
+                </div>
+              </>
             )}
             {/* NO AUTO DEFAULT (D300, the owner's own ruling): once a box
                 is picked, the owner picks its section too — a box with one section still
                 shows that single choice, so the owner confirms it rather than a screen
                 deciding quietly. */}
             {moveTarget === null ? null : moveTargetSections.length === 0 || moveTargetToken === null ? (
-              <Notice tone="warn" title="Its sections could not be drawn. Read the box again and choose a section." />
+              <Notice tone="warn" title="That box has no sections to draw. Press Cancel, then fix that box under Manage." />
             ) : (
               <SectionPicker sections={moveTargetSections} value={sectionDiv} onChange={setSectionDiv} />
             )}
@@ -843,14 +825,16 @@ export function BoxOps({
               <Button variant="ghost" onClick={closeEdit} data-autofocus="">
                 Cancel
               </Button>
-              <Button
-                variant="primary"
-                busy={busy}
-                disabled={moveTo.trim() === '' || !sectionStillThere}
-                onClick={() => void doMove()}
-              >
-                Move
-              </Button>
+              {others.length === 0 ? null : (
+                <Button
+                  variant="primary"
+                  busy={busy}
+                  disabled={moveTo.trim() === '' || !sectionStillThere}
+                  onClick={() => void doMove()}
+                >
+                  Move
+                </Button>
+              )}
             </div>
           </SettingsEditor>
         ) : editing === 'section-names' ? (

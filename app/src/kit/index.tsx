@@ -1101,11 +1101,14 @@ export function SectionPicker({
   value,
   onChange,
   label = 'Section',
+  disabled,
 }: {
   readonly sections: readonly SectionPickerOption[]
   readonly value: string | null
   readonly onChange: (div: string) => void
   readonly label?: string
+  /** No row can be picked: the press this list feeds cannot work. */
+  readonly disabled?: boolean
 }) {
   /* F7 — A REAL RADIO GROUP, THE ARIA ROVING-TABINDEX PATTERN: one Tab stop for the whole
    * group, and the arrow keys both move focus and pick (the native behaviour a real
@@ -1133,6 +1136,7 @@ export function SectionPicker({
           aria-checked={option.div === value}
           tabIndex={i === tabbableIndex ? 0 : -1}
           className="bn-section-pick-item"
+          disabled={disabled}
           onClick={() => onChange(option.div)}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {

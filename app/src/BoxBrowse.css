@@ -398,6 +398,11 @@
 .browse-row[aria-current='true'] .browse-row-name.is-unnamed { color: var(--bn-ink-3); }
 .browse-row-badge { display: inline-grid; place-items: center; color: var(--bn-warn); }
 .browse-row-badge.is-out { color: var(--bn-ink-3); }
+/* Who waits for this card, cut to leave a short card name whole. */
+.browse-row-wanted { max-width: 128px; min-width: 0; }
+@media (max-width: 1279px) { .browse-row-wanted { max-width: 84px; } }
+.browse-row-wanted > .bn-icon { flex: none; }
+.browse-row-wanted > span:not(.bn-sr, .wanted-more) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: var(--bn-lh-snug); }
 .browse-rowline.is-departed .browse-row { color: var(--bn-ink-3); }
 .browse-rowline.is-departed .browse-row-position { font-family: var(--bn-font-mono); font-weight: 500; }
 /* A DEPARTED ROW'S NUMBER IS THE PLACE IT LEFT, STRUCK THROUGH (the owner's ruling, 2026-09-23):

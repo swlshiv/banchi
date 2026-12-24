@@ -263,6 +263,57 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
 }
 
+/** What the open orders still want of one SKU, as a copy's Wanted mark says it: the oldest order's buyer, how many
+ *  other buyers wait, and one sentence naming them all. `order` and `key` are the oldest order's number and store
+ *  key, and the mark links to it. */
+export type CopyClaim = {
+  readonly order: string
+  readonly key: string
+  readonly buyer: string | null
+  readonly more: number
+  readonly said: string
+}
+
+/** Every SKU an open order still owes a copy of (D63: open orders only, never a stood-down line). Read off each
+ *  order's own `progress`, never off the resolver, whose `outstanding` is its shortfall and is zero while a copy
+ *  is on hand. An order with no `placed_at` counts as the newest. */
+export function claimsBySku(orders: readonly OrderRow[]): ReadonlyMap<string, CopyClaim> {
+  const age = (order: OrderRow) => {
+    const at = placedAtMs(order.placed_at)
+    return at === Number.NEGATIVE_INFINITY ? Number.MAX_SAFE_INTEGER : at
+  }
+  const owing = new Map<string, { copies: number; oldest: OrderRow; names: Map<string, string> }>()
+  for (const order of [...orders].sort((a, b) => age(a) - age(b))) {
+    if (!order.open) continue
+    for (const line of order.progress) {
+      if (line.closed_at != null || line.outstanding <= 0) continue
+      const held = owing.get(line.sku) ?? { copies: 0, oldest: order, names: new Map<string, string>() }
+      held.copies += line.outstanding
+      const buyer = order.buyer?.trim() ?? ''
+      held.names.set(buyerKeyOf(order), buyer === '' ? `order ${order.number}` : buyer)
+      owing.set(line.sku, held)
+    }
+  }
+  const out = new Map<string, CopyClaim>()
+  for (const [sku, { copies, oldest, names }] of owing) {
+    const all = [...names.values()]
+    const last = all[all.length - 1] ?? ''
+    const sentence =
+      all.length === 1
+        ? `${last} still needs ${copies} of this card.`
+        : `${all.slice(0, -1).join(', ')} and ${last} still need this card.`
+    const buyer = oldest.buyer?.trim() ?? ''
+    out.set(sku, {
+      order: oldest.number,
+      key: oldest.key,
+      buyer: buyer === '' ? null : buyer,
+      more: all.length - 1,
+      said: sentence.charAt(0).toUpperCase() + sentence.slice(1),
+    })
+  }
+  return out
+}
+
 /** A buyer's orders that still own a walkable body: what the walk is over. */
 export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
