@@ -32,6 +32,8 @@ export type Toast = {
   readonly run?: number
   /** Names the trouble this toast says, for another place that would say it too (`useSaidByToast`). */
   readonly about?: string
+  /** The toast went and nothing follows it: the X, or the fade past five. A press on its action is not this. */
+  readonly onLost?: () => void
 }
 type ToastInput = Omit<Toast, 'id' | 'ttlMs' | 'leaving' | 'held' | 'run'> & { readonly ttlMs?: number }
 /** How long a dismissed toast takes to fade — kit.css's `bn-toast-out` (--bn-t). */
@@ -89,7 +91,10 @@ export function toast(input: ToastInput): number {
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
   const standing = toasts.filter((t) => !t.leaving && t.keep !== true)
-  if (standing.length > 5 && standing[0] !== undefined) dismissToast(standing[0].id)
+  if (standing.length > 5 && standing[0] !== undefined) {
+    standing[0].onLost?.()
+    dismissToast(standing[0].id)
+  }
   startClock(id, ttlMs)
   return id
 }
@@ -226,7 +231,16 @@ export function Toaster() {
               {t.action.kbd ? <kbd className="bn-kbd">{t.action.kbd}</kbd> : null}
             </button>
           ) : null}
-          <IconButton icon="x" label="Dismiss" size="sm" className="bn-toast-close" onClick={() => dismissToast(t.id)} />
+          <IconButton
+            icon="x"
+            label="Dismiss"
+            size="sm"
+            className="bn-toast-close"
+            onClick={() => {
+              t.onLost?.()
+              dismissToast(t.id)
+            }}
+          />
           {t.ttlMs > 0 ? <span key={t.run ?? 0} className="bn-toast-drain" style={{ animationDuration: `${t.ttlMs}ms`, animationPlayState: t.held ? 'paused' : undefined }} /> : null}
         </div>
       ))}

@@ -1,6 +1,6 @@
 import { sinceText, toDate } from './dates'
 import { count } from './kit/dataRules'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
@@ -101,8 +101,37 @@ export type WalkTo = {
   readonly from?: readonly { readonly key: string; readonly box: number }[]
 }
 
-/** The `about` of a toast that says the boxes could not be read. */
-export const SAYS_BOXES_UNREAD = 'boxes-unread'
+const OLD_LIST = 'This is the old box list.'
+
+/* Whether the box list on screen is the old one, and the failed read of it that another toast speaks for. A toast is
+   drawn outside this component, so both live here. */
+let listIsOld = false
+let saidRead: Failure | null = null
+const listWatchers = new Set<() => void>()
+function noteListOld(old: boolean): void {
+  listIsOld = old
+  for (const watcher of listWatchers) watcher()
+}
+function watchList(watcher: () => void): () => void {
+  listWatchers.add(watcher)
+  return () => void listWatchers.delete(watcher)
+}
+
+/** The line that says the list is old, for as long as it is. It keeps its box while the list is current. */
+function SaidOldList() {
+  const old = useSyncExternalStore(watchList, () => listIsOld)
+  return <ToastLine current={old ? 'old' : 'current'} states={{ old: { text: OLD_LIST }, current: { text: '' } }} />
+}
+
+/** What a toast that says the boxes could not be read carries. While it stands it is the one toast for that read. Closed
+ *  with nothing in its place, it speaks for no read, so the screen says an old list itself. */
+export const SAYS_BOXES_UNREAD = {
+  about: 'boxes-unread',
+  extra: <SaidOldList />,
+  onLost: () => {
+    saidRead = null
+  },
+}
 
 /** The press on the old-box-list toast. It reads the boxes again, and a good read takes the toast down. */
 function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
@@ -122,7 +151,7 @@ function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
     <ToastLine
       current={again ? 'again' : 'old'}
       states={{
-        old: { text: 'This is the old box list.', press: button },
+        old: { text: OLD_LIST, press: button },
         again: { text: 'Still the old box list.', press: button },
       }}
     />
@@ -1628,15 +1657,16 @@ export function BoxBrowse({
 
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
      read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes
-     could not be read is that one toast: a failure it said gets none of this screen's own, even once it is gone. */
+     could not be read is that one toast (`SAYS_BOXES_UNREAD`). A press on it writes, and the write reads the boxes
+     again, so the read it spoke for gets no toast here. */
   const oldList = boxesAnswered && failure === null ? boxesFailure : null
   const oldListToast = useRef<number | null>(null)
-  const saidElsewhere = useSaidByToast(SAYS_BOXES_UNREAD)
-  const saidFailure = useRef<Failure | null>(null)
+  const saidElsewhere = useSaidByToast(SAYS_BOXES_UNREAD.about)
   useEffect(() => {
-    if (saidElsewhere) saidFailure.current = oldList
+    noteListOld(oldList !== null)
+    if (saidElsewhere) saidRead = oldList
     const standing = oldListToast.current
-    if (oldList === null || oldList === saidFailure.current) {
+    if (oldList === null || oldList === saidRead) {
       if (standing !== null) dismissToast(standing)
       oldListToast.current = null
     } else if (standing === null || !toastStands(standing)) {
@@ -1651,6 +1681,7 @@ export function BoxBrowse({
   }, [oldList, readBoxes, saidElsewhere])
   useEffect(
     () => () => {
+      noteListOld(false)
       if (oldListToast.current !== null) dismissToast(oldListToast.current)
     },
     [],

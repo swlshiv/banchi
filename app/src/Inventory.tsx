@@ -873,10 +873,10 @@ function InventoryWalk({
   /* A move's Undo that did not go through and can still be pressed. The press on this toast is the one a touch screen
      has, and it reaches this receipt whatever newer receipt stands. */
   const keepUndo = useCallback(
-    (receipt: Receipt, failure: Failure, title: string, body?: string, about?: string) => {
+    (receipt: Receipt, failure: Failure, title: string, body?: string, more?: typeof SAYS_BOXES_UNREAD) => {
       dropUndoFailure(receipt.key)
       const action = onScreen.current ? { label: 'Try Again', onPress: () => doUndoRef.current(receipt) } : undefined
-      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body, about, action })
+      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body, action, ...more })
       undoFailures.current.set(receipt.key, id)
       const at = receipt.move?.current
       placeToasts.current.set(id, { key: at === undefined ? receipt.key : `${at.box}/${at.index}`, cid: receipt.cid })

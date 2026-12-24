@@ -254,7 +254,9 @@ When a delete of a lower card took the card's number down, the move back aims at
 only a lower number in the same box. A Try Again, and a toast that says where the card is, go when the screen goes
 and when that card is moved again on this screen, from its row or from the box sheet. One that is posted after the screen has gone has no press. While a
 move's Undo is out or waiting, the page asks before a reload (`holdUnload`), and a reload confirmed there loses the
-receipt. One failed read of the boxes is said once, in the Undo's toast (`SAYS_BOXES_UNREAD`).
+receipt. One failed read of the boxes is said once, in the Undo's toast (`SAYS_BOXES_UNREAD`). That toast also says
+that the box list is old, for as long as it is. Closing it brings back the screen's own old-list toast if the list is
+still old.
 
 ### 11.7 The owner's rulings
 
