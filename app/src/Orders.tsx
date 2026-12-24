@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, canceledSoldCopiesOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -110,6 +110,8 @@ import {
   unconfirmedSaleUndo,
   unconfirmedStandDown,
   cardAim,
+  saleStillHere,
+  stillHereOrderNote,
 } from './server'
 import type { Failure } from './server'
 import { ShipStage } from './OrdersShipStage'
@@ -1205,6 +1207,25 @@ type FillHandler = (order: OrderRow, line: ResolvedLine, count: number, reason: 
 type KindHandler = (order: OrderRow, line: ResolvedLine, kind: 'sealed' | 'accessory' | null) => void
 type StandDownHandler = (rows: readonly OrderRow[], reason: OrderCloseReason) => void
 type CloseLineHandler = (order: OrderRow, line: ResolvedLine, reason: OrderCloseReason) => void
+type PutBackHandler = (card: InventoryCard) => void
+
+const PUT_BACK_LABEL = 'Put Back'
+
+/** THE COPIES PULLED FOR ANY CANCELED ORDER, by capture id (`progress.copies`): sold cards the store read must
+ *  keep, so each can be named and put back. */
+function canceledCopiesOf(payload: OrdersPayload | null): { readonly skus: string[]; readonly captures: string[] } {
+  const skus = new Set<string>()
+  const captures: string[] = []
+  for (const order of payload?.orders ?? []) {
+    if (!isCanceled(order.status)) continue
+    for (const row of order.progress) {
+      if (row.copies.length === 0) continue
+      skus.add(row.sku)
+      captures.push(...row.copies)
+    }
+  }
+  return { skus: [...skus], captures }
+}
 
 /* ---- the selection, mirrored in the hash ----------------------------------------------------- */
 
@@ -1616,11 +1637,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      `void (async () => ...)` body that has already `await`ed a fresh `reread()`, see that
      fresh answer regardless of whether React has re-rendered this component yet. */
   const rereadStore = useCallback(async () => {
-    const skus = skusOf(hubState().payload)
+    const held = canceledCopiesOf(hubState().payload)
+    const skus = [...new Set([...skusOf(hubState().payload), ...held.skus])]
     if (skus.length === 0) {
-      /* Nothing open owes a copy, so there is nothing to widen — an empty map draws exactly
-         what the resolver's own picks would have drawn alone, same as a failed fetch below
-         except that this is not a failure. */
+      /* Nothing open owes a copy and no canceled order holds one, so there is nothing to widen — an empty map draws
+         exactly what the resolver's own picks would have drawn alone, same as a failed fetch below except that this is
+         not a failure. */
       if (live.current) {
         setStore(indexStore({ cards: {} }))
         setRawCards(new Map())
@@ -1629,7 +1651,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       return
     }
     try {
-      const inventory = await getInventoryCopies(skus)
+      const inventory = await getInventoryCopies(skus, held.captures)
       if (!live.current) return
       setStore(indexStore(inventory))
       setRawCards(new Map(Object.values(inventory.cards).map((card) => [`${card.box}/${card.index}`, card])))
@@ -2303,6 +2325,26 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     })()
   }
 
+  /* A CARD PULLED FOR A CANCELED ORDER GOES BACK as "This card is still here" (UN-7): the one reversal of a sale
+     that works whether or not the order had shipped before the cancel. */
+  const onPutBack: PutBackHandler = (card) => {
+    void (async () => {
+      const name = card.name ?? card.sku ?? 'this card'
+      setBusy(`putback/${card.cid}`)
+      setFailure(null)
+      try {
+        const done = await afterWrite(() => saleStillHere(cardAim(card)))
+        /* A sale of this copy made on this screen no longer stands, so its receipt and `U` offer no undo. */
+        if (card.cid != null) forgetPull(card.cid)
+        toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: `${name} is back in stock.${stillHereOrderNote(done.order_effect)}` })
+      } catch (err) {
+        toast({ ...noAnswerToast(err, () => unconfirmedStillThere(PUT_BACK_LABEL, name)), icon: 'alert' })
+      } finally {
+        if (live.current) setBusy(null)
+      }
+    })()
+  }
+
   /* ONE ORDER, STOOD DOWN BY THE LINES THAT ARE OPEN NOW (the Manage panel). `Ledger.close_line` skips
      a line already closed with the same reason and re-stamps one closed with another, and
      `reopen_line` reopens every closed line it is given. So the order-shaped call, and an Undo over
@@ -2598,6 +2640,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         onDeclareKind={onDeclareKind}
         onCloseLine={onCloseLine}
         onStandDownOrder={onStandDownOrder}
+        onPutBack={onPutBack}
         onFetch={onFetch}
         onReread={() => void reread()}
         /* THE STORE'S OWN CONTROLS (UX-165, UX-193), two small squares on the filter bar's line
@@ -2963,8 +3006,8 @@ function OrderPickPane({
       seenTakes.add(r.takeKey)
       takes.push(r.take)
     }
-    peak.current = reachablePickPeak(takes, owedBySku, walk.homedKeys, peak.current, shippedBySku)
-  }, [walk.rows, owedBySku, walk.homedKeys, shippedBySku])
+    peak.current = reachablePickPeak(takes, owedBySku, peak.current, shippedBySku)
+  }, [walk.rows, owedBySku, shippedBySku])
   const reach = peak.current
   /* The arrows' row keeps its place on a failed read only where a card stood before. */
   const stood = useRef(false)
@@ -2974,7 +3017,7 @@ function OrderPickPane({
   const where = currentWhere
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
 
-  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys, shippedBySku)
+  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.pickedBy.get(currentRow.takeKey) ?? 0, shippedBySku)
   /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and never a "short" off the server's lagging figure. */
   const picked = figure.done
   const elsewhere = !picked && figure.here < figure.of
@@ -3084,7 +3127,7 @@ function OrderPickPane({
               preserveOrder
               renderAction={(copy) => {
                 const at = where.copies.findIndex((one) => one.key === copy.key)
-                return <RowAction walk={walk} copy={copy} take={currentRow.take} hint={at >= 0 && at < 9 ? String(at + 1) : undefined} />
+                return <RowAction walk={walk} copy={copy} pick={currentRow} hint={at >= 0 && at < 9 ? String(at + 1) : undefined} />
               }}
             />
             {/* THE SPARES, FOLDED (the owner's ruling): copies of this pick the solver did not choose. Opened, they
@@ -3142,6 +3185,7 @@ function PullStage({
   onDeclareKind,
   onCloseLine,
   onStandDownOrder,
+  onPutBack,
   onFetch,
   statusControl,
   statusPanel,
@@ -3179,6 +3223,7 @@ function PullStage({
   readonly onDeclareKind: KindHandler
   readonly onCloseLine: CloseLineHandler
   readonly onStandDownOrder: (order: OrderRow, reason: OrderCloseReason) => void
+  readonly onPutBack: PutBackHandler
   readonly onFetch: () => void
   readonly statusControl: ReactNode
   readonly statusPanel: ReactNode
@@ -3441,7 +3486,8 @@ function PullStage({
 
   /* A BUYER FINISHED ON THIS SCREEN STAYS ON IT, marked done, until the next visit (the owner's
      "nothing jumps" ruling, FLT-22, read for this list; UX-197): the last Mark sold never pulls
-     the row, or the walk, out from under the hand. */
+     the row, or the walk, out from under the hand. A STAND-DOWN IS NOT A FINISH: it is the press
+     that takes a buyer out of Open, so the list counts the buyers the headline counts. */
   /* Keyed by buyer. A finished buyer owes nothing, so it sorts with the ready buyers (D296): it
      has no open order left to say so itself. */
   /* TAKEN IN THE RENDER THAT SEES THE BUYER FINISH (React's "adjust state during render"), never in
@@ -3453,7 +3499,17 @@ function PullStage({
     const openNow = new Set(allGroups.filter((group) => group.open.length > 0).map((group) => group.key))
     const left = seenGroups.filter((group) => group.open.length > 0 && !openNow.has(group.key))
     setSeenGroups(allGroups)
-    if (left.length > 0) setFinished((prev) => new Set([...prev, ...left.map((group) => group.key)]))
+    if (left.length > 0) {
+      const now = new Map(allGroups.flatMap((group) => group.orders.map((order) => [order.key, order] as const)))
+      setFinished((prev) => {
+        const next = new Set(prev)
+        for (const group of left) {
+          if (group.open.some((order) => stoodDownSince(order, now.get(order.key)))) next.delete(group.key)
+          else next.add(group.key)
+        }
+        return next
+      })
+    }
   }
   /* READY FIRST (D296): every owed copy is in the boxes. A buyer who BECOMES ready mid-view does
      not jump: `take` below holds every row where it stood until the next sort, filter or search
@@ -3671,8 +3727,9 @@ function PullStage({
    *  frozen PASS) must not either. */
   const [walkTicked, setWalkTicked] = useState<ReadonlySet<string>>(new Set())
 
-  /** The selected buyer's own orders, in a sheet from the walk's head (Manage). */
-  const [manageOpen, setManageOpen] = useState(false)
+  /** One buyer's own orders, in a sheet from the walk's head (Manage): the buyer's key, or null when shut. It holds
+   *  the buyer it opened on, because a stand-down in it takes that buyer out of Open and moves the selection. */
+  const [manageKey, setManageKey] = useState<string | null>(null)
 
   /** The buyer list as a sheet, on a column too narrow to draw it beside the walk (UX-194). */
   const buyersOpen = hub.buyersOpen
@@ -3763,6 +3820,7 @@ function PullStage({
       ? selected
       : (shownGroups[0]?.key ?? null)
   const selectedGroup = allGroups.find((group) => group.key === selectedKey) ?? null
+  const manageGroup = allGroups.find((group) => group.key === manageKey) ?? null
 
   /* FETCH REAL PICKS FOR THE BUYER ACTUALLY OPEN. `OrderDetail`'s body and `BuyerDetail`'s
    *  own per-buyer walk both read `line.picks` off `answers`; every other order's line reads
@@ -4194,9 +4252,12 @@ function PullStage({
   /* The buyers the shown walk still picks for, off the held keys so the count swaps with the rows. */
   const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
   const walkDone = walkedGroups.length > 0 && walkedGroups.every((group) => walkableOf(group).length === 0)
-  const doneSay = walkDone ? buyerDoneSay(walkedGroups.flatMap((group) => group.orders)) : null
-  /* Nothing to ship, so no tick and no press to Shipping. */
-  const doneCanceled = walkDone && allCanceled(walkedGroups.flatMap((group) => group.orders))
+  const doneOrders = walkDone ? walkedGroups.flatMap((group) => group.orders) : []
+  const doneSay = walkDone ? buyerDoneSay(doneOrders) : null
+  /* Only a copy sold on an order that was not canceled is something to ship. With nothing sold and
+     nothing shipped, the end of the walk is no success: a plain ground and no tick. */
+  const doneToShip = soldCopiesOf(doneOrders) > 0
+  const donePlain = !doneToShip && !anyShipped(doneOrders)
   /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue.
      Read off the walked orders, never the walked buyers: the buyer on show may walk none. */
   const saysToPick = shownKeys.size === 0 || openShownKeys.size > 0
@@ -4219,7 +4280,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} onManage={() => setManageOpen(true)} />
+      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} onManage={() => setManageKey(shownGroup.key)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -4242,11 +4303,11 @@ function PullStage({
         </p>
       )}
       {doneSay !== null ? (
-        <div className={doneCanceled ? 'orders-walk-done is-canceled' : 'orders-walk-done'}>
+        <div className={donePlain ? 'orders-walk-done is-plain' : 'orders-walk-done'}>
           <p>
-            {doneCanceled ? null : <Icon name="check" size={16} />} {doneSay}
+            {donePlain ? null : <Icon name="check" size={16} />} {doneSay}
           </p>
-          {doneCanceled ? null : (
+          {!doneToShip ? null : (
             <a className="bn-btn bn-btn-primary" href="#/shipping">
               <Icon name="truck" size={16} />
               Go to Shipping
@@ -4373,23 +4434,25 @@ function PullStage({
           they act on every buyer, so they open from the page (UX-165, UX-193). `hidePicks`: the
           walk is the one place to Mark sold from. */}
       <Sheet
-        open={manageOpen && selectedGroup !== null}
-        onClose={() => setManageOpen(false)}
-        title={selectedGroup === null ? 'Orders' : <><span data-typed>{buyerLabel(selectedGroup)}&apos;s</span> Orders</>}
+        open={manageGroup !== null}
+        onClose={() => setManageKey(null)}
+        title={manageGroup === null ? 'Orders' : <><span data-typed>{buyerLabel(manageGroup)}&apos;s</span> Orders</>}
         className="orders-manage-sheet"
       >
-        {selectedGroup === null ? null : (
+        {manageGroup === null ? null : (
           <ManagePanel
-            key={selectedGroup.key}
-            group={selectedGroup}
+            key={manageGroup.key}
+            group={manageGroup}
             answers={answers}
-            status={statusByGroup.get(selectedGroup.key) ?? 'done'}
+            status={statusByGroup.get(manageGroup.key) ?? 'done'}
             lanesByOrder={lanesByOrder}
             store={store}
+            rawCards={rawCards}
             claims={claims}
             busy={busy}
             failure={failure}
             onPull={onPull}
+            onPutBack={onPutBack}
             onFill={onFill}
             onDeclareKind={onDeclareKind}
             onCloseLine={onCloseLine}
@@ -4446,10 +4509,12 @@ function ManagePanel({
   status,
   lanesByOrder,
   store,
+  rawCards,
   claims,
   busy,
   failure,
   onPull,
+  onPutBack,
   onFill,
   onDeclareKind,
   onCloseLine,
@@ -4461,10 +4526,12 @@ function ManagePanel({
   readonly status: Status
   readonly lanesByOrder: ReadonlyMap<string, ShippingLane>
   readonly store: StoreCopies | null
+  readonly rawCards: ReadonlyMap<string, InventoryCard>
   readonly claims: Claims
   readonly busy: string | null
   readonly failure: Failure | null
   readonly onPull: PullHandler
+  readonly onPutBack: PutBackHandler
   readonly onFill: FillHandler
   readonly onDeclareKind: KindHandler
   readonly onCloseLine: CloseLineHandler
@@ -4489,9 +4556,11 @@ function ManagePanel({
             answer={answers.get(order.key) ?? null}
             lane={lanesByOrder.get(order.number) ?? null}
             store={store}
+            rawCards={rawCards}
             claims={claims}
             busy={busy}
             onPull={onPull}
+            onPutBack={onPutBack}
             onFill={onFill}
             onDeclareKind={onDeclareKind}
             onCloseLine={onCloseLine}
@@ -4575,28 +4644,39 @@ function allCanceled(orders: BuyerGroup['orders']): boolean {
   return orders.length > 0 && orders.every((one) => isCanceled(one.status))
 }
 
-/** What a walk with no open order left reads, over the walked buyers' orders. All canceled is asked
- *  first: a copy sold before the cancel is named beside it, never read as "All N Sold", which
- *  invites shipping it. "All N Sold" only where N is above zero. With nothing recorded, "Shipped"
- *  reads only when an order is terminal and not canceled (the feed shipped it, nothing was recorded
- *  here); otherwise the orders were stood down (`not_shipping`) and nothing shipped, so it reads
- *  "Not Shipping". `status` is the feed's own word, as `store/orders.py`'s `is_canceled_status`
- *  spells canceled; `terminal` is `is_terminal_status`. */
+/** Has a line of this order been stood down (`closed_at`) between the two reads? */
+function stoodDownSince(before: OrderRow, after: OrderRow | undefined): boolean {
+  return (after?.progress ?? []).some(
+    (line) => line.closed_at != null && before.progress.find((one) => one.sku === line.sku)?.closed_at == null,
+  )
+}
+
+/** The feed shipped one of these orders, whatever was recorded here. `terminal` is `is_terminal_status`. */
+function anyShipped(orders: BuyerGroup['orders']): boolean {
+  return orders.some((one) => one.terminal && !isCanceled(one.status))
+}
+
+/** What a walk with no open order left reads, over the walked buyers' orders. A canceled order's
+ *  sold copies are never counted as sales to ship: they are said apart. "All N Sold" only where N is
+ *  above zero. With nothing sold, "Shipped" reads only where the feed shipped an order; otherwise the
+ *  orders were stood down and nothing shipped, so it reads "Not Shipping". */
 function buyerDoneSay(orders: BuyerGroup['orders']): string {
-  const sold = orders.reduce((sum, one) => sum + one.recorded, 0)
+  const sold = soldCopiesOf(orders)
+  const canceled = canceledSoldCopiesOf(orders)
   if (allCanceled(orders)) {
     const said = orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
-    return sold > 0 ? `${said}, ${sold} Already Sold` : said
+    return canceled > 0 ? `${said}, ${canceled} Already Sold` : said
   }
-  if (sold > 0) return `All ${sold} Sold`
-  if (orders.some((one) => one.terminal && !isCanceled(one.status))) return 'Shipped'
-  return 'Not Shipping'
+  const said = sold > 0 ? `All ${sold} Sold` : anyShipped(orders) ? 'Shipped' : 'Not Shipping'
+  if (canceled === 0) return said
+  const several = orders.filter((one) => isCanceled(one.status) && one.recorded > 0).length > 1
+  return `${said}, ${canceled} Already Sold on ${several ? 'Canceled Orders' : 'a Canceled Order'}`
 }
 
 /** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the open orders
  *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled: per line, what it owes less what is
- *  on hand (`outstanding`), so owed less short is the cards in the walk. `sold` counts every
- *  order the buyer has, open or done. */
+ *  on hand (`outstanding`), so owed less short is the cards in the walk. `sold` is `soldCopiesOf`
+ *  over every order the buyer has, open or done. */
 function figuresOf(
   group: BuyerGroup,
   answers: ReadonlyMap<string, ResolvedOrder>,
@@ -4606,7 +4686,7 @@ function figuresOf(
   for (const order of group.open) {
     for (const line of answers.get(order.key)?.lines ?? []) short += line.outstanding
   }
-  const sold = group.orders.reduce((sum, order) => sum + order.recorded, 0)
+  const sold = soldCopiesOf(group.orders)
   /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
   const walkable = walkableOf(group)
   const mixed = group.open.length > 0 && walkable.some((order) => !order.open)
@@ -4825,9 +4905,11 @@ function OrderDetail({
   answer,
   lane,
   store,
+  rawCards,
   claims,
   busy,
   onPull,
+  onPutBack,
   onFill,
   onDeclareKind,
   onCloseLine,
@@ -4839,9 +4921,11 @@ function OrderDetail({
   readonly answer: ResolvedOrder | null
   readonly lane: ShippingLane | null
   readonly store: StoreCopies | null
+  readonly rawCards: ReadonlyMap<string, InventoryCard>
   readonly claims: Claims
   readonly busy: string | null
   readonly onPull: PullHandler
+  readonly onPutBack: PutBackHandler
   readonly onFill: FillHandler
   readonly onDeclareKind: KindHandler
   readonly onCloseLine: CloseLineHandler
@@ -4991,7 +5075,8 @@ function OrderDetail({
             </>
           )}
         </span>
-        {order.recorded === 0 ? null : (
+        {/* A canceled order will never reach its count, so it draws no bar toward it. */}
+        {canceled || order.recorded === 0 ? null : (
           <span
             className={`bn-progress${order.recorded >= order.wanted ? ' bn-progress-ok' : ''}`}
             role="progressbar"
@@ -5007,8 +5092,57 @@ function OrderDetail({
       )}
 
       {stoodNote}
+      {canceled ? <PutBackList order={order} cards={rawCards} busy={busy} onPutBack={onPutBack} /> : null}
       {body}
     </article>
+  )
+}
+
+/** THE COPIES PULLED FOR A CANCELED ORDER, TO PUT BACK. The order names them by capture id (`progress.copies`); each is
+ *  found in the store read, which answers these sold cards (`canceledCopiesOf`). Until it has, the row is drawn under the
+ *  feed's name with its press disabled, so nothing moves when the card lands (D313). */
+function PutBackList({
+  order,
+  cards,
+  busy,
+  onPutBack,
+}: {
+  readonly order: OrderRow
+  readonly cards: ReadonlyMap<string, InventoryCard>
+  readonly busy: string | null
+  readonly onPutBack: PutBackHandler
+}) {
+  const pulled = order.progress.flatMap((row) => row.copies.map((capture) => ({ capture, sku: row.sku })))
+  if (pulled.length === 0) return null
+  const byCapture = new Map([...cards.values()].map((card) => [card.capture_id, card]))
+  return (
+    <section className="orders-putback" aria-label="Cards to put back">
+      <p className="orders-putback-says">This order was canceled. Put each card back in its box.</p>
+      <ul className="orders-putback-list">
+        {pulled.map(({ capture, sku }) => {
+          const card = byCapture.get(capture)
+          const fed = order.lines.find((line) => line.sku === sku)?.name ?? null
+          const name = card?.name ?? (fed === null ? sku : feedName(fed).name)
+          const label = card?.place?.label ?? null
+          return (
+            <li key={capture} className="orders-putback-row">
+              <span className="orders-putback-name">{name}</span>
+              <span className="orders-putback-place">{label === null ? null : <PositionLabel label={label} flow="run" departed />}</span>
+              <Button
+                size="sm"
+                icon="undo"
+                aria-label={`${PUT_BACK_LABEL}: ${name}`}
+                busy={card !== undefined && busy === `putback/${card.cid}`}
+                disabled={busy !== null || card?.state !== 'sold'}
+                onClick={() => card !== undefined && onPutBack(card)}
+              >
+                {PUT_BACK_LABEL}
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 

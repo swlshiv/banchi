@@ -263,6 +263,17 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
 }
 
+/** THE ONE RULE FOR WHAT WAS SOLD: the copies recorded on orders that were not canceled. A canceled
+ *  order's copies are never a sale to ship; `canceledSoldCopiesOf` counts them, to be said apart. */
+export function soldCopiesOf(orders: readonly OrderRow[]): number {
+  return orders.reduce((sum, order) => (isCanceled(order.status) ? sum : sum + order.recorded), 0)
+}
+
+/** The copies recorded on canceled orders. */
+export function canceledSoldCopiesOf(orders: readonly OrderRow[]): number {
+  return orders.reduce((sum, order) => (isCanceled(order.status) ? sum + order.recorded : sum), 0)
+}
+
 /** A buyer's orders that still own a walkable body: what the walk is over. */
 export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
