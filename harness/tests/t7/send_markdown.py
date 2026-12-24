@@ -42,6 +42,7 @@ from store import clock, db, files, master, sendclaims
 from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.orders import order_portal, portal_window
+from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
     cid_at,
     ARTICUNO_SKU,
@@ -3230,6 +3231,18 @@ def _check_shipped_order_old_send(checks: Checks, cards) -> None:
             listed.get(stamp), 2,
             "AN OLD SEND THAT NAMES UNPULLED COPIES IS STILL LISTED, however many newer sends there are",
         )
+
+        # Past the newest shown, the read walks the ledger: its statements may not follow the shipped orders.
+        def statements() -> int:
+            with _Meter() as meter:
+                send_routes.do_sends()
+            return meter.counts["sql"]
+
+        before = statements()
+        for number in range(5):
+            _open_order(DUNSPARCE_SKU, 1, f"O-MORE-{number}", _from_press(stamp, 1), shipped)
+        checks.ok(before > 0, "control: the meter sees the read's statements")
+        checks.equal(statements(), before, "FIVE MORE SHIPPED ORDERS ADD NO STATEMENT to the sends read")
 
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:
