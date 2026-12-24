@@ -10872,7 +10872,9 @@ test('a listing correction the server fails with a 5xx is followed by a box re-r
     correct: () => didNotAnswer(),
     catalog: ADAPTATRON_LOOKUP,
   })
-  await page.getByRole('button', { name: 'Correct' }).click()
+  const wrongCard = page.getByRole('button', { name: /^wrong card\?$/i })
+  await expect(wrongCard, 'the listing button is not offered as Wrong card?').toBeVisible()
+  await wrongCard.click()
   await page.getByRole('button', { name: /Adaptatron/ }).click()
 
   await expectReadAfter(wire, (entry) => entry.path === '/inventory/2/1/correct', 'the 5xx correction')
@@ -12338,5 +12340,5 @@ test('the Set Hint field does not take typing that Apply would ignore', async ({
   await toggle.check()
   await field.fill('ME02')
   await page.getByRole('button', { name: /^Apply to/ }).click()
-  await expect.poll(() => wire.find((sent) => sent.method === 'PUT')?.body).toEqual({ setHint: 'ME02' })
+  await expect.poll(() => wire.find((sent) => sent.method === 'PUT')?.body).toEqual({ set_hint: 'ME02' })
 })

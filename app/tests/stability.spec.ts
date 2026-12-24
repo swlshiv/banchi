@@ -805,12 +805,13 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
       })
     }
     const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
-    const epic = (index: number) => ({ ...card({ box: 3, index, section: 2, card: 17, name: 'Volcanion', state: 'identified', sku: '9191486', boxName: 'RB Epics', boxTotal: 133 }), rarity_claim: 'epic', metadata_finish: 'foil', game: 'riftbound', condition: 'Near Mint' })
+    const epic = (index: number) => ({ ...card({ box: 3, index, section: 2, card: 17, name: 'Volcanion', state: 'identified', sku: '9191486', boxName: 'RB Epics', boxTotal: 133 }), rarity_claim: 'epic', metadata_finish: null, game: 'riftbound', condition: 'Near Mint' })
     await page.route(/\/inventory\/copies$/, (route) => json(route, { cards: { '3/21': epic(21), '3/22': epic(22) }, listings: {} }))
     await setViewport(page, { width, height: 1000 })
     await seedPopulatedOrders(page)
     const plan = severalOrdersWalkPlan()
     const first = plan.stops[0]!.takes[0]!
+    first.printing = 'Foil' // the walk's finish pill is the SKU's printing, off the take
     plan.stops[0]!.takes.push({ ...first, sku: '9191487', wanted: 3, copies: [{ ...first.copies[0]!, key: '3/22', place: { ...first.copies[0]!.place, index: 22 } }] })
     await page.route(/\/orders\/walk-plan$/, (route) => json(route, plan))
     await page.goto(screen('orders'))
@@ -1357,6 +1358,7 @@ test('L2 shell: the Fulfiller column does not animate its width (S19)', async ({
    chip arriving wraps. The sidebar is open (it narrows the header); the facts row must stay one pill tall. */
 const HERO_PARTS = ['.browse-hero-head', '.browse-hero-sub', '.browse-hero-side', '.browse-photo-frame', '.card-locations'] as const
 const HINT = 'Spiritforged Unleashed'
+const FOIL_LISTING = { name: 'Volcanion', number: '047', printed_total: '221', printing: 'Foil' }
 for (const width of [1440, 820]) for (const wide of [false, true]) {
   test(`held frame: marking a copy sold and undoing it moves nothing in the card header${wide ? ', wide face' : ''}, at ${width}`, async ({ page }) => {
     test.setTimeout(120_000)
@@ -1381,8 +1383,9 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
       }
     }, 'wide')
     const mine = L1_CARDS['2/1'] as Record<string, unknown>
-    const kept = { ...mine }
-    Object.assign(mine, { metadata_finish: 'foil', rarity_claim: ['Common'], game: 'riftbound', number: '047', printed_total: '221' })
+    const kept = { listing: null, ...mine }
+    /* A card with a SKU draws its finish pill from the SKU's printing, so the claim stays empty. */
+    Object.assign(mine, { metadata_finish: null, listing: FOIL_LISTING, rarity_claim: ['Common'], game: 'riftbound', number: '047', printed_total: '221' })
     try {
       const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
       await page.route(/\/inventory\/2\/1\/sold$/, (route) => {
@@ -1466,8 +1469,8 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
       }
     }, 'wide')
     const mine = L1_CARDS['2/1'] as Record<string, unknown>
-    const kept = { ...mine }
-    Object.assign(mine, { state: 'identified', set_hint: HINT, metadata_finish: 'foil', rarity_claim: ['Common'], game: 'riftbound', number: '047', printed_total: '221' })
+    const kept = { listing: null, ...mine }
+    Object.assign(mine, { state: 'identified', set_hint: HINT, metadata_finish: null, listing: FOIL_LISTING, rarity_claim: ['Common'], game: 'riftbound', number: '047', printed_total: '221' })
     try {
       const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
       await page.route(/\/inventory\/2\/1\/sold$/, (route) => {
