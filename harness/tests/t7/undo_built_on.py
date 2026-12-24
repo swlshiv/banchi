@@ -1681,6 +1681,47 @@ def check_undo_refused_legacy_order_canceled(checks: Checks) -> None:
     )
 
 
+def check_undo_refused_legacy_shipped_reread_pre_ship(checks: Checks) -> None:
+    """An order held before `OrderRecord.seen_shipped` existed, stored at a shipped status, has
+    shipped. A later "Ready to Ship" read does not take that back, so a cancel after it refuses the
+    undo. `check_undo_allowed_reingested_pre_ship_then_canceled` is the control: the same order
+    stored at a pre-ship status undoes."""
+    checks.note("")
+    checks.note("UN-7 after a cancel: a legacy shipped order re-read pre-ship, then canceled, refuses the undo")
+
+    def shipped_reread_canceled():
+        _sold_to_order("legacy-shipped", "LEGACY-SHIPPED", "Shipped - In Transit", legacy=True)
+        _feed_order("LEGACY-SHIPPED", "Ready to Ship")
+        _feed_order("LEGACY-SHIPPED", "Canceled")
+
+    _refused_on_both_routes(
+        checks, "legacy-shipped", "a legacy shipped order, re-read pre-ship, then canceled",
+        shipped_reread_canceled,
+        lambda c: _order_shape(c, "LEGACY-SHIPPED", "legacy-shipped", fulfilled=1),
+    )
+
+
+def check_undo_refused_label_in_another_case_then_canceled(checks: Checks) -> None:
+    """A label row is keyed by the order number the shipping file spells, and the order feed can
+    spell the same number in another case. It is still this order's label, so the undo refuses."""
+    checks.note("")
+    checks.note("UN-7 after a cancel: a label under the order number in another case refuses the undo")
+
+    def labeled_then_canceled():
+        _sold_to_order("label-case", "Label-Case", "Ready to Ship")
+        with Store().write() as snapshot:
+            snapshot.ledger.claim_label("LABEL-CASE", "test-claim", in_flight=())
+        _feed_order("Label-Case", "Canceled")
+
+    def shape(c):
+        _order_shape(c, "Label-Case", "label-case", fulfilled=1)
+        c.ok("LABEL-CASE" in Store().read().ledger.labels, "precondition: the label row is under the other case")
+
+    _refused_on_both_routes(
+        checks, "label-case", "a label in another case, then canceled", labeled_then_canceled, shape,
+    )
+
+
 def check_undo_refused_unknown_status_then_canceled(checks: Checks) -> None:
     """A status word the store does not know is not evidence that nothing shipped. An unknown word
     counts as shipped, so a sale on the order refuses its undo once the order is canceled."""
@@ -1871,6 +1912,8 @@ CHECKS = (
     check_undo_refused_unknown_status_then_canceled,
     check_undo_refused_claimed_label_then_canceled,
     check_undo_allowed_reingested_pre_ship_then_canceled,
+    check_undo_refused_legacy_shipped_reread_pre_ship,
+    check_undo_refused_label_in_another_case_then_canceled,
     check_undo_still_here_on_refused_holder,
     check_move_again_after_a_committed_move,
 )
