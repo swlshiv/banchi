@@ -326,7 +326,9 @@ along with the section field for the default pick. Against a server that sends n
 answers sends the stored pick and its token, and the server judges it.
 
 **S and a capture wait for each other.** S is written after every card pressed before it has
-answered. A card pressed while S is out is sent after S answers, aimed at the new section. If a
+answered. A card pressed while S is out is sent after S answers, aimed at the new section. A card
+in another box, or pressed after another section was picked, is not behind that S: it keeps its
+own box and section. A pick made after S also stands when S answers. If a
 card pressed before an S is not recorded, the S writes nothing and says so. A card pressed
 behind that S is then neither sent nor held: it would file in front of the divider, so the
 viewfinder says to feed it again, after the S. A U that waited on an S which wrote no divider

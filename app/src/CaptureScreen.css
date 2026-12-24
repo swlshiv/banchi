@@ -370,11 +370,11 @@
 .capture-section-val.is-default strong { color: var(--bn-ink-3); font-weight: 400; }
 /* A stale pick's sentence takes the second line, so it covers nothing and moves nothing (D313). */
 .capture-section-val > span.capture-refused { color: var(--bn-danger); }
-/* A held pick whose box could not be read. The press sits over the row's top corner, so the row keeps its height
-   and its second line keeps the full width. */
+/* A held pick whose box could not be read. The press stands beside the row, never over it, so the whole row still
+   opens the list and keeps its height. */
 .capture-section-val .capture-section-unread { color: var(--bn-danger); }
-.capture-row-lg .capture-section-val.is-unread strong { padding-right: 96px; }
-.capture-section-slot > .capture-section-again { position: absolute; top: var(--bn-1); right: var(--bn-8); }
+.capture-section-slot > .capture-row { flex: 1 1 0; min-width: 0; }
+.capture-section-slot > .capture-section-again { flex: none; }
 .capture-row-lg:has(.capture-box-val.is-empty) { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1.5px var(--bn-accent); }
 .capture-row-lg:has(.capture-box-val.is-empty) .capture-row-icon { color: var(--bn-accent); }
 /* UX-137: declared AFTER `:has(.is-empty)` so an empty box still gets a visible hover
@@ -401,7 +401,7 @@
 /* THE SECTION ROW'S OWN SLOT (D313), the same trick one row down: the closed Row stays in
    flow and sizes it, and its own open field overlays it without moving the shutter or the
    blocker list below (docs/specs/subbox-capture.md §5). */
-.capture-section-slot { position: relative; min-height: 40px; }
+.capture-section-slot { position: relative; display: flex; align-items: center; min-height: 40px; }
 /* The closed row while the field is open: still in flow (it is what sizes the slot), but
    invisible and out of the tab order — the pinned overlay above it is what the operator
    sees and reaches. `visibility`, not `display: none`, is the whole trick: a hidden element
