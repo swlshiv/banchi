@@ -62,7 +62,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from store import files
 from store.rows import Rows, payload_text
@@ -104,7 +104,7 @@ ORDERS_SYNCED_AT = "orders_synced_at"
 # exist on any store that predates this change, including the owner's real one. Measured:
 # `EXPLAIN QUERY PLAN` on `Rows.top`'s query, before this step, against a store re-opened at
 # the CURRENT schema version, reads `SCAN cards` / `USE TEMP B-TREE FOR ORDER BY` — the exact
-# O(table) sort this item's own `Rows.top` exists to avoid.
+# O(table) sort that `Rows.top` and `Rows.descending` exist to avoid.
 #
 # SEVEN, FOR THE SEARCH INDEX. The per-box index reached 6 first (see the paragraph above
 # and D192), so this step renumbers its own — the D140 rule for decision ids, applied to schema versions, and the
@@ -291,9 +291,9 @@ _INTEGER = {
 _INDEXES = (
     ("cards", "box"), ("cards", "sku"), ("cards", "capture_id"), ("cards", "state"),
     ("cards", "idx"),
-    # D192: `Rows.top`/`SqliteSource.top`'s
-    # `ORDER BY captured_at DESC LIMIT ?` — Home's hero deck — is an index scan rather than a
-    # sort-the-whole-table, or it would be exactly the O(store) cost the item exists to
+    # D192: the newest-first reads, `ORDER BY captured_at DESC` (`SqliteSource.top`, and
+    # `SqliteSource.descending` for Home's hero deck), are an index scan rather than a
+    # sort-the-whole-table, or each would be exactly the O(store) cost the item exists to
     # remove. `_ensure_schema` creates it with `CREATE INDEX IF NOT EXISTS` at connect, so an
     # existing store gets it with no migration and no schema version bump.
     ("cards", "captured_at"),
@@ -1134,8 +1134,8 @@ def _ensure_labels(
 def _add_captured_at_index(conn: sqlite3.Connection) -> None:
     """Schema 6: the `cards_captured_at` index (D192).
 
-    `Rows.top`/`SqliteSource.top` power `Inventory.newest_captured` — Home's hero deck — with
-    an `ORDER BY captured_at DESC LIMIT ?`, and without an index on that column SQLite has no
+    `Rows.descending`/`SqliteSource.descending` power `Inventory.newest_captured` — Home's hero
+    deck — with an `ORDER BY captured_at DESC`, and without an index on that column SQLite has no
     choice but to scan the whole table and sort it in a temp B-tree, which is exactly the
     O(store) cost that route exists to avoid. `_INDEXES` alone only reaches a BRAND NEW
     store's `_ensure_schema` branch; every store already stamped at a schema version takes the
@@ -2099,8 +2099,25 @@ class SqliteSource:
         self, column: str, limit: int, columns: Sequence[str]
     ) -> Iterable[Tuple[str, tuple]]:
         """`(key, column values)` for the `limit` rows with the highest `column`, descending,
-        NULLs excluded (D192/item 2 — `Inventory.newest_captured`, Home's hero deck). One
-        indexed-column ORDER BY LIMIT, never a load of every row to sort in Python."""
+        NULLs excluded. One indexed-column ORDER BY LIMIT, never a load of every row to sort
+        in Python."""
+        query, params = self._ranked(column, columns)
+        rows = self.conn.execute(f"{query} LIMIT ?", params + [limit]).fetchall()
+        return [(row[0], tuple(row[1:])) for row in rows]
+
+    def descending(
+        self, column: str, columns: Sequence[str]
+    ) -> Iterator[Tuple[str, tuple]]:
+        """`top` for a caller that passes over some rows, so cannot say how many it needs
+        (D192/item 2, Home's hero deck). One statement, stepped as the caller asks, so it
+        reads the index only as far as the caller goes."""
+        query, params = self._ranked(column, columns)
+        with contextlib.closing(self.conn.execute(query, params)) as cursor:
+            for row in cursor:
+                yield row[0], tuple(row[1:])
+
+    def _ranked(self, column: str, columns: Sequence[str]) -> Tuple[str, list]:
+        """The `(statement, parameters)` behind `top` and `descending`."""
         if column not in self.columns:
             raise KeyError(f"{self.table} has no indexed column {column!r}")
         for name in columns:
@@ -2109,11 +2126,7 @@ class SqliteSource:
         where, params = self._where({})
         where = (where + f" AND {column} IS NOT NULL") if where else f" WHERE {column} IS NOT NULL"
         wanted = ", ".join(columns)
-        rows = self.conn.execute(
-            f"SELECT key, {wanted} FROM {self.table}{where} ORDER BY {column} DESC LIMIT ?",
-            params + [limit],
-        ).fetchall()
-        return [(row[0], tuple(row[1:])) for row in rows]
+        return f"SELECT key, {wanted} FROM {self.table}{where} ORDER BY {column} DESC", params
 
     # ----------------------------------------------------------------- the writes
 
@@ -2146,11 +2159,15 @@ class SqliteSource:
         correctness depends on another guard never failing is one this repo writes down; a
         constraint that cannot fire is one it fixes.
         """
+        self.upsert_many([(key, columns, payload)])
+
+    def upsert_many(self, rows: Sequence[Tuple[str, Dict[str, Any], dict]]) -> None:
+        """`upsert` for every `(key, columns, payload)`, in one statement per chunk of the bound-variable limit.
+
+        ONE STATEMENT, NEVER ONE PER ROW. Each statement lets go of the interpreter lock and waits to
+        take it back, so a row-by-row write held the store for as long as other requests ran Python."""
         names = list(self.fixed) + ["key"] + list(self.columns) + ["payload"]
-        values = list(self.fixed.values()) + [str(key)]
-        values += [columns.get(name) for name in self.columns]
-        values.append(payload_text(payload))
-        marks = ", ".join("?" for _ in names)
+        marks = "(" + ", ".join("?" for _ in names) + ")"
         # The primary key, which for every table but `queues` is `key` alone.
         target = ", ".join(list(self.fixed) + ["key"])
         # Everything that is not part of the key gets written on a collision. `excluded` is
@@ -2158,11 +2175,19 @@ class SqliteSource:
         assignments = ", ".join(
             f"{name} = excluded.{name}" for name in list(self.columns) + ["payload"]
         )
-        self.conn.execute(
-            f"INSERT INTO {self.table} ({', '.join(names)}) VALUES ({marks}) "
-            f"ON CONFLICT ({target}) DO UPDATE SET {assignments}",
-            values,
-        )
+        size = self.conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // len(names)
+        for start in range(0, len(rows), size):
+            chunk = rows[start : start + size]
+            values: list = []
+            for key, columns, payload in chunk:
+                values += [*self.fixed.values(), str(key)]
+                values += [columns.get(name) for name in self.columns]
+                values.append(payload_text(payload))
+            self.conn.execute(
+                f"INSERT INTO {self.table} ({', '.join(names)}) VALUES {', '.join([marks] * len(chunk))} "
+                f"ON CONFLICT ({target}) DO UPDATE SET {assignments}",
+                values,
+            )
 
     def rewrite(self, key: str, state: str, payload: str, was: str) -> bool:
         """Set one row's `state` column and raw payload text, only if its state is `was`.
@@ -2177,9 +2202,17 @@ class SqliteSource:
         return cur.rowcount == 1
 
     def delete(self, key: str) -> None:
+        self.delete_many([key])
+
+    def delete_many(self, keys: Sequence[str]) -> None:
+        """Delete every one of `keys`, in one statement per chunk, as `upsert_many` writes."""
         where, params = self._where({})
-        where = (where + " AND " if where else " WHERE ") + "key = ?"
-        self.conn.execute(f"DELETE FROM {self.table}{where}", params + [str(key)])
+        joiner = " AND " if where else " WHERE "
+        size = self.conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) - len(params)
+        for start in range(0, len(keys), size):
+            chunk = [str(key) for key in keys[start : start + size]]
+            marks = ",".join("?" * len(chunk))
+            self.conn.execute(f"DELETE FROM {self.table}{where}{joiner}key IN ({marks})", params + chunk)
 
 
 def source(conn: sqlite3.Connection, table: str, fixed: Optional[Dict[str, Any]] = None) -> SqliteSource:
@@ -2219,12 +2252,8 @@ def flush_rows(rows: Rows) -> Tuple[int, int]:
     if src is None:
         raise files.StoreError(f"{rows.spec.name} is not bound to the database")
     deleted, upserts = rows.changes()
-    for key in deleted:
-        src.delete(key)
-    for key, _columns, _payload in upserts:
-        src.delete(key)
-    for key, columns, payload in upserts:
-        src.upsert(key, columns, payload)
+    src.delete_many([*deleted, *(key for key, _columns, _payload in upserts)])
+    src.upsert_many(upserts)
     rows.flushed(upserts)
     return len(deleted), len(upserts)
 
@@ -2308,7 +2337,7 @@ def history(conn: sqlite3.Connection) -> List[dict]:
             out.append(json.loads(text))
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
     return out
 
@@ -2333,7 +2362,7 @@ def events_named(conn: sqlite3.Connection, event: str) -> List[dict]:
             out.append(json.loads(text))
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
     return out
 
@@ -2346,7 +2375,7 @@ def newest_event(conn: sqlite3.Connection, matches: Callable[[dict], bool]) -> O
             event = json.loads(text)
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
         if matches(event):
             return event
@@ -2407,7 +2436,7 @@ def events_at(conn: sqlite3.Connection, key: str, exact: bool = False) -> List[d
             out.append(json.loads(text))
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
     return out
 

@@ -372,7 +372,8 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 }
 .bn-btn-primary:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
 .bn-btn-primary:active { background: var(--bn-accent-press); }
-.bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
+/* A light wash only: more of the label's color under it and the keycap's letter falls under 4.5:1. */
+.bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border-color: transparent; }
 
 .bn-btn-ghost { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
 .bn-btn-ghost:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
@@ -506,10 +507,11 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-icon-tip .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
 .bn-icon-tip[data-tip-visible='true'] { opacity: 1; }
 
-.bn-btn[data-busy='true'] { color: transparent; pointer-events: none; }
+.bn-btn[data-busy='true'], .bn-unread .bn-filtercount-clear[data-busy='true'] { color: transparent; pointer-events: none; }
 /* Busy is one state whether or not the screen also passed disabled: the ring is drawn full-strength. */
 .bn-btn[data-busy='true']:disabled, .bn-btn[data-busy='true'][aria-disabled='true'] { opacity: 1; }
-.bn-btn[data-busy='true']::after {
+.bn-btn[data-busy='true']::after,
+.bn-unread .bn-filtercount-clear[data-busy='true']::after {
   content: '';
   position: absolute;
   width: 16px;
@@ -522,6 +524,19 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 }
 .bn-btn-primary[data-busy='true']::after, .bn-btn-danger-solid[data-busy='true']::after { color: var(--bn-on-accent); }
 @keyframes bn-spin { to { transform: rotate(360deg); } }
+
+/* RUNNING, AND THE WORDS STAY (`busy="labeled"`). The ring stands where the icon was, at the icon's size, so the button
+   keeps its box. It takes the label's color and is drawn at full strength, disabled or not. */
+.bn-btn[data-busy='labeled'] { pointer-events: none; }
+.bn-btn[data-busy='labeled']:disabled, .bn-btn[data-busy='labeled'][aria-disabled='true'] { opacity: 1; }
+.bn-btn-ring {
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: bn-spin var(--bn-t-spin) var(--bn-ease-linear) infinite;
+}
 
 /* A PRESS TAKEN AND QUEUED BEHIND ANOTHER WRITE (`busy="queued"`). It is its own value, so the ring rules above
    (`[data-busy='true']`) never match it. The face keeps its label at full strength and its own paint: it is not

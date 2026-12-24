@@ -1,24 +1,13 @@
 // Protects: Every screen's tab title is one fixed string, the screen's name in lowercase, and the Fulfiller's carries no brand.
-import { execFileSync } from 'node:child_process'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 import { expect, test } from './unit'
 import { tabTitle } from '../../src/tabTitle'
+import { ROUTE_TABLE as ROWS } from '../routeTable'
 
 /* THE FUNCTION HALF OF THE TAB TITLE, over every `ROUTES` entry, read from `ROUTES` by the same
  * reader the static check uses (`kit-adoption.mjs --routes`). A route added tomorrow is covered
  * with no edit here. The browser half, that the shell's effect stamps `document.title` with this
  * function's answer, is one case in `scaffold.spec.ts`. The expected string is spelled out here
  * and never read from `tabTitle`: a test that reads the value it checks passes when it is wrong. */
-
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
-
-type Row = { readonly path: string; readonly label: string; readonly title: string | null; readonly persona: string | null }
-
-const ROWS = JSON.parse(
-  execFileSync(process.execPath, [resolve(ROOT, 'scripts/kit-adoption.mjs'), '--routes'], { encoding: 'utf8' }),
-) as Row[]
 
 test('the route table is read', () => {
   expect(ROWS.length, 'kit-adoption --routes returned almost nothing').toBeGreaterThan(3)

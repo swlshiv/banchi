@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, stubStore } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -200,6 +200,8 @@ async function open(
      *  about the cache is drawn ONLY above zero, and a fixture that could not say zero could
      *  only ever assert the visible half of that. */
     cacheHits?: number
+    /** Text ahead of the preflight's own report, to make its log taller than its well. */
+    consoleLead?: string
     /** Fields to override on the OPEN run's detail. Passed through here rather than by
      *  registering a competing `page.route` before the call — Playwright matches handlers in
      *  reverse registration order, so a route set up first is the one that loses, which made a
@@ -305,7 +307,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(options.match?.(body) ?? { ran: false, reason: 'not_waiting', summary: runRow() }),
+      body: JSON.stringify((await options.match?.(body)) ?? { ran: false, reason: 'not_waiting', summary: runRow() }),
     })
   })
 
@@ -408,7 +410,7 @@ async function open(
         sentence: drawers.length > 0 ? `box ${drawers.join(', ')}` : 'captured',
         scope: drawers.length === 1 ? { box: drawers[0], whole_box: true, cards: null } : null,
         capture_dirs: ['/tmp/captures/cards'],
-        console: PREFLIGHT_CONSOLE,
+        console: (options.consoleLead ?? '') + PREFLIGHT_CONSOLE,
         claimed: options.claimed ?? null,
         total: {
           photographs: 40 * legs,
@@ -1383,7 +1385,8 @@ test('the control that spends does not exist until the free preflight has answer
 })
 
 test('the estimate and the card count are on screen before the confirm is', async ({ page }) => {
-  await open(page)
+  /* Lines ahead of the report, so the log is taller than its well. */
+  await open(page, { consoleLead: 'scanned         one photograph\n'.repeat(60) })
   await atReading(page)
   await checkCost(page)
 
@@ -1409,6 +1412,12 @@ test('the estimate and the card count are on screen before the confirm is', asyn
      was ever about. */
   await page.getByRole('button', { name: 'What the preflight printed' }).click()
   await expect(page.locator('.run-console').first()).toContainText('estimated cost  $0.42')
+  /* It follows its tail, where this command's figures are. Only the live check's report opens at its top. */
+  await expect
+    .poll(() => page.locator('.run-console').first().evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 1), {
+      message: 'the preflight log did not open at its last line',
+    })
+    .toBe(true)
 
   const confirm = page.locator('.run-button-money')
   await expect(confirm).toContainText('$0.42')
@@ -3439,6 +3448,26 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
   await notice.getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => matchPosts(wire).length).toBe(1)
   expect(matchPosts(wire)[0]?.body).toEqual({ retry: true })
+})
+
+test('a Try again on a stopped match counts as a match that is out, on Home too', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  /* Home's own reads; `open` registers after it, so the run routes stay this file's. */
+  await stubStore(page)
+  const { wire } = await openStoppedMatch(page, {
+    match: async () => {
+      await held
+      return { ran: true, ok: true, summary: runRow({ phase: 'emit' }) }
+    },
+  })
+  await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the Try again reached the server').toBe(1)
+  await page.evaluate(() => (window.location.hash = '#/'))
+  const note = page.locator('a.home-stage[href="#/pricing"] .home-stage-note')
+  await expect(note, 'Home does not count the Try again as a match that is out').toHaveText('matching cards…')
+  release()
+  await expect(note).not.toHaveText('matching cards…')
 })
 
 /* ---------------------------------------- the open run after Try again on a stopped match

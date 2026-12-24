@@ -28,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from cli import resolve, runs
+from cli import cmd_prices, resolve, runs
 from pipeline import corpus, decisions, games, join, pricing, routing, tcgcsv, worklist
 from pipeline import readings as readings_walk
 from pipeline import selection as selection_mod
@@ -240,13 +240,14 @@ def _bind_matched(writable, resolved) -> list:
     join read (`cid`) is skipped. A card whose newer read disagrees with the join is not bound; its
     Review entry is returned (`cli/resolve.py` `newer_read_entry` holds the rule)."""
     disputed: list = []
+    down = writable.stood_down()  # a stand-down pressed since the join read the store
     for game_join in resolved.joins.values():
         entry = games.get(game_join.game)
         for match in game_join.report.matches.values():
             for position in match.uncommitted_positions:
                 key = master.position_key(position.box, position.index)
                 card = writable.inventory.cards.get(key)
-                if card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
+                if key in down or card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
                     continue
                 read = resolved.join_reads[key]
                 if card.cid != read.cid:
@@ -374,14 +375,19 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     return added_main, added_parked, released, moved_live, kept_live
 
 
-def seed_corpus(run_dir, resolved, *, write: bool = True):
+def seed_corpus(run_dir, resolved, *, write: bool = True, checked: bool = False):
     """THE ONE HOME of the pricing corpus's join-time seed, and the choice scoped to this run.
     Seeded, never pruned. Raises what `corpus.Corpus.read` raises on an unusable file; the
     caller says so. Returns `(book, added, written, choice)`. Opens the corpus's own file lock,
     so it must run OUTSIDE any `Store.write` (the two locks never nest). `write=False` seeds
     in memory only and takes no lock: the background reader scopes its pricing table off that
     before its store write opens, and writes the file after.
+
+    A write raises `cmd_prices.PricesLost` over a store that has priced before and has no file.
+    `checked` says the caller asked `cmd_prices.lost_prices` before its own store write.
     """
+    if write and not checked and (lost := cmd_prices.lost_prices()):
+        raise cmd_prices.PricesLost(lost)
     with (files.exclusive(files.inventory_dir()) if write else contextlib.nullcontext()):
         book = corpus.Corpus.read()
         added = []
@@ -518,6 +524,14 @@ def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = Non
     ) or []
 
 
+def _say_unusable(exc: Exception, say) -> None:
+    """A price settings file this join cannot use, and the way out where its own words name none."""
+    say(f"{corpus.FILENAME} is unusable: {exc}")
+    if files.ACCEPT_DEFAULTS not in str(exc):
+        say(f"Fix it, or move it aside and accept the default price settings with {files.ACCEPT_DEFAULTS}. "
+            f"{files.DEFAULTS_DROP}")
+
+
 def run(args, say) -> int:
     # ------------------------------------------------------------ store-backed, or a run dir
     #
@@ -556,6 +570,11 @@ def run(args, say) -> int:
             say(f"{legacy} is a legacy pricing file; run `banchi prices adopt --write` to "
                 f"fold and retire it. Nothing was joined.")
             return 1
+    # A LOST ANSWER FILE REFUSES HERE TOO, before a run is made or a queue is written. This
+    # join's own store write makes listings, so the question is asked before it.
+    if lost := cmd_prices.lost_prices():
+        say(lost)
+        return 1
     # The file->game mapping, read off each file's own Product Line cells, and every
     # refusal it can raise — two files claiming one game, a game in the run with no
     # export, a file naming no registered game — fires HERE, before the store is opened,
@@ -611,14 +630,8 @@ def run(args, say) -> int:
     # is the only one there is.
     try:
         book = corpus.Corpus.read()
-    except (
-        decisions.MalformedDecisions,
-        pricing.UnknownRule,
-        pricing.UnknownBasis,
-        pricing.InvalidThreshold,
-    ) as exc:
-        say(f"{corpus.FILENAME} is unusable: {exc}")
-        say("Fix it, or delete it and let this join write a fresh one.")
+    except ValueError as exc:  # every refusal of the read is one
+        _say_unusable(exc, say)
         return 1
     try:
         threshold = pricing.check_threshold(book.policy_for(run_dir.name)["threshold"])
@@ -761,6 +774,8 @@ def run(args, say) -> int:
     # Named rather than dropped in silence — `CLAUDE.md`'s rule is that a card may leave the
     # pipeline unlisted, never unrecorded, and a card that has left the BOX is the one case
     # where there is no queue to record it into.
+    if resolved.stood_down:
+        say(f"closed on Review: {len(resolved.stood_down)} card(s) left out until brought back")
     if resolved.departed:
         say(
             f"skipped: {len(resolved.departed)} card(s) in this run are no longer in the box "
@@ -815,6 +830,7 @@ def run(args, say) -> int:
             full_exports[path] = tcgcsv.read_export(path)
             path_source[path] = game_join.source
 
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     with store.write() as writable:
         added_main, added_parked, released, moved_live, kept_live = apply_join(
             writable, resolved, {p: e.rows for p, e in full_exports.items()}, path_source
@@ -880,15 +896,14 @@ def run(args, say) -> int:
     # to one run and catastrophic for one that is not: pruning against box 3's matches would
     # delete box 7's answers. Nothing here can see the other boxes, so nothing here may remove.
     try:
-        book, added, written, choice = seed_corpus(run_dir, resolved)
+        book, added, written, choice = seed_corpus(run_dir, resolved, checked=True)
     except (
         decisions.MalformedDecisions,
         pricing.UnknownRule,
         pricing.UnknownBasis,
         pricing.InvalidThreshold,
     ) as exc:
-        say(f"{corpus.FILENAME} is unusable: {exc}")
-        say("Fix it, or delete it and let this join write a fresh one.")
+        _say_unusable(exc, say)
         return 1
 
     say(f"prices           {written}")
