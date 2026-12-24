@@ -2,7 +2,6 @@ import { useState } from 'react'
 
 import { count } from './kit/dataRules'
 import { holdToast, ToastLine, ToastPress } from './kit/toast'
-import { PRICES_LOST_LINE } from './server'
 import { pressTakeOff, viewOf, type TakeOffView } from './takeOff'
 import type { CardAim, MasterTakeOff } from './types'
 
@@ -65,7 +64,6 @@ export function TakeOffLine({
           text: 'TCGplayer did not take it, so nothing went live. It waits on Pricing, and the card stays in your master set.',
           press: pressWith('Try again'),
         },
-        lost: { tone: 'danger', icon: 'alert', text: PRICES_LOST_LINE, press: pressWith('Try again') },
         matches: { tone: 'ok', icon: 'check', text: 'TCGplayer already lists only what you hold. Nothing was sent.' },
         onway: { tone: 'info', icon: 'info', text: 'The take-off is on its way to TCGplayer. Pricing shows it until it is done.' },
         nosession: {

@@ -29,8 +29,11 @@ from pipeline import corpus, decisions, pricing
 from store import files
 from store.session import Store
 
-#: What the run panel draws for a join the lost file stopped, with no file name.
+#: What the run panel draws for a join the price file stopped, with no file name: the file is
+#: gone, cannot be read, or holds one setting that cannot be used.
 LOST_JOIN_LINE = "Typed prices are missing. See Pricing."
+UNREADABLE_JOIN_LINE = "Your typed prices cannot be read. See Pricing."
+SETTING_JOIN_LINE = "A price setting cannot be used. See Pricing."
 
 
 class PricesLost(RuntimeError):
@@ -69,9 +72,10 @@ def start_prices_file() -> None:
 
 
 def start_new_store_prices_file() -> None:
-    """The default `prices.json` for a Review answer or group answer, which can give a store its
-    first SKU outside a join or a send. It writes nothing over a lost file, so that store stays
-    refused.
+    """The default `prices.json` for a new store, where the write is not one that must be refused
+    over a lost file: a Review answer or group answer, which can give a store its first SKU outside
+    a join or a send, and a master-set take-off's posting. It writes nothing over a lost file, so
+    that store stays refused.
 
     CALL IT LAST INSIDE THE `Store.write`, past every refusal: a refused press writes nothing, and
     the file is there before the commit. That write's lock is the corpus's own, so this takes no

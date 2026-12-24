@@ -50,6 +50,7 @@ chosen neither must not partition at one price and sell at another.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
@@ -88,6 +89,16 @@ DEFAULT_CUTOFF: str = "0.49"
 #: on READ, never written on read: `Corpus.read` serves GET routes, and the default reaches the
 #: file on the next ordinary write (every join's `book.write()`, every `#/pricing` save).
 DEFAULT_SUB_THRESHOLD: dict = {decisions_mod.FLAT_KEY: DEFAULT_CUTOFF}
+
+
+@contextlib.contextmanager
+def _setting(key: str):
+    """Name the policy key on a refusal raised inside: the file is sound and that one setting is not."""
+    try:
+        yield
+    except ValueError as exc:
+        exc.setting = key
+        raise
 
 
 @dataclass
@@ -215,14 +226,19 @@ class Corpus:
         # exact shape once already: these are `ValueError`s, not `MalformedDecisions`, and
         # nothing above `cli/__main__.py` catches them. The results are discarded; only the
         # raising matters.
-        pricing.Rule.parse(policy.get("rule", "match"))
-        pricing.check_basis(policy.get("basis", "market"))
+        with _setting("rule"):
+            pricing.Rule.parse(policy.get("rule", "match"))
+        with _setting("basis"):
+            pricing.check_basis(policy.get("basis", "market"))
         # VALIDATED HERE FOR THE SAME REASON AND WITH ONE DIFFERENCE: the parsed value is
         # discarded like the two above, but a MISSING key is the store that has never set one
         # and reads `DEFAULT_CUTOFF`, where a present-and-unusable one is refused by name.
-        pricing.check_threshold(policy.get("threshold"))
-        suggest.check_setting(policy.get("limit"), suggest.DEFAULT_LIMIT, "limit")
-        suggest.check_setting(policy.get("value_line"), suggest.DEFAULT_VALUE_LINE, "value_line")
+        with _setting("threshold"):
+            pricing.check_threshold(policy.get("threshold"))
+        with _setting("limit"):
+            suggest.check_setting(policy.get("limit"), suggest.DEFAULT_LIMIT, "limit")
+        with _setting("value_line"):
+            suggest.check_setting(policy.get("value_line"), suggest.DEFAULT_VALUE_LINE, "value_line")
         # THE STANDING CAP IS RETIRED, AND A STORE THAT STILL HOLDS ONE IS REFUSED BY NAME
         # (D7, amended 2026-09-08). Ignoring the key would silently UNCAP a store that had
         # asked to be bounded — the same defect D86 refuses a legacy `decisions.json` for,
@@ -235,11 +251,12 @@ class Corpus:
         # `null` IS NOT A LEFTOVER AND PASSES. It is what a store that has cleared its cap
         # holds, and what `to_payload` wrote for as long as the key existed.
         if policy.get("live_cap") is not None:
-            raise decisions_mod.MalformedDecisions(
-                f"This store holds a standing cap of {policy['live_cap']!r} live copies per card, which was retired on 2026-09-07. "
-                "Ask for a cap when you send instead (the ship bar on Pricing), and remove the standing cap from the "
-                "store's price settings file, or set it to nothing, to continue."
-            )
+            with _setting("live_cap"):
+                raise decisions_mod.MalformedDecisions(
+                    f"This store holds a standing cap of {policy['live_cap']!r} live copies per card, which was retired on 2026-09-07. "
+                    "Ask for a cap when you send instead (the ship bar on Pricing), and remove the standing cap from the "
+                    "store's price settings file, or set it to nothing, to continue."
+                )
         # THE ONE KEY WITH A DEFAULT VALUE, AND ONLY WHERE THE FILE IS SILENT. Absent or `null`
         # reads as `DEFAULT_SUB_THRESHOLD`; `"floor"` and a written flat price are what they
         # say. Validated ONCE here, by the parser `Decisions.parse` uses, for the argument the
@@ -248,7 +265,8 @@ class Corpus:
         sub_threshold = policy.get("sub_threshold")
         if sub_threshold is None:
             sub_threshold = dict(DEFAULT_SUB_THRESHOLD)
-        decisions_mod.parse_sub_threshold(sub_threshold)
+        with _setting("sub_threshold"):
+            decisions_mod.parse_sub_threshold(sub_threshold)
         return cls(
             rule=str(policy.get("rule", "match")),
             basis=str(policy.get("basis", "market")),

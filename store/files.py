@@ -31,9 +31,15 @@ RUNS_DIRNAME = "runs"
 # WHAT A MESSAGE SAYS OF A FILE THAT IS GONE OR CANNOT BE READ. It promises only what
 # `make restore` does: a backup that holds no copy brings none back. The price settings file
 # has one other way out, default settings, which every lower layer's message can name too.
-BACKUP_HOLDS_IT = "If your backup holds it, make restore puts it back."
+BACKUP_HOLDS_IT = (
+    "If your backup holds it, make restore puts it back, but the whole store goes back to that backup "
+    "with it and your newer store is kept aside."
+)
 ACCEPT_DEFAULTS = "./banchi prices defaults --write"
-DEFAULT_SETTINGS_WAY_OUT = f"Or move it aside and accept the default price settings with {ACCEPT_DEFAULTS}."
+DEFAULTS_DROP = "That drops every typed price and releases every card you keep off TCGplayer."
+DEFAULT_SETTINGS_WAY_OUT = (
+    f"Or move it aside and accept the default price settings with {ACCEPT_DEFAULTS}. {DEFAULTS_DROP}"
+)
 
 # WHERE A FETCHED CATALOGUE EXPORT LIVES, AND IT IS HERE BECAUSE BOTH LAYERS READ IT
 # (D166). `server/pipeline_routes.py` WRITES the file and `cli/resolve.py` READS

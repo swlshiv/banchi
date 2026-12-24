@@ -242,7 +242,6 @@ const NOTICE_TONE: Record<TakeOffView, 'warn' | 'ok' | 'danger' | 'info'> = {
   offer: 'warn',
   sent: 'ok',
   failed: 'danger',
-  lost: 'danger',
   matches: 'ok',
   onway: 'info',
   nosession: 'warn',
@@ -263,7 +262,7 @@ function OwedCell({ current, states }: { readonly current: string; readonly stat
 }
 
 /** AN ANSWER THAT SURVIVES THE ENTRY'S LEAVING THE OWED LIST: only a settled 2xx one. `sent` (accepted) and `matches` (the server read the listing and sent nothing) are
- *  true whatever the re-read says. `failed` (a refusal or a 5xx that may have committed), `lost` and `nosession` (refusals) and `onway` (a refusal that the take-off is already
+ *  true whatever the re-read says. `failed` (a refusal or a 5xx that may have committed), `nosession` (a refusal) and `onway` (a refusal that the take-off is already
  *  outstanding; the re-read dropping it is the check the line promised) are claims about an owed entry, so they go with it. */
 const settledAnswer = (answer: TakeOffOutcome | undefined): boolean => answer?.view === 'sent' || answer?.view === 'matches'
 
@@ -355,14 +354,13 @@ function OwedTakeOffsLine({
     const name = <span data-typed>{entry.name || 'this card'}</span>
     const copies = ownedCopies(entry)
     const n = answer !== undefined && answer.taken > 0 ? answer.taken : copies
-    const stopped = view === 'failed' || view === 'lost'
-    const failure = stopped ? (answer?.failure ?? null) : null
-    const detail = stopped ? failure?.message || entry.failure || undefined : undefined
+    const failure = view === 'failed' ? (answer?.failure ?? null) : null
+    const detail = view === 'failed' ? failure?.message || entry.failure || undefined : undefined
     return (
       <Notice
         tone={NOTICE_TONE[view]}
         compact
-        className={`send-standing send-owed${stopped ? ' bn-retry' : ''}`}
+        className={`send-standing send-owed${view === 'failed' ? ' bn-retry' : ''}`}
         code={failure?.code}
         detail={detail}
         title={
@@ -377,7 +375,6 @@ function OwedTakeOffsLine({
                 </>
               ),
               failed: <>TCGplayer did not take {name} off, so nothing went live. It stays on this list.</>,
-              lost: PRICES_LOST_LINE,
               matches: <>TCGplayer already lists only the copies of {name} you hold. Nothing was sent.</>,
               onway: <>The take-off of {name} is on its way. This list drops it after the check.</>,
               nosession: (
@@ -393,7 +390,6 @@ function OwedTakeOffsLine({
               states={{
                 offer: <span className="send-owed-press">{press(entry, 'Take It Off TCGplayer')}</span>,
                 failed: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
-                lost: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
               }}
             />
             {said}
@@ -411,14 +407,7 @@ function OwedTakeOffsLine({
     const answer = answers[entryKey(entry)]
     return answer?.view === 'sent' ? sum + (answer.taken > 0 ? answer.taken : ownedCopies(entry)) : sum
   }, 0)
-  const mode =
-    left === 0
-      ? 'done'
-      : accepted === 0 && shown.some((entry) => viewOfEntry(entry) === 'lost')
-        ? 'lost'
-        : shown.every((entry) => viewOfEntry(entry) === 'nosession')
-          ? 'nosession'
-          : 'several'
+  const mode = left === 0 ? 'done' : shown.every((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
   const cards = count(shown.length, 'Card')
   return (
     <Notice
@@ -433,7 +422,6 @@ function OwedTakeOffsLine({
               accepted > 0 ? ` TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
             }`,
             nosession: `TCGplayer is not signed in, so these ${count(left, 'copy', 'copies')} stay listed. Sign in, then press Refresh.`,
-            lost: PRICES_LOST_LINE,
             done:
               accepted > 0
                 ? `TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.`
@@ -466,7 +454,7 @@ function OwedTakeOffsLine({
               </span>
               <span className="send-figure">{count(answer !== undefined && answer.taken > 0 ? answer.taken : ownedCopies(entry), 'copy', 'copies')}</span>
               {view === 'offer' ? press(entry, 'Take It Off') : null}
-              {view === 'failed' || view === 'lost' ? press(entry, 'Try again', true) : null}
+              {view === 'failed' ? press(entry, 'Try again', true) : null}
               {view === 'sent' ? <Pill tone="ok">Taken off</Pill> : null}
               {view === 'matches' ? <Pill tone="ok">Already matches</Pill> : null}
               {view === 'onway' ? <Pill>On its way</Pill> : null}

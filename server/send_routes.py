@@ -3515,7 +3515,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "A take-off of this card is already on its way to TCGplayer. Nothing was sent again; "
             "the live check says when it landed.",
         )
-    pipeline_routes._refuse_lost_prices()  # before anything is sent: the file started below would end it
+    # A LOST prices.json DOES NOT STOP A TAKE-OFF: its price is the live export's and it releases no
+    # hold, while a refusal would leave the card just retired on sale.
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
@@ -3581,13 +3582,14 @@ def _master_take_off(box: int, index: int, card) -> dict:
         # THE PRICE THIS FILE CARRIES IS A POSTING (D243), recorded once the file and receipt are
         # on disk and before the push, the gate `emit` keeps for a send. A failed store write
         # removes the file, so no file goes out without its posting.
-        cmd_prices.start_prices_file()  # before the store write: see the helper
         with Store().write() as writable:
             # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.
             writable.inventory.aimed_card(box, index, card.cid)
             writable.postings.record(
                 sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price
             )
+            # A new store gets its file here. A lost one gets none, so it stays refused elsewhere.
+            cmd_prices.start_new_store_prices_file()
     except Exception:
         shutil.rmtree(directory, ignore_errors=True)
         raise

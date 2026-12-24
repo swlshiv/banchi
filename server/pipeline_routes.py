@@ -6503,12 +6503,20 @@ def do_pricing_corpus() -> dict:
 
 
 def _read_corpus() -> corpus.Corpus:
-    """The corpus, or a refusal that says it cannot be read: a damaged file is no fault of the server's."""
+    """The corpus, or a refusal that says why: a file that cannot be read, or one setting in a sound
+    file that cannot be used. Neither is a fault of the server's."""
     try:
         return corpus.Corpus.read()
-    except decisions.MalformedDecisions as said:
-        raise PipelineRefusal(HTTPStatus.CONFLICT, "corpus_unreadable", str(said)) from None
-    except ValueError:
+    except ValueError as said:  # a `MalformedDecisions` is one
+        if key := getattr(said, "setting", None):
+            files.log_cause(f"price setting {key}", said)
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT, "setting_unusable",
+                f'The price setting "{key}" cannot be used, so nothing was saved and nothing was priced or '
+                "sent. Remove it from the price settings file to use the default, then try again.",
+            ) from None
+        if isinstance(said, decisions.MalformedDecisions):
+            raise PipelineRefusal(HTTPStatus.CONFLICT, "corpus_unreadable", str(said)) from None
         raise PipelineRefusal(
             HTTPStatus.CONFLICT, "corpus_unreadable",
             f"The price settings file could not be read. {files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}",
@@ -10038,10 +10046,17 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv.append(str(_store_upload(directory, staged, "staged-")))
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
-    # THE RUN PANEL CUTS A LONG LINE OFF, so a join a lost price file stopped says it short there.
-    # The command keeps its whole refusal for a terminal.
-    if step == "join" and code != 0 and (lost := cmd_prices.lost_prices()) and lost in text:
-        text = cmd_prices.LOST_JOIN_LINE
+    # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
+    # The command keeps its whole message for a terminal.
+    if step == "join" and code != 0:
+        if (lost := cmd_prices.lost_prices()) and lost in text:
+            text = cmd_prices.LOST_JOIN_LINE
+        elif f"{corpus.FILENAME} is unusable: " in text:
+            try:
+                corpus.Corpus.read()
+            except ValueError as said:
+                setting = hasattr(said, "setting")
+                text = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
     return {
         "ok": code == 0,
         "exit_code": code,

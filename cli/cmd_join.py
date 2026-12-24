@@ -515,7 +515,8 @@ def _say_unusable(exc: Exception, say) -> None:
     """A price settings file this join cannot use, and the way out where its own words name none."""
     say(f"{corpus.FILENAME} is unusable: {exc}")
     if files.ACCEPT_DEFAULTS not in str(exc):
-        say(f"Fix it, or move it aside and accept the default price settings with {files.ACCEPT_DEFAULTS}.")
+        say(f"Fix it, or move it aside and accept the default price settings with {files.ACCEPT_DEFAULTS}. "
+            f"{files.DEFAULTS_DROP}")
 
 
 def run(args, say) -> int:
@@ -616,12 +617,7 @@ def run(args, say) -> int:
     # is the only one there is.
     try:
         book = corpus.Corpus.read()
-    except (
-        decisions.MalformedDecisions,
-        pricing.UnknownRule,
-        pricing.UnknownBasis,
-        pricing.InvalidThreshold,
-    ) as exc:
+    except ValueError as exc:  # every refusal of the read is one
         _say_unusable(exc, say)
         return 1
     try:

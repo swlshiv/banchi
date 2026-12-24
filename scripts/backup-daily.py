@@ -535,7 +535,8 @@ def restore(named, home):
             replaced, failed = replace_damaged(backup, home, differs, aside)
             bad += failed
             if replaced:
-                print("damaged          %d damaged file(s) are now the backup's; the damaged ones are in %s" % (replaced, aside))
+                print("damaged          %d damaged file(s) are now the backup's; the damaged ones are in %s, and newer "
+                      "lines may be only there" % (replaced, aside))
             print("files            %d missing file(s) copied back, %d that differ left as they are"
                   % (copied, len(differs) - replaced))
             if bad:
