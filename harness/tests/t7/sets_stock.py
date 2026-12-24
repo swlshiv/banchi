@@ -1683,6 +1683,37 @@ def check_mix_listed_card_with_no_rarity_reads_unread(checks: Checks) -> None:
     checks.equal([c.get("set") for c in cards], ["No set yet"], "a listed card with no SKU set reads No set yet, not its hint")
 
 
+# Two products on one number, and three SKUs holding it: each printing, and one the `skus` table
+# does not hold, so no product name is known for it.
+_SHARED_NUMBER_PRODUCTS = tuple(
+    {"productId": product_id, "name": name, "imageUrl": f"https://tcgplayer-cdn.tcgplayer.com/product/{product_id}.jpg",
+     "extendedData": [{"name": "Number", "value": "SP4/006"}]}
+    for product_id, name in ((800001, "Ahri Twin"), (800002, "Ahri Twin (Alternate Art)"))
+)
+_SHARED_NUMBER_PICTURES = {
+    "9300001": _SHARED_NUMBER_PRODUCTS[0]["imageUrl"],
+    "9300002": _SHARED_NUMBER_PRODUCTS[1]["imageUrl"],
+    "9300003": None,
+}
+
+
+def _put_shared_number(snapshot, seed: str, *, reclaimed: bool = False) -> None:
+    names = {"9300001": _SHARED_NUMBER_PRODUCTS[0]["name"], "9300002": _SHARED_NUMBER_PRODUCTS[1]["name"]}
+    for sku in _SHARED_NUMBER_PICTURES:
+        card, _ = snapshot.inventory.allocate_capture(1, cid=fake_cid(f"{seed}-shared-{sku}"))
+        card.sku, card.name, card.number, card.printed_total = sku, "Ahri Twin", "SP4/006", "166"
+        card.set_name, card.game, card.state = "Vendetta", "riftbound", master.IDENTIFIED
+        if reclaimed:
+            card.photo_reclaimed_at = "2026-09-01T21:00:00+00:00"
+        if sku in names:
+            snapshot.skus.entries[sku] = SkuRow(
+                product_line="Riftbound League of Legends Trading Card Game",
+                set_name="Vendetta", product_name=names[sku], number="SP4/006",
+                rarity="Rare", condition="Near Mint", grade=None, printing=None,
+                first_seen=1_700_000_000, last_seen=1_700_000_000, source="t7-fixture", raw={},
+            )
+
+
 def check_search_group_stock_image(checks: Checks) -> None:
     """`GET /search` groups carry `image_url` off the one resolver, so `#/inventory` can draw a
     stock photo where a sold card's own photograph was reclaimed (D89, D301). Same posture as
@@ -1709,7 +1740,7 @@ def check_search_group_stock_image(checks: Checks) -> None:
             return {"results": [{
                 "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705996_200w.jpg",
                 "extendedData": [{"name": "Number", "value": "SP3/006"}],
-            }]}
+            }, *_SHARED_NUMBER_PRODUCTS]}
         raise AssertionError(f"unexpected fetch: {url}")
 
     images = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=fetcher))
@@ -1740,6 +1771,7 @@ def check_search_group_stock_image(checks: Checks) -> None:
                     rarity="Rare", condition="Near Mint", grade=None, printing=None,
                     first_seen=1_700_000_000, last_seen=1_700_000_000, source="t7-fixture", raw={},
                 )
+            _put_shared_number(snapshot, "search", reclaimed=True)
 
         bare = answers(checks, lambda: capture_server.do_search("ahri"), "no resolver, search answers")
         threaded = answers(
@@ -1752,7 +1784,7 @@ def check_search_group_stock_image(checks: Checks) -> None:
     if bare is not None:
         checks.equal(
             {g["sku"]: g.get("image_url", absent) for g in bare["groups"]},
-            {"9100001": None, "9100002": None},
+            {"9100001": None, "9100002": None, **{sku: None for sku in _SHARED_NUMBER_PICTURES}},
             "no resolver handed in: every group carries image_url None, no socket",
         )
     if threaded is not None:
@@ -1761,8 +1793,10 @@ def check_search_group_stock_image(checks: Checks) -> None:
             {
                 "9100001": "https://tcgplayer-cdn.tcgplayer.com/product/705996_200w.jpg",
                 "9100002": None,
+                **_SHARED_NUMBER_PICTURES,
             },
-            "a resolver handed in: the hit group carries the URL, the join miss carries None",
+            "a resolver handed in: a hit carries its URL, a join miss None, and a number two products "
+            "share draws the SKU's own product, or None with no name known",
         )
         checks.equal(
             len(calls), warmed_calls,
@@ -1881,7 +1915,7 @@ def check_inventory_copies_stock_image(checks: Checks) -> None:
             return {"results": [{
                 "imageUrl": URL,
                 "extendedData": [{"name": "Number", "value": "SP3/006"}],
-            }]}
+            }, *_SHARED_NUMBER_PRODUCTS]}
         raise AssertionError(f"unexpected fetch: {url}")
 
     images = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=fetcher))
@@ -1905,7 +1939,9 @@ def check_inventory_copies_stock_image(checks: Checks) -> None:
                 card.game = "riftbound"
                 card.state = master.IDENTIFIED
 
-        wanted = {"skus": ["8925700", "8925701"]}
+            _put_shared_number(snapshot, "copies")
+
+        wanted = {"skus": ["8925700", "8925701", *_SHARED_NUMBER_PICTURES]}
         threaded = answers(
             checks,
             lambda: capture_server.do_inventory_copies(wanted, images=images),
@@ -1928,6 +1964,11 @@ def check_inventory_copies_stock_image(checks: Checks) -> None:
             by_sku["8925701"].get("image_url", "<absent>"),
             None,
             "a JOIN MISS is None, never a guess and never an absent key",
+        )
+        checks.equal(
+            {sku: by_sku.get(sku, {}).get("image_url", "<absent>") for sku in _SHARED_NUMBER_PICTURES},
+            _SHARED_NUMBER_PICTURES,
+            "a number two products share draws the SKU's own product, or None with no name known",
         )
     if bare is not None:
         checks.equal(
