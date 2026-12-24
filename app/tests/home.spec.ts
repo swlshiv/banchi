@@ -643,6 +643,7 @@ test('a copy that several orders want is unfilled on Home, and its list holds ev
   await expect.soft(rows, 'the list holds as many buyers as Home counted').toHaveCount(3, { timeout: 2000 })
   for (const buyer of ['Ben Franklin', 'Cy Hopper']) {
     await expect.soft(rows.filter({ hasText: buyer }), `${buyer}, who shares a copy, is listed`).toHaveCount(1, { timeout: 2000 })
+    await expect.soft(rows.filter({ hasText: buyer }).locator('.orders-index-figure'), `${buyer}'s row says why it is listed`).toHaveText('shares a short card', { timeout: 2000 })
   }
   const ada = rows.filter({ hasText: 'Ada Lovelace' })
   await expect.soft(ada.locator('.orders-index-figure'), 'her row counts the copy her own two orders share').toHaveText('2 unfilled in 3 orders', { timeout: 2000 })
