@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Tuple
 
 from cli import cmd_reprice, runs
-from pipeline import join, livecheck, tcgcsv
+from pipeline import join, livecheck, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from store import master
 from store.session import Store
@@ -67,7 +67,9 @@ def _card_counts(inventory):
     return sold, hand, seen
 
 
-def _say_rows(say, rows, head, note, limit=20):
+def _say_rows(say, rows, head, note, limit=20, copies=lambda row: row.unexplained or row.live):
+    """One group of the report. `limit=None` names every row: a group the person acts on card by
+    card may not hide any behind a count. `copies` is the figure its first column shows."""
     if not rows:
         return
     say("")
@@ -75,10 +77,9 @@ def _say_rows(say, rows, head, note, limit=20):
     say(f"  {note}")
     say(f"  {'copies':>6} {'sku':>10} {'push':>4} {'live':>4} {'sold':>4} {'hand':>4}  card")
     for row in rows[:limit]:
-        n = row.unexplained or row.live
-        say(f"  {n:>6} {row.sku:>10} {row.pushed:>4} {row.live:>4} {row.sold:>4} "
+        say(f"  {copies(row):>6} {row.sku:>10} {row.pushed:>4} {row.live:>4} {row.sold:>4} "
             f"{row.on_hand:>4}  {(row.name or row.condition)[:38]}")
-    if len(rows) > limit:
+    if limit is not None and len(rows) > limit:
         say(f"  ... and {len(rows) - limit} more")
 
 
@@ -127,6 +128,13 @@ def run_live(args, say) -> int:
         return 1
 
     export = tcgcsv.read_export(path)
+    # CHECKED BEFORE ANY ROW IS WRITTEN: `livecheck.compare` reads a missing column or a cell that
+    # is not a whole number as 0 live, and a write would keep that 0.
+    try:
+        sendguard.live_by_sku(export.rows, export.header)
+    except sendguard.BadLiveExport as said:
+        say(f"not reconciled   {said} Nothing was written.")
+        return 1
     source = runs.describe_source(path)
     store = Store()
     snapshot = store.read()
@@ -143,12 +151,22 @@ def run_live(args, say) -> int:
     say("")
     say(f"agreed           {len(report.agreed)} SKU(s) — every pushed copy is live or marked sold")
 
+    over = report.live_beyond_on_hand
+    _say_rows(
+        say, over,
+        f"live beyond on hand  {len(over)} SKU(s)",
+        "more copies are live at TCGplayer than are on hand, so an order could be one you cannot "
+        "fill. Check the box, then lower the quantity at TCGplayer. Nothing here changes it.",
+        limit=None,
+        copies=lambda row: row.live - row.on_hand,
+    )
     _say_rows(
         say, report.unexplained,
         f"unexplained      {report.unexplained_copies} copy(ies) across "
         f"{len(report.unexplained)} SKU(s)",
         "this pipeline pushed them, TCGplayer does not hold them, and no card is marked sold. "
         "Sold and unmarked, pulled by hand, or a row the portal rejected.",
+        limit=None,
     )
     _say_rows(
         say, report.beyond,
@@ -177,14 +195,8 @@ def run_live(args, say) -> int:
     # correction the write then refuses" — a skip applied only on the write path would break
     # exactly that, and silently, because the dry run is what the operator reads first.
     just_published = cmd_reprice.published_recently()
-    settling = [
-        row for row in report.agreed + report.unexplained + report.beyond
-        if row.sku not in just_published
-    ]
-    held_back = [
-        row for row in report.agreed + report.unexplained + report.beyond
-        if row.sku in just_published
-    ]
+    settling = [row for row in report.ledger_rows if row.sku not in just_published]
+    held_back = [row for row in report.ledger_rows if row.sku in just_published]
     adopt, kept, caught_up = _settlement(settling, snapshot.inventory.listings, as_of)
 
     def _say_held(stored_of) -> None:

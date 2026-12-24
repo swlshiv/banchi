@@ -100,6 +100,14 @@ class Row:
         """Copies whose live quantity this reconcile is about to correct."""
         return abs(self.live - self.ledger_live)
 
+    @property
+    def beyond_on_hand(self) -> bool:
+        """More copies live than on hand, for a SKU this pipeline sent: an order could be one
+        nobody can fill. A SKU it never sent is not judged, since its stock is kept elsewhere.
+
+        `claim + sold` CANNOT SEE THIS: `claim` is cumulative and already holds the sold copies."""
+        return self.claim > 0 and self.live > self.on_hand
+
 
 @dataclass
 class Report:
@@ -107,6 +115,8 @@ class Report:
 
     #: SKUs the store pushed and the export accounts for entirely. Nothing to say.
     agreed: List[Row] = field(default_factory=list)
+    #: Pushed copies all accounted for, but more of them live than are on hand.
+    over_listed: List[Row] = field(default_factory=list)
     #: Pushed copies TCGplayer does not hold and the store has not marked sold.
     unexplained: List[Row] = field(default_factory=list)
     #: TCGplayer holds MORE than this pipeline ever sent — a listing made elsewhere, or a
@@ -122,9 +132,20 @@ class Report:
         return sum(row.unexplained for row in self.unexplained)
 
     @property
+    def ledger_rows(self) -> List[Row]:
+        """Every SKU with a listing record that the export has a row for: what a write settles."""
+        return self.agreed + self.over_listed + self.unexplained + self.beyond
+
+    @property
+    def live_beyond_on_hand(self) -> List[Row]:
+        """Every row that is `Row.beyond_on_hand`, whichever group holds it, worst first."""
+        rows = [row for row in self.ledger_rows if row.beyond_on_hand]
+        return sorted(rows, key=lambda r: (r.on_hand - r.live, r.sku))
+
+    @property
     def corrected(self) -> int:
         """Copies whose `live` quantity a write would correct."""
-        return sum(row.moved for row in self.agreed + self.unexplained + self.beyond)
+        return sum(row.moved for row in self.ledger_rows)
 
 
 def _int(value) -> int:
@@ -208,6 +229,8 @@ def compare(
             report.beyond.append(row)
         elif row.unexplained > 0:
             report.unexplained.append(row)
+        elif row.beyond_on_hand:
+            report.over_listed.append(row)
         else:
             report.agreed.append(row)
 
@@ -229,6 +252,6 @@ def compare(
                 )
             )
 
-    for bucket in (report.unexplained, report.beyond, report.unknown, report.absent):
+    for bucket in (report.over_listed, report.unexplained, report.beyond, report.unknown, report.absent):
         bucket.sort(key=lambda r: (-r.unexplained, -r.live, r.sku))
     return report

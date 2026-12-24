@@ -64,14 +64,18 @@ class Trim:
 REQUIRED_COLUMNS = (tcgcsv.SKU_COLUMN, tcgcsv.LIVE_QUANTITY_COLUMN)
 
 
+class BadLiveExport(ValueError):
+    """A live export that cannot be read whole. Its words are the sentence a person reads."""
+
+
 def live_by_sku(
     rows: Iterable[Mapping[str, str]], header: Optional[Sequence[str]] = None
 ) -> Dict[str, int]:
     """SKU -> the copies TCGplayer holds live, off a live export's `Total Quantity`.
 
     A CELL THAT IS NOT A WHOLE NUMBER IS A REFUSAL, NOT A ZERO. A zero here opens room, and
-    room is the one thing this guard may never invent. `ValueError` reaches the caller, which
-    refuses the send by name.
+    room is the one thing this guard may never invent. `BadLiveExport` reaches the caller, which
+    refuses by name. A blank cell reads as zero.
 
     A MISSING COLUMN IS THE SAME REFUSAL, AND IT WAS A SILENT ZERO UNTIL THE 2026-09-24 REVIEW.
     `row.get(...) or ""` read an export with no `Total Quantity` column as every SKU at zero —
@@ -82,16 +86,22 @@ def live_by_sku(
     if header is not None:
         absent = [column for column in REQUIRED_COLUMNS if column not in header]
         if absent:
-            raise ValueError(f"the live export has no {', '.join(absent)} column")
+            raise BadLiveExport(f"The live export has no {', '.join(absent)} column.")
     live: Dict[str, int] = {}
     for row in rows:
         absent = [column for column in REQUIRED_COLUMNS if column not in row]
         if absent:
-            raise ValueError(f"a live export row has no {', '.join(absent)} column")
+            raise BadLiveExport(f"A row of the live export has no {', '.join(absent)} column.")
         sku = tcgcsv.sku_cell(row)
+        try:
+            held = tcgcsv.parse_quantity(str(row.get(tcgcsv.LIVE_QUANTITY_COLUMN) or ""))
+        except ValueError:
+            raise BadLiveExport(
+                f"A {tcgcsv.LIVE_QUANTITY_COLUMN} cell in the live export is not a whole number "
+                f"({tcgcsv.SKU_COLUMN} {sku or 'blank'})."
+            ) from None
         if not sku:
             continue
-        held = tcgcsv.parse_quantity(str(row.get(tcgcsv.LIVE_QUANTITY_COLUMN) or ""))
         # TWO ROWS FOR ONE SKU ARE ADDED, never the larger kept: an export row is one
         # listing, and two listings of one SKU are two sets of copies a buyer can buy.
         live[sku] = live.get(sku, 0) + max(0, held)
