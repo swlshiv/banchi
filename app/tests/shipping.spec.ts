@@ -1,6 +1,7 @@
 // Protects: The shipping export routes rows into three lanes and never reaches the capture server.
 // Governs: D16, D61, D63, D117, D196, D218
-import { test, expect, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { test, expect, type Download, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
@@ -41,8 +42,8 @@ sealEveryTest()
  *   lane, and asserts the survivors keep their original relative order — which is the property a
  *   `sort` slipped in later would break and a count-based assertion would not notice.
  *
- *   THE DOWNLOAD IS NOT CLICKED. Case 6 asserts the `href` and the `download` attribute and
- *   stops there. Pressing it starts a real download against a batch no server is holding.
+ *   THE DOWNLOAD IS PRESSED ONLY OVER A STUBBED FILE ROUTE. Case 6 asserts the `href` and the
+ *   `download` attribute; the cases that press it answer the file themselves (`FILE_ROUTE`).
  *
  * NO REAL REQUEST IS EVER MADE. Every route is intercepted, and the POST that hands the export
  * over is RECORDED rather than performed — which is what lets case 9 assert the exact shape the
@@ -52,9 +53,15 @@ sealEveryTest()
 const VIEW_ROUTE = '/#/shipping'
 const VIEW = 'main.shipping'
 
+/** The browser is not told how long a file is held before it reads one, so no sentence names it. */
+const A_TIME_SPAN = /\bmin(ute)?s?\b|half an hour/i
+
 /** The batch id every stub answers with, and the one case 6 expects to find inside the
  *  download's `href`. */
 const BATCH = 'b-2026-08-30-01'
+
+/** Where the Download press fetches the file from. */
+const FILE_ROUTE = /\/shipping\/batches\/[^/]+\/file\?/
 
 /** A CSV body with no meaning whatsoever: the file never reaches a parser, because the route
  *  that would parse it is stubbed. What it has to be is a real `File` the browser can read as
@@ -74,9 +81,8 @@ type Wire = { method: string; path: string; body: unknown }
  * pre-read empty state and the cases drive it from there.
  *
  * THE ROUTES ARE THE ONES THE INTEGRATION PASS WIRES: `POST /shipping/batches` hands an upload
- * over and answers a batch, and `DELETE /shipping/batches/<batch>` forgets one. The download's
- * address is asserted rather than routed, in case 6, because the operator's browser is what
- * fetches it and this file never presses it.
+ * over and answers a batch, and `DELETE /shipping/batches/<batch>` forgets one. The file route
+ * is stubbed by each case that presses Download.
  */
 async function open(
   page: Page,
@@ -440,9 +446,7 @@ test('the parcel file is offered as a download, and the caption says what it doe
   const file = page.locator('a.shipping-file')
   const href = await file.getAttribute('href')
 
-  /* NOT CLICKED. This asserts the address and the attribute and stops: pressing it starts a real
-     download against a batch no server is holding, and the browser's own dialog is not something
-     a design check should be steering. */
+  /* The link keeps its address and attribute, which a modified press still follows. */
   expect(href ?? '').toMatch(
     new RegExp(`/shipping/batches/${BATCH}/file\\?name=pirateship-import\\.csv$`),
   )
@@ -782,6 +786,7 @@ test('before a file is read, the empty stage says a read saves only the name eac
   await expect(note, 'it says the street stays in the downloaded file').toContainText(
     'The street stays in the file you download',
   )
+  await expect(note, 'the empty-stage note names a number of minutes').not.toContainText(A_TIME_SPAN)
 })
 
 test('a read that saves names says Ship To saved on the file card, with the count', async ({ page }) => {
@@ -900,8 +905,8 @@ test('an order with every line pulled still says every copy pulled', async ({ pa
 const GONE = {
   code: 'no_such_batch',
   message:
-    'That export is no longer being held. The server restarts on every Python edit and only keeps four ' +
-    'at a time — read the file again on the Shipping screen.',
+    'That export is no longer held. Banchi keeps a file for 30 minutes, 4 at a time at most, ' +
+    'and a restart of the server drops it. Read the file again on the Shipping screen.',
 }
 
 /* The note's drawn text only: the server's own sentence may sit behind a closed disclosure. */
@@ -924,7 +929,11 @@ test('an export that runs out of time is let go, with a sentence that says why',
   await page.clock.runFor(120_000)
 
   await expectLetGo(page)
-  await expect.soft(page.locator('.shipping-note')).toContainText(/expired|ran out|minutes|no longer/i)
+  await expect.soft(page.locator('.shipping-note')).toContainText(/expired|ran out|no longer/i)
+  await expect.soft(page.locator('.shipping-note'), 'the expired card names a number of minutes').not.toContainText(
+    A_TIME_SPAN,
+    { useInnerText: true },
+  )
 })
 
 test('a replacement read before the old deadline outlives it', async ({ page }) => {
@@ -956,6 +965,7 @@ test('a replacement read before the old deadline outlives it', async ({ page }) 
 for (const press of [
   { button: 'Forget This File', path: /\/shipping\/batches\/[^/]+$/ },
   { button: 'Locations', path: /\/shipping\/batches\/[^/]+\/stamps$/ },
+  { button: 'Download', path: FILE_ROUTE },
 ]) {
   test(`${press.button} on an export the server dropped lets it go`, async ({ page }) => {
     await open(page, { batch: threeKinds() })
@@ -967,31 +977,34 @@ for (const press of [
       })
     })
     await readExport(page)
-    await page.getByRole('button', { name: press.button, exact: true }).click()
+    const control =
+      press.button === 'Download' ? page.locator('a.shipping-download') : page.getByRole('button', { name: press.button, exact: true })
+    await control.click()
 
     await expectLetGo(page)
   })
 }
 
-test('a wrong replacement file leaves the held export in place and says why', async ({ page }) => {
+const HELD = 'TCGplayer_ShippingExport_20260830.csv'
+
+type Reply = Parameters<Route['fulfill']>[0] | 'no answer'
+
+function refusing(status: number, code: string, message: string): Reply {
+  return { status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }
+}
+
+const WRONG_FILE = refusing(400, 'export_not_shipping', 'That file is not the Export Shipping file this screen reads.')
+
+/** Read one export, then hand the screen `wrong.csv` and answer that read with `reply`. */
+async function replaceWith(page: Page, reply: Reply): Promise<void> {
   await open(page)
   let reads = 0
   await page.route(/\/shipping\/batches$/, async (route) => {
     reads += 1
-    await route.fulfill(
-      reads === 1
-        ? { status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) }
-        : {
-            status: 400,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              error: {
-                code: 'export_not_shipping',
-                message: 'That file is not the Export Shipping file this screen reads.',
-              },
-            }),
-          },
-    )
+    if (reads === 1) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) })
+    } else if (reply === 'no answer') await route.abort()
+    else await route.fulfill(reply)
   })
   await readExport(page)
   await expect(page.locator('.shipping-row')).toHaveCount(3)
@@ -1000,8 +1013,175 @@ test('a wrong replacement file leaves the held export in place and says why', as
     mimeType: 'text/csv',
     buffer: Buffer.from(CSV),
   })
+}
 
-  await expect(page.locator('.shipping-note')).toContainText('not the Export Shipping file')
-  await expect(page.locator('.shipping-row')).toHaveCount(3)
-  await expect(page.locator('a.shipping-download')).toBeVisible()
+const REPLACEMENTS: { name: string; reply: Reply; says: string[]; never: RegExp }[] = [
+  {
+    name: 'a wrong replacement file leaves the held export in place and says why',
+    reply: WRONG_FILE,
+    says: ['wrong.csv did not load.', 'not the Export Shipping file', `${HELD} is still loaded.`],
+    never: /no answer came back|could not take/i,
+  },
+  {
+    name: 'a server fault on a replacement says the server could not take it, and what is still loaded',
+    reply: refusing(500, 'server_error', 'The server hit a fault.'),
+    says: ['The server could not take wrong.csv.', 'The server hit a fault.', `${HELD} is still loaded.`],
+    never: /no answer came back|did not load/i,
+  },
+  {
+    name: 'a replacement that got no answer says so, and claims nothing about the held export',
+    reply: 'no answer',
+    says: ['No answer came back for wrong.csv.'],
+    never: /could not take|did not load|still loaded/i,
+  },
+  {
+    name: 'an unreadable answer to a replacement is not called no answer',
+    reply: { status: 200, contentType: 'text/html', body: '<p>not this server</p>' },
+    says: ['wrong.csv did not load.', `${HELD} is still loaded.`],
+    never: /no answer came back/i,
+  },
+]
+
+for (const one of REPLACEMENTS) {
+  test(one.name, async ({ page }) => {
+    await replaceWith(page, one.reply)
+
+    const note = page.locator('.shipping-note')
+    for (const sentence of one.says) await expect.soft(note).toContainText(sentence)
+    await expect.soft(note).not.toContainText(one.never)
+    await expect(page.locator('.shipping-row')).toHaveCount(3)
+    await expect(page.locator('a.shipping-download')).toBeVisible()
+  })
+}
+
+/* The refusal for an oversized file is the long one, so it wraps at both widths. */
+const TOO_BIG = refusing(400, 'export_too_large', 'That file is 9.4 MB, and this screen reads at most 8 MB.')
+
+for (const width of [1440, 820]) {
+  test(`the mark of a refused-file note sits beside its first line at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await replaceWith(page, TOO_BIG)
+
+    const note = page.locator('.shipping-note')
+    await expect(note).toContainText('wrong.csv did not load.')
+    await expect(note.locator('.bn-icon'), 'the note draws no mark').toHaveCount(1)
+    const at = await note.evaluate((el) => {
+      const words = [...el.childNodes].find((node) => node.nodeType === Node.TEXT_NODE) as Node
+      const range = document.createRange()
+      range.selectNodeContents(words)
+      const line = range.getClientRects()[0] as DOMRect
+      const mark = (el.querySelector('.bn-icon') as Element).getBoundingClientRect()
+      return { middle: mark.top + mark.height / 2, right: mark.right, top: line.top, bottom: line.bottom, left: line.left }
+    })
+    expect(at.middle, `the mark sits above the first line (${JSON.stringify(at)})`).toBeGreaterThanOrEqual(at.top)
+    expect(at.middle, `the mark sits below the first line (${JSON.stringify(at)})`).toBeLessThanOrEqual(at.bottom)
+    expect(at.right, `the mark is not to the left of the words (${JSON.stringify(at)})`).toBeLessThanOrEqual(at.left + 0.5)
+  })
+}
+
+/* ------------------------------------------------------------------------- the Download press */
+
+/** Answer the file the press fetches. `before` runs while the request is still unanswered. */
+async function serveFile(page: Page, body: string, before: () => Promise<void> = async () => {}): Promise<string[]> {
+  const asked: string[] = []
+  await page.route(FILE_ROUTE, async (route) => {
+    asked.push(route.request().url())
+    await before()
+    await route.fulfill({ status: 200, contentType: 'text/csv', body })
+  })
+  return asked
+}
+
+test('a press on Download saves the file the server answers with', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  const asked = await serveFile(page, 'Order,Name\n1,Ada\n')
+  await readExport(page)
+  const saved: Download[] = []
+  page.on('download', (download) => saved.push(download))
+
+  await page.locator('a.shipping-download').click()
+
+  await expect.poll(() => saved.length, { message: 'the press saved no file' }).toBe(1)
+  const file = saved[0] as Download
+  expect(file.suggestedFilename()).toBe('pirateship-import.csv')
+  expect(await readFile(await file.path(), 'utf8')).toBe('Order,Name\n1,Ada\n')
+  expect(asked).toHaveLength(1)
+})
+
+test('the Download link is busy while its own fetch runs', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  let finishFile = () => {}
+  const fileHeld = new Promise<void>((done) => (finishFile = done))
+  await serveFile(page, 'Order\n1\n', () => fileHeld)
+  await readExport(page)
+  const link = page.locator('a.shipping-download')
+
+  await link.click()
+  await expect.soft(link, 'its own fetch runs and the link is not busy').toHaveAttribute('data-busy', 'true')
+  await expect.soft(link).toHaveCSS('opacity', '1')
+  finishFile()
+  await expect(link).not.toHaveAttribute('data-busy', 'true')
+})
+
+test('the Download link looks off while another action runs, and a press on it fetches nothing', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  let finishStamps = () => {}
+  const stampsHeld = new Promise<void>((done) => (finishStamps = done))
+  await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+    await stampsHeld
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) })
+  })
+  const asked = await serveFile(page, 'Order\n1\n')
+  await readExport(page)
+  const link = page.locator('a.shipping-download')
+
+  await page.getByRole('button', { name: 'Locations', exact: true }).click()
+  await expect.soft(link, 'another action runs and the link does not say it is off').toHaveAttribute('aria-disabled', 'true')
+  await expect.soft(link, 'another action runs and the link is drawn at full strength').toHaveCSS('opacity', /^0\./)
+  await expect.soft(link, 'the link claims the other action as its own').not.toHaveAttribute('data-busy', 'true')
+  await link.dispatchEvent('click')
+  finishStamps()
+  await expect(link).not.toHaveAttribute('aria-disabled', 'true')
+
+  await link.click()
+  await expect.poll(() => asked.length, { message: 'the later press fetched no file' }).toBeGreaterThan(0)
+  expect(asked, 'the press made while another action ran fetched the file').toHaveLength(1)
+})
+
+test('a cancel that lands by the download leaves that parcel out of the counts on the card', async ({ page }) => {
+  const held = threeKinds()
+  const rows = held.rows.map((one) => (one.lane === 'parcel' ? { ...one, stamp: 'A1' } : one))
+  const orders = (canceled: boolean) =>
+    [VALUE_ORDER, WEIGHT_ORDER].map((number) =>
+      orderRow({
+        key: `TCGplayer:${number}`,
+        number,
+        ...(canceled && number === VALUE_ORDER ? { status: 'Canceled', terminal: true, open: false } : {}),
+      }),
+    )
+  await open(page, {
+    batch: { ...held, rows, stamps: { ledger_orders: 2, matched: 2, stamped: 2, unstamped: 0 } },
+    orders: orders(false),
+  })
+  let canceled = false
+  await page.route(/\/orders$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(payloadOf(orders(canceled), [])),
+    })
+  })
+  await serveFile(page, 'Order\n1\n')
+  await readExport(page)
+  const ship = page.locator('.shipping-ship')
+  await expect(ship.locator('.shipping-download-count')).toHaveText('2 orders')
+  await expect(ship).toContainText('2 of 2 carry a pick location, 0 do not')
+
+  canceled = true
+  await page.locator('a.shipping-download').click()
+
+  await expect.soft(ship.locator('.shipping-download-count')).toHaveText('1 order')
+  await expect.soft(ship.locator('.shipping-left-out')).toContainText('1 canceled order left out')
+  await expect.soft(ship).toContainText('1 of 1 carry a pick location, 0 do not')
+  await expect.soft(ship.locator('.shipping-file-size'), 'the size of the file before the cancel stays').toHaveCount(0)
 })
