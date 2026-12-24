@@ -159,7 +159,7 @@ def _fraction(value: Any) -> Optional[float]:
 
 
 def _day_of_seconds(seconds: float) -> str:
-    """The day of a time in seconds. Exactly midnight, UTC or US Eastern, is how a bare date
+    """The day of a moment, in epoch seconds. Exactly midnight, UTC or US Eastern, is how a bare date
     arrives, so it keeps that date: the Central day of an Eastern midnight is the day before.
     Any other time is a moment, and counts by its US Central day."""
     moment = datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
@@ -172,15 +172,25 @@ def _day_of_seconds(seconds: float) -> str:
 
 def _day(value: Any) -> str:
     """One ISO day, YYYY-MM-DD, from an ISO date or time, epoch seconds or milliseconds, or a
-    seconds object. Card Ladder's form is unmeasured, so anything else is unreadable."""
+    seconds object. An ISO time with a zone is a moment, and counts as the same moment in seconds
+    does. A time with no zone keeps its written day. Card Ladder's form is unmeasured, so anything
+    else is unreadable."""
     if isinstance(value, dict):
         value = value.get("_seconds", value.get("seconds"))
     if isinstance(value, str):
-        found = _ISO_DAY.match(value.strip())
+        text = value.strip()
+        found = _ISO_DAY.match(text)
         if found:
             try:
-                return datetime.date(*(int(part) for part in found.groups())).isoformat()
-            except ValueError:
+                written = datetime.date(*(int(part) for part in found.groups()))
+                try:
+                    moment = datetime.datetime.fromisoformat(text)
+                except ValueError:
+                    moment = None  # the tail is no time, so only the written date can be read
+                if moment is None or moment.tzinfo is None:
+                    return written.isoformat()
+                return _day_of_seconds(moment.timestamp())
+            except (OverflowError, OSError, ValueError):
                 pass
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
         seconds = value / 1000 if value >= _EPOCH_MS else value

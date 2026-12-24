@@ -318,8 +318,9 @@ The store gets three tables (D88, SQLite and one transaction per write):
 - A sale that two slabs read is one row, linked to both.
 - Money is stored as text. Step 3 converts Card Ladder's numbers at the route.
 - Sale dates are text and sort as ISO strings. A sale with any other date is refused before
-  the write. Card Ladder's date format is unmeasured. A time in seconds is stored as its US
-  Central day, save exactly midnight UTC or US Eastern, which is a bare date and keeps it.
+  the write. Card Ladder's date format is unmeasured. A time in seconds, or an ISO time with a
+  zone, is stored as its US Central day, save exactly midnight UTC or US Eastern, which is a bare
+  date and keeps it. A date, or a time with no zone, keeps its written day.
 - A slab's sales are read through an indexed link table, one row per slab and sale.
 - The slab row keeps a copy of its newest snapshot, so the list reads `slabs` once and never
   the snapshots, which grow by one row per slab per day. One store method writes a snapshot,

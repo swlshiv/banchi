@@ -659,10 +659,14 @@ CALENDAR_DAY_ALLOWED: Dict[Tuple[str, str, str], str] = {
 
 _DAY_DIRECTIVES = frozenset("dejxDF")
 _TIME_DIRECTIVES = frozenset("HIMSTRrcXsklpf")
-#: A name that says a moment or a day: `placed_at`, `createdAt`, `"Ordered At"`, `release_date`, `isoformat`.
-#: `at` and `now` count as whole words only, so `format` and `know` do not.
+#: A name whose last words say a moment or a day: `placed_at`, `createdAt`, `"Ordered At"`, `release_date`,
+#: `isoformat`, and the store's `first_seen`, `first_seen_live`, `last_seen`, `last_sold` and `live_as_of`.
+#: Whole words only, so `format`, `candidate`, `update` and `validate` do not count.
 _SAYS_A_TIME = re.compile(
-    r"(?:(?:^|[_ ])(?i:at|now)|[a-z]At|(?i:stamp|date|day|when|time|iso|since|isoformat|now_iso))$")
+    r"(?:^|_)(?:at|now|stamp|timestamp|date|datetime|day|today|yesterday|tomorrow|when|time|strftime|"
+    r"iso|isoformat|since|as_of|(?:first|last)_(?:seen|sold)(?:_live)?)$")
+#: The words of a name, whether `_`, a space or a capital parts them.
+_NAME_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 #: Calls that hand back the text they are given, so the name to judge is that text's.
 _SAME_TEXT = frozenset({"str", "strip", "lstrip", "rstrip", "replace"})
 
@@ -690,7 +694,7 @@ def _is_a_time(node: ast.AST) -> bool:
             return any(map(_is_a_time, text))
         if name == "get" and node.args:
             name = getattr(node.args[0], "value", None)
-    return isinstance(name, str) and bool(_SAYS_A_TIME.search(name))
+    return isinstance(name, str) and bool(_SAYS_A_TIME.search("_".join(_NAME_WORDS.findall(name)).lower()))
 
 
 def _days_made(tree: ast.Module) -> List[Tuple[int, str, str]]:
@@ -772,8 +776,8 @@ def check_calendar_day(report: Report) -> None:
 
     WHAT IT CANNOT SEE: a day made by `date.fromtimestamp(...)`, or by `date(n.year, n.month, n.day)`
     from a UTC moment; a `[:10]` cut of a moment held in a name that does not say so (`d`, `text`,
-    `first_seen_live`), or handed back by a call whose name does not say so; a format held anywhere
-    but a literal or the module's own constant; a day cut some other way (a split on `T`, a pattern,
+    `updated`, or two words written as one, as `orderdate`), or handed back by a call whose name does
+    not say so; a format held anywhere but a literal or the module's own constant; a day cut some other way (a split on `T`, a pattern,
     an f-string's format); and a day string that was already wrong where it arrived from.
     """
     paths = [path for folder in _DAY_FOLDERS for path in _walk(ROOT / folder, (".py",))]
