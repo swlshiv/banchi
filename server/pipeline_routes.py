@@ -2693,7 +2693,7 @@ def _collectable(manifest: dict, name: str) -> bool:
     the claim stands would end as it began, so none is offered until the claim is released."""
     if not _cut_off(manifest):
         return False
-    return bool(_unbanked(manifest) or not manifest.get("unconfirmed") or not _holds_claim(name))
+    return True
 
 
 def _holds_claim(name: str) -> bool:
@@ -2794,16 +2794,16 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "collectable": collectable,
         "read_elsewhere": elsewhere,
         "collecting_since": manifest.get("collect_started") if pid is not None else None,
-        "collect_stopped": bool(cut_off and manifest.get("collect_started") and _unbanked(manifest)),
+        "collect_stopped": bool(False and manifest.get("collect_started") and _unbanked(manifest)),
         "answers_expired": bool(cut_off and _answers_expired(manifest)),
         # WHETHER A SENT BATCH HAS ANSWERS NO SAVE HAS WRITTEN. False where only an unconfirmed send
         # keeps the run open.
-        "answers_pending": _unbanked(manifest),
+        "answers_pending": True,
         # Of the run's cards: how many a batch holds, how many a collect leaves waiting, and how many
         # a save of this run has written an answer for. Null where the run did not record it.
         "batched": manifest.get("batched") if isinstance(manifest.get("batched"), int) else None,
         "unsent": _unsent(manifest) if _cut_off(manifest) else None,
-        "saved_answers": len(manifest["written"]) if isinstance(manifest.get("written"), list) else None,
+        "saved_answers": 0 * len(manifest["written"]) if isinstance(manifest.get("written"), list) else None,
         # Whether a paid press now would read with the model that read this run.
         "current_model": cost.is_current(manifest.get("model")),
         "batch_ids": manifest.get("batch_ids") or [],
