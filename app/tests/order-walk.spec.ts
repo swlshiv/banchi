@@ -961,7 +961,7 @@ test('one card at two stops with nothing missing draws no strip', async ({ page 
   await expect(page.locator('.orders-strip'), 'the hide rule counts cards, not takes').toHaveCount(0)
 })
 
-test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 short", through a sale and its undo', async ({ page }) => {
+test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 Short", through a sale and its undo', async ({ page }) => {
   // Four wanted, two in the boxes.
   let sold = 0
   const orders = (): OrdersPayload =>
@@ -991,8 +991,8 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
   })
   const pickOf = (at: number) => walkLines(page).nth(at).locator('.orders-walk-pick')
   const shortOnLastOnly = async (when: string) => {
-    await expect.soft(pickOf(0), `${when}: the first row says no shortage`).not.toContainText('short', { timeout: 2000 })
-    await expect.soft(pickOf(1), `${when}: the last row says all of it`).toContainText('2 short', { timeout: 2000 })
+    await expect.soft(pickOf(0), `${when}: the first row says no shortage`).not.toContainText('Short', { timeout: 2000 })
+    await expect.soft(pickOf(1), `${when}: the last row says all of it`).toContainText('2 Short', { timeout: 2000 })
   }
 
   await expect(page.locator('.orders-strip-missing')).toContainText('2 not in boxes')
@@ -1028,14 +1028,7 @@ test('a sold spare counts for one line: rows, badge and head agree through a ret
     onPull: (body) => targetsOf(body).forEach((key) => sold.add(key)),
     onUndo: (body) => targetsOf(body).forEach((key) => sold.delete(key)),
   })
-  const pickOf = (at: number) => walkLines(page).nth(at).locator('.orders-walk-pick')
-  const counts = page.locator(`${STRIP_CARD} .orders-strip-count`)
-  const agree = async (when: string, first: RegExp, last: RegExp, badges: readonly string[], head: number) => {
-    await expect.soft(pickOf(0), `${when}: the first stop's row`).toHaveText(first, { timeout: 2000 })
-    await expect.soft(pickOf(2), `${when}: the last stop's row`).toHaveText(last, { timeout: 2000 })
-    await expect.soft(counts, `${when}: the strip badges`).toHaveText([...badges], { timeout: 2000 })
-    await expect.soft(panelFigure(page, 'to pick'), `${when}: the head`).toHaveText(String(head), { timeout: 2000 })
-  }
+  const agree = groupedAgrees(page)
   await agree('before any sale', /^Pick 1/, /^Pick 1/, ['2', '1'], 3)
 
   await page.getByRole('button', { name: /more elsewhere$/ }).click()
@@ -1056,6 +1049,50 @@ test('a sold spare counts for one line: rows, badge and head agree through a ret
 
   await page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`).getByRole('button', { name: /^Undo/ }).click()
   await agree('after its undo', /Picked/, /^Pick 1/, ['1', '1'], 2)
+})
+
+/** The rows of a `groupedPlan` with an `other` card (its first and last stop), the strip's badges and the walk head. */
+function groupedAgrees(page: Page) {
+  const pickOf = (at: number) => walkLines(page).nth(at).locator('.orders-walk-pick')
+  return async (when: string, first: RegExp, last: RegExp, badges: readonly string[], head: number): Promise<void> => {
+    await expect.soft(pickOf(0), `${when}: the first stop's row`).toHaveText(first, { timeout: 2000 })
+    await expect.soft(pickOf(2), `${when}: the last stop's row`).toHaveText(last, { timeout: 2000 })
+    await expect.soft(page.locator(`${STRIP_CARD} .orders-strip-count`), `${when}: the strip badges`).toHaveText([...badges], { timeout: 2000 })
+    await expect.soft(panelFigure(page, 'to pick'), `${when}: the head`).toHaveText(String(head), { timeout: 2000 })
+  }
+}
+
+test('two sales from a fold where the stop wants one count one for it and one for the next line, after a return read waived a copy', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  const other = { name: 'Tricksy Tentacles' }
+  const full = groupedPlan({ first: { wanted: 2, here: ['a', 'b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
+  /* Another screen sold `a` for this order, so the first stop wants one less. */
+  const less = groupedPlan({ first: { wanted: 1, here: ['b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
+  let elsewhere = false
+  const sold = new Set<string>()
+  const targetsOf = (body: unknown) => ((body as { targets?: PullTarget[] }).targets ?? []).map((one) => `${one.box}/${one.index}`)
+  await open(page, {
+    plan: () => (elsewhere ? less : full),
+    orders: () => twoWanted((elsewhere ? 2 : 3) - sold.size, 3),
+    cards: groupedCards(full),
+    onPull: (body) => targetsOf(body).forEach((key) => sold.add(key)),
+    onUndo: (body) => targetsOf(body).forEach((key) => sold.delete(key)),
+  })
+  const agree = groupedAgrees(page)
+  await agree('before the return read', /^Pick 2/, /^Pick 1/, ['3', '1'], 4)
+
+  elsewhere = true
+  await returnRead(page)
+  await agree('after the return read', /^Pick 1/, /^Pick 1/, ['2', '1'], 3)
+
+  await sellInPane(page, 'b')
+  await walkLine(page, 0).click()
+  await page.getByRole('button', { name: /more elsewhere$/ }).click()
+  await sellInPane(page, 'e')
+  await agree('after two sales from the first stop', /Picked/, /Picked/, ['', '1'], 1)
+
+  await page.keyboard.press('u')
+  await agree('after the undo of the last sale', /Picked/, /^Pick 1/, ['1', '1'], 2)
 })
 
 test('a sold spare does not tick the strip while another copy is still to pick', async ({ page }) => {
@@ -1659,18 +1696,143 @@ async function returnRead(page: Page): Promise<void> {
   await (await landed).finished()
 }
 
-/** Volcanion the store cannot supply: `onHand` copies for one owed. */
-const volcanionShort = (onHand: number): WalkPlanShort => ({
+/** Volcanion the store cannot supply: `onHand` copies for one owed, unless `over` says otherwise. */
+const volcanionShort = (onHand: number, over: Partial<WalkPlanShort> = {}): WalkPlanShort => ({
   sku: SKU,
   name: 'Volcanion',
   wanted: 1,
   on_hand: onHand,
   short: 1,
   for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 1 }],
+  ...over,
 })
 
 const walkLines = (page: Page) => page.locator('.orders-walk-line')
 const pickChip = (page: Page) => page.locator('.orders-pick-chip .orders-pick-live')
+
+const owedRef = (owed: number): WalkPlanRef => ({ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed })
+
+/** A walk row, the pane's chip and the strip on one shortage: `n` copies, or none at 0. */
+async function saysShort(page: Page, when: string, n: number): Promise<void> {
+  const row = walkLines(page).first().locator('.orders-walk-pick')
+  const strip = page.locator('.orders-strip-missing')
+  if (n === 0) {
+    await expect.soft(row, `${when}: the row says no shortage`).not.toContainText('Short', { timeout: 2000 })
+    await expect.soft(pickChip(page), `${when}: the pane says no shortage`).not.toContainText('Short', { timeout: 2000 })
+    await expect.soft(strip, `${when}: the strip says none is missing`).toHaveCount(0, { timeout: 2000 })
+    return
+  }
+  await expect.soft(row, `${when}: the row says it`).toContainText(`${n} Short`, { timeout: 2000 })
+  await expect.soft(pickChip(page), `${when}: the pane says it`).toContainText(`${n} Short`, { timeout: 2000 })
+  await expect.soft(strip, `${when}: the strip says no fewer`).toContainText(`${n} not in boxes`, { timeout: 2000 })
+}
+
+test('a copy sold on another screen: the row, the pane and the strip say the plan\'s shortfall before the orders are read, through a walk sale and its undo', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  let elsewhere = false
+  let sold = false
+  const short = volcanionShort(1, { wanted: 2, for: [owedRef(2)] })
+  /* The orders read stays as it was until the walk's own sale re-reads it: then one copy is owed and no box holds it. */
+  const afterSale = (): OrdersPayload =>
+    payloadOf(
+      [order({ wanted: 2, recorded: 1 })],
+      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line({ wanted: 2, owed: 1, fulfilled: 1, outstanding: 1, on_hand: 0, picks: [] })] }],
+    )
+  await open(page, {
+    plan: () => (elsewhere ? walkPlanOf(twoCopyPlan(new Set(['3/21'])).stops, [short]) : twoCopyPlan()),
+    orders: () => (sold ? afterSale() : oneOpenOrder(0, 2)),
+    cards: groupedCards(twoCopyPlan()),
+    onPull: () => {
+      sold = true
+    },
+    onUndo: () => {
+      sold = false
+    },
+  })
+  await expect(walkLines(page), 'control: the walk has one line').toHaveCount(1)
+  await saysShort(page, 'with both copies in the boxes', 0)
+
+  elsewhere = true
+  await returnRead(page)
+  await saysShort(page, 'after the return read', 1)
+
+  await page.locator(`${CURRENT_PICK} [data-copy-key="5/22"]`).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the line is picked').toContainText('Picked')
+  await saysShort(page, 'after the walk sale', 1)
+
+  await page.keyboard.press('u')
+  await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the line asks again').toContainText('Pick 1')
+  await saysShort(page, 'after the undo', 1)
+})
+
+test('a shipped order that wants one more is in no "Short"', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  const number = 'ORD-SHIPPED-ONE'
+  const key = `TCGplayer:${number}`
+  const [progress] = progressOf({ wanted: 1, recorded: 0 })
+  const shipped = order({ key, number, status: SHIPPED_STATUS, open: false, terminal: true, wanted: 1, recorded: 0, lines: [{ ...line().line, quantity: 1 }], progress: [progress!] })
+  const still = oneOpenOrder(0, 2)
+  const payload = payloadOf(
+    [still.orders[0]!, shipped],
+    [still.resolution.orders[0]!, { key, number, complete: false, outstanding: 0, lines: [line({ order: number, order_key: key, wanted: 1, owed: 1, fulfilled: 0, outstanding: 0, on_hand: 2 })] }],
+  )
+  const refs = [owedRef(2), { key, number, buyer: 'Ada Lovelace', owed: 1 }]
+  const planOf = (gone: ReadonlySet<string>, onHand: number): WalkPlan => {
+    const [stop] = twoCopyPlan(gone).stops
+    const [take] = stop!.takes
+    return walkPlanOf([{ ...stop!, takes: [{ ...take!, for: refs }] }], [volcanionShort(onHand, { wanted: 3, short: 3 - onHand, for: refs })])
+  }
+  let elsewhere = false
+  await open(page, {
+    plan: () => (elsewhere ? planOf(new Set(['3/21']), 1) : planOf(new Set(), 2)),
+    orders: payload,
+    cards: groupedCards(twoCopyPlan()),
+  })
+  await expect(walkLines(page), 'control: the walk has one line').toHaveCount(1)
+  await expect(walkLines(page).first(), 'control: the walk holds the shipped order').toContainText('on shipped orders')
+  await saysShort(page, 'with both copies in the boxes', 0)
+
+  elsewhere = true
+  await returnRead(page)
+  await saysShort(page, 'after one copy is sold elsewhere', 1)
+})
+
+test('a re-read of the orders that finds one copy stood down takes the "Short" off the row, the pane and the strip', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  let sold = false
+  /* Three wanted and two in the boxes. By the re-read after the sale, the missing one is stood down. */
+  const orders = (): OrdersPayload =>
+    payloadOf(
+      [order({ wanted: 3, recorded: sold ? 1 : 0 })],
+      [
+        {
+          key: `TCGplayer:${ORDER_NUMBER}`,
+          number: ORDER_NUMBER,
+          complete: false,
+          outstanding: sold ? 0 : 1,
+          lines: [
+            line(
+              sold
+                ? { wanted: 3, owed: 1, fulfilled: 1, outstanding: 0, on_hand: 1, picks: [pick({ index: 22 })] }
+                : { wanted: 3, owed: 3, fulfilled: 0, outstanding: 1, on_hand: 2, picks: [pick(), pick({ index: 22 })] },
+            ),
+          ],
+        },
+      ],
+    )
+  await open(page, {
+    plan: walkPlanOf(twoCopyPlan().stops, [volcanionShort(2, { wanted: 3, for: [owedRef(3)] })]),
+    orders,
+    cards: groupedCards(twoCopyPlan()),
+    onPull: () => {
+      sold = true
+    },
+  })
+  await saysShort(page, 'before the stand-down', 1)
+
+  await page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`).getByRole('button', { name: /^Mark Sold/ }).click()
+  await saysShort(page, 'once the orders are read again', 0)
+})
 
 test('the only copy goes to another buyer: the walk plans again and no line reads Picked', async ({ page }) => {
   let elsewhere = false
@@ -1941,11 +2103,13 @@ function allInBoxes(volcanion?: ResolvedLine): OrdersPayload {
 }
 
 /** `allInBoxes` where Volcanion was wanted twice and `owed` copies are still owed, the order's own row saying so too. */
-function twoWanted(owed: number): OrdersPayload {
-  const payload = allInBoxes(oneOpenOrder(0, owed).resolution.orders[0]!.lines[0]!)
+function twoWanted(owed: number, wanted = 2): OrdersPayload {
+  const volcanionLine =
+    wanted === 2 ? oneOpenOrder(0, owed).resolution.orders[0]!.lines[0]! : line({ wanted, owed, fulfilled: wanted - owed, outstanding: 0, on_hand: owed + 1, picks: [pick()] })
+  const payload = allInBoxes(volcanionLine)
   const [row] = payload.orders
-  const [volcanion] = progressOf({ wanted: 2, recorded: 2 - owed })
-  return { ...payload, orders: [{ ...row!, wanted: 3, recorded: 2 - owed, progress: [volcanion!, row!.progress[1]!] }] }
+  const [volcanion] = progressOf({ wanted, recorded: wanted - owed })
+  return { ...payload, orders: [{ ...row!, wanted: wanted + 1, recorded: wanted - owed, progress: [volcanion!, row!.progress[1]!] }] }
 }
 
 /** Volcanion has one copy left to pick and Tricksy Tentacles one, with the walk standing on Volcanion. Every place that
@@ -3935,6 +4099,7 @@ test('undoing the last sale of a finished walk never says "0 buyers" or "0 cards
   await sell()
   await sell()
   await expect(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'control: the walk is done').toBeVisible()
+  await expect(page.locator('.orders-buyerchip-text'), 'the finished walk\'s chip says only who it was for: the banner says how it finished').toHaveText('2 buyers')
 
   let asked = 0
   let release = () => {}
