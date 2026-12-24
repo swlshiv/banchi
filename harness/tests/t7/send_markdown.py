@@ -1900,7 +1900,7 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             hold(ARTICUNO_SKU, "keeping")
             portal["published_then_5xx"] = True
             code, said = _refusal_text_route(
-                lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+                lambda run_dir=run_dir: send_routes.do_send({"runs": [run_dir.name], "confirm": True})
             ) or (None, "")
             checks.equal(
                 _listing_counts(),
@@ -2048,16 +2048,21 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         checks.equal(take_flag(), True, "and its data says the refusal speaks of a take-off")
 
     # ------------------------------------------------ a take-off that waits in a send
-    for label, broken, expected, says in (
-        ("after an unconfirmed send", True, "send_held", "has not confirmed the take-off"),
-        ("after a clean send", False, "already_sent", "The take-off was already sent"),
+    for label, broken, turned_away, expected, says in (
+        ("after an unconfirmed send", True, False, "send_held", "has not confirmed the take-off"),
+        ("after a clean send", False, False, "already_sent", "The take-off was already sent"),
+        ("after a send with a row turned away", False, True, "send_held", "has not confirmed the take-off"),
     ):
         with _case(checks, f"a second press {label}"), send_portal() as portal, synced_home():
             run_dir = _settled_live(checks, portal)
             hold(ARTICUNO_SKU, "keeping")
             portal["published_then_5xx"] = broken
-            send([])
+            stamp = (send([]).get("send") or {}).get("stamp")
             portal["published_then_5xx"] = False
+            if turned_away:
+                record = send_routes._read(send_routes.sends_dir() / stamp)
+                record["pushed"] = dict(record.get("pushed") or {}, rows=2, accepted=1)
+                send_routes._write(send_routes.sends_dir() / stamp, record)
             portal["rows"].clear()
             code, said = refused_press()
             checks.equal(
@@ -2071,6 +2076,61 @@ def check_send_hold_takes_off(checks: Checks) -> None:
                 (expected, []),
                 f"{label}: A PRESS WITH A RUN LOADED AND NOTHING TO ADD IS REFUSED THE SAME WAY",
             )
+
+    # ------------------------------------------------ an old take-off file, and no live check
+    with _case(checks, "a send after an old take-off file"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        hold(ARTICUNO_SKU, "keeping")
+        written = send([], download=True)
+        _age_receipt((written.get("send") or {}).get("stamp"))
+        portal["rows"].clear()
+        answer = press(run_dir)
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-3"},
+            f"A TAKE-OFF FILE PAST ITS WAIT, ITS CARD STILL LIVE: the send takes it off. Press: {answer.get('refused', 'sent')}",
+        )
+
+    # ------------------------------------------------ a prices file that cannot be read
+    with _case(checks, "a damaged prices file"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "reason": "master_set"})
+        hold(ARTICUNO_SKU, "keeping")
+        files.prices_path().write_bytes(b"{")
+        portal["rows"].clear()
+        for label, names in (("a send", [run_dir.name]), ("a press with no run", [])):
+            with _case(checks, f"a damaged prices file, {label}"):
+                code, said = _refusal_text_route(
+                    lambda names=names: send_routes.do_send({"runs": names, "confirm": True})
+                ) or (None, "")
+                checks.equal(
+                    (code, "prices.json" in said, portal["rows"]),
+                    ("write_refused", True, []),
+                    f"A DAMAGED PRICES FILE, {label}: refused by name. Said: {said}",
+                )
+        with _case(checks, "a damaged prices file, the owed read"):
+            read = send_routes.do_owed_take_offs()
+            checks.equal(
+                (
+                    [row.get("sku") for row in read.get("owed") or []],
+                    read.get("held_take_offs"),
+                    read.get("held_unfiled"),
+                ),
+                ([ARTICUNO_SKU], [], []),
+                "A DAMAGED PRICES FILE: the owed take-off is still listed, and no held card is named",
+            )
+
+    with _case(checks, "a lost prices file, no run"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        hold(ARTICUNO_SKU, "keeping")
+        files.prices_path().unlink()
+        portal["rows"].clear()
+        answer = send([])
+        checks.equal(
+            (answer.get("refused"), portal["rows"]),
+            ("prices_lost", []),
+            "A LOST PRICES FILE IS NAMED, never read as nothing to take off",
+        )
 
     # ------------------------------------------------ the read finds nothing to take off
     for label, loaded in (("no run", False), ("a run with no ready copy", True)):
