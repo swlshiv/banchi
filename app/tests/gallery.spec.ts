@@ -1,7 +1,7 @@
 // Protects: The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there.
 // Governs: D24, D68, D41, D313, D119, D269, D272
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { createRequire } from 'node:module'
+import { addAxe, runAxe } from './axe'
 import { sealEveryTest } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
@@ -1185,7 +1185,6 @@ const AXE_KNOWN: readonly { readonly rule: string; readonly selector: string; re
 
 test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is listed with its owner', async ({ page }) => {
   test.setTimeout(90_000)
-  const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
   const seen = new Set<number>()
   const unlisted: string[] = []
   for (const theme of ['light', 'dark'] as const) {
@@ -1193,7 +1192,7 @@ test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is l
       if (phoneOff(width)) continue
       await setViewport(page, { width, height: 900 })
       await setTheme(page, theme)
-      await page.addScriptTag({ path: axePath })
+      await addAxe(page)
       /* two states: the page at rest, and the page with a layer open over it (a layer is
          portalled to <body>, so it is audited with the page, landmarks and all) */
       for (const state of ['rest', 'layer'] as const) {
@@ -1204,14 +1203,8 @@ test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is l
           await expect(page.locator('[data-bn-overlay="sheet"]')).toBeVisible()
           await settleMotion(page)
         }
-        const violations = await page.evaluate(async () => {
-          const w = window as unknown as {
-            axe: { run: (ctx: object, opts: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> }
-          }
-          const include = [['main[data-bn-page]'], ...(document.querySelector('[data-bn-overlay]') === null ? [] : [['[data-bn-overlay]']])]
-          const r = await w.axe.run({ include }, { resultTypes: ['violations'] })
-          return r.violations.flatMap((v) => v.nodes.map((n) => ({ rule: v.id, target: n.target.join(' ') })))
-        })
+        const layer = (await page.locator('[data-bn-overlay]').count()) > 0 ? [['[data-bn-overlay]']] : []
+        const { violations } = await runAxe(page, [['main[data-bn-page]'], ...layer], { resultTypes: ['violations'] })
         for (const v of violations) {
           const at = AXE_KNOWN.findIndex((k) => k.rule === v.rule && v.target.includes(k.selector))
           if (at >= 0) seen.add(at)

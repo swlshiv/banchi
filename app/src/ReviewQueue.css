@@ -422,7 +422,8 @@
   min-width: 0;
   white-space: nowrap;
 }
-.review-next-label { font-weight: 700; letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-size: var(--bn-fs-2xs); color: var(--bn-ink-3); flex: none; }
+/* ink-2, here and on the empty word: the chip is glass over the photo, and ink-3 fails on a dark one. */
+.review-next-label { font-weight: 700; letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; font-size: var(--bn-fs-2xs); color: var(--bn-ink-2); flex: none; }
 .review-next-name { color: var(--bn-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .review-next-price { --digits: 9; flex: none; color: var(--bn-ink-2); font-weight: 600; } /* "$1,234.50" (D313) */
 /* Narrow: the photo is too small for one line. Two fixed lines, name beside NEXT, price below (D313). */
@@ -438,7 +439,7 @@
   .review-next-price { grid-column: 1 / -1; }
 }
 .review-caption-slot { font-size: var(--bn-fs-sm); line-height: var(--bn-lh-snug); }
-.review-next-empty { color: var(--bn-ink-3); font-weight: 500; }
+.review-next-empty { color: var(--bn-ink-2); font-weight: 500; }
 
 /* ---- verdict ---------------------------------------------------------------- */
 .review-verdict {
