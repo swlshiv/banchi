@@ -10796,8 +10796,13 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
     )
 
 
-def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) -> dict:
+def _sell(
+    snapshot, box: int, index: int, undo: bool, still_here: bool = False, sold_at: Optional[str] = None
+) -> dict:
     """`do_mark_sold`'s whole body against an ALREADY-OPEN snapshot.
+
+    `sold_at` is when the sale happened, the order's `placed_at`, for a copy an order holds. With
+    none, a sale is this press and an undo reads the time the card was marked (`Listing.sale`).
 
     Writes nothing to disk: the caller's `Store.write()` commits, so a refusal raised here
     discards every earlier card's state change AND its queued history lines. That is what
@@ -10886,6 +10891,7 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
     # found above inside this same lock. Checked anyway rather than assumed: a silent
     # no-op reported as a success is v1 bug 5's exact shape, which is the reason that
     # return value exists at all.
+    marked_at = card.state_at
     if not snapshot.inventory.set_state(key, restored):
         raise BadRequest(
             HTTPStatus.CONFLICT,
@@ -10928,9 +10934,12 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
     #
     # ONLY AN EXISTING LISTING IS TOUCHED — see the paragraph above, unchanged: `.get` rather
     # than `Inventory.listing()`, so a sale of a never-emitted SKU cannot invent a record.
+    #
+    # THE SALE CARRIES ITS OWN TIME. A reading taken after a buyer bought the copy already holds
+    # the sale, however much later the pull is recorded, so it is not taken off again.
     listing = snapshot.inventory.listings.get(card.sku) if card.sku else None
     if listing is not None:
-        listing.sale(undone=undo)
+        listing.sale(undone=undo, at=sold_at or (marked_at if undo else snapshot.inventory.cards[key].state_at))
 
     body = {
         "position": key,
@@ -11070,7 +11079,9 @@ def do_mark_sold(box: int, index: int, payload: dict) -> dict:
         if built_on is not None and not still_here:
             raise BadRequest(HTTPStatus.CONFLICT, "sale_built_on", built_on)
 
-        body = _sell(snapshot, box, index, undo, still_here)
+        # A COPY AN ORDER HOLDS SOLD WHEN THE ORDER WAS PLACED, so its undo names that time.
+        order = snapshot.ledger.get(holder[0]) if holder is not None else None
+        body = _sell(snapshot, box, index, undo, still_here, order.placed_at if order is not None else None)
 
         released = None
         # THE OPUS REVIEW ROUND, FINDING #4: `order_released` alone answers `null` for TWO
@@ -15627,8 +15638,10 @@ def do_order_pull(payload: dict) -> dict:
         # `_sell`'s five refusals reach the dispatcher unchanged and unsoftened. A raise
         # here discards the ledger write above with everything else — `Store.write()`
         # commits only on a clean exit.
+        order = snapshot.ledger.get(key)
+        sold_at = order.placed_at if order is not None else None
         sales = [
-            _sell(snapshot, entry["box"], entry["index"], undo) for entry in prepared
+            _sell(snapshot, entry["box"], entry["index"], undo, sold_at=sold_at) for entry in prepared
         ]
 
         # ------------------------------------------------------------- phase three

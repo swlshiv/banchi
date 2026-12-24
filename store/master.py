@@ -1248,23 +1248,17 @@ class Listing:
     # `server/capture_server.py` accepted rather than paid for. The floor moved to
     # `live_estimate`, where it loses nothing.
     sold_here: int = 0
-    # WHEN THE NEWEST COUNTED SALE HAPPENED — the counter's own `live_as_of`, and it is
-    # required rather than decorative. `sale()` may no longer restamp `live_as_of`, and that
-    # restamp was the ONLY thing standing between a sale and a re-join: `cli/cmd_join.py`
-    # re-reads the run's RECORDED export, whose mtime is its fetch time (measured at fifteen
-    # minutes before its own emit), so an export fetched BEFORE a sale and read AFTER it is
-    # the ordinary "Join again" press. Without this stamp that file is newer than
-    # `live_as_of`, clears a counter it knows nothing about, and the sale is gone.
+    # WHEN THE NEWEST COUNTED SALE HAPPENED, or None where nothing is pending. The time is the
+    # sale's own (an order's `placed_at`), never the press that recorded it (`sale`).
     #
-    # THE NEWEST SALE AND NOT THE OLDEST, so no sale is forgotten by a file that predates it.
-    # Each stamp on this record is chosen so its field cannot silently lose what it holds:
-    # `first_seen_live` keeps the EARLIEST sighting, `live_as_of` the NEWEST reading, and this
-    # the NEWEST sale. A file landing between two counted sales cannot be split by one stamp,
-    # so it clears neither and the estimate errs low — the direction D7 asks for.
-    #
-    # None means nothing is pending. Left standing on an undo that does not reach zero: it is
-    # still the newest sale that can be named, and holding it errs toward not forgetting.
+    # IT IS WHAT KEEPS AN OLDER FILE FROM CANCELLING A SALE: `cli/cmd_join.py` re-reads the run's
+    # RECORDED export, whose mtime is its fetch time, so an export fetched BEFORE a sale and read
+    # AFTER it is the ordinary "Join again" press.
     sold_here_at: Optional[str] = None
+    # WHEN EACH COUNTED SALE HAPPENED, so a reading taken between two of them drops exactly the one
+    # it holds. A row stored with fewer times than `sold_here` reads the rest as `sold_here_at`
+    # (`_sale_times`). Replaced on a write, never edited in place: a detached copy shares it.
+    sold_times: List[str] = field(default_factory=list)
     # THE FIRST MOMENT THIS SKU WAS SEEN LIVE AT TCGPLAYER, and the only field here that is
     # MONOTONE — earliest wins, and nothing overwrites it. It exists because D100's staleness
     # ranked on how long the CARD had been OWNED, `Listing` having no first-listed stamp, and
@@ -1396,10 +1390,10 @@ class Listing:
         rather than extended. `UNCHANGED`: the reading equals the stored figure and clears no
         counted sale — nothing to arbitrate, nothing touched, and the second pass stays a
         no-op. `CLEARED`: the figure agreed but the file postdates sales counted against the
-        older reading, so the counter is emptied and `live_as_of` advances. `KEPT`: the file
+        older reading, so those leave the counter and `live_as_of` advances. `KEPT`: the file
         is older than the store's observation and is refused untouched, counter included.
         `ADOPTED`: `live` takes the reading, `live_as_of` takes THE FILE'S time, `at` takes
-        now, and the counter takes whatever `sales_pending` says survives.
+        now, and the counter keeps the sales the file does not hold.
 
         THE EARLY EQUALITY RETURN IS NARROWED, NOT MOVED, and that is the whole subtlety.
         "Equal figure, whatever the age" is what keeps a second `reconcile --live` over one
@@ -1418,24 +1412,21 @@ class Listing:
         """
         quantity = max(0, int(quantity))
         stored = max(0, int(self.live))
-        pending = self.sales_pending(as_of)
+        survivors = self._sales_after(as_of)
         if quantity == stored:
-            if pending == max(0, int(self.sold_here)):
+            if len(survivors) == max(0, int(self.sold_here)):
                 return UNCHANGED
-            # `sales_pending` is all-or-nothing, so reaching here means it returned 0 against
-            # a counter that is not: the file postdates every counted sale and supersedes it.
-            self.sold_here = pending
-            self.sold_here_at = None
-            self.live_as_of = as_of
+            # THE FILE HOLDS SOME COUNTED SALE, so it is the newer reading of this figure.
+            self._keep_sales(survivors)
+            if newer_stamp(self.live_as_of, as_of) is not True:
+                self.live_as_of = as_of
             self.at = now()
             return CLEARED
         if self.live_reading(quantity, as_of) == stored:
             return KEPT
         self.live = quantity
         self.live_as_of = as_of
-        self.sold_here = pending
-        if not self.sold_here:
-            self.sold_here_at = None
+        self._keep_sales(survivors)
         self.at = now()
         return ADOPTED
 
@@ -1467,9 +1458,8 @@ class Listing:
 
         THE ONE RULE, read by `observe_live` for the store and by `cli/resolve.py:_copies_out`
         for the cap, so the two cannot disagree about one file — `live_reading`'s sibling, and
-        it exists for `live_reading`'s reason. ALL OR NOTHING: one stamp cannot split a file
-        that landed between two sales, so a file that cannot be shown newer than the newest
-        counted sale clears none of them.
+        it exists for `live_reading`'s reason. A file drops the sales it can be shown newer
+        than, each by its own time, and keeps the rest.
 
         THE STAMPLESS CASE GOES THE OTHER WAY FROM `live_reading`, AND THE ASYMMETRY IS THE
         POINT. There, an undateable reading keeps the authority D8 and D11 gave the export
@@ -1478,14 +1468,35 @@ class Listing:
         loss D7's immediacy exists to prevent. So an undateable file still wins the FIGURE and
         still cannot cancel a sale.
         """
-        if not self.sold_here:
-            return 0
-        if newer_stamp(as_of, self.sold_here_at) is True:
-            return 0
-        return max(0, int(self.sold_here))
+        return len(self._sales_after(as_of))
 
-    def sale(self, *, undone: bool = False) -> int:
+    def _sale_times(self) -> List[Optional[str]]:
+        """One time for each counted sale. A sale stored with no time of its own reads as `sold_here_at`."""
+        count = max(0, int(self.sold_here))
+        times: List[Optional[str]] = list(self.sold_times[-count:]) if count else []
+        return [self.sold_here_at] * (count - len(times)) + times
+
+    def _sales_after(self, as_of: Optional[str]) -> List[Optional[str]]:
+        """The counted sales a reading taken at `as_of` does not hold."""
+        return [at for at in self._sale_times() if newer_stamp(as_of, at) is not True]
+
+    def _keep_sales(self, times: Sequence[Optional[str]]) -> None:
+        """Count these sales and no other: the counter, the times and the newest of them."""
+        newest: Optional[str] = None
+        for at in times:
+            if newest is None or newer_stamp(at, newest) is True:
+                newest = at
+        self.sold_here = len(times)
+        self.sold_times = [at for at in times if at is not None]
+        self.sold_here_at = newest
+
+    def sale(self, *, undone: bool = False, at: Optional[str] = None) -> int:
         """One copy of this SKU sold HERE, or that sale reversed. Returns the new counter.
+
+        `at` IS WHEN IT SOLD: the order's `placed_at`, or the press for a hand mark, which is
+        also what a sale with no time takes. A READING NEWER THAN THE SALE ALREADY HOLDS IT, so
+        it is not counted, and reversing it gives nothing back. Counting it too would take one
+        copy off twice.
 
         IT TOUCHES NEITHER `live` NOR `live_as_of`, AND THAT IS THE ENTRY (D115). `live` is the
         export's reading and this store did not read an export; dating a sale into `live_as_of`
@@ -1497,19 +1508,25 @@ class Listing:
         INVERTED relative to that expression — a `+1` that used to mean "undo" now means
         "sold". `sale(undone=undo)` against `_sell(..., undo)` is a check anyone can make;
         re-deriving a sign is not.
-
-        THE STAMP GOES FORWARD AND NOT BACK. A reversal that does not reach zero leaves
-        `sold_here_at` where it is: the sale it named may be the one just undone, but the
-        remaining sales are all older, and a stamp that is too NEW only makes the counter
-        harder for an old export to clear — the direction that forgets nothing.
         """
-        if undone:
-            self.sold_here = max(0, int(self.sold_here) - 1)
-            if not self.sold_here:
-                self.sold_here_at = None
-        else:
-            self.sold_here = max(0, int(self.sold_here)) + 1
-            self.sold_here_at = now()
+        times = self._sale_times()
+        if not undone:
+            sold_at = at or now()
+            if newer_stamp(self.live_as_of, sold_at) is True:
+                return self.sold_here
+            times.append(sold_at)
+        elif at in times:
+            times.remove(at)
+        elif newer_stamp(self.live_as_of, at) is True:
+            return self.sold_here
+        elif times:
+            # NO SALE OF THIS TIME IS ON RECORD (a row stored before the times were): the newest goes.
+            newest = 0
+            for index, stamp in enumerate(times):
+                if newer_stamp(stamp, times[newest]) is True:
+                    newest = index
+            del times[newest]
+        self._keep_sales(times)
         self.at = now()
         return self.sold_here
 
