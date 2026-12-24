@@ -17,6 +17,9 @@ refuse unconditionally on a run still carrying the live name — the refusal was
 EMPTY corpus before, and on the owner's store eight files sat ignored behind it. A re-adopt
 over a corpus that already holds answers keeps the corpus's and retires the files without
 `--force`; `--force` is only for the file's answer winning where the two differ.
+
+THE STORE'S PRICE RULE, BASIS AND CHEAP-CARD PRICE COME FROM A RUN FILE ONLY WHEN THE STORE
+HAS NO `prices.json`. An old run's file never puts them back, under `--force` either.
 """
 
 from __future__ import annotations
@@ -165,7 +168,11 @@ def _adopt(args, say) -> int:
     # it the files win where the two differ. An empty corpus has nothing to keep, so the first
     # adoption is newest-wins whichever way it is asked for.
     replace = args.force or not book.answers
-    folded, changes, kept = corpus.adopt(found, book, replace=replace)
+    # Read before `adopt`, which fills `book` in place. `over` is a run file going over an
+    # answer the store holds, where nothing says the file's price is the newer one.
+    over = args.force and bool(book.answers)
+    had_file = files.prices_path().is_file()
+    folded, changes, kept = corpus.adopt(found, book, replace=replace, had_file=had_file)
     retire = corpus.retirable(found, folded)
     say(f"{len(found)} run file(s) -> {len(folded.answers)} answer(s), "
         + ("the run files winning" if replace else "the corpus keeping what it already answers"))
@@ -176,15 +183,25 @@ def _adopt(args, say) -> int:
     if kept:
         differing = [row for row in kept if row.in_file != row.in_corpus]
         say("")
+        # `--write` retires the files, so there is nothing left for `--force` to read.
+        way = (
+            "the files are retired now, so type a price you want from one on #/pricing"
+            if args.write
+            else "--force is how a run file overrides it"
+        )
         say(f"{len(kept)} answer(s) kept as the corpus has them — the corpus is the newer "
-            f"sitting, and --force is how a run file overrides it. "
-            f"{len(differing)} differ from the file:")
+            f"sitting, and {way}. {len(differing)} differ from the file:")
         for row in differing:
             say(f"  {row.sku}  kept {row.in_corpus_shown} (corpus) — file said {row.in_file_shown} ({row.run})")
 
     if changes:
         say("")
-        say(f"{len(changes)} card(s) were answered more than one way. Newest wins:")
+        wins = (
+            "The run file wins over the store's answer, and a newer run file over an older one"
+            if over
+            else "Newest wins"
+        )
+        say(f"{len(changes)} card(s) were answered more than one way. {wins}:")
         for change in changes:
             mark = "  <-- A HOLD WAS REPLACED BY A PRICE" if change.hold_lost else ""
             say(f"  {change.sku}  kept {change.kept_shown}{mark}")
@@ -194,9 +211,10 @@ def _adopt(args, say) -> int:
         if lost:
             say("")
             # THE ONE OUTCOME WORTH SAYING TWICE. A hold is a deliberate "not this one", and
-            # newest-wins resolves it to the price that was typed by somebody who could not see
+            # this fold resolves it to a price that was typed by somebody who could not see
             # it — which is the direction that cost money in the first place (D86).
-            say(f"{len(lost)} hold(s) were replaced by a later price. If any of those were")
+            by = "a run file's price" if over else "a later price"
+            say(f"{len(lost)} hold(s) were replaced by {by}. If any of those were")
             say("deliberate, re-hold the card on #/pricing — it is one answer now, not one")
             say("per box:")
             for change in lost:

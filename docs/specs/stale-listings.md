@@ -573,7 +573,8 @@ button asks for that, and for everything else.
 - **States.** Resting: "Prices as of 5:18 AM" and a line of counts. In progress: the same line
   stays, the button is busy, one line shows the steps (Listings, Catalog prices, Sales history
   118 of 366), and a thin bar fills. Done: "Prices as of 6:11 PM". Failed: the refusal's own
-  sentence, the last good time, and "Try again". A failed step never blanks a figure.
+  sentence, the last good time, and "Try again". A failed step never blanks a figure. Resting after
+  the job skipped a start off main: the job's sentence, under the time.
 - **Time is a sentence.** "Prices as of" is the catalog step's finish time. Sales history has its
   own "through" date and never claims the page's time.
 
@@ -634,6 +635,8 @@ Bars use reduced opacity and the line uses ink. A text alternative names what it
 `scripts/price-refresh-daily.py` calls `pipeline_routes.do_prices_refresh` (steps 1 to 4) and logs
 one line per step. `pricerefresh` gains the step notes. Today's two notes (`run`, `trends`) stay
 readable, because `PriceMovers` reads them.
+
+Off main, the job tries one sync and reads nothing. It records the skip when a refresh was due (D158, D176).
 
 ### Checks that can go red
 

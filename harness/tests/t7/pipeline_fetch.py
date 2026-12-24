@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,7 +31,8 @@ from pathlib import Path
 from typing import Optional
 from unittest import mock
 from harness.tests import Checks
-from cli import resolve, runs
+from harness.tests.home import full_disk
+from cli import cmd_join, resolve, runs
 from identify import batch
 from pipeline import games, tcgcsv
 from server import capture_server, pipeline_routes, tcg_export
@@ -47,9 +49,11 @@ from harness.tests.t7.common import (
     _spawn_server,
     attempt,
     error_code,
+    fresh_hosts,
     identifications_for,
     isolated_home,
     net_cases,
+    quiet,
     request,
     scripted_wire,
     sdk_http,
@@ -1055,6 +1059,57 @@ def check_export_fetch(checks: Checks) -> None:
                     "list — `game_registry.get` raises `UnknownGame`, and it was a 500",
                 )
 
+                # ------------------------------ A TCGPLAYER THAT TAKES THE CALL AND SAYS NOTHING
+                #
+                # The two reads that ask for the set list hold one of the few read places while
+                # they wait, so they give up in seconds. A download and an upload keep the long
+                # limit. No time passes here: the send is a stand-in that answers as a silent
+                # socket does, and records the limit each call carried.
+                limits = []
+
+                def silent(request, *, timeout, dropped, **_kwargs):
+                    limits.append(timeout)
+                    raise dropped()
+
+                def asked_of_silent_portal(path):
+                    limits.clear()
+                    status, raw, _ = request(port, "GET", path)
+                    return status, json.loads(raw or b"{}")
+
+                with mock.patch.object(tcg_export.portal_http, "send", silent), \
+                        mock.patch.dict(pipeline_routes._SETS_CACHE, clear=True):
+                    for label, path in (
+                        ("the set list", "/tcg/sets?game=pokemon"),
+                        ("the scope of a run", f"/pipeline/runs/{directory.name}/scope"),
+                    ):
+                        status, body = asked_of_silent_portal(path)
+                        said = str(body.get("message") or "")
+                        checks.equal(
+                            (status, body.get("reason")), (200, "tcg_unreachable"),
+                            f"{label} answers that TCGplayer could not be reached",
+                        )
+                        checks.ok(
+                            bool(limits) and all(0 < limit <= 10 for limit in limits),
+                            f"{label} gives up on a silent TCGplayer in ten seconds or less",
+                            f"limits used: {limits}",
+                        )
+                        checks.ok(
+                            bool(limits) and bool(re.search(rf"\b{limits[0]:g}(\.0)?\s?(s\b|second)", said))
+                            and "120s" not in said,
+                            f"{label}: the refusal names the limit that was used",
+                            f"limits used: {limits}, message: {said!r}",
+                        )
+                    for label, call in (
+                        ("a live download", tcg_export.fetch_live),
+                        ("an export request", lambda: tcg_export._post_export({"filters": {}})),
+                    ):
+                        limits.clear()
+                        _, caught = attempt(call)
+                        checks.equal(
+                            (limits, "120s" in str(caught)), ([120], True),
+                            f"{label} keeps the long limit, and says so",
+                        )
+
                 # ------------------------------ THE HINT VOCABULARY IS NOT TCGPLAYER'S
                 #
                 # `match_sets` DIRECTLY, because it is pure and the interesting inputs are the
@@ -1412,6 +1467,64 @@ def check_export_fetch(checks: Checks) -> None:
                         "answers emptily, which is why the refusal has to be here",
                     )
                 stub["live_body"] = whole.read_bytes()
+
+                # ------------------------------------- A DISK THAT FILLS WHILE A FILE IS WRITTEN
+                #
+                # The kernel's file-size limit cuts the write partway, the way a full volume does.
+                # The newest live export is what Pricing reads, so a cut one must never be it.
+                live_dir = files.inventory_dir() / pipeline_routes.LIVE_DIR
+
+                def live_files():
+                    return {entry.name: entry.read_bytes() for entry in live_dir.iterdir()}
+
+                held_files = live_files()
+                held_reading = pipeline_routes._newest_live_listing()
+                try:
+                    with full_disk(100):
+                        pipeline_routes.do_live_export()
+                    failed = False
+                except (OSError, pipeline_routes.PipelineRefusal):
+                    failed = True
+                checks.ok(failed, "a live read the disk cannot hold is a failure, not a success")
+                checks.equal(
+                    {name: len(body) for name, body in live_files().items()},
+                    {name: len(body) for name, body in held_files.items()},
+                    "a full disk leaves the live folder as it was: no empty or cut export, no temporary file",
+                )
+                checks.ok(
+                    bool(held_reading[1]) and pipeline_routes._newest_live_listing() == held_reading,
+                    "Pricing still reads the live figures of the last good export",
+                    "rows before %d, after %d" % (len(held_reading[1]), len(pipeline_routes._newest_live_listing()[1])),
+                )
+                for name in set(live_files()) - set(held_files):
+                    (live_dir / name).unlink()
+                for name, body in held_files.items():
+                    (live_dir / name).write_bytes(body)
+
+                priced = home / "full-disk-run"
+                priced.mkdir()
+                priced_run = types.SimpleNamespace(path=lambda name: priced / name)
+                at = 1_700_000_000
+                pricing = cmd_join.write_pricing_table(priced_run, {"skus": {"old": "x" * 300}}, at=at)
+                held = pricing.read_bytes()
+                try:
+                    with full_disk(100):
+                        cmd_join.write_pricing_table(priced_run, {"skus": {"new": "y" * 300}}, at=at + 60)
+                    failed = False
+                except OSError:
+                    failed = True
+                checks.ok(failed, "a pricing table the disk cannot hold is a failure")
+                checks.equal(
+                    (len(pricing.read_bytes()), int(pricing.stat().st_mtime), sorted(p.name for p in priced.iterdir())),
+                    (len(held), at, [pricing.name]),
+                    "a full disk leaves the old pricing table whole, with its own time, and nothing beside it",
+                )
+                cmd_join.write_pricing_table(priced_run, {"skus": {"new": "y"}}, at=at + 60)
+                checks.equal(
+                    (json.loads(pricing.read_text()), int(pricing.stat().st_mtime)),
+                    ({"skus": {"new": "y"}}, at + 60),
+                    "with room again the new table replaces it, dated at the time the join gave",
+                )
 
                 # -------------------------------------- THE GAME'S OWN RULE, AND THE OPERATOR
                 checks.equal(
@@ -3314,6 +3427,67 @@ def check_scope_preview_reads_identifications_once(checks: Checks) -> None:
     )
 
 
+@contextmanager
+def _declaring_server(declared: Optional[int], body: bytes):
+    """A loopback answer that declares `declared` bytes (None: no length), sends `body` and closes."""
+
+    class Answer(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):  # noqa: A003
+            pass
+
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            if declared is not None:
+                self.send_header("Content-Length", str(declared))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    server.daemon_threads = True
+    thread = _spawn_server(server)
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/export.csv"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+
+
+def check_net_short_body_is_a_failed_download(checks: Checks) -> None:
+    """A BODY SHORTER THAN ITS DECLARED LENGTH IS A FAILED DOWNLOAD, for every way of reading it.
+
+    `http.client` hands a bounded or a block read the short body with no error, so a connection
+    that closed early read as a whole file."""
+    checks.note("")
+    checks.note("NET — a download shorter than declared is a failure")
+    from pipeline import net
+
+    ways = (
+        ("a whole read", lambda url: net.request(url)),
+        ("a read capped by max_bytes", lambda url: net.request(url, max_bytes=4096)),
+        ("a streamed read", lambda url: net.request(url, on_chunk=lambda block, headers: None)),
+    )
+    for label, read in ways:
+        fresh_hosts()
+        with _declaring_server(1000, b"x" * 100) as url, quiet():
+            answer, caught = attempt(lambda read=read, url=url: read(url))
+        checks.ok(
+            isinstance(caught, net.NetError),
+            f"100 of 1000 declared bytes is a failed download ({label})",
+            f"answered {len(answer or b'')} bytes, raised {caught!r}",
+        )
+    for label, declared, size, cap, want in (
+        ("a whole body", 100, 100, None, 100),
+        ("a body over the caller's own cap", 100, 100, 10, 11),
+        ("a body with no declared length", None, 100, 4096, 100),
+    ):
+        fresh_hosts()
+        with _declaring_server(declared, b"x" * size) as url, quiet():
+            answer, caught = attempt(lambda url=url, cap=cap: net.request(url, max_bytes=cap))
+        checks.equal((len(answer or b""), caught), (want, None), f"CONTROL: {label} is read")
+    fresh_hosts()
+
+
 CHECKS = (
     check_crop_preview,
     check_export_fetch,
@@ -3328,5 +3502,6 @@ CHECKS = (
     check_net_portal_write_that_drops_is_not_unreachable,
     check_tcg_export_reads_retry_through_the_one_home,
     check_batch_create_is_never_retried,
+    check_net_short_body_is_a_failed_download,
     check_scope_preview_reads_identifications_once,
 )

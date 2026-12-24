@@ -5,27 +5,31 @@ import './Runs.css'
 
 /* A COMMAND'S STDOUT, VERBATIM, in a well: a mono log that follows its tail, counts its
  * lines, folds, and copies. Nothing here summarises what a command said — the log is the
- * receipt, and being able to grep what you saw is the point of showing it. */
+ * receipt, and being able to grep what you saw is the point of showing it.
+ * A report the person reads before the next press passes `fromTop`: it opens at its first line, where its warnings are.
+ * The log of a command that stopped does not: it opens at its end, where the reason stands. */
 export function LogWell({
   text,
   label,
   className,
   defaultOpen = true,
   maxHeight,
+  fromTop = false,
 }: {
   readonly text: string
   readonly label: string
   readonly className?: string
   readonly defaultOpen?: boolean
   readonly maxHeight?: number
+  readonly fromTop?: boolean
 }) {
   const box = useRef<HTMLPreElement | null>(null)
   const [open, setOpen] = useState(defaultOpen)
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    if (box.current !== null) box.current.scrollTop = box.current.scrollHeight
-  }, [text, open])
+    if (box.current !== null) box.current.scrollTop = fromTop ? 0 : box.current.scrollHeight
+  }, [text, open, fromTop])
 
   if (text.trim() === '') return null
   const lines = text.replace(/\n$/, '').split('\n').length

@@ -5223,9 +5223,13 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
         why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
     else:
         claim = "claim" if len(held) == 1 else "claims"
+        # A release opens the card to another paid read, so the console is looked at first where
+        # this one may be billed.
+        billed = any(not pipeline_routes._nothing_bought(sub) for sub, _ in held)
+        console = "That read may be billed, so look in the Anthropic console first. " if billed else ""
         why = (
             f"{subject} is held by a paid run ({runs_named}) whose read stopped before it finished. "
-            f"To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
+            f"{console}To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
         )
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
