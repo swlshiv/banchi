@@ -38,6 +38,7 @@ import {
   updateCard,
   cardAim,
   getInventoryBox,
+  PHOTO_ALREADY_STORED,
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
 import { resolveSetHint } from './setHint'
@@ -146,7 +147,13 @@ const NO_CLAIM_LABEL = 'None'
  *  problem `store_busy` is, just caught one layer later. (A box has no seal since
  *  `D299`, so no capture is refused as `box_closed`.) `image_*` would
  *  mean the frame the camera handed the screen was not a usable photograph. */
-const HALT_CODE_INFO: Record<string, { headline: string; resume: string }> = {
+const HALT_CODE_INFO: Record<string, { headline: string; resume: string; names?: true }> = {
+  /* `names`: the server's sentence says which card has the photograph, so it is shown. */
+  [PHOTO_ALREADY_STORED]: {
+    headline: 'Captures stopped — that photo is already stored.',
+    resume: 'Check that the camera picture is live, then resume and capture the card again.',
+    names: true,
+  },
   server_busy: {
     headline: 'Captures stopped — the server is answering too many requests right now.',
     resume: 'Nothing was read or written. Wait a moment, then resume.',
@@ -3593,6 +3600,13 @@ export function CaptureScreen() {
           void handleSectionMismatch(err.code, describe(err).text)
           return
         }
+        // The store already holds these bytes. The same frame can never save, so it is let go.
+        if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
+          sent = true
+          settleCaptureId(captureId)
+          setHalt({ where: 'server', ...describe(err) })
+          return
+        }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
         // earlier failure raises no halt of its own: the earlier one already did.
         holdUnsaved({ id: captureId, label: heldLabel, run: async () => applyAnswer(await sendFrame()) })
@@ -3665,11 +3679,17 @@ export function CaptureScreen() {
     let release!: (ok: boolean) => void
     applyTail.current = new Promise<boolean>((resolve) => (release = resolve))
     let ok = true
+    let letGo = false // a frame the store already holds: its halt stays up
     for (const held of queue) {
       try {
         await held.run()
       } catch (err) {
         setHalt({ where: 'server', ...describe(err) })
+        if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
+          settleCaptureId(held.id)
+          letGo = true
+          continue
+        }
         ok = false
         break
       }
@@ -3678,8 +3698,8 @@ export function CaptureScreen() {
     savesOut.current -= 1
     retryingRef.current = false
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
-    if (ok) setHalt((prev) => (prev?.where === 'server' ? null : prev))
-  }, [])
+    if (ok && !letGo) setHalt((prev) => (prev?.where === 'server' ? null : prev))
+  }, [settleCaptureId])
 
   const undoBack = useCallback(
     async (depth: number) => {
@@ -5011,7 +5031,9 @@ export function CaptureScreen() {
               <p className="capture-halt-message">
                 {halt.where === 'camera'
                   ? 'Set aside the card at the lens and check the camera feed before you resume.'
-                  : (haltCodeInfo?.resume ??
+                  : haltCodeInfo?.names
+                    ? `${halt.text} ${haltCodeInfo.resume}`
+                    : (haltCodeInfo?.resume ??
                       'Leave the card at the lens and capture it again after you resume — if it ' +
                         'was already recorded, the app will say so and give it no second position.')}
               </p>

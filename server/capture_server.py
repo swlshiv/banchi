@@ -3065,6 +3065,18 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
 
     with Store().write() as snapshot:
         _phase("lock")
+        # THE SAME BYTES AS A STORED PHOTOGRAPH ARE REFUSED BEFORE ANY FILE IS WRITTEN: writing
+        # them would rewrite that card's sidecar, and `cards.cid` would then refuse the commit.
+        # A replay of the same `capture_id` carries the same bytes and still answers its card.
+        inventory = snapshot.inventory
+        if capture_id is None or inventory.card_by_capture_id(capture_id) is None:
+            for holder in inventory.cards.where(cid=cid):
+                raise BadRequest(
+                    HTTPStatus.CONFLICT,
+                    "photo_already_stored",
+                    f"That photograph is already stored as "
+                    f"{join.said_place(inventory, holder.box, holder.index)}. Nothing was saved.",
+                )
         card, created = snapshot.inventory.allocate_capture(
             box, capture_id=capture_id, cid=cid, section=section,
             layout_token=layout_token, **claims
