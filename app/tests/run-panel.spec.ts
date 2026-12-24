@@ -1048,6 +1048,31 @@ test('an open run with one answer saved says how many cards are read and how man
   await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card read, 1 still out')
 })
 
+const FIVE_OF_EIGHT = { cards_read: 5, cards_out: 3 }
+for (const line of [
+  { run: 'past the keeping time with cards out', over: { answers_expired: true, counts: FIVE_OF_EIGHT }, says: '5 cards read, 3 never collected' },
+  { run: 'past the keeping time with no counts', over: { answers_expired: true }, says: 'Submitted, never collected' },
+  { run: 'with no card list and cards out', over: { no_card_list: true, counts: FIVE_OF_EIGHT }, says: '5 cards read, 3 not collected' },
+  { run: 'with no card list and no counts', over: { no_card_list: true }, says: 'Submitted, not collected' },
+  {
+    run: 'with an unconfirmed send released',
+    over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: false },
+    says: '5 cards read. The send was not confirmed',
+  },
+  {
+    run: 'with an unconfirmed send still held',
+    over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: true },
+    says: '5 cards read, 3 still out. The send was not confirmed',
+  },
+]) {
+  test(`the step line of an open run ${line.run} says what still comes`, async ({ page }) => {
+    const fields = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], usage: {}, ...line.over }
+    await open(page, { runs: [runRow(fields)], detail: fields })
+    await openRun(page)
+    await expect(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(line.says)
+  })
+}
+
 /* The service took a batch whose answers are not in, so the cost counted so far is not the whole bill. */
 for (const left of [
   { what: 'a card still out', counts: { cards_read: 1, cards_out: 1 } },
@@ -2007,6 +2032,49 @@ for (const state of [
     collect: 'hidden',
     again: 'enabled',
   },
+  /* An answer already saved stays saved in what an ended run says, and only the cards with none are named. */
+  {
+    name: 'expired with saved answers and an unconfirmed send held',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unconfirmed: 3, claim_held: true, collectable: false },
+    says: /^The answers for 5 cards are saved\. The send for 3 cards was not confirmed\. Answers are kept for 29 days, so none can be collected for them now\. Release them above, then identify those 3 again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with saved answers and an unconfirmed send released',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unconfirmed: 3, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\. The send for 3 cards was not confirmed\. Answers are kept for 29 days, so none can be collected for them now\. Identify those 3 again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'expired with one batch saved and another never collected',
+    over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 3 }, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\. 3 cards were sent more than 29 days ago, and their answers are no longer kept\. Identify those 3 again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'no card list with one answer saved and one out',
+    over: { no_card_list: true, answers_pending: true, saved_answers: 1, counts: { cards_read: 1, cards_out: 1 }, claim_held: true, collectable: false },
+    says: /^The answer for 1 card is saved\. 1 card was sent, and its answer cannot be collected here\. Release it above, then identify that card again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with saved answers and a card never sent',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unsent: 1, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\. 1 card was never sent\. Identify that card\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'expired with every answer saved',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\.$/,
+    collect: 'hidden',
+    again: 'none',
+  },
   { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
 ] as const) {
   test(`a sent run in the ${state.name} state says what became of it`, async ({ page }) => {
@@ -2021,7 +2089,9 @@ for (const state of [
     else await expect(collect).toBeEnabled()
     if (!('again' in state)) return
     const again = panel.getByRole('button', { name: 'Identify Again' })
-    if (state.again === 'disabled') {
+    if (state.again === 'none') {
+      await expect(again).toHaveCount(0)
+    } else if (state.again === 'disabled') {
       await expect(again).toBeDisabled()
     } else {
       await expect(panel.getByText(/Release (it|them) above/).filter({ visible: true })).toHaveCount(0)
