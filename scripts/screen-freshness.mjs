@@ -237,6 +237,8 @@ const RECORDED = {
     'getHoldingsValue',
     // The capture strip's sitting, read back off the store (undo.md UN-2).
     'getCaptureSitting',
+    // The held shipping export's import file, fetched by its Download press.
+    'fetchShippingFile',
     // `#/revenue`'s thumbnail lookup (D298): the first on-hand,
     // photographed copy of each named SKU. A plain read, called on arrival like
     // `getHoldingsValue` above rather than gated behind a press.
@@ -325,7 +327,8 @@ const RECORDED = {
     'getInventoryCopies', 'fetchOrderPicks', 'walkPlan', 'waitingCards',
   ],
   nonRequests: [
-    'describeFailure', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
+    // `screenLine` picks the words a screen draws for a refusal, off the failure it is handed.
+    'screenLine', 'describeFailure', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
     'onServerBoot', 'newCaptureId', 'runFileUrl', 'shippingFileUrl', 'markdownFileUrl',
     // D207: listener-shaped exactly like `onServerBoot` above — it registers a
     // callback and returns an unsubscribe function, and makes no request of its own.
@@ -353,10 +356,14 @@ const RECORDED = {
     'unconfirmedStillThere', 'unconfirmedStandDown', 'unconfirmedListUndo', 'unconfirmedPressUndo',
     'unconfirmedListRead', 'unconfirmedPriceSave', 'unconfirmedPriceSaveAtSend', 'unconfirmedClear',
     'unconfirmedPriceUndo', 'unconfirmedRestore', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
+    // Reads a failure already in hand: whether anything answered. No request.
+    'serverDidNotAnswer',
     // The card preview's address: `photoUrl` plus `crop=card`. A string, no request.
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.
     'cardAim',
+    // The sentence for what "This card is still here" did to its order, off the server's answer. A string, no request.
+    'stillHereOrderNote',
   ],
 }
 

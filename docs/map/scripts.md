@@ -8,7 +8,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D234`, `D167`, `D219`, `D231`, `D238`, `D247`
 - `scripts/audit-history.py` — Replays today's auditor over every historical tree to answer one question: which checks have ever had something to say.
   - Decisions: `D16`, `D18`
-- `scripts/backup-daily.py` — The one-time copy to iCloud Drive on the owner's Mac, run by hand (first copy of DEBT67; the launchd agent is not installed): `photos/` and `captures/` as files, never overwritten and never deleted in the destination.
+- `scripts/backup-daily.py` — The restore (`make restore`, `--restore`: refuses while the store is in use, moves the live store and its `-wal` and `-shm` aside, copies the named snapshot and what else the backup holds back) and the one-time copy to iCloud Drive on the owner's Mac, run by hand (first copy of DEBT67; the launchd agent is not installed): `photos/` and `captures/` as files, never overwritten and never deleted in the destination.
   - Decisions: `D26`, `D43`, `D88`, `D89`, `D172`
 - `scripts/browser-scope-shard-selftest.py` — `make browser-scope-shard-selftest` — proves the browser shard plan on a narrowed run (never slower, never more runners than whole-file packing). It proves that a one-test spec is never cut, and that the `shard` line ends in `--shard=I/N` for a half only. It proves that `shard-refresh` keeps a whole file's time across a run that cut it and one that did not.
   - Decisions: `D136`, `D328`
