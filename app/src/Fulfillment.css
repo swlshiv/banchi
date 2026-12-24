@@ -826,14 +826,52 @@
   flex: none;
 }
 .ff-step2 { animation: bn-page-in var(--bn-t-slow) var(--bn-ease-out) backwards; }
-.ff-trouble {
+
+/* Faces in one spot: the spot is as tall as the tallest, so what is under or around it never moves (D313). */
+.ff-stack { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ff-stack > * { grid-area: 1 / 1; min-width: 0; align-self: start; }
+/* IT RESERVES EVERY STEP FROM THE START, AND THAT IS A SAFETY PROPERTY RATHER THAN A SPACING CHOICE. A block that grows
+   on the press re-lays out the grid it sits in and travels up the page, so the second control lands on the first one's
+   rectangle and a double tap SELLS THE CARD. */
+.ff-sale-face { display: flex; flex-direction: column; gap: var(--bn-6); }
+.ff-ghost { visibility: hidden; }
+.ff-ghost-words::before { content: attr(data-words); }
+.ff-ghost-pulled { min-height: 64px; }
+.ff-ghost-again { min-height: 56px; }
+/* The words stand on the sale button's own spot and Try Again wholly below it, so a second tap on Try Again never lands
+   on Mark it sold when the orders arrive. */
+.ff-sale-wait { display: flex; flex-direction: column; gap: var(--bn-3); }
+.ff-sale-say {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: var(--bn-2) var(--bn-3);
+  max-width: none;
+  text-align: center;
+}
+/* Words and no box while the read is out: a box here reads as a button that is off. */
+.ff-sale-say:not(.ff-trouble) { color: var(--bn-ink-2); }
+.ff-sale-wait .ff-quiet { align-self: center; }
+.ff-sale-sold { display: flex; flex-direction: column; gap: var(--bn-2); }
+.fulfillment .ff-sale-sold .ff-shipto { align-items: center; text-align: center; }
+/* A first read that failed: the list's loading room holds the words. */
+.ff-owed-failed > .ff-skel-owed { display: block; }
+.ff-owed-failed > .ff-empty { align-self: stretch; justify-content: center; }
+
+/* A boxed sentence, and the unseen room kept for one. */
+.ff-trouble,
+.ff-ghost-boxed {
   padding: var(--bn-3) var(--bn-5);
   border-radius: 14px;
   background: var(--bn-surface);
   box-shadow: inset 0 0 0 2px var(--bn-danger);
   font-weight: 600;
-  animation: bn-pop var(--bn-t) var(--bn-ease-spring) backwards;
 }
+.ff-trouble { animation: bn-pop var(--bn-t) var(--bn-ease-spring) backwards; }
+/* In the sale's cell a box is as wide as the faces around it, so their edges line up. */
+.ff-stack .ff-trouble,
+.ff-stack .ff-ghost-boxed { max-width: none; }
 
 /* The one action on this card (system review, 2026-09-20): it used to be the quiet outline
    variant — a 2px inset border, no fill — despite being the largest element on the panel and
@@ -977,22 +1015,6 @@
   align-self: start;
   gap: var(--bn-6);
   margin-top: var(--bn-2);
-  /* IT RESERVES BOTH STEPS FROM THE START, AND THAT IS A SAFETY PROPERTY RATHER THAN A
-   * SPACING CHOICE.
-   *
-   * The block holds one 64px control before the pull and two after it — the acknowledgement
-   * and the sale, 24px apart. Left to size itself it grew by 88px on the press, the grid it
-   * sits in re-laid out around the taller block, and the whole block travelled UP the page:
-   * measured, `Pull` at document y 947.9 and `Mark it sold` at 953.9, six pixels apart with
-   * identical 64px heights. The second control landed on the first one's rectangle, so a
-   * finger that pressed twice — the ordinary response to a button that did not seem to react —
-   * SOLD THE CARD.
-   *
-   * Anchoring alone does not fix it, because the movement came from the block changing size
-   * rather than from where it was anchored. Reserving the full two-step height means the block
-   * is the same size before and after, so nothing reflows, nothing travels, and the sale can
-   * only ever appear below the acknowledgement. 64 + 24 + 64. */
-  min-height: 152px;
 }
 .ff .card-locations-action .pull-confirm { width: 100%; }
 
@@ -1006,7 +1028,7 @@
   color: var(--bn-ink);
 }
 .ff .card-locations-copy > .card-locations-place-large + .card-locations-say:has(+ .card-locations-say + .position-bar)::before {
-  content: 'The box is labelled ';
+  content: 'The box is labeled ';
   font-weight: 400;
   color: var(--bn-ink-2);
 }

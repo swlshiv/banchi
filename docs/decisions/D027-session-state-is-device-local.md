@@ -11,10 +11,10 @@ Box number, set hint, finish claim, rarity claim and the in-flight `capture_id` 
 The whole set, as the app spells it:
 
 ```
-banchi.session.captureId  banchi.run-scope  banchi.session.homeDeck
+banchi.session.captureId  banchi.run-scope  banchi.session.homeDeck  banchi.session.fulfiller
 ```
 
-`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
+`app/src/CaptureScreen.tsx`'s `SESSION_KEYS` declares the first. `app/src/runHandoff.ts` declares the second. `app/src/Home.tsx` declares the third. `app/src/Fulfillment.tsx` declares the fourth. `make docs-audit`'s `storage keys` row holds this fence against the keys the app writes, in both directions. `check_storage_keys` reconciles the fence against every `sessionStorage` key under `app/src`. It reads the fence only. The argument for keeping `captureId` session-scoped is in the comment above `SESSION_KEYS`. Prose around it is not checked.
 
 ### Settings that left this carve-out
 
@@ -35,6 +35,10 @@ It differs from the other keys in what a reload means. Those exist so a reload d
 ### The Home deck
 
 `banchi.session.homeDeck` records that the deck's full entry already played in this sitting, so a reload inside the sitting does not replay it (`docs/specs/motion.md`, P3). It names no card, box or position. A new sitting should play the deck again, which is why it is session scope and not device scope.
+
+### The Fulfiller's sitting
+
+`banchi.session.fulfiller` holds the Fulfiller's undo list, the card in hand and every sale that is being written or got no answer, so a reload loses none. A sale is stored before its request is sent and dropped when the server answers it. A sale with no answer stays, one for each card. The next inventory read says whether each card left, after a reload too. A sold card then has a receipt and no Undo, because nothing records whose press sold it. One receipt names every card that one read finds sold. A later answer drops an unanswered sale only when it says that the card was saved, already sold or retired. A read that shows a card still on hand drops its stored sale, and after a reload the second such read does. A sale in the undo list keeps the place it was sold from, so its receipt can name the place and its Undo can aim. It keeps the order number and no buyer name. The card in hand is a copy's key, its photo name, and what drew it. It is read against the next inventory read, so the store still decides where a card is: a copy sold elsewhere, or a slot that holds another card, is not in hand. A new tab starts empty.
 
 `useCamera.ts` argues this carve-out informally for the device id and the rotation chip. This entry generalizes that and makes it checkable.
 

@@ -303,6 +303,8 @@ export type Failure = {
   message: string
   /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
   title?: string
+  /** The server's own words, where `message` is a screen's sentence in their place. Drawn behind "What the server said". */
+  detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
    *  same press will get again. Optional, so a failure a screen builds by hand still types. */
@@ -330,8 +332,8 @@ export function isFinalUndoRefusal(failure: Failure): boolean {
 /** The codes a second press can clear: nothing answered, or the store was mid-write. */
 const RETRY_CODES: ReadonlySet<string> = new Set(['unreachable', 'bad_response', 'store_busy'])
 
-/** ONE RULE FOR "THE SERVER BROKE": a 5xx. `failureKind` and `failureTone` both read it. */
-const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
+/** ONE RULE FOR "THE SERVER BROKE": a 5xx. */
+export const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
 
 /** DID THE WRITE GET NO ANSWER (a 5xx, a lost connection, a body that did not parse)? Such a write may still have
  *  committed, because the server can fail after it writes. A 4xx is the server's "no": it wrote nothing. */
@@ -446,6 +448,24 @@ export function unconfirmedPriceSave(): Unconfirmed {
 /** The code of the failure a Send holds when the save before it got no answer (`gotNoAnswer`), so its title is the line below. */
 export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
 
+/** A read, a save, a clear or a send refused because the typed-prices file is gone or damaged, or holds a setting that
+ *  cannot be used. The server's sentence names the file, the command or the setting's key, so a screen draws one of
+ *  these and keeps that one behind "What the server said". A way out through default settings says what it drops. */
+export const PRICES_LOST_CODE = 'prices_lost'
+export const PRICES_LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const PRICES_UNREADABLE_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SCREEN_LINES: Readonly<Record<string, string>> = {
+  [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_unreadable: PRICES_UNREADABLE_LINE,
+  setting_unusable:
+    'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.',
+}
+export function screenLine(failure: { readonly code?: string | null; readonly message: string }): string {
+  return SCREEN_LINES[failure.code ?? ''] ?? failure.message
+}
+
 /** A Send pressed after such a save: nothing was sent, and the field is what to change. Drawn as one line (`unconfirmedLine`). */
 export function unconfirmedPriceSaveAtSend(): Unconfirmed {
   return { title: 'The store did not confirm your last price save', body: 'Change the field to save it again before you send.' }
@@ -475,7 +495,7 @@ export function noAnswerFailure(err: unknown, said: () => Unconfirmed): Failure 
   return { ...trouble, title: pair.title, message: pair.body }
 }
 
-/** A toast for a write that failed: the pair when no answer came back, the server's own (`refusalToast`) otherwise. */
+/** A toast for a write that failed: the pair when no answer came back, the refusal's (`refusalToast`) otherwise. */
 export function noAnswerToast(err: unknown, said: () => Unconfirmed) {
   if (!gotNoAnswer(err)) return refusalToast(err)
   const pair = said()
@@ -561,14 +581,15 @@ export function failureTone(failure: { readonly code?: string | null; readonly s
 }
 
 /** A refusal toast for a caught failure: amber for a refusal, red for a real fault, by the same
- *  `failureTone` a Notice uses. With `title` given it is the headline and the server's sentence is the body. */
+ *  `failureTone` a Notice uses. With `title` given it is the headline and the refusal's sentence (`screenLine`) is the body. */
 export function refusalToast(err: unknown, title?: string) {
   const f = describeFailure(err)
+  const line = screenLine(f)
   return {
     kind: 'refusal' as const,
     tone: failureTone(f),
-    title: title ?? f.message,
-    ...(title === undefined ? {} : { body: f.message }),
+    title: title ?? line,
+    ...(title === undefined ? {} : { body: line }),
   }
 }
 
@@ -1004,8 +1025,8 @@ export function writeMark(): number | null {
 }
 
 /** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
- *  is never shared, since two of them to one path may carry two bodies. */
-function request(path: string, init?: RequestInit, reads = false): Promise<unknown> {
+ *  is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
+function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
   if (method !== 'GET' && reads) return send(path, init)
@@ -1032,7 +1053,7 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
     return held.promise
   }
   const open: OpenRead = { controller: new AbortController(), scopes: new Set([path === '/status' ? SHELL_SCOPE : owner()]), promise: Promise.resolve() }
-  open.promise = send(path, { ...init, signal: open.controller.signal }).finally(() => {
+  open.promise = send(path, { ...init, signal: open.controller.signal }, asFile).finally(() => {
     allReads.delete(open)
     if (openReads.get(path) === open) openReads.delete(path)
   })
@@ -1041,7 +1062,8 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
   return open.promise
 }
 
-async function send(path: string, init?: RequestInit): Promise<unknown> {
+/** `asFile`: a good answer is a file, handed back as a `Blob`. A refusal is read as any other is. */
+async function send(path: string, init?: RequestInit, asFile = false): Promise<unknown> {
   /* THE ONE SEAM. Every client function in this module funnels through here, so this branch
    * is the whole of what makes a published demo possible — no screen, no hook and no kit
    * component knows which of the two it is talking to. Folded away entirely when DEMO is
@@ -1123,6 +1145,7 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
 
   let text: string
   try {
+    if (asFile && response.ok) return await response.blob()
     text = await response.text()
   } catch {
     if (init?.signal?.aborted === true) throw new DOMException('The read was dropped.', 'AbortError')
@@ -1243,6 +1266,9 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `skus` MAY NOT BE EMPTY — the route refuses `skus_required` on one, so callers gate on a
  *  non-empty set themselves rather than round-tripping to learn that.
  *
+ *  `captures` NAMES SOLD CARDS TO ANSWER TOO, by capture id: the copies pulled for a canceled order,
+ *  which `Orders.tsx` lists to put back. Every other sold card stays left out.
+ *
  *  WRITE-SHAPED BUT WRITES NOTHING: a POST because the SKU list is too big for a query
  *  string, exactly `fetchOrders`'s own reason. `do_inventory_copies` opens `Store().read()`,
  *  never `Store().write()` — no `screen-freshness.mjs` re-read or invalidation is owed.
@@ -1253,11 +1279,12 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `Record<string, Listing>` shape `#/inventory` already threads into `CardDetailsSection`. */
 export async function getInventoryCopies(
   skus: readonly string[],
+  captures: readonly string[] = [],
 ): Promise<Pick<Inventory, 'cards' | 'listings'>> {
   return (await request('/inventory/copies', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ skus }),
+    body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
   })) as Pick<Inventory, 'cards' | 'listings'>
 }
 
@@ -1556,6 +1583,7 @@ export async function getQueues(): Promise<QueueSnapshot> {
  * The refusals worth branching on are `already_answered` and `not_in_queue` — the two-device
  * case (D5, D13) and a client asking about the wrong card. They are two codes rather than one
  * because the remedies differ, and the screen reads `ServerError.code` to tell them apart.
+ * `card_departed` refuses an answer, and its undo, for a card that has left.
  *
  * Answers one entry, never a batch. `Store.write()` takes the file lock per call, so a caller
  * that fires several at once stacks writes against a lock and gets their failures back out of
@@ -1643,9 +1671,9 @@ async function standDownCall(at: CardAim, body: Record<string, unknown>): Promis
  * Close a queued question without answering it: the card is untouched, only the flag drops.
  *
  * D37. NOT AN ANSWER AND NOT A RETIREMENT — the card keeps its slot, its photograph and its
- * place in the box walk, and stays sellable if it is ever identified properly. What ends is
- * the queue asking about it, permanently, across every future join: `Queue.upsert` refuses to
- * re-queue a position a human has cleared.
+ * place in the box walk. Until `undoStandDown`, or a correction or confirm, brings it back, no
+ * join asks about it and no send carries it: `Queue.upsert` refuses to re-queue a position a
+ * human has cleared.
  *
  * THE REASON IS REQUIRED, which is docs/DESIGN.md's wording and not a preference — "a real
  * defer that RECORDS A REASON". It is also the instrument that file says has never been read:
@@ -1658,8 +1686,9 @@ export async function standDown(at: CardAim, reason: StandDownReason): Promise<S
 /**
  * Put a stood-down question back on the screen. The twenty-second window's other half.
  *
- * It puts back nothing but the flag, because the flag is all the stand-down wrote — no SKU,
- * no state, no count. Refuses `not_stood_down` when the question was closed by an answer.
+ * It puts back only the queue entry (the flag and the reason), because that is all the
+ * stand-down wrote — no SKU, no state, no count. Refuses `not_stood_down` when the question
+ * was closed by an answer.
  */
 export async function undoStandDown(at: CardAim): Promise<StandDownResult> {
   return standDownCall(at, { undo: true })
@@ -1866,6 +1895,13 @@ export function undoSale(at: CardAim): Promise<SaleResult> {
  */
 export function saleStillHere(at: CardAim): Promise<SaleResult> {
   return sale(at, true, true)
+}
+
+/** What `saleStillHere` did to the order, as the sentence that follows "is back in stock": the server's own
+ *  answer (`order_effect`), never a guess. Empty for a card no order held. */
+export function stillHereOrderNote(effect: SaleResult['order_effect']): string {
+  if (effect === 'filled_by_hand') return ' The order it was pulled for is now marked filled by hand.'
+  return effect === 'released' ? ' The order it was pulled for no longer counts it.' : ''
 }
 
 // ---------------------------------------------------------------------------- retire, both ways
@@ -2556,8 +2592,9 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies, so
- * more can stay out than the other boxes hold, and the box stays refused afterwards. That is
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies and
+ * what a stood-down copy elsewhere cannot back, so more can stay out than the other boxes hold,
+ * and the box stays refused afterwards. That is
  * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
@@ -4346,8 +4383,9 @@ export async function walkPlan(keys: readonly string[], cost?: string): Promise<
  * being stored with the extra fields trimmed.
  *
  * A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE and answers `wrote_nothing: true`.
- * Each order is stored on its own: one carrying a SKU on two lines is named in `unread` and the
- * rest are stored. Refusals worth branching on: `orders_required` (an empty list, which is not the
+ * Each order is stored on its own: one that cannot be read or held (a SKU on two lines, a date
+ * that is not one, a number on two entries) is named in `unread` and the rest are stored.
+ * Refusals worth branching on: `orders_required` (an empty list, which is not the
  * same answer as "learned nothing"), `too_many_orders`, and
  * `order_key_invalid`, whose only real cause is a colon in the SOURCE.
  */
@@ -4363,6 +4401,10 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
     body: JSON.stringify({ orders }),
   })) as IngestResult
 }
+
+/** The most orders one `fetchOrders` call details: a copy of `server/order_transport.py` `MAX_ORDERS`, which no
+ *  reply carries. The screen names it where more are left than one call takes. */
+export const ORDER_FETCH_CAP = 100
 
 /**
  * Ask TCGplayer for this account's own orders, instead of pasting them (D69).
@@ -4764,15 +4806,26 @@ export async function readShippingExport(upload: CsvUpload): Promise<ShippingBat
 /**
  * Where a batch's import CSV can be downloaded — the file that goes into Pirate Ship.
  *
- * A URL RATHER THAN A FETCH, because the browser's own download is what the operator wants.
- * The same idiom as `runFileUrl` above and for the same argument: a CSV in a text area is
- * not a file anybody can import.
+ * The link's address, the same idiom as `runFileUrl` above. The press on it goes through
+ * `fetchShippingFile`.
  *
- * The server answers it to the Mac only. A browser shows nothing for a refused download, so a
- * screen offers this link only where `file.downloads_here` is not false.
+ * The server answers it to the Mac only, so a screen offers this link only where
+ * `file.downloads_here` is not false.
  */
 export function shippingFileUrl(batch: string, file: string): string {
-  return `${base}/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+  return `${base}${shippingFilePath(batch, file)}`
+}
+
+function shippingFilePath(batch: string, file: string): string {
+  return `/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+}
+
+/**
+ * The same file as bytes, for the Download press. A browser shows nothing for a download the
+ * server refused, so the press fetches it and a refusal is thrown with its code.
+ */
+export async function fetchShippingFile(batch: string, file: string): Promise<Blob> {
+  return (await request(shippingFilePath(batch, file), NO_CACHE, false, true)) as Blob
 }
 
 /**
@@ -4854,9 +4907,9 @@ export async function getSession(): Promise<SessionStatus> {
 
 /**
  * Take the TCGplayer sign-in from Chrome on the Mac, or from a header copied on the Mac, and save it.
- * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; two signed-in
- * profiles list their names in `data.profiles`. No client timeout: the Mac's Keychain may be waiting
- * for a person.
+ * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; a choice of
+ * profile lists them in `data.profiles` (`SessionProfile`), and `profile` sends one's folder back.
+ * No client timeout: the Mac's Keychain may be waiting for a person.
  */
 export async function saveSession(source: 'chrome' | 'clipboard', profile?: string): Promise<SessionSaved> {
   return (await request('/session/save', {

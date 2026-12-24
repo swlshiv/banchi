@@ -8,7 +8,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D234`, `D167`, `D219`, `D231`, `D238`, `D247`
 - `scripts/audit-history.py` — Replays today's auditor over every historical tree to answer one question: which checks have ever had something to say.
   - Decisions: `D16`, `D18`
-- `scripts/backup-daily.py` — The one-time copy to iCloud Drive on the owner's Mac, run by hand (first copy of DEBT67; the launchd agent is not installed): `photos/` and `captures/` as files, never overwritten and never deleted in the destination.
+- `scripts/backup-daily.py` — The restore (`make restore`, `--restore`: refuses while the store is in use, moves the live store and its `-wal` and `-shm` aside, copies the named snapshot and what else the backup holds back) and the one-time copy to iCloud Drive on the owner's Mac, run by hand (first copy of DEBT67; the launchd agent is not installed): `photos/` and `captures/` as files, never overwritten and never deleted in the destination.
   - Decisions: `D26`, `D43`, `D88`, `D89`, `D172`
 - `scripts/browser-scope-shard-selftest.py` — `make browser-scope-shard-selftest` — proves the browser shard plan on a narrowed run (never slower, never more runners than whole-file packing). It proves that a one-test spec is never cut, and that the `shard` line ends in `--shard=I/N` for a half only. It proves that `shard-refresh` keeps a whole file's time across a run that cut it and one that did not.
   - Decisions: `D136`, `D328`
@@ -112,9 +112,9 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D16`, `D24`, `D11`, `D14`
 - `scripts/guard-scope.py` — Does this branch reach what one of the gated self-tests proves?
   - Decisions: `D247`, `D18`
-- `scripts/guard-shell-selftest.sh` — Proves guard-shell.py by COMMITTING its three mistakes in a throwaway repository with a linked worktree.
+- `scripts/guard-shell-selftest.sh` — Proves guard-shell.py by COMMITTING its three mistakes in a throwaway repository with a linked worktree, and that the server over the live store is asked about.
   - Decisions: `D18`, `D42`, `D179`, `D43`, `D127`, `D171`, `D173`
-- `scripts/guard-shell.py` — The PreToolUse hook on Bash AND Write|Edit that refuses three shell mistakes this repo has already paid for, each with a measured incident: a write outside this checkout (~`1,500` lines into the owner's main tree on `main`, hot-reloaded into their live capture server).
+- `scripts/guard-shell.py` — The PreToolUse hook on Bash AND Write|Edit that refuses three shell mistakes this repo has already paid for, each with a measured incident: a write outside this checkout (~`1,500` lines into the owner's main tree on `main`, hot-reloaded into their live capture server). It also asks, and never refuses, before `make up`, `make down` or `make restart-now` acts on the server that holds the live store.
   - Decisions: `D179`, `D157`, `D42`, `D18`, `D43`, `D127`, `D135`, `D171`, `D173`, `D305`
 - `scripts/hand-search-selftest.py` — `make hand-search-selftest` — proves app/eslint.config.js's HAND_SEARCH_RULES sees the shape it is for, on fixtures over the real `npx eslint --stdin` (F11c, the reviewer's own finding: the round-one rule matched only `x.toLowerCase().includes(y)` and let `.startsWith`/`.endsWith`/`.indexOf`, `.toLocaleLowerCase()`, and a fold on the ARGUMENT instead of the receiver (`x.includes(y.toLowerCase())`) through silently).
   - Decisions: `D18`, `D247`, `D271`

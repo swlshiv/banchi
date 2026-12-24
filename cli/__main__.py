@@ -465,6 +465,12 @@ def build_parser() -> argparse.ArgumentParser:
         "card is linked, re-hashed at its new name, and only then unlinked at the old one.",
     )
     cards_photos.add_argument(
+        "--accept",
+        action="store_true",
+        help="with --write: stamp the move as done although some cards are not at their name. "
+        "Each is named, and no file of theirs is deleted.",
+    )
+    cards_photos.add_argument(
         "--limit",
         type=_non_negative_int,
         help="stop after this many photographs are moved (0 moves none). For a first pass "
@@ -669,6 +675,12 @@ def build_parser() -> argparse.ArgumentParser:
         "wins where they differ. Never needed to retire files whose answers the corpus "
         "already has.",
     )
+    defaults = prices_sub.add_parser(
+        "defaults",
+        help="where inventory/prices.json is missing, accept default price settings: "
+        "no held cards, no typed prices",
+    )
+    defaults.add_argument("--write", action="store_true", help="actually write; previews without it")
     show = prices_sub.add_parser("show", help="what the corpus holds")
     show.add_argument("--held", action="store_true", help="list every card held back")
 

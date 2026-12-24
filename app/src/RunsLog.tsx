@@ -5,7 +5,8 @@ import './Runs.css'
 /* A COMMAND'S STDOUT, VERBATIM, in a well: a mono log that follows its tail, counts its
  * lines, folds, and copies. Nothing here summarises what a command said — the log is the
  * receipt, and being able to grep what you saw is the point of showing it.
- * A report the person reads before the next press passes `fromTop`: it opens at its first line, where its warnings are. */
+ * A report the person reads before the next press passes `fromTop`: it opens at its first line, where its warnings are.
+ * The log of a command that stopped does not: it opens at its end, where the reason stands. */
 export function LogWell({
   text,
   label,

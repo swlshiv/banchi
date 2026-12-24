@@ -11,7 +11,7 @@ it. After that, the fix is an ordinary action. A toast fades on a timer. The und
 | path | the writes it covers | how long | where it is reached |
 |---|---|---|---|
 | the fast path | the newest write on a screen | until built on | `U`, the receipt, and the screen's Undo |
-| the slow path | the sale, the retirement, the move | until built on | the card's own row on `#/inventory` |
+| the slow path | the sale, the retirement, the move, the Review stand-down | until built on | the card's own row on `#/inventory` |
 | the record's control | the hand-fill, the stand-down | for the life of the line | the line's own row |
 
 No server enforces a time limit, except on a capture sitting, which ends after `SITTING_GAP_MINUTES`
@@ -190,12 +190,12 @@ an ordinary action.
 |---|---|---|
 | Capture | Its sitting ends, or its SKU has a listing and no copy unsent (D10 ruling 2, D147). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Manage box removes the card (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
 | Sale on Inventory | Its photograph is reclaimed (D89), or its box is buried (D134). | "This card is still here" puts the card back. A shipped order re-points (§11.8). |
-| Sale on Orders | Its order ships or closes after the sale (`is_terminal_status` in `store/orders.py`, and the order's `changed_at` not earlier than the sale), or as for Inventory. An order whose shipment Banchi observed before the sale does not build on the sale. A cancel alone does not build on it. A canceled order's sale undoes when the store knows the order never shipped (`Ledger.never_shipped`), and builds on it otherwise. The store knows that when `OrderRecord.seen_shipped` is false (`Ledger.ingest` sets it false only on a known pre-ship status (`PRE_SHIP_STATUSES`, `Ready to Ship`), and true on any other status except a cancel; true is never cleared; an order held before the flag existed, or first seen at a cancel, stays unknown until a pre-ship read), the order's number has no label row (a claim with no answer counts), no line is hand-filled, and no line is closed as shipped elsewhere. | The same "still here" press. The order keeps its count, and its line becomes a hand-fill (§11.8). |
+| Sale on Orders | Its order ships or closes after the sale (`is_terminal_status` in `store/orders.py`, and the order's `changed_at` not earlier than the sale), or as for Inventory. An order whose shipment Banchi observed before the sale does not build on the sale. A cancel alone does not build on it. A canceled order's sale undoes when the store knows the order never shipped (`Ledger.never_shipped`), and builds on it otherwise. The store knows that when `OrderRecord.seen_shipped` is false (`Ledger.ingest` sets it false only on a known pre-ship status (`PRE_SHIP_STATUSES`, `Ready to Ship`), and true on any other status except a cancel; true is never cleared; an order held before the flag existed, or first seen at a cancel, stays unknown until a pre-ship read, and one held before the flag at a status that reads as shipped is true at the next read), the order's number, in any case, has no label row (a claim with no answer counts), no line is hand-filled, and no line is closed as shipped elsewhere. | The same "still here" press. The order keeps its count, and its line becomes a hand-fill (§11.8). Orders lists the pulled copies of a canceled order, and of a whole order stood down as not shipping (`order_not_shipping`), under "Put Back" (§11.10). A line closed on its own as not shipping (`not_shipping`) lists none: its pulled copies still ship. |
 | Sale on Cards to pull | The same as Orders. The Fulfiller keeps the fast path only (D5, D31). | The owner's press on Inventory. |
 | Retire | Its box is buried (D134). | None needed. Nothing downstream reads a retirement. |
 | Move | Either box changes: a capture, a sale, a retire or a move in either box. | A new move. |
-| Review answer | Its SKU has a listing and no copy unsent (`undo_too_late`, D147). | The card's own correction route (D252). |
-| Review close, stand-down | The card is identified by another route. | The next run asks again. |
+| Review answer | Its SKU has a listing and no copy unsent (`undo_too_late`, D147), another act has bound the card since (`not_answered`), or the card has left (`card_departed`). | The card's own correction route (D252). For a card that has left, first reverse its sale or retirement. |
+| Review close, stand-down | A correction or a confirm names the card. | None needed: that act brings the card back. Until then, Bring Back to Review on the card's own pane. |
 | Review close, retire | As for Retire. | As for Retire. |
 | Typed price | The next send carries it. | Type the price again and send. |
 | Clear typed | The next send carries any cleared SKU. A SKU typed since is kept. | Type the prices again. |
@@ -225,7 +225,7 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 | UN-4 | The demo seed logs the state lines that a real capture, answer and sale log. | Both | `scripts/demo-seed.py`, a demo self-test | Every seeded card has an origin. | no |
 | UN-5 | The newest sale keeps Undo in its row and on the page. Rank replaces the clock. | Fast | `app/src/Inventory.tsx`, `Orders.tsx`, `Fulfillment.tsx`, their specs | Undo still works after a faked 60 s. A newer sale moves it. | Q1 |
 | UN-6 | A sold copy keeps its place, and its control becomes Undo (D57). The walk never advances itself. | Fast | `app/src/OrdersWalkPane.tsx`, `Fulfillment.tsx`, their specs | A rect-diff after a pull: no other row moves (D313). | no |
-| UN-7 | A sale refuses its undo once built on: its order ships not earlier than the sale. "This card is still here" puts the card back. A shipped order's line re-points to a hand-fill (§11.8). A cancel is no shipment: a canceled order's sale undoes when the store knows the order never shipped (§11.1). | Slow | `server/capture_server.py`, `store/orders.py`, `app/src/BoxBrowse.tsx`, `server.ts` | Ship an order after the sale, then undo: a refusal. An order shipped before the sale undoes. A sale on an order that shipped, was hand-filled, closed as shipped elsewhere, labeled, or read at an unknown status, then canceled, refuses. "Still here" restores the card, and the order keeps its count. | no |
+| UN-7 | A sale refuses its undo once built on: its order ships not earlier than the sale. "This card is still here" puts the card back. A shipped order's line re-points to a hand-fill (§11.8). A cancel is no shipment: a canceled order's sale undoes when the store knows the order never shipped (§11.1). | Slow | `server/capture_server.py`, `store/orders.py`, `app/src/BoxBrowse.tsx`, `Orders.tsx`, `server.ts` | Ship an order after the sale, then undo: a refusal. An order shipped before the sale undoes. A sale on an order that shipped, was hand-filled, closed as shipped elsewhere, labeled, or read at an unknown status, then canceled, refuses. "Still here" restores the card, and the order keeps its count. | no |
 | UN-8 | A departed card owes no answer. Open-entry reads skip it. | Both | `server/capture_server.py`, `app/src/ReviewQueue.tsx` (copy) | Retire from Review, then reload. The card is gone, and undo brings it back. | no |
 | UN-9 | On a phone the Review receipt is in view, and its arrow meets the 40 px floor (D117). | Fast | `app/src/ReviewQueue.tsx`, its spec | At 390, Undo is in view and 40 px or more. | no |
 | UN-10 | One kit hook arms `U`. | Fast | `app/src/kit/undo.ts`, `App.tsx` `SHORTCUTS`, `Gallery.tsx` | One spec presses `U` on each screen. `make kit-adoption` fails a screen that binds `U` itself. | no |
@@ -318,7 +318,10 @@ T7's `check_undo_until_built_on` proves each one.
   holds the prior `threshold` and `sub_threshold`. It reverts on the same pop that other entries use.
 - **UN-7, screen half.** `BoxBrowse.tsx`'s `CardOps` offers "This card is still here" (`saleStillHere`) once the
   ordinary reversal refuses `sale_built_on`. It is never a retry of the same request. The card is back in stock,
-  and the order line it was pulled for is marked filled by hand.
+  and the order line it was pulled for is marked filled by hand. `Orders.tsx`'s `PutBackList` follows the same
+  order. "Put Back" is the plain reversal of the pull. Only a row that refuses `sale_built_on` then offers "This Card
+  Is Still Here", and it says to press only with the card in hand. A hand-filled copy on a canceled order reads
+  "Closed by Hand", never "Already Sold".
 - **UN-14, screen half.** `Inventory.tsx`'s `Receipt.kind` includes `'move'`. `doMove` folds a move into the same
   `remember` and `receipts` list that a sale or retirement uses. `U` and the toast's own Undo reach it, ranked the
   same way. `Receipt` keeps the transplant's current box, index and capture id. On `move_built_on`, an ordinary
