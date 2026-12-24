@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { Button, FailureNotice, Icon, IconButton, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
+import { Button, FailureNotice, Icon, IconButton, Refusal, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
 import { cardAim, describeFailure, failureGotNoAnswer, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove, unconfirmedLine, unconfirmedWrite } from './server'
@@ -650,7 +650,18 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             Layout
           </Button>
         )}
-        {failure === null ? null : <Answer><FailureNotice failure={failure} title={failure.unconfirmed ? unconfirmedLayoutTitle() : failureTitle(failure.code)} compact /></Answer>}
+        {failure === null ? null : (
+          /* It stands over the first box row, which it may tell the person to read, so it closes. */
+          <Answer>
+            <Refusal
+              title={failure.unconfirmed ? unconfirmedLayoutTitle() : failureTitle(failure.code)}
+              code={failure.code}
+              detail={failure.message}
+              action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
+              compact
+            />
+          </Answer>
+        )}
       </div>
 
       {records !== null && working.length > 0 ? (
@@ -763,17 +774,18 @@ function unconfirmedLayoutTitle(): string {
   return unconfirmedLine(
     unconfirmedWrite(
       'layout',
-      'The map shows what the store holds now. If your changes are on it, move those cards by hand to match. If not, press Layout and make them again.',
+      'The map shows what the store holds now. If your changes are on it, open each box you changed to find the cards that moved, then move them by hand to match. If not, press Layout and make them again.',
     ),
   )
 }
 
 /** The same for a refused Undo, which saves nothing and names its own act. A press with no answer
- *  may have gone through, so it says what the map now shows. */
-function undoFailureTitle(failure: Failure): string {
-  return failureGotNoAnswer(failure)
-    ? unconfirmedLine(unconfirmedWrite('undo', 'The map shows what the store holds now.'))
-    : 'That layout was not put back.'
+ *  may have gone through, so it says what the map now shows, and names the next press while the
+ *  cards still read as moved. */
+function undoFailureTitle(failure: Failure, undone: boolean): string {
+  if (!failureGotNoAnswer(failure)) return 'That layout was not put back.'
+  const press = undone ? '' : ' If the cards are not back, press Undo again.'
+  return unconfirmedLine(unconfirmedWrite('undo', `The map shows what the store holds now.${press}`))
 }
 
 function LiftBar({
@@ -1110,13 +1122,13 @@ function BoxRow({
 /** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE, OVER THE PAGE, MOVING NOTHING (D313). It
  *  is positioned against the controls that were pressed, so it never takes a row of its own, and
  *  it scrolls itself into view so it cannot land off screen. */
-function Answer({ children, above }: { readonly children: ReactNode; readonly above?: boolean }) {
+function Answer({ children }: { readonly children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.scrollIntoView({ block: 'nearest' })
   }, [])
   return (
-    <div className="shelf-answer" data-above={above ? 'true' : undefined} ref={ref} role="alert">
+    <div className="shelf-answer" ref={ref} role="alert">
       {children}
     </div>
   )
@@ -1167,8 +1179,8 @@ function MoveReceipt({
         {undone ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
         <Button onClick={onDone}>Done</Button>
         {failure === null ? null : (
-          <Answer above>
-            <FailureNotice failure={failure} title={undoFailureTitle(failure)} compact />
+          <Answer>
+            <FailureNotice failure={failure} title={undoFailureTitle(failure, undone)} compact />
           </Answer>
         )}
       </div>

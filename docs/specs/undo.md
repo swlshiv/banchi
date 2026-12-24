@@ -296,13 +296,16 @@ T7's `check_undo_until_built_on` proves each one.
   card at a time, and only its last card is the newest.
   A move's tombstone above a card blocks that card's capture undo and its mid-box remove. Each refusal names
   the move. Inventory keeps a move's Undo only while it stays open, so a refusal carries a move undo's aim, and
-  Capture and Inventory's delete dialog draw Undo Move under it. It carries the aim only where every move above
-  the card can be undone, one press after another, and nothing else above it stays. A sale, a retirement or a
-  move that cannot be undone stays. For the capture undo, a card that Undo does not delete stays too. The
-  refusal then names what stays, says what can still be done, and offers no press. A capture undo aimed at a
-  card that has since moved follows the same rule. That press takes back one card, so only a one-card move is
-  offered it: a move of several cards, or a Map move, counts as one that cannot be undone from the refusal.
-  After a reload Capture offers no tile for a moved card's old place.
+  Capture and Inventory's delete dialog draw Undo Move under it. A later move out of a box builds on every
+  earlier one, so at most one move above a card can be undone. The refusal carries the aim only where that is
+  every move above the card. A move that cannot be undone stays. For the capture undo, a card that Undo does
+  not delete stays too. The refusal then names what stays, says what can still be done, and offers no press.
+  A sold or retired card above stays unless the sale or retirement was a mistake. Undoing it changes the box,
+  so where a move can also be undone, the refusal offers Undo Move and says to press it first. The remove of a
+  sold or retired card does the same. A capture undo aimed at a card that has since moved follows the same
+  rules. That press takes back one card, so only a one-card move is offered it: a move of several cards, or a
+  Map move, counts as one that cannot be undone from the refusal. After a reload Capture offers no tile for a
+  moved card's old place.
 - **A chain of moves undoes one link.** Move a card from A to B, then from B to C. Undo the second move, and the
   card is back at B. The first move is then built on, because box B changed. Its fix is an ordinary move back to A.
 - **The move undo restores the order key too (D294).** The card comes home at its own index and at its own place

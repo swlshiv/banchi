@@ -677,7 +677,7 @@ function describe(err: unknown): Note {
 }
 
 /** The strip's note for a press with no answer, which may have gone through. `read` says whether
- *  the strip was read again after it, and `press` is what to do where the strip still shows the card. */
+ *  the strip was read again after it, and `press` is what to do where the press did not go through. */
 function unanswered(thing: string, read: boolean, press = ''): Note {
   const body = read
     ? ['The strip shows what the store holds now.', press].filter(Boolean).join(' ')
@@ -4030,7 +4030,10 @@ export function CaptureScreen() {
       if (failure === null) {
         setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0 })
       } else {
-        const said = gotNoAnswer(failure) ? unanswered('undo', read) : describe(failure)
+        // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
+        const said = gotNoAnswer(failure)
+          ? { ...unanswered('undo', read, 'If the card is still moved, press Undo Move again.'), moveInTheWay: aim }
+          : describe(failure)
         setUndoNote({ done: false, position: null, did: 0, want: 0, ...said })
       }
       busyRef.current = false
