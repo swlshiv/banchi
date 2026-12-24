@@ -72,6 +72,7 @@ from harness.tests.t7.common import (
     command,
     corrupt_history,
     entry,
+    error_code,
     events_for,
     fake_cid,
     identifications_for,
@@ -11531,6 +11532,53 @@ def check_paid_claim_says_whether_a_release_buys_again(checks: Checks) -> None:
         )
 
 
+def check_paid_unreadable_claim_is_released_and_put_back(checks: Checks) -> None:
+    """A submission claim that will not parse blocks every paid send. The server releases it by key on a
+    confirm and puts it back, and offers no release while the process that wrote it runs."""
+    with isolated_home():
+        _capture_cards(2)
+        conn = db.connect(Store().directory)
+        try:
+            with conn:
+                for key, pid in (("bad-live", os.getpid()), ("bad-dead", 0)):
+                    conn.execute(
+                        "INSERT INTO submissions (key, pid, state, started_at, run, payload) "
+                        "VALUES (?, ?, 'live', '2026-09-01T00:00:00+00:00', NULL, ?)",
+                        (key, pid, '{"pid": "x"}'),
+                    )
+        finally:
+            conn.close()
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+        try:
+            def ask(key: str, verb: str, payload: dict) -> tuple:
+                status, body, _ = request(port, "POST", f"/pipeline/submissions/unreadable/{key}/{verb}", payload=payload)
+                return status, error_code(body)
+
+            def listed() -> dict:
+                _, body, _ = request(port, "GET", "/pipeline/submissions")
+                return {row["key"]: row.get("holder_alive") for row in json.loads(body)["unreadable"]}
+
+            checks.equal(listed(), {"bad-live": True, "bad-dead": False},
+                         "the list names each unreadable record and says whether its process runs")
+            checks.equal(ask("bad-dead", "release", {}), (400, "confirm_required"), "a release asks for a confirm")
+            checks.equal(ask("bad-live", "release", {"confirm": True}), (409, "claim_holder_alive"),
+                         "a record whose process still runs is not released")
+            checks.ok("bad-live" in listed(), "and it stays")
+            checks.equal(ask("no-such", "release", {"confirm": True}), (404, "no_such_unreadable_claim"),
+                         "a key that is not waiting is a 404")
+            checks.equal(ask("bad-dead", "release", {"confirm": True}), (200, None), "a confirmed release answers")
+            checks.ok("bad-dead" not in listed(), "and the record is gone from the list")
+            checks.equal(ask("bad-dead", "restore", {}), (200, None), "the restore answers")
+            checks.ok("bad-dead" in listed(), "and the record is back, unreadable and live")
+            checks.equal(ask("bad-dead", "restore", {}), (404, "nothing_to_restore"), "a second restore is refused")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=60)
+
+
 def check_paid_resume_keeps_what_an_earlier_save_wrote(checks: Checks) -> None:
     """A resume by state no longer selects a card the run already saved. That card is still the run's."""
     with isolated_home():
@@ -11877,6 +11925,7 @@ CHECKS = (
     check_paid_claim_refusal_names_release_only_when_runs_draws_it,
     check_paid_resume_collects_what_it_can,
     check_paid_claim_says_whether_a_release_buys_again,
+    check_paid_unreadable_claim_is_released_and_put_back,
     check_paid_resume_keeps_what_an_earlier_save_wrote,
     check_paid_move_undone_during_the_scan,
     check_paid_folder_resume_follows_the_recorded_card,
