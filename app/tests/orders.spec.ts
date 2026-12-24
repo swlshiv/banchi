@@ -1837,6 +1837,18 @@ async function expectSaidInNotice(page: Page, said: Said, why: string): Promise<
   ).toHaveText(said.title)
   await expect(notice.locator('.bn-notice-body'), `${why}: the body says what to press, in its own element`).toHaveText(said.body)
 }
+/** With the Add Orders sheet closed, nothing it holds is on the page: a sentence that names one of its presses says
+ *  where it is, and the button that opens it is there. */
+async function closeSheetToAddOrders(page: Page, said: Said, why: string): Promise<void> {
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+  await expect(
+    page.locator('main.orders .orders-filterbar').getByRole('button', { name: 'Add Orders', exact: true }),
+    'the button the sentence sends him to is on the page',
+  ).toBeVisible()
+  await expectSaidInNotice(page, { title: said.title, body: `Open Add Orders. ${said.body}` }, why)
+}
+
 /** The Add Orders sheet says a fetch's or a paste's failure directly after the paste well. */
 const troubleUnder = (page: Page, pressed: string) => page.locator(`.orders-store-sheet ${pressed} + .orders-store-trouble`)
 
@@ -2170,7 +2182,10 @@ for (const readFails of [false, true]) {
 
     const said = readFails ? { ...STAND_DOWN_NOT_CONFIRMED, body: LIST_NOT_READ } : STAND_DOWN_NOT_CONFIRMED
     await expectSaidInNotice(page, said, 'a 5xx after the stand-down may have committed, so the list must say the store did not confirm it')
-    if (heal === null) return
+    if (heal === null) {
+      await closeSheetToAddOrders(page, said, 'the stand-down button is in the closed sheet')
+      return
+    }
     await listReadsAgain(page, heal)
     await expectSaidInNotice(page, STAND_DOWN_NOT_CONFIRMED, 'the list reads again, so the press says what to look for on it')
   })
@@ -2191,6 +2206,49 @@ test('the backlog stand-down the server refuses with a 4xx keeps the server sent
   await expectRefusalInView(page, '.orders-backlog')
   await expect(page.getByText(STAND_DOWN_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
+
+/* A SHIPPED STAND-DOWN REFUSED BECAUSE AN ORDER LEFT THE STORE. The server's sentence holds store keys; the screen's names
+   the order number, from the key the sentence names or from what a fresh list no longer holds. */
+const GONE_SENTENCE = '1 of 2 are not in this ledger, so the whole press is refused and nothing was written'
+for (const { form, message, leaves, title, body } of [
+  {
+    form: 'the server names it',
+    message: `${GONE_SENTENCE}: tcgplayer:a-3`,
+    leaves: false,
+    title: 'That order is no longer in the store',
+    body: 'Nothing was written. Fetch or paste order A-3 again.',
+  },
+  {
+    form: 'the server names none and the list read again no longer holds it',
+    message: GONE_SENTENCE,
+    leaves: true,
+    title: 'That order is no longer in the store',
+    body: 'Nothing was written. Fetch or paste order A-3 again.',
+  },
+  {
+    form: 'neither can tell which',
+    message: GONE_SENTENCE,
+    leaves: false,
+    title: 'One of those orders is no longer in the store',
+    body: 'Nothing was written, and which one it is could not be told. Fetch or paste them again.',
+  },
+]) {
+  test(`a shipped stand-down refused for a missing order, where ${form}, says so in the sheet and then where to fetch it`, async ({ page }) => {
+    let refused = false
+    const held = backlogOrders('Shipped - In Transit')
+    const without = payloadOf(
+      held.orders.filter((one) => one.number !== 'A-3'),
+      held.resolution.orders.filter((one) => one.number !== 'A-3'),
+    )
+    const wire = await open(page, { orders: () => (refused && leaves ? without : held) })
+    await answerWhen(page, wire, /\/orders\/close$/, () => (refused = true), { status: 409, code: 'order_not_ingested', message })
+    await openStore(page)
+    await page.locator('.orders-backlog').getByRole('button', { name: /Stand down 2/ }).click()
+
+    await expectSaidInNotice(page, { title, body }, 'the sheet says which order is gone')
+    await closeSheetToAddOrders(page, { title, body }, 'fetching and pasting are in the closed sheet')
+  })
+}
 
 test('the stand-down of one order the server answers with a 5xx after it committed says the store did not confirm the stand-down', async ({
   page,
@@ -2232,6 +2290,7 @@ test('the backlog reconcile the server answers with a 5xx after it committed say
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog' && (one.body as { preview?: boolean }).preview !== true).length, { message: 'the reconcile press reached the server' }).toBe(1)
 
   await expectSaidInNotice(page, RECONCILE_NOT_CONFIRMED, 'a 5xx after the reconcile may have committed, so the panel must say the store did not confirm it')
+  await closeSheetToAddOrders(page, RECONCILE_NOT_CONFIRMED, 'the reconcile button is in the closed sheet')
 })
 
 test('the backlog reconcile the server refuses with a 4xx keeps the server sentence', async ({ page }) => {
@@ -2615,6 +2674,11 @@ for (const readFails of [false, true]) {
     const said = readFails ? { ...FETCH_NOT_CONFIRMED, body: LIST_NOT_READ } : FETCH_NOT_CONFIRMED
     await expectSaidInNotice(page, said, 'a 5xx after the fetch may have written the orders, so the list is the place to look')
     await expect(page.getByText(SERVER_500, { exact: true }), 'the generic server sentence is not an answer about the fetch').toHaveCount(0)
+    if (!readFails) return closeSheetToAddOrders(page, said, 'the fetch button is in the closed sheet')
+    /* This sentence names no press, so the page says it as the sheet did. */
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+    await expectSaidInNotice(page, said, 'a sentence that names no press does not send him to the sheet')
   })
 }
 
@@ -2675,22 +2739,33 @@ for (const readFails of [false, true]) {
 }
 
 /* The server's refusal of a source with a colon is written about the store's key. The headline is for the person. */
-test('a paste refused for a colon in the order source says so plainly, with the server\u2019s words behind What the server said', async ({ page }) => {
-  const server =
-    "Source 'eBay:US' contains ':', which is the key separator \u2014 the key is split on the FIRST one, so a source " +
-    'carrying it makes two different orders share a record. An order NUMBER may contain it.'
-  const wire = await open(page, { orders: payloadOf([], []) })
-  await answerWhen(page, wire, /\/orders\/ingest$/, () => true, { status: 400, code: 'order_key_invalid', message: server })
-  await readPaste(page, wire)
+for (const listed of [false, true]) {
+  const also = listed ? ', and once the sheet closes says where the paste box is' : ''
+  test(`a paste refused for a colon in the order source says so plainly, with the server\u2019s words behind What the server said${also}`, async ({ page }) => {
+    const server =
+      "Source 'eBay:US' contains ':', which is the key separator \u2014 the key is split on the FIRST one, so a source " +
+      'carrying it makes two different orders share a record. An order NUMBER may contain it.'
+    const wire = await open(page, { orders: listed ? unseenLineOrder() : payloadOf([], []) })
+    await answerWhen(page, wire, /\/orders\/ingest$/, () => true, { status: 400, code: 'order_key_invalid', message: server })
+    if (listed) await openStore(page)
+    await readPaste(page, wire)
+    if (listed) {
+      await expect(page.locator('.orders-store-sheet .bn-notice'), 'control: the sheet says the refusal').toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+    }
 
-  const notice = page.locator('.bn-notice').filter({ hasText: 'What the server said' })
-  await expect(notice, 'control: the refusal is on the screen').toBeVisible()
-  const headline = await notice.locator('.bn-notice-title').innerText()
-  expect.soft(headline, 'the headline says what is wrong').toContain('colon')
-  expect.soft(headline, 'the headline is not the server\u2019s own words').not.toMatch(/separator|FIRST/)
-  await notice.getByText('What the server said').click()
-  await expect(notice.locator('.bn-notice-said-body'), 'the server\u2019s words are kept').toContainText('key separator')
-})
+    const notice = page.locator('.bn-notice').filter({ hasText: 'What the server said' })
+    await expect(notice, 'control: the refusal is on the screen').toBeVisible()
+    const headline = await notice.locator('.bn-notice-title').innerText()
+    expect.soft(headline, 'the headline says what is wrong').toContain('colon')
+    /* A list with no order draws the paste box itself. */
+    expect.soft(headline.startsWith('Open Add Orders. '), 'the headline names Add Orders only where the paste box is inside it').toBe(listed)
+    expect.soft(headline, 'the headline is not the server\u2019s own words').not.toMatch(/separator|FIRST/)
+    await notice.getByText('What the server said').click()
+    await expect(notice.locator('.bn-notice-said-body'), 'the server\u2019s words are kept').toContainText('key separator')
+  })
+}
 
 /* -------------------------------------------------------------------------------------- 6 */
 
@@ -3064,6 +3139,38 @@ for (const later of [false, true]) {
   })
 }
 
+/* The server's sentence for a missing key names the settings file, so the screen's own words stand in front of it. */
+const KEY_MISSING = {
+  status: 400,
+  code: 'order_seller_key_missing',
+  message:
+    "The seller key is missing from the Mac's settings file (the .env file in the app's folder). Without it the order service refuses every request. Nothing was fetched.",
+}
+for (const where of ['a fetch in the sheet', 'the status count', "an empty store's fetch"] as const) {
+  test(`a missing seller key met by ${where} is said without a file name, with the server's sentence behind What the server said`, async ({
+    page,
+  }) => {
+    const empty = where === "an empty store's fetch"
+    const counted = where === 'the status count'
+    const wire = await open(page, { orders: empty ? payloadOf([], []) : unseenLineOrder() })
+    await answerWhen(page, wire, /\/orders\/fetch$/, (body) => (body?.preview === true) === counted, KEY_MISSING)
+    if (empty) await page.locator('.orders-stage').getByRole('button', { name: 'Fetch from TCGplayer', exact: true }).click()
+    else {
+      await openStore(page)
+      await page.locator('.orders-paste').getByRole('button', { name: counted ? /statuses/i : 'Fetch from TCGplayer' }).click()
+    }
+
+    const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: KEY_MISSING.code }) })
+    await expect(notice, 'the refusal is on the screen').toHaveCount(1)
+    await expect(notice.locator('.bn-notice-title'), 'the screen says it in its own words').toHaveText(
+      'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.',
+    )
+    await expect(notice, 'no file name is on show').not.toContainText('.env', { useInnerText: true })
+    await expect(notice.locator('.bn-notice-said-body'), "the server's sentence is kept").toContainText('.env file')
+    if (empty) await expect(notice.getByRole('button', { name: 'Fetch from TCGplayer' }), 'the notice keeps its fetch button').toBeVisible()
+  })
+}
+
 for (const narrowed of [false, true]) {
   const how = narrowed ? 'with the statuses narrowed' : 'with every status'
   test(`the two-years control sends the LastTwoYears range on every fetch call, ${how}`, async ({ page }) => {
@@ -3352,7 +3459,7 @@ for (const { press, later, range } of [
   { press: 'Fetch from TCGplayer', later: true, range: undefined },
 ]) {
   const batch = later ? 'a later batch' : 'the first batch'
-  test(`after ${press} stopped on an expired sign-in at ${batch}, the sign-in notice fetches the same range`, async ({ page }) => {
+  test(`after ${press} stopped on an expired sign-in at ${batch}, the sign-in notice says and fetches the same range`, async ({ page }) => {
     const wire = await open(page, { allStatuses: (call: number) => fetchAnswer({ remaining: call === 0 ? 2 : 0 }) })
     await page.route(/\/session\/save$/, (route) =>
       route.fulfill({
@@ -3374,7 +3481,9 @@ for (const { press, later, range } of [
     const calls = () => wire.filter((one) => one.path.endsWith('/orders/fetch'))
     const before = calls().length
     const saved = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-title', { hasText: 'Saved.' }) })
-    await saved.getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+    const again = saved.getByRole('button', { name: press, exact: true })
+    await expect(again, 'the button says the range it asks').toBeVisible()
+    await again.click()
     await expect.poll(() => calls().length, { message: "control: the notice's button fetches" }).toBeGreaterThan(before)
     expect((calls()[before]!.body as { range?: string }).range, 'it asks the range the stopped press asked').toBe(range)
   })
@@ -8813,6 +8922,7 @@ for (const { press, range } of [
     await expect(page.locator('[data-bn-overlay="sheet"]')).toHaveCount(0)
     const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-title', { hasText: said.title }) })
     await expect(notice, 'the list with no buyer on it says the fetch failed, not only an expired sign-in').toBeVisible()
+    await expect(notice.locator('.bn-notice-body'), 'the notice carries its own fetch button, so no sentence sends him to the sheet').toHaveText(said.body)
     const fetches = () => wire.filter((one) => one.path.endsWith('/orders/fetch'))
     const before = fetches().length
     await notice.getByRole('button', { name: press, exact: true }).click()

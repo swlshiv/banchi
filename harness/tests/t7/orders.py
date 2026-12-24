@@ -6552,6 +6552,15 @@ def check_order_reads_retry_through_the_one_home(checks: Checks) -> None:
         f"got {got!r} {caught!r} after {len(wire.requests)} requests, pauses {wire.pauses}",
     )
 
+    _, caught = attempt(lambda: order_transport._check_status(429, {}, b""))
+    said = str(caught)
+    checks.ok(
+        getattr(caught, "code", None) == "order_rate_limited"
+        and "Wait a minute, then fetch again." in said and "date range" not in said,
+        "a slower-pace refusal says to wait and fetch again, and names no date range the screen cannot ask for",
+        f"got {caught!r}: {said!r}",
+    )
+
 
 def check_order_ship_to_name(checks: Checks) -> None:
     """The name on the parcel, held on the order: ingest, carry-over, the names route, and the street refused (D193).
