@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 
 from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 from unittest import mock
@@ -242,6 +243,11 @@ def tree_digest(root) -> Dict[str, str]:
         else:
             digest[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return digest
+
+
+def central_days_ago(days: int) -> date:
+    """The US Central day `days` before today's. A UTC day is already tomorrow there in the evening."""
+    return clock.central_day(clock.now()) - timedelta(days=days)
 
 
 @contextmanager

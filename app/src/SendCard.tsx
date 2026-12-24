@@ -38,7 +38,7 @@ import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } 
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
+import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
 import type { Failure } from './server'
 import type { EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
@@ -202,6 +202,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return 'Not yet. Banchi checks TCGplayer first.'
     case 'write_refused':
       return 'The file could not be written, so nothing was sent.'
+    case PRICES_LOST_CODE:
+      return PRICES_LOST_LINE
     case 'runs_required':
       return 'No cards are picked, so nothing was sent.'
     case 'too_many_runs':

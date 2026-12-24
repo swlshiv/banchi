@@ -1,6 +1,6 @@
 // Protects: Home's "cannot be filled" figure never counts an order that the feed has already closed.
 // Governs: D63, D91, D121, D218
-import { test, expect, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { runRow } from './routeFixtures'
 
@@ -40,6 +40,17 @@ const TERMINAL_KEY = 'TCGplayer:SHIPPED-0002'
 function json(route: Route, body: unknown) {
   return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
 }
+
+/** `/status` for four identified cards with `review` of them waiting. */
+const statusWith = (review: number) => ({
+  captures_root: 'captures',
+  store: 'inventory/store.sqlite',
+  store_exists: true,
+  cards: 4,
+  states: { identified: 4 },
+  queues: { review, parked: 0 },
+  next_index: {},
+})
 
 function orderRow(over: Partial<OrderRow>): OrderRow {
   const base: OrderRow = {
@@ -278,34 +289,124 @@ test('no dot is typed on the box list or the hero deck (D218)', async ({ page })
   await expect(page.locator('.bn-view')).not.toContainText(typedDot)
 })
 
+/* A match that is out changes the Pricing count, so the tile draws no count: never 0, never "nothing to price". */
+async function expectTileMatching(page: Page) {
+  const tile = page.locator('a.home-stage[href="#/pricing"]')
+  await expect(tile.locator('.home-stage-note'), 'the Pricing tile does not say a match is out').toHaveText('matching cards…')
+  await expect(tile.locator('.home-stage-figure'), 'the Pricing tile draws a count while a match is out').toHaveText('—')
+}
+
 /* THE OWNER'S Q4 RULING, ON A VISIT TO HOME: a reading that finished while the app was closed is
  * matched here, by itself, and the spine reads the runs again once the match has answered. A
  * run whose match already stopped is NOT asked again: only its own door does that. */
-test('a visit to Home matches a finished reading, and asks nothing over a match that stopped', async ({ page }) => {
-  const posted: unknown[] = []
-  let reads = 0
-  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
-  await page.route(/\/pipeline\/runs$/, (route) => {
-    reads += 1
-    return json(route, {
-      runs: [
-        runRow(),
-        runRow({
-          run: '2026-09-10-box9-01',
-          match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' },
-        }),
-      ],
+for (const asker of ['#/', '#/runs']) {
+  test(`a visit to Home matches a finished reading, and asks nothing over a match that stopped (asked on ${asker})`, async ({ page }) => {
+    const posted: unknown[] = []
+    const reads = { runs: 0, worklist: 0, book: 0 }
+    let matched = false
+    let release!: () => void
+    const held = new Promise<void>((done) => (release = done))
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(matched ? 3 : 0)))
+    await page.route(/\/pipeline\/pricing(\?|$)/, (route) => {
+      reads.worklist += 1
+      return route.fallback()
     })
+    await page.route(
+      (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+      (route) => {
+        reads.book += 1
+        return route.fallback()
+      },
+    )
+    await page.route(/\/pipeline\/runs$/, (route) => {
+      reads.runs += 1
+      return json(route, {
+        runs: [
+          runRow(matched ? { phase: 'emit', joined: true } : {}),
+          runRow({
+            run: '2026-09-10-box9-01',
+            match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' },
+          }),
+        ],
+      })
+    })
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, async (route) => {
+      posted.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+      await held
+      matched = true
+      return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+    })
+    await page.goto(`/${asker}`)
+    await expect.poll(() => posted.length).toBe(1)
+    /* The first visit: the match is out before the worklist was ever read. */
+    if (asker === '#/') await expectTileMatching(page)
+    /* Home mounts again while the match is out, so it did not ask this one itself. */
+    if (asker === '#/') {
+      await expect(page.locator('main.home')).toBeVisible()
+      await page.evaluate(() => (window.location.hash = '#/runs'))
+      await expect(page.locator('main.home')).toHaveCount(0)
+    }
+    await page.evaluate(() => (window.location.hash = '#/'))
+    const line = page.locator('.home-standing-say')
+    await expect(line, 'a match is out and Home does not say so').toContainText('matching cards')
+    await expect(line).not.toContainText('Clear')
+    const before = { ...reads }
+    release()
+    await expect(line, 'the match ended and Home did not read the status again').toContainText('3 cards are waiting in Review')
+    for (const which of ['runs', 'worklist', 'book'] as const) {
+      await expect.poll(() => reads[which], `the match ended and Home did not read ${which} again`).toBeGreaterThan(before[which])
+    }
+    expect(posted, 'one ask, and none over the stopped run').toEqual([{ path: `/pipeline/runs/${runRow().run}/match`, body: {} }])
   })
-  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
-    posted.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
-    return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+}
+
+/* A read run with no match is counted by no queue, so it may never read as Clear. */
+for (const [what, run, want] of [
+  ['with no match', { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }, /1 run could not be matched to TCGplayer\./],
+  ['that is matched', { phase: 'emit', joined: true }, /Clear/],
+] as const) {
+  test(`an empty store with a run ${what} says so on the standing line`, async ({ page }) => {
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [runRow(run)] }))
+    await page.goto('/#/')
+    const line = page.locator('.home-standing-say')
+    await expect(line).toContainText(want)
+    if (what === 'with no match') {
+      await expect(line).not.toContainText('Clear')
+      await expect(page.locator('a.home-standing-row')).toHaveAttribute('href', `#/runs?run=${runRow().run}`)
+    }
   })
+}
+
+test('Try Again on the typed-prices line stays, busy, while it reads', async ({ page }) => {
+  let asked = 0
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+  await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [] }))
+  await page.route(
+    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+    async (route) => {
+      asked += 1
+      if (asked === 1) return route.fulfill(REFUSED)
+      await held
+      return route.fallback()
+    },
+  )
   await page.goto('/#/')
-  await expect(page.locator('main.home')).toBeVisible()
-  await expect.poll(() => posted.length).toBe(1)
-  expect(posted[0]).toEqual({ path: `/pipeline/runs/${runRow().run}/match`, body: {} })
-  await expect.poll(() => reads).toBeGreaterThan(1)
+  const line = page.locator('.home-standing-say')
+  await expect(line).toContainText('your typed prices could not be read')
+  const retry = page.locator('.home-standing').getByRole('button', { name: 'Try Again' })
+  await retry.click()
+  await expect.poll(() => asked).toBe(2)
+  await expect(retry, 'the press left no busy button while its read is out').toHaveAttribute('aria-busy', 'true')
+  await expect(line).toContainText('your typed prices could not be read')
+  await expect(line).not.toContainText('still loading')
+  release()
+  await expect(line).toContainText('Clear')
 })
 
 /* UX-139's anti-pattern reaches the Review tile too: a bare figure with no note reads as an
@@ -595,3 +696,364 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   await expect(row, 'Home draws the whole-box run row').toBeVisible()
   expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
 })
+
+/* `running` TOOK NOTHING: another tab or a price refresh holds the run's match, so it is still out. */
+test('a match someone else holds stays out on Home, is asked again, and the counts are read when it ends', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
+  let posted = 0
+  let free = false
+  let matched = false
+  let release!: () => void
+  const first = new Promise<void>((done) => (release = done))
+  const reads = { status: 0, runs: 0, worklist: 0, book: 0 }
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => {
+    reads.status += 1
+    return json(route, statusWith(matched ? 3 : 0))
+  })
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => {
+    reads.worklist += 1
+    return route.fallback()
+  })
+  await page.route(
+    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+    (route) => {
+      reads.book += 1
+      return route.fallback()
+    },
+  )
+  await page.route(/\/pipeline\/runs$/, (route) => {
+    reads.runs += 1
+    return json(route, { runs: [runRow(matched ? { joined: true, phase: 'emit' } : {})] })
+  })
+  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, async (route) => {
+    posted += 1
+    await first
+    if (!free) return json(route, { ran: false, reason: 'running', summary: runRow() })
+    matched = true
+    return json(route, { ran: false, reason: 'not_waiting', summary: runRow({ joined: true, phase: 'emit' }) })
+  })
+  await page.goto('/#/')
+  const line = page.locator('.home-standing-say')
+  await expect.poll(() => posted).toBe(1)
+  await expectTileMatching(page)
+  const before = { ...reads }
+  release()
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(1000)
+        return posted
+      },
+      { message: 'a match answered "running" was not asked again' },
+    )
+    .toBeGreaterThan(1)
+  await expect(line, 'a held match is out and Home does not say so').toContainText('matching cards')
+  await expectTileMatching(page)
+  expect([reads.worklist, reads.book], 'the counts were read while a held match was still out').toEqual([before.worklist, before.book])
+  await expect.poll(() => reads.runs, { message: 'the run list is not watched while a match is out' }).toBeGreaterThan(before.runs)
+  const held = { ...reads }
+  free = true
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(1000)
+      return line.textContent()
+    })
+    .toContain('3 cards are waiting in Review')
+  for (const which of ['status', 'runs', 'worklist', 'book'] as const) {
+    await expect.poll(() => reads[which], { message: `the held match ended and Home did not read ${which} again` }).toBeGreaterThan(held[which])
+  }
+})
+
+/* ---- A SERVER THAT ANSWERED IS NOT ONE THAT DID NOT ------------------------------------------------
+ * `store_unavailable` (503) is what every route answers when the store cannot be read. An aborted request is the
+ * other case: no answer at all. */
+const REFUSED = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
+const NO_ANSWER = /did not answer|no answer|could not (be )?reach/i
+const emptyOrders = { summary: '', orders: [], resolution: { orders: [], counts: {} } }
+const panel = (page: Page, which: '.home-boxes' | '.home-runs') => page.locator(which)
+/* Something in front of the server replied for it, with no error body. */
+const PROXY = { status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }
+/* Twenty replies in a row from the server: room for any further read the screen would ask by itself to reach its route. */
+const roundTrips = (page: Page, statusUrl: string) =>
+  page.evaluate(async (url) => {
+    for (let i = 0; i < 20; i++) await (await fetch(url)).text()
+  }, statusUrl)
+
+for (const [how, fail, saysNoAnswer, offersPress] of [
+  ['answered with a refusal', (route: Route) => route.fulfill(REFUSED), false, false],
+  ['gave no answer', (route: Route) => route.abort(), true, true],
+  ['was answered for by a proxy', (route: Route) => route.fulfill(PROXY), false, true],
+] as const) {
+  const judge = (target: Locator, message: string) =>
+    saysNoAnswer ? expect(target, message).toContainText(NO_ANSWER) : expect(target, message).not.toContainText(NO_ANSWER)
+
+  test(`the Boxes and Runs panels of a server that ${how} say which it was`, async ({ page }) => {
+    let down = true
+    let asked = 0
+    await page.route(/\/boxes$/, (route) => {
+      asked += 1
+      return down ? fail(route) : route.fallback()
+    })
+    await page.route(/\/pipeline\/runs$/, (route) => (down ? fail(route) : json(route, { runs: [runRow({ joined: true })] })))
+    const status = page.waitForRequest(/\/status$/)
+    await page.goto('/#/')
+    for (const which of ['.home-boxes', '.home-runs'] as const) {
+      await expect(panel(page, which).locator('.home-empty, .bn-notice').first()).toBeVisible()
+      await judge(panel(page, which), `${which}: the panel is wrong about whether the server answered`)
+    }
+    await roundTrips(page, (await status).url())
+    expect(asked, 'the first reply of a page load was taken for the server coming back').toBe(1)
+    if (!offersPress) return
+    down = false
+    for (const [which, row] of [['.home-boxes', '.home-box'], ['.home-runs', '.home-run']] as const) {
+      await expect(panel(page, which).getByRole('button', { name: 'Try Again' }), `${which}: the failed panel offers no Try Again`).toBeVisible()
+      await panel(page, which).getByRole('button', { name: 'Try Again' }).click()
+      await expect(panel(page, which).locator(row).first(), `${which}: Try Again did not read the panel again`).toBeVisible()
+    }
+  })
+
+  test(`the standing line, when the order ledger's server ${how}, says which it was`, async ({ page }) => {
+    let down = true
+    await page.route(/\/orders$/, (route) => (down ? fail(route) : json(route, emptyOrders)))
+    await page.goto('/#/')
+    const line = page.locator('.home-standing-say')
+    await expect(line).toContainText(/ledger/i)
+    await judge(line, 'the standing line is wrong about whether the server answered')
+    if (!offersPress) return
+    down = false
+    await expect(page.locator('.home-standing').getByRole('button', { name: 'Try Again' }), 'the failed ledger read offers no Try Again').toBeVisible()
+    await page.locator('.home-standing').getByRole('button', { name: 'Try Again' }).click()
+    await expect(line, 'Try Again did not read the ledger again').not.toContainText(/ledger/i)
+  })
+
+  test(`the standing line and the Review tile, when the status server ${how}`, async ({ page }) => {
+    let down = true
+    await page.route(/\/status$/, (route) => (down ? fail(route) : route.fallback()))
+    /* Every read of the page load ends first, probes included: Retry would join one still out. */
+    await page.goto('/#/', { waitUntil: 'networkidle' })
+    const line = page.locator('.home-standing-say')
+    await expect(line).toBeVisible()
+    await judge(line, 'the standing line is wrong about whether the server answered')
+    await expect(page.locator('a.home-stage[href="#/review"] .home-stage-note'), 'the Review tile shows a dash with no words').toContainText(/\w/)
+    if (offersPress) {
+      /* A request the server did not answer raises the offline banner. Retry clears it, so the case leaves the screen as it found it. */
+      down = false
+      await page.locator('.bn-banner').getByRole('button', { name: 'Retry' }).click()
+      await expect(page.locator('.bn-banner')).toHaveCount(0)
+    }
+  })
+}
+
+test('panels that failed to load read again when the server is back', async ({ page }) => {
+  let down = true
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/status$/, async (route) => {
+    if (down) return route.abort()
+    await held
+    return route.fallback()
+  })
+  await page.route(/\/boxes$/, (route) => (down ? route.abort() : route.fallback()))
+  await page.route(/\/pipeline\/runs$/, (route) => (down ? route.abort() : json(route, { runs: [runRow({ joined: true })] })))
+  /* Every read of the page load ends first, probes included: Retry would join one still out. */
+  await page.goto('/#/', { waitUntil: 'networkidle' })
+  const retry = page.locator('.bn-banner').getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await expect(panel(page, '.home-boxes').locator('.home-box')).toHaveCount(0)
+  down = false
+  await retry.click()
+  await expect(retry, 'the banner Retry is not busy while its read is out').toBeDisabled()
+  release()
+  await expect(page.locator('.bn-banner')).toHaveCount(0)
+  await expect(panel(page, '.home-boxes').locator('.home-box').first(), 'the Boxes panel stayed failed').toBeVisible()
+  await expect(panel(page, '.home-runs').locator('.home-run').first(), 'the Runs panel stayed failed').toBeVisible()
+})
+
+/* The server is gone, then back. The first reply after that lands while the read of the boxes is still out, and the
+ * same task ends that read with no answer. The page's fetch keeps the first ask for each of the two, so the case
+ * ends both itself. Every later ask goes to its route. */
+for (const then of ['is answered', 'gets no answer again'] as const) {
+  test(`a read of the boxes still out when the server comes back is asked once more, and that ask ${then}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = window.fetch.bind(window)
+      const held: Record<string, { url: string; resolve: (r: Response) => void; reject: (e: Error) => void }> = {}
+      Object.assign(window, { heldReads: held })
+      window.fetch = (input, init) => {
+        const url = String(input instanceof Request ? input.url : input)
+        const path = ['/boxes', '/orders'].find((end) => new URL(url).pathname.endsWith(end))
+        if (path === undefined || path in held) return real(input, init)
+        return new Promise<Response>((resolve, reject) => {
+          held[path] = { url, resolve, reject }
+        })
+      }
+    })
+    let down = false
+    let asked = 0
+    await page.route(/\/status$/, (route) => (down ? route.abort() : route.fallback()))
+    await page.route(/\/boxes$/, (route) => {
+      asked += 1
+      return then === 'is answered' ? route.fallback() : route.abort()
+    })
+    await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
+    const status = page.waitForRequest(/\/status$/)
+    await page.goto('/#/', { waitUntil: 'networkidle' })
+    await page.clock.pauseAt(new Date('2026-09-10T12:01:00Z'))
+    down = true
+    await page.clock.runFor(16_000)
+    const banner = page.locator('.bn-banner')
+    await expect(banner, 'the server went away and the shell does not say so').toBeVisible()
+    down = false
+    expect(asked, 'the first read of the boxes is not the one the case holds').toBe(0)
+    await page.evaluate((body) => {
+      const held = (window as unknown as { heldReads: Record<string, { resolve: (r: Response) => void; reject: (e: Error) => void }> }).heldReads
+      held['/boxes']!.reject(new TypeError('Failed to fetch'))
+      held['/orders']!.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }, JSON.stringify(emptyOrders))
+    await expect(banner, 'the server replied and the banner stayed').toHaveCount(0)
+    if (then === 'is answered') {
+      await expect(panel(page, '.home-boxes').locator('.home-box').first(), 'the Boxes panel stayed failed').toBeVisible()
+      return
+    }
+    await expect.poll(() => asked, 'the read that failed after the server came back was not asked again').toBeGreaterThan(0)
+    await page.clock.runFor(60_000)
+    await roundTrips(page, (await status).url())
+    expect(asked, 'a read that gets no answer is asked again and again for one return of the server').toBe(1)
+    await expect(panel(page, '.home-boxes').getByRole('button', { name: 'Try Again' }), 'the failed panel offers no Try Again').toBeVisible()
+  })
+}
+
+for (const ended of ['already matched', 'waiting for its match'] as const) {
+  test(`a run that finishes while Home is open, ${ended}, is not read as done before its counts are in`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
+    const owesMatch = ended === 'waiting for its match'
+    let done = false
+    let matched = false
+    let release!: () => void
+    const held = new Promise<void>((go) => (release = go))
+    let releaseBook!: () => void
+    const bookHeld = new Promise<void>((go) => (releaseBook = go))
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    const reads = { worklist: 0, book: 0 }
+    /* With no match to wait for, the status read is held: it is the second read that is still out. */
+    await page.route(/\/status$/, async (route) => {
+      if (done && !owesMatch) await held
+      return json(route, statusWith(done && !owesMatch ? 3 : 0))
+    })
+    await page.route(/\/pipeline\/pricing(\?|$)/, async (route) => {
+      reads.worklist += 1
+      if (done && !owesMatch) await held
+      return route.fallback()
+    })
+    await page.route(
+      (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+      async (route) => {
+        reads.book += 1
+        if (done && !owesMatch) await bookHeld
+        return route.fallback()
+      },
+    )
+    await page.route(/\/pipeline\/runs$/, (route) => {
+      const over = owesMatch && !matched ? runRow() : runRow({ joined: true, phase: 'emit' })
+      return json(route, { runs: [done ? over : runRow({ live: true, pid: 1, collected: false, phase: 'identify' })] })
+    })
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, async (route) => {
+      await held
+      matched = true
+      return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+    })
+    await page.goto('/#/')
+    const line = page.locator('.home-standing-say')
+    const note = page.locator('a.home-stage[href="#/pricing"] .home-stage-note')
+    await expect(line).toContainText('identifying')
+    await expect(note).toHaveText('nothing to price')
+    const before = { ...reads }
+    done = true
+    await page.clock.runFor(120_000)
+    await expect(line, 'the run finished and Home still says it is running').not.toContainText('identifying')
+    if (owesMatch) {
+      await expect(line, 'the run ended, its match is out, and Home does not say so').toContainText('matching cards')
+      await expectTileMatching(page)
+      release()
+      await expect(note, 'the match ended and the tile still waits').toHaveText('nothing to price')
+    } else {
+      await expect(line, 'a second read is out and Home does not say it is reading').toContainText('reading the counts')
+      await expect(line).not.toContainText('Clear')
+      const figure = page.locator('a.home-stage[href="#/pricing"] .home-stage-figure')
+      await expect(note, 'the worklist is read again and the tile draws the old answer').toHaveText('reading the worklist…')
+      await expect(figure, 'the tile draws an old count while the worklist is read again').toHaveText('—')
+      /* The worklist answers first: the typed prices are still out, and the tile still waits for them. */
+      const answered = page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
+      release()
+      await (await answered).finished()
+      await page.clock.runFor(1000)
+      await expect(note, 'the typed prices are read again and the tile draws the old answer').toHaveText('reading the worklist…')
+      await expect(figure, 'the tile draws an old count while the typed prices are read again').toHaveText('—')
+      releaseBook()
+      await expect(note, 'both reads landed and the tile still waits').toHaveText('nothing to price')
+      await expect(line, 'the run finished and the status was not read again').toContainText('3 cards are waiting in Review')
+    }
+    for (const which of ['worklist', 'book'] as const) {
+      await expect.poll(() => reads[which], `the run finished and ${which} was not read again`).toBeGreaterThan(before[which])
+    }
+  })
+}
+
+test('each run is dated by when it was made, not by the last save of its file', async ({ page }) => {
+  const saved = '2026-09-20T12:00:00+00:00'
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    json(route, {
+      runs: [
+        runRow({ joined: true, created_at: '2026-09-01T12:00:00+00:00', updated_at: saved }),
+        runRow({ run: '2026-09-02-box9-01', joined: true, created_at: '2026-09-02T12:00:00+00:00', updated_at: saved }),
+      ],
+    }),
+  )
+  await page.goto('/#/')
+  const meta = page.locator('.home-run-meta')
+  await expect(meta).toHaveCount(2)
+  await expect(meta.nth(0)).toContainText(/Sep 0?1\b|\b1 Sep/)
+  await expect(meta.nth(1)).toContainText(/Sep 0?2\b|\b2 Sep/)
+})
+
+/* The first run list lands, the match ends, and the read after it is refused. The old list is still in hand, and the
+ * line must not rank on it. */
+test('a second read of the run list that fails is said as unread, and Try Again reads it again', async ({ page }) => {
+  let matched = false
+  let mended = false
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+  await page.route(/\/pipeline\/runs$/, (route) => {
+    if (matched && !mended) return route.fulfill(REFUSED)
+    return json(route, { runs: [runRow(matched ? { joined: true, phase: 'emit' } : {})] })
+  })
+  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+    matched = true
+    return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+  })
+  await page.goto('/#/')
+  const line = page.locator('.home-standing-say')
+  await expect(line, 'the failed second read is not said').toContainText('the run list could not be read')
+  mended = true
+  await page.locator('.home-standing').getByRole('button', { name: 'Try Again' }).click()
+  await expect(line, 'Try Again did not read the run list again').toContainText('Clear')
+})
+
+/* `#/runs` binds no `,` letter, so a chip beside a line that opens it names a chord that does nothing. */
+for (const [what, live, captured] of [['a run that is reading', true, 0], ['cards photographed and not identified', false, 3]] as const) {
+  test(`the standing line for ${what} shows no key that does nothing`, async ({ page }) => {
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: live ? [runRow({ live: true, pid: 1, collected: false })] : [] }))
+    await page.route(/\/status$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ cards: 4, states: { identified: 4, captured }, queues: { review: 0, parked: 0 } }),
+      })
+    })
+    await page.goto('/#/')
+    const row = page.locator('a.home-standing-row')
+    await expect(row).toHaveAttribute('href', /^#\/runs/)
+    await expect(row.locator('kbd'), 'the line names a chord that does nothing').toHaveCount(0)
+  })
+}

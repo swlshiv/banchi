@@ -72,6 +72,18 @@ def central_day(moment: datetime) -> date:
     return moment.astimezone(CENTRAL).date()
 
 
+def day_of(stamp: Optional[str]) -> Optional[date]:
+    """The US Central day of a stamp. A bare `YYYY-MM-DD` is already a day and is read back as it
+    stands (read as a moment it would be the evening before). None for empty or unreadable."""
+    if stamp and len(str(stamp)) == 10:
+        try:
+            return date.fromisoformat(str(stamp))
+        except ValueError:
+            return None
+    moment = parse(stamp)
+    return None if moment is None else central_day(moment)
+
+
 def before_today(moment: datetime, now: Optional[datetime] = None) -> bool:
     """THE ONE FRESHNESS TEST for anything a send prices from: whether `moment` is on an earlier
     US Central day than `now` (default: now). Midnight and the two daylight-saving shifts fall out of
