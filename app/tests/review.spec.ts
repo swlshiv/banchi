@@ -1,6 +1,6 @@
 // Protects: Review shows the photograph beside the choices and lets the owner resolve each card in the queue.
 // Governs: D23, D24, D28, D32, D77, D313, D218
-import { test, expect, type Page, type Locator } from '@playwright/test'
+import { test, expect, type Page, type Locator, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
 import { sealEveryTest, settleAnimations, stubStore, expectSizedPhoto, expectWidePhoto } from './shell'
@@ -550,14 +550,30 @@ test('the next card is fetched ahead at the size the tall window draws', async (
   await expect.poll(() => paths(null), { message: 'in a tall window both are fetched whole' }).toEqual(both)
 })
 
+/** Takes over the requests for a whole photograph. A sized one goes to the stub under it. */
+async function onWholePhoto(page: Page, answer: (route: Route) => Promise<void>): Promise<void> {
+  await page.route(/\/photo\//, (route) =>
+    new URL(route.request().url()).searchParams.has('width') ? route.fallback() : answer(route),
+  )
+}
+
+const glassImage = (page: Page) => page.locator('.review-inset').evaluate((el) => getComputedStyle(el).backgroundImage)
+
 test('the sheen loupe paints native pixels, not a downscale', async ({ page }) => {
   await open(page)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await onWholePhoto(page, async (route) => {
+    await held
+    await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG })
+  })
   const photo = page.locator('.review-photo')
   await expect(photo).toBeVisible()
 
   await photo.hover({ position: { x: 120, y: 200 } })
   const inset = page.locator('.review-inset')
-  await expect(inset).toBeVisible()
+  await expect(inset, 'the glass stands before the whole file has come').toBeVisible()
+  expect(await glassImage(page), 'until then it shows the picture on screen').toMatch(/[?&]width=960/)
 
   /* `background-size: auto` paints the file at its natural size — that is the whole of the
      1:1 guarantee, and any other value is a second downscale wearing a magnifier. The
@@ -568,9 +584,9 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
 
   /* The card on screen is a small file; the glass, where he reads small print, is the whole one. */
   await expectSizedPhoto(photo, 'the Review card')
-  const glass = await inset.evaluate((el) => getComputedStyle(el).backgroundImage)
-  expect(glass, 'the zoom asks for the whole file').toContain('/photo/')
-  expect(glass, 'the zoom asks for the whole file').not.toMatch(/[?&]width=/)
+  release()
+  await expect.poll(() => glassImage(page), { message: 'the zoom swaps in the whole file' }).not.toMatch(/[?&]width=/)
+  expect(await glassImage(page), 'the zoom asks for the whole file').toContain('/photo/')
 
   /* Centred on the pointer, which is what makes it a loupe rather than a fixed inset. Within
      a few px rather than exactly: the element is positioned by its 220px content box while
@@ -581,6 +597,29 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
   const frame = await photo.boundingBox()
   expect(Math.abs(box!.x + box!.width / 2 - (frame!.x + 120))).toBeLessThanOrEqual(4)
   expect(Math.abs(box!.y + box!.height / 2 - (frame!.y + 200))).toBeLessThanOrEqual(4)
+})
+
+test('a whole photograph that fails to load leaves the first picture in the loupe', async ({ page }) => {
+  await open(page)
+  let asked = 0
+  await onWholePhoto(page, async (route) => {
+    asked += 1
+    await route.fulfill({ status: 500, body: '' })
+  })
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card')
+
+  const failed = page.waitForResponse((response) => response.status() === 500)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await failed
+  await afterPaint(page)
+  await expect(page.locator('.review-inset'), 'the glass stands after the whole file failed').toBeVisible()
+  expect(await glassImage(page), 'it keeps the first picture').toMatch(/[?&]width=960/)
+
+  await page.mouse.move(2, 2)
+  await expect(page.locator('.review-inset')).toHaveCount(0)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await expect.poll(() => asked, { message: 'the next hover asks for the whole file again' }).toBeGreaterThan(1)
 })
 
 test('the loupe aims where the pointer is, so the aim is never a constant', async ({ page }) => {
