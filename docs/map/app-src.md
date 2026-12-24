@@ -292,7 +292,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D275`, `D314`, `D313`
 - `app/src/kit/sheets.ts` — One way to open a thing from wherever it is named: `registerSheet`, `openSheet`, `closeSheet`, and `useOpenSheet` for the shell's host.
   - Decisions: `D212`, `D227`
-- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. A layer that holds a `ToastSlot` draws the stack inside itself.
+- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once.
   - Decisions: `D313`, `D5`, `D28`, `D138`, `D57`, `D94`
 - `app/src/kit/undo.ts` — THE ONE `U` PRIMITIVE (UN-`10`, `docs/specs/undo.md` §`11.3`): `useUndoHotkey` arms `U` for the newest reversible write on a screen, in place of five screens' own near-identical listeners.
 - `app/src/kit/viewState.ts` — THE ONE URL VIEW STATE (D285, the owner's ruling: filter memory lives in the URL on every screen).

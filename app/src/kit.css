@@ -1703,11 +1703,6 @@ img.bn-crop[data-cropped='true'] {
 @media (max-width: 639px) {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
-/* The stack in a layer's own line (`ToastSlot`): in flow, so it covers nothing. Past its share of the layer the
-   line scrolls, newest toast first. */
-.bn-toast-slot { flex: none; max-height: 30dvh; overflow-y: auto; }
-.bn-toasts[data-held] { position: static; width: auto; align-items: flex-end; padding: var(--bn-3) var(--bn-5); }
-.bn-toasts[data-held] .bn-toast { width: min(380px, 100%); }
 .bn-toast {
   position: relative;
   display: flex;

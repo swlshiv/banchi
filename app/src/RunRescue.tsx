@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, rescueRun, type Failure, failureTone } from './server'
+import { describeFailure, noAnswerFailure, rescueRun, unconfirmedWrite, type Failure, failureTone } from './server'
 import type { RescueResult } from './types'
 import { Button, Notice, Sheet, Stat } from './kit'
 import { boxTitle } from './kit/data'
@@ -76,7 +76,14 @@ export function RunRescue({
           })
         }
       } catch (err) {
-        setFailure(describeFailure(err))
+        /* A write with no answer may have landed. A later press finds a run that was written, and writes no second one. */
+        setFailure(
+          write
+            ? noAnswerFailure(err, () =>
+                unconfirmedWrite('rebind', 'Press Rebind these cards again. If the rebind went through, that press says Already rebound.'),
+              )
+            : describeFailure(err),
+        )
       } finally {
         if (write) writing.current = false
         setBusy(false)
@@ -135,7 +142,12 @@ export function RunRescue({
           )}
 
           {failure === null ? null : (
-            <Notice tone={failureTone(failure)} title="The rebind did not run, and nothing was written" code={failure.code}>
+            /* With no `result`, the request that failed is the check, which says nothing about an earlier rebind. */
+            <Notice
+              tone={failureTone(failure)}
+              title={failure.title ?? (result === null ? 'The check did not run' : 'The rebind did not run, and nothing was written')}
+              code={failure.code}
+            >
               {failure.message}
             </Notice>
           )}

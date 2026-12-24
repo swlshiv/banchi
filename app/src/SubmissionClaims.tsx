@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, getSubmissions, releaseSubmission, type Failure, refusalToast } from './server'
+import {
+  describeFailure,
+  getSubmissions,
+  gotNoAnswer,
+  noAnswerToast,
+  refusalToast,
+  releaseSubmission,
+  unconfirmedWrite,
+  type Failure,
+} from './server'
 import type { SubmissionClaim } from './types'
 import { usePoll } from './usePoll'
 import { Button, ConfirmSheet, Notice, Pill } from './kit'
@@ -174,9 +183,15 @@ export function SubmissionClaims() {
               },
         )
       } catch (err) {
-        toast({ ...refusalToast(err, 'That claim was not released') })
-        // A refused release leaves the list as it was, so re-read rather than guess: the most
-        // likely cause is a stale screen, and the list is what says so.
+        /* A release with no answer may have landed. A second one releases nothing twice. */
+        toast(
+          gotNoAnswer(err)
+            ? noAnswerToast(err, () =>
+                unconfirmedWrite('release', `${claim.run ?? claim.receipt}. If its Release button is still there, press it again.`),
+              )
+            : refusalToast(err, 'That claim was not released'),
+        )
+        // Re-read rather than guess: the list is what says whether the claim still stands.
         await read()
       } finally {
         setReleasing(null)
