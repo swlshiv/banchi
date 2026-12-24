@@ -522,7 +522,8 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     shipped copies with no pull, and gap = max(0, outstanding - live now), per SKU across every
     receipt that still counts copies out (`_kept`: a failed one counts none, and a taken-back one
     counts the copies it kept). A SHIPPED ORDER PLACED SINCE THE OLDEST PRESS IS A SALE TOO
-    (`Ledger.shipped_unpulled`), though no card was marked. THE GAP SPLITS (R-S4):
+    (`Ledger.shipped_unpulled`), though no card was marked. A card marked sold by hand
+    is one of those copies, so one sale is taken off once. THE GAP SPLITS (R-S4):
     `missing = min(gap, never_seen)`, where never_seen is the copies no check credited
     (`_credited`), and the rest is `removed`: copies seen live that left with no sale and no
     order, the owner's hand removal. Only `missing` is offered back; `removed` counts as found and
@@ -599,8 +600,11 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     outstanding = min(out_there, len(inventory.copies_on_hand(sku))) - store.ledger.open_quantity(sku)
     # READ ONLY WHERE A SHORTFALL IS LEFT: the walk is the whole ledger, and the card names these
     # copies only where they explain one.
-    shipped = store.ledger.shipped_unpulled(sku, _pressed_at(oldest_stamp, oldest)) if outstanding > live else []
-    gap = max(0, outstanding - sum(count for _, count in shipped) - live)
+    shipped: List[Tuple[Any, int]] = []
+    if outstanding > live:
+        pressed = _pressed_at(oldest_stamp, oldest)
+        shipped = store.ledger.shipped_unpulled(sku, pressed, _sold_cards(inventory, sku, pressed))
+    gap =max(0, outstanding - sum(count for _, count in shipped) - live)
     # THE LEDGER IS THE PROOF OF "SEEN LIVE" (D273 R-S4): a copy a check credited was live once. A gap
     # beyond the copies never credited is the owner's hand removal: held, never missing.
     never_seen = sum(max(0, sent[stamp] - _credited(record, sku, sent[stamp])) for stamp, record in parts)
@@ -2557,6 +2561,16 @@ def _sold_since(
         if card.state == master.SOLD
         and (store_clock.parse(card.state_at) or started) >= started
     )
+
+
+def _sold_cards(inventory, sku: str, since: datetime) -> List[Tuple[Optional[str], datetime]]:
+    """(capture id, when) for each card of `sku` marked sold since `since`, pulled or by hand."""
+    return [
+        (card.capture_id, at)
+        for card in inventory.positions_for_sku(sku)
+        for at in (store_clock.parse(card.state_at),)
+        if card.state == master.SOLD and at is not None and at >= since
+    ]
 
 
 def do_live_check(payload: dict) -> dict:

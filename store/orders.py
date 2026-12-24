@@ -1569,27 +1569,49 @@ class Ledger:
             and not self.recorded(key, wanted).closed
         )
 
-    def shipped_unpulled(self, sku: Any, since: datetime) -> List[Tuple[OrderRecord, int]]:
+    def shipped_unpulled(
+        self, sku: Any, since: datetime, sold: Sequence[Tuple[Optional[str], datetime]] = ()
+    ) -> List[Tuple[OrderRecord, int]]:
         """Each shipped order placed at or after `since` that still owes copies of this SKU, with how
-        many, oldest first. Those copies left with no pull recorded, so a card in a box does not show
-        the sale.
+        many, oldest first. Those copies left with no pull recorded and no card marked sold.
 
         SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantity` leaves out, so no
         order is in both. A stood-down line and a pulled copy owe nothing. An order whose
         `placed_at` cannot be read counts: it cannot be shown to be older, and a copy wrongly held is
-        safer than a sold copy offered back."""
+        safer than a sold copy offered back.
+
+        `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD SINCE `since`. The caller
+        already counts each one. A card a line holds was pulled, so its line owes it no longer. A
+        card no line holds was marked by hand: marked after an order was placed, it stands for one of
+        that order's copies, and that copy is not returned. A line filled by hand takes a mark first."""
         wanted = str(sku).strip()
-        out: List[Tuple[OrderRecord, int]] = []
+        owing: List[Tuple[OrderRecord, Optional[datetime], int]] = []
+        filled = 0
         for key, record in self.orders.items():
-            if not is_terminal_status(record.status) or is_canceled_status(record.status):
-                continue
-            if record.line_for(wanted) is None or self.recorded(key, wanted).closed:
+            if is_canceled_status(record.status) or record.line_for(wanted) is None:
                 continue
             placed = clock.parse(record.placed_at)
+            if placed is not None and placed < since:
+                continue
+            row = self.recorded(key, wanted)
+            filled += int(row.by_hand)
+            if not is_terminal_status(record.status) or row.closed:
+                continue
             owed = self.outstanding(key, wanted)
-            if owed > 0 and (placed is None or placed >= since):
-                out.append((record, owed))
-        return sorted(out, key=lambda item: (item[0].placed_at or "", item[0].key))
+            if owed > 0:
+                owing.append((record, placed, owed))
+        if not owing:
+            return []
+        held = {copy for rows in self.fulfilment.values() for row in rows.values() for copy in row.copies}
+        free = sorted(at for capture_id, at in sold if not capture_id or str(capture_id) not in held)[filled:]
+        out: List[Tuple[OrderRecord, int]] = []
+        for record, placed, owed in sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key)):
+            used = [at for at in free if placed is None or at >= placed][:owed]
+            for at in used:
+                free.remove(at)
+            if owed > len(used):
+                out.append((record, owed - len(used)))
+        return out
 
     def latest_ingest(self) -> Optional[str]:
         """When the newest order the feed taught this ledger was added or changed, or None for
