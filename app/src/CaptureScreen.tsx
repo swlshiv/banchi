@@ -4994,7 +4994,7 @@ export function CaptureScreen() {
   const passedAfterS = () => {
     const owed = owedSRef.current
     if (halt?.where !== 'section' || halt.press === undefined || owed?.box !== halt.box) return false
-    return halt.press > owed.after && halt.press !== retakenRef.current
+    return halt.press > owed.after
   }
   /* One answer for the stop's sentence, its count and its buttons. */
   const willRetake = () =>
