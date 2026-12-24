@@ -567,7 +567,7 @@ function InventoryWalk({
   }, [])
   const cardsMoved = useCallback((keys: readonly string[], cid = '') => {
     for (const [id, told] of placeToasts) {
-      if (keys.includes(told.key) || (cid !== '' && told.cid === cid)) dismissToast(id)
+      if (told.here && (keys.includes(told.key) || (cid !== '' && told.cid === cid))) dismissToast(id)
     }
   }, [])
 
@@ -1113,7 +1113,7 @@ function InventoryWalk({
           if (receiptsRef.current.includes(receipt)) await undoNow(receipt)
           else {
             /* Nothing is sent, so nothing reads the boxes again: a toast that went with this press spoke for no read. */
-            if (spokeForRead) SAYS_BOXES_UNREAD.onLost()
+            SAYS_BOXES_UNREAD.onLost()
             if (sheetTook.current.has(receipt) || receiptsRef.current.some((held) => held.key === receipt.key)) {
               const changed = `${receipt.name ?? 'This card'} has changed since that ${receipt.kind}.`
               /* A move's place is the slot the move put the card in, which the card may have left. */
