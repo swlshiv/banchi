@@ -1348,8 +1348,8 @@ export function Fulfillment() {
         const kept: Lost[] = []
         for (const press of lost.current) {
           const { card, watch } = press
-          /* A card being sent again waits for that press's answer. */
-          if (watch === 'over' || card.key === sending.current?.key) {
+          /* A card being sent again, or waiting in the line to be, is left to that press's answer. */
+          if (watch === 'over' || saleLine.has(card.key)) {
             kept.push(press)
             continue
           }
@@ -1658,9 +1658,10 @@ export function Fulfillment() {
     runSellNow.current = runSell
   }, [runSell])
 
-  /** A sale pressed while a write is out waits behind it (D329). Only a second press on a card whose sale is out or
-   *  waiting sends nothing. A sale that waited is aimed again at its turn: the write ahead of it may have filled its
-   *  order, and an undo may have opened one. */
+  /** A sale pressed while a write is out waits behind it (D329). A second press on a card whose sale is out or waiting
+   *  sends nothing. A sale that waited is aimed again at its turn: the write ahead of it may have filled its order, and
+   *  an undo may have opened one. A sale with no order that waited behind an undo sends nothing when the orders cannot be
+   *  read. */
   const doSell = useCallback(
     (pressed: Sellable) => {
       const { key } = pressed
@@ -1677,8 +1678,13 @@ export function Fulfillment() {
             const items = planNow.current === null ? [] : owedFrom(planNow.current)
             card = claimsOf(items, ordersNow.current).get(key) ?? pressed
           } else if (undosAnswered.current !== undosSeen) card = await claimAfresh(pressed)
-          if (card === null) setTrouble({ card: pressed, why: 'unsaved' })
-          else await runSellNow.current(card)
+          if (card === null) {
+            /* An earlier press of this card may still have no answer. Then the words cannot say nothing was saved, and a
+               read looks for the card, which the reads left alone while it was in the line. */
+            const unanswered = lost.current.some((press) => press.card.key === key && press.watch !== 'over')
+            setTrouble({ card: pressed, why: unanswered ? 'unconfirmed' : 'unsaved' })
+            if (unanswered) reread()
+          } else await runSellNow.current(card)
         } finally {
           saleLine.delete(key)
           setSelling((held) => {
@@ -1692,7 +1698,7 @@ export function Fulfillment() {
       /* A sale that waits is stored at once: a reload from here on still says it was not made. */
       keepSitting({ ...readSitting(), waiting: waitingSales(sending.current) })
     },
-    [inLine],
+    [inLine, reread],
   )
 
   /** Has the store put this card back on hand since its sale was pressed? An Undo that waited sends nothing then. A read
