@@ -262,6 +262,10 @@ IDENTITY_READ = "read"
 # `retire_reason`.
 BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
 
+#: The acts by which a person chose a card's SKU after looking at the card. A read that disputes
+#: that SKU no longer holds the card out of a send (`pipeline/join.py` `read_holds_back`).
+HUMAN_BOUND_BY = ("answer", "group_answer", "correction", "confirm")
+
 # docs/specs/identity-follows-sku.md §4.3 (lane 7): THE ALLOW LIST `make docs-audit`'s
 # `identity writers` row reads — a CONSTANT THIS MODULE EXPORTS, never a copy of it typed
 # into the checker (CLAUDE.md, "a gate's allow list must point at the constant the code
@@ -1745,6 +1749,11 @@ def _card_columns(card: "Card") -> Dict[str, object]:
         "ord": float(card.order) if card.order is not None else (
             float(int_or_none(card.index)) if int_or_none(card.index) is not None else None
         ),
+        # NOT COLUMNS OF THE TABLE: a write inserts the table's own columns only. They are here so a
+        # `select` answers them for a card this session already holds, as `store/db.py`
+        # `PAYLOAD_FIELDS` answers them for one still on disk.
+        "read_name": card.read_name,
+        "bound_by": card.bound_by,
     }
 
 

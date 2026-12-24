@@ -755,6 +755,10 @@ class _SkuCardRow(NamedTuple):
     captured_at: Optional[str]
     state_at: Optional[str]
     run: Optional[str]
+    # The card's read and the act that bound its SKU, for the disputed-read hold on the worklist.
+    # None from `_rows_for`, whose callers count copies only.
+    read_name: Optional[str] = None
+    bound_by: Optional[str] = None
 
 
 def _cards_by_sku(inventory: master.Inventory) -> Dict[str, List[_SkuCardRow]]:
@@ -779,13 +783,13 @@ def _cards_by_sku(inventory: master.Inventory) -> Dict[str, List[_SkuCardRow]]:
     the returned dict's keys exactly the set of real, non-empty SKUs the store holds.
     """
     grouped: Dict[str, List[_SkuCardRow]] = {}
-    for key, (sku, state, box, index, captured_at, state_at, run) in inventory.cards.select(
-        ("sku", "state", "box", "idx", "captured_at", "state_at", "run")
+    for key, (sku, state, box, index, captured_at, state_at, run, read_name, bound_by) in inventory.cards.select(
+        ("sku", "state", "box", "idx", "captured_at", "state_at", "run", "read_name", "bound_by")
     ):
         if not sku:
             continue
         grouped.setdefault(str(sku), []).append(
-            _SkuCardRow(key, state, box, index, captured_at, state_at, run)
+            _SkuCardRow(key, state, box, index, captured_at, state_at, run, read_name, bound_by)
         )
     return grouped
 

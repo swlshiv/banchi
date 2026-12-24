@@ -717,6 +717,7 @@ def _summary(
         "check": record.get("check"),
         "trimmed": (record.get("guard") or {}).get("trimmed") or [],
         "gone": record.get("gone") or [],
+        "disputed": record.get("disputed") or [],
         "trimmed_copies": int((record.get("guard") or {}).get("trimmed_copies") or 0),
         "accepted": accepted,
         # THE ROWS TCGPLAYER TURNED AWAY, from its own count. Never more went live than it
@@ -1153,7 +1154,18 @@ def _empty_send_refusal(console: str, trimmed: list, step: str, code: int = 1) -
     gone = _gone_names(console)
     if gone:
         refusal.args = (f"{refusal.args[0]} {resolve.gone_sentence(gone)}",)
+    disputed = _disputed_names(console)
+    if disputed:
+        refusal.args = (
+            f"{refusal.args[0]} Held back, because the name read from the photo does not match: "
+            f"{', '.join(disputed)}.",
+        )
     return refusal
+
+
+def _disputed_names(console: str) -> List[str]:
+    """The cards `emit` held back for a disputed read, off its one `send_disputed` line."""
+    return [str(name) for name in (_json_line(console, "send_disputed") or {}).get("names") or []]
 
 
 def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "PipelineRefusal":
@@ -1838,6 +1850,8 @@ def _write_and_send(
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
             "gone": _gone_names(console),
+            # THE CARDS LEFT OUT FOR A DISPUTED READ, by their listed name: not sent, and named on the receipt.
+            "disputed": _disputed_names(console),
             "pushed": None,
             "published_at": None,
             "check_after": None,

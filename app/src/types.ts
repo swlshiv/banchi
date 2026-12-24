@@ -4898,6 +4898,8 @@ export type SendSummary = {
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
+  /** Cards held back because the name read from the photo does not match the listing: not sent. */
+  disputed?: string[]
   trimmed_copies: number
   /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
   taken_off: number

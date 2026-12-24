@@ -477,6 +477,19 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
   )
 }
 
+/** The cards the send held back because the photo's read disputes the listing, by listed name. */
+function HeldForRead({ held }: { readonly held?: readonly string[] }) {
+  if (held === undefined || held.length === 0) return null
+  return (
+    <Notice
+      tone="warn"
+      compact
+      className="send-not-sent"
+      title={`Not sent: ${held.join(', ')}. The name read from ${held.length === 1 ? 'its' : 'their'} photo does not match the listing.`}
+    />
+  )
+}
+
 /** KEPT SUGGESTIONS THE PRESS CHANGED, on one compact line: a price that moved a few cents since the person loaded the list
  *  (sent at the fresh one), and a suggestion left out because it changed further or is gone. The sentence counts and the fold
  *  names (`PricesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
@@ -1716,6 +1729,7 @@ export function SendCard({
               right after this visit's own send; a later visit does not carry it in the bar. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
+          {sent !== null && sent.stamp === standing.stamp ? <HeldForRead held={standing.disputed} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TookOff taken={standing.taken_off} download={false} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}

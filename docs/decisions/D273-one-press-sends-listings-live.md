@@ -113,7 +113,7 @@ deleted to lower a price, and the quantity is not a variable.
 - **A live listing's suggestion sits on its card's one row.** A card with a run row and nothing left to
   add keeps that row, and takes the listing's group, price now, suggestion and tick. A card with copies to
   add, whose own price would move nothing, takes the suggestion with a tick too. Where the screen has no
-  figure for such a card, as under a custom rule, it takes the suggestion only once the owner has pressed its
+  figure for such a card, as where the rule has nothing to start from, it takes the suggestion only once the owner has pressed its
   Send box. A kept suggestion goes to the server as a suggestion, so every check on one runs on it, and the
   new copies and the live copies carry it. A card the checks leave out keeps its new copies back too. The
   server saves it as the card's price only after the send is published. A press that is refused or fails, and

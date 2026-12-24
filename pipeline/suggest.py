@@ -130,11 +130,7 @@ def review(listings: list, policy: dict, today: str) -> dict:
         # The triggers and the "no market" test read Market; only the rule's price reads the basis.
         market = listing.get("market")
         base = listing.get("low") if basis == "low" else market
-        priced = (
-            pricing.list_price(base, rule, floor)
-            if pricing.has_market_data(market) and pricing.has_market_data(base)
-            else None
-        )
+        priced = pricing.rule_price(market, base, rule, floor)
 
         if not listing.get("live"):
             if priced is None:
@@ -164,7 +160,8 @@ def review(listings: list, policy: dict, today: str) -> dict:
         reason = _reason(listing, triggers, today)
         move = abs(priced - listing["asking"]) / listing["asking"]
         if move > limit:
-            group, reason = "needs_you", "{0}; capped at your {1}%".format(reason, _pct(limit))
+            # THE PRICE STAYS WHOLE: a move past the limit is held for the owner, never cut to it.
+            group, reason = "needs_you", "{0}; past your {1}% limit".format(reason, _pct(limit))
         elif priced >= value_line:
             group, reason = "needs_you", "{0}; at or above {1}".format(reason, pricing.money(value_line))
         else:

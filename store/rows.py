@@ -361,6 +361,9 @@ class Rows(MutableMapping):
         columns. A source with no column list answers each shape on its own.
         """
         every = getattr(self.source, "columns", None)
+        # A whole-table pass also reads the payload fields, so every whole-table shape still shares one.
+        if every and not equals:
+            every = tuple(every) + tuple(getattr(self.source, "payload_fields", ()))
         if not every or not set(columns) <= set(every):
             return list(self.source.select(columns, equals))
         ask = tuple(sorted(equals.items(), key=lambda pair: pair[0]))

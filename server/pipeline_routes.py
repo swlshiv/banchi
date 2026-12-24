@@ -2839,8 +2839,8 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     `app/src/server.ts` already records that the app may not compute rules the pipeline owns —
     that rule reaches the server that feeds it.
 
-    ONE FIGURE IS PRICED AGAIN AS IT IS SERVED: the presets (`_floor_presets`), because the
-    floor can change after the join (D9).
+    TWO FIGURES ARE PRICED AGAIN AS THEY ARE SERVED: the presets (`_floor_presets`), because the
+    floor can change after the join (D9), and `rule_price` (`_rule_prices`), because the rule can.
 
     IT ALSO COMPOSES A LABEL. Every position label in the table is
     re-rendered against the live store before it goes out and the stored one is never served
@@ -2906,6 +2906,7 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     # show you the file.
     answers = None
     floor: Optional[str] = None
+    book: Optional["corpus.Corpus"] = None
     try:
         book = reads.book if reads is not None and reads.book is not None else corpus.Corpus.read()
         floor = _policy_threshold(book, directory.name)
@@ -2914,6 +2915,7 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     except Exception:  # noqa: BLE001 - see above: a bad corpus must not blank the table
         answers = None
     _floor_presets(pricing.get("skus") or [], floor)
+    _rule_prices(pricing.get("skus") or [], book, directory.name)
     held_cutoff, held_readings = _held_market(
         (str(row.get("sku")) for row in pricing.get("skus") or [] if row.get("sku")),
         reads if reads is not None and reads.snapshot is not None else None,
@@ -3128,6 +3130,34 @@ def _floor_presets(rows: Iterable, floor: Optional[str]) -> None:
             entry["presets"] = pricing_mod.preset_prices(cells, cut)
 
 
+def _rule_prices(rows: Iterable, book: Optional["corpus.Corpus"], run_name: Optional[str]) -> None:
+    """Give each row its `rule_price` again: what a send writes for it under the rule, basis and floor in force
+    for this run, priced from its stored export row. The screen draws it for a rule with no preset column, so
+    the field, the count and the file carry one figure. No readable policy is no price."""
+    try:
+        policy = book.policy_for(run_name)
+        rule = pricing_mod.Rule.parse(str(policy["rule"]))
+        column = pricing_mod.BASIS_COLUMN[pricing_mod.check_basis(str(policy["basis"]))]
+        floor = pricing_mod.check_threshold(policy["threshold"])
+    except (ValueError, AttributeError, KeyError, TypeError):
+        rule = column = floor = None
+    for entry in rows:
+        if not isinstance(entry, dict):
+            continue
+        cells = entry.get("row") or {}
+        price = (
+            None
+            if rule is None
+            else pricing_mod.rule_price(
+                tcgcsv.parse_price(cells.get(tcgcsv.MARKET_PRICE_COLUMN, "")),
+                tcgcsv.parse_price(cells.get(column, "")),
+                rule,
+                floor,
+            )
+        )
+        entry["rule_price"] = None if price is None else tcgcsv.format_price(price)
+
+
 def _policy_threshold(book, run_name: Optional[str] = None) -> str:
     """The store's stored D9 cut-off, or one run's own, as a string, for a screen to draw and compare against.
 
@@ -3164,6 +3194,9 @@ class UnsentLedger(NamedTuple):
     live_out: Dict[str, int]
     # sku -> copies still in a box store-wide (`Inventory.copies_on_hand`'s test), on screen or not.
     on_hand: Dict[str, int]
+    # sku -> copies a send holds back because their read disputes the listing (`join.read_holds_back`). Out of
+    # `matched` and `stamped`, so never counted as ready; still on hand.
+    disputed: Dict[str, Set[str]]
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
@@ -3325,6 +3358,8 @@ def _unsent_ledger(
     positions: Dict[str, "OrderedDict[str, None]"] = OrderedDict()
     per_run: Dict[str, Dict[str, set]] = {}
     readings: Dict[str, "run_resolve.LiveReading"] = {}
+    # sku -> the newest table's export row, which a copy's read is judged against.
+    listed_as: Dict[str, dict] = {}
     for run, table in tables:
         mine: Dict[str, set] = per_run.setdefault(run.name, {})
         for row in table.get("skus") or []:
@@ -3333,6 +3368,8 @@ def _unsent_ledger(
             sku = str(row.get("sku") or "")
             if not sku:
                 continue
+            if isinstance(row.get("row"), dict):
+                listed_as[sku] = row["row"]
             for at in row.get("positions") or []:
                 if not isinstance(at, dict) or at.get("box") is None or at.get("index") is None:
                     continue
@@ -3425,9 +3462,26 @@ def _unsent_ledger(
         unstamped = drawn - stamped.get(sku, set())
         if unstamped:
             on_hand[sku] = on_hand.get(sku, 0) + len(unstamped)
+
+    # A COPY THE SEND WILL HOLD BACK IS NOT READY (`cli/cmd_emit.py` `_withhold_disputed`), and leaves the pool as
+    # it does there. A card with no SKU is not in `by_sku`; the walk over `known` above already read it.
+    bound = {row.key: (owner, row) for owner, rows in by_sku.items() for row in rows}
+    disputed: Dict[str, Set[str]] = {}
+    for sku, cells in listed_as.items():
+        for key in positions.get(sku, ()):
+            owner, card = bound.get(key) or (None, inventory.cards.get(key))
+            if card is None:
+                continue
+            if join.read_holds_back(card.read_name, card.bound_by if owner == sku else None, cells):
+                disputed.setdefault(sku, set()).add(key)
+    for sku, keys in disputed.items():
+        stamped[sku] = stamped.get(sku, set()) - keys
+        for mine in matched.values():
+            if sku in mine:
+                mine[sku] = mine[sku] - keys
     ledger = UnsentLedger(
         stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
-        on_hand=on_hand,
+        on_hand=on_hand, disputed=disputed,
     )
     for name, mine in matched.items():
         ledger.by_run[name] = sum(ledger.unsent(sku, [name]) for sku in mine)
@@ -4102,6 +4156,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
                 iter(sorted(loaded_names)), ""
             )
             _floor_presets([built], _policy_threshold(book, run_name))
+            _rule_prices([built], book, run_name)
             leg = dict(built)
             leg["run"] = run_name
             leg["add_to_quantity"] = 0
@@ -4172,7 +4227,11 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["copies_out"] = ledger.held_out.get(sku, row.get("copies_out") or 0)
             row["at_cap"] = free == 0
             row["nothing_to_add"] = (
-                "every copy is already at TCGplayer or has left the box" if not free else None
+                None
+                if free
+                else "Held back: the name read from the photo does not match this card."
+                if ledger.disputed.get(sku)
+                else "every copy is already at TCGplayer or has left the box"
             )
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:

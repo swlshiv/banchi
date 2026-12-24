@@ -1036,7 +1036,8 @@ span.bn-slot { display: inline-block; }
 .bn-tile-say { display: block; min-width: 0; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
    keeps its height (D313). */
-.bn-tile .bn-btn.bn-tile-act {
+.bn-tile .bn-btn.bn-tile-act,
+.pricing-figures-parts .bn-btn.bn-tile-act {
   --btn-h: auto;
   display: inline;
   min-height: 0;
@@ -1048,9 +1049,11 @@ span.bn-slot { display: inline-block; }
   line-height: inherit;
   color: var(--bn-accent);
 }
-.bn-tile .bn-btn.bn-tile-act:hover { background: transparent; text-decoration: underline; }
+.bn-tile .bn-btn.bn-tile-act:hover,
+.pricing-figures-parts .bn-btn.bn-tile-act:hover { background: transparent; text-decoration: underline; }
 /* THE WORDS STAY SMALL AND THE HIT AREA IS 40PX (D117): an invisible box around them takes the press. */
-.bn-tile .bn-btn.bn-tile-act::after { content: ''; position: absolute; inset: -12px -8px; }
+.bn-tile .bn-btn.bn-tile-act::after,
+.pricing-figures-parts .bn-btn.bn-tile-act::after { content: ''; position: absolute; inset: -12px -8px; }
 .bn-tile[data-tone='warn'] { background: var(--bn-warn-tint); box-shadow: inset 0 0 0 1.5px var(--bn-warn); }
 .bn-tile[data-tone='warn'] .bn-tile-mark { background: var(--bn-warn); color: var(--bn-surface); }
 .bn-tile[data-tone='accent'] { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1.5px var(--bn-accent); }
