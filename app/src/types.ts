@@ -4088,7 +4088,16 @@ export type OrderCloseResult = {
   lines: number
   reason: OrderCloseReason | null
   still_open: number
+  /** The lines a close moved, which its Undo sends back. Empty on an undo. */
+  closed?: ClosedLine[]
 }
+
+/** One order line a close moved. */
+export type ClosedLine = { source: string; number: string; sku: string }
+
+/** An order a fetch or an ingest could not take, and why, in a sentence for the screen. `held` is
+ *  true when the store already has that order, so only its refresh failed. */
+export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean; remedy?: string }
 
 /** `POST /orders/reconcile-backlog` preview (`{preview: true}`) — `writes_nothing`, exactly as
  *  `POST /orders/fetch`'s own preview carries it. `breakdown` is grouped by the feed's own
@@ -4102,7 +4111,7 @@ export type ReconcileBacklogPreview = {
   writes_nothing: true
 }
 
-/** `POST /orders/reconcile-backlog` press. `closed` is exactly what `reopenOrders` takes, so
+/** `POST /orders/reconcile-backlog` press. `closed` is exactly what `reopenLines` takes, so
  *  the receipt's undo needs no new mechanism. `reason` is always `shipped_elsewhere` — this
  *  route never asks for one. */
 export type ReconcileBacklogResult = {
@@ -4110,7 +4119,7 @@ export type ReconcileBacklogResult = {
   orders: number
   moved: number
   lines: number
-  closed: { source: string; number: string }[]
+  closed: ClosedLine[]
   reason: OrderCloseReason
   still_open: number
 }
@@ -4223,7 +4232,10 @@ export type IngestResult = {
   total: number
   wrote_nothing: boolean
   summary: string
+  /** The orders stored. */
   keys: string[]
+  /** The orders that could not be stored. */
+  unread?: UnreadOrder[]
 }
 
 /** What `POST /orders/fetch {preview: true}` answered (D91): the window counted by the status
@@ -4257,6 +4269,8 @@ export type OrdersFetched = {
   detailed: number
   remaining: number
   names: OrderName[]
+  /** The orders whose detail could not be read. */
+  unread?: UnreadOrder[]
 }
 
 /** The card a write names: its position, and the `cid` the screen saw there (D172). The
@@ -4350,7 +4364,9 @@ export type ShippingRow = {
   ship_to?: string | null
 }
 
-export type ShippingFile = { name: string; bytes: number }
+/** `downloads_here` is false where this device is not the Mac, so the file route would refuse
+ *  it. The demo's recorded answer has no such key. */
+export type ShippingFile = { name: string; bytes: number; downloads_here?: boolean }
 
 /** The other half of that seam: null until `POST /shipping/batches/<batch>/stamps` is built,
  *  and typed now so the later route changes no type and no component. */
@@ -4361,9 +4377,9 @@ export type ShippingStamps = {
   unstamped: number
 }
 
-/** One uploaded export, routed. `batch` is 128 random bits because the file route is a GET
- *  and therefore not behind the origin gate; `expires_in` is seconds and is a TTL rather
- *  than a countdown the screen has to keep. */
+/** One uploaded export, routed. `batch` is 128 random bits, so no caller can walk the
+ *  batches; `expires_in` is seconds and is a TTL rather than a countdown the screen has to
+ *  keep. */
 export type ShippingBatch = {
   batch: string
   name: string
@@ -4431,6 +4447,12 @@ export type MarkdownAnswer = {
    *  subprocess, which `emit` never does, so a screen that did not adopt this would have its
    *  operator's next keystroke refused `corpus_moved` for a write it just made itself. */
   revision?: string
+  /** The SKUs `import.csv` carries, when it was written. A refused price is not in it. */
+  skus?: string[]
+  /** When this mark-down was published. Set, a send of it is refused before anything goes. */
+  published_at?: string
+  /** A send of this mark-down that nobody confirmed yet. Set, the next send of it is refused `send_held`. */
+  unconfirmed?: boolean
 }
 
 /** What a push into TCGplayer's STAGED inventory reported back.
@@ -4472,6 +4494,8 @@ export type MarkdownPublish = {
     result?: unknown
   }
   stamp: string
+  /** The rows the send left out of the file. */
+  left?: readonly unknown[]
 }
 
 /** What one live-export fetch brought back (D104).
@@ -4564,6 +4588,8 @@ export type MarkdownSku = {
 /** The lens's whole input — `survey.json` as `GET /pipeline/markdowns/<stamp>/table` serves it. */
 export type MarkdownTable = {
   stamp: string
+  /** The SKUs this read sent (`sent.csv`), once it is published. Absent before that. */
+  sent?: string[]
   at: string | null
   asked: Record<string, unknown>
   counts: Record<string, number>
@@ -4928,6 +4954,9 @@ export type SendsStatus = {
   unreadable_claims: number
   /** Each of those records, by key, for the release control. */
   unreadable: UnreadableClaim[]
+  /** Each mark-down's own word, by stamp: a mark-down writes no receipt, so `sends` never holds it.
+   *  A stamp absent from it has no answer yet. */
+  markdowns?: Record<string, 'sending' | 'unknown' | 'live' | 'not_live'>
 }
 
 /** A live send record the server cannot read. Only its indexed facts survive. */

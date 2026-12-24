@@ -931,6 +931,7 @@ export function Retry({
   detail,
   onRetry,
   busy,
+  disabled,
   retryLabel = 'Try again',
   retryTabIndex,
   compact,
@@ -942,6 +943,8 @@ export function Retry({
   readonly detail?: ReactNode
   readonly onRetry: () => void
   readonly busy?: boolean
+  /** The press is off without being busy: something else holds it, and says why. */
+  readonly disabled?: boolean
   readonly retryLabel?: string
   /** `-1` where the surface takes no tab stop (the history card a price field opened). */
   readonly retryTabIndex?: number
@@ -957,7 +960,7 @@ export function Retry({
       compact={compact}
       className={['bn-retry', className].filter(Boolean).join(' ')}
       action={
-        <Button size="sm" icon="refresh" tabIndex={retryTabIndex} busy={busy} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        <Button size="sm" icon="refresh" tabIndex={retryTabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
           {retryLabel}
         </Button>
       }
@@ -979,6 +982,7 @@ export function FailureNotice({
   compact,
   retryLabel,
   retryTabIndex,
+  className,
 }: {
   readonly failure: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' }
   readonly title?: ReactNode
@@ -987,13 +991,14 @@ export function FailureNotice({
   readonly compact?: boolean
   readonly retryLabel?: string
   readonly retryTabIndex?: number
+  readonly className?: string
 }) {
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} />
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className} />
     )
   }
-  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} />
+  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className} />
 }
 
 /** A part that could not be read, said in one line with its press, where a notice would move what is under it. */

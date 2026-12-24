@@ -84,8 +84,8 @@ THE LABEL ROUTES (D326, T4 and T5). Every shape below is the contract the screen
     -> 200 the stored label bytes as application/pdf, with no request to TCGTracking;
        404 `label_not_found` when no label row owns the token. `pdf_token` is 32 hex characters
        drawn at random for each row (128 bits) and listed above. An ORDER NUMBER there is a 404,
-       for the same reason the batch file route takes a batch id: a GET is outside the origin
-       gate, and the label holds a buyer's address, so its name may not be guessable.
+       for the same reason the batch file route takes a batch id: the label holds a buyer's
+       address, so its name may not be guessable. Both answer this Mac only.
 
   POST /shipping/labels/scans   body {}
     -> 200 {"checked": int, "found": int, "not_found": [order, ...]}
@@ -230,12 +230,11 @@ _LOCK = threading.Lock()
 
 
 def _new_batch_id() -> str:
-    """128 unguessable bits, and the id IS the access control.
+    """128 unguessable bits.
 
-    `GET` is in `capture_server.SAFE_METHODS`, so the download is NOT behind the origin
-    gate, and `HOST` binds every interface, IPv4 and IPv6 both. Anything on the network that can reach this port can ask
-    for a batch's file; what it cannot do is name one. A counter or a timestamp here would
-    make a buyer's address enumerable from the LAN.
+    The download answers this Mac only (`capture_server._ADDRESS_READ_RES`), and that gate
+    reads no id. A counter or a timestamp here would still let any page or process that
+    reaches it walk the batches and their buyers' addresses.
     """
     return secrets.token_hex(16)
 
@@ -691,7 +690,7 @@ _IN_FLIGHT: set = set()
 # Batch id -> the stop flags of the confirms running on it. A stop sets them and creates none.
 _PRESS_LOCK = threading.Lock()
 # One create at a time across every press of this process: paid calls go one by one. Held around the
-# create call alone, NEVER around a `Store.write` (the store lock has four request slots to share).
+# create call alone, NEVER around a `Store.write` (the store lock is one for every writer).
 # So no thread waits on the store lock while it holds `_CREATE_LOCK`, and the two never form a cycle.
 _CREATE_LOCK = threading.Lock()
 _PRESSES: Dict[str, List[threading.Event]] = {}
@@ -917,7 +916,7 @@ def _make_one(order: str, shipment: shipping.Shipment, insured: bool, stop: thre
     the label is bought, and its answer is stored BEFORE the PDF is fetched.
 
     THE STORE LOCK IS NEVER HELD ACROSS A CALL: the claim is one `Store.write`, the create runs
-    outside it, and the answer is a second `Store.write`. `REQUEST_SLOTS` is four.
+    outside it, and the answer is a second `Store.write`. `WRITE_SLOTS` is four.
 
     ONCE A CREATE HAS ANSWERED, THE CLAIM IS NEVER RELEASED. The label is paid for. The answer goes
     into `_HELD` as soon as it is in hand, and its write is tried twice. If both fail, it stays held,
