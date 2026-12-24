@@ -1677,7 +1677,7 @@ export function Fulfillment() {
           if (ahead !== null && pressed.order !== null) {
             const items = planNow.current === null ? [] : owedFrom(planNow.current)
             card = claimsOf(items, ordersNow.current).get(key) ?? pressed
-          } else if (undosAnswered.current !== undosSeen) card = await claimAfresh(pressed)
+          } else if (undosAnswered.current !== undosSeen) card = pressed
           if (card === null) {
             /* An earlier press of this card may still have no answer. Then the words cannot say nothing was saved, and a
                read looks for the card, which the reads left alone while it was in the line. */
