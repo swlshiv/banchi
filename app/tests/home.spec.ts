@@ -873,8 +873,9 @@ test('panels that failed to load read again when the server is back', async ({ p
 /* The server is gone, then back. The first reply after that lands while the read of the boxes is still out, and the
  * same task ends that read with no answer. The page's fetch keeps the first ask for each of the two, so the case
  * ends both itself. Every later ask goes to its route. */
+for (let i = 0; i < 12; i += 1) {
 for (const then of ['is answered', 'gets no answer again'] as const) {
-  test(`a read of the boxes still out when the server comes back is asked once more, and that ask ${then}`, async ({ page }) => {
+  test(`a read of the boxes still out when the server comes back is asked once more, and that ask ${then} #${i}`, async ({ page }) => {
     await page.addInitScript(() => {
       const real = window.fetch.bind(window)
       const held: Record<string, { url: string; resolve: (r: Response) => void; reject: (e: Error) => void }> = {}
@@ -890,7 +891,12 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     })
     let down = false
     let asked = 0
-    await page.route(/\/status$/, (route) => (down ? route.abort() : route.fallback()))
+    let slow = false
+    await page.route(/\/status$/, async (route) => {
+      if (down) return route.abort()
+      if (slow) await new Promise((done) => setTimeout(done, 1500))
+      return route.fallback()
+    })
     await page.route(/\/boxes$/, (route) => {
       asked += 1
       return then === 'is answered' ? route.fallback() : route.abort()
@@ -898,12 +904,19 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
     const status = page.waitForRequest(/\/status$/)
     await page.goto('/#/', { waitUntil: 'networkidle' })
+    slow = i % 2 === 0
     await page.clock.pauseAt(new Date('2026-09-10T12:01:00Z'))
+    await new Promise((done) => setTimeout(done, 300))
     down = true
-    await page.clock.runFor(16_000)
     const banner = page.locator('.bn-banner')
-    await expect(banner, 'the server went away and the shell does not say so').toBeVisible()
+    /* The next status read is timed from when the last reply lands. A reply that lands after a single step sets its
+     * timer past the stopped clock, so the clock steps until the banner stands. */
+    await expect(async () => {
+      await page.clock.runFor(16_000)
+      await expect(banner).toBeVisible({ timeout: 1_000 })
+    }, 'the server went away and the shell does not say so').toPass({ timeout: 15_000 })
     down = false
+    slow = false
     expect(asked, 'the first read of the boxes is not the one the case holds').toBe(0)
     await page.evaluate((body) => {
       const held = (window as unknown as { heldReads: Record<string, { resolve: (r: Response) => void; reject: (e: Error) => void }> }).heldReads
@@ -921,6 +934,7 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     expect(asked, 'a read that gets no answer is asked again and again for one return of the server').toBe(1)
     await expect(panel(page, '.home-boxes').getByRole('button', { name: 'Try Again' }), 'the failed panel offers no Try Again').toBeVisible()
   })
+}
 }
 
 for (const ended of ['already matched', 'waiting for its match'] as const) {
