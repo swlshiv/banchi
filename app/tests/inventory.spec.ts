@@ -11644,7 +11644,7 @@ test('a failed game list read in Claims says so with Try Again, and the press re
   const sheet = page.getByRole('dialog')
   const again = sheet.getByRole('button', { name: /^try again$/i })
   await expect(again, 'a failed game list offers no Try Again').toHaveCount(1)
-  await expect(sheet.locator('.bn-notice').filter({ has: again })).toContainText(/game/i)
+  await expect(sheet.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })).toContainText(/game/i)
   down = false
   const before = reads
   await again.click()
