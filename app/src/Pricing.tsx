@@ -1860,9 +1860,10 @@ export function Pricing() {
       const own = typeof standing === 'string' ? standing : suggestionFor(row)
       const now = liveOf(row)
       if (now.copies <= 0) return null
-      /* THE SCREEN CAN HAVE NO FIGURE, as under a custom rule. A row takes the suggestion once its box was pressed, so a
-         clear that takes its price leaves the box, the suggested figure and the named move on it, and a reload draws the
-         same. An untick keeps the box, so a second press sends the same price. */
+      /* THE SCREEN CAN HAVE NO FIGURE, where the rule has nothing to start from. A custom rule makes a figure for a
+         priced card, as a ready-made one does, and that row follows the rule. A row with no figure takes the suggestion
+         once its box was pressed, so a clear that takes its price leaves the box, the suggested figure and the named move
+         on it, and a reload draws the same. An untick keeps the box, so a second press sends the same price. */
       if (own === '') return pressed ? one : null
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
