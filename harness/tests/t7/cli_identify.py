@@ -33,7 +33,7 @@ from harness.tests import Checks
 from cli import __main__ as cli_entry
 from cli import cmd_reconcile, resolve, runs
 from identify import batch, prompt, sidecar
-from pipeline import games, join, livecheck, routing, tcgcsv, variant
+from pipeline import corpus, games, join, livecheck, routing, tcgcsv, variant
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
 # `store.skus`'s `Skus`/`SkuRow` classes imported right below, and both are used by
 # `_seed_sku_table` (identity-follows-sku.md §4.2's review round: a review answer now
@@ -1795,6 +1795,8 @@ def _sent_wrong_card(
         listing = snapshot.inventory.listing(old_sku, condition="Near Mint")
         for stage, count in counts.items():
             listing.set(stage, count)
+    if counts.get("pushed"):
+        corpus.Corpus().write()  # a store with a sent copy has its price file
     return keys[0]
 
 

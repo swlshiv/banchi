@@ -50,6 +50,7 @@ chosen neither must not partition at one price and sell at another.
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
@@ -88,6 +89,16 @@ DEFAULT_CUTOFF: str = "0.49"
 #: on READ, never written on read: `Corpus.read` serves GET routes, and the default reaches the
 #: file on the next ordinary write (every join's `book.write()`, every `#/pricing` save).
 DEFAULT_SUB_THRESHOLD: dict = {decisions_mod.FLAT_KEY: DEFAULT_CUTOFF}
+
+
+@contextlib.contextmanager
+def _setting(key: str):
+    """Name the policy key on a refusal raised inside: the file is sound and that one setting is not."""
+    try:
+        yield
+    except ValueError as exc:
+        exc.setting = key
+        raise
 
 
 @dataclass
@@ -181,8 +192,11 @@ class Corpus:
         if payload is None:
             return cls()
         if not isinstance(payload, dict):
+            from store import files  # local: `pipeline/` must not import `store/` at module scope
+
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. Restore it from a backup."
+                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. "
+                f"{files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}"
             )
         policy = payload.get("policy") or {}
         answers: Dict[str, Answer] = {}
@@ -212,14 +226,19 @@ class Corpus:
         # exact shape once already: these are `ValueError`s, not `MalformedDecisions`, and
         # nothing above `cli/__main__.py` catches them. The results are discarded; only the
         # raising matters.
-        pricing.Rule.parse(policy.get("rule", "match"))
-        pricing.check_basis(policy.get("basis", "market"))
+        with _setting("rule"):
+            pricing.Rule.parse(policy.get("rule", "match"))
+        with _setting("basis"):
+            pricing.check_basis(policy.get("basis", "market"))
         # VALIDATED HERE FOR THE SAME REASON AND WITH ONE DIFFERENCE: the parsed value is
         # discarded like the two above, but a MISSING key is the store that has never set one
         # and reads `DEFAULT_CUTOFF`, where a present-and-unusable one is refused by name.
-        pricing.check_threshold(policy.get("threshold"))
-        suggest.check_setting(policy.get("limit"), suggest.DEFAULT_LIMIT, "limit")
-        suggest.check_setting(policy.get("value_line"), suggest.DEFAULT_VALUE_LINE, "value_line")
+        with _setting("threshold"):
+            pricing.check_threshold(policy.get("threshold"))
+        with _setting("limit"):
+            suggest.check_setting(policy.get("limit"), suggest.DEFAULT_LIMIT, "limit")
+        with _setting("value_line"):
+            suggest.check_setting(policy.get("value_line"), suggest.DEFAULT_VALUE_LINE, "value_line")
         # THE STANDING CAP IS RETIRED, AND A STORE THAT STILL HOLDS ONE IS REFUSED BY NAME
         # (D7, amended 2026-09-08). Ignoring the key would silently UNCAP a store that had
         # asked to be bounded — the same defect D86 refuses a legacy `decisions.json` for,
@@ -232,11 +251,12 @@ class Corpus:
         # `null` IS NOT A LEFTOVER AND PASSES. It is what a store that has cleared its cap
         # holds, and what `to_payload` wrote for as long as the key existed.
         if policy.get("live_cap") is not None:
-            raise decisions_mod.MalformedDecisions(
-                f"This store holds a standing cap of {policy['live_cap']!r} live copies per card, which was retired on 2026-09-07. "
-                "Ask for a cap when you send instead (the ship bar on Pricing), and remove the standing cap from the "
-                "store's price settings file, or set it to nothing, to continue."
-            )
+            with _setting("live_cap"):
+                raise decisions_mod.MalformedDecisions(
+                    f"This store holds a standing cap of {policy['live_cap']!r} live copies per card, which was retired on 2026-09-07. "
+                    "Ask for a cap when you send instead (the ship bar on Pricing), and remove the standing cap from the "
+                    "store's price settings file, or set it to nothing, to continue."
+                )
         # THE ONE KEY WITH A DEFAULT VALUE, AND ONLY WHERE THE FILE IS SILENT. Absent or `null`
         # reads as `DEFAULT_SUB_THRESHOLD`; `"floor"` and a written flat price are what they
         # say. Validated ONCE here, by the parser `Decisions.parse` uses, for the argument the
@@ -245,7 +265,8 @@ class Corpus:
         sub_threshold = policy.get("sub_threshold")
         if sub_threshold is None:
             sub_threshold = dict(DEFAULT_SUB_THRESHOLD)
-        decisions_mod.parse_sub_threshold(sub_threshold)
+        with _setting("sub_threshold"):
+            decisions_mod.parse_sub_threshold(sub_threshold)
         return cls(
             rule=str(policy.get("rule", "match")),
             basis=str(policy.get("basis", "market")),
@@ -274,7 +295,8 @@ class Corpus:
 
         A STORE THAT HAS NEVER PRICED ANYTHING IS NOT A BROKEN STORE, which is the same
         posture `cli/runs.py` takes to a runs directory that does not exist yet. The first
-        answer creates the file.
+        answer creates the file. A store that HAS priced and lost the file is refused in
+        `cli/` (`cli/cmd_prices.py` `lost_prices`), because this module reads no store.
         """
         from store import files  # local: `pipeline/` must not import `store/` at module scope
 
@@ -285,7 +307,8 @@ class Corpus:
             return cls.parse(json.loads(target.read_text("utf-8")))
         except json.JSONDecodeError as exc:
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({target.name}) is damaged and could not be read. Restore it from a backup."
+                f"The store's price settings file ({target.name}) is damaged and could not be read. "
+                f"{files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}"
             ) from exc
 
     # ------------------------------------------------------------------------ writing
@@ -491,9 +514,31 @@ def _write_clears(clears: List[dict]) -> None:
     files.write_json(last_clear_path(), {"clears": clears})
 
 
+def kept_rows(book: "Corpus", skus: Iterable[str]) -> dict:
+    """The answers `book` holds for `skus`, in the shape a kept clear keeps them."""
+    return {
+        sku: {
+            "value": answer.value,
+            **({"at": answer.at} if answer.at else {}),
+            **({"from_run": answer.from_run} if answer.from_run else {}),
+        }
+        for sku in skus
+        if (answer := book.answers.get(sku)) is not None
+    }
+
+
+def never_removed(cleared: dict, present: dict) -> bool:
+    """Whether any row of a kept clear is still in `present` exactly as kept. A clear removes all
+    its rows in one write, so one such row means that write never happened."""
+    return any(sku in present and present[sku] == row for sku, row in cleared.items())
+
+
 def write_last_clear(cleared: dict, at: int) -> str:
     """Keep the answers a clear removed, verbatim, and the unix second it removed them, beside
     every clear kept before it. Returns the new clear's id.
+
+    An older one holding a row this one holds, as it is, was never removed (a kill landed between
+    the two writes), so this one replaces it.
 
     `at` is on the posted-price clock (`store/postings.py`), because a send is what builds
     on a clear, and the two stamps must compare.
@@ -504,6 +549,7 @@ def write_last_clear(cleared: dict, at: int) -> str:
     while ident in taken:
         n += 1
         ident = f"{int(at)}-{n}"
+    clears = [row for row in clears if not never_removed(row["cleared"], cleared)]
     clears.append({"id": ident, "at": int(at), "cleared": dict(cleared)})
     _write_clears(clears)
     return ident
@@ -518,6 +564,19 @@ def read_last_clear() -> Optional[dict]:
 def drop_clear(ident: str) -> None:
     """Remove one kept clear, by id. The others stay."""
     _write_clears([row for row in read_clears() if row["id"] != ident])
+
+
+def drop_unrun_clears(before: "Corpus") -> None:
+    """Forget every kept clear whose rows are all still in `before`, the file as a writer found it.
+
+    A kill between a clear's two writes leaves one. Only its untouched rows tell it apart from a
+    clear that ran: once each row is edited or emptied, it would be offered for prices it never
+    cleared. So every writer that changes or removes a row asks first, inside the corpus lock.
+    """
+    clears = read_clears()
+    ran = [row for row in clears if kept_rows(before, row["cleared"]) != row["cleared"]]
+    if len(ran) != len(clears):
+        _write_clears(ran)
 
 
 # ------------------------------------------------------------------ the kept ticks
@@ -900,15 +959,20 @@ def adopt(
     corpus: Optional[Corpus] = None,
     *,
     replace: bool = True,
+    had_file: bool = False,
 ) -> Tuple[Corpus, List[Change], List[Kept]]:
     """Fold per-run `decisions.json` documents into one corpus. Newest wins, changes reported.
 
-    `replace=True` IS THE FIRST ADOPTION: every answer in a file lands over the base, newest
-    file last, and the policy is the newest run's that stated one. `replace=False` IS EVERY
-    ADOPTION AFTER IT: a SKU the corpus already answers is left alone and returned as a
-    `Kept`, a SKU it does not is added, and the three policy keys are never touched. Both
-    fold into the corpus handed in — never into a fresh one, which would drop every answer
-    written on `#/pricing` since the last fold.
+    `replace=True`: every answer in a file lands over the base, newest file last. It is the
+    first adoption, or `--force`. `replace=False`: a SKU the corpus already answers is left
+    alone and returned as a `Kept`, and a SKU it does not is added. Both fold into the corpus
+    handed in — never into a fresh one, which would drop every answer written on `#/pricing`
+    since the last fold.
+
+    `had_file` says the store already had a `prices.json`. Its price rule, basis and
+    cheap-card price are then never touched, whatever `replace` is: an old run's file must
+    not put them back. A replace over a store with no file takes the newest run's that stated
+    one.
 
     `run_answers` is `(run name, parsed document)` OLDEST FIRST — run names are date-prefixed,
     so that is the directory order. The last writer wins, which is the owner's ruling on this
@@ -940,7 +1004,7 @@ def adopt(
     for name, payload in run_answers:
         if not isinstance(payload, dict):
             continue
-        if replace:
+        if replace and not had_file:
             for key in ("rule", "basis", "sub_threshold"):
                 if payload.get(key) is not None:
                     setattr(out, key, payload[key])
