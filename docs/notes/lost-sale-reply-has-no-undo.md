@@ -1,0 +1,1 @@
+- lost-sale-reply-has-no-undo: A sale on `app/src/Fulfillment.tsx` `Fulfillment` whose reply is lost has no Undo, even when it was written. No sale carries an id of the press that made it, so the screen cannot tell his sale from another person's. Fix, Server: record a press id from the screen with the sale, and send it back with the card.
