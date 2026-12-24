@@ -22,7 +22,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Dict, List, Optional
 from harness.tests import Checks
-from harness.tests.home import run_folder
+from harness.tests.home import central_clock, run_folder
 from cli import cmd_cards, resolve
 from pipeline import join
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
@@ -32,7 +32,7 @@ from pipeline import join
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
 from server import capture_server
-from store import db, files, master, photos, rows
+from store import db, files, master, photos, queues, rows
 from store.session import Store
 from scripts import serve
 from harness.tests.t7.common import (
@@ -50,6 +50,37 @@ from harness.tests.t7.common import (
     stored_label,
     stored_payloads, cid_at,
 )
+
+# --------------------------------------------------------------------------- the queue's day
+
+
+def check_queue_days_are_central(checks: Checks) -> None:
+    """A card waits since the US Central day it was queued on, and its wait counts those days."""
+    checks.note("")
+    checks.note("QUEUE DAYS — first_seen and age_days are US Central calendar days")
+
+    def queued(queue, position: str, first_seen: str = ""):
+        queue.upsert(queues.QueueEntry(position=position, box=1, index=1, label=position, first_seen=first_seen))
+        return queue.entries[position]
+
+    # (Central wall time, the day it is there, that day a week before)
+    for wall, day, week_before in (
+        ("2026-12-22T20:00", "2026-12-22", "2026-12-15"),
+        ("2026-12-23T00:01", "2026-12-23", "2026-12-16"),
+        ("2026-06-23T20:00", "2026-06-23", "2026-06-16"),
+        ("2026-06-24T00:01", "2026-06-24", "2026-06-17"),
+    ):
+        with central_clock(wall, queues):
+            queue = queues.Queue(name=queues.MAIN)
+            entry = queued(queue, "new")
+            checks.equal(entry.first_seen, day, f"queued at {wall} Central, the card waits since {day}")
+            checks.equal(entry.age_days, 0, f"at {wall} Central it has waited no day yet")
+            old = queues.QueueEntry(position="old", box=1, index=2, label="old", first_seen=week_before)
+            queue.entries["old"] = old
+            checks.equal(old.age_days, 7, f"at {wall} Central a card queued {week_before} has waited 7 days")
+            queue.upsert(queues.QueueEntry(position="old", box=1, index=2, label="old"))
+            checks.equal(queue.entries["old"].first_seen, week_before, "a stamp already stored stays as it is")
+
 
 # --------------------------------------------------------------------------- the allocator
 
@@ -336,7 +367,7 @@ def check_set_and_rarity(checks: Checks) -> None:
     Then the replacement, over its own code path: `skus adopt`'s fill, then
     `./banchi cards identity --write`. A SKU the table holds gets a real set and rarity
     through `bind_sku`. A SKU the table lacks keeps a null set and its own record — never
-    guessed, never dropped.
+    guessed, never dropped — and the press ends failing on it (spec §4.3).
     """
     checks.note("")
     checks.note("SET + RARITY — store/db.py schema 8, cli/cmd_cards.py `identity`")
@@ -475,7 +506,16 @@ def check_set_and_rarity(checks: Checks) -> None:
             sku_pipeline.fill(snapshot.skus, snapshot.inventory.events)
         say_lines = []
         code = cmd_cards.run(Args("identity", write=True), say_lines.append)
-        checks.equal(code, 0, "`cards identity --write` runs over the same store")
+        checks.equal(
+            code, 1,
+            "`cards identity --write` over a store holding an absent SKU ends failing "
+            "(identity-follows-sku.md §4.3)",
+        )
+        checks.equal(
+            say_lines[-1],
+            "VERDICT: fail — 1 SKU(s) absent from the table. Each is named above.",
+            "and its last line gives the absent SKU as the one failure",
+        )
         del open_reader
 
         after_inv = Store().read().inventory
@@ -2441,6 +2481,7 @@ CHECKS = (
     check_card_field_strings,
     check_allocator,
     check_next_index_sql,
+    check_queue_days_are_central,
     check_boxes_and_listings,
     check_store,
     check_set_and_rarity,

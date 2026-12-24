@@ -79,9 +79,9 @@ TYPE_PRICING = "Pricing"
 
 # 750, from `self2.CHUNK_SIZE = 750` in their bundle. Matched rather than chosen: a smaller
 # value is more requests for no gain, and a larger one is a body size their server has never
-# been asked for. THE PORTAL FIRES ITS CHUNKS CONCURRENTLY and this module does not — four
-# request slots are shared with the whole capture server (CLAUDE.md), and a 750-row chunk is
-# already one request per 350KB.
+# been asked for. THE PORTAL FIRES ITS CHUNKS CONCURRENTLY and this module does not — an import
+# holds one of the capture server's four write slots, and a 750-row chunk is already one request
+# per 350KB.
 CHUNK_SIZE = 750
 
 # Their own validator's ceiling, from `MAX_LISTING_PRICE = 2e5`, with the floor from the

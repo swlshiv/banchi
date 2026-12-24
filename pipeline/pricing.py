@@ -386,12 +386,16 @@ PRESETS = (
 )
 
 
-def preset_prices(row) -> dict:
+def preset_prices(row, floor: Decimal) -> dict:
     """What each named preset would list this export row at, keyed by preset name.
 
-    TAKES THE EXPORT ROW AND NOTHING ELSE, which is what lets a run and a lens share it: a
+    TAKES THE EXPORT ROW AND THE FLOOR, which is what lets a run and a lens share it: a
     run has a `SkuMatch` and a lens has a survey entry, and the only thing both carry is the
     verbatim row.
+
+    `floor` HAS NO DEFAULT (D9). It is the store's own cut-off, with the run's override where
+    one is set. A caller that left it out priced every cheap card at `FLOOR`, a figure the
+    owner never set.
 
     `None` IS A REAL ANSWER AND NOT AN ERROR. Measured on the wide Pokemon export, 394 of
     2,476 listable rows carry a blank `TCG Low Price`, so a Low-based preset genuinely has
@@ -405,6 +409,6 @@ def preset_prices(row) -> dict:
         out[name] = (
             None
             if basis_price is None or basis_price <= 0
-            else str(list_price(basis_price, rule=Rule.parse(rule)))
+            else str(list_price(basis_price, rule=Rule.parse(rule), floor=floor))
         )
     return out

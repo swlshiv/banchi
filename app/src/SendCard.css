@@ -22,6 +22,30 @@
   flex: 0 1 auto;
 }
 
+/* THE READ-FAILED LINE TAKES THE FREE END OF THE ACT ROW. Always mounted and empty until a read of the send status fails,
+   so its place and height are decided before any failure. The 18rem floor keeps the sentence to two lines. */
+.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: var(--bn-control-h-lg); display: flex; align-items: center; gap: var(--bn-2); }
+.send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
+.send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
+.send-unread > .bn-btn { flex: none; }
+/* WHERE THE DOORS SIT BEHIND More, THE LINE HAS ITS OWN ROW whatever the press says: a bar still loading, with its
+   shorter words, is then the height of the loaded one (D313). */
+@container bn-page (max-width: 899px) {
+  .send-act .send-unread { flex-basis: 100%; }
+}
+/* THAT ROW'S ROOM IS GIVEN BACK SO THE FIRST CARD STAYS IN VIEW: the line is the small press high, which holds its
+   one line of words and Try Again, and the capped moves panel under it takes a thinner edge. */
+@media (min-width: 640px) {
+  @container bn-page (max-width: 899px) {
+    .send-act .send-unread { min-height: var(--bn-control-h-sm); }
+    .send-live-moves.bn-notice-compact { padding-block: var(--bn-1); }
+  }
+}
+/* A phone's bar is fixed to the bottom, so there the empty box takes no room. */
+@media (max-width: 639px) {
+  .send-act .send-unread:empty { display: none; }
+}
+
 /* The download door, opened: the split option and the write press, then the files it wrote. */
 .send-download {
   display: flex;

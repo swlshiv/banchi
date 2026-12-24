@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 from .core import (
     EXIT_USAGE,
@@ -23,7 +24,19 @@ from .hygiene import ROSTER_MARK, ROUTE_HASH, _balanced, expected_rosters
 from . import registry_scopes
 from .registry_scopes import workflow_shards, workflow_step_problems, INVOKERS, UNIT_COMMAND, check_audit_invocation, check_check_registry, fleet_scripts
 
+# The job-level `if:` of each kind of job, written out: a lint job also runs on a draft, a heavy job
+# waits for the queue where the base has one, and the recorder takes no status function. `_DRAFT` is
+# the guard none of them may carry.
 _DRAFT = "${{ !github.event.pull_request.draft }}"
+_LINT = "${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}"
+_HEAVY = "${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}"
+_RECORDER = "${{ needs.scope.outputs.pr_full != 'false' }}"
+# The marker runs only on a pull request run that leaves the full run to the merge queue.
+_MARKER = ("${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' "
+           "&& needs.scope.outputs.draft_unqueued == 'false' }}")
+# The rollup also runs on a by-hand run and on a merge group, and never on a push.
+_ROLLUP = ("${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' "
+           "|| !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}")
 # The counted-skip shape written out as literal lines. A change to SKIP_COUNT_STEP must show up
 # here as a red case, never as a silent re-pin of the expectation.
 _STATIC_STEP = [
@@ -44,13 +57,15 @@ _MATRIX_STEP = [
 ]
 
 
-def _wf(body, step_keys="", job_if=_DRAFT, inline=None, indicator="|") -> str:
-    """A workflow with one matrix job (target `a`) and a `ci-static` job holding one step.
+def _wf(body, step_keys="", job_if=None, inline=None, indicator="|", job="ci-static") -> str:
+    """A workflow with one matrix job (target `a`) and a job named `job` holding one step, under
+    that job's own form of `if:` unless `job_if` is given.
     `indicator` is the block scalar's header: `|` (literal), or `>`, `>-`, `>+` (folded)."""
+    job_if = job_if or (_HEAVY if job == "ci-check" else _LINT)
     run = ("        run: " + inline + "\n") if inline else (
         "        run: " + indicator + "\n" + "".join("          " + ln + "\n" for ln in body))
     return ("jobs:\n  m:\n    strategy:\n      matrix:\n        target: [a]\n"
-            "  ci-static:\n    if: " + job_if + "\n    runs-on: x\n    steps:\n      - name: make ci-check-static\n"
+            "  " + job + ":\n    if: " + job_if + "\n    runs-on: x\n    steps:\n      - name: make ci-check-static\n"
             + step_keys + run)
 
 
@@ -77,14 +92,27 @@ def _shard_step_cases(ok) -> None:
         ("a trailing comment on the make line is a problem", swap(make, make + " # || true"), {"a"}, True),
         ("an echo that names the make line is a problem and no shard",
          ['echo "# make ci-check-static"'], {"a"}, True),
+    ]
+    matrix_cases = [
         ("the matrix step's own shape is no problem", _MATRIX_STEP, {"a"}, False),
         ("the matrix step with `|| true` is a problem",
          [ln.replace("|| rc=$?", "|| true") for ln in _MATRIX_STEP], {"a"}, True),
     ]
-    for label, body, shards, problem in cases:
-        text = _wf(body)
-        got = (workflow_shards(text), bool(workflow_step_problems(text)))
-        ok(got == (shards, problem), label, str(got))
+    for job, rows in (("ci-static", cases), ("ci-check", matrix_cases)):
+        for label, body, shards, problem in rows:
+            text = _wf(body, job=job)
+            got = (workflow_shards(text), bool(workflow_step_problems(text)))
+            ok(got == (shards, problem), label, str(got))
+    for label, text, form in (
+        ("the heavy form on `ci-static` is a problem that names the lint form, and no shard",
+         _wf(_STATIC_STEP, job_if=_HEAVY), _LINT),
+        ("the lint form on the matrix job `ci-check` is a problem that names the heavy form",
+         _wf(_MATRIX_STEP, job="ci-check", job_if=_LINT), _HEAVY),
+        ("a shard step inside the `queue-deferred` marker is a problem and no shard: the rollup does not need that job",
+         _wf(_STATIC_STEP, job="queue-deferred", job_if=_MARKER), "is not in `all-jobs-passed`'s needs"),
+    ):
+        problems = workflow_step_problems(text)
+        ok(workflow_shards(text) == {"a"} and any(form in p for p in problems), label, str(problems))
     for label, text in (
         ("a job `if: false` is a problem and no shard", _wf(_STATIC_STEP, job_if="false")),
         ("a step `if:` is a problem", _wf(_STATIC_STEP, step_keys="        if: false\n")),
@@ -98,6 +126,126 @@ def _shard_step_cases(ok) -> None:
         text = _wf(_STATIC_STEP, indicator=indicator)
         got = (workflow_shards(text), len(workflow_step_problems(text)))
         ok(got == ({"a"}, 1), f"a folded `run: {indicator}` block of the counted-skip step is one problem and no shard", str(got))
+
+
+# The checks that the merge tool reads from named steps of the `checks` job, so no shard runs them too.
+_RUN_ONCE = ("unit", "docs-audit", "screen-freshness", "screen-freshness-selftest", "css-var-check",
+             "token-literal-check", "typecheck")
+
+
+def _check_registry_findings(tmp: Path, entries: List[dict], needs: dict, workflow: str) -> Set[Finding]:
+    """What the `check registry` row says of this registry beside this workflow."""
+    registry, checks_yml = tmp / "checks.py", tmp / "checks.yml"
+    registry.write_text(f"CHECKS = {tuple(entries)!r}\nNEEDS = {needs!r}\n", encoding="utf-8")
+    checks_yml.write_text(workflow, encoding="utf-8")
+    saved = registry_scopes.CHECKS_REGISTRY, registry_scopes.CHECK_WORKFLOW
+    registry_scopes.CHECKS_REGISTRY, registry_scopes.CHECK_WORKFLOW = registry, checks_yml
+    try:
+        report = Report()
+        check_check_registry(report)
+    finally:
+        registry_scopes.CHECKS_REGISTRY, registry_scopes.CHECK_WORKFLOW = saved
+    return {found for row in report.checks if row.check == "check registry" for found in row.findings}
+
+
+def _in_job(workflow: str, job: str, pattern: str, new: str) -> str:
+    """`workflow` with the one match of `pattern` inside job `job` replaced; unchanged when the
+    job does not hold exactly one, so a caller can tell that its edit did not land."""
+    block = re.search(rf"^  {job}:\n(?:(?:    .*)?\n)+", workflow, re.M)
+    if block is None or len(re.findall(pattern, block.group(0), re.M)) != 1:
+        return workflow
+    edited = re.sub(pattern, lambda _: new, block.group(0), flags=re.M)
+    return workflow[:block.start()] + edited + workflow[block.end():]
+
+
+def _mac_step_targets(workflow: str) -> Set[str]:
+    """The `make` targets that the `mac-product` job of `mac.yml` runs through `TARGET:`, each in a
+    step of the counted-skip shape. A commented line is not a run."""
+    block = registry_scopes._yaml_job_block(workflow, "mac-product") or ""
+    targets: Set[str] = set()
+    for step in re.split(r"(?m)^(?=      - )", block):
+        lines = step.split("\n")
+        target = re.search(r"(?m)^          TARGET: (\S+)$", step)
+        for i, line in enumerate(lines):
+            col, key, rest = registry_scopes._key_of(line)
+            if target and key == "run" and not line.lstrip().startswith("#") \
+                    and registry_scopes._run_body(lines, i, col, rest) == _MATRIX_STEP:
+                targets.add(target.group(1))
+    return targets
+
+
+def _run_once_cases(ok) -> None:
+    """A check the `checks` job runs as a named step runs in no shard, and the audit holds the job
+    that stands in for the shard: its step must be there, and the job must not skip."""
+    loaded = registry_scopes._checks_registry()
+    if loaded is None:
+        ok(False, "the live checks registry reads", "")
+        return
+    entries, needs = loaded
+    live = registry_scopes.CHECK_WORKFLOW.read_text(encoding="utf-8")
+    everywhere = [str(e["target"]) for e in entries]
+    ok(set(_RUN_ONCE) <= set(everywhere), "`make ci-check` on the Mac still lists the seven checks",
+       str(sorted(set(_RUN_ONCE) - set(everywhere))))
+    sharded = [str(e["target"]) for e in entries if e["target"] in _RUN_ONCE and e["shard"] is not None]
+    ok(not sharded, "no shard runs a check the `checks` job already runs", f"still in a shard: {sharded}")
+    # The Mac job runs the product shards, so a product check that left them needs its own step there.
+    mac = _mac_step_targets(registry_scopes.CHECK_WORKFLOW.with_name("mac.yml").read_text(encoding="utf-8"))
+    ok("unit" in mac, "the Mac job still runs the unit tier, which no shard holds", str(sorted(mac)))
+
+    once = [dict(e, shard=None) if e["target"] in _RUN_ONCE else e for e in entries]
+    with tempfile.TemporaryDirectory() as tmp:
+        def findings(workflow: str) -> Set[Finding]:
+            return _check_registry_findings(Path(tmp), once, needs, workflow)
+
+        intact = findings(live)
+        ok(not intact, "the seven with no shard are clean while their named steps run them", str(sorted(intact)))
+
+        def adds(label: str, workflow: str, name: str) -> None:
+            """The edit of the live workflow must land, and add a finding that names `name`."""
+            if workflow == live:
+                ok(False, label, "the fixture edit did not land in the live workflow")
+                return
+            added = findings(workflow) - intact
+            ok(any(name in f"{f.where} {f.message}" for f in added), label, str(sorted(added)))
+
+        def step(target: str, new: str) -> str:
+            return _in_job(live, "checks", rf"^        run: make {target}\n", new)
+
+        for target in _RUN_ONCE:
+            adds(f"with no `make {target}` step in the `checks` job it is a finding",
+                 step(target, "        run: echo skipped\n"), target)
+        adds("with no step left in the `revert-guard` job that runs it, `revert-guard` is a finding",
+             _in_job(live, "revert-guard", r"^        run: .*\n", "        run: echo skipped\n"), "revert-guard")
+        for label, new in (
+            ("a commented `run:` line, after a lone quote, is no step",
+             "        # don't run: make unit\n        run: echo skipped\n"),
+            ("an echo that names the make line is no step", '        run: echo "# make unit"\n'),
+            ("a make line inside a multi-line quoted string is no step",
+             '        run: |\n          echo "start\n          make unit\n          end"\n'),
+            ("a step under `if: false` does not run it", "        if: false\n        run: make unit\n"),
+        ):
+            adds(label, step("unit", new), "unit")
+
+        # The self-test's recipe is path gated, so without the shards' scope its step skips where
+        # there is no branch diff: a push to main and a nightly.
+        run_line = "        run: make screen-freshness-selftest\n"
+        gated_step = r"^        env:\n          BANCHI_GUARD_SCOPE: .*\n" + run_line
+        scope = "BANCHI_GUARD_SCOPE: ${{ github.event_name != 'pull_request' && 'all' || '' }}\n"
+        for label, new in (
+            ("a path-gated step with no `env:` is a finding", ""),
+            ("a path-gated step with another scope value is a finding",
+             "        env:\n          BANCHI_GUARD_SCOPE: ''\n"),
+            ("a path-gated step with its scope line commented out is a finding",
+             "        env:\n          # " + scope),
+            ("a scope line under `with:` is no `env:` of the step, and a finding",
+             "        with:\n          " + scope),
+        ):
+            adds(label, _in_job(live, "checks", gated_step, new + run_line), "BANCHI_GUARD_SCOPE")
+
+        # A job that skips where a shard would have run drops the check on that event.
+        for label, form in (("`false`", "false"), ("the heavy form, which skips a queued draft", _HEAVY)):
+            adds(f"the `checks` job under `if:` {label} is a finding",
+                 _in_job(live, "checks", r"^    if: .*\n", f"    if: {form}\n"), "css-var-check")
 
 
 def run(ok) -> None:
@@ -179,6 +327,8 @@ def run(ok) -> None:
         ok(False, "a missing checks registry is a red row with a summary, not a crash", repr(exc))
     finally:
         registry_scopes.CHECKS_REGISTRY = saved_registry
+
+    _run_once_cases(ok)
 
     # A check that is defined and never dispatched prints nothing at all, so this row is the
     # only one whose failure mode is an ABSENT row. Every case below is a way for the
@@ -379,30 +529,58 @@ def run(ok) -> None:
     WANTED = {
         "nightly-alarm": "a reporter: it skips unless a nightly run failed, and a skip is its normal answer",
         "ci-done": "the last job: it reads every other job's result and comments on a red pull request run; it needs the rollup, so the rollup cannot need it",
+        "queue-deferred": "the marker: it runs only on a head that leaves the full run to the merge queue, and a skip is its normal answer",
     }
+    # The jobs the rollup needs, and the needed jobs that carry the `pr_full` clause.
+    NEEDED = [
+        "scope", "ci-check", "ci-static", "revert-guard", "records", "checks", "zizmor", "mutation-report",
+        "already-passed", "browser-scope", "design-check", "design-check-passed",
+    ]
+    DEFERRED = ["ci-check", "mutation-report", "already-passed", "browser-scope", "design-check", "design-check-passed"]
+
+    def needs_line(drop=(), add=()):
+        return "needs: [" + ", ".join([n for n in NEEDED if n not in drop] + list(add)) + "]"
+
+    def skips_line(drop=(), add=()):
+        names = [n for n in DEFERRED if n not in drop] + list(add)
+        return "scope-skips: '{" + ",".join(f'"{n}":["pr_full"]' for n in names) + "}'"
     GREEN_STAMP = '{"merge": {"requiredChecks": "protection"}}'
 
     def fill(text: str) -> str:
-        return text.replace("@PIN@", PIN).replace("@OTHER@", OTHER)
+        for mark, value in (("@PIN@", PIN), ("@OTHER@", OTHER), ("@LINT@", _LINT), ("@HEAVY@", _HEAVY),
+                            ("@RECORDER@", _RECORDER), ("@MARKER@", _MARKER), ("@ROLLUP@", _ROLLUP), ("@DRAFT@", _DRAFT),
+                            ("@NEEDS@", needs_line()), ("@SKIPS@", skips_line())):
+            text = text.replace(mark, value)
+        return text
 
     FIXTURE = fill("""name: check
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   # A comment with a lone quote, don't read it as a key or as a job.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      pr_full: ${{ steps.stage.outputs.pr_full }}
+    steps:
+      - uses: swlshiv/claude-settings/actions/queue-scope@@PIN@
+        id: stage
   ci-check:
-    if: ${{ !github.event.pull_request.draft }} # the shards, don't skip them
+    needs: [scope]
+    if: @HEAVY@ # the shards, don't skip them
     runs-on: ubuntu-latest
     steps:
       - run: make ci-check
         if: ${{ github.event_name == 'push' }}
   ci-static:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: @LINT@
     runs-on: ubuntu-latest
     steps:
       - name: a script whose body reads like keys
@@ -410,28 +588,67 @@ jobs:
           echo "a # inside a string is not a comment"
           uses: swlshiv/claude-settings/actions/stamp@@OTHER@
           needs: ${{ toJSON(needs) }}
-  already-passed:
+  revert-guard:
+    needs: [scope]
+    if: @LINT@
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: echo guard
   records:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: @LINT@
     runs-on: ubuntu-latest
     steps:
       # - uses: swlshiv/claude-settings/actions/stamp@@OTHER@
       - uses: swlshiv/claude-settings/actions/code-check@@PIN@
+  checks:
+    needs: [scope]
+    if: @LINT@
+    runs-on: ubuntu-latest
+    steps:
+      - run: make unit
+  zizmor:
+    needs: [scope]
+    if: @LINT@
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo zizmor
+  mutation-report:
+    needs: [scope]
+    if: @HEAVY@
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo mutants
+  already-passed:
+    needs: [scope]
+    if: @HEAVY@
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+  browser-scope:
+    needs: [scope]
+    if: @HEAVY@
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo classify
   design-check:
-    needs: [ci-check]
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope, already-passed, browser-scope]
+    if: @HEAVY@
     runs-on: ubuntu-latest
     steps:
       - run: make design-check
   design-check-passed:
-    needs: [design-check]
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope, design-check]
+    if: @RECORDER@
     runs-on: ubuntu-latest
     steps:
       - run: echo recorded
+  queue-deferred:
+    needs: [scope]
+    if: @MARKER@
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo deferred
   nightly-alarm:
     needs: [ci-check]
     if: ${{ always() && github.event_name == 'schedule' }}
@@ -439,17 +656,22 @@ jobs:
     steps:
       - run: echo alarm
   all-jobs-passed:
-    needs: [ci-check, ci-static, already-passed, records, design-check, design-check-passed]
-    if: ${{ always() && !github.event.pull_request.draft }}
+    @NEEDS@
+    if: @ROLLUP@
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@@PIN@
         with:
           needs: ${{ toJSON(needs) }}
+          workflow: .github/workflows/checks.yml
+          @SKIPS@
   ci-done:
-    needs: [all-jobs-passed]
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope, queue-deferred, all-jobs-passed]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}
     runs-on: ubuntu-latest
     steps:
       - run: echo recorded
@@ -472,13 +694,20 @@ jobs:
             return None
         return wiring_fn({CHECK_PATH: check_text, DEMO: DEMO_TEXT}, GREEN_STAMP)
 
-    def red(label, old, new, needle, read=findings_for):
-        """One mutation of the fixture. Its finding must name `needle`, and the mutation must apply."""
-        mutated = FIXTURE.replace(fill(old), fill(new), 1)
+    def red(label, old, new, needle, read=findings_for, also=(), alone=False):
+        """One mutation of the fixture, `also` holding the edits that go with it. One finding must
+        hold `needle`, or each of its strings, and every edit must apply. With `alone`, that
+        finding is the only one."""
+        mutated, applied = FIXTURE, True
+        for before, after in ((old, new),) + tuple(also):
+            changed = mutated.replace(fill(before), fill(after), 1)
+            applied = applied and changed != mutated
+            mutated = changed
         got = read(mutated)
-        applied = mutated != FIXTURE
+        needles = (needle,) if isinstance(needle, str) else needle
         ok(
-            applied and got is not None and any(needle in message for _, message in got),
+            applied and got is not None and (len(got) == 1 or not alone)
+            and any(all(n in message for n in needles) for _, message in got),
             label,
             NOT_BUILT if got is None else f"mutation applied: {applied}; findings: {got}",
         )
@@ -486,10 +715,7 @@ jobs:
     got = findings_for(FIXTURE)
     ok(got is not None and got == [], "the valid fixture reads clean", NOT_BUILT if got is None else str(got))
 
-    expected_jobs = [
-        "ci-check", "ci-static", "already-passed", "records", "design-check",
-        "design-check-passed", "nightly-alarm", "all-jobs-passed", "ci-done",
-    ]
+    expected_jobs = NEEDED + ["queue-deferred", "nightly-alarm", "all-jobs-passed", "ci-done"]
     names = names_fn(jobs_fn(FIXTURE)) if names_fn and jobs_fn else None
     ok(
         names == expected_jobs,
@@ -500,7 +726,7 @@ jobs:
         registry_scopes.__dict__.get("EXCLUDED") is not None
         and set(registry_scopes.EXCLUDED) == set(WANTED)
         and all(str(reason).strip() for reason in registry_scopes.EXCLUDED.values()),
-        "EXCLUDED names exactly nightly-alarm and ci-done, each with a reason",
+        "EXCLUDED names exactly nightly-alarm, ci-done and queue-deferred, each with a reason",
         NOT_BUILT if not hasattr(registry_scopes, "EXCLUDED") else str(sorted(registry_scopes.EXCLUDED)),
     )
 
@@ -551,26 +777,26 @@ jobs:
     )
     red(
         "a needed job with a job-level skip is a finding that names the job",
-        "  already-passed:\n    runs-on: ubuntu-latest",
-        "  already-passed:\n    if: ${{ github.event_name == 'push' }}\n    runs-on: ubuntu-latest",
+        "  already-passed:\n    needs: [scope]\n    if: @HEAVY@",
+        "  already-passed:\n    needs: [scope]\n    if: ${{ github.event_name == 'push' }}",
         "`already-passed` has the job-level `if:",
     )
     red(
         "a needed job missing from needs is a finding that names the job",
-        "needs: [ci-check, ci-static, already-passed, records, design-check, design-check-passed]",
-        "needs: [ci-check, ci-static, already-passed, design-check, design-check-passed]",
+        "@NEEDS@",
+        needs_line(drop=("records",)),
         "does not need `records`",
     )
     red(
         "design-check, now needed, missing from needs is a finding that names it",
-        "needs: [ci-check, ci-static, already-passed, records, design-check, design-check-passed]",
-        "needs: [ci-check, ci-static, already-passed, records, design-check-passed]",
+        "@NEEDS@",
+        needs_line(drop=("design-check",)),
         "does not need `design-check`",
     )
     red(
         "an excluded job named in needs is a finding (ci-done would be a cycle)",
-        "needs: [ci-check, ci-static, already-passed, records, design-check, design-check-passed]",
-        "needs: [ci-check, ci-static, already-passed, records, design-check, design-check-passed, ci-done]",
+        "@NEEDS@",
+        needs_line(add=("ci-done",)),
         "needs `ci-done`, which is excluded",
     )
     # THE RECORDER IS A NEEDED JOB (D136). Off the rollup's needs and not in EXCLUDED, a recorder
@@ -578,13 +804,13 @@ jobs:
     # module's own EXCLUDED, the one this check pins.
     red(
         "a recorder off the rollup's needs, and not in EXCLUDED, is a finding that names it",
-        "needs: [ci-check, ci-static, already-passed, records, design-check, design-check-passed]",
-        "needs: [ci-check, ci-static, already-passed, records, design-check]",
+        "@NEEDS@",
+        needs_line(drop=("design-check-passed",)),
         "does not need `design-check-passed`",
         read=module_findings,
     )
-    # THE GOOD SHAPE, READ WITH THE MODULE'S OWN EXCLUDED: the recorder is needed, has the draft
-    # guard as its only job-level `if:`, and is not excused by EXCLUDED.
+    # THE GOOD SHAPE, READ WITH THE MODULE'S OWN EXCLUDED: the recorder is needed, has the `pr_full`
+    # clause as its only job-level `if:`, and is not excused by EXCLUDED.
     got = module_findings(FIXTURE)
     ok(
         got == [],
@@ -595,8 +821,8 @@ jobs:
     # recorder that keeps its long `if:` while needed cannot slip through.
     red(
         "control: a needed recorder whose job-level if reads the record answers is a finding",
-        "  design-check-passed:\n    needs: [design-check]\n    if: ${{ !github.event.pull_request.draft }}",
-        "  design-check-passed:\n    needs: [design-check]\n    if: ${{ !github.event.pull_request.draft && github.event_name != 'push' }}",
+        "  design-check-passed:\n    needs: [scope, design-check]\n    if: @RECORDER@",
+        "  design-check-passed:\n    needs: [scope, design-check]\n    if: ${{ needs.scope.outputs.pr_full != 'false' && github.event_name != 'push' }}",
         "`design-check-passed` has the job-level `if:",
     )
     got = findings_for(FIXTURE, excluded={k: v for k, v in WANTED.items() if k != "ci-done"})
@@ -607,21 +833,81 @@ jobs:
     )
     red(
         "design-check's job-level if that reads needs outputs is a finding",
-        "  design-check:\n    needs: [ci-check]\n    if: ${{ !github.event.pull_request.draft }}",
-        "  design-check:\n    needs: [ci-check]\n    if: ${{ !cancelled() && needs.already-passed.outputs.skip != 'true' }}",
+        "  design-check:\n    needs: [scope, already-passed, browser-scope]\n    if: @HEAVY@",
+        "  design-check:\n    needs: [scope, already-passed, browser-scope]\n    if: ${{ !cancelled() && needs.already-passed.outputs.skip != 'true' }}",
         "`design-check` has the job-level `if:",
     )
     red(
         "a rollup not under always() is a finding",
-        "    if: ${{ always() && !github.event.pull_request.draft }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 5",
-        "    if: ${{ !github.event.pull_request.draft }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 5",
+        "if: @ROLLUP@",
+        "if: " + _ROLLUP.replace("always() && ", ""),
         "`all-jobs-passed` has the job-level `if:",
+    )
+    # WHICH FORM EACH JOB TAKES. The shared wiring rule passes each shape below, so this row is the
+    # only reader of them. Each finding names the job and the `if:` that job must carry.
+    red(
+        "the heavy form on the lint job `ci-static`, named in scope-skips, is a finding that names the lint form",
+        "  ci-static:\n    needs: [scope]\n    if: @LINT@",
+        "  ci-static:\n    needs: [scope]\n    if: @HEAVY@",
+        ("`ci-static`", _LINT),
+        also=(("@SKIPS@", skips_line(add=("ci-static",))),),
+    )
+    red(
+        "the lint form on the heavy job `ci-check`, dropped from scope-skips, is a finding that names the heavy form",
+        "  ci-check:\n    needs: [scope]\n    if: @HEAVY@",
+        "  ci-check:\n    needs: [scope]\n    if: @LINT@",
+        ("`ci-check`", _HEAVY),
+        also=(("@SKIPS@", skips_line(drop=("ci-check",))),),
+    )
+    red(
+        "a lint job with no job-level if is a finding that names the lint form",
+        "  records:\n    needs: [scope]\n    if: @LINT@\n",
+        "  records:\n    needs: [scope]\n",
+        ("`records`", _LINT),
+    )
+    red(
+        "the draft guard left on a lint job is a finding that names the lint form",
+        "  revert-guard:\n    needs: [scope]\n    if: @LINT@",
+        "  revert-guard:\n    needs: [scope]\n    if: @DRAFT@",
+        ("`revert-guard`", _LINT),
+    )
+    red(
+        "`always()` in place of `!cancelled()` on `design-check` is a finding that names the heavy form",
+        "  design-check:\n    needs: [scope, already-passed, browser-scope]\n    if: @HEAVY@",
+        "  design-check:\n    needs: [scope, already-passed, browser-scope]\n    if: ${{ always() && needs.scope.outputs.pr_full != 'false' }}",
+        ("`design-check`", _HEAVY),
+    )
+    red(
+        "`false &&` on the `queue-deferred` marker is one finding that names the job and its whole form",
+        "  queue-deferred:\n    needs: [scope]\n    if: @MARKER@",
+        "  queue-deferred:\n    needs: [scope]\n    if: " + _MARKER.replace("${{ ", "${{ false && "),
+        ("`queue-deferred`", _MARKER),
+        alone=True,
+    )
+    red(
+        "a job-level if on `scope` is a finding that names it: every stage answer comes from that job",
+        "  scope:\n    runs-on: ubuntu-latest",
+        "  scope:\n    if: @DRAFT@\n    runs-on: ubuntu-latest",
+        ("`scope`", "`if:"),
+    )
+    red(
+        "a rollup that skips a by-hand run is a finding that names the whole required `if:`",
+        "@ROLLUP@",
+        "${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && "
+        "(!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false'))) }}",
+        ("`all-jobs-passed`", _ROLLUP),
     )
     red(
         "a rollup whose with block passes no needs is a finding",
-        "        with:\n          needs: ${{ toJSON(needs) }}",
-        "        with:\n          other: ${{ toJSON(needs) }}",
+        "          needs: ${{ toJSON(needs) }}\n          workflow:",
+        "          other: ${{ toJSON(needs) }}\n          workflow:",
         "passes no `needs:`",
+    )
+    red(
+        "a rollup whose with block passes no workflow is a finding: the shared wiring rule would not run",
+        "          workflow: .github/workflows/checks.yml\n",
+        "",
+        ("`all-jobs-passed`", "workflow: .github/workflows/checks.yml"),
     )
     red(
         "a uses line inside a run body is not the rollup step (the body is blanked)",
@@ -704,8 +990,8 @@ jobs:
     )
     red(
         "a needed job whose job-level if is a multi-line block is a finding",
-        "  records:\n    if: ${{ !github.event.pull_request.draft }}",
-        "  records:\n    if: >-\n      ${{ !github.event.pull_request.draft }}",
+        "  records:\n    needs: [scope]\n    if: @LINT@",
+        "  records:\n    needs: [scope]\n    if: >-\n      @LINT@",
         "`records` has the job-level `if:",
     )
     # CONTINUE-ON-ERROR HIDES A FAILURE FROM THE ROLLUP. A failed step or job that cannot fail its
@@ -713,8 +999,8 @@ jobs:
     # the rollup itself. `continue-on-error: false` is the default and is not one.
     red(
         "continue-on-error on a needed job is a finding that names it",
-        "  ci-static:\n    if: ${{ !github.event.pull_request.draft }}",
-        "  ci-static:\n    if: ${{ !github.event.pull_request.draft }}\n    continue-on-error: true",
+        "  ci-static:\n    needs: [scope]\n    if: @LINT@",
+        "  ci-static:\n    needs: [scope]\n    if: @LINT@\n    continue-on-error: true",
         "continue-on-error",
     )
     red(
@@ -725,8 +1011,8 @@ jobs:
     )
     red(
         "continue-on-error on the all-jobs-passed job is a finding that names it",
-        "    timeout-minutes: 5\n    steps:\n      - uses: swlshiv/claude-settings/actions/all-jobs-passed@@PIN@",
-        "    timeout-minutes: 5\n    continue-on-error: true\n    steps:\n      - uses: swlshiv/claude-settings/actions/all-jobs-passed@@PIN@",
+        "    timeout-minutes: 5\n    steps:",
+        "    timeout-minutes: 5\n    continue-on-error: true\n    steps:",
         "continue-on-error",
     )
     red(
@@ -736,8 +1022,8 @@ jobs:
         "continue-on-error",
     )
     got = findings_for(FIXTURE.replace(
-        "  ci-static:\n    if: ${{ !github.event.pull_request.draft }}",
-        "  ci-static:\n    if: ${{ !github.event.pull_request.draft }}\n    continue-on-error: false",
+        fill("  ci-static:\n    needs: [scope]\n    if: @LINT@"),
+        fill("  ci-static:\n    needs: [scope]\n    if: @LINT@\n    continue-on-error: false"),
         1,
     ))
     ok(
@@ -762,14 +1048,14 @@ jobs:
     )
     red(
         "continue-on-error as an expression on a needed job is a finding",
-        "  ci-static:\n    if: ${{ !github.event.pull_request.draft }}",
-        "  ci-static:\n    if: ${{ !github.event.pull_request.draft }}\n    continue-on-error: ${{ matrix.x }}",
+        "  ci-static:\n    needs: [scope]\n    if: @LINT@",
+        "  ci-static:\n    needs: [scope]\n    if: @LINT@\n    continue-on-error: ${{ matrix.x }}",
         "continue-on-error",
     )
     red(
         "continue-on-error quoted as 'true' on a needed job is a finding",
-        "  records:\n    if: ${{ !github.event.pull_request.draft }}",
-        "  records:\n    if: ${{ !github.event.pull_request.draft }}\n    continue-on-error: 'true'",
+        "  records:\n    needs: [scope]\n    if: @LINT@",
+        "  records:\n    needs: [scope]\n    if: @LINT@\n    continue-on-error: 'true'",
         "continue-on-error",
     )
     got = findings_for(FIXTURE.replace(

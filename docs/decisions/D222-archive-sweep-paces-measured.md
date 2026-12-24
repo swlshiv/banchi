@@ -44,8 +44,8 @@ guessing this entry exists to replace.
 ### One backoff, then a clean stop
 
 On the first throttle signal this pass, `cli/cmd_pricearchive.py:_sweep` rebuilds its
-`Market` at the newly measured pace. It keeps going. If the very next chunk is also
-throttled, the press stops there. It does not hammer a host that has already refused it
+`Market` at the newly measured pace. It keeps going. If a later chunk is throttled
+too, the press stops there. It does not hammer a host that has already refused it
 twice at two paces. Every chunk already committed stays committed
 (D224). The measured pace is saved to `throttle-pace.json`, beside the
 market cache. The next press starts from real evidence, not the naive constant.
@@ -95,6 +95,18 @@ actually runs on.
 re-running" from run 2 alone. Run 3 is the disproof, in this same entry. Do not read the
 backoff's mid-pass failure as proof the mechanism does not work. It worked as designed. It
 stopped a pass it could not rescue. The rescue is the next press.
+
+### The delay has a ceiling, and comes down after a clean pass
+
+`measured_pace` doubles an interval that already holds the last delay, so throttled nights
+compound, and the sweep holds the refresh lock all the time it reads. Two bounds stop that.
+
+- The saved delay is never more than `PACE_CEILING_SECONDS` (2.0s), over twice the 0.82s that
+  run 3 proved. `measured_pace` and `load_pace` both hold it.
+- A pass with no throttle that does not end 1, and that sent `PACE_EASE_AFTER_REQUESTS` (300)
+  requests or more, saves the delay it started at times `PACE_EASE_FACTOR` (0.9), never below
+  the default (`pipeline/pricearchive.py` `eased_pace`). The step is small because 0.15s is
+  already known to be too fast. A pass with little or nothing to read changes nothing.
 
 ### What this does not touch
 

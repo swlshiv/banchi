@@ -158,6 +158,12 @@ transport is then a better source behind a control that already exists. The alte
 an ingest route that no human can reach, whose Done is satisfiable without a screen. That is
 the failure this repo keeps recording.
 
+**What the paste takes.** TCGplayer's own field names read as other names for this repo's
+(`app/src/orderPaste.ts`), and only the listed facts cross. A date is stored as a UTC stamp. A
+stamp that ends in `Z` or `+00:00` is kept as written. A stamp with another offset is converted to
+UTC. A bare date or a time with no zone is read as US Central. Any other shape refuses that order
+(`store/clock.py` `utc_stamp`). An order number on two entries of one post stores neither.
+
 **Unmeasured:** whether a real marketplace's pasted JSON survives the projection.
 `app/tests/orders.spec.ts` drives the paste against a stubbed `POST /orders/ingest`, which
 proves the projection and nothing more.
@@ -250,8 +256,9 @@ listing count, so a replay is a no-op. D63 makes that true by construction, beca
 `shippingAddress.recipientName` and never the street. Address, email, payment and the transaction breakdown are excluded at an
 allowlist (`project_summary`, `project_order`). `POST /orders/names` writes names for orders
 that the ledger already knows, from search summaries alone. `fetch_open_orders` already parses
-`buyerName` off every summary, so a names-only pass costs zero detail calls, and `/orders/fetch`
-keeps its `writes_nothing` contract.
+`buyerName` off every summary, so a names-only pass costs zero detail calls. `/orders/fetch`
+stores no order and no name. The one thing it may write is the time of a complete sync that
+brought no order.
 
 **It is two calls, and that is not an optimization failure.** The search result carries no
 per-line SKU. Only the order detail does, as `products[].skuId`. The SKU is the join key

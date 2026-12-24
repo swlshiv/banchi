@@ -69,8 +69,13 @@ LOCK_POLL_SECONDS = 0.05
 _lock_waited = threading.local()
 
 
-def lock_wait_reset() -> None:
+def lock_wait_reset(spent: float = 0.0) -> None:
+    """Start this thread's count of store-lock waits. `spent` is what the request already waited for
+    its turn: its FIRST wait for the store lock is that much shorter, so the two make one limit. A later
+    wait keeps its whole timeout, because by then the request may have done what cannot be done again (a
+    send that has reached the marketplace still has its receipt to write)."""
     _lock_waited.seconds = 0.0
+    _lock_waited.spent = spent
 
 
 def lock_wait_seconds() -> float:
@@ -194,6 +199,9 @@ def exclusive(directory: Path, timeout: float = LOCK_TIMEOUT_SECONDS, *, name: s
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / name
     handle = open(path, "a+")  # noqa: SIM115 — the flock lives as long as this fd stays open
+    if name == LOCK_NAME and timeout > 0:
+        timeout = max(0.0, timeout - getattr(_lock_waited, "spent", 0.0))
+        _lock_waited.spent = 0.0
     began = time.monotonic()
     deadline = began + timeout
     try:
@@ -209,7 +217,7 @@ def exclusive(directory: Path, timeout: float = LOCK_TIMEOUT_SECONDS, *, name: s
                 if time.monotonic() > deadline:
                     _lock_waited.seconds = lock_wait_seconds() + (time.monotonic() - began)
                     raise LockTimeout(
-                        f"{path} is locked by another process after {timeout}s — the "
+                        f"{path} is locked by another process after {timeout:.0f}s — the "
                         f"capture server holds this lock while it writes. Retry, or stop it."
                     ) from exc
                 time.sleep(LOCK_POLL_SECONDS)

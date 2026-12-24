@@ -126,7 +126,7 @@ def sku_row(match, game: str, bucket: str, listing: Optional[dict]) -> dict:
             "low_with_shipping": cell(match.row, tcgcsv.LOW_WITH_SHIPPING_COLUMN),
             "now": cell(match.row, tcgcsv.PRICE_COLUMN),
         },
-        "presets": pricing.preset_prices(match.row),
+        "presets": pricing.preset_prices(match.row, match.threshold),
         "rule_price": None if match.list_price is None else str(match.list_price),
         # The first copy in box-walk order and how many there are — the
         # representative photograph, named rather than picked silently, and

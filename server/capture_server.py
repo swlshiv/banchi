@@ -352,10 +352,11 @@ from pipeline import walkplan  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as cli_runs  # noqa: E402
 from server import match  # noqa: E402
-from store import Store, db, files, master, numbers, photos, queues  # noqa: E402
+from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
+from store import submissions as submission_store  # noqa: E402
 
 # The pipeline seam, in its own module because it is the one part of this server that can
 # cause money to be spent — see its header for what replaced the promise this file's own
@@ -528,6 +529,9 @@ NOT_A_CHANGE_POSTS = (
     "/orders/walk-plan",
     "/inventory/copies",
 )
+# Those of the above that write the store, so they take a write slot. They still mark no activity: the
+# app starts a live check on a timer, as well as on the "Check what is live" press.
+WRITING_NOT_A_CHANGE_POSTS = ("/pipeline/live-check",)
 ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS")
 
 # The Vite dev server (`make dev`), on both spellings of this machine. Two entries and not
@@ -4765,6 +4769,8 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # answer and often a queue entry, and a card whose identification FAILED —
         # `identification_failed`, `card_not_detected` — queues while still `captured`.
         review_deleted, parked_deleted, cache_deleted = _drop_from_stores(snapshot, key)
+        # Undo moves no other card, so it is allowed under a paid read: the claim lets this place go.
+        snapshot.submissions.drop_keys([key], submission_store.BY_OPERATOR)
 
         photo_deleted = _unlink(photo)
         sidecar_deleted = _unlink(sidecar)
@@ -4966,6 +4972,16 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 "retirement, or leave the gap.",
             )
         movers.sort()
+        # The removed card and every card that would slide must be out of every paid read.
+        aimed = bool(snapshot.submissions.overlap([key]))
+        _refuse_being_read(
+            snapshot,
+            [key] + [other_key for _at, other_key, _other in movers],
+            join.said_place(inventory, box, index) if aimed
+            else f"A card behind {join.said_place(inventory, box, index)}",
+            "Delete this card",
+            "deleted",
+        )
 
         # ------------------------------------------------------------------- the files
         # THE RENUMBER MOVES NO FILE, AND THIS IS THE PAYOFF
@@ -5119,6 +5135,29 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     }
 
 
+def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, nothing: str) -> None:
+    """Refuse `card_being_read` when a live paid run holds any of `keys` (D174).
+
+    A move, a removal or a box delete takes a held card off its place, and a re-shoot replaces the
+    photograph that is being paid for. Call it inside the write, before any file is touched.
+    """
+    held = snapshot.submissions.overlap(keys)
+    if not held:
+        return
+    # Runs draws no Release control while a claim's process is alive, so the way out names it only after.
+    live = [sub for sub, _ in held if submission_store.holder_alive(sub)]
+    runs_named = ", ".join(sub.run or sub.receipt for sub in live or [sub for sub, _ in held])
+    if live:
+        why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
+    else:
+        claim = "claim" if len(held) == 1 else "claims"
+        why = (
+            f"{subject} is held by a paid run ({runs_named}) whose read stopped before it finished. "
+            f"To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
+        )
+    raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
+
+
 def _move_one(
     snapshot,
     inventory: master.Inventory,
@@ -5179,20 +5218,8 @@ def _move_one(
             "card_moved",
             f"{join.said_place(inventory, box, index)} was already moved to {card.moved_to}. Use the card at {card.moved_to} instead.",
         )
-    # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174). The claim holds this
-    # key, and the batch writes its answer onto that key when it lands. Moved, the key is a
-    # tombstone: the answer lands there and the card stays unidentified, with the money
-    # spent. `Submissions.overlap` is the check every paid press already makes.
-    held = snapshot.submissions.overlap([key])
-    if held:
-        runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_being_read",
-            f"{join.said_place(inventory, box, index)} is being read by a paid run "
-            f"({runs_named}). Move it after that reading lands, or release the claim on "
-            f"Runs first. Nothing was moved.",
-        )
+    # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
+    _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
     tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
     new_key = transplant.key
@@ -5337,6 +5364,10 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
             "move_built_on",
             f"This move can no longer be undone: {why}. Move the card back instead.",
         )
+    # The undo takes the card off its new key, so a paid read of either key holds it (D262, D174).
+    _refuse_being_read(
+        snapshot, [key, new_key], "The card this undo would move back", "Undo the move", "put back"
+    )
     try:
         restored, new_key = inventory.unmove_card(
             key, sections_at_move=_arrival_layout(store, key, new_key)
@@ -5752,15 +5783,20 @@ def _cross(
     return block, pairs
 
 
+def _open_order_keys(owing: Iterable[order_store.OrderRecord]) -> Set[str]:
+    """Which of `Ledger.unfulfilled`'s orders the screen draws as open: not in a terminal status (D63)."""
+    return {record.key for record in owing if not order_store.is_terminal_status(record.status)}
+
+
 def _owed_line(snapshot, moved: Dict[str, str]) -> Optional[str]:
     """How many of the moved cards open orders want, as one sentence, or None for none.
 
     `moved` is `{cid: sku}` of the cards that moved. `walkplan.demand` is the one reading of
     what open orders still owe per SKU, and a copy is fungible (D212), so the count is, per
-    SKU, the lesser of the copies moved and the copies owed. An open order is one the Orders
-    screen draws as open: owing copies and not in a terminal status."""
+    SKU, the lesser of the copies moved and the copies owed. An open order is
+    `_open_order_keys`'s."""
     ledger = snapshot.ledger
-    keys = [r.key for r in ledger.unfulfilled() if not order_store.is_terminal_status(r.status)]
+    keys = sorted(_open_order_keys(ledger.unfulfilled()))
     wanted = {w.sku: w.wanted for w in walkplan.demand(ledger, keys)}
     held: Dict[str, int] = {}
     for sku in moved.values():
@@ -6386,14 +6422,7 @@ def do_undo_section_move(payload: dict) -> dict:
         # card off its new key and gives it back its old one. A claim on either key would see
         # its answer land on the wrong record, so the undo refuses, as the move itself does.
         touched_keys = [key for pair in undo.get("pairs") or [] for key in pair[:2]]
-        held = snapshot.submissions.overlap(touched_keys)
-        if held:
-            runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
-            raise BadRequest(
-                HTTPStatus.CONFLICT, "card_being_read",
-                f"A paid run ({runs_named}) is reading a card this undo would move back. "
-                f"Undo it after that reading lands. Nothing was put back.",
-            )
+        _refuse_being_read(snapshot, touched_keys, "A card this undo would move back", "Undo it", "put back")
         for tomb_key, new_key, state, state_at, photo in undo.get("pairs") or []:
             arrived = inventory.cards[new_key]
             tomb = inventory.cards[tomb_key]
@@ -6922,6 +6951,13 @@ def do_delete_box(box: int) -> dict:
         # (D259).
         _, _view = join.box_view(inventory, box)
         holds = list(inventory.records_in(box))
+        _refuse_being_read(
+            snapshot,
+            [card_key for _at, card_key, _card in holds],
+            f"A card in {inventory.box_title(box)}",
+            "Delete the box",
+            "deleted",
+        )
         # D134: a departed record (sold, retired, moved) no longer blocks — it is buried below.
         # Only the ON-HAND copies can leave a listing short, SUMMED PER SKU: two copies of one
         # SKU do not fit in one unsent copy (D147).
@@ -11368,6 +11404,9 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
                 )
 
         previous_capture_id = card.capture_id
+        # A new photograph under a paid read would take the old one's answer. The same id is a replay.
+        if capture_id != previous_capture_id:
+            _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Re-shoot it", "replaced")
 
         # A BACKGROUND-READER ROW HOLDS THE DIGEST OF BYTES THAT ARE ABOUT TO EXIST NOWHERE, so it
         # goes in the same transaction as the new photograph, and the reader reads the new one.
@@ -14159,11 +14198,7 @@ def do_orders(images: Optional["stockimages.StockImages"] = None) -> dict:
     # An unrecognised status changes nothing: `is_terminal_status` answers `False` for it,
     # so the order stays exactly as open as `unfulfilled` alone would have made it.
     unfulfilled = ledger.unfulfilled()  # once per request (D88: one snapshot, reused)
-    open_keys = {
-        record.key
-        for record in unfulfilled
-        if not order_store.is_terminal_status(record.status)
-    }
+    open_keys = _open_order_keys(unfulfilled)
     # WHAT IS RESOLVED IS A DIFFERENT, WIDER SET AS OF 2026-09-16, AND THE OLD TERMINAL
     # EXCLUSION FROM RESOLUTION IS GONE. It existed only to stop a Canceled or
     # already-Shipped order from competing for a physical copy a live order needed — D113's
@@ -14609,14 +14644,16 @@ def do_order_walk_plan(payload: dict) -> dict:
     }
 
 
-def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
-    """One line of a pasted order. `_reject_unknown` FIRST, before a value is read."""
-    where = f"line {line_at} of order {order_at}"
+def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.OrderLine:
+    """One line of a pasted order. `_reject_unknown` FIRST, before a value is read.
+
+    `order` names the order inside a sentence. `unwritten` closes a refusal of the whole post."""
+    where = f"Line {line_at} of {order}"
     if not isinstance(raw, dict):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} is not an object. A line is "
+            f"{where} is not an object. A line is "
             f"{{\"sku\": …, \"quantity\": …}} plus whatever else the feed said.",
         )
     _reject_unknown(raw, ORDER_INGEST_LINE_FIELDS)
@@ -14630,7 +14667,7 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} carries {sku!r} as its sku; send the TCGplayer Id as a "
+            f"{where} carries {sku!r} as its sku; send the TCGplayer Id as a "
             f"string or a number.",
         )
     sku = str(sku).strip()
@@ -14638,8 +14675,8 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} carries a blank sku, so there is no way to find the card "
-            f"it wants. Nothing was written.",
+            f"{where} carries a blank sku, so there is no way to find the card "
+            f"it wants.{unwritten}",
         )
 
     quantity = raw.get("quantity")
@@ -14647,9 +14684,8 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
-            f"{where.capitalize()} wants {quantity!r} copies; send a whole number of at "
-            f"least 1. A float refuses rather than being rounded — half a card is a paste "
-            f"that went wrong upstream.",
+            f"{where} wants {quantity!r} copies; send a whole number of at "
+            f"least 1. A fraction is refused rather than rounded.",
         )
 
     # VALIDATED HERE EVEN THOUGH `store/orders.py` LEAVES IT UNVALIDATED ON PURPOSE. That
@@ -14664,13 +14700,13 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "line_kind_invalid",
-            f"{where.capitalize()} declares kind {kind!r}. The kinds this repo resolves are "
+            f"{where} declares kind {kind!r}. The kinds this repo resolves are "
             f"{', '.join(order_engine.LINE_KINDS)}, and a line may omit it — omitted means "
             f"the feed said nothing, which resolves as "
-            f"{order_engine.LINE_KIND_SINGLE}. Nothing was written.",
+            f"{order_engine.LINE_KIND_SINGLE}.{unwritten}",
         )
 
-    said = f"{where.capitalize()} carries a value this route cannot store verbatim."
+    said = f"{where} carries a value this route cannot store verbatim."
     return order_store.OrderLine(
         sku=sku,
         quantity=quantity,
@@ -14684,13 +14720,33 @@ def _ingest_line(order_at: int, line_at: int, raw) -> order_store.OrderLine:
     )
 
 
-def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
-    """One pasted order. `_reject_unknown` FIRST — that call is the PII backstop."""
+def _posted_name(order_at: int, entry) -> str:
+    """What a refusal calls one posted order: its number, or its place where it has none. A screen
+    leaves refused entries out of its post, so a place alone can point at another order."""
+    number = entry.get("number") if isinstance(entry, dict) else None
+    if isinstance(number, str) and number.strip():
+        return f"order {number.strip()}"
+    return f"order {order_at}"
+
+
+def _ingest_record(order_at: int, raw, named: Optional[str] = None) -> order_store.OrderRecord:
+    """One pasted or fetched order. `_reject_unknown` FIRST — that call is the PII backstop.
+
+    A refusal names the order (`_posted_name`) and says nothing was written. `named` is what to
+    call it instead, with nothing about the rest of the post: "this order" beside a number the
+    screen already says, or its name in a list of refused orders.
+
+    `placed_at` comes out as a UTC stamp (`clock.utc_stamp`), because it is sorted and compared
+    as text."""
+    name, unwritten = _posted_name(order_at, raw), " Nothing was written."
+    if named is not None:
+        name, unwritten = named, ""
+    opens = name[0].upper() + name[1:]  # never `capitalize()`: it lowers the number
     if not isinstance(raw, dict):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "order_invalid",
-            f"Order {order_at} is not an object. Send "
+            f"{opens} is not an object. Send "
             f"{{\"source\": …, \"number\": …, \"lines\": [...]}}.",
         )
     _reject_unknown(raw, ORDER_INGEST_ORDER_FIELDS)
@@ -14699,18 +14755,28 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         raw,
         "source",
         "source_required",
-        f"Order {order_at} names no `source` — the marketplace it came from, e.g. "
+        f"{opens} names no `source` — the marketplace it came from, e.g. "
         f"TCGplayer. It is half of the key this order is stored under.",
     )
     number = _order_text(
         raw,
         "number",
         "number_required",
-        f"Order {order_at} names no `number` — the order's own identifier at that "
+        f"{opens} names no `number` — the order's own identifier at that "
         f"marketplace. It is the other half of the key.",
     )
-    said = f"Order {order_at} carries a value this route cannot store verbatim."
+    said = f"{opens} carries a value this route cannot store verbatim."
     placed_at = _order_optional_text(raw, "placed_at", "order_invalid", said)
+    if placed_at is not None:
+        stamp = clock.utc_stamp(placed_at)
+        if stamp is None:
+            raise BadRequest(
+                HTTPStatus.BAD_REQUEST,
+                "order_invalid",
+                f"{opens} has a date that cannot be read: {placed_at!r}. A date is read as "
+                f"YYYY-MM-DD, with or without a time.{unwritten}",
+            )
+        placed_at = stamp
     status = _order_optional_text(raw, "status", "order_invalid", said)
     # THE TWO FACTS ABOUT A PERSON THIS ROUTE WILL STORE (D193): the buyer's name and the
     # name on the parcel. Read through the same optional-text helper as `status` — a display
@@ -14725,7 +14791,8 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "lines_required",
-            f"Order {order_at} has no lines, so nobody could pick it. It was refused rather than stored empty.",
+            f"{opens} has no lines, so nobody could pick it. It was refused rather than stored "
+            f"empty.",
         )
 
     # THE KEY IS COMPOSED BEFORE ANYTHING IS WRITTEN so a bad one refuses by name rather
@@ -14735,9 +14802,10 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
     try:
         order_store.order_key(source, number)
     except order_store.BadOrderKey as exc:
-        raise BadRequest(
-            HTTPStatus.BAD_REQUEST, "order_key_invalid", str(exc)
-        ) from None
+        # The key's own words stand only for a post of one, where the screen keeps them behind its
+        # plain sentence.
+        why = str(exc) if named is None else f"An order source cannot contain a colon, and the source of {name} does."
+        raise BadRequest(HTTPStatus.BAD_REQUEST, "order_key_invalid", why) from None
 
     return order_store.OrderRecord(
         source=source,
@@ -14746,8 +14814,62 @@ def _ingest_record(order_at: int, raw) -> order_store.OrderRecord:
         status=status,
         buyer=buyer,
         ship_to=ship_to,
-        lines=[_ingest_line(order_at, at, line) for at, line in enumerate(lines, start=1)],
+        lines=[
+            _ingest_line(name, at, line, unwritten) for at, line in enumerate(lines, start=1)
+        ],
     )
+
+
+def _posted_key(entry) -> Optional[str]:
+    """The key one posted entry would be stored under, or None where it has none."""
+    if not isinstance(entry, dict):
+        return None
+    source, number = entry.get("source"), entry.get("number")
+    if not isinstance(source, str) or not isinstance(number, str):
+        return None
+    try:
+        return order_store.order_key(source, number)
+    except order_store.BadOrderKey:
+        return None
+
+
+def _refused_post(
+    bad: List[Tuple[int, object, BadRequest]], repeats: List[dict]
+) -> BadRequest:
+    """The refusal of a post with no order to store: it names each one. One bad order keeps its own
+    words. A code is kept only where every order shares it, since a screen words some codes."""
+    if len(bad) == 1 and not repeats:
+        return bad[0][2]
+    words: List[str] = []
+    codes: Set[str] = set()
+    for at, entry, refused in bad:
+        try:
+            _ingest_record(at, entry, _posted_name(at, entry))
+        except BadRequest as exc:
+            refused = exc
+        words.append(str(refused))
+        codes.add(refused.code)
+    for entry in repeats:
+        words.append(
+            f"Order {entry['number'].strip()} is listed more than once, so leave one entry with all of its cards."
+        )
+        codes.add("order_repeated")
+    return BadRequest(
+        HTTPStatus.BAD_REQUEST,
+        codes.pop() if len(codes) == 1 else "orders_refused",
+        f"{' '.join(words)} Nothing was written.",
+    )
+
+
+def _unread_order(ledger: order_store.Ledger, entry: object, reason: str) -> dict:
+    """One row of `unread` for a posted entry that is not stored. `held` when the ledger already has
+    that order. The screen says the number itself, so `reason` says only the cause."""
+    posted = entry if isinstance(entry, dict) else {}
+    source, number = str(posted.get("source") or ""), str(posted.get("number") or "")
+    if not number:
+        reason = f"{reason} Nothing from this order was stored."
+    held = ledger.find(source, number) is not None
+    return {"source": source, "number": number, "reason": reason, "held": held}
 
 
 def do_order_ingest(payload: dict) -> dict:
@@ -14763,8 +14885,15 @@ def do_order_ingest(payload: dict) -> dict:
     A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE. `ingest` compares the feed-owned
     content, carries `first_seen` across, and stamps `changed_at` only where something
     actually moved — so `orders.json`, `inventory.json` and `history.jsonl` are all
-    unchanged and the report says `unchanged`. There is deliberately no `last_synced_at`:
-    one would move on every press and make the second press write.
+    unchanged and the report says `unchanged`. A paste records no sync time either: only the
+    store of a complete fetch does (`_note_order_sync`).
+
+    EACH ORDER IS STORED ON ITS OWN. One that cannot be read or held is named in `unread`
+    (`{source, number, reason, held}`, `held` when the ledger already has that order) and the rest
+    are stored; `keys` names the stored ones. With none readable the post is refused.
+
+    AN ORDER ON TWO ENTRIES IS STORED FROM NEITHER, compared by its folded key, because the second
+    would replace the first one's cards. Its lines are not joined. A fetch never sends one twice.
 
     EVERY LEVEL IS ALLOWLISTED BEFORE IT IS READ. The three tuples are the PII backstop and
     their comment has the argument: an unprojected paste carrying `shippingAddress` or
@@ -14794,17 +14923,69 @@ def do_order_ingest(payload: dict) -> dict:
             f"Paste what is open.",
         )
 
-    records = [_ingest_record(at, entry) for at, entry in enumerate(raw, start=1)]
-
-    with Store().write() as snapshot:
+    keys = [_posted_key(entry) for entry in raw]
+    repeated = {key for key, times in Counter(keys).items() if key is not None and times > 1}
+    repeats: Dict[str, dict] = {}  # the first entry of each repeated order
+    records: List[order_store.OrderRecord] = []
+    bad: List[Tuple[int, object, BadRequest]] = []
+    for at, (key, entry) in enumerate(zip(keys, raw), start=1):
+        if key in repeated:
+            repeats.setdefault(key, entry)
         try:
-            report = snapshot.ledger.ingest(records)
-        except order_store.DuplicateOrderLine as exc:
-            # A 409 rather than a 400 on this file's standing rule: the request was
-            # well-formed and lost to something the STORE knows — fulfilment is keyed by
-            # SKU, so two lines sharing one would make "how many have we pulled" a question
-            # with two answers. Its own message says that, so it is answered with its text.
-            raise BadRequest(HTTPStatus.CONFLICT, "duplicate_line", str(exc)) from None
+            record = _ingest_record(at, entry)
+        except BadRequest as exc:
+            # The PII allowlist refuses the whole post; anything else is that order's own.
+            if exc.code == "field_not_settable":
+                raise
+            if key not in repeated:
+                bad.append((at, entry, exc))
+        else:
+            if key not in repeated:
+                records.append(record)
+    if not records:
+        raise _refused_post(bad, list(repeats.values()))
+
+    global _orders_awaiting_store
+    report = order_store.IngestReport()
+    stored: List[str] = []
+    unread: List[dict] = []
+    with Store().write() as snapshot:
+        for at, raw_order, refused in bad:
+            try:  # read again, for the words that are true beside stored orders
+                _ingest_record(at, raw_order, "this order")
+            except BadRequest as exc:
+                refused = exc
+            unread.append(_unread_order(snapshot.ledger, raw_order, str(refused)))
+        for entry in repeats.values():
+            unread.append(
+                _unread_order(
+                    snapshot.ledger,
+                    entry,
+                    "It is listed more than once, so no entry for it was stored. Leave one entry "
+                    "with all of its cards, then read the paste again.",
+                )
+            )
+        for record in records:
+            try:
+                one = snapshot.ledger.ingest([record])
+            except order_store.DuplicateOrderLine:
+                # Fulfilment is keyed by SKU, so two lines sharing one would make "how many
+                # have we pulled" a question with two answers. It raises before it writes.
+                unread.append(
+                    _unread_order(
+                        snapshot.ledger,
+                        {"source": record.source, "number": record.number},
+                        "It lists the same card on two lines.",
+                    )
+                )
+                continue
+            report.added += one.added
+            report.changed += one.changed
+            report.unchanged += one.unchanged
+            stored.append(record.key)
+        if _orders_awaiting_store is not None and _orders_awaiting_store <= set(stored):
+            snapshot.ledger.record_sync()
+            _orders_awaiting_store = None
 
     return {
         "added": report.added,
@@ -14813,8 +14994,31 @@ def do_order_ingest(payload: dict) -> dict:
         "total": report.total,
         "wrote_nothing": report.wrote_nothing,
         "summary": report.summary,
-        "keys": [record.key for record in records],
+        "keys": stored,
+        "unread": unread,
     }
+
+
+#: The order keys a complete fetch answered and nothing has stored yet, or None. In the process
+#: and not the store: losing it on a restart only leaves the last sync reading older.
+_orders_awaiting_store: Optional[FrozenSet[str]] = None
+
+
+def _note_order_sync(result: "order_transport.FetchResult", every_status: bool) -> None:
+    """Record a successful order sync (`Ledger.record_sync`), now or once its orders are stored.
+
+    Successful is every status, nothing left past the cap and nothing unread: a sale this press
+    did not bring in must not read as synced. A fetch with no new orders is recorded at once.
+    """
+    global _orders_awaiting_store
+    complete = every_status and result.remaining == 0 and not result.unread
+    keys = frozenset(
+        order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"]) for order in result.orders
+    )
+    _orders_awaiting_store = keys if complete and keys else None
+    if complete and not keys:
+        with Store().write() as snapshot:
+            snapshot.ledger.record_sync()
 
 
 def _known_orders(ledger: order_store.Ledger) -> Dict[str, str]:
@@ -14861,7 +15065,8 @@ def do_order_fetch(payload: dict) -> dict:
     cause a charge is still `POST /pipeline/identify`, and it is still named for it. This is
     a READ against `order-management-api.tcgplayer.com` with the session cookie already in
     `.env` — the same account session `server/tcg_export.py` uses one host over — and it
-    writes nothing: no card state, no listing count, no run directory, not even the ledger.
+    writes no card state, no listing count, no run directory and no order. The one thing it
+    may write is the time of a successful sync that brought no order (`_note_order_sync`).
 
     TWO PRESSES SINCE D91, BECAUSE ONE PRESS NEVER WORKED HERE. Measured 2026-09-02 on the
     owner's account: `LastThreeMonths` holds 370 orders against a detail cap of 100, and every
@@ -14871,13 +15076,16 @@ def do_order_fetch(payload: dict) -> dict:
         {"preview": true, "range"?}
             -> {range, total, by_status: [{status, count, known}], writes_nothing: true}
         {"statuses": [...] | "all_statuses": true, "skip_known"?, "range"?}
-            -> {orders: [...], matched, skipped_known, detailed, remaining, names: [...]}
+            -> {orders: [...], matched, skipped_known, detailed, remaining, names: [...],
+                unread: [{source, number, reason, held, remedy?}]}
 
     The preview walks the search pages — one request per 25 orders, NO detail call — and
     counts the window by the status STRING the wire returned, verbatim; `known` beside each is
-    how many of those the ledger already holds at that status. The fetch details only the
-    statuses the operator ticked, skips what the ledger holds unchanged when `skip_known` is
-    set, details at most the transport's cap, and reports `remaining` for the next press. No
+    how many of those the ledger already holds at that status. The fetch details new orders at
+    the statuses the operator ticked and every held order whose status moved, skips what the
+    ledger holds unchanged when `skip_known` is set (else reads it after those), details at most
+    the transport's cap, reports `remaining` for the next press, and names in `unread` each
+    order it could not read. No
     vocabulary is coded here: the strings on the wire are the strings on the screen, and which
     of them mean "needs picking" is the operator's to say.
 
@@ -14898,7 +15106,7 @@ def do_order_fetch(payload: dict) -> dict:
     on `orders[]` and an ordinary `POST /orders/ingest` writes it, the same as `status` or
     `placed_at`. The steady-state press — nothing changed, everything already named —
     answers `names: []`, which is what makes looping this body safe to repeat: a press that
-    changed nothing costs one round of search pages and writes nothing anywhere.
+    changed nothing costs one round of search pages and writes at most the time of the sync.
 
     `orders` IS STILL EXACTLY WHAT `POST /orders/ingest` ACCEPTS. The client forwards that
     array and nothing else — `ingestOrders(found.orders)` — so the counts beside it reach no
@@ -14978,12 +15186,9 @@ def do_order_fetch(payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.BAD_REQUEST,
                 "statuses_required",
-                "Send statuses: [...] — the strings the preview answered, ticked — or "
-                "all_statuses: true for every order in the window, or preview: true to see "
-                "them first. Since D91 a fetch details only the statuses you asked for: this "
-                "account's window alone holds hundreds of orders, and one press taking all "
-                "of them is what never worked without a cap on the DETAIL calls, which "
-                "all_statuses still respects.",
+                "Send the statuses to fetch, or the flag for every status, or the preview flag "
+                "to see them first. A fetch brings new orders only at the statuses sent, and "
+                "every held order whose status moved.",
             )
         if len(statuses) > ORDER_FETCH_STATUS_LIMIT:
             raise BadRequest(
@@ -14995,13 +15200,14 @@ def do_order_fetch(payload: dict) -> dict:
         wanted_statuses = statuses
 
     ledger = Store().read().ledger
-    known = _known_orders(ledger) if skip_known else None
+    known = _known_orders(ledger)
     try:
         result = order_transport.fetch_open_orders(
-            wanted, statuses=wanted_statuses, known=known
+            wanted, statuses=wanted_statuses, known=known, skip_known=skip_known
         )
     except order_transport.FetchRefusal as exc:
         raise BadRequest(HTTPStatus.BAD_REQUEST, exc.code, exc.message) from None
+    _note_order_sync(result, every_status=wanted_statuses is None)
 
     # THE SECOND, NARROWER FILTER (see `_known_buyers`'s docstring). The transport already
     # excludes an order it is about to detail — that one's `buyer` rides on `orders[]`
@@ -15053,6 +15259,16 @@ def do_order_fetch(payload: dict) -> dict:
             }
             for entry in names
         ],
+        "unread": [
+            {
+                "source": ORDER_FETCH_SOURCE,
+                "number": entry["orderNumber"],
+                "reason": entry["reason"],
+                "held": str(entry["orderNumber"]).strip().casefold() in known,
+                **({"remedy": entry["remedy"]} if "remedy" in entry else {}),
+            }
+            for entry in result.unread
+        ],
     }
 
 
@@ -15061,9 +15277,8 @@ def do_order_names(payload: dict) -> dict:
     holds. FREE, and it creates nothing (D193).
 
     THIS IS NOT `/orders/ingest` WIDENED, AND THE CHOICE IS NAMED RATHER THAN DEFAULTED TO.
-    `POST /orders/fetch`'s own docstring calls itself `writes_nothing` in three places this
-    file's own audit reads, and widening it to write would make that claim false for the one
-    caller that happened to send `names`. `/orders/ingest` was the other candidate and its
+    `POST /orders/fetch` stores no order and no name (the one thing it may write is the time of
+    a sync), and writing names there would change that. `/orders/ingest` was the other candidate and its
     `lines_required` refusal is load-bearing — an order with no lines is refused as nothing
     a picker can act on — so a names-only payload would either have to fabricate lines or
     carry a body shape `_ingest_record` was never asked to read. A third, narrow route
@@ -15754,6 +15969,10 @@ def do_order_close(payload: dict) -> dict:
     ONE `Store.write()` FOR THE WHOLE PRESS, and every order is validated before any is
     written — `do_order_pull`'s phase rule. A backlog press that stood 40 orders down and
     then refused would leave the operator unable to tell which 40.
+
+    AN ORDER-SHAPED CLOSE LEAVES A CLOSED LINE AS IT WAS, and every close answers `closed`, the
+    `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
+    ceiling of its own, because it must take back whatever one press closed.
     """
     undo = _optional_flag(payload, "undo", "undo_invalid")
 
@@ -15788,7 +16007,7 @@ def do_order_close(payload: dict) -> dict:
             )
             + "A close of nothing is refused rather than recorded as a close of nothing.",
         )
-    if len(raw) > ORDER_CLOSE_LIMIT:
+    if not undo and len(raw) > ORDER_CLOSE_LIMIT:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST,
             "too_many_orders",
@@ -15887,6 +16106,7 @@ def do_order_close(payload: dict) -> dict:
 
         moved = 0
         lines = 0
+        closed: List[dict] = []
         for key, sku in aimed:
             record = ledger.orders.get(key)
             # `None` is every line of the order; a SKU is exactly that one. The two scopes are
@@ -15897,7 +16117,12 @@ def do_order_close(payload: dict) -> dict:
                 if undo:
                     changed = ledger.reopen_line(key, line.sku)
                 else:
+                    # A named line may be re-stamped as a correction; a whole order picks none.
+                    if sku is None and ledger.recorded(key, line.sku).closed:
+                        continue
                     changed = ledger.close_line(key, line.sku, reason)
+                    if changed:
+                        closed.append(_closed_line(record, line.sku))
                 if changed:
                     lines += 1
                     touched = True
@@ -15910,20 +16135,26 @@ def do_order_close(payload: dict) -> dict:
             "orders": len(aimed),
             "moved": int(moved),
             "lines": int(lines),
+            "closed": closed,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.
-            "still_open": len(ledger.unfulfilled()),
+            "still_open": len(_open_order_keys(ledger.unfulfilled())),
         }
+
+
+def _closed_line(record: order_store.OrderRecord, sku: str) -> dict:
+    """One line a close moved, as the Undo sends it back."""
+    return {"source": record.source, "number": record.number, "sku": sku}
 
 
 _CUTOFF_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _reconcile_cutoff(payload: dict) -> str:
-    """A plain date, `YYYY-MM-DD`, or the refusal saying so. Defaults to today's UTC date.
+    """A plain date, `YYYY-MM-DD`, or the refusal saying so. Defaults to today, the US Central day.
 
-    A DATE ALONE, NEVER A TIMESTAMP — compared against the first ten characters of
-    `placed_at`, which is `store/orders.py:now`'s own format and always starts with one.
+    A DATE ALONE, NEVER A TIMESTAMP — compared against the US Central day of `placed_at`, the
+    day the order's row shows.
 
     NEVER AFTER TODAY (the search-server lane, 2026-09-24, from the Orders review). A
     future cutoff would stand down every order placed before a day that has not happened
@@ -15969,25 +16200,21 @@ def _reconcile_candidates(
                       carrying so much as one recorded copy — pulled or hand-filled — takes the
                       whole order out of the candidate set: a part-pulled order is live work,
                       never backlog.
-      BEFORE THE CUTOFF  `placed_at`'s first ten characters compared against `cutoff` as plain
-                      strings, which is exactly right for two ISO-8601 dates. An order with no
-                      `placed_at` is never a candidate — there is no date to test, and the safe
-                      answer to an unknown one is no.
+      BEFORE THE CUTOFF  the US Central day of `placed_at` compared against `cutoff` as two
+                      ISO-8601 dates. An order with no readable `placed_at` is never a
+                      candidate — there is no date to test, and the safe answer to an unknown
+                      one is no.
 
     SORTED, so two callers computing the same predicate over the same ledger see candidates in
     the same order — the same discipline `do_orders`'s own `sequence` keeps.
     """
-    open_keys = {
-        record.key
-        for record in ledger.unfulfilled()
-        if not order_store.is_terminal_status(record.status)
-    }
+    open_keys = _open_order_keys(ledger.unfulfilled())
     out: List[order_store.OrderRecord] = []
     for key, record in sorted(ledger.orders.items()):
         if key not in open_keys:
             continue
-        placed = record.placed_at
-        if not placed or placed[:10] >= cutoff:
+        placed = clock.parse(record.placed_at)
+        if placed is None or clock.central_day(placed).isoformat() >= cutoff:
             continue
         recorded_total = sum(ledger.fulfilled(key, line.sku) for line in record.lines)
         if recorded_total != 0:
@@ -16034,7 +16261,7 @@ def do_order_reconcile(payload: dict) -> dict:
         {"preview": true, "cutoff"?}
             -> {cutoff, total, breakdown: [{status, count}], writes_nothing: true}
         {"cutoff"?}
-            -> {cutoff, orders, lines, moved, closed: [{source, number}], reason, still_open}
+            -> {cutoff, orders, lines, moved, closed: [{source, number, sku}], reason, still_open}
 
     NOT `record_fill`, AND NOT `record_pull`. `Ledger.close_line` with
     `order_store.CLOSE_SHIPPED_ELSEWHERE` and nothing else: this store never tracked which
@@ -16085,12 +16312,14 @@ def do_order_reconcile(payload: dict) -> dict:
         for record in candidates:
             touched = False
             for line in record.lines:
+                if ledger.recorded(record.key, line.sku).closed:
+                    continue
                 if ledger.close_line(record.key, line.sku, order_store.CLOSE_SHIPPED_ELSEWHERE):
+                    closed.append(_closed_line(record, line.sku))
                     lines += 1
                     touched = True
             if touched:
                 moved += 1
-                closed.append({"source": record.source, "number": record.number})
 
         return {
             "cutoff": cutoff,
@@ -16099,7 +16328,7 @@ def do_order_reconcile(payload: dict) -> dict:
             "lines": lines,
             "closed": closed,
             "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
-            "still_open": len(ledger.unfulfilled()),
+            "still_open": len(_open_order_keys(ledger.unfulfilled())),
         }
 
 
@@ -16220,19 +16449,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
     #: contexts across a long session, and every one of them is behaving correctly.
     #:
     #: FIFTEEN SECONDS, AND IT IS NOT A DEADLINE ON A REQUEST. It is the socket's timeout, so it
-    #: bounds each read and write and not the handler's own work: a capture waiting out
+    #: bounds each read and each `sendall` and not the handler's own work: a capture waiting out
     #: `files.LOCK_TIMEOUT_SECONDS` (30) behind `./banchi identify` performs no socket
     #: operation while it waits and is never cut off mid-refusal. What it bounds is a thread
     #: parked on `readline` for a request that is not coming, which is every connection a closed
-    #: tab leaves behind.
+    #: tab leaves behind. A `sendall` spends one timeout on all it is given, so `_send` hands the
+    #: body over in pieces.
     #:
-    #: WHAT IT DOES NOT FIX, said plainly so the next session does not mistake this for a cure:
-    #: a burst of genuinely concurrent clients. Measured immediately after this landed — 80
-    #: Playwright browsers under `make design-check`, 969 threads inside ten minutes at 338% CPU.
-    #: Those connections are ACTIVE, and no idle timeout touches them. Bounding them needs a
-    #: worker pool, and a pool over HTTP/1.1 keep-alive has to answer what happens when every
-    #: worker is held by an idle connection — this class's own docstring records what happened
-    #: the last time connections were refused rather than queued. That is its own task.
+    #: IT BOUNDS NO COUNT. `CaptureServer`'s pools bound the threads and `REQUEST_SLOTS`,
+    #: `WRITE_SLOTS` and `PHOTO_SLOTS` bound what executes.
     timeout = 15
 
     #: IS THE REQUEST IN HAND A HEAD? Set by `do_HEAD` for the length of one request and read
@@ -16243,6 +16468,24 @@ class CaptureHandler(BaseHTTPRequestHandler):
     #: verbs depend on this one, which is a coupling nothing would notice until an
     #: `AttributeError` reached a 500 on an ordinary GET.
     _head = False
+
+    #: HAS THIS REPLY BEGUN? Set when the headers go out. A failure after that has no way to be
+    #: answered: a second status line would land inside the first reply.
+    _replied = False
+
+    #: A write's body, read off the socket before a slot is taken (`_read_ahead`), and the time the
+    #: read took.
+    _ahead: Optional[bytes] = None
+    _ahead_seconds = 0.0
+
+    #: THE SLOT THIS REQUEST STILL HOLDS, or None (`_free_slot`).
+    _slot: Optional[threading.BoundedSemaphore] = None
+
+    def _free_slot(self) -> None:
+        """Give the request's slot back, once. A slot bounds the making of an answer, not its sending."""
+        slot, self._slot = self._slot, None
+        if slot is not None:
+            slot.release()
 
     # -------------------------------------------------------------------- responding
 
@@ -16333,6 +16576,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         the next hand-rolled branch from repeating it silently.
         """
         self.send_header("Connection", "close")
+        self._replied = True
         super().end_headers()
 
     def _send(
@@ -16369,8 +16613,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # is one flag HERE rather than a second set of headers in `do_HEAD`. `Content-Length`
         # is still the length this body WOULD have had, because it was written before the flag
         # was consulted.
+        # IN PIECES, BECAUSE `timeout` BOUNDS ONE WHOLE `sendall`: a large body written at once is cut
+        # on a slow link that is still taking it. A piece that does not move is still cut.
+        # THE SLOT IS FREED FIRST: the answer is whole, and a client that takes it slowly keeps no
+        # other request waiting for a turn.
+        self._free_slot()
         if not self._head:
-            self.wfile.write(body)
+            view = memoryview(body)
+            for at in range(0, len(view), SEND_PIECE_BYTES):
+                self.wfile.write(view[at : at + SEND_PIECE_BYTES])
 
     def _photo(self, box: int, index: int) -> None:
         """`GET /photo/<box>/<index>`, as a conditional request. See `do_photo`.
@@ -16455,7 +16706,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
     def _fail(self, status: HTTPStatus, code: str, message: str, data=None) -> None:
         """Every error says what happened and what to do next — DESIGN.md's copy rule
         reaches here, because step 7 shows these strings to a person. `data` is what a screen
-        can act on beside the sentence, when a refusal carries any (round 7)."""
+        can act on beside the sentence, when a refusal carries any.
+
+        A REPLY THAT HAS BEGUN GETS NOTHING MORE: the connection closes short of its length."""
+        if self._replied:
+            self.close_connection = True
+            return
         error = {"code": code, "message": message}
         if data is not None:
             error["data"] = data
@@ -16463,7 +16719,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------------ input
 
-    def _body(self) -> dict:
+    def _body_length(self) -> int:
+        """The length of the body this request announces, or the refusal for one that will not be read."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -16477,8 +16734,27 @@ class CaptureHandler(BaseHTTPRequestHandler):
             raise BadRequest(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body_too_large", "Request body is too large."
             )
+        return length
+
+    def _read_ahead(self) -> None:
+        """Read the body BEFORE a slot is taken, so an upload that is slow or has stopped holds none.
+
+        A length `_body_length` refuses is left unread: `_body` refuses it in the same words, on the
+        routes that read a body at all.
+        """
         try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            length = self._body_length()
+        except BadRequest:
+            return
+        began = time.perf_counter()
+        self._ahead = self.rfile.read(length)
+        self._ahead_seconds = time.perf_counter() - began
+
+    def _body(self) -> dict:
+        length = self._body_length()
+        raw = self.rfile.read(length) if self._ahead is None else self._ahead
+        try:
+            payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise BadRequest(
                 HTTPStatus.BAD_REQUEST, "body_invalid", "The request content could not be read."
@@ -16503,32 +16779,45 @@ class CaptureHandler(BaseHTTPRequestHandler):
         methods would be four places to remember; putting it here means a mutating route
         cannot be written that skips it.
         """
-        # THE SLOT IS TAKEN BEFORE THE REQUEST COUNTS AS IN FLIGHT, AND THE ORDER IS
-        # LOAD-BEARING. `_inflight` is what `drain()` waits on, and a request queued for a slot
+        # THE SLOT IS TAKEN AFTER THE HEAD AND THE BODY ARE READ, so a client that has sent only part
+        # of a request holds none. AND IT IS TAKEN BEFORE THE REQUEST COUNTS AS IN FLIGHT, AND THE ORDER
+        # IS LOAD-BEARING. `_inflight` is what `drain()` waits on, and a request queued for a slot
         # has not started and cannot finish — counting it would make the drain wait on work that
         # is not happening and then kill it, which is the failure this whole bound is about.
+        #
+        # THE SLOT IS FREED BEFORE THE REPLY'S BODY GOES OUT (`_send`), or else at the end of the
+        # request. The request stays in flight until its reply has ended.
+        #
         # THE LANE IS DECIDED BY THE PATH THE HANDLER PARSED, NEVER BY THE SORTER'S GUESS. The
         # sorter (`CaptureServer._sort`) only picks which pool runs this; a photo it sent to the
-        # slot pool (a slow client) still takes the photo gate here, so the bound holds either way.
-        photo = self.command == "GET" and photo_lane_path(self.path)
-        gate = _photo_slots if photo else _slots
+        # slot pool (a slow client) still takes a photo slot here, so the bound holds either way.
+        #
+        # A WRITE HAS SLOTS OF ITS OWN, so it never waits for a read and a writer parked on the store
+        # lock never holds a read's slot. A write is a method outside `SAFE_METHODS`, save a POST that
+        # only reads. It is not the same set as the owner's changes: see `WRITING_NOT_A_CHANGE_POSTS`.
+        #
+        # THE WAIT IS COUNTED FROM WHEN THE REQUEST REACHED THE POOL (`_IN_LINE`): its time in line for
+        # a worker, then for a slot, is one limit, and what it spends comes off the store lock's.
         began = time.monotonic()
+        queued = getattr(_IN_LINE, "seconds", 0.0)
+        waited = queued
         busy_before = _supervisor_busy()
-        got_slot = gate.acquire(timeout=files.LOCK_TIMEOUT_SECONDS)
-        slot_wait = time.monotonic() - began
+        photo = self.command == "GET" and photo_lane_path(self.path)
+        route = _route_of(self.path)
+        unsafe = self.command not in SAFE_METHODS
+        changes = unsafe and route not in NOT_A_CHANGE_POSTS
+        writes = changes or (unsafe and route in WRITING_NOT_A_CHANGE_POSTS)
+        if photo:
+            slots, pool, held = _photo_slots, "photo", f"{PHOTO_SLOTS} photo, file and status requests"
+        elif writes:
+            slots, pool, held = _write_slots, "write", f"{WRITE_SLOTS} changes"
+        else:
+            slots, pool, held = _slots, "read", f"{REQUEST_SLOTS} requests"
+        taken = refused = False
+        # An interim `100 Continue` ends headers too: what counts is the reply made from here on.
+        self._replied = False
+        self._ahead, self._ahead_seconds = None, 0.0
         files.lock_wait_reset()
-        if not got_slot:
-            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before, refused=True)
-            self._fail(
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "photo_busy" if photo else "server_busy",
-                f"The server is busy with {PHOTO_SLOTS if photo else REQUEST_SLOTS} "
-                f"{'photo, file and status ' if photo else ''}requests already, and this one "
-                f"waited {files.LOCK_TIMEOUT_SECONDS:.0f} seconds for a turn. Nothing was read or "
-                f"written. Try again in a moment.",
-            )
-            return
-        _inflight_enter()
         try:
             if not session_routes.names_this_mac(self.headers.get("Host"), allowed_origins()):
                 raise BadRequest(
@@ -16572,14 +16861,31 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     f"another address, add it to {ORIGINS_ENV} — comma or space separated — "
                     f"and restart nothing: it is read on every request.",
                 )
-            # MARKED BEFORE THE HANDLER AS WELL AS AFTER: a long write that starts once the owner
-            # has been idle for the window is itself a change, and a restart due mid-write drains it.
-            changes = (
-                self.command not in SAFE_METHODS
-                and (urlparse(self.path).path.rstrip("/") or "/") not in NOT_A_CHANGE_POSTS
-            )
+            # MARKED BEFORE THE BODY AND THE HANDLER AS WELL AS AFTER: a long write that starts once the
+            # owner has been idle for the window is itself a change, and a restart due mid-write drains it.
             if changes:
                 files.mark_activity()
+            if self.command not in SAFE_METHODS:
+                self._read_ahead()
+            asked = time.monotonic()
+            taken = slots.acquire(timeout=max(0.0, files.LOCK_TIMEOUT_SECONDS - queued))
+            waited = queued + (time.monotonic() - asked)
+            if not taken:
+                refused = True
+                self._fail(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    "photo_busy" if photo else "server_busy",
+                    f"The server is busy with {held} already, and this one "
+                    f"waited {files.LOCK_TIMEOUT_SECONDS:.0f} seconds for a turn. Nothing was read or "
+                    f"written. Try again in a moment.",
+                )
+                return
+            self._slot = slots
+            _inflight_enter()
+            files.lock_wait_reset(spent=waited)
+            # FROM BEFORE THE BODY WAS READ, so a slow upload shows as its own phase of a save.
+            if self.command == "POST" and _route_of(self.path) == "/capture":
+                _PHASES.marks = [("start", time.perf_counter() - self._ahead_seconds)]
             handler()
             # A REQUEST THAT CHANGES STATE IS THE OWNER'S LAST CHANGE; the supervisor holds an
             # auto-restart while it is fresh. HERE AND NOT IN THE STORE'S WRITE PATH, because the
@@ -16662,9 +16968,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 "Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.",
             )
         finally:
-            _inflight_leave()
-            gate.release()
-            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before)
+            if taken:
+                _inflight_leave()
+                self._free_slot()
+            self._note_slow(began - queued, waited, pool, busy_before, refused)
             # The pool reuses this thread: a save's marks must not reach the next request's line.
             _PHASES.marks = None
 
@@ -16672,9 +16979,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
         """ONE LINE TO THE SERVER LOG when a request outlasts `SLOW_REQUEST_SECONDS`, naming why.
 
         The owner sees stalls and the log said nothing. The line splits the total into the two
-        waits this server knows about, the slot (which pool) and the store lock, and says whether
-        the supervisor was rebuilding, syncing or restarting (`_supervisor_busy`). What is left of
-        the total is the work itself. Route only, no query string, no body: nothing about a card.
+        waits this server knows about, the slot and the store lock, and says whether the supervisor
+        was rebuilding, syncing or restarting (`_supervisor_busy`). `began` is when the request
+        reached the pool and `slot_wait` is all its time in line, for a worker and then for a slot.
+        What is left of the total is the upload, the work and the send. Route only, no query string, no
+        body: nothing about a card.
         `make status` prints the last few.
         """
         try:  # runs in `_dispatch`'s `finally`: a logging fault must never replace the answer
@@ -16685,7 +16994,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             route = urlparse(self.path).path[:80]
             files.log_note(
                 f"{SLOW_LINE_PREFIX} {self.command} {route} total={total:.2f}s "
-                f"slot_wait={slot_wait:.2f}s ({pool} pool) lock_wait={files.lock_wait_seconds():.2f}s "
+                f"slot_wait={slot_wait:.2f}s ({pool} slots) lock_wait={files.lock_wait_seconds():.2f}s "
                 f"supervisor_busy={busy}" + (" refused" if refused else "")
                 + (_phase_line() if route == "/capture" else "")
             )
@@ -17290,8 +17599,6 @@ class CaptureHandler(BaseHTTPRequestHandler):
         def run():
             path = urlparse(self.path).path.rstrip("/") or "/"
             if path == "/capture":
-                # FROM BEFORE THE BODY IS READ, so a slow upload shows as its own phase.
-                _PHASES.marks = [("start", time.perf_counter())]
                 status, body = do_capture(self._body())
                 return self._json(status, body)
             if path == "/boxes":
@@ -17920,9 +18227,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
 #      one request, and `BaseHTTPRequestHandler.timeout` is None — so the join would block
 #      forever on an idle browser tab sitting on the review queue.
 #
-# Counting at `_dispatch` is the version that terminates. It is entered after the request line
-# is parsed and before the body is read, so it counts a request being served and never an idle
-# connection waiting for the next one.
+# Counting at `_dispatch` is the version that terminates. It is entered once the request holds its
+# slot, after its head and body are read, and left when its reply has ended. So it counts a request
+# being served and never an idle connection, a stopped upload or a request waiting its turn.
 #
 # WHAT IT IS FOR: `scripts/serve.py` restarts this process whenever a watched Python file
 # changes, which is many times a day rather than once. `store/session.py:Store.write()` replaces
@@ -17941,30 +18248,39 @@ _inflight = 0
 # not for the store and not for the network — at 338% CPU, holding the port and answering
 # nothing. The contended resource was Python itself.
 #
-# So the cap is on requests EXECUTING, and it is deliberately not a thread pool. A pool bounds
-# thread count, which is the wrong number: a thread parked on `readline` between keep-alive
-# requests consumes no interpreter at all, and `CaptureHandler.timeout` already reaps those. A
-# pool would also have to answer what happens when idle connections hold every worker — N idle
-# browser tabs starving a pool of N — which is the hardest question in this file and is not one
-# this failure asks. A semaphore here composes with what exists instead: the timeout bounds idle
-# connections, this bounds active ones, and neither needs a new lifetime concept.
-#
-# WHAT IT DOES NOT DO, said plainly so section 11 does not have to be read to learn it: it does
-# not bound thread count. Under the same fleet the threads are still created — they park on this
-# semaphore, releasing the GIL while they wait, so the server goes on answering. If thread count
-# ever becomes the cost that bites, that is memory rather than CPU and only a real pool fixes it.
+# So the cap is on answers BEING MADE: a slot is freed before its reply's body goes out. It is a
+# semaphore and not the size of a pool: a thread that waits for a slot, or on its client, consumes
+# no interpreter at all. The pool (`POOL_WORKERS`) bounds the thread count, and so the slow clients,
+# which is the memory half.
 #
 # THE WAIT IS THE STORE LOCK'S, NEVER A NEW CONSTANT. `files.LOCK_TIMEOUT_SECONDS` is what every
 # other wait in this process is derived from, including `serve.py`'s drain grace, which is that
-# plus ten — so a request queued for a slot either gets one and completes or refuses INSIDE the
-# drain window, which is exactly the guarantee the drain needs and did not have.
+# plus ten. It is counted from when the request reached the pool, and the store lock waits that much
+# less, so a request gets a slot and completes or refuses INSIDE the drain window.
 REQUEST_SLOTS = 4
 _slots = threading.BoundedSemaphore(REQUEST_SLOTS)
 
+# THE WRITES' OWN BOUND (DEBT11): every POST, PUT and DELETE, save a POST that only reads
+# (`NOT_A_CHANGE_POSTS` less `WRITING_NOT_A_CHANGE_POSTS`). A press does not queue behind reads, and
+# writers parked on the store lock hold no read's slot.
+WRITE_SLOTS = 4
+_write_slots = threading.BoundedSemaphore(WRITE_SLOTS)
+
+# THE WORKERS BEHIND BOTH BOUNDS, far more than the two together: a request that waits for its slot,
+# or on its client to send or to take, holds a worker and no slot. A browser opens six connections
+# to a host.
+POOL_WORKERS = 32
+
+# How much of a reply one `sendall` is given (`CaptureHandler._send`).
+SEND_PIECE_BYTES = 64 * 1024
+
+# How long this pooled thread's request was in line for a worker (`CaptureServer._serve_one`).
+_IN_LINE = threading.local()
+
 # THE PHOTO LANE (owner's ruling, 2026-09-28, reopening DEBT11 for these GETs only). Photograph and
 # built-app GETs touch no store and no lock (`do_photo` is a lock-free WAL read), so they get a
-# bound of their own instead of queueing behind writers that hold a slot up to
-# `LOCK_TIMEOUT_SECONDS`. Its own pool, its own semaphore, its own refusal (`photo_busy`).
+# bound of their own instead of queueing behind requests that keep a slot. Its own pool, its own
+# semaphore, its own refusal (`photo_busy`).
 # The value and the measurement are DEBT11's.
 PHOTO_SLOTS = 4
 _photo_slots = threading.BoundedSemaphore(PHOTO_SLOTS)
@@ -17972,13 +18288,12 @@ _photo_slots = threading.BoundedSemaphore(PHOTO_SLOTS)
 # and an indexed key lookup on a read-only connection, no lock and no probe. A prefix, so the sorter's
 # 64-byte peek sees it whole. The keyless GET and the PUT are NOT here: they probe the watcher's lock.
 PHOTO_LANE_PREFIXES = ("/photo/", "/assets/", "/pipeline/match/sweep?keys=")
-# THE SAME LANE CARRIES THE LOCK-FREE READS THE APP POLLS (DEBT11). Four writers parked on
-# the store lock hold all four slots for up to `LOCK_TIMEOUT_SECONDS`, and `/status` is what the
-# app asks "is the server alive" with. Each route below was probed on a scratch store with the
-# lock held and answers without it. NOT HERE ON PURPOSE: the heavy lock-free reads (`/orders`,
-# `/inventory`, `/boxes`, `/pipeline/*` except `/pipeline/match`, which is a stat, one cached
-# hash verdict and a count query, polled every few seconds). They are GIL-bound, and sharing the photo bound with
-# them would give back the photo starvation this lane exists to remove. That is DEBT11's open gap.
+# THE SAME LANE CARRIES THE LOCK-FREE READS THE APP POLLS (DEBT11), so they do not wait behind the
+# heavy reads; `/status` is what the app asks "is the server alive" with. Each route below was probed
+# on a scratch store with the lock held and answers without it. NOT HERE ON PURPOSE: the heavy
+# lock-free reads (`/orders`, `/inventory`, `/boxes`, `/pipeline/*` except `/pipeline/match`, which
+# is a stat, one cached hash verdict and a count query, polled every few seconds). They are GIL-bound,
+# and sharing the photo bound with them would give back the photo starvation this lane exists to remove.
 PHOTO_LANE_EXACT = ("/status", "/queues", "/capture/sitting", "/games", "/pipeline/match")
 # How many bytes the sorter peeks: enough for the request line of every route above.
 _SORT_PEEK_BYTES = 64
@@ -18005,6 +18320,15 @@ def _supervisor_busy() -> str:
         return ""
 
 
+def _route_of(target: str) -> str:
+    """The path a request line names, as the routes compare it: query and trailing slash dropped.
+    Empty for a target that is not a URL (`//[`), which `_dispatch` reads before its `try`."""
+    try:
+        return urlparse(target).path.rstrip("/") or "/"
+    except ValueError:
+        return ""
+
+
 def photo_lane_path(target: str) -> bool:
     """One predicate for both sides: the sorter's peek and `_dispatch`'s gate.
 
@@ -18012,21 +18336,19 @@ def photo_lane_path(target: str) -> bool:
     """
     if target.startswith(PHOTO_LANE_PREFIXES):
         return True
-    try:
-        return (urlparse(target).path.rstrip("/") or "/") in PHOTO_LANE_EXACT
-    except ValueError:  # `//[` is not a URL. `_dispatch` runs this before its `try`, so it must not raise.
-        return False
+    return _route_of(target) in PHOTO_LANE_EXACT
 
 
 def _sorted_to_photo_lane(peeked: bytes) -> bool:
     """The sorter's side of `photo_lane_path`, over the first bytes of the request line.
 
-    An exact route needs the whole target, so it counts only once the space after it has arrived;
-    a prefix route needs no more than its prefix. A short read routes to the slot pool, and
-    `_dispatch` still gates by the parsed path, so a wrong sort costs a lane and never the bound.
+    Only a request line that has arrived whole, or fills the peek, goes to the photo pool: that pool
+    is no wider than its bound, so part of a line must not hold one of its workers. An exact route also
+    needs the space after its target. Everything else goes to the slot pool, and `_dispatch` still
+    bounds it by the parsed path, so a wrong sort costs a lane and never the bound.
     """
     parts = peeked.split(b" ", 2)
-    if len(parts) < 2 or parts[0] != b"GET":
+    if len(parts) < 2 or parts[0] != b"GET" or (b"\n" not in peeked and len(peeked) < _SORT_PEEK_BYTES):
         return False
     target = parts[1].decode("latin-1")
     return target.startswith(PHOTO_LANE_PREFIXES) or (len(parts) == 3 and photo_lane_path(target))
@@ -18038,7 +18360,8 @@ def photo_slots_in_use() -> int:
 
 
 def slots_in_use() -> int:
-    """For the harness: how many requests hold a slot right now. Never more than `REQUEST_SLOTS`."""
+    """For the harness: how many reads hold a slot right now. Never more than `REQUEST_SLOTS`.
+    A read whose reply's body is going out holds none."""
     return REQUEST_SLOTS - _slots._value  # noqa: SLF001 — the counter has no public reader
 
 
@@ -18123,23 +18446,14 @@ class CaptureServer(ThreadingHTTPServer):
     # ------------------------------------------------------------------ the worker pool
     #
     # ONE WORKER PER REQUEST, NOT PER CONNECTION, AND `Connection: close` IS WHAT MAKES THAT TRUE.
-    # `ThreadingMixIn.process_request` spawns a thread per CONNECTION and bounds nothing, which is
-    # the half `REQUEST_SLOTS` deliberately does not fix — a parked thread costs memory rather than
-    # the interpreter. A fixed pool bounds the count. But a pool over keep-alive is the trap this
-    # file already wrote down: a worker holding an idle connection serves nobody, so N idle browser
-    # tabs starve a pool of N completely. Closing after every response is the answer, and it is why
-    # a pool is safe here and would not have been before.
+    # `ThreadingMixIn.process_request` spawns a thread per CONNECTION and bounds nothing. A fixed pool
+    # bounds the count. But a pool over keep-alive is the trap this file already wrote down: a worker
+    # holding an idle connection serves nobody, so N idle browser tabs starve a pool of N completely.
+    # Closing after every response is the answer, and it is why a pool is safe here.
     #
-    # MEASURED ON THE OWNER'S STORE, 150 concurrent connections, against the semaphore alone:
-    # 45.5 requests/sec against 45.6, probe p50 3.94s against 3.84s — identical within noise — and
-    # PEAK THREADS 5 AGAINST 153. The bound on threads is what this buys, and it costs nothing
-    # measurable.
-    #
-    # THE SEMAPHORE STAYS, AND IT IS NOT A SECOND MECHANISM FOR ONE JOB. With one request per
-    # worker the pool size is also the bound on concurrent execution, so `REQUEST_SLOTS` never
-    # blocks today. It is the INVARIANT rather than the implementation: `protocol_version` is one
-    # edit from restoring keep-alive, and on that day the pool bounds threads and the semaphore is
-    # the only thing still bounding execution. T7 asserts the invariant, not the transport.
+    # THE SEMAPHORES STAY, AND THEY ARE NOT THE POOL'S JOB TWICE. The slot pool is `POOL_WORKERS`
+    # wide so that a wait or a send costs a worker and no slot; `REQUEST_SLOTS` and `WRITE_SLOTS`
+    # bound what executes. T7 asserts the bounds, not the transport.
     _pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
     _photo_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
     _sorter: Optional[threading.Thread] = None
@@ -18150,16 +18464,15 @@ class CaptureServer(ThreadingHTTPServer):
     # watches them all with `selectors` (no thread per connection, so DEBT11's thread bound holds),
     # and when a connection has bytes it PEEKS them (`MSG_PEEK`, nothing consumed) and routes it to
     # the photo pool or the slot pool. WORST CASE OF A SLOW OR SILENT CLIENT: one open file
-    # descriptor for `SORT_SECONDS` (1s), then it goes to the slot pool exactly as it did before
-    # this lane existed. It stalls nobody: not accept, not the sorter, not another connection. A
-    # client that drips the request line a byte at a time is routed on its first byte and, if that
-    # is not a photo prefix, lands in the slot pool, where `_dispatch` still gates by the parsed
-    # path — so a wrong guess costs a lane, never the bound.
+    # descriptor for `SORT_SECONDS` (1s), then it goes to the slot pool. It holds one of that pool's
+    # `POOL_WORKERS` and no slot, so fewer such clients than the pool is wide stall nobody. A client
+    # that drips the request line a byte at a time is routed on its first byte, lands in the slot pool,
+    # and `_dispatch` still bounds it by the parsed path — so a wrong guess costs a lane, never the bound.
     def _start_pools(self) -> None:
         # `is None` because a harness leg hands an instance a wider pool BEFORE the first request.
         if self._pool is None:
             self._pool = concurrent.futures.ThreadPoolExecutor(
-                max_workers=REQUEST_SLOTS, thread_name_prefix="capture"
+                max_workers=POOL_WORKERS, thread_name_prefix="capture"
             )
         if self._photo_pool is None:
             self._photo_pool = concurrent.futures.ThreadPoolExecutor(
@@ -18201,13 +18514,16 @@ class CaptureServer(ThreadingHTTPServer):
 
     def _route(self, request, client_address, peeked: bytes) -> None:
         """Pick a pool. Never raises: a connection that cannot be routed is closed, not lost."""
+        # THE START OF THE TIME IN LINE, and not the accept: a browser's spare connection is silent
+        # for seconds before it sends anything, and the sorter holds it meanwhile.
+        arrived = time.monotonic()
         try:
             pool = self._photo_pool if _sorted_to_photo_lane(peeked) else self._pool
-            pool.submit(self._serve_one, request, client_address)
+            pool.submit(self._serve_one, request, client_address, arrived)
         except Exception:  # noqa: BLE001 — one bad connection must not end the sorter
             traceback.print_exc()
             try:
-                self._pool.submit(self._serve_one, request, client_address)
+                self._pool.submit(self._serve_one, request, client_address, arrived)
             except Exception:  # noqa: BLE001 — pool shut down: close it
                 self.shutdown_request(request)
 
@@ -18272,8 +18588,9 @@ class CaptureServer(ThreadingHTTPServer):
             with contextlib.suppress(Exception):
                 self._wake_r.close()
 
-    def _serve_one(self, request, client_address) -> None:
+    def _serve_one(self, request, client_address, arrived: float) -> None:
         """`ThreadingMixIn.process_request_thread`'s body, run on a pooled worker instead."""
+        _IN_LINE.seconds = time.monotonic() - arrived
         try:
             self.finish_request(request, client_address)
         except Exception:  # noqa: BLE001 — matches ThreadingMixIn's own contract

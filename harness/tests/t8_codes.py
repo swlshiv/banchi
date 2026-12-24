@@ -36,6 +36,7 @@ import tempfile
 from pathlib import Path
 
 from harness.tests import Checks, Result
+from harness.tests.home import central_clock, isolated_home
 
 NAME = "T8"
 DESCRIPTION = "Code cards: QR decode, product tier, ledger, and the channel seam"
@@ -97,6 +98,24 @@ def _frame(payload: str, card_fraction: float = 0.75, blank: bool = False):
     card.paste(symbol.resize((side, side), Image.LANCZOS), (int(card_w * 0.10), int(card_h * 0.74)))
     frame.paste(card, ((3840 - card_w) // 2, (height - card_h) // 2))
     return frame.convert("RGB")
+
+
+def _lot_names_carry_the_central_day(c: Checks, rng) -> None:
+    """A lot built with no name is named for the US Central day it was built on."""
+    from codes import ledger
+    from server import codes_routes
+
+    for wall, day in (
+        ("2026-12-22T20:00", "2026-12-22"),
+        ("2026-12-23T00:01", "2026-12-23"),
+        ("2026-06-23T20:00", "2026-06-23"),
+        ("2026-06-24T00:01", "2026-06-24"),
+    ):
+        with isolated_home(), central_clock(wall, ledger):
+            ledger.write([ledger.Entry(code=_a_code(rng), box=20, index=1, product="booster")])
+            _status, body = codes_routes.do_codes_lot({"box": 20, "confirm": True})
+            c.equal(body.get("lot_id"), f"lot-{day}-box20",
+                    f"a lot built at {wall} Central with no name carries {day}")
 
 
 def run() -> Result:
@@ -381,5 +400,7 @@ def run() -> Result:
     c.ok("THE WHOLE BOX" in slip and "Box 20" in slip,
          "and the packing slip says to pull the whole box, which the check above is what "
          "makes true")
+
+    _lot_names_carry_the_central_day(c, rng)
 
     return c.result()

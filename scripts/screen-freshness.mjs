@@ -279,7 +279,7 @@ const RECORDED = {
     'pushMarkdown', 'rollbackMarkdown', 'publishMarkdown',        // D273, the two presses and the undo
     'fetchLiveExport',                                            // D104, the second document
     'fillLine', 'undoFill', 'declareLineKind',                    // D113, a line closes three ways
-    'closeOrders', 'closeLines', 'reopenLines', 'reopenOrders',   // D113, the stand-down and its inverse
+    'closeOrders', 'closeLines', 'reopenLines',   // D113, the stand-down and its inverse
     'fillShippingStamps',                                         // order-pipeline.md §3 T2b
     'releaseSubmission',                                          // D174, the stuck claim's way out
     'nameOrders',                            // D193, the all-statuses
@@ -352,7 +352,7 @@ const RECORDED = {
     // The words a write says when the server gave no answer (`failureGotNoAnswer`, `unconfirmed*`,
     // `noAnswerFailure`, `noAnswerToast`, `failureParts`): pure string and failure builders in app/src/server.ts, no request.
     'failureGotNoAnswer', 'unconfirmedWrite', 'unconfirmedLine', 'unconfirmedCopyWrite',
-    'unconfirmedCopyMove', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedButtonSays',
+    'unconfirmedCopyMove', 'unconfirmedMoveUndo', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedButtonSays',
     'unconfirmedStillThere', 'unconfirmedStandDown', 'unconfirmedListUndo', 'unconfirmedPressUndo',
     'unconfirmedListRead', 'unconfirmedPriceSave', 'unconfirmedPriceSaveAtSend', 'unconfirmedClear',
     'unconfirmedPriceUndo', 'unconfirmedRestore', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
@@ -548,7 +548,8 @@ function classifyServer(text) {
  * only thing standing between that and a suppression is whether the function itself says, in
  * the comment a human reads, that it writes nothing — so that is checked rather than assumed.
  * All three earn it today: "creates no run directory at all", "FREE, writes nothing, shells out
- * to nothing", "it writes nothing at all, not even the ledger".
+ * to nothing", "It writes nothing but
+ * the time of a complete check that brought no order".
  */
 function allowlistNotEarned(text) {
   const src = parse('server.ts', text)

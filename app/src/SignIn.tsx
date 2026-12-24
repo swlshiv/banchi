@@ -11,6 +11,7 @@ import { Button, Notice, useTip } from './kit'
 import { Icon } from './kit/Icon'
 import { SettingsGroup, SettingsOp } from './kit/settings'
 import { count } from './kit/dataRules'
+import { calendarDays, toDate } from './dates'
 import { clearToastAction, toast } from './kit/toast'
 import {
   describeFailure,
@@ -367,7 +368,9 @@ export function SignInNotice({
 
 /** The row in the Add Orders sheet: the press before anything expires, and how old the sign-in is. */
 export function SignInRow({ signIn }: { readonly signIn: SignIn }) {
-  const days = signIn.status?.saved_days_ago ?? null
+  /* Calendar days from the save itself: the wire's `saved_days_ago` counts whole blocks of 24 hours. */
+  const savedAt = toDate(signIn.status?.saved_at)
+  const days = savedAt === null ? null : Math.max(0, calendarDays(savedAt, new Date()))
   const detail = signIn.off
     ? 'On the Mac only'
     : signIn.phase.kind === 'done'

@@ -8,7 +8,7 @@ Argument parsing and sequencing for the four commands.
 - `cli/__main__.py` — Parser, COMMANDS dispatch, exit codes.
   - Decisions: `D180`, `D36`, `D210`, `D259`, `D2`, `D172`, `D86`, `D7`, `D273`, `D87`, `D189`, `D324`, `D219`, `D100`, `D1`, `D3`, `D9`, `D21`, `D25`, `D145`, `D213`, `D239`, `D242`
   - Tested by: `harness/tests/t7/cli_identify.py`, `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/empty_slot.py`, `harness/tests/t7/engine_pick.py`, `harness/tests/t7/free_adopt.py`, `harness/tests/t7/match_audit.py`, `harness/tests/t7/send_markdown.py`, `harness/tests/t7/undo_built_on.py`
-- `cli/archive_review.py` — Routes one `archive sweep` pass's own identification-shaped refusals (never a network-shaped one) to the standing review queue, with each card's own photograph, over `store/queues.py:Queue.upsert` — never a new queue or write primitive.
+- `cli/archive_review.py` — Routes one `archive sweep` pass's own identification-shaped refusals (never a network-shaped one) to the standing review queue, with each card's own photograph, over `store/queues.py:Queue.upsert` — never a new queue or write primitive. `apply` leaves a card that waits for another reason, or in Parked, as it is.
   - Decisions: `D231`, `D234`, `D167`, `D219`, `D26`, `D58`, `D89`, `D247`
 - `cli/cmd_boxes.py` — `banchi boxes names` — the one-time backfill that gives every unnamed box the stored name `Box <number>` (`store/master.py:Inventory.box_name_plan`).
   - Decisions: `D259`, `D20`
@@ -28,7 +28,7 @@ Argument parsing and sequencing for the four commands.
   - Tested by: `harness/tests/t7/free_adopt.py`, `harness/tests/t7/second_look_counts.py`
 - `cli/cmd_match.py` — `banchi match status | prepare | audit | --sweep-worker` — the free reader's setup and the background reader's worker (D2): it reads the queue and exits, writing only `marqo-b` identifications rows.
   - Decisions: `D2`, `D33`, `D65`, `D88`, `D166`, `D170`, `D301`
-- `cli/cmd_pricearchive.py` — `archive sweep` builds a `Market` before it reads `rows_from_store(market=..., refusals=..., include_catalog=True)` (sold value first, sealed product folded in, then up to `CATALOG_SKUS_PER_PASS` Riftbound catalog SKUs, stalest first), prints any ledger SKU that could not be resolved to a subject, then previews: subject count, what the archive already holds, what is fresh enough to skip.
+- `cli/cmd_pricearchive.py` — `archive sweep` builds a `Market` before it reads `rows_from_store(market=..., refusals=..., include_catalog=True)` (sold value first, sealed product folded in, then up to `CATALOG_SKUS_PER_PASS` Riftbound catalog SKUs, stalest first), prints any ledger SKU that could not be resolved to a subject, then previews: subject count, what the archive already holds, what is fresh enough to skip. A `--write` pass that hit an outage ends as failed.
   - Decisions: `D231`, `D254`, `D167`, `D43`, `D278`, `D86`, `D88`, `D219`, `D222`, `D224`
 - `cli/cmd_prices.py` — `banchi prices adopt` folds every run's legacy decisions.json into the corpus — previews unless given --write, newest-wins, and NAMES the holds a later price replaced rather than counting them — and RETIRES each folded file to decisions.json.adopted.
   - Decisions: `D86`, `D278`, `D9`

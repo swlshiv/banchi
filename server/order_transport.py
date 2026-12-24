@@ -233,8 +233,9 @@ MAX_PAGE_SIZE = 100
 # 2026-09-02, and on the owner's account that meant this module had never returned an order:
 # `LastThreeMonths` holds 370, every press was refused `order_too_many`, and the remedy printed
 # — "ask for a narrower range" — is one the range vocabulary below cannot express. The pages are
-# walked whole now; what is capped is what gets detailed, which is the statuses the operator
-# ticked and the ledger does not already hold. Past the cap the rest is COUNTED and reported as
+# walked whole now; what is capped is what gets detailed: new orders at the statuses the operator
+# ticked, every held order whose status moved, and, unless `skip_known`, the held ones at a ticked
+# status that did not move. Past the cap the rest is COUNTED and reported as
 # `remaining`, never silently left behind, and the next press picks it up.
 MAX_ORDERS = 100
 
@@ -278,6 +279,38 @@ class FetchRefusal(Exception):
         # maintenance page look alike, so only `banchi session` reads this, to say "unclear"; the
         # code and the message are the same either way.
         self.web_page = web_page
+
+
+# A DETAIL REFUSAL ABOUT ONE ORDER NAMES THAT ORDER AND LEAVES THE OTHERS (`fetch_open_orders`).
+# The value is what the receipt says beside the number. A code in neither table refuses the press.
+_ORDER_REFUSALS = {
+    "order_line_unreadable": "TCGplayer sent it with no lines, or with a line that has no product number or quantity.",
+    "order_not_found": "TCGplayer has no record of it.",
+    "order_number_mismatch": "TCGplayer answered with a different order.",
+    "order_number_invalid": "Its order number has characters Banchi will not send.",
+    "order_response_unreadable": "TCGplayer sent it in a form Banchi cannot read.",
+    "order_response_too_large": "TCGplayer's answer for it was too large to read.",
+}
+# These may clear by themselves, so the order is still to come. A rate limit ends the detail calls
+# at once, the others at the third IN A ROW: an answer proves the service is up, so two bad orders
+# never end them, and an outage costs three waits and not a hundred.
+_TRANSIENT_REFUSALS = {
+    "order_rate_limited": "TCGplayer asked for a slower pace.",
+    "order_unavailable": "TCGplayer answered with an error of its own.",
+    "order_unreachable": "TCGplayer did not answer for it.",
+    "order_unexpected_response": "TCGplayer answered in a way Banchi did not expect.",
+}
+# What to do about each, apart from its cause: the screen leaves it out while it fetches again itself.
+_TRANSIENT_REMEDIES = {
+    "order_rate_limited": "Wait a minute, then fetch again.",
+    "order_unavailable": "Fetch again later.",
+    "order_unreachable": "Fetch again later.",
+    "order_unexpected_response": "Fetch again later.",
+}
+_TRANSIENT_LIMIT = 3
+# The orders whose last detail call failed that way. The next press asks each last in its group (new
+# and moved, or held), so it never blocks another of that group. In the process: a restart forgets it.
+_UNANSWERED: set = set()
 
 
 # ------------------------------------------------------------------- pure, socket-free bits
@@ -425,8 +458,8 @@ def project_order(
     `buyer` follows the same rule — the detail's own `buyerName` wins, and the (already
     projected) summary's `buyer` fills in where the detail carries none.
 
-    A LINE IS NEVER SILENTLY DROPPED. A line with no readable SKU or no readable quantity
-    refuses, naming the order — `CLAUDE.md`'s rule is that ambiguity faces a human, and a
+    A LINE IS NEVER SILENTLY DROPPED. An order with no lines, or a line with no readable SKU or
+    quantity, refuses, naming the order — `CLAUDE.md`'s rule is that ambiguity faces a human, and a
     quietly shortened order is an envelope that goes out light with nothing anywhere saying so.
     """
     if not isinstance(detail, dict):
@@ -452,6 +485,11 @@ def project_order(
         raise FetchRefusal(
             "order_response_unreadable",
             f"Order {number} has its lines in a shape this app does not read. Nothing was read.",
+        )
+    if not raw_lines:
+        raise FetchRefusal(
+            "order_line_unreadable",
+            f"Order {number} came back with no lines, so nobody could pick it. Nothing was read.",
         )
 
     lines: List[Dict[str, Any]] = []
@@ -865,9 +903,10 @@ class FetchResult:
 
     `orders` is the ingest-shaped list and is the only part a caller forwards. The counts are
     what the screen says about the press. `remaining` is the honest word for a cap that stopped
-    the detailing: the summaries past it were SEEN and are named as a number rather than dropped
-    without a trace, and the next press picks them up because the ledger then knows the ones
-    this press detailed.
+    the detailing: the new or moved orders not read were SEEN and are named as a number rather
+    than dropped without a trace, and the next press picks them up because the ledger then knows
+    the ones this press detailed. `unread` is `{orderNumber, reason}` for each order whose detail
+    call was refused; one that can never be read is not counted in `remaining`.
 
     `names` IS THE BACKFILL, AND IT COSTS NOTHING (D193). Every entry
     is `{orderNumber, buyer}` for a MATCHED, ALREADY-KNOWN order — one the ledger holds at
@@ -886,6 +925,7 @@ class FetchResult:
     detailed: int
     remaining: int
     names: List[Dict[str, Any]] = field(default_factory=list)
+    unread: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _summaries(
@@ -948,6 +988,7 @@ def fetch_open_orders(
     limit: int = MAX_ORDERS,
     statuses: Optional[Sequence[str]] = None,
     known: Optional[Dict[str, str]] = None,
+    skip_known: bool = True,
 ) -> FetchResult:
     """The orders in `range_` the operator asked for, each with its lines, projected.
 
@@ -979,10 +1020,18 @@ def fetch_open_orders(
     THE CAP IS ON DETAIL CALLS, NOT ON THE WINDOW, and until D91 that inversion meant this
     function had never returned an order on the owner's account: 370 in three months against a
     cap of 100, refused on every press with a remedy the range vocabulary cannot express. The
-    summaries are walked whole. Of the ones that match, `known` — `{number: status}` as the
-    ledger holds them — removes the orders a previous press already detailed at this status,
-    and the first `limit` of the rest are detailed. What is left is `remaining`: seen, counted,
-    reported, and picked up by the next press because the ledger will then know these.
+    summaries are walked whole. `known` — `{number: status}` as the ledger holds them — splits
+    them. THE TICKS DECIDE ONLY WHICH NEW ORDERS COME IN: a held order whose status moved is
+    detailed whatever its new status. A held order at the same status is skipped, or with
+    `skip_known` off is read again after the new and moved ones. The first `limit` are detailed.
+    The new and moved ones past it are `remaining`: seen, counted, reported, and picked up by
+    the next press because the ledger will then know these.
+
+    ONE BAD ORDER NEVER TAKES THE OTHERS WITH IT. A refusal about one order names it in `unread`.
+    So does one that may clear by itself, and the calls go on. A rate limit, or `_TRANSIENT_LIMIT`
+    such failures in a row, ends them and keeps what was read. With nothing read it still answers,
+    so each order asked is named: a later batch of one press is such a call. A session or seller-key
+    refusal is raised. An order that failed that way is asked last in its group next time.
 
     IT NEVER SLEEPS. Fifteen pages plus a hundred details is 115 requests against the 120 a
     minute the bridge extension holds itself to. A route that slept its way through 370 would
@@ -1032,47 +1081,80 @@ def fetch_open_orders(
         entry for entry in every
         if wanted is None or str(entry.get("status") or "").strip() in wanted
     ]
-    fresh = [
-        entry for entry in matched
-        if known_at.get(str(entry["orderNumber"]).strip().casefold())
-        != str(entry.get("status") or "").strip()
-    ]
-    to_detail = fresh[:ceiling]
+    fresh: List[Dict[str, Any]] = []  # new at a wanted status, or held and moved
+    held: List[Dict[str, Any]] = []  # held, at a wanted status, not moved
+    for entry in every:
+        status = str(entry.get("status") or "").strip()
+        was = known_at.get(str(entry["orderNumber"]).strip().casefold())
+        if was is not None and was != status:
+            fresh.append(entry)
+        elif wanted is None or status in wanted:
+            (fresh if was is None else held).append(entry)
+
+    def unanswered(entry: Dict[str, Any]) -> bool:
+        return str(entry["orderNumber"]).casefold() in _UNANSWERED
+
+    # EACH GROUP IS SORTED BY ITSELF. One sort over both puts a failed new order behind every
+    # held one, past the cap for as long as the process runs.
+    queue = sorted(fresh, key=unanswered)
+    if not skip_known:
+        queue += sorted(held, key=unanswered)
+    queue = queue[:ceiling]
 
     # THE SUMMARY IS PASSED IN so the detail's `createdAt`/`status` can fall back to the
     # search's `orderDate`/`orderStatus`. The two endpoints spell the same two facts
     # differently, and an order left dateless sorts LAST in `order_sequence` — which would hand
     # stock to a newer order over an older one.
-    orders = [_detail(entry["orderNumber"], cookie, entry) for entry in to_detail]
+    orders: List[Dict[str, Any]] = []
+    unread: List[Dict[str, Any]] = []
+    settled = set()  # read, or never readable: neither is still to come
+    failures = 0  # in a row
+    for entry in queue:
+        number = entry["orderNumber"]
+        folded = str(number).casefold()
+        try:
+            orders.append(_detail(number, cookie, entry))
+        except FetchRefusal as exc:
+            reason = _ORDER_REFUSALS.get(exc.code)
+            if reason is None:
+                reason = _TRANSIENT_REFUSALS.get(exc.code)
+                if reason is None:
+                    raise
+                failures += 1
+                unread.append({"orderNumber": number, "reason": reason, "remedy": _TRANSIENT_REMEDIES[exc.code]})
+                if exc.code != "order_rate_limited":
+                    _UNANSWERED.add(folded)
+                if exc.code == "order_rate_limited" or failures >= _TRANSIENT_LIMIT:
+                    break
+                continue
+            unread.append({"orderNumber": number, "reason": reason})
+        failures = 0
+        _UNANSWERED.discard(folded)
+        settled.add(number)
 
-    # THE BACKFILL, AND IT IS `matched MINUS fresh` — never `matched minus to_detail`. `fresh`
-    # is already the entries whose status DISAGREES with what the ledger holds, so `matched
-    # minus fresh` is every summary the ledger already holds at this EXACT status: the ones a
-    # detail call would be spent on for nothing, `known_at` having already agreed with the
-    # wire. An entry that is fresh but past the detail ceiling belongs to `remaining` and
-    # NOT to `names` — its status changed, its buyer may have too, and the honest place for
-    # it is the next press's detail call, not a guess read off a summary this press did not
-    # trust enough to skip.
+    # THE BACKFILL, AND IT IS THE HELD ORDERS THIS PRESS DID NOT DETAIL. An entry that is fresh
+    # but past the detail ceiling belongs to `remaining` and NOT to `names` — its status changed,
+    # its buyer may have too, and the honest place for it is the next press's detail call.
     #
     # Their names are otherwise invisible to a caller that skips known orders on every press:
     # this account's window holds far more than `MAX_ORDERS` lets it detail per press, so the
-    # steady state is "matched but not fresh" for almost everything, and a names backfill that
+    # steady state is "held and unmoved" for almost everything, and a names backfill that
     # only read `orders[]` would only ever learn a name for the handful of orders that
     # happened to change status today.
-    fresh_numbers = {str(entry["orderNumber"]).strip().casefold() for entry in fresh}
+    reread = [entry for entry in held if entry["orderNumber"] in settled]
     names = [
         {"orderNumber": entry["orderNumber"], "buyer": entry["buyer"]}
-        for entry in matched
-        if str(entry["orderNumber"]).strip().casefold() not in fresh_numbers
-        and entry.get("buyer")
+        for entry in held
+        if entry["orderNumber"] not in settled and entry.get("buyer")
     ]
 
     return FetchResult(
         orders=orders,
         total=total,
         matched=len(matched),
-        skipped_known=len(matched) - len(fresh),
-        detailed=len(to_detail),
-        remaining=len(fresh) - len(to_detail),
+        skipped_known=len(held) - len(reread),
+        detailed=len(orders),
+        remaining=sum(1 for entry in fresh if entry["orderNumber"] not in settled),
         names=names,
+        unread=unread,
     )

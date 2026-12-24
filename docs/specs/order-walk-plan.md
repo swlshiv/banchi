@@ -519,10 +519,10 @@ owed = pick + short + elsewhere
 The header and the walk's count answer two different questions. One counts the whole store. The other counts only
 the walked subset. Neither said which question it answered, so together they read as one contradicted claim. The
 header states its own breakdown once (`verdictOf`). It is a stat row like Inventory's box panel: copies owed,
-buyers, to pick, and not in boxes (`short + elsewhere`). Each label names its unit, so a copy count never reads as
+buyers, to pick, and not in boxes (`short + elsewhere`), all over the open orders (D063): a shipped order that still owes copies stays walkable and is counted in none of them. Each label names its unit, so a copy count never reads as
 buyers. A reader can see the identity holds without the walk's number matching. A buyer row draws its owed copies as
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
-boxes, then sold.
+boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
 
 A buyer chip must not disagree with that buyer's own figures. `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two
@@ -659,7 +659,7 @@ Inventory never has to: what does this buyer get.
   order with nothing missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
   sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
 - **The missing cards** are `OrdersMissing.tsx`: one row per order line with `outstanding > 0`, so the rows add up to "N
-  not in boxes". A row has the line's stock picture, name, set, number, condition, the count and a short reason, and the
+  not in boxes". Both count open orders only (D063). A row has the line's stock picture, name, set, number, condition, the count and a short reason, and the
   buyer where the walk holds more than one. The walk's sections pick the place, never the copies left to pick. With no
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
   last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. The walk

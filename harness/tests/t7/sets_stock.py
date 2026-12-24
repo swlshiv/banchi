@@ -1600,6 +1600,37 @@ def check_mix_sold_recent_edge(checks: Checks) -> None:
     checks.ok(all(card["soldRecent"] == 0 for card in cards if card["state"] != "Sold"), "a card that did not sell is never recent")
 
 
+def check_mix_week_is_the_central_week(checks: Checks) -> None:
+    """A week starts on the US Central Monday: the Mix lens puts a Sunday-evening sale where the
+    Sales chart puts it."""
+    checks.note("")
+    checks.note("STOCK MIX 8 — capturedWeek and soldWeek are US Central weeks")
+    # box name -> (stamp in UTC, the Monday of its US Central week)
+    stamps = {
+        "Sunday 7:30 PM, winter": ("2026-12-21T01:30:00+00:00", "2026-12-14"),
+        "Monday 12:01 AM, winter": ("2026-12-21T06:01:00+00:00", "2026-12-21"),
+        "Sunday 8:00 PM, summer": ("2026-06-22T01:00:00+00:00", "2026-06-15"),
+        "Monday 12:01 AM, summer": ("2026-06-22T05:01:00+00:00", "2026-06-22"),
+    }
+    with isolated_home():
+        with Store().write() as snapshot:
+            inv = snapshot.inventory
+            snapshot.skus.entries["S1"] = _mix_sku()
+            for box, (name, (stamp, _week)) in enumerate(stamps.items(), start=1):
+                inv.ensure_box(box, name=name)
+                card, _ = inv.allocate_capture(box, cid=fake_cid(f"mix-week-{box}"))
+                card.game, card.sku, card.state = "riftbound", "S1", master.SOLD
+                card.captured_at = card.state_at = stamp
+        status, payload = _mix_get()
+    if not checks.equal(status, 200, f"GET {MIX_ROUTE} answers 200") or not isinstance(payload, dict):
+        return
+    cards = {card.get("box"): card for card in payload.get("cards", [])}
+    for name, (_stamp, week) in stamps.items():
+        card = cards.get(name, {})
+        checks.equal(card.get("soldWeek"), week, f"a card sold {name} is in the week of {week}")
+        checks.equal(card.get("capturedWeek"), week, f"a card captured {name} is in the week of {week}")
+
+
 def check_mix_wire_allowlist(checks: Checks) -> None:
     checks.note("")
     checks.note("STOCK MIX 7 — no photograph or buyer field, only the allowed keys")
@@ -1925,6 +1956,7 @@ CHECKS = (
     check_mix_listed_card_with_no_rarity_reads_unread,
     check_mix_state_labels,
     check_mix_sold_recent_edge,
+    check_mix_week_is_the_central_week,
     check_mix_wire_allowlist,
     check_budget_row,
 )

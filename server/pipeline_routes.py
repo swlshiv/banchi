@@ -180,7 +180,7 @@ from store import submissions as claims  # noqa: E402
 from store.session import Snapshot  # noqa: E402
 
 BANCHI = REPO_ROOT / "banchi"
-CONSOLE = "console.log"
+CONSOLE = run_files.CONSOLE
 PID_FILE = run_files.PID_FILE
 
 # ONE RESOLVER, FOR THE PROCESS'S WHOLE LIFE (`D301`). `pipeline/stockimages.py`'s
@@ -332,7 +332,7 @@ CLAIM_KEYS_SHOWN = 8
 # `waitpid(pid, WNOHANG)`, so the zombie goes at the first read that looks at it.
 #
 # ONE LOCK, BECAUSE THIS SERVER IS THREADED. `CaptureServer.process_request` submits every
-# request to a `ThreadPoolExecutor(REQUEST_SLOTS)`, so `GET /pipeline/runs` and
+# request to a thread pool, so `GET /pipeline/runs` and
 # `POST /pipeline/identify` can be inside this table at the same instant.
 #
 # AND IT IS NOT STATE ABOUT THE RUN, which is the promise this module's header makes. Nothing
@@ -839,10 +839,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         return None
     if pid <= 0:
         return None
-    try:
-        # `ProcessLookupError` is an `OSError`; naming both was redundant.
-        os.kill(pid, 0)
-    except OSError:
+    if not claims.process_alive(pid):
         return None
     return None if _record_written(run_dir) else pid
 
@@ -1205,9 +1202,25 @@ def _claim_rows() -> List[dict]:
                 "sample": sorted(sub.keys, key=claims.by_position)[:CLAIM_KEYS_SHOWN],
                 "capture_dir": sub.capture_dir,
                 "holder_alive": claims.holder_alive(sub),
+                "nothing_bought": _nothing_bought(sub),
             }
         )
     return rows
+
+
+def _nothing_bought(sub) -> bool:
+    """True only where the claim and its run's own record show that no send of these cards was taken,
+    so a release buys nothing twice. A record that cannot be read answers False."""
+    if not sub.run:
+        return True  # a press names its run on the claim before its first send
+    manifest = _manifest(files.runs_dir() / sub.run)
+    if not manifest:
+        return False
+    if sub.key_set <= set(manifest.get("not_sent") or []):
+        return True
+    taken = (manifest.get("batch_ids") or [])[int(manifest.get("batches_before") or 0):]
+    # `sending` is true where the process stopped inside a create. A run with no `sending` cannot say.
+    return manifest.get("sending") is False and not (taken or manifest.get("unconfirmed"))
 
 
 # ------------------------------------------------------------------------ the free reader
@@ -2408,7 +2421,8 @@ def _read_pricing(table: Path) -> dict:
     raised before: `OSError` for a file that is not there, `ValueError` for one that will not parse.
 
     COPIED: the top dict, the `skus` list, each entry and each entry's `positions` list and position.
-    NOT COPIED: everything deeper (`row`, `snap`, `presets` and the rest), which no route edits.
+    NOT COPIED: everything deeper (`row`, `snap`, `presets` and the rest), which no route edits
+    in place; `_floor_presets` gives an entry a new `presets`.
     `_follow_positions`, `_relabel_positions` and the loops that draw a table are the editors; a new
     one that edits deeper copies there first."""
     held = _PRICING_TABLES.get(table, lambda path: json.loads(path.read_text("utf-8")))
@@ -2569,6 +2583,10 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "batch_ids": manifest.get("batch_ids") or [],
         "collected": bool(manifest.get("collected")),
         "joined": bool(manifest.get("joined")),
+        # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
+        "unconfirmed": len(manifest.get("unconfirmed") or []),
+        # Cards whose send got no reply and which are not held for it: the run may be billed for them.
+        "may_be_billed": len(manifest.get("may_be_billed") or []),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "counts": manifest.get("counts") or {},
@@ -2828,13 +2846,16 @@ def _relabel_positions(table, snapshot: Optional["Snapshot"] = None) -> None:
 def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dict:
     """`GET /pipeline/runs/<name>/pricing` — the per-SKU table and this run's answers.
 
-    FREE, READ-ONLY, AND IT CREATES NOTHING. It opens files the run directory already holds
-    and computes no price: `cli/cmd_join.py` wrote every figure in `pricing.json` through
-    `pipeline/pricing.py`, which is the only place in this repo allowed to. This route is a
-    reader, and `app/src/server.ts` already records that the app may not compute rules the
-    pipeline owns — that rule reaches the server that feeds it.
+    FREE, READ-ONLY, AND IT CREATES NOTHING. It opens files the run directory already holds.
+    `cli/cmd_join.py` wrote the figures in `pricing.json` through `pipeline/pricing.py`, which
+    is the only place in this repo allowed to compute one. This route is a reader, and
+    `app/src/server.ts` already records that the app may not compute rules the pipeline owns —
+    that rule reaches the server that feeds it.
 
-    IT DOES COMPOSE ONE THING, AND IT IS NOT A PRICE. Every position label in the table is
+    ONE FIGURE IS PRICED AGAIN AS IT IS SERVED: the presets (`_floor_presets`), because the
+    floor can change after the join (D9).
+
+    IT ALSO COMPOSES A LABEL. Every position label in the table is
     re-rendered against the live store before it goes out and the stored one is never served
     — D58 on D56's rule, the same treatment `capture_server._queue_row` gives the review
     queue, argued at `_relabel_positions`. So this handler now reads the store as well as the
@@ -2897,12 +2918,15 @@ def do_pipeline_pricing(name: str, reads: Optional[_PricingReads] = None) -> dic
     # that would not draw AT ALL because its answers file is malformed is a screen that cannot
     # show you the file.
     answers = None
+    floor: Optional[str] = None
     try:
         book = reads.book if reads is not None and reads.book is not None else corpus.Corpus.read()
+        floor = _policy_threshold(book, directory.name)
         wanted = {str(row.get("sku")) for row in pricing.get("skus") or []}
         answers = book.scoped_to(wanted, run_name=directory.name).to_payload()
     except Exception:  # noqa: BLE001 - see above: a bad corpus must not blank the table
         answers = None
+    _floor_presets(pricing.get("skus") or [], floor)
     held_cutoff, held_readings = _held_market(
         (str(row.get("sku")) for row in pricing.get("skus") or [] if row.get("sku")),
         reads if reads is not None and reads.snapshot is not None else None,
@@ -3103,8 +3127,22 @@ def _run_owed(manifest: dict, pricing: dict, answers: Optional[dict]) -> List[di
 # CAP is spent per run against a global limit whatever the answers do.
 
 
-def _policy_threshold(book) -> str:
-    """The store's stored D9 cut-off, as a string, for a screen to draw and compare against.
+def _floor_presets(rows: Iterable, floor: Optional[str]) -> None:
+    """Give each row its presets again, priced from its stored export row at `floor` as it stands now (D9).
+
+    A run's table and a survey hold the figures of the day they were written, and the floor moves.
+    The files on disk are not rewritten. No readable floor, and no stored row, is no price:
+    never a floor the owner did not set.
+    """
+    cut = None if floor is None else pricing_mod.check_threshold(floor)
+    for entry in rows:
+        if isinstance(entry, dict):
+            cells = (entry.get("row") or {}) if cut is not None else {}
+            entry["presets"] = pricing_mod.preset_prices(cells, cut)
+
+
+def _policy_threshold(book, run_name: Optional[str] = None) -> str:
+    """The store's stored D9 cut-off, or one run's own, as a string, for a screen to draw and compare against.
 
     NEVER `None` AND NEVER A REFUSAL. The empty-store branch of `do_pipeline_worklist`
     answers `None` for both figures because there is nothing on screen to draw them over;
@@ -3113,7 +3151,7 @@ def _policy_threshold(book) -> str:
     anyway rather than blanking a heading the rows are already sorted under.
     """
     try:
-        return str(pricing_mod.check_threshold(book.policy_for()["threshold"]))
+        return str(pricing_mod.check_threshold(book.policy_for(run_name)["threshold"]))
     except (ValueError, AttributeError, KeyError, TypeError):
         return str(pricing_mod.THRESHOLD)
 
@@ -4073,10 +4111,12 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             owner = snapshot.inventory.cards.get(
                 next(iter(ledger.own(sku, loaded_names)), "")
             )
-            leg = dict(built)
-            leg["run"] = (owner.run if owner is not None else None) or next(
+            run_name = (owner.run if owner is not None else None) or next(
                 iter(sorted(loaded_names)), ""
             )
+            _floor_presets([built], _policy_threshold(book, run_name))
+            leg = dict(built)
+            leg["run"] = run_name
             leg["add_to_quantity"] = 0
             built["in"] = [leg]
             merged[sku] = built
@@ -5948,16 +5988,28 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
     if payload.get("write"):
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
+    # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
+    # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
+    # written when every row was refused — a single unreadable price does it — and this
+    # used to answer `wrote: true` over an `import.csv` that does not exist.
+    wrote = bool(payload.get("write")) and code == 0 and (directory / cmd_reprice.IMPORT).is_file()
+    from server import send_routes
+
+    unconfirmed = send_routes.markdown_unconfirmed(stamp)
+    published_at = (_read_push(directory) or {}).get("published_at")
     return {
         "ok": code == 0,
         "exit_code": code,
-        # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
-        # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
-        # written when every row was refused — a single unreadable price does it — and this
-        # used to answer `wrote: true` over an `import.csv` that does not exist.
-        "wrote": bool(payload.get("write"))
-        and code == 0
-        and (directory / cmd_reprice.IMPORT).is_file(),
+        "wrote": wrote,
+        # WHAT THE FILE CARRIES, since a refused price is left out of it: the screen counts
+        # these, never the prices it asked for.
+        **({"skus": cmd_reprice._skus_in(directory / cmd_reprice.IMPORT)} if wrote else {}),
+        # A PUBLISHED MARK-DOWN IS NEVER SENT AGAIN, so a screen whose send got no answer
+        # knows nothing went.
+        **({"published_at": published_at} if published_at else {}),
+        # A SEND NOBODY CONFIRMED YET means the next send is refused, so a screen whose send got no
+        # answer knows its own prices did not go.
+        **({"unconfirmed": True} if unconfirmed else {}),
         "console": console,
         "stamp": stamp,
         # THE NEW DIGEST, SO THE SCREEN CAN ADOPT IT. `apply --write` moves the corpus behind
@@ -6157,8 +6209,14 @@ def do_markdown_table(stamp: str) -> dict:
         rows = [{**row, "group": groups[row["sku"]]} if row["sku"] in groups else row for row in rows]
     except (OSError, ValueError):
         pass
+    _floor_presets(rows, None if book is None else _policy_threshold(book))
+    from server import send_routes
+
+    sent = send_routes.markdown_sent(directory)
     return {
         "stamp": stamp,
+        # WHAT THIS READ SENT, once it is published: the screen never works it out from a field.
+        **({"sent": sent} if sent else {}),
         "asked": payload.get("asked") or {},
         "counts": payload.get("counts") or {},
         "source": payload.get("source") or {},

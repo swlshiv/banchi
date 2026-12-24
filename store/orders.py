@@ -32,9 +32,8 @@ RE-INGESTING UNCHANGED ORDERS REWRITES NO BYTES. `changed_at` is stamped only wh
 feed's content actually differs, so a sync that learns nothing leaves this file
 byte-identical — T1's own rule for `harness/results/`, which does not restamp
 `generated_at` on a cached re-scoring, for the same reason: a one-line diff on every run is
-how a real change stops being visible. There is deliberately no `last_synced_at`; when the
-sync ran is a property of the sync, not of an order, and storing it here would defeat the
-paragraph above to record something no reader needs.
+how a real change stops being visible. No order record holds when a sync ran: that is a
+property of the sync, not of an order, so `Ledger.last_sync` is one `meta` row beside them.
 
 FULFILMENT IS A COUNT, AND WHERE AN IDENTITY IS UNAVOIDABLE IT IS A `capture_id`.
 `LineProgress.fulfilled` is a NUMBER. It is never a list of positions, because a position
@@ -131,8 +130,9 @@ from __future__ import annotations
 import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, ClassVar, Container, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, ClassVar, Container, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from store import clock
 from store.rows import Rows, TableSpec
 
 FILENAME = "orders.json"
@@ -283,7 +283,8 @@ def fold_number(number: Any) -> str:
 
 
 def today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    """The US Central day: the day an order's row shows, and the day a cutoff is compared with."""
+    return clock.central_day(clock.now()).isoformat()
 
 
 class BadOrderKey(ValueError):
@@ -719,6 +720,11 @@ class Ledger:
     orders: "Rows" = field(default_factory=lambda: Rows(Ledger.ORDERS))
     fulfilment: "Rows" = field(default_factory=lambda: Rows(Ledger.FULFILMENT))
     labels: "Rows" = field(default_factory=lambda: Rows(Ledger.LABELS))
+    # WHEN THE LAST COMPLETE ORDER SYNC ENDED (`last_sync`), a `meta` row (`store/db.py`) and never
+    # a field of an order. `synced_at` is set only by `record_sync`, and `Store.write` stores it.
+    # `read_synced_at` reads the stored one when asked, so a snapshot costs no statement for it.
+    synced_at: Optional[str] = None
+    read_synced_at: Callable[[], Optional[str]] = field(default=lambda: None)
 
     # THE TWO TABLES (D88), and the split the header argues survives the move exactly:
     # `ingest` still cannot name `fulfilment`, because it is a different mapping bound to
@@ -872,15 +878,12 @@ class Ledger:
         byte, which is what makes pressing sync twice safe by construction rather than by a
         guard.
 
-        THREE FIELDS ARE CARRIED ACROSS FROM THE INCUMBENT, NOT ONE — this docstring and D63
-        both said exactly one until D193, and both were wrong the
-        moment `buyer` existed to carry. `first_seen` is carried because losing a date is
-        cosmetic; `buyer` and `ship_to` are carried under one narrower condition — only when
-        the INCOMING record says nothing at all (`record.buyer is None`, `record.ship_to is
-        None`) — because a hand-typed paste routinely omits a name the fetch already wrote,
-        and a paste that erased it would undo the one thing the backfill exists to do. A
-        fetch that DOES carry a name still overwrites, same as `status` or any other
-        feed-owned field: the feed is the authority whenever it speaks.
+        FIVE FIELDS ARE CARRIED ACROSS FROM THE INCUMBENT. `first_seen` is carried because
+        losing a date is cosmetic; `status`, `placed_at`, `buyer` and `ship_to` are carried
+        under one narrower condition — only when the INCOMING record says nothing at all (the
+        field is `None`) — because a hand-typed paste routinely omits what the fetch already
+        wrote, and a paste that erased it would reopen a canceled order. A fetch that DOES
+        carry one still overwrites: the feed is the authority whenever it speaks.
 
         `seen_shipped` is the one other carried field: set here from each status the feed
         sends, never from the record a caller built, and never cleared (`_seen_shipped`).
@@ -893,12 +896,13 @@ class Ledger:
             existing = self.orders.get(key)
             self._check_lines_unique(record)
 
-            if existing is not None and record.buyer is None:
-                record.buyer = existing.buyer
-            if existing is not None and record.ship_to is None:
-                record.ship_to = existing.ship_to
-
+            # READ BEFORE THE CARRY, so a held status carried across is not read as the feed's.
             record.seen_shipped = _seen_shipped(existing, record)
+
+            if existing is not None:
+                for name in ("status", "placed_at", "buyer", "ship_to"):
+                    if getattr(record, name) is None:
+                        setattr(record, name, getattr(existing, name))
 
             if existing is None:
                 record.first_seen = record.first_seen or today()
@@ -943,17 +947,16 @@ class Ledger:
         exactly the orders that would NOT be unchanged, but a hand-built list or a race with
         a concurrent fetch can still repeat one, and a repeat must cost nothing.
 
-        A NAME CHANGE STAMPS `changed_at`, because `buyer` is `_content` now and this is the
-        same fact `ingest` would have written had the feed said it first — the two writers
-        share one field and must agree about what moving it means.
+        A NAME WRITE DOES NOT STAMP `changed_at`: that is when an order was read, and the live
+        check compares a reading with it (`latest_ingest`). A name is not an order read.
         """
         return self._name_field(source, number, "buyer", buyer)
 
     def name_ship_to(self, source: str, number: str, ship_to: str) -> str:
         """Attach the ship-to name to an order this ledger already holds. `name_buyer`'s twin.
 
-        Same three answers, same refusal to create an order, same `changed_at` stamp on a
-        change, and for the same reasons. The name is first and last as the feed gave it,
+        Same three answers, same refusal to create an order, and like it no `changed_at`
+        stamp, for the same reasons. The name is first and last as the feed gave it,
         stripped and otherwise untouched: no recasing, because a recased name is a different
         string from the one on the buyer's order, and nothing here may say which one is right.
         """
@@ -972,7 +975,6 @@ class Ledger:
         if getattr(record, attribute) == said:
             return "unchanged"
         setattr(record, attribute, said)
-        record.changed_at = now()
         return "named"
 
     def name_ship_tos_by_number(self, names: Sequence[Tuple[str, str]]) -> NameReport:
@@ -1568,10 +1570,19 @@ class Ledger:
 
     def latest_ingest(self) -> Optional[str]:
         """When the newest order the feed taught this ledger was added or changed, or None for
-        an empty ledger. THE ONLY SYNC TIME THE LEDGER KEEPS: a sync that learns nothing
-        stamps nothing (the header: there is no `last_synced_at`), so this can read older than
-        the last sync. A reader that holds copies out until it moves errs on the safe side."""
+        an empty ledger. Only an order read moves it. A sync that learns nothing stamps nothing,
+        so this can read older than `last_sync`: a reader that holds copies out until it moves
+        errs on the safe side."""
         return max((record.changed_at for record in self.orders.values() if record.changed_at), default=None)
+
+    def last_sync(self) -> Optional[str]:
+        """When the last complete order sync ended, one that brought nothing new included, or
+        None where none has. Complete is the server's to judge (`server/capture_server.py`
+        `do_order_fetch`)."""
+        return self.synced_at or self.read_synced_at()
+
+    def record_sync(self) -> None:
+        self.synced_at = now()
 
     @property
     def summary(self) -> str:
