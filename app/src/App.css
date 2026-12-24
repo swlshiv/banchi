@@ -669,6 +669,10 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 }
 .bn-banner .bn-btn { background: color-mix(in srgb, currentColor 16%, transparent); color: inherit; box-shadow: none; }
 .bn-banner .bn-btn:hover { background: color-mix(in srgb, currentColor 28%, transparent); }
+/* Busy keeps the button's face and hides its words under a ring in the banner's own ink. The rules above paint both
+   from `currentColor`, which a hidden label would empty. */
+.bn-banner .bn-btn[data-busy='true'] { color: transparent; background: color-mix(in srgb, var(--bn-on-accent) 16%, transparent); }
+.bn-banner .bn-btn[data-busy='true']::after { color: var(--bn-on-accent); }
 @media (max-width: 639px) { .bn-banner-slot { top: calc(100dvh - 144px - var(--bn-tabbar-h)); } }
 
 /* ---- which-key overlay ------------------------------------------------------------- */

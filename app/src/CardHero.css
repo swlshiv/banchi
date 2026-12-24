@@ -9,8 +9,28 @@
  * `Wrong card?` is a 28px `sm` button (40px in the touch-target block, D117); a press
  * elsewhere on this card (Mark sold) empties this slot, and the reservation is what stops
  * the Details panel shrinking under it and moving everything the panel sits above. */
+/* Both sit in the Details panel, their buttons and notes on the facts' own inset. The open
+ * Correct the Listing panel takes the full width. */
+.card-correction,
+.card-stood-down {
+  margin-block: var(--bn-4);
+}
+
+.card-correction > .bn-actions-stack,
+.card-correction > .card-correction-note,
+.card-stood-down {
+  margin-inline: var(--bn-5);
+}
+
+@container pane (max-width: 479px) {
+  .card-correction > .bn-actions-stack,
+  .card-correction > .card-correction-note,
+  .card-stood-down {
+    margin-inline: var(--bn-4);
+  }
+}
+
 .card-correction {
-  margin-top: var(--bn-4);
   min-height: var(--bn-control-h-sm);
 }
 

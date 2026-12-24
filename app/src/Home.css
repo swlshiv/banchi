@@ -76,6 +76,7 @@ a.home-standing-row:hover .home-standing-rule { scale: 1.5 1; }
 .home-foot-sum, .home-foot-last { --clamp: 2; }
 .home-foot-last { --home-foot-lh: 1.5; }
 .home-standing-say { --clamp: var(--standing-lines, 1); }
+.home-standing-retry { flex: none; }
 .home-standing-lead { font-weight: 700; color: var(--tone); }
 .home-standing-say strong { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .home-standing-go { display: inline-flex; align-items: center; gap: var(--bn-2); flex: none; color: var(--bn-ink-3);
@@ -383,3 +384,9 @@ a.home-deck:hover { text-decoration: none; }
 a.home-deck:hover .home-deck-card-1 { transform: translateY(-4px) rotate(0deg); box-shadow: var(--bn-shadow-3); }
 a.home-deck:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 6px; }
 .home-deck[data-empty='true'] .home-deck-card { opacity: 0.35; }
+
+/* A panel that could not be read holds its loading size: the hidden skeleton and the words share one cell. */
+.home-unread { display: grid; }
+.home-unread > * { grid-area: 1 / 1; min-width: 0; }
+.home-unread-hold { visibility: hidden; }
+.home-unread-say { align-self: center; }

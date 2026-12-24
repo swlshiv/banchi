@@ -16,15 +16,23 @@ TWO COSTS, RECORDED RATHER THAN DISCOVERED:
   **The batch table lives in this process's memory only.** So two devices do not share a
   batch, and a server restart drops every one of them. `make up` reloads the capture server on
   any Python edit under `server/`, so an edit during a session is a restart, and the refusal
-  for a batch that is gone says so in those words rather than reading as a bug. A batch holds
+  for a batch that is gone names a restart rather than reading as a bug. A batch holds
   the rendered parcel `blob`, the `parcels` it was rendered from and the envelope-lane
   `envelope` shipments, for at most `BATCH_TTL_SECONDS`, and a Forget drops them at once.
+  Each answer's `expires_in` is the seconds that are left, and a later press adds none.
   The blob touches no disk on the way to the browser (`pirateship.render` returns bytes).
 
   **A label row is kept** (D326 lifts D61's rule that buyer PII is not stored, for what
   TCGTracking returns): the whole answer, the label PDF, the insurance switch and the last scan.
   The demo-mirror scrub drops every row (`scripts/demo-mirror.py`). The batch itself is still
   never written anywhere.
+
+A CANCELED ORDER IS LEFT OUT OF THE FILE. The read, the stamps press and the download each ask
+the ledger which orders it holds as canceled. At a read or a press such an order keeps its
+row, marked `canceled`, and carries no pick location. `parcel_count` and the `stamps` tally
+count the file's rows as that reply rendered them, so the parcel lane's count less
+`parcel_count` is the number left out. A cancel the ledger learns later is left out of the
+download, and the screen reads it off the ledger's orders. A shipped order stays in.
 
 THE LABEL ROUTES (D326, T4 and T5). Every shape below is the contract the screen reads.
 
@@ -42,10 +50,12 @@ THE LABEL ROUTES (D326, T4 and T5). Every shape below is the contract the screen
         label row; the confirm still answers it as `existing`).
     {"confirm": true, "orders": [order, ...], "insured": [order, ...]}   (`insured` optional)
         -> 200 {"made": [{"order", "tracking_number", "insured"}],
-                "existing": [{"order"}], "refused": [{"order", "code"}], "partial": bool}
+                "existing": [{"order"}], "pending": [{"order"}],
+                "refused": [{"order", "code"}], "partial": bool}
         Spends. One create per order, one at a time. It stops at the first 401, 400 or 429:
         that order is `refused` with its code, `partial` is true when any label was made, and
-        the orders after it are untouched. A replay lands in `existing`.
+        the orders after it are untouched. A replay lands in `existing`. An order that another
+        running press is buying lands in `pending`: it has no label yet, and may get none.
         The receipt also holds `stopped`: null, or `{"made": int, "left_over": [{"order"}]}` when a
         stop ended the press (below). `made` there is the count made before the stop, and
         `partial` is true when a label was made and any order was left over.
@@ -68,6 +78,8 @@ THE LABEL ROUTES (D326, T4 and T5). Every shape below is the contract the screen
     -> 200 one application/pdf: the stored labels of this batch's labelled orders, in batch
        order, each with its own pages. No request to TCGTracking.
        404 `no_such_batch` when the batch is gone, 404 `labels_none_made` when none is labelled,
+       409 `labels_pdf_missing` when a made label still has no PDF, with every such order in
+       the message and in `error.data.missing`, so a bought label is never left out in silence,
        409 `labels_merge_unavailable` when the server runs without the pypdf package, and 502
        `label_unreadable` when a stored label is not a PDF.
 
@@ -100,6 +112,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import os
 import re
 import secrets
@@ -112,7 +125,7 @@ from decimal import Decimal
 from fractions import Fraction
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import AbstractSet, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -204,6 +217,10 @@ class _Batch:
     the ledger took a ship-to name for. The names themselves are not held here; they ride on
     `rows` and went to the caller's writer in the same press. `None` when no writer was passed.
 
+    `parcels` HOLDS THE CANCELED ONES TOO, and `blob` and `parcel_count` leave them out, so
+    each press can ask the ledger again. `filed` is what `blob` was rendered from, stamps and
+    all. The download renders it again, less any order canceled since.
+
     `stamps` IS THE TALLY AND NOT THE STRINGS. What each parcel carries is on the parcel and
     what each row carries is in `rows`; this is the four counts the screen draws, and `None`
     until the stamps route has run against this batch.
@@ -218,6 +235,7 @@ class _Batch:
     shipments: int
     blob: bytes
     parcels: Tuple[pirateship.Parcel, ...] = field(default=())
+    filed: Tuple[pirateship.Parcel, ...] = field(default=())
     stamps: Optional[Dict[str, int]] = None
     envelope: Tuple[shipping.Shipment, ...] = field(default=())
     ship_to_saved: Optional[Dict[str, int]] = None
@@ -240,9 +258,9 @@ def _new_batch_id() -> str:
 
 
 _GONE = (
-    "That export is no longer being held. The server restarts on every Python edit and "
-    "only keeps four at a time — read the file again on the Shipping screen."
-)
+    "That export is no longer held. Banchi keeps a file for {} minutes, {} at a time at most, "
+    "and a restart of the server drops it. Read the file again on the Shipping screen."
+).format(BATCH_TTL_SECONDS // 60, BATCH_LIMIT)
 
 
 def _expire_locked(now: float) -> None:
@@ -370,7 +388,7 @@ def _stamp_text(stamps: Sequence[str]) -> Optional[str]:
 def _row(
     shipment: shipping.Shipment,
     routing: shipping.Routing,
-    stamps: Sequence[str] = (),
+    canceled: AbstractSet[str],
 ) -> Dict[str, Any]:
     """One order as the screen draws it: which lane, on what grounds, and how sure.
 
@@ -392,12 +410,21 @@ def _row(
         # distinguishable from small all the way to the screen, which is the whole of
         # `pipeline/shipping.py`'s abstention.
         "item_count": shipment.item_count,
-        "stamp": _stamp_text(stamps),
+        "stamp": None,
         # THE NAME ON THE ENVELOPE AND NOT WHERE IT GOES (D193). `Shipment.ship_to` reads the
         # two name cells only, so no street, city or postcode can ride this key. `None` where
         # both cells are blank, never `""`, so the screen asks one question.
         "ship_to": shipment.ship_to or None,
+        # WHAT THE FILE DID WITH THIS ORDER, so a row and the file it was rendered beside agree.
+        "canceled": order_store.fold_number(routing.order) in canceled,
+        # Named only where it is not Standard. It moves no lane.
+        "shipping_method": shipment.special_method,
     }
+
+
+def _going(parcels: Sequence[pirateship.Parcel], canceled: AbstractSet[str]) -> Tuple[pirateship.Parcel, ...]:
+    """The parcels the file holds: every one but a canceled order's, which would buy postage for nothing."""
+    return tuple(parcel for parcel in parcels if order_store.fold_number(parcel.order_id) not in canceled)
 
 
 def _payload(key: str, batch: _Batch) -> Dict[str, Any]:
@@ -414,7 +441,8 @@ def _payload(key: str, batch: _Batch) -> Dict[str, Any]:
     return {
         "batch": key,
         "name": batch.name,
-        "expires_in": BATCH_TTL_SECONDS,
+        # The seconds left, never the whole term again: the screen lets the export go on this.
+        "expires_in": max(0, round(BATCH_TTL_SECONDS - (time.monotonic() - batch.created))),
         "shipments": batch.shipments,
         "rows": list(batch.rows),
         # STRAIGHT FROM `shipping.lane_counts` / `shipping.reason_counts`, WHICH SEED EVERY
@@ -453,8 +481,17 @@ StampSource = Callable[[Sequence[str]], Tuple[int, Dict[str, Tuple[str, ...]]]]
 # the store; see `do_shipping_batches`.
 ShipToWriter = Callable[[Sequence[Tuple[str, str]]], Dict[str, int]]
 
+# The folded numbers (`store.orders.fold_number`) of the orders the ledger holds as canceled.
+CanceledSource = Callable[[], AbstractSet[str]]
 
-def do_shipping_batches(payload: dict, save_ship_to: Optional[ShipToWriter] = None) -> dict:
+_MB = 1024 * 1024
+
+
+def do_shipping_batches(
+    payload: dict,
+    save_ship_to: Optional[ShipToWriter] = None,
+    canceled_numbers: Optional[CanceledSource] = None,
+) -> dict:
     """`POST /shipping/batches` — read one Export Shipping file and hold the answer.
 
     Free, re-runnable, and it spends nothing: no key is read, no socket is opened and no
@@ -479,12 +516,12 @@ def do_shipping_batches(payload: dict, save_ship_to: Optional[ShipToWriter] = No
     if len(content) > MAX_EXPORT_CHARS:
         # NAMES THE FILE, unlike `_body()`'s `body_too_large` which names the request. An
         # operator who just picked a 40 MB file needs to be told it was the file.
+        # Rounded up, so a file over the limit never reads as the limit itself.
+        size = math.ceil(len(content.encode("utf-8", "replace")) * 10 / _MB) / 10
         raise ShippingRefusal(
             HTTPStatus.BAD_REQUEST,
             "export_too_large",
-            "That file is {} characters, and this screen reads at most {}.".format(
-                len(content), MAX_EXPORT_CHARS
-            ),
+            "That file is {:.1f} MB, and this screen reads at most {} MB.".format(size, MAX_EXPORT_CHARS // _MB),
         )
     if "," not in content.splitlines()[0]:
         # The cheap check `_store_upload` already makes, pointed at the right export. The
@@ -500,24 +537,27 @@ def do_shipping_batches(payload: dict, save_ship_to: Optional[ShipToWriter] = No
 
     try:
         export = shipping.parse(content.encode("utf-8"))
-    except shipping.MalformedShipping as exc:
+    except shipping.MalformedShipping:
         # ONE CODE FOR ALL OF `MalformedShipping`'S CAUSES, ON PURPOSE. A BOM, an empty
         # file, a changed header and a short row have the identical remedy — export the file
         # again from Orders -> Export Shipping — and splitting them into four codes would
         # mean re-parsing the engine's message string to tell them apart, which is a second
-        # reader of a format that already has one.
+        # reader of a format that already has one. THE PARSER'S COLUMN LISTS STAY OUT: a person
+        # cannot act on them.
         raise ShippingRefusal(
             HTTPStatus.BAD_REQUEST,
             "export_not_shipping",
-            "That file is not the Export Shipping file this screen reads: {}".format(exc),
+            "That file is not the Export Shipping file this screen reads. In TCGplayer, open Orders, "
+            "then Export Shipping, and download it again.",
         ) from None
 
     # EXPORT ORDER, NEVER SORTED. The operator works down the list beside the file they
     # exported, and a re-ordering here would mean the screen and the spreadsheet disagree
     # about which order is which.
     routings = shipping.route_all(export.shipments)
+    canceled = canceled_numbers() if canceled_numbers is not None else frozenset()
     rows = tuple(
-        _row(shipment, routing) for shipment, routing in zip(export.shipments, routings)
+        _row(shipment, routing, canceled) for shipment, routing in zip(export.shipments, routings)
     )
 
     # `stamps` LEFT AT ITS DEFAULT `()` and `weight` LEFT AT `None`. NEVER pass a weight:
@@ -526,7 +566,8 @@ def do_shipping_batches(payload: dict, save_ship_to: Optional[ShipToWriter] = No
     # into `Package Weight` buys postage for less than the package weighs, and the bill
     # arrives at the far end weeks later.
     parcels = tuple(shipping.to_parcel(shipment) for shipment, _ in shipping.parcel_lane(export))
-    blob = pirateship.render(parcels)
+    going = _going(parcels, canceled)
+    blob = pirateship.render(going)
 
     lane_tally = shipping.lane_counts(routings)
     reason_tally = shipping.reason_counts(routings)
@@ -537,10 +578,11 @@ def do_shipping_batches(payload: dict, save_ship_to: Optional[ShipToWriter] = No
         rows=rows,
         lane_counts=lane_tally,
         reason_counts=reason_tally,
-        parcel_count=len(parcels),
+        parcel_count=len(going),
         shipments=len(export.shipments),
         blob=blob,
         parcels=parcels,
+        filed=going,
         envelope=tuple(
             shipment
             for shipment, routing in zip(export.shipments, routings)
@@ -558,7 +600,12 @@ def do_shipping_batches(payload: dict, save_ship_to: Optional[ShipToWriter] = No
     return _payload(key, batch)
 
 
-def do_shipping_stamps(batch: str, payload: dict, locate: StampSource) -> dict:
+def do_shipping_stamps(
+    batch: str,
+    payload: dict,
+    locate: StampSource,
+    canceled_numbers: Optional[CanceledSource] = None,
+) -> dict:
     """`POST /shipping/batches/<batch>/stamps` — fill the three Rubber Stamp corners (T2b).
 
     Free, re-runnable and idempotent: it spends nothing, opens no socket, writes no file, and
@@ -600,6 +647,7 @@ def do_shipping_stamps(batch: str, payload: dict, locate: StampSource) -> dict:
     # depend on a hash seed.
     numbers = tuple(dict.fromkeys(str(row["order"]) for row in held.rows if row["order"]))
     ledger_orders, found = locate(numbers)
+    canceled = canceled_numbers() if canceled_numbers is not None else frozenset()
 
     stamps_for: Dict[str, Tuple[str, ...]] = {}
     for number, labels in found.items():
@@ -608,13 +656,20 @@ def do_shipping_stamps(batch: str, payload: dict, locate: StampSource) -> dict:
         # `Parcel` built with these cannot raise `MalformedParcel`, which is the format's
         # own guard and stays where it is.
         stamps_for[str(number)] = () if len(kept) > pirateship.STAMP_LIMIT else kept
+        # Nobody is sent to pull a card nobody bought, in any lane.
+        if order_store.fold_number(number) in canceled:
+            stamps_for[str(number)] = ()
 
     parcels = tuple(
         replace(parcel, stamps=stamps_for.get(str(parcel.order_id), ()))
-        for parcel in held.parcels
+        for parcel in _going(held.parcels, canceled)
     )
     rows = tuple(
-        dict(row, stamp=_stamp_text(stamps_for.get(str(row["order"]), ())))
+        dict(
+            row,
+            stamp=_stamp_text(stamps_for.get(str(row["order"]), ())),
+            canceled=order_store.fold_number(row["order"]) in canceled,
+        )
         for row in held.rows
     )
     # RENDERED BEFORE ANYTHING IS STORED, so a parcel the format refuses takes the press down
@@ -635,7 +690,7 @@ def do_shipping_stamps(batch: str, payload: dict, locate: StampSource) -> dict:
         "unstamped": sum(1 for parcel in parcels if not parcel.stamps),
     }
 
-    updated = replace(held, rows=rows, parcels=held.parcels, blob=blob, stamps=tally)
+    updated = replace(held, rows=rows, parcel_count=len(parcels), blob=blob, filed=parcels, stamps=tally)
     # IDEMPOTENT BECAUSE EVERY PARCEL'S `stamps` IS SET AND NEVER ADDED TO — `()` above where
     # the order earned none, so a second press re-asks the ledger rather than compounding
     # what the first wrote. The held set is left unstamped besides, so what a later press
@@ -645,10 +700,15 @@ def do_shipping_stamps(batch: str, payload: dict, locate: StampSource) -> dict:
     return _payload(str(batch), updated)
 
 
-def do_shipping_file(batch: str, filename: str) -> Tuple[bytes, str]:
+def do_shipping_file(
+    batch: str,
+    filename: str,
+    canceled_numbers: Optional[CanceledSource] = None,
+) -> Tuple[bytes, str]:
     """`GET /shipping/batches/<batch>/file?name=<f>` — the import CSV's bytes.
 
-    `do_pipeline_file`'s signature exactly, so the dispatch site is two lines.
+    THE LEDGER IS ASKED AGAIN HERE, because a cancel can reach it after the read. The held set
+    is only ever narrowed, so no row the screen marks as left out comes back into the file.
 
     THE NAME IS CHECKED BY MEMBERSHIP AND NOT BY PATTERN, because this batch has exactly one
     file: membership IS the shape check, and `""`, `pricing.json` and `../../inventory.json`
@@ -661,7 +721,8 @@ def do_shipping_file(batch: str, filename: str) -> Tuple[bytes, str]:
             "That file is not part of this batch. The batch has one file, {}.".format(IMPORT_FILENAME),
         )
     held = _recall(batch)
-    return held.blob, "text/csv"
+    canceled = canceled_numbers() if canceled_numbers is not None else frozenset()
+    return pirateship.render(_going(held.filed, canceled)), "text/csv"
 
 
 def do_shipping_forget(batch: str) -> dict:
@@ -715,7 +776,7 @@ REASON_PARCEL = "parcel"
 REASON_NEEDS_A_LOOK = "needs_a_look"
 REASON_NO_FULL_STREET = "no_full_street"
 REASON_ALREADY_LABELED = "already_labelled"
-# A press of this process is making the label now. Not eligible in a preview; a confirm answers it `existing`.
+# A press of this process is making the label now. Not eligible in a preview; a confirm answers it `pending`.
 REASON_PENDING = "label_pending"
 REASON_NOT_IN_BATCH = "not_in_batch"
 # The ledger holds the order as canceled. Never confirmable: the whole press is refused before any create.
@@ -770,6 +831,10 @@ class _Stopped(Exception):
 
 class _OrderCanceled(Exception):
     """The ledger holds this order as canceled, read right before its create: nothing was sent for it."""
+
+
+class _Pending(Exception):
+    """Another running press holds this order's claim and no label exists yet: nothing was sent for it."""
 
 
 def _ours() -> set:
@@ -909,7 +974,8 @@ def _fill_pdfs(rows: Sequence[Any]) -> Optional[tcgtracking.TrackingRefused]:
 
 def _make_one(order: str, shipment: shipping.Shipment, insured: bool, stop: threading.Event) -> Optional[dict]:
     """Make one order's label. Returns the receipt entry for `made`, or None when the order is
-    already labeled, in flight or held. Raises TrackingRefused, or `_Stopped` when `stop` is set once
+    already labeled or its bought answer is held. Raises `_Pending` when another press is buying it
+    now, TrackingRefused, or `_Stopped` when `stop` is set once
     `_CREATE_LOCK` is taken, or `_OrderCanceled` when the ledger now holds the order as canceled, with
     nothing sent and no claim left behind. The cancel is read again HERE, right before the create:
     `_confirm`'s verdict is one snapshot, and a feed ingest can cancel the order after it. Once a create has answered,
@@ -932,6 +998,11 @@ def _make_one(order: str, shipment: shipping.Shipment, insured: bool, stop: thre
     if not took:
         # A made label with no PDF gets it now.
         held_row = Store().read().ledger.labels.get(order)
+        with _HELD_LOCK:
+            bought = order in _HELD
+        if not bought and (held_row is None or not held_row.made):
+            # A claim, or one released since: the other press may still be refused.
+            raise _Pending()
         refused = _fill_pdfs([held_row] if held_row is not None else [])
         if refused is not None:
             raise refused
@@ -1002,6 +1073,7 @@ def _confirm(batch: str, held: _Batch, payload: dict) -> Dict[str, Any]:
     envelope = {shipment.order: shipment for shipment in held.envelope}
     made: List[dict] = []
     existing: List[dict] = []
+    pending: List[dict] = []
     refused: List[dict] = []
     left_over: List[dict] = []
     stop = threading.Event()
@@ -1015,6 +1087,9 @@ def _confirm(batch: str, held: _Batch, payload: dict) -> Dict[str, Any]:
                 break
             try:
                 entry = _make_one(order, envelope[order], order in insured, stop)
+            except _Pending:
+                pending.append({"order": order})
+                continue
             except _Stopped:
                 left_over = [{"order": rest} for rest in orders[at:]]
                 break
@@ -1045,6 +1120,7 @@ def _confirm(batch: str, held: _Batch, payload: dict) -> Dict[str, Any]:
     return {
         "made": made,
         "existing": existing,
+        "pending": pending,
         "refused": refused,
         "partial": bool(made and (refused or left_over or any("pdf_code" in entry for entry in made))),
         "stopped": {"made": len(made), "left_over": left_over} if left_over else None,
@@ -1089,6 +1165,16 @@ def do_shipping_labels_pdf(batch: str) -> Tuple[bytes, str, str]:
         _fill_pdfs(mine)
         ledger = Store().read().ledger
     labels = [ledger.labels.get(order) for order in named]
+    # Refused before the none-made answer: a bought label is never left out, or called not made.
+    missing = [label.order for label in labels if label is not None and label.made and not label.pdf]
+    if missing:
+        raise ShippingRefusal(
+            HTTPStatus.CONFLICT,
+            "labels_pdf_missing",
+            "These orders have a bought label whose file could not be fetched yet: {}. No file was made. "
+            "Try again in a moment.".format(", ".join(missing)),
+            {"missing": missing},
+        )
     blobs = [base64.b64decode(label.pdf) for label in labels if label is not None and label.made and label.pdf]
     if not blobs:
         raise ShippingRefusal(HTTPStatus.NOT_FOUND, "labels_none_made", "No label has been made for this batch.")

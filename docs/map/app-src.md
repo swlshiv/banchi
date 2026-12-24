@@ -27,7 +27,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/CardHero.css` — The listing-correction control's own spacing.
   - Decisions: `D252`, `D94`, `D313`, `D117`
 - `app/src/CardHero.tsx` — The card pane's shared pieces, lifted out of `BoxBrowse.tsx` so `#/orders`' walk can reuse them (`docs/specs/order-walk-plan.md` §`13`: "Inventory's card pane, unchanged").
-  - Decisions: `D97`, `D77`, `D252`, `D67`, `D134`, `D259`, `D313`, `D119`, `D218`, `D172`, `D83`, `D301`, `D89`, `D34`, `D28`, `D195`, `D6`, `D26`, `D31`, `D183`, `D023`
+  - Decisions: `D97`, `D77`, `D252`, `D67`, `D134`, `D259`, `D313`, `D119`, `D218`, `D172`, `D83`, `D301`, `D89`, `D34`, `D28`, `D195`, `D6`, `D26`, `D31`, `D183`, `D023`, `D37`
 - `app/src/CardLocations.css` — The group at two densities.
   - Decisions: `D218`, `D313`, `D119`, `D195`, `D41`, `D58`, `D259`, `D5`, `D7`, `D31`, `D38`, `D45`, `D115`, `D132`
 - `app/src/CardLocations.tsx` — One SKU group: every copy, its position, its bar and its sold action.
@@ -45,14 +45,14 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Fulfillment.css` — The generous `24`-`64` end of the one system, two densities.
   - Decisions: `D275`, `D218`, `D212`, `D93`, `D97`, `D10`, `D313`, `D5`, `D329`, `D50`
 - `app/src/Fulfillment.tsx` — The Fulfiller's whole product: cards to pull in box-walk order, a photo confirm before each pull, and a one-tap mark-sold with an undo window.
-  - Decisions: `D5`, `D212`, `D93`, `D83`, `D24`, `D193`, `D218`, `D172`, `D28`, `D57`, `D294`, `D94`, `D6`, `D192`, `D31`, `D196`, `D259`, `D275`, `D7`, `D10`, `D13`, `D21`, `D26`, `D32`, `D69`, `D125`, `D73`, `D329`, `D313`
+  - Decisions: `D5`, `D212`, `D93`, `D83`, `D24`, `D193`, `D218`, `D172`, `D28`, `D57`, `D294`, `D94`, `D6`, `D192`, `D31`, `D196`, `D259`, `D275`, `D7`, `D10`, `D13`, `D21`, `D26`, `D32`, `D69`, `D125`, `D73`, `D329`, `D313`, `D27`
 - `app/src/Gallery.css` — The kit page's own layout — the specimen grid and its labels.
   - Decisions: `D119`, `D272`, `D117`, `D5`, `D94`, `D313`
 - `app/src/Gallery.tsx` — The kit on one page: every primitive, every button variant and size, and the whole icon set, so the tokens are looked at.
   - Decisions: `D24`, `D58`, `D68`, `D41`, `D93`, `D119`, `D102`, `D300`, `D5`, `D6`, `D50`, `D67`, `D94`, `D95`, `D117`, `D313`
 - `app/src/HistoryFloat.css` — The card at `--bn-*` tokens only: fixed, fixed-height chart box, `560px` wide at `1440` and `384px` below.
   - Decisions: `D313`, `D278`, `D227`
-- `app/src/HistoryFloat.tsx` — The floating price-history card (spec pricing-suggest `9c`): opens above a row when a price field takes focus or its history door is pressed, draws `ProductHistory.tsx:ProductChart` with the owner's asking step line and the suggestion dot, holds its size while history loads, takes focus only in door mode.
+- `app/src/HistoryFloat.tsx` — The floating price-history card (spec pricing-suggest `9c`): opens above a row when a price field takes focus or its history door is pressed, draws `ProductHistory.tsx:ProductChart` with the owner's asking step line and the suggestion dot, holds its size while history loads, names the range it draws, says a failed read with a retry, takes focus only in door mode.
   - Decisions: `D313`, `D278`, `D227`
 - `app/src/Home.css` — The home screen's look: the hero and its deck, the stage spine, the box and run cards.
   - Decisions: `D275`, `D313`, `D110`, `D50`, `D218`, `D117`, `D5`, `D32`, `D94`, `D121`
@@ -79,7 +79,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Orders.tsx` — The orders hub: one screen with two stages, drawn on the orders route with the pull stage selected.
   - Decisions: `D69`, `D274`, `D10`, `D58`, `D13`, `D27`, `D91`, `D193`, `D24`, `D296`, `D313`, `D171`, `D113`, `D218`, `D196`, `D203`, `D271`, `D304`, `D212`, `D123`, `D285`, `D132`, `D181`, `D270`, `D93`, `D97`, `D51`, `D259`, `D7`, `D28`, `D36`, `D39`, `D57`, `D61`, `D63`, `D103`, `D192`, `D195`, `D220`, `D221`, `D277`, `D284`, `D037`, `D73`
 - `app/src/OrdersHubStore.ts` — THE HUB'S MEMORY ACROSS A STAGE SWITCH.
-  - Decisions: `D28`, `D57`, `D73`, `D97`, `D27`, `D61`, `D63`, `D69`, `D94`
+  - Decisions: `D28`, `D57`, `D73`, `D97`, `D27`, `D61`, `D63`, `D69`, `D94`, `D313`
 - `app/src/OrdersMissing.tsx` — The walked orders' cards that no box holds, one row per order line with its stock picture, count and reason: the rows, the line-title parse and the region that draws them.
   - Decisions: `D301`, `D313`
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
@@ -361,6 +361,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D168`, `D313`
 - `app/src/usePoll.ts` — ONE POLLING PRIMITIVE, WHERE FIVE HAND-ROLLED TIMERS USED TO STAND (D207).
   - Decisions: `D207`, `D16`
+- `app/src/useRead.ts` — One read that says why it has nothing and can be asked again: the answer or the failure for one key, busy while a retry is out.
 - `app/src/useSearch.ts` — GET /search behind a debounce, with an out-of-order guard so a slow early answer cannot overwrite a fast later one; and `useQueryFilter`, a list the browser holds narrowed by the one matcher in `kit/match.ts`.
   - Decisions: `D13`, `D5`
 - `app/src/writeLine.ts` — The page's write line: one line per screen, at module level, that sends a screen's writes in the order they were pressed and one at a time. `queueWrite` takes a write and returns a job; `isQueued` and `cancel` act on a write still waiting; `writeOut` names the write now out; `writesInLine` counts the unanswered; `sayQueued` is the words beside a press that waits. The Orders walk, Inventory and Review each hold a line.

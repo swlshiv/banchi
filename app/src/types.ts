@@ -567,6 +567,10 @@ export type InventoryCard = {
   bound_by?: string | null
   bound_at?: string | null
 
+  /** `true` on a card stood down on Review and not brought back, so it is not sent (D37). Sent by
+   *  `GET /inventory/<box>` alone, and absent on every other card. */
+  stood_down?: boolean
+
   /** `pipeline/join.name_disputes(read_name, [identity name])` (§3.1), computed by the
    *  server at every write that changes either side and stored rather than joined live —
    *  `#/inventory` is a polled route. Gates the "Read as" line in Details (§5.4): a card
@@ -1060,7 +1064,8 @@ export type ListingStages = Partial<Record<'pushed' | 'staged' | 'live', number>
 /** One SKU on `GET /boxes/<box>/listings`, and the same row echoed back by the release.
  *
  *  THE BUDGET IS THE SHORTFALL (D34, D147). Each SKU gives up only what the copies in other
- *  boxes cannot cover, and at most `copies_here`. Where more stays out than those boxes hold,
+ *  boxes cannot cover, and at most `copies_here` plus what a stood-down copy elsewhere cannot
+ *  back. Where more stays out than those boxes hold,
  *  the box stays refused. That is the intended outcome, not a failure, and `still_held` is
  *  what says so BEFORE the press. */
 export type BoxListingRow = {
@@ -1348,8 +1353,8 @@ export type StandDownResult = {
    *  a reversal, which is about the stand-down and not about the question. */
   queue_reason?: string
 
-  /** Always true on the recording direction: a stand-down writes nothing downstream, so
-   *  nothing downstream can hold it. Typed anyway so this reads like `AnswerResult`. */
+  /** Always true on the recording direction: a stand-down writes no SKU and no listing count, so
+   *  no listing hold can stand on it. Typed anyway so this reads like `AnswerResult`. */
   reversible?: boolean
 }
 
@@ -3819,7 +3824,7 @@ export type OrderLineProgress = {
   /** When this line was stood down, and why — `POST /orders/close`, D113. A stood-down line
    *  needs nothing further from this store EVEN WHERE `outstanding` is positive: no copy is
    *  claimed to have gone, it is simply no longer ours to account for. Null is the normal
-   *  state. `closed_reason` is `shipped_elsewhere` or `not_shipping`. */
+   *  state. `closed_reason` is an `OrderCloseReason`. */
   closed_at: string | null
   closed_reason: OrderCloseReason | null
   at: string | null
@@ -3835,10 +3840,12 @@ export type OrderLineKind = 'single' | 'sealed' | 'accessory'
  *  All three say a copy WENT, which is what separates them from `OrderCloseReason`. */
 export type OrderFillReason = 'sealed' | 'off_system' | 'sold_separately'
 
-/** Why a line was stood down. NEITHER CLAIMS A COPY LEFT, which is what separates these from
+/** Why a line was stood down. NONE CLAIMS A COPY LEFT, which is what separates these from
  *  `OrderFillReason`: `shipped_elsewhere` is an order that went out without this store
- *  tracking the copies, `not_shipping` is one that will never go — a refund, a cancellation. */
-export type OrderCloseReason = 'shipped_elsewhere' | 'not_shipping'
+ *  tracking the copies. `not_shipping` is one line's owed copies that will never go, while the
+ *  copies already pulled for it still do. `order_not_shipping` is the whole order stood down as
+ *  refunded or cancelled, so none of its copies go. */
+export type OrderCloseReason = 'shipped_elsewhere' | 'not_shipping' | 'order_not_shipping'
 
 /** One order as the feed said it, with our progress beside it.
  *
@@ -4284,7 +4291,7 @@ export type OrdersFetched = {
   detailed: number
   remaining: number
   names: OrderName[]
-  /** The orders whose detail could not be read. */
+  /** The orders whose detail could not be read, and held orders that moved and an early end never asked. */
   unread?: UnreadOrder[]
 }
 
@@ -4346,6 +4353,7 @@ export type ShippingReason =
   | 'no_weight_data'
   | 'no_value_data'
   | 'sub_single_weight'
+  | 'outside_us'
 
 /** One order as the shipping screen draws it, and EVERY FIELD THIS SCREEN IS ALLOWED TO
  *  KNOW. No name, no address, no city, no postcode — and their absence is the design rather
@@ -4377,6 +4385,12 @@ export type ShippingRow = {
   /** The name on the envelope, from the file's first and last name cells (`D193`). The street,
    *  city and postcode are not on this wire. `null` where both cells are blank. */
   ship_to?: string | null
+  /** The ledger held this order as canceled when the file was rendered, so a parcel row is not in
+   *  it. The download also leaves out a cancel learned later. The demo's recorded answer has
+   *  neither this key nor the next. */
+  canceled?: boolean
+  /** The file's `Shipping Method` where it is not Standard, else null. */
+  shipping_method?: string | null
 }
 
 /** `downloads_here` is false where this device is not the Mac, so the file route would refuse
@@ -4393,8 +4407,9 @@ export type ShippingStamps = {
 }
 
 /** One uploaded export, routed. `batch` is 128 random bits, so no caller can walk the
- *  batches; `expires_in` is seconds and is a TTL rather than a countdown the screen has to
- *  keep. */
+ *  batches. `expires_in` is the seconds the server will still hold it, and the screen lets it go
+ *  when they run out (`app/src/OrdersHubStore.ts` `holding`). `parcel_count` counts the file's
+ *  rows, so it is the parcel lane's count less the canceled orders left out. */
 export type ShippingBatch = {
   batch: string
   name: string
@@ -5063,6 +5078,8 @@ export type PriceFacts = {
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
+  /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
+  sales_read?: boolean
   facts: SalesFacts
 }
 

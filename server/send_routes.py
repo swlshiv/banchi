@@ -83,7 +83,7 @@ from typing import Any, Callable, Dict, Iterator, List, NamedTuple, NoReturn, Op
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cli import cmd_emit, cmd_reprice, resolve, runs  # noqa: E402
+from cli import cmd_emit, cmd_prices, cmd_reprice, resolve, runs  # noqa: E402
 from pipeline import corpus, decisions, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
 from server import tcg_session  # noqa: E402
@@ -1735,6 +1735,7 @@ def _write_and_send(
         # directory is its scratch and goes with it; no receipt is left for a press that sent
         # nothing.
         shutil.rmtree(directory, ignore_errors=True)
+        pipeline_routes._refuse_lost_prices()  # by its own name, never "the file was not written"
         # A PRESS WHOSE ONLY PRICES MOVED AT TCGPLAYER COUNTED NOTHING: `emit` left those cards out
         # (`live_moved`), so the refusal names them and carries them as data for the resend offer.
         moved_live = [
@@ -3401,17 +3402,29 @@ def _has_session() -> bool:
     return True
 
 
+def _backing_on_hand(inventory, sku: str, down: set) -> int:
+    """The SKU's copies on hand that can back a listing, which a stood-down card cannot (D37)."""
+    return sum(card.key not in down for card in inventory.copies_on_hand(sku))
+
+
 def _master_state(
-    inventory, card, receipts=None, session: Optional[bool] = None, outstanding: Optional[set] = None
+    snapshot,
+    card,
+    receipts=None,
+    session: Optional[bool] = None,
+    outstanding: Optional[set] = None,
+    down: Optional[set] = None,
 ) -> dict:
     """One master_set card's take-off, from the store and the receipts. No socket, no write.
-    The owed list passes the `receipts`, the `outstanding` set and the `session` answer it read
-    once for every card."""
+    The owed list passes the `receipts`, the `outstanding` set, the `session` answer and the
+    stood-down positions it read once for every card."""
     receipts = _receipts() if receipts is None else receipts
     outstanding = _outstanding_takes(receipts) if outstanding is None else outstanding
+    inventory = snapshot.inventory
     sku = card.sku or ""
     listing = inventory.listings.get(sku) if sku else None
-    on_hand = len(inventory.copies_on_hand(sku)) if sku else 0
+    down = snapshot.stood_down() if down is None else down
+    on_hand = _backing_on_hand(inventory, sku, down) if sku else 0
     excess = max(0, int(getattr(listing, "live", 0) or 0) - on_hand) if listing is not None else 0
     # THE NEWEST RECEIPT OF THIS RETIREMENT'S TAKE-OFF, matched on the moment it was recorded
     # (`retired_at`), so a receipt from an earlier pull of the same SKU is not this card's: a later
@@ -3458,7 +3471,7 @@ def master_take_off_state(box: int, index: int) -> dict:
     """`GET /inventory/<box>/<index>/take-off` — whether the take-off is offered, on its way, sent,
     failed, already matching or impossible for want of a seller session."""
     snapshot, card = _master_card(box, index)
-    return _master_state(snapshot.inventory, card)
+    return _master_state(snapshot, card)
 
 
 def do_master_take_off(box: int, index: int, payload: dict) -> dict:
@@ -3508,16 +3521,19 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "A take-off of this card is already on its way to TCGplayer. Nothing was sent again; "
             "the live check says when it landed.",
         )
+    # A LOST prices.json DOES NOT STOP A TAKE-OFF: its price is the live export's and it releases no
+    # hold, while a refusal would leave the card just retired on sale.
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     as_of = str(runs.describe_source(path)["mtime"])
-    on_hand = len(inventory.copies_on_hand(sku))
+    on_hand = _backing_on_hand(inventory, sku, snapshot.stood_down())
     size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         _, card = _master_card(box, index)
-        return {"take_off": dict(_master_state(inventory, card), state=TAKE_MATCHES, press=False, excess=0)}
+        return {"take_off": dict(_master_state(snapshot, card), state=TAKE_MATCHES, press=False, excess=0)}
 
     export = tcgcsv.read_export(path)
     row = next((r for r in export.rows if tcgcsv.sku_cell(r) == sku), None)
@@ -3579,6 +3595,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
             writable.postings.record(
                 sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price
             )
+            # A new store gets its file here. A lost one gets none, so it stays refused elsewhere.
+            cmd_prices.start_new_store_prices_file()
     except Exception:
         shutil.rmtree(directory, ignore_errors=True)
         raise
@@ -3602,7 +3620,8 @@ OWED_STATES = (TAKE_OFFERED, TAKE_FAILED, TAKE_NO_SESSION)
 def _owed_entries() -> List[dict]:
     """One entry per SKU with a take-off owed, newest pull first, from one read of the store and
     of the receipts. Two pulls of one SKU are one entry: the take-off is sized per SKU."""
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     receipts = _receipts()
     outstanding = _outstanding_takes(receipts)
     session = _has_session()
@@ -3615,13 +3634,14 @@ def _owed_entries() -> List[dict]:
         key=lambda card: card.state_at or "",
         reverse=True,
     )
+    down = snapshot.stood_down() if pulled else set()
     seen: set = set()
     owed: List[dict] = []
     for card in pulled:
         if card.sku in seen:
             continue
         seen.add(card.sku)
-        state = _master_state(inventory, card, receipts, session, outstanding)
+        state = _master_state(snapshot, card, receipts, session, outstanding, down)
         if state["state"] in OWED_STATES:
             owed.append(
                 dict(state, name=card.name or "", set_name=card.set_name or "", box=int(card.box), index=int(card.index), cid=card.cid)
