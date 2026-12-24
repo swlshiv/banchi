@@ -1108,7 +1108,22 @@ test('a press on Download saves the file the server answers with', async ({ page
   expect(asked).toHaveLength(1)
 })
 
-test('the Download link looks off while another action runs, and busy while it fetches', async ({ page }) => {
+test('the Download link is busy while its own fetch runs', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  let finishFile = () => {}
+  const fileHeld = new Promise<void>((done) => (finishFile = done))
+  await serveFile(page, 'Order\n1\n', () => fileHeld)
+  await readExport(page)
+  const link = page.locator('a.shipping-download')
+
+  await link.click()
+  await expect.soft(link, 'its own fetch runs and the link is not busy').toHaveAttribute('data-busy', 'true')
+  await expect.soft(link).toHaveCSS('opacity', '1')
+  finishFile()
+  await expect(link).not.toHaveAttribute('data-busy', 'true')
+})
+
+test('the Download link looks off while another action runs, and a press on it fetches nothing', async ({ page }) => {
   await open(page, { batch: threeKinds() })
   let finishStamps = () => {}
   const stampsHeld = new Promise<void>((done) => (finishStamps = done))
@@ -1116,9 +1131,7 @@ test('the Download link looks off while another action runs, and busy while it f
     await stampsHeld
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) })
   })
-  let finishFile = () => {}
-  const fileHeld = new Promise<void>((done) => (finishFile = done))
-  const asked = await serveFile(page, 'Order\n1\n', () => fileHeld)
+  const asked = await serveFile(page, 'Order\n1\n')
   await readExport(page)
   const link = page.locator('a.shipping-download')
 
@@ -1131,10 +1144,7 @@ test('the Download link looks off while another action runs, and busy while it f
   await expect(link).not.toHaveAttribute('aria-disabled', 'true')
 
   await link.click()
-  await expect.soft(link, 'its own fetch runs and the link is not busy').toHaveAttribute('data-busy', 'true')
-  await expect.soft(link).toHaveCSS('opacity', '1')
-  finishFile()
-  await expect(link).not.toHaveAttribute('data-busy', 'true')
+  await expect.poll(() => asked.length, { message: 'the later press fetched no file' }).toBeGreaterThan(0)
   expect(asked, 'the press made while another action ran fetched the file').toHaveLength(1)
 })
 
