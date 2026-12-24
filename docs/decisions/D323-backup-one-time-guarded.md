@@ -12,7 +12,11 @@ folder `Banchi backup` runs when the owner asks, through `make backup`. No night
 **A later bad copy never replaces an earlier good one.** A photo already in the backup is never
 overwritten; a difference is counted and the run ends `failed`. Each store copy is dated and kept,
 and is checked with `PRAGMA integrity_check` before it lands. A `--verify` pass compares each file's
-SHA-256, source against backup. The photo-storage lane builds these three in
-`scripts/backup-daily.py`, with DEBT67 (capture photographs exist in one place) rewritten to match.
+SHA-256, source against backup. `scripts/backup-daily.py` holds these three, and DEBT67 (capture
+photographs exist in one place) describes them.
+
+**What cannot be made again is copied with the photos:** the typed prices, the codes, the send
+receipts, the markdowns and the runs. A changed one replaces its backup copy, and the replaced copy
+is kept under `earlier/<date>/`.
 
 **Reopen** if the owner wants a schedule again, or a second copy off iCloud.

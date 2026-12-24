@@ -2213,13 +2213,31 @@ type Spend = { body: Record<string, unknown> }
  *  keeps the answer back until the case releases it. `refuse` answers D174's 409 instead. */
 async function spendRoute(
   page: Page,
-  opts: { cards?: number; hold?: Promise<void>; refuse?: boolean; after?: () => void } = {},
+  opts: { cards?: number; hold?: Promise<void>; refuse?: boolean; after?: () => void; lost?: 'dropped' | 500 } = {},
 ): Promise<Spend[]> {
   const spends: Spend[] = []
   await page.route(/\/pipeline\/identify$/, async (route) => {
     spends.push({ body: route.request().postDataJSON() as Record<string, unknown> })
     if (opts.hold !== undefined) await opts.hold
     opts.after?.()
+    /* THE REPLY IS LOST after the server had the press: a dropped connection, or a 5xx. */
+    if (opts.lost === 'dropped') {
+      await route.abort('connectionreset')
+      return
+    }
+    if (opts.lost === 500) {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'server_error',
+            message: 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.',
+          },
+        }),
+      })
+      return
+    }
     if (opts.refuse === true) {
       await route.fulfill({
         status: 409,
@@ -2234,7 +2252,7 @@ async function spendRoute(
       return
     }
     await route.fulfill({
-      status: 200,
+      status: 202,
       contentType: 'application/json',
       body: JSON.stringify({
         started: [
@@ -2288,6 +2306,8 @@ test('the press names the waiting count and this store’s own past cost per car
       runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } }),
       runRow({ run: 'b', counts: { cards_in: 50 }, usage: { cost_usd: 0 } }),
       runRow({ run: 'c', counts: {}, usage: { cost_usd: 9 } }),
+      /* A run a paid press would not read with today: its dearer cost may not move the rate either. */
+      runRow({ run: 'd', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } }),
     ],
     keysOf(12),
   )
@@ -2300,7 +2320,11 @@ test('the press names the waiting count and this store’s own past cost per car
 
 test('a store with no recorded spend draws the press with no figure rather than a guess', async ({ page }) => {
   await waiting(page, 1)
-  await runsReads(page, [runRow({ usage: {} })], keysOf(1))
+  await runsReads(
+    page,
+    [runRow({ usage: {} }), runRow({ run: 'old', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } })],
+    keysOf(1),
+  )
   await paidWait(page, keysOf(1))
   await open(page)
   await expect(press(page)).toHaveText(/^Read the 1 left$/i)
@@ -2413,6 +2437,22 @@ test('a refused press says so in a toast and moves nothing', async ({ page }) =>
   expect(after?.y).toBe(before?.y)
   expect(after?.x).toBe(before?.x)
 })
+
+/* A LOST REPLY IS NOT A REFUSAL. The run may have started and be spending, so nothing on screen says that it did not. */
+for (const lost of ['dropped', 500] as const) {
+  test(`a paid press whose reply is lost (${lost}) never says nothing was paid for`, async ({ page }) => {
+    await waiting(page, 12)
+    await runsReads(page, PAST, keysOf(12))
+    await paidWait(page, keysOf(12))
+    const spends = await spendRoute(page, { lost })
+    await open(page)
+    await press(page).click()
+    const said = page.locator('.bn-toast')
+    await expect(said.first()).toBeVisible()
+    expect(spends.length, 'the press reached the server').toBe(1)
+    await expect(said.first()).not.toContainText(/nothing was (paid|saved|sent|started)|did not start|was not started/i)
+  })
+}
 
 /* THE BAND'S 3 s POLL ENDS WHEN A PRESS CHANGES NOTHING. A refused press leaves `paid + unread` as it was, so after
  * two answers alike the band is back on its slow pace; it must not poll at 3 s for as long as Review is open. */

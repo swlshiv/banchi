@@ -199,8 +199,14 @@ class Corpus:
                 f"{files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}"
             )
         policy = payload.get("policy") or {}
+        priced = payload.get("skus") or {}
+        for name, held in (("policy", policy), ("skus", priced)):
+            if not isinstance(held, dict):
+                raise decisions_mod.MalformedDecisions(
+                    f"The price settings are not in a shape Banchi reads: the {name} part does not give each entry a name."
+                )
         answers: Dict[str, Answer] = {}
-        for sku, row in (payload.get("skus") or {}).items():
+        for sku, row in priced.items():
             if row is None:
                 # `null` DROPS AN ANSWER AND NEVER ROUND-TRIPS — D86's rule for clearing a key,
                 # kept identical here so a screen clears an answer the way it always has.
@@ -959,15 +965,20 @@ def adopt(
     corpus: Optional[Corpus] = None,
     *,
     replace: bool = True,
+    had_file: bool = False,
 ) -> Tuple[Corpus, List[Change], List[Kept]]:
     """Fold per-run `decisions.json` documents into one corpus. Newest wins, changes reported.
 
-    `replace=True` IS THE FIRST ADOPTION: every answer in a file lands over the base, newest
-    file last, and the policy is the newest run's that stated one. `replace=False` IS EVERY
-    ADOPTION AFTER IT: a SKU the corpus already answers is left alone and returned as a
-    `Kept`, a SKU it does not is added, and the three policy keys are never touched. Both
-    fold into the corpus handed in — never into a fresh one, which would drop every answer
-    written on `#/pricing` since the last fold.
+    `replace=True`: every answer in a file lands over the base, newest file last. It is the
+    first adoption, or `--force`. `replace=False`: a SKU the corpus already answers is left
+    alone and returned as a `Kept`, and a SKU it does not is added. Both fold into the corpus
+    handed in — never into a fresh one, which would drop every answer written on `#/pricing`
+    since the last fold.
+
+    `had_file` says the store already had a `prices.json`. Its price rule, basis and
+    cheap-card price are then never touched, whatever `replace` is: an old run's file must
+    not put them back. A replace over a store with no file takes the newest run's that stated
+    one.
 
     `run_answers` is `(run name, parsed document)` OLDEST FIRST — run names are date-prefixed,
     so that is the directory order. The last writer wins, which is the owner's ruling on this
@@ -999,7 +1010,7 @@ def adopt(
     for name, payload in run_answers:
         if not isinstance(payload, dict):
             continue
-        if replace:
+        if replace and not had_file:
             for key in ("rule", "basis", "sub_threshold"):
                 if payload.get(key) is not None:
                     setattr(out, key, payload[key])
