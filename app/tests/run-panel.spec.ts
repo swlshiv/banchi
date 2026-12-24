@@ -2188,6 +2188,7 @@ test('releasing a held claim brings up Collect Answers with no reload', async ({
   await expect(page.locator('.runs-detail-panel').getByText(/then release the claim above/).filter({ visible: true })).toHaveCount(1)
   await expect(collect).toHaveCount(0)
   await page.locator('.claims').getByRole('button', { name: /^Release 1 card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
   await expect(collect).toBeVisible()
 })
 

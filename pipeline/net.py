@@ -210,6 +210,7 @@ def open(  # noqa: A001 - the module's one verb; callers say `net.open`
     opener: Optional[Callable[..., object]] = None,
     clock: Optional[Callable[[], float]] = None,
     sleep: Optional[Callable[[float], None]] = None,
+    budget: float = REQUEST_TIMEOUT_SECONDS,
 ) -> Tuple[int, Dict, bytes]:
     """One call, retried by rule C. Returns `(status, headers, body)` for ANY HTTP answer, a 4xx or
     5xx included: the host answered, and the caller reads the status. Raises `Offline` (never
@@ -224,6 +225,9 @@ def open(  # noqa: A001 - the module's one verb; callers say `net.open`
 
     `opener`, `clock` and `sleep` are seams: the default opener is `urllib.request.urlopen` (looked
     up at call time), or a `NoRedirect` opener for `follow_redirects=False`.
+
+    `budget` is the time all the tries share. A caller that someone waits on passes a smaller one, so
+    a silent host costs one try and a quick failure is still retried.
     """
     request = urllib.request.Request(url, data=data, method=method, headers=dict(headers or {}))
     if opener is None:
@@ -276,7 +280,7 @@ def open(  # noqa: A001 - the module's one verb; callers say `net.open`
             hint = _retry_after(answer[1]) if retry else None
         if retry and attempt < attempts - 1:
             pause = RETRY_PAUSES[attempt] if hint is None else hint
-            if clock() - started + pause + next_attempt <= REQUEST_TIMEOUT_SECONDS:
+            if clock() - started + pause + next_attempt <= budget:
                 sleep(pause)
                 continue
         # A 429 or a retried 5xx is lost. Any other answer below 500 resets. A plain 500 does neither.
