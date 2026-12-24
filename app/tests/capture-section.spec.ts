@@ -2164,7 +2164,8 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   await expect(sectionRow(page)).toContainText('Section 1 of 2')
   await pickBox(page, 5)
   await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
-  // Another device took box 6's first divider out.
+  // Another device renamed box 6 and took its first divider out.
+  six.name = 'Third drawer'
   six.sections_detail = [{ section: 1, start: 1, end: null, count: 5, name: null, div: '4' }]
   six.layout_token = 'six3'
   let release: () => void = () => undefined
@@ -2176,7 +2177,11 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect.poll(() => posts.length).toBe(1)
-  await pickBox(page, 6)
+  // Box 6 comes off the fresh row: `b` starts a read, and the new name shows that the screen took it.
+  await page.keyboard.press('b')
+  await expect(page.locator('.capture-opts').getByText('Third drawer')).toBeVisible()
+  await page.keyboard.type('6')
+  await page.keyboard.press('Enter')
   const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
   await expect(warning).toBeVisible()
   const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
