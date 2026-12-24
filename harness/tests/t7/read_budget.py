@@ -342,7 +342,8 @@ BUDGET = {
     '_PHOTO_BY_CARD_RE': {"status": 200},
     '_PHOTO_RE': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pricing': {"status": 200},
-    '/pipeline/pricing': {"status": 200, 'sql': 40, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
+    # The bought count (D273) reads every order, one parse each, and their pulls by key: 2 statements.
+    '/pipeline/pricing': {"status": 200, 'sql': 42, 'json_loads': 163, 'store_read': 2, 'read_export': 3},
     '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
@@ -423,7 +424,8 @@ KNOWN_OVER = {
     ('/capture/sitting', 'sql'): (185, 341),
     ('/orders', 'sql'): (186, 336),
     ('/search', 'sql'): (175, 325),
-    ('/pipeline/pricing', 'sql'): (40, 43),
+    # Two statements more at S and at 2S: the orders and their pulls, for the bought count. The growth stays 3.
+    ('/pipeline/pricing', 'sql'): (42, 45),
     ('/pipeline/pricing', 'read_export'): (3, 6),
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.
