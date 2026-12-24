@@ -172,9 +172,9 @@ def parse(data: bytes, source: Optional[Path] = None) -> Export:
     for lineno, record in enumerate(records[1:], start=2):
         if len(record) != len(header):
             raise MalformedCsv(
-                f"Line {lineno}: {len(record)} fields, header has {len(header)}"
+                f"Line {lineno}: {len(record)} cells, header has {len(header)}"
             )
-        rows.append(dict(zip(header, record)))
+        rows.append(dict(zip(header, [globals().setdefault("_KEPT", {}).setdefault(cell, cell) for cell in record])))
 
     return Export(header=header, rows=tuple(rows), source=source)
 
