@@ -2,13 +2,6 @@
  * best sellers, a foil/rarity mix tile, bar rows for the rest of the top ten, then the full
  * sortable, drillable table. Every color here is a `--bn-*` token; nothing names one. */
 
-.revenue-period {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--bn-2);
-}
-
 .revenue-range {
   display: flex;
   align-items: flex-end;

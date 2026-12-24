@@ -46,6 +46,7 @@ import {
 } from './server'
 import { PullConfirm } from './PullConfirm'
 import { shipToOf } from './orderBuyers'
+import { isRecord } from './orderPaste'
 import { withOwed } from './orderView'
 import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
@@ -266,15 +267,23 @@ type Hand = {
   readonly all: boolean
 }
 
-/** `out` is the card whose sale is being written, or got no answer. */
-type Sitting = { readonly sales: Sale[]; readonly hand: Hand | null; readonly out: Sellable | null }
+/** A press that got no answer. `watch` is what the next inventory reads still owe it: `unsaid` words after a reload, an
+ *  end once they show its card on hand, and nothing once `over`, which still hedges a later "already sold". */
+type Lost = { readonly card: Sellable; readonly watch: 'unsaid' | 'said' | 'over' }
 
-/** This tab's sitting (D27): the undo list, the card in hand and the sale being written, so a reload loses none. */
-const SITTING_KEY = 'banchi.session.fulfiller'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
+/** What a reload must still look for, oldest first: the lost presses no read has settled, then the one being sent. */
+function unsettled(lost: readonly Lost[], sending: Sellable | null): Sellable[] {
+  const waiting = lost
+    .filter((press) => press.watch !== 'over' && press.card.key !== sending?.key)
+    .map((press) => press.card)
+  return sending === null ? waiting : [...waiting, sending]
 }
+
+/** `out` holds each card whose sale is being written, or got no answer and is not settled yet. */
+type Sitting = { readonly sales: Sale[]; readonly hand: Hand | null; readonly out: Sellable[] }
+
+/** This tab's sitting (D27): the undo list, the card in hand and the sales with no answer yet, so a reload loses none. */
+const SITTING_KEY = 'banchi.session.fulfiller'
 
 function isKeptCard(card: unknown): card is Sellable {
   return (
@@ -325,7 +334,7 @@ function readSitting(): Sitting {
   return {
     sales: Array.isArray(record.sales) ? record.sales.filter(isKeptSale) : [],
     hand: isHand(record.hand) ? record.hand : null,
-    out: isKeptCard(record.out) ? record.out : null,
+    out: Array.isArray(record.out) ? record.out.filter(isKeptCard) : [],
   }
 }
 
@@ -339,7 +348,7 @@ function keepSitting({ sales, hand, out }: Sitting): void {
   try {
     window.sessionStorage.setItem(
       SITTING_KEY,
-      JSON.stringify({ sales: kept, hand, out: out === null ? null : nameless(out) }),
+      JSON.stringify({ sales: kept, hand, out: out.map(nameless) }),
     )
   } catch {
     /* Nothing to say: the sales and the card in hand stay on screen. */
@@ -788,14 +797,29 @@ function wordsSeen(key: string): boolean {
   })
 }
 
+/** A card in a sentence that is not about the receipt's own card. */
+function named(card: Sellable): string {
+  const place = sayPlace(card.place)
+  return card.name === NO_NAME ? `the card at ${place}` : `${card.name}, ${place}`
+}
+
 /** His press got no answer, and the card now shows sold. Nothing says whose press sold it: no Undo, which could
- *  reverse another person's sale, and no order number, which that sale may not have filled. */
-function unprovenSale(card: Sellable): Omit<Sale, 'day'> {
+ *  reverse another person's sale, and no order number, which that sale may not have filled. One read can settle more
+ *  than one press and one receipt stands at a time, so this one names them all: `also` sold too, and `open` got no
+ *  answer and is not sold. */
+function unprovenSale(card: Sellable, also: readonly Sellable[] = [], open: Sellable | null = null): Omit<Sale, 'day'> {
   return {
     card: { ...card, order: null },
     said: 'Already sold.',
     canUndo: false,
-    note: 'Your press may have saved it, or somebody else sold it. Ask for help if it is wrong.',
+    note: [
+      'Your press may have saved it, or somebody else sold it.',
+      ...also.map((other) => `The same is true of ${named(other)}.`),
+      'Ask for help if it is wrong.',
+      ...(open === null
+        ? []
+        : [`The store did not confirm the sale of ${named(open)}. If that card is still listed, mark it sold again.`]),
+    ].join(' '),
     receiptOnly: true,
   }
 }
@@ -975,14 +999,11 @@ export function Fulfillment() {
      `done` array that the sheet's Undo never reached. */
   const [sales, setSales] = useState<Sale[]>(restored.sales)
   const thisDay = useLocalDay()
-  /** The sale being written, kept in the sitting so that a reload during it can still say what became of it. */
-  const outSale = useRef(restored.out)
-  /** A sale with no answer, lost to the network or cut by a reload: the next inventory reads say whether its card left.
-   *  `told` once a read has shown the card still on hand, or from the start where the failure was already said. */
-  const unanswered = useRef(restored.out === null ? null : { card: restored.out, told: false })
-  /** His last press that got no answer. It outlives the watch above and the next sale: a later "already sold" on the
-   *  same card may be that press. */
-  const lostPress = useRef(restored.out)
+  /** The card whose sale request is out now, kept in the sitting so that a reload during it can still say what became
+   *  of it. */
+  const sending = useRef<Sellable | null>(null)
+  /** Every press that got no answer, lost to the network or cut by a reload, oldest first. */
+  const lost = useRef<readonly Lost[]>(restored.out.map((card) => ({ card, watch: 'unsaid' })))
   /** Copies sold here, so search results fetched before the sale drop them too. */
   const [soldHere, setSoldHere] = useState<string[]>([])
   const [photoMissing, setPhotoMissing] = useState<string | null>(null)
@@ -1063,24 +1084,42 @@ export function Fulfillment() {
           setPulledKey((held) => (held === hand.key ? null : held))
           setChosenKey((held) => (held === hand.chosen ? null : held))
         }
-        /* The sale with no answer: a card that now shows sold has left, by his press or another's. A read that shows it
+        /* A card sold here and read on hand again was taken back elsewhere: search and Cards to Pull show it again. */
+        setSoldHere((held) =>
+          held.filter((key) => {
+            const row = inventory.cards[key]
+            return row === undefined || !forSale(row)
+          }),
+        )
+        /* The sales with no answer: a card that now shows sold has left, by his press or another's. A read that shows it
            on hand ends the watch. After a reload one more read is allowed, as the request it cut may still be running. */
-        const pending = unanswered.current
-        if (pending !== null) {
-          const row = inventory.cards[pending.card.key]
-          if (row?.state === 'sold' && (pending.card.cid === null || row.cid === pending.card.cid)) {
-            unanswered.current = null
-            if (outSale.current?.key === pending.card.key) outSale.current = null
-            setTrouble((held) => (held?.card.key === pending.card.key ? null : held))
-            drop(pending.card)
-            remember(unprovenSale(pending.card))
-          } else if (pending.told) {
-            unanswered.current = null
-            if (outSale.current?.key === pending.card.key) outSale.current = null
-          } else {
-            pending.told = true
-            setTrouble({ card: pending.card, why: 'unconfirmed' })
+        const sold: Sellable[] = []
+        let unsaid: Sellable | null = null
+        const kept: Lost[] = []
+        for (const press of lost.current) {
+          const { card, watch } = press
+          /* A card being sent again waits for that press's answer. */
+          if (watch === 'over' || card.key === sending.current?.key) {
+            kept.push(press)
+            continue
           }
+          const row = inventory.cards[card.key]
+          if (row?.state === 'sold' && (card.cid === null || row.cid === card.cid)) {
+            sold.push(card)
+            continue
+          }
+          if (watch === 'unsaid') unsaid = card
+          kept.push({ card, watch: watch === 'unsaid' ? 'said' : 'over' })
+        }
+        lost.current = kept
+        const last = sold.pop()
+        if (last !== undefined) {
+          const gone = [...sold, last]
+          setTrouble((held) => (gone.some((card) => card.key === held?.card.key) ? null : held))
+          gone.forEach(drop)
+          remember(unprovenSale(last, sold, unsaid))
+        } else if (unsaid !== null) {
+          setTrouble({ card: unsaid, why: 'unconfirmed' })
         }
         setUnplaced(offered.length - placed.length)
         setLoadFailed(false)
@@ -1297,13 +1336,12 @@ export function Fulfillment() {
       setTrouble(null)
       /* His last try at this card has nothing left to say. */
       setSales((held) => held.filter((standing) => standing.receiptOnly !== true || standing.card.key !== card.key))
-      /* His last press on this very card got no answer, so an "already sold" now may be that press. */
-      const again = lostPress.current?.key === card.key && lostPress.current.cid === card.cid
-      /* A new press on this card ends the watch on the last one: its own answer speaks now. */
-      if (unanswered.current?.card.key === card.key) unanswered.current = null
+      /* A press of his on this very card got no answer, so an "already sold" now may be that press. */
+      const again = lost.current.some((press) => press.card.key === card.key && press.card.cid === card.cid)
+      const others = () => lost.current.filter((press) => press.card.key !== card.key)
       /* Stored before the request leaves: a reload from here on still finds it. */
-      outSale.current = card
-      keepSitting({ ...readSitting(), out: card })
+      sending.current = card
+      keepSitting({ ...readSitting(), out: unsettled(lost.current, card) })
       try {
         const reversible = await afterWrite(async () => {
           if (card.order === null) return canTakeBack(await markSold(cardAim(card)))
@@ -1311,8 +1349,8 @@ export function Fulfillment() {
           noteOwed(pulled)
           return pulled.sales.every(canTakeBack)
         })
-        outSale.current = null
-        if (lostPress.current?.key === card.key) lostPress.current = null
+        sending.current = null
+        lost.current = others()
         drop(card)
         remember({
           card,
@@ -1323,16 +1361,13 @@ export function Fulfillment() {
             : 'You cannot take this one back here. Ask for help if it is wrong.',
         })
       } catch (err) {
-        /* An answer settles it. With none (the reload itself can cut the request) the sale stays stored, and the read
-           this failure starts looks for the card. */
-        if (gotNoAnswer(err)) {
-          unanswered.current = { card, told: true }
-          lostPress.current = card
-        } else {
-          outSale.current = null
-          if (lostPress.current?.key === card.key) lostPress.current = null
-        }
+        sending.current = null
         const code = refusalCode(err)
+        /* With no answer (the reload itself can cut the request) the press is kept, and the read this failure starts
+           looks for the card. "Already sold" and "retired" settle an earlier lost press of this card. Any other refusal
+           answers this press alone, so the earlier one stays. */
+        if (gotNoAnswer(err)) lost.current = [...others(), { card, watch: 'said' }]
+        else if (code === ALREADY_SOLD || code === ALREADY_PULLED || code === CARD_RETIRED) lost.current = others()
         if (code === ALREADY_SOLD || code === ALREADY_PULLED) {
           drop(card)
           remember(
@@ -1616,7 +1651,7 @@ export function Fulfillment() {
                 more: openMore,
                 all: allOwed,
               },
-      out: outSale.current,
+      out: unsettled(lost.current, sending.current),
     })
     /* `busyKey`: a sale that ends drops the stored one. */
   }, [sales, cards, pulledKey, chosenKey, query, openMore, allOwed, restored, busyKey])

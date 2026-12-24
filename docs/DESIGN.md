@@ -1020,8 +1020,9 @@ failures were geometry rather than color.**
   card, a sentence and `Try Again` stand where `Mark it sold` would be. A card with a known order sells through it.
   An Undo of an order's sale makes the orders unread until the next read lands.
 - **A failed sale is said where he is.** Its words stand on the copy's cell and name a control that is there. When no
-  cell on screen draws them, the receipt says them and names the card. A copy refused for good keeps its card's place
-  on the list. A sale refused because the list changed puts the copy back to `Pull`.
+  cell on screen draws them, or he cannot see them there when the answer lands (off screen, or under the receipt or a
+  notice), the receipt says them and names the card. A copy refused for good keeps its card's place on the list. A
+  sale refused because the list changed puts the copy back to `Pull`.
 
 Default view on the Fulfiller's device. Sorted in box-walk order. Photo-confirm before each
 pull. One-tap mark-sold.
