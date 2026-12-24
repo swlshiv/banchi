@@ -986,8 +986,7 @@ def check_waiting_run_is_never_left_behind(checks: Checks) -> None:
                 carried_on = str(exc)
             checks.equal(carried_on, None, "2. a passing error stops the pass")
             checks.equal(sweep.aside(), {}, "2. a passing error sets nothing aside")
-            checks.ok("the disk was busy" in str(sweep.fault()), "2. the reader pauses with the cause",
-                      f"fault: {sweep.fault()!r}")
+            checks.equal(sweep.fault(), files.plain_cause(OSError("the disk was busy")), "2. the reader pauses with the cause")
             checks.equal(_sweep_runs(), runs_before, "2. and opens no second run")
             _sweep(read)
         cards = Store().read().inventory.cards
