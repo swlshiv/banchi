@@ -329,7 +329,7 @@ test('under a stop with no banner the viewfinder counts the card that passed, an
   await expect(page.locator('.capture-halt')).toHaveCount(0)
   const warn = page.locator('.capture-stage-warn')
   await expect(warn, 'the card passed with no word').toContainText('1 card passed and was not saved.')
-  await expect(warn, 'the line asks for a card that cannot be taken yet').toContainText('Set it aside and feed it again after they are saved.')
+  await expect(warn, 'the line asks for a card that cannot be taken yet').toContainText('Set it aside and feed it again after the held photos are saved.')
   await warn.getByRole('button', { name: 'Set aside' }).click()
   await expect(warn, 'Set aside left the card on the stop').toHaveCount(0)
   await page.getByRole('button', { name: 'Retry saving' }).click()
@@ -357,7 +357,7 @@ test('R3: while a photo is held, Capture and the dispenser do nothing, there is 
   await page.waitForTimeout(800) // keep: a wrongly sent POST gets time to land
   expect(wire.posts()).toBe(posts)
   await expect(page.getByRole('button', { name: /^Resume captures/ })).toHaveCount(0) // a failed save has no Resume
-  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('Retry saving first')
+  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('Paused')
   await captureButton(page).click({ force: true })
   const start = control(page, 'Start dispenser')
   await expect(start).toBeDisabled() // and so is the dispenser
@@ -794,7 +794,7 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
   await expect(unsaved(page)).toContainText('That drops both photos')
   await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
-  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('A photo cannot be sent')
+  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('Paused')
 })
 
 /* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over such a photo. */
