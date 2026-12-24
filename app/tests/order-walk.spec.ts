@@ -1745,6 +1745,43 @@ for (const owedAfter of [2, 1]) {
   })
 }
 
+test('a line that wants two, with one copy sold to these orders elsewhere, asks for one in the list and the pane, then reads Picked', async ({ page }) => {
+  // Volcanion wants two, A and B. Another screen sells A for this order. His own sale of the other card then reads the orders again.
+  let elsewhere = false
+  const other = walkPlanStop({ key: 'box/4/section/2', box: 4, order: 2, takes: [walkPlanTake({ sku: SKU_B, name: 'Tricksy Tentacles', copies: [groupCopy('c', true)] })] })
+  const plan = () => walkPlanOf([...twoCopyPlan(new Set(elsewhere ? ['3/21'] : [])).stops, other])
+  const orders = (): OrdersPayload => {
+    const both = twoSkuOrders()
+    const [only] = both.resolution.orders
+    const volcanion = oneOpenOrder(2, elsewhere ? 1 : 2).resolution.orders[0]!.lines[0]!
+    return { ...both, resolution: { ...both.resolution, orders: [{ ...only!, lines: [volcanion, only!.lines[1]!] }] } }
+  }
+  // A sold card is no longer read back, so the walk cannot find it on hand again.
+  await open(page, { plan, orders, cards: () => groupedCards(plan()) })
+  const line = walkLines(page).first()
+  const pick = line.locator('.orders-walk-pick')
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  await expect(pick, 'before the return read the line wants both copies').toHaveText('Pick 2 of 2')
+
+  elsewhere = true
+  await returnRead(page)
+  await walkLine(page, 0).click()
+  await expect(rows.first(), 'the return read has landed').toContainText('Gone')
+
+  await walkLine(page, 1).click()
+  const reread = page.waitForResponse(/\/orders$/)
+  await rows.first().getByRole('button', { name: /^Mark Sold/ }).click()
+  await reread
+  await walkLine(page, 0).click()
+  await expect(pickChip(page), 'the pane asks for the one copy left').toHaveText('Pick 1')
+  await expect(pick, 'the list asks for the same one, never more than its own total').toHaveText('Pick 1 of 1')
+  await expect(line, 'one copy is still to pick, so the line is not done').not.toHaveClass(/is-done/)
+
+  await page.locator(`${CURRENT_PICK} [data-copy-key="5/22"]`).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(pick, 'his sale of the last copy fills the line').toContainText('Picked')
+  await expect(line).toHaveClass(/is-done/)
+})
+
 /* START WALK LANDS ON THE FIRST STOP. A tick, or a re-read on return, keeps the place the walk stands on. The Start Walk
  * press starts over, both when it changes the walked set and when every other buyer was ticked already. */
 for (const ticked of [false, true]) {
