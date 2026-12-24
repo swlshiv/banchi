@@ -25,6 +25,8 @@ export interface InventoryStore {
   cards: Record<string, unknown>
   /** `GET /search?q=`: the answer to one query. */
   search: (query: string) => unknown
+  /** `GET /orders`: the open orders (`ordersBody`). Absent is "no orders". */
+  owed?: readonly OwedOrder[]
 }
 
 /** A one-pixel photograph for any `/photo/<box>/<index>` read: a case that draws a tile needs a frame, not a picture. */
@@ -104,7 +106,7 @@ export async function stubInventoryWire(page: Page, store: InventoryStore): Prom
   // Inventory's Deleted boxes shelf reads the burial lines; this store has none.
   await page.route(/\/graveyard(\?.*)?$/, (route) => json(route, { departed: [] }))
   await page.route(/\/queues$/, (route) => json(route, { review: [], parked: [] }))
-  await page.route(/\/orders$/, (route) => json(route, { orders: [], updated_at: null }))
+  await page.route(/\/orders$/, (route) => json(route, store.owed === undefined ? { orders: [], updated_at: null } : ordersBody(store.owed)))
 }
 
 /** Answers the wire, goes to `#/inventory` and waits for the screen to draw. Call `watchShifts` first when a

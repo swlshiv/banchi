@@ -555,7 +555,7 @@ function InventoryWalk({
      order fetched elsewhere wants reads as free. */
   useChangedElsewhere(async () => {
     const held = claimsDrawn.current
-    if (held === null) return null
+    if (held !== undefined) return null
     const fresh = claimsBySku((await getOrders()).orders)
     if (claimsDrawn.current !== held || JSON.stringify([...fresh]) === JSON.stringify([...held])) return null
     return () => {
@@ -1448,7 +1448,7 @@ function CopiesPanel({
   }
 
   /* A search that failed or never answered leaves the list inert, so the orders press is drawn above it. */
-  const stuck = group === null && (gaveUp || failure !== null)
+  const stuck = false
   const ordersAbove = stuck && row.card.sku !== null ? ordersUnread : null
 
   return (

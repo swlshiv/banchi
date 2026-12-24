@@ -10914,7 +10914,7 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
                 # log will not parse" are one refusal and two repairs, and the second one
                 # is a file to go and fix.
                 f"{join.said_place(snapshot.inventory, box, index)} is sold, but {origin_unknown}, so there is no "
-                f"state to put back. Nothing was changed: a card restored to the wrong "
+                f"state to put back. Set it by hand: a card restored to the wrong "
                 f"state is a listing that disagrees with TCGplayer.",
             )
         restored = previous
@@ -11248,7 +11248,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
                     # and the second one is a file to go and fix. `sold_origin_unknown`'s
                     # twin, for the twin operation.
                     f"{join.said_place(snapshot.inventory, box, index)} is retired, but {origin_unknown}, so there "
-                    f"is no state to put back. Nothing was changed: a card restored to "
+                    f"is no state to put back. Set it by hand: a card restored to "
                     f"the wrong state is a listing that disagrees with TCGplayer.",
                 )
             # Checked for the reason `do_mark_sold` checks it: a silent no-op reported as a

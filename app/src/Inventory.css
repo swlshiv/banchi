@@ -41,7 +41,7 @@
 /* What the orders say about a copy arrives after the row, so every row keeps its line, one small control high.
    Scoped to Inventory: the Orders walk and the Fulfiller draw the same list and read no claim. */
 .inventory-copies .card-locations-owner .card-locations-state,
-.inventory-copies .card-locations-owner .card-locations-state:empty { display: flex; min-height: var(--bn-control-h-sm); flex-wrap: nowrap; min-width: 0; }
+.inventory-copies .card-locations-owner .card-locations-state:empty { display: flex; flex-wrap: nowrap; min-width: 0; }
 /* The buyer's name shows at every width, in the UI face, and ends in an ellipsis. */
 .inventory-copies .card-locations-owner .card-locations-claim-id.is-buyer { display: inline; font-family: var(--bn-font-ui); font-weight: 600; line-height: var(--bn-lh-snug); opacity: 1; }
 /* The orders sentence is the kit's compact Notice, one line, no taller than the line kept for it. */
