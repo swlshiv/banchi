@@ -8101,13 +8101,16 @@ test('a drawer count that could not be read is said, not drawn as date order und
   await expect(said.first(), 'the screen says the drawer count could not be read').toBeVisible()
 })
 
-/* The server's own words for a refused walk sale name the order key and the SKU. */
+/* The server's own words for a refused walk sale name the order key and the SKU. The key is the folded one
+   (`store/orders.py` `order_key`), and a card that does not match its line arrives inside `pull_entry_refused`. */
+const SERVER_KEY = `tcgplayer:${ORDER_NUMBER.toLowerCase()}`
 const SALE_REFUSALS: ReadonlyArray<readonly [string, string]> = [
-  ['over_fulfilled', `Order TCGplayer:${ORDER_NUMBER} ordered 1 of SKU ${SKU} and has 1 recorded; 1 more would be 2`],
-  ['sku_not_on_order', `Order TCGplayer:${ORDER_NUMBER} has no line for SKU ${SKU}. The buyer did not order it, and fulfilment is keyed by SKU.`],
-  ['sku_mismatch', `The card at Box 3 carries SKU 111, but this pull is for ${SKU}. A copy fills a line only when its SKU matches.`],
-  ['pull_entry_refused', `1 of 1 positions were refused, so the whole pull was refused and nothing was written. Reload the order screen, then try again. The card at Box 3 carries SKU 111, but this pull is for ${SKU}.`],
+  ['over_fulfilled', `Order ${SERVER_KEY} ordered 1 of SKU ${SKU} and has 1 recorded; 1 more would be 2`],
+  ['sku_not_on_order', `Order ${SERVER_KEY} has no line for SKU ${SKU}. The buyer did not order it, and fulfilment is keyed by SKU.`],
+  ['pull_entry_refused', `1 of 1 positions were refused, so the whole pull was refused and nothing was written. Reload the order screen, then try again. RB Epics, Section 2, Card 17: The card at RB Epics, Section 2, Card 17 carries SKU 111, but this pull is for ${SKU}. A copy fills a line only when its SKU matches.`],
 ]
+/** The order's number in any case, as the key folds it. */
+const ANY_ORDER_NUMBER = new RegExp(ORDER_NUMBER, 'i')
 for (const [code, message] of SALE_REFUSALS) {
   test(`a walk sale refused as ${code} says so without an order key or a SKU`, async ({ page }) => {
     await open(page, { pullFailure: { status: 409, code, message }, walkPlan: walkPlanOf([walkPlanStop()]) })
@@ -8115,7 +8118,7 @@ for (const [code, message] of SALE_REFUSALS) {
     const toast = page.locator('.bn-toast-refusal')
     await expect(toast.locator('.bn-toast-title'), 'control: the refusal is said').toHaveText('Not marked sold: Volcanion')
     const body = toast.locator('.bn-toast-body')
-    await expect(body, 'no order key is said').not.toContainText(ORDER_NUMBER)
+    await expect(body, 'no order key is said').not.toContainText(ANY_ORDER_NUMBER)
     await expect(body, 'no SKU is said').not.toContainText(SKU)
     await expect(body, 'no SKU is said by its pipeline name').not.toContainText(/\bSKU\b/)
   })
@@ -8158,7 +8161,7 @@ test('a second Already Sent It that the store refuses is said once, inside the s
     await route.fulfill({
       status: 409,
       contentType: 'application/json',
-      body: JSON.stringify({ error: { code: 'over_fulfilled', message: `Order TCGplayer:${ORDER_NUMBER} ordered 1 of SKU ${SKU} and has 1 recorded; 1 more would be 2` } }),
+      body: JSON.stringify({ error: { code: 'over_fulfilled', message: `Order ${SERVER_KEY} ordered 1 of SKU ${SKU} and has 1 recorded; 1 more would be 2` } }),
     })
   })
   await openManage(page)
@@ -8167,9 +8170,9 @@ test('a second Already Sent It that the store refuses is said once, inside the s
   await sheet.getByRole('button', { name: /already sent/i }).click()
 
   await expect(sheet.locator('.bn-notice'), 'the sheet says the refusal').toHaveCount(1)
-  await expect(page.locator('.bn-notice'), 'it is said once, not also behind the sheet').toHaveCount(1)
+  await expect.soft(page.locator('.bn-notice'), 'it is said once, not also behind the sheet').toHaveCount(1)
   for (const part of ['.bn-notice-title', '.bn-notice-body']) {
-    await expect(sheet.locator('.bn-notice').locator(part).filter({ hasText: new RegExp(`${ORDER_NUMBER}|${SKU}|\\bSKU\\b`) }), `no order key or SKU in ${part}`).toHaveCount(0)
+    await expect(sheet.locator('.bn-notice').locator(part).filter({ hasText: new RegExp(`${ORDER_NUMBER}|${SKU}|\\bSKU\\b`, 'i') }), `no order key or SKU in ${part}`).toHaveCount(0)
   }
   await expect(sheet.getByRole('button', { name: /already sent/i }), 'control: the filled line offers the press no more').toHaveCount(0)
 })
