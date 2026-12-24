@@ -799,10 +799,13 @@ def sweep(
     could not resolve on its first attempt, and only when `fallback_rows` names a
     different, ledger-derived row for that same SKU to try instead. A refusal that is about
     the call (`pricehistory.NETWORK_SIGNATURES`) is not the row's fault, so it is not retried
-    and stays. A retry that reads in part keeps its own refusal beside the reading.
+    and stays. The exception is a saved list that lacks the card row's set or product
+    (`pricehistory.STALE_LIST_PHRASE`): it may hold the ledger row's, so that one is retried.
+    A retry that reads in part keeps its own refusal beside the reading.
     A SKU with no fallback row, or one whose fallback row ALSO fails to resolve, is still a refusal, named exactly
     as it would be with no fallback at all — the retry's own reason replaces the first
-    attempt's, since it is the one that actually decided the SKU's fate.
+    attempt's, since it is the one that actually decided the SKU's fate. A first reason that
+    is a failed call stays when the retry reads nothing and names no failed call.
     `resolved_via_fallback` names every SKU the retry rescued, sorted, so a caller can
     report which source answered rather than silently swapping one in.
 
@@ -825,11 +828,13 @@ def sweep(
     )
 
     resolved_via_fallback: List[str] = []
+    unanswered = dict(fallback_refusals or {})
     if fallback_rows:
         retry_rows = {
             sku: fallback_rows[sku]
             for sku, message in refusals.items()
-            if sku in fallback_rows and not _about_the_call(message)
+            if sku in fallback_rows
+            and (pricehistory.STALE_LIST_PHRASE in message or not _about_the_call(message))
         }
         if retry_rows:
             retry_resolved, retry_verified, _retry_tiers = resolve_by_sku(
@@ -843,6 +848,8 @@ def sweep(
                     readings[sku] = retry_readings[sku]
                     refusals.pop(sku, None)
                     resolved_via_fallback.append(sku)
+                else:
+                    unanswered[sku] = refusals[sku]
                 if sku in retry_refusals:
                     # The retry's own reason replaces the card row's — it is the one that
                     # decided this SKU never resolved this pass, and printing the FIRST
@@ -851,7 +858,7 @@ def sweep(
                     refusals[sku] = retry_refusals[sku]
             resolved_via_fallback.sort()
 
-    for sku, why in (fallback_refusals or {}).items():
+    for sku, why in unanswered.items():
         if sku in refusals and _about_the_call(why) and not _about_the_call(refusals[sku]):
             refusals[sku] = why
 

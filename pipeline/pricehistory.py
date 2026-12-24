@@ -317,10 +317,13 @@ LOST_CALL_MESSAGES = (
 )
 
 
-def stale_list_message(saved_list: str, wanted: str, why: str) -> str:
+STALE_LIST_PHRASE = "the catalog did not answer with a new"
+
+
+def stale_list_message(saved_list: str, wanted: str, why: str, new_list: str = "set list") -> str:
     """The refusal for a thing a saved list lacks while the refresh that might hold it failed. It
     carries that failure's own text, so a reader knows a lost call by it."""
-    return f"the catalog did not answer with a new set list, and the saved {saved_list} does not hold {wanted}: {why}"
+    return f"{STALE_LIST_PHRASE} {new_list}, and the saved {saved_list} does not hold {wanted}: {why}"
 
 
 def lost_call(refusal: str) -> bool:
@@ -1308,6 +1311,13 @@ class Market:
         slug = f"tcgcsv/{int(category_id)}/groups"
         return str(self._stale_why[slug]) if self.serving_stale(slug) else ""
 
+    def _refuse_stale_miss(self, slug: str, kind: str, wanted: str) -> None:
+        """A saved list that stands in for one that never came says nothing about what it lacks:
+        raise the failed refresh's own class."""
+        if self.serving_stale(slug):
+            why = self._stale_why[slug]
+            raise type(why)(stale_list_message(kind, wanted, str(why), new_list=kind))
+
     # -------------------------------------------------------------------- the catalog
 
     def categories(self) -> Dict[str, object]:
@@ -1341,11 +1351,8 @@ class Market:
             slug = f"tcgcsv/{int(category_id)}/groups"
             payload = self.refetch(f"{CATALOG_HOST}/tcgplayer/{int(category_id)}/groups", slug)
             row = index_by_name(payload.get("results") or ()).get(name)
-            if row is None and self.serving_stale(slug):
-                # The saved list stands in for one that never came, so it says nothing about
-                # this set: the failed refresh is the answer, in its own class.
-                why = self._stale_why[slug]
-                raise type(why)(stale_list_message("set list", f"the set {set_name!r}", str(why)))
+            if row is None:
+                self._refuse_stale_miss(slug, "set list", f"the set {set_name!r}")
         if row is None:
             raise NotResolvable(
                 f"No tcgcsv group in category {category_id} is named {set_name!r}. All 19 "
@@ -1414,6 +1421,10 @@ class Market:
         if product_id is None:
             # Same rule as `group_id`: a product list pulled before the card was added.
             product_id = self.products(category_id, group_id, refresh=True).find(number, name)
+            if product_id is None:
+                self._refuse_stale_miss(
+                    f"tcgcsv/{category_id}/{group_id}/products", "product list", f"{name!r} {number!r}"
+                )
         if product_id is None:
             raise NotResolvable(
                 "No single tcgcsv product matches "

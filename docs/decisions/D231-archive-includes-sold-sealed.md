@@ -52,11 +52,12 @@ both-directions rule. An unshaped name, an uncatalogued product line, and a grou
 mirror's own list does not carry all report the SKU and why. A catalog lookup that the host
 did not answer says that instead, and a lost call there fails the pass. It does not where a saved
 catalog list holds the set, where a card that covers the sold SKU finds its product, or where the
-`skus` table or an archived productId identifies it. A saved set list that lacks the set, served
-because the host did not send a new one, is no answer, for a card's row too: the refusal says that
-the catalog did not answer and that the saved list does not hold the set, and a lost call there
-fails the pass too. A card row that finds no product, beside a ledger row whose lookup the host did
-not answer, keeps the lookup's refusal and does not go to Review. `rows_from_store`'s `refusals`
+`skus` table or an archived productId identifies it. A saved set list that lacks the set, or a saved
+product list that lacks the card, served because the host did not send a new one, is no answer, for
+a card's row too: the refusal says that the catalog did not answer and what the saved list does not
+hold, and a lost call there fails the pass too. The ledger row is still tried against the saved
+lists. A card row or ledger row that finds no product, beside the other row whose lookup the host
+did not answer, keeps the lookup's refusal and does not go to Review. `rows_from_store`'s `refusals`
 out-parameter carries the ledger ones, printed by `cli/cmd_pricearchive.py` before the pass begins,
 and `fallback_refusals` carries those of a covered SKU to `sweep`.
 
