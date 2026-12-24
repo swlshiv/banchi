@@ -238,6 +238,17 @@ def describe_source(path) -> Dict[str, Any]:
     }
 
 
+def in_flight(manifest: Dict[str, Any]) -> List[str]:
+    """The places of a create whose end the record does not hold, so the send may have gone. Empty once
+    the run noted how it ended. A record that noted no places names every place its send may have held."""
+    if not manifest.get("sending"):
+        return []
+    places = manifest.get("in_flight")
+    if places is None:
+        places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
+    return sorted(places)
+
+
 def _merge(base: Any, new: Any, disk: Any) -> Any:
     """Three-way merge of one manifest value: what this caller changed (`base` -> `new`) laid over
     what another process wrote since (`disk`). A dict merges key by key and a list of scalars by

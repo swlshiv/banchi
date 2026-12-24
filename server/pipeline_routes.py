@@ -2519,16 +2519,23 @@ def _phase(manifest: dict, live: bool) -> str:
     return "done"
 
 
-def _unsure_sends(directory: Path, manifest: dict) -> Tuple[set, set, set]:
+def _unsure_sends(directory: Path, manifest: dict, live: bool) -> Tuple[set, set, set]:
     """The places of this run's sends that got no reply: the ones not confirmed, the ones that may be
     billed, and of those the ones the operator has released. A release settles a place before any
-    resume writes it down, so it is read off the claims."""
+    resume writes it down, so it is read off the claims. A create whose process is gone counts too."""
     unsure = set(manifest.get("unconfirmed") or [])
     billed = set(manifest.get("may_be_billed") or [])
     released: set = set()
-    if unsure:
+    flying = set(run_files.in_flight(manifest))
+    if unsure or flying:
         try:
-            released = unsure & Store().read().submissions.released_by_operator(directory.name)
+            held = Store().read().submissions
+            # A run typed at a terminal writes no pid file, so its claim says whether it still runs.
+            if flying and not live and not any(
+                claims.holder_alive(sub) for sub in held.live() if sub.run == directory.name
+            ):
+                unsure |= flying
+            released = unsure & held.released_by_operator(directory.name)
         except files.UnreadableClaim as exc:
             print(f"unreadable claim: {exc}", file=sys.stderr)
     return unsure - released, billed | released, released
@@ -2556,7 +2563,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     if names is None:
         names = _box_names()
     drawer = _run_drawer(box, bid, directory.name, manifest.get("created_at"), names)
-    unsure, billed, released = _unsure_sends(directory, manifest)
+    unsure, billed, released = _unsure_sends(directory, manifest, pid is not None)
     return {
         "run": directory.name,
         "path": str(directory),

@@ -458,6 +458,9 @@ def run_batch(
     first poll. That ordering is the whole point: a script that dies during a four-hour
     poll must be able to reattach rather than pay again, and an id persisted after the poll
     is an id you do not have when you need it.
+
+    An `on_submit` with a `creating` attribute has it called with a chunk's custom ids right before
+    that chunk's create, so a caller can note which cards a create that never returns was for.
     """
     say = log or (lambda _message: None)
     run = BatchRun()
@@ -488,8 +491,11 @@ def run_batch(
     started = time.monotonic()
 
     chunks = list(_chunks(sendable))
+    creating = getattr(on_submit, "creating", None)
     for number, chunk in enumerate(chunks):
         requests = [build_request(item) for item in chunk]
+        if creating is not None:
+            creating([r["custom_id"] for r in requests])
         try:
             # PAID, SO NEVER AUTO-RETRIED (D319, owner ruling): a second create could start a second
             # batch for the same cards. retrieve and results are reads and keep the SDK default.

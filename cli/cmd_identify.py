@@ -1473,8 +1473,9 @@ def _run(args, say) -> int:
         with contextlib.suppress(runs.RunError, OSError, ValueError):
             prior = runs.open_run(args.run_dir).manifest
     # Places whose send got no reply: they may be bought already, so no resume sends them while their
-    # claim is held.
-    unconfirmed = set() if args.force_resubmit else set(prior.get("unconfirmed") or [])
+    # claim is held. A process stopped inside a create got no reply either (`runs.in_flight`).
+    flying = set(runs.in_flight(prior))
+    unconfirmed = set() if args.force_resubmit else set(prior.get("unconfirmed") or []) | flying
     resumed = bool(
         not args.force_resubmit
         and not prior.get("collected")
@@ -2180,6 +2181,8 @@ def _run(args, say) -> int:
     billed_before = set(run_dir.manifest.get("may_be_billed") or []) | settled_unsure
     if args.force_resubmit:
         billed_before |= set(prior.get("unconfirmed") or [])
+    if not resumed:
+        billed_before |= flying
     free_answers: Dict[int, batch.Outcome] = {}
     # Each card's place as the claim names it, taken before a resume renames it to the place it was sent as.
     claimed_as = {id(item): item.key for item in items}
@@ -2196,7 +2199,7 @@ def _run(args, say) -> int:
         )
         _set_open_counts(run_dir)
     else:
-        run_dir.set(unconfirmed=sorted(unconfirmed), may_be_billed=sorted(billed_before))
+        run_dir.set(unconfirmed=sorted(unconfirmed), may_be_billed=sorted(billed_before), sending=False)
         mine = {id(i) for i in own.values()}
         others = [i for i in items if i.stage == STAGE_PENDING and id(i) not in mine]
         for item in others:
@@ -2285,7 +2288,17 @@ def _run(args, say) -> int:
 
     def note_batch(batch_id: str) -> None:
         run_dir.add_batch_id(batch_id)
+        run_dir.set(in_flight=[])  # this create was answered: its cards are in the batch
         reopen()
+
+    def marking(cards: Sequence[Item], on_submit):
+        """`on_submit`, which also notes before each create the places it is for (`runs.in_flight`)."""
+        def creating(custom_ids) -> None:
+            going = set(custom_ids)
+            run_dir.set(in_flight=sorted(i.key for i in cards if _custom_id(i.key) in going))
+
+        on_submit.creating = creating
+        return on_submit
 
     def out_now() -> List[str]:
         return _out_ids(run_dir.batch_ids, run_dir.manifest)
@@ -2315,12 +2328,12 @@ def _run(args, say) -> int:
         rounds = len(run_dir.batch_ids)
         read_before = (run_dir.manifest.get("counts") or {}).get("cards_read", 0)
         # True from here until the outcome is recorded: a process killed during the create leaves it.
-        run_dir.set(sending=True)
+        run_dir.set(sending=True, in_flight=[])
         try:
             result = batch.run_batch(
                 _requests(cards, with_crops=False, say=say),
                 log=say,
-                on_submit=note_batch,
+                on_submit=marking(cards, note_batch),
             )
         except batch.UnconfirmedSend as exc:
             out = note_unconfirmed(cards, exc)
@@ -2542,10 +2555,12 @@ def _run(args, say) -> int:
             retried.update({i.key: {"retries": i.retries, "reasons": list(i.retry_reasons)} for i in sending})
             run_dir.set(retried=retried)
 
+        run_dir.set(sending=True, in_flight=[])  # a retry is a paid create, the same as the first
         try:
-            result = batch.run_batch(requests, log=say, on_submit=note_retry)
+            result = batch.run_batch(requests, log=say, on_submit=marking(sending, note_retry))
         except batch.UnconfirmedSend as exc:
             out = note_unconfirmed(sending, exc)
+            run_dir.set(sending=False)
             answered_first = sum(1 for i in out if i.identification is not None)
             if answered_first:
                 say(f"                  The service may have taken and billed the retry of {answered_first} card(s) "
@@ -2558,11 +2573,13 @@ def _run(args, say) -> int:
                 still_out = [i for i in sending if id(i) not in unsure and _custom_id(i.key) not in never]
             break
         except batch.BatchError as exc:
+            run_dir.set(sending=False)
             say(f"retry failed: {exc}")
             if len(run_dir.batch_ids) > rounds:
                 # A later chunk of the retry was never sent: its cards keep what the first read said.
                 still_out = [i for i in sending if _custom_id(i.key) not in set(exc.never_sent)]
             break
+        run_dir.set(sending=False)
         _apply(items_by_key, result)
         usage_in += result.usage.input_tokens
         usage_out += result.usage.output_tokens
