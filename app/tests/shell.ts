@@ -1087,7 +1087,7 @@ export async function raiseRefusal(page: Page): Promise<void> {
 }
 
 /** The names of the controls that any standing toast overlaps by so much as a pixel. */
-async function covered(page: Page, controls: readonly Control[]): Promise<string[]> {
+export async function covered(page: Page, controls: readonly Control[]): Promise<string[]> {
   const toasts = await page.locator(STANDING).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
   const names: string[] = []
   for (const [name, at] of controls) {
