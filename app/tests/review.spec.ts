@@ -6,9 +6,10 @@ import { iconTip } from './iconTooltip'
 import { sealEveryTest, settleAnimations, stubStore } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
-import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
+import { NO_FREE_FIELDS, cropPreviewPayload, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { setViewport } from './phoneSwitch'
+import { canBeScrolledClear, dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './toastsOverDialog'
 
 /* THE REVIEW QUEUE, ASSERTED — AND UNTIL THIS FILE EXISTED, NOTHING ASSERTED IT AT ALL.
  *
@@ -2009,6 +2010,106 @@ async function spendRoute(
 }
 
 const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
+
+/* The Identify dialog is the large one: it reaches the corner the toast stack stands in, in front of the press that spends. */
+async function openIdentify(page: Page): Promise<Locator> {
+  await waiting(page, 12)
+  await runsReads(page, PAST, keysOf(12))
+  await paidWait(page, keysOf(12))
+  await page.route(/\/pipeline\/crop-preview$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cropPreviewPayload(true, 1200, 0)) }),
+  )
+  await open(page)
+  await page.getByRole('button', { name: 'Past Runs' }).click()
+  await page.locator('.review-runs-sheet .runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  return page.locator('.runs-composer')
+}
+
+/** The free check runs as the dialog opens and lands on Cost. This steps back and picks the paid reading. */
+async function paidReading(composer: Locator): Promise<void> {
+  await expect(composer.locator('.run-quote')).toBeVisible()
+  await composer.locator('.runs-composer-foot').getByRole('button', { name: 'Photos' }).click()
+  await composer.locator('.run-engines').getByRole('button', { name: 'Read from the photo' }).click()
+  await expect(composer.locator('.run-preview-slot')).toBeVisible()
+}
+
+const composerHead = (composer: Locator): Control[] => [
+  ['the eyebrow', composer.locator('.runs-composer-head .bn-eyebrow')],
+  ['the title', composer.locator('.runs-composer-title')],
+  ['Close', composer.getByRole('button', { name: 'Close', exact: true })],
+  ['the stage button Cards', composer.locator('.runs-stages li').nth(0)],
+]
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1440, height: 800 },
+  { width: 1180, height: 820 },
+  { width: 820, height: 1180 },
+  { width: 820, height: 800 },
+]) {
+  test(`refusal toasts that stay neither cover nor move the Identify dialog’s controls, at ${size.width}x${size.height}`, async ({ page }) => {
+    await setViewport(page, size)
+    const composer = await openIdentify(page)
+    const body = composer.locator('.runs-composer-body')
+    const foot = composer.locator('.runs-composer-foot')
+    await paidReading(composer)
+
+    /* The photos stage. The dialog itself is measured for movement only: a toast may stand over its body. */
+    const dialog: Control[] = [['the dialog', composer]]
+    const atRead: Control[] = [
+      ...composerHead(composer),
+      ['the foot button Cards', foot.getByRole('button', { name: 'Cards', exact: true })],
+      ['the foot button Check cost', foot.getByRole('button', { name: /^Check cost/ })],
+    ]
+    await settleAnimations(page)
+    const readDialog = await placesOf(dialog)
+    await toastsComeAndKeepClear(page, atRead)
+    expect.soft(await placesOf(dialog), 'standing toasts moved or resized the dialog on the photos stage').toEqual(readDialog)
+    for (const [name, target] of [
+      ['the free reading choice', composer.locator('.run-engines').getByRole('button', { name: 'Match to stock photos' })],
+      ['the first paid reading choice', composer.locator('.run-readings').getByRole('button').first()],
+      ['the Custom reading choice', composer.locator('.run-readings').getByRole('button', { name: 'Custom' })],
+    ] as const) {
+      expect.soft(await canBeScrolledClear(body, target), `no scroll of the body gets ${name} out from under a toast`).toBe(true)
+    }
+
+    /* Toasts that go, with the body scrolled to its end. */
+    await body.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    const inBody: Control[] = [...dialog, ...atRead, ['the paid reading choices', composer.locator('.run-readings')]]
+    const scrolled = await placesOf(inBody)
+    await dismissToasts(page)
+    expect.soft(await placesOf(inBody), 'dismissing the toasts moved a control of the dialog').toEqual(scrolled)
+
+    /* The Cost stage, where the press that spends stands. */
+    await body.evaluate((el) => (el.scrollTop = 0))
+    await foot.getByRole('button', { name: /^Check cost/ }).click()
+    const spend = composer.locator('.run-button-money')
+    await expect(spend).toBeVisible()
+    await settleAnimations(page)
+    const money: Control[] = [...dialog, ['the Spend button', spend]]
+    const moneyBefore = await placesOf(money)
+    await toastsComeAndKeepClear(page, [
+      ...composerHead(composer),
+      ['the foot button Photos', foot.getByRole('button', { name: 'Photos', exact: true })],
+      ['the foot button Not now', foot.getByRole('button', { name: 'Not now' })],
+    ])
+    expect.soft(await placesOf(money), 'standing toasts moved the Spend button or resized the dialog').toEqual(moneyBefore)
+    expect.soft(await canBeScrolledClear(body, spend), 'no scroll of the body gets the Spend button out from under a toast').toBe(true)
+  })
+}
+
+test('a press that starts a run says so in the Identify dialog, and raises no toast that says it again', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const composer = await openIdentify(page)
+  const spends = await spendRoute(page)
+  await paidReading(composer)
+  await composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ }).click()
+  await composer.locator('.run-button-money').click()
+  await expect(composer.locator('.runs-receipt-title')).toHaveText(/started/i)
+  await expect(composer.locator('.runs-composer-foot').getByRole('button', { name: 'Watch the run' })).toBeVisible()
+  expect(spends).toHaveLength(1)
+  await expect(page.locator('.bn-toast', { hasText: /started/i }), 'a toast repeats what the dialog already says').toHaveCount(0)
+})
 
 /* THE BAND REPLACED THE IDENTIFY STRIP (identify-engine-pick.md section 8). Its one press reads "Read the N left, about $X",
  * N is the cards waiting for a paid look (the sweep's `paid`), and the press spends at once. The cases below are the
