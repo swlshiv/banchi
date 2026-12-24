@@ -1837,9 +1837,32 @@ async function expectSaidInNotice(page: Page, said: Said, why: string): Promise<
   ).toHaveText(said.title)
   await expect(notice.locator('.bn-notice-body'), `${why}: the body says what to press, in its own element`).toHaveText(said.body)
 }
-/** The Add Orders sheet says a failure directly after the thing that was pressed: `.orders-paste` for a fetch or a paste,
- *  a stand-down panel for its own press. */
+/** The Add Orders sheet says a fetch's or a paste's failure directly after the paste well. */
 const troubleUnder = (page: Page, pressed: string) => page.locator(`.orders-store-sheet ${pressed} + .orders-store-trouble`)
+
+/** Settles when the next read of the list has been answered. The screen has handled it one `afterPaint` later. */
+const nextListRead = (page: Page) =>
+  page.waitForEvent('requestfinished', (request) => request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/orders'))
+
+/** From here on every read of the list is refused. Call it once the first read has landed. */
+const failListReads = (page: Page, wire: Wire[]) => answerWhen(page, wire, /\/orders$/, () => true, SERVER_500_ANSWER)
+
+const LIST_NOT_READ = 'The list could not be read again. Reload the page to see what the store holds.'
+
+/** A refused stand-down, read where the person looks: the whole answer and the button it is about are both in the window,
+ *  and the answer stands inside the pressed panel, directly above that button. */
+async function expectRefusalInView(page: Page, panel: string): Promise<void> {
+  await settleMotion(page)
+  await expect(
+    page.locator('.orders-store-sheet .bn-notice', { hasText: REFUSED_ANSWER.message }),
+    'the whole refusal is in the window after the press',
+  ).toBeInViewport({ ratio: 1 })
+  await expect(page.locator(`${panel} .orders-standdown-row button`), 'the pressed button is still in the window').toBeInViewport({ ratio: 1 })
+  await expect(
+    page.locator(`${panel} > .orders-store-trouble:has(+ .orders-standdown-row)`),
+    'the refusal is said inside the pressed panel, above its button',
+  ).toContainText(REFUSED_ANSWER.message)
+}
 
 const SERVER_500_ANSWER = { status: 500, code: 'server_error', message: SERVER_500 }
 const REFUSED_ANSWER = { status: 409, code: 'refused', message: 'The store refused that write.' }
@@ -2068,27 +2091,35 @@ test('a line closed as not shipping the server refuses with a 4xx keeps the serv
   await expect(page.getByText(CLOSE_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
-test('the backlog stand-down the server answers with a 5xx after it committed says the store did not confirm the stand-down', async ({
-  page,
-}) => {
-  const shipped = order({ status: 'Shipped - In Transit' })
-  const wire = await open(page, {
-    orders: payloadOf(
-      [shipped],
-      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
-    ),
-  })
-  await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo !== true, SERVER_500_ANSWER)
-  await openStore(page)
-  const prompt = page.locator('.orders-backlog')
-  await expect(prompt).toBeVisible()
-  await prompt.getByRole('button', { name: /Stand down/ }).click()
-  await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
+for (const readFails of [false, true]) {
+  const also = readFails ? ', and the list read after it fails too' : ''
+  test(`the backlog stand-down the server answers with a 5xx after it committed says the store did not confirm the stand-down${also}`, async ({
+    page,
+  }) => {
+    const shipped = order({ status: 'Shipped - In Transit' })
+    const wire = await open(page, {
+      orders: payloadOf(
+        [shipped],
+        [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
+      ),
+    })
+    await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo !== true, SERVER_500_ANSWER)
+    await openStore(page)
+    const prompt = page.locator('.orders-backlog')
+    await expect(prompt).toBeVisible()
+    if (readFails) await failListReads(page, wire)
+    const read = nextListRead(page)
+    await prompt.getByRole('button', { name: /Stand down/ }).click()
+    await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
+    await read
+    await afterPaint(page)
 
-  await expectSaidInNotice(page, STAND_DOWN_NOT_CONFIRMED, 'a 5xx after the stand-down may have committed, so the list must say the store did not confirm it')
-})
+    await expectSaidInNotice(page, STAND_DOWN_NOT_CONFIRMED, 'a 5xx after the stand-down may have committed, so the list must say the store did not confirm it')
+  })
+}
 
 test('the backlog stand-down the server refuses with a 4xx keeps the server sentence', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 800 })
   const wire = await open(page, { orders: backlogOrders('Shipped - In Transit') })
   await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo !== true, REFUSED_ANSWER)
   await openStore(page)
@@ -2099,7 +2130,7 @@ test('the backlog stand-down the server refuses with a 4xx keeps the server sent
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
 
   await expect(page.getByText(REFUSED_ANSWER.message, { exact: true }).first(), 'a refusal is the server\'s "no": its own sentence stays on screen').toBeVisible()
-  await expect(troubleUnder(page, '.orders-backlog'), 'the refusal is said directly under the panel that was pressed').toContainText(REFUSED_ANSWER.message)
+  await expectRefusalInView(page, '.orders-backlog')
   await expect(page.getByText(STAND_DOWN_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
@@ -2146,16 +2177,18 @@ test('the backlog reconcile the server answers with a 5xx after it committed say
 })
 
 test('the backlog reconcile the server refuses with a 4xx keeps the server sentence', async ({ page }) => {
-  const wire = await open(page, { orders: backlogOrders() })
+  await setViewport(page, { width: 1440, height: 800 })
+  const wire = await open(page, { orders: backlogOrders('Shipped - In Transit') })
   await answerWhen(page, wire, /\/orders\/reconcile-backlog$/, (body) => body?.preview !== true, REFUSED_ANSWER)
   await openStore(page)
   const panel = page.locator('.orders-reconcile')
   await expect(panel).toBeVisible()
+  await expect(page.locator('.orders-backlog'), 'scope: the already-shipped panel is in the sheet too').toBeVisible()
   await panel.getByRole('button', { name: 'Stand down 2 orders' }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog' && (one.body as { preview?: boolean }).preview !== true).length, { message: 'the reconcile press reached the server' }).toBe(1)
 
   await expect(page.getByText(REFUSED_ANSWER.message, { exact: true }).first(), 'a refusal is the server\'s "no": its own sentence stays on screen').toBeVisible()
-  await expect(troubleUnder(page, '.orders-reconcile'), 'the refusal is said directly under the panel that was pressed').toContainText(REFUSED_ANSWER.message)
+  await expectRefusalInView(page, '.orders-reconcile')
   await expect(page.getByText(RECONCILE_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
@@ -2485,30 +2518,44 @@ async function readPaste(page: Page, wire: Wire[]): Promise<void> {
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/ingest')).length, { message: 'the paste reached the server' }).toBe(1)
 }
 
-test('a paste the server answers with a 5xx says the store did not confirm the paste, and what the list holds now', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 800 })
-  const wire = await open(page, { orders: backlogOrders('Shipped - In Transit') })
-  await answerWhen(page, wire, /\/orders\/ingest$/, () => true, SERVER_500_ANSWER)
-  await openStore(page)
-  await expect(page.locator('.orders-backlog'), 'scope: the already-shipped panel is in the sheet too').toBeVisible()
-  await readPaste(page, wire)
+for (const readFails of [false, true]) {
+  const also = readFails ? ', and the list read after it fails too' : ''
 
-  await expectSaidInNotice(page, PASTE_NOT_CONFIRMED, 'a 5xx after the paste may have written the orders, so the list is the place to look')
-  await expect(troubleUnder(page, '.orders-paste'), 'the failed paste is said directly under the paste well').toContainText(PASTE_NOT_CONFIRMED.title)
-  await expect(troubleUnder(page, '.orders-paste').locator('.bn-notice'), 'the whole notice is in an 800 px tall window').toBeInViewport({ ratio: 0.99 })
-  await expect(page.getByText(SERVER_500, { exact: true }), 'the generic server sentence is not an answer about the paste').toHaveCount(0)
-})
+  test(`a paste the server answers with a 5xx says the store did not confirm the paste, and what the list holds now${also}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 800 })
+    const wire = await open(page, { orders: backlogOrders('Shipped - In Transit') })
+    await answerWhen(page, wire, /\/orders\/ingest$/, () => true, SERVER_500_ANSWER)
+    await openStore(page)
+    await expect(page.locator('.orders-backlog'), 'scope: the already-shipped panel is in the sheet too').toBeVisible()
+    if (readFails) await failListReads(page, wire)
+    const read = nextListRead(page)
+    await readPaste(page, wire)
+    await read
+    await afterPaint(page)
 
-test('a fetch the server answers with a 5xx says the store did not confirm the fetch, and what the list holds now', async ({ page }) => {
-  const wire = await open(page, { orders: unseenLineOrder() })
-  await answerWhen(page, wire, /\/orders\/fetch$/, () => true, SERVER_500_ANSWER)
-  await openStore(page)
-  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
-  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/fetch')).length, { message: 'the fetch reached the server' }).toBe(1)
+    const said = readFails ? { ...PASTE_NOT_CONFIRMED, body: LIST_NOT_READ } : PASTE_NOT_CONFIRMED
+    await expectSaidInNotice(page, said, 'a 5xx after the paste may have written the orders, so the list is the place to look')
+    await expect(troubleUnder(page, '.orders-paste'), 'the failed paste is said directly under the paste well').toContainText(said.title)
+    await expect(troubleUnder(page, '.orders-paste').locator('.bn-notice'), 'the whole notice is in an 800 px tall window').toBeInViewport({ ratio: 0.99 })
+    await expect(page.getByText(SERVER_500, { exact: true }), 'the generic server sentence is not an answer about the paste').toHaveCount(0)
+  })
 
-  await expectSaidInNotice(page, FETCH_NOT_CONFIRMED, 'a 5xx after the fetch may have written the orders, so the list is the place to look')
-  await expect(page.getByText(SERVER_500, { exact: true }), 'the generic server sentence is not an answer about the fetch').toHaveCount(0)
-})
+  test(`a fetch the server answers with a 5xx says the store did not confirm the fetch, and what the list holds now${also}`, async ({ page }) => {
+    const wire = await open(page, { orders: unseenLineOrder() })
+    await answerWhen(page, wire, /\/orders\/fetch$/, () => true, SERVER_500_ANSWER)
+    await openStore(page)
+    if (readFails) await failListReads(page, wire)
+    const read = nextListRead(page)
+    await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+    await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/fetch')).length, { message: 'the fetch reached the server' }).toBe(1)
+    await read
+    await afterPaint(page)
+
+    const said = readFails ? { ...FETCH_NOT_CONFIRMED, body: LIST_NOT_READ } : FETCH_NOT_CONFIRMED
+    await expectSaidInNotice(page, said, 'a 5xx after the fetch may have written the orders, so the list is the place to look')
+    await expect(page.getByText(SERVER_500, { exact: true }), 'the generic server sentence is not an answer about the fetch').toHaveCount(0)
+  })
+}
 
 /* AN EMPTY STORE'S FIRST PASTE OR FETCH. The list is the empty state, and its notice is drawn on that branch, so the title and
    the body must be two elements there too. The paste well is drawn in place; the fetch is the empty state's own action. */
@@ -2531,14 +2578,39 @@ test('a fetch the server answers with a 5xx on an empty store says the store did
   await expect(page.getByText(SERVER_500, { exact: true }), 'the generic server sentence is not an answer about the fetch').toHaveCount(0)
 })
 
-test('a paste the server refuses with a 4xx on an empty store keeps the server sentence', async ({ page }) => {
-  const wire = await open(page, { orders: payloadOf([], []) })
-  await answerWhen(page, wire, /\/orders\/ingest$/, () => true, REFUSED_ANSWER)
-  await readPaste(page, wire)
+/* ONE ANSWER STANDS. A later paste that nothing is sent for drops the refused one's answer. A read of the list that still
+   fails answered no press, so it is said again. */
+for (const readFails of [false, true]) {
+  const also = readFails ? ', and a list read that still fails is said after it' : ''
+  test(`a paste the server refuses with a 4xx on an empty store keeps the server sentence${also}`, async ({ page }) => {
+    const wire = await open(page, { orders: payloadOf([], []) })
+    await answerWhen(page, wire, /\/orders\/ingest$/, () => true, REFUSED_ANSWER)
+    await ordersLoaded(page, wire)
+    if (readFails) await failListReads(page, wire)
+    const read = nextListRead(page)
+    await readPaste(page, wire)
+    await read
+    await afterPaint(page)
 
-  await expect(page.getByText(REFUSED_ANSWER.message, { exact: true }).first(), 'a refusal is the server\'s "no": its own sentence stays on the empty state').toBeVisible()
-  await expect(page.getByText(PASTE_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
-})
+    const refusal = page.getByText(REFUSED_ANSWER.message, { exact: true })
+    const notRead = page.locator('.bn-notice-code', { hasText: SERVER_500_ANSWER.code })
+    await expect(refusal.first(), 'a refusal is the server\'s "no": its own sentence stays on the empty state').toBeVisible()
+    await expect(page.getByText(PASTE_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
+
+    const box = page.locator('textarea.orders-paste-box')
+    const press = page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' })
+    await box.fill('not json')
+    await press.click()
+    await expect(page.locator('.orders-paste-note'), 'control: the unreadable paste is answered').toContainText('That is not JSON')
+    await expect(refusal, 'the refused paste\'s answer is gone: one answer stands').toHaveCount(0)
+    await expect(notRead, 'the list read is said only where it still fails').toHaveCount(readFails ? 1 : 0)
+
+    await box.fill(JSON.stringify([{ number: 'BAD-FIRST', lines: [] }]))
+    await press.click()
+    await expect(page.locator('.orders-paste-note'), 'control: the wholly refused paste is answered').toContainText('No order added.')
+    await expect(notRead, 'a paste with every order refused leaves the failed read said').toHaveCount(readFails ? 1 : 0)
+  })
+}
 
 /* The server's refusal of a source with a colon is written about the store's key. The headline is for the person. */
 test('a paste refused for a colon in the order source says so plainly, with the server\u2019s words behind What the server said', async ({ page }) => {
@@ -8690,6 +8762,17 @@ test('a failed order read is said on Shipping', async ({ page }) => {
   await answerWhen(page, wire, /\/orders$/, () => true, SERVER_500_ANSWER)
   await page.locator('a.app-nav-link[href="#/shipping"]').click()
   await expect(said.first(), 'Shipping says the orders could not be read').toBeVisible()
+
+  /* The notice stands in the column with the file drop: its width, and the column's gap above the drop. */
+  await settleMotion(page)
+  const column = page.locator('.orders-hub.shipping .shipping-empty')
+  const gap = await column.evaluate((node) => Number.parseFloat(getComputedStyle(node).rowGap))
+  expect(gap, 'control: the column has a gap').toBeGreaterThan(0)
+  const notice = (await said.first().boundingBox())!
+  const drop = (await column.locator('.shipping-drop').boundingBox())!
+  expect.soft(Math.round(notice.width), 'the notice has the width of the column').toBe(Math.round(drop.width))
+  expect.soft(Math.round(notice.x), 'the notice starts where the column starts').toBe(Math.round(drop.x))
+  expect(Math.round(drop.y - (notice.y + notice.height)), 'the notice keeps the column\'s gap above the file drop').toBe(Math.round(gap))
 })
 
 test('a drawer count that could not be read is said, not drawn as date order under Fewest drawers', async ({ page }) => {
@@ -9043,23 +9126,32 @@ test('a finally refused undo takes the Undo off the earlier failed undo\'s toast
 })
 
 /* AN UNDO THAT COULD NOT REOPEN A LINE NAMES IT: a line can leave its order between the press and the Undo. */
-test('a stand-down Undo names the line it could not reopen', async ({ page }) => {
-  await open(page, { orders: twoOrderBuyer() })
-  await page.route(/\/orders\/close$/, async (route) => {
-    if ((route.request().postDataJSON() as { undo?: boolean }).undo !== true) return route.fallback()
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ undone: true, orders: 0, moved: 0, lines: 0, closed: [], not_reopened: [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }], still_open: 1 }),
+for (const nameless of [false, true]) {
+  /* A pasted line may carry no name: the store's name for a card of that SKU stands in. */
+  const which = nameless ? ', a line with no name by the store\'s name for the card' : ''
+  test(`a stand-down Undo names the line it could not reopen${which}`, async ({ page }) => {
+    const payload = twoOrderBuyer()
+    const orders = payload.orders.map((one) => (nameless ? { ...one, lines: one.lines.map((of) => ({ ...of, name: null })) } : one))
+    const stored = page.waitForResponse(/\/inventory\/copies$/)
+    await open(page, { orders: { ...payload, orders }, inventoryCards: { '3/21': inventoryCard() } })
+    await stored
+    await afterPaint(page)
+    await page.route(/\/orders\/close$/, async (route) => {
+      if ((route.request().postDataJSON() as { undo?: boolean }).undo !== true) return route.fallback()
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ undone: true, orders: 0, moved: 0, lines: 0, closed: [], not_reopened: [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }], still_open: 1 }),
+      })
     })
-  })
-  await openManage(page, 'overview')
-  const sheet = page.locator('.orders-manage-sheet')
-  await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
-  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
-  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+    await openManage(page, 'overview')
+    const sheet = page.locator('.orders-manage-sheet')
+    await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
+    await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+    await page.locator('.bn-toast-receipt button.bn-toast-action').click()
 
-  const said = page.locator('.bn-toast-refusal')
-  await expect(said.locator('.bn-toast-title')).toHaveText('1 line could not be reopened')
-  await expect(said.locator('.bn-toast-body'), 'the toast names the card and its order').toHaveText(`No longer on the order: Volcanion, order ${SECOND_ORDER}.`)
-})
+    const said = page.locator('.bn-toast-refusal')
+    await expect(said.locator('.bn-toast-title')).toHaveText('1 line could not be reopened')
+    await expect(said.locator('.bn-toast-body'), 'the toast names the card and its order').toHaveText(`No longer on the order: Volcanion, order ${SECOND_ORDER}.`)
+  })
+}
