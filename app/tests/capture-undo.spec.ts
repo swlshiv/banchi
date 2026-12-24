@@ -1351,10 +1351,17 @@ test('removing a middle row deletes that card alone, and the later ones survive 
 /* A SITTING OVER TWO SECTIONS. The routes below answer as the store does: a card number is counted inside its
  * own section, so a remove moves down only the cards behind the removed one in that section. Registered after
  * `open`, so they win over its one-section answers. `down` fails `GET /capture/sitting`. */
-async function twoSections(page: Page): Promise<{ down: boolean; removes: string[] }> {
-  const wire = { down: false, removes: [] as string[] }
+async function twoSections(page: Page): Promise<{ down: boolean; removes: string[]; divideElsewhere: (behind: number) => void }> {
+  const wire = { down: false, removes: [] as string[], divideElsewhere: (_behind: number) => {} }
   const sections = ['1']
   let cards: { index: number; section: string; captureId: string | null }[] = []
+  // Another screen puts a divider behind the card at this index, so the cards after it in that section count from 1.
+  wire.divideElsewhere = (behind) => {
+    const from = cards.find((card) => card.index === behind)!.section
+    const div = `d${sections.length}`
+    sections.splice(sections.indexOf(from) + 1, 0, div)
+    cards = cards.map((card) => (card.section === from && card.index > behind ? { ...card, section: div } : card))
+  }
   const answer = (route: Route, body: unknown, status = 200) =>
     route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   const summary = (card: (typeof cards)[number]) => {
@@ -1513,6 +1520,11 @@ test('a new section after a remove gives every row the place the store holds now
   await page.keyboard.press('[')
   await page.keyboard.press('s')
   await expectPlaces(page, [[3, 3], [3, 2], [3, 1], [1, 2], [1, 1]])
+
+  // A card that lost a place to the remove now counts from another divider: the read's number wins.
+  wire.divideElsewhere(1)
+  await page.keyboard.press('u')
+  await expectPlaces(page, [[3, 3], [3, 2], [3, 1], [2, 1], [1, 1]])
 })
 
 /** Presses `key` and waits for the sitting read that follows it, whatever it answers. */
