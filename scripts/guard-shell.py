@@ -1059,7 +1059,7 @@ def _follow(words: Sequence[str], here: str, pushed: List[str]) -> str:
     verb = words[0]
     operands = [word for word in words[1:] if word == "-" or not word.startswith("-")]
     if verb == "popd":
-        return pushed.pop() if pushed else here
+        return here
     if not operands:
         if verb == "cd":
             return _named_dir("~", here)

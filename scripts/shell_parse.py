@@ -517,7 +517,7 @@ def steps(command: str, _depth: int = 0) -> List[Step]:
         if words:
             stage = parse_stage(words)
             found.append(Step("", stage, piped or op in PIPE_OPS or op == "&"))
-            inner = _dash_c_payload(stage.argv) if _depth < 3 else None
+            inner = None
             if inner:
                 found.extend([Step("(")] + steps(inner, _depth + 1) + [Step(")")])
         words, piped = [], op in PIPE_OPS
