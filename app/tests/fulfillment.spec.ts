@@ -1760,6 +1760,15 @@ async function sellCopy(page: Page, place: string): Promise<void> {
   await card.getByRole('button', { name: 'Mark it sold' }).click()
 }
 
+/** Press with the control in the middle of the window and at rest. A failed sale's words stand beside the control only
+ *  when they are in view as the answer lands. At the window's edge they go to the receipt. */
+async function pressInTheMiddle(page: Page, control: Locator): Promise<void> {
+  await settleLayout(page)
+  await control.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await settleMotion(page)
+  await control.click()
+}
+
 /** Pull, then mark sold, on the card already open. */
 async function sellOpenCard(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Pull' }).click()
@@ -4887,13 +4896,15 @@ test('a refused sale from a search result says so beside the control it names', 
     sold: () => refuses('store_busy', 'The staged import is locked; retry after batch.'),
   }
   await openSearch(page, 'Eiscue', 2, [], mood)
-  await sellCopy(page, EISCUE_FIRST)
+  const card = copyCard(page, EISCUE_FIRST)
+  await card.getByRole('button', { name: 'Pull' }).click()
+  await expect(card).toContainText('Pulled.')
+  await pressInTheMiddle(page, card.getByRole('button', { name: 'Mark it sold' }))
 
   /* THE SENTENCE IS ON THE COPY HE PRESSED, not at the top of a list he has scrolled past.
    * `trouble` is screen-wide state and the browse list draws it under the heading, which is
    * right there and wrong here — a search can be four copies long, and an instruction to press
    * a button he cannot see is an instruction to press nothing. */
-  const card = copyCard(page, EISCUE_FIRST)
   await expect(card).toContainText('Nothing was saved. Press Mark it sold again.')
   await expect(card.getByRole('button', { name: 'Mark it sold' })).toBeVisible()
 
@@ -5598,8 +5609,7 @@ test('a refused sale from a Cards to Pull copy says so once, on that copy', asyn
   await copy.getByRole('button', { name: 'Pull' }).click()
   await expect(copy).toContainText('Pulled.')
   // Room under the cell, so its words can be read there. Words he cannot read go to the receipt.
-  await copy.getByRole('button', { name: 'Mark it sold' }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await copy.getByRole('button', { name: 'Mark it sold' }).click()
+  await pressInTheMiddle(page, copy.getByRole('button', { name: 'Mark it sold' }))
   await expect(copy.locator('.ff-trouble')).toBeVisible()
   await expect(view(page).locator('.ff-trouble'), 'the same refusal is drawn twice').toHaveCount(1)
   await expect(copy.getByRole('button', { name: 'Mark it sold' }), 'a changed list leaves a sale under his finger').toHaveCount(0)
