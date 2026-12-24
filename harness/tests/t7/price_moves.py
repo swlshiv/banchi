@@ -1103,6 +1103,7 @@ def check_price_trends_preload(checks: Checks) -> None:
     listed = ("CAPPED", "LIVEONLY")
     asked = []
     live_asked = []
+    live_ends = []
     mode = {"raise_on": None, "worklist_fails": False, "refuse_all": False}
     sales = [{"range": "month", "points": ["1"]}]
 
@@ -1111,8 +1112,9 @@ def check_price_trends_preload(checks: Checks) -> None:
             raise RuntimeError("worklist unreadable")
         return {"skus": rows, "live": [{"sku": one} for one in listed]}
 
-    def live_walk(entries, wanted, _source, *, missing, skip_at_cap):
+    def live_walk(entries, wanted, _source, *, missing, skip_at_cap, ends_on_long_wait):
         live_asked.extend(wanted)
+        live_ends.append(ends_on_long_wait)
         if mode["refuse_all"]:
             return {"skus": {}, "refused": {one: "the mirror refused the request" for one in wanted}}
         return {"skus": {one: {"ranges": sales} for one in wanted}, "refused": {}}
@@ -1177,6 +1179,7 @@ def check_price_trends_preload(checks: Checks) -> None:
                 sorted(live_asked), ["CAPPED", "LIVEONLY"],
                 "the live walk reads every listed card no run reads, the at-cap one too, and no unlisted card",
             )
+            checks.equal(live_ends, [True], "and it is one walk, which ends when the price host asks for a long wait")
             checks.equal(
                 (note["ok"], note["asked"], note["read"], note["no_history"], note["unreadable"]),
                 (True, 12, 9, 2, 1),
