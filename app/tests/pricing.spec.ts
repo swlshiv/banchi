@@ -2642,7 +2642,7 @@ test('send card: the receipts it does not draw share one line of unpulled copies
     shortReceipt({ stamp: '20260924-150000' }),
     shortReceipt({ stamp: '20260924-140000' }),
     shortReceipt({ stamp: '20260924-130000' }),
-    shortReceipt({ stamp: '20260924-120000', ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 4)) }),
+    shortReceipt({ stamp: '20260924-120000', takeable: 0, ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 4)) }),
     checkedReceipt({
       stamp: '20260924-110000',
       ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 1), unpulledOrder('ORDER-2', 'Cy Dale', ['Pikachu'], 1)),
