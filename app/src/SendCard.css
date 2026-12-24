@@ -110,6 +110,10 @@
   color: var(--bn-ink-3);
   font-variant-numeric: tabular-nums;
 }
+/* On a warn notice's ground the quieter ink is under the contrast floor in dark. */
+.send-unfiled .send-figure {
+  color: var(--bn-ink-2);
+}
 
 .send-more {
   color: var(--bn-ink-3);

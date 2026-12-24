@@ -2302,7 +2302,7 @@ export function Pricing() {
     /* THE THREE GROUPS IN THE SPEC'S ORDER, each named for what the owner does there. An empty one still
        draws, with its count of 0 and its sentence. A heading is Chicago Title Case (docs/DESIGN.md R5). */
     const groups: { head: string; rows: MergedSku[]; lede?: string }[] = filterHeld
-      ? [{ head: titleCase('Kept off', true), lede: 'No send lists these, and a send takes off any still for sale. Release one to put it back.', rows: kept }]
+      ? [{ head: titleCase('Kept off', true), lede: 'No send lists these. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
           { head: titleCase('Suggested changes', true), lede: 'Ticked rows go with the next send. Untick one to keep its live price.', rows: suggested },
@@ -3489,8 +3489,9 @@ export function Pricing() {
   useEffect(() => {
     if (nothingToSend) void refreshLive()
   }, [nothingToSend])
-  /* What keeps the bar when no batch and no live row is loaded. */
-  const barKept = takeOffsWait || pressedHere || receiptWaiting(sends.status?.sends ?? [])
+  /* What keeps the bar when no batch and no live row is loaded. A SEND RECORD THAT CANNOT BE READ STOPS SENDING, and
+     only the bar draws its release. */
+  const barKept = takeOffsWait || pressedHere || receiptWaiting(sends.status?.sends ?? []) || (sends.status?.unreadable ?? []).length > 0
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
@@ -3537,9 +3538,10 @@ export function Pricing() {
   const tally = (
     <div className="pricing-tally">
       {pricedTile}
-      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`${ROOM_COUNT} copies still for sale. This send takes them off.`}>
+      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`This send takes off ${ROOM_COUNT} copies.`}>
+        {/* WHAT THE PRESS DOES, not what is for sale: a card no send can take off is for sale too. */}
         {heldForSale > 0
-          ? `${count(heldForSale, 'copy', 'copies')} still for sale. This send takes ${heldForSale === 1 ? 'it' : 'them'} off.`
+          ? `This send takes off ${count(heldForSale, 'copy', 'copies')}.`
           : keptOff > 0
             ? 'Not in this send.'
             : 'None kept off.'}
@@ -3637,7 +3639,10 @@ export function Pricing() {
         {barLoading || figures === null ? null : (
           /* THE FIGURES THE PRESS WILL CARRY, in the mockup's words: copies in all, then each kind with its total. */
           <div className="pricing-figures" role="complementary" aria-label="Send to TCGplayer">
-            <p className="pricing-figures-head">{figures.units === 1 ? '1 copy' : `${figures.units} copies`} ready to send.</p>
+            {/* A SEND THAT HOLDS NO NEW COPY NEVER SPEAKS OF COPIES: its units are price changes. */}
+            <p className="pricing-figures-head">
+              {progress.outCopies === 0 && figures.units > 0 ? count(figures.units, 'price change', 'price changes') : count(figures.units, 'copy', 'copies')} ready to send.
+            </p>
             <p className="pricing-figures-parts">
               <span>
                 <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
@@ -3690,6 +3695,7 @@ export function Pricing() {
             quantities={quantitiesAsked}
             owed={owedTakeOffs}
             onSent={afterSend}
+            onBehind={reload}
             onPress={notePress}
           />
         )}
@@ -5225,7 +5231,8 @@ function HoldPanel({
         }
       }}
     >
-      <p className="pricing-holdpanel-says">Until you release it, no send lists this card, and your next send takes off any copies for sale.</p>
+      {/* NO PROMISE FOR EVERY CARD: a send cannot take off one Banchi files no list for, and the send bar names it. */}
+      <p className="pricing-holdpanel-says">Until you release it, no send lists this card. A send takes off its copies for sale, unless Banchi says to take them off yourself.</p>
       <div className="pricing-holdpanel-reasons" role="group" aria-label="Why">
         {WITHHOLD_REASONS.map((option) => (
           <button

@@ -1290,6 +1290,40 @@ def _prices_left_refusal(prices: Sequence[dict], left: Sequence[dict], trimmed: 
     return PipelineRefusal(HTTPStatus.CONFLICT, "nothing_to_send", message, data=data)
 
 
+def _file_written(record: dict) -> str:
+    """An earlier file, named by its day and time: it may be days old."""
+    at = store_clock.parse(record.get("at"))
+    return f"the file written {at:%b} {at.day} at {clock(at)}" if at is not None else "a file written earlier"
+
+
+def _waiting_take_refusal(receipts, beside: str, step: str) -> Optional[PipelineRefusal]:
+    """A held card's take-off that already waits is why a press takes nothing off: named by where
+    the newest one sits, a file or a send, never as nothing to take off. None when none waits.
+    `data.take` tells the screen the refusal speaks of a take-off, not of copies to add."""
+    holds = corpus.Corpus.read().for_run(None).withheld()
+    held = {sku for sku, hold in holds.items() if hold.reason in decisions.WITHHOLD_REASONS}
+    for stamp, record in receipts:
+        if not held & _outstanding_takes([(stamp, record)]):
+            continue
+        data = {"take": True}
+        state = state_of(record, store_clock.now())
+        accepted = record.get("accepted")
+        if record.get("kind") == KIND_DOWNLOAD and not _uncertain(record):
+            code = "copies_in_file"
+            said = f"Nothing was {step}. The take-off is in {_file_written(record)}, and TCGplayer has not confirmed that file."
+            data["file_at"] = record.get("at")
+        elif state == "sending":
+            code, said = "send_in_progress", f"A send to TCGplayer is already running, so nothing was {step}."
+        elif state == "waiting" and (accepted is None or int(accepted) >= int(record.get("rows") or 0)):
+            code = "already_sent"
+            said = f"Nothing was {step}. The take-off was already sent, and Banchi has not checked TCGplayer since."
+        else:
+            code = "send_held"
+            said = f"Nothing was {step}. TCGplayer has not confirmed the take-off of an earlier send, and Banchi checks it after the wait."
+        return PipelineRefusal(HTTPStatus.CONFLICT, code, f"{said}{beside}", data=data)
+    return None
+
+
 def _earlier_file_refusal(runs_named: Set[str], beside: str, step: str) -> Optional[PipelineRefusal]:
     """Copies this press would send sit in a file written earlier that TCGplayer has not
     confirmed: say so, never that TCGplayer has them. `beside` is what else the press left out
@@ -1302,12 +1336,10 @@ def _earlier_file_refusal(runs_named: Set[str], beside: str, step: str) -> Optio
             and runs_named & set(record.get("runs") or [])
             and state_of(record, now) in ("written", "short")
         ):
-            at = store_clock.parse(record.get("at"))
-            written = f"the file written at {clock(at)}" if at is not None else "a file written earlier"
             return PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "copies_in_file",
-                f"Nothing was {step}. Copies on this list are in {written}, and TCGplayer has not confirmed that file.{beside}",
+                f"Nothing was {step}. Copies on this list are in {_file_written(record)}, and TCGplayer has not confirmed that file.{beside}",
                 data={"file_at": record.get("at")},
             )
     return None
@@ -1317,13 +1349,21 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
     """A press of take-offs alone that found no held card for sale at its own live read, with a run
     loaded or not. `offered` says the screen had a take-off to press: a press with no run, or one
     whose held cards the store named before the read. A press that held a copy back, or named a
-    price, held more than take-offs."""
+    price, held more than take-offs. A held card no send can file may still be for sale, so the
+    sentence then speaks only of what Banchi can take off."""
     if not offered or trimmed or payload.get("prices") or _json_line(console, "send_outstanding"):
         return None
+    unfiled = bool(_held_take_offs(Store().read(), _receipts())[1])
+    said = (
+        "TCGplayer shows no copy of a held card for sale that Banchi can take off."
+        if unfiled
+        else "TCGplayer shows no copy of a held card for sale, so there is nothing to take off."
+    )
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
         "nothing_to_take_off",
-        f"Nothing was {step}. TCGplayer shows no copy of a held card for sale, so there is nothing to take off.{_beside_words(console)}",
+        f"Nothing was {step}. {said}{_beside_words(console)}",
+        data={"unfiled": unfiled},
     )
 
 
@@ -1384,10 +1424,13 @@ def do_send(payload: dict) -> dict:
     # NO RUN IS ENOUGH FOR TWO THINGS ONLY: named prices, each a price-only row on a listing that
     # is already live (`_checked_prices` gates them), and a held card still for sale, whose take-off
     # needs no run (D100). Neither has a copy for a run to carry.
-    if not wanted and not payload["prices"] and not _held_take_offs(Store().read(), _receipts())[0]:
-        raise PipelineRefusal(
-            HTTPStatus.BAD_REQUEST, "runs_required", "Send a non-empty `runs` list."
-        )
+    if not wanted and not payload["prices"]:
+        receipts = _receipts()
+        if not _held_take_offs(Store().read(), receipts)[0]:
+            # A TAKE-OFF THAT ALREADY WAITS SAYS SO: another tab, or a second Download, pressed it first.
+            raise _waiting_take_refusal(receipts, "", "written" if download else "sent") or PipelineRefusal(
+                HTTPStatus.BAD_REQUEST, "runs_required", "Send a non-empty `runs` list."
+            )
     if not download and not bool(payload.get("confirm")):
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
@@ -1920,6 +1963,12 @@ def _write_and_send(
                 _prices_left_refusal(payload["prices"], said_prices.get("left") or [], trimmed, step)
                 or _nothing_held_refusal(console, payload, offered, trimmed, step)
                 or _earlier_file_refusal({d.name for d in directories}, _trimmed_words(trimmed) + _beside_words(console), step)
+                # NOTHING TO ADD, NO PRICE, AND `emit` NAMED A TAKE-OFF THAT WAITS: that is the answer.
+                or (
+                    _waiting_take_refusal(_receipts(), _beside_words(console), step)
+                    if not trimmed and not payload["prices"] and _json_line(console, "send_outstanding")
+                    else None
+                )
                 or empty
             )
         raise empty
@@ -2182,15 +2231,21 @@ def _old_price(record: dict) -> str:
     return "the old price" if len(record.get("prices") or {}) == 1 else "the old prices"
 
 
+def _one_taken(record: dict) -> bool:
+    """A take-off of one copy is "it" and "the held card"."""
+    return sum((record.get("taken_off") or {}).values()) == 1
+
+
 def _back(record: dict) -> str:
     """What a refusal that left nothing at TCGplayer says stands. Every failure message takes its
     wording from here. A master pull's retirement stands; a send with no copy puts none back, so
     it says what is still for sale or still shown."""
+    still = "the held card is still for sale" if _one_taken(record) else "the held cards are still for sale"
     return {
         CARRIES_MASTER: "the retirement stands",
         CARRIES_PRICES: f"TCGplayer still shows {_old_price(record)}",
-        CARRIES_TAKES: "the held cards are still for sale",
-        CARRIES_TAKES_PRICES: f"the held cards are still for sale, and TCGplayer still shows {_old_price(record)}",
+        CARRIES_TAKES: still,
+        CARRIES_TAKES_PRICES: f"{still}, and TCGplayer still shows {_old_price(record)}",
         CARRIES_COPIES: "the copies are back on the list",
     }[_carries(record)]
 
@@ -2302,12 +2357,13 @@ def _unknown(
     one = len(record.get("prices") or {}) == 1
     change = "the price change" if one else "the price changes"
     carries = _carries(record)
-    one_master = sum((record.get("taken_off") or {}).values()) == 1
+    one_taken = _one_taken(record)
+    held_cards = "the held card" if one_taken else "the held cards"
     went, counted = {
-        CARRIES_MASTER: (f"the {'copy' if one_master else 'copies'} came off", "wrote the take-off"),
+        CARRIES_MASTER: (f"the {'copy' if one_taken else 'copies'} came off", "wrote the take-off"),
         CARRIES_PRICES: (f"{change} went live", f"wrote {change}"),
-        CARRIES_TAKES: ("the held cards came off", "wrote the take-off"),
-        CARRIES_TAKES_PRICES: (f"{change} went live or the held cards came off", "wrote the file"),
+        CARRIES_TAKES: (f"{held_cards} came off", "wrote the take-off"),
+        CARRIES_TAKES_PRICES: (f"{change} went live or {held_cards} came off", "wrote the file"),
         CARRIES_COPIES: ("these copies went live", "counted the copies"),
     }[carries]
     # A PRESS WHOSE FILE COULD NOT BE READ NAMES NOTHING, so no sentence says what it held.
@@ -2318,7 +2374,7 @@ def _unknown(
         first = "Banchi stopped partway through this send" + (f", after it {counted}." if named else ".")
     else:
         first = "TCGplayer did not finish this send."
-    single = not named or (one and carries == CARRIES_PRICES) or (one_master and carries == CARRIES_MASTER)
+    single = not named or (one and carries == CARRIES_PRICES) or (one_taken and carries in (CARRIES_MASTER, CARRIES_TAKES))
     again = "it" if single else "them"
     message = (
         f"{first}{staged} Do not send {again} again: Banchi checks what is live after {wait} and "

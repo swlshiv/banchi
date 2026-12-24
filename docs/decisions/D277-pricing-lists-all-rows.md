@@ -101,7 +101,7 @@ pending"), named `[data-tile]` for the checks.
 | Tile | Title | Note | Tone |
 |---|---|---|---|
 | `priced` | "Every card is priced", or "N need a price" | "N typed." counts rows with a typed price; "N typed quantity." counts quantities typed on rows; "None typed." when neither. With rows owing a price, "Price Them" shows the Market price band "No market price", the filter that already names those rows. | `ok`, or `warn` (amber) while any row owes a price |
-| `held` | "N kept off TCGplayer" | With copies still for sale (D100): "N copies still for sale. This send takes them off." With none still for sale: "Not in this send." With none kept off: "None kept off." | `info` |
+| `held` | "N kept off TCGplayer" | With copies this send takes off (D100): "This send takes off N copies." With none to take off: "Not in this send." With none kept off: "None kept off." | `info` |
 | `ready` | "N ready to go" (copies) | "Copies on M SKUs." (the SKUs the press counts), then "Joins K listings in your store." (the rows at the cap). With none ready: "Nothing ready yet", and no caption unless listings stand. | `accent` while N is above 0, else `idle` |
 
 - The counts are the figures the old line gave, save the `held` tile's: it also counts a held card
