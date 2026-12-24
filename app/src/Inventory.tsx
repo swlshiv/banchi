@@ -281,6 +281,8 @@ type Receipt = {
   index: number
   /** The card this receipt's write reached: every way back aims at it. */
   cid: string
+  /** The card's name, for the words of a press that did not go through. Null for a card with none. */
+  name: string | null
   place: string
   said: string
   canUndo: boolean
@@ -292,8 +294,7 @@ type Receipt = {
     current: CardAim
     /** The section the card came from, as the screen drew it at the move: its divider key and its box's layout token. */
     aim: MoveSection | null
-    /** For the words when the card stays: the card, the box it came from and the box it is in. */
-    name: string | null
+    /** For the words when the card stays: the box it came from and the box it is in. */
     from: string
     to: string
   }
@@ -644,6 +645,7 @@ function InventoryWalk({
       const seat = {
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
+        name: selected?.card.name ?? null,
         place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
@@ -711,6 +713,7 @@ function InventoryWalk({
       const seat = {
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
+        name: selected?.card.name ?? null,
         place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
@@ -797,6 +800,7 @@ function InventoryWalk({
         const landed = result.card.place?.label ?? null
         remember({
           ...seat,
+          name: selected?.card.name ?? null,
           place: sayPlace(landed ?? copy.place.label ?? copy.key),
           kind: 'move',
           said: `Moved to ${where}`,
@@ -805,7 +809,6 @@ function InventoryWalk({
           move: {
             current: cardAim({ box: result.new_box, index: result.new_index, cid: result.card.cid }),
             aim,
-            name: selected?.card.name ?? null,
             from: origin?.name ?? UNNAMED_BOX,
             to: where,
           },
@@ -887,7 +890,7 @@ function InventoryWalk({
     (receipt: Receipt, err: unknown) => {
       const failure = describeFailure(err)
       if (gotNoAnswer(err)) {
-        const said = unconfirmedMoveUndo(receipt.move?.name ?? 'This card', receipt.place, onScreen.current)
+        const said = unconfirmedMoveUndo(receipt.name ?? 'This card', receipt.place, onScreen.current)
         keepUndo(receipt, failure, said.title, said.body)
       } else if (isFinalUndoRefusal(failure) && !CLEARS_LATER.has(failure.code)) {
         /* The same press is refused every time. */
@@ -981,9 +984,9 @@ function InventoryWalk({
          * box the receipt started from (`moveBack`). It lands at a fresh index there, never
          * the tombstoned one. */
         if (receipt.kind === 'move' && refusalCode(err) === MOVE_BUILT_ON && receipt.move !== undefined) {
-          const { current, aim, name, from, to } = receipt.move
+          const { current, aim, from, to } = receipt.move
           const there = `${current.box}/${current.index}`
-          const who = name ?? 'This card'
+          const who = receipt.name ?? 'This card'
           /* The places the card has left. The walk follows it only from one of these, and stays where the person has
              taken it since (D313). */
           const left = [{ key: receipt.key, box: receipt.box }, { key: there, box: current.box }]
@@ -1099,8 +1102,13 @@ function InventoryWalk({
         undoOut.current = receipt
         try {
           if (receiptsRef.current.includes(receipt)) await undoNow(receipt)
-          else if (sheetTook.current.has(receipt) || receiptsRef.current.some((held) => held.key === receipt.key)) {
-            toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body: `${receipt.move?.name ?? 'This card'} has changed since that ${receipt.kind}.` })
+          else {
+            /* Nothing is sent, so nothing reads the boxes again: a toast this press took down spoke for no read. */
+            SAYS_BOXES_UNREAD.onLost()
+            if (sheetTook.current.has(receipt) || receiptsRef.current.some((held) => held.key === receipt.key)) {
+              const body = receiptBody(receipt.place, `${receipt.name ?? 'This card'} has changed since that ${receipt.kind}.`)
+              toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body })
+            }
           }
         } finally {
           undoOut.current = null

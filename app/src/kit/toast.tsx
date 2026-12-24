@@ -32,7 +32,8 @@ export type Toast = {
   readonly run?: number
   /** Names the trouble this toast says, for another place that would say it too (`useSaidByToast`). */
   readonly about?: string
-  /** The toast went and nothing follows it: the X, or the fade past five. A press on its action is not this. */
+  /** The toast went and nothing follows it. The kit calls it on the X and on the fade past five, not on a press of its
+   *  action: whoever handles that press calls it when the press sends nothing. */
   readonly onLost?: () => void
 }
 type ToastInput = Omit<Toast, 'id' | 'ttlMs' | 'leaving' | 'held' | 'run'> & { readonly ttlMs?: number }

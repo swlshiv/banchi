@@ -104,14 +104,18 @@ export type WalkTo = {
 
 const OLD_LIST = 'This is the old box list.'
 
-/* Whether the box list on screen is the old one, and the failed read of it that another toast speaks for. A toast is
-   drawn outside this component, so both live here. */
+/* Whether the box list on screen is the old one, the failed read of it that another toast speaks for, and a count of
+   the times that toast was lost. A toast is drawn outside this component, so all three live here. */
 let listIsOld = false
 let saidRead: Failure | null = null
+let timesLost = 0
 const listWatchers = new Set<() => void>()
+function tellListWatchers(): void {
+  for (const watcher of listWatchers) watcher()
+}
 function noteListOld(old: boolean): void {
   listIsOld = old
-  for (const watcher of listWatchers) watcher()
+  tellListWatchers()
 }
 function watchList(watcher: () => void): () => void {
   listWatchers.add(watcher)
@@ -124,13 +128,15 @@ function SaidOldList() {
   return <ToastLine current={old ? 'old' : 'current'} states={{ old: { text: OLD_LIST }, current: { text: '' } }} />
 }
 
-/** What a toast that says the boxes could not be read carries. While it stands it is the one toast for that read. Closed
- *  with nothing in its place, it speaks for no read, so the screen says an old list itself. */
+/** What a toast that says the boxes could not be read carries. While it stands it is the one toast for that read. Gone
+ *  with nothing in its place (`onLost`), it speaks for no read, so the screen says an old list itself. */
 export const SAYS_BOXES_UNREAD = {
   about: 'boxes-unread',
   extra: <SaidOldList />,
   onLost: () => {
     saidRead = null
+    timesLost += 1
+    tellListWatchers()
   },
 }
 
@@ -1659,10 +1665,12 @@ export function BoxBrowse({
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
      read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes
      could not be read is that one toast (`SAYS_BOXES_UNREAD`). A press on it writes, and the write reads the boxes
-     again, so the read it spoke for gets no toast here. */
+     again, so the read it spoke for gets no toast here. A press that sends nothing reads nothing: its sender calls
+     `onLost`, and the old list is said here. */
   const oldList = boxesAnswered && failure === null ? boxesFailure : null
   const oldListToast = useRef<number | null>(null)
   const saidElsewhere = useSaidByToast(SAYS_BOXES_UNREAD.about)
+  const lost = useSyncExternalStore(watchList, () => timesLost)
   useEffect(() => {
     noteListOld(oldList !== null)
     if (saidElsewhere) saidRead = oldList
@@ -1679,7 +1687,7 @@ export function BoxBrowse({
         extra: <OldBoxList onRetry={readBoxes} />,
       })
     }
-  }, [oldList, readBoxes, saidElsewhere])
+  }, [oldList, readBoxes, saidElsewhere, lost])
   useEffect(
     () => () => {
       noteListOld(false)
