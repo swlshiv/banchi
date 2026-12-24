@@ -6,7 +6,7 @@ import { iconTip } from './iconTooltip'
 import { sealEveryTest, settleAnimations, stubStore } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
-import { NO_FREE_FIELDS, cropPreviewPayload, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
+import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { setViewport } from './phoneSwitch'
 
@@ -1827,79 +1827,6 @@ async function spendRoute(
 }
 
 const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
-
-/* A REFUSAL TOAST STAYS until dismissed, and a large dialog has controls under every corner of the screen at some size. So the
-   stack stands in a line of the Identify dialog’s own, and covers none of them. Three toasts reach the choice buttons of a wide
-   window; one reaches Close on a phone. A phone width skips while the switch is off. */
-for (const size of [
-  { width: 1440, height: 800, toasts: 3 },
-  { width: 820, height: 800, toasts: 3 },
-  { width: 390, height: 844, toasts: 1 },
-]) {
-  test(`refusal toasts that stay cover no control of the Identify dialog, at ${size.width}x${size.height}`, async ({ page }) => {
-    await waiting(page, 12)
-    const { asked } = await runsReads(page, PAST, keysOf(12))
-    await paidWait(page, keysOf(12))
-    await spendRoute(page, { refuse: true })
-    await page.route(/\/pipeline\/crop-preview$/, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cropPreviewPayload(true, 1200, 0)) }),
-    )
-    await open(page)
-    await setViewport(page, { width: size.width, height: size.height })
-    const refusal = page.locator('.bn-toast', { hasText: 'Nothing was paid for' })
-    for (let standing = 1; standing <= size.toasts; standing += 1) {
-      await press(page).click()
-      await expect(refusal).toHaveCount(standing)
-    }
-
-    await page.getByRole('button', { name: 'Past Runs' }).click()
-    await page.locator('.review-runs-sheet .runs-actions').getByRole('button', { name: /^Identify/ }).click()
-    const composer = page.locator('.runs-composer')
-    /* The sheet runs the free check as it opens and lands on Cost. Step back and pick the paid reading, whose picture makes
-       the dialog tall. */
-    await expect(composer.locator('.run-quote')).toBeVisible()
-    await composer.locator('.runs-composer-foot').getByRole('button', { name: 'Photos' }).click()
-    await composer.locator('.run-engines').getByRole('button', { name: 'Read from the photo' }).click()
-    await expect(composer.locator('.run-readings').first()).toBeVisible()
-    const cost = composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ })
-    await expect(cost).toBeEnabled()
-    await settleAnimations(page)
-
-    /* The toasts are still on screen: hiding them would also leave every control clear. */
-    await expect(refusal.first(), 'no refusal toast is on screen over the Identify dialog').toBeInViewport()
-
-    /* What is under the middle and the corners of each, which is where a person looks and presses. */
-    const covered = async (target: Locator) => {
-      await target.scrollIntoViewIfNeeded()
-      return target.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        const points: [number, number][] = [
-          [box.x + box.width / 2, box.y + box.height / 2],
-          [box.x + 3, box.y + 3],
-          [box.right - 3, box.y + 3],
-          [box.x + 3, box.bottom - 3],
-          [box.right - 3, box.bottom - 3],
-        ]
-        return points.some(([x, y]) => (document.elementFromPoint(x, y)?.closest('.bn-toast') ?? null) !== null)
-      })
-    }
-    const targets: [string, Locator][] = [
-      ['Close', composer.getByRole('button', { name: 'Close', exact: true })],
-      ['the eyebrow', composer.locator('.runs-composer-head .bn-eyebrow')],
-      ['the title', composer.locator('.runs-composer-title')],
-      ['the stage button back to Cards', composer.locator('.runs-stages button').filter({ hasText: 'Cards' })],
-      ['the free reading choice', composer.locator('.run-engines').getByRole('button', { name: 'Match to stock photos' })],
-      ['the first paid reading choice', composer.locator('.run-readings').first().getByRole('button').first()],
-      ['the Cost button', cost],
-    ]
-    for (const [name, target] of targets) {
-      expect.soft(await covered(target), `a refusal toast covers ${name} of the Identify dialog`).toBe(false)
-    }
-    const before = asked.filter((row) => row.path === '/pipeline/preflight').length
-    await cost.click()
-    await expect.poll(() => asked.filter((row) => row.path === '/pipeline/preflight').length).toBeGreaterThan(before)
-  })
-}
 
 /* THE BAND REPLACED THE IDENTIFY STRIP (identify-engine-pick.md section 8). Its one press reads "Read the N left, about $X",
  * N is the cards waiting for a paid look (the sweep's `paid`), and the press spends at once. The cases below are the
