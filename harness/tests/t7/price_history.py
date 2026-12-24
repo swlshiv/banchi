@@ -521,10 +521,12 @@ def check_history_blocked_route(checks: Checks) -> None:
     envfile._loaded = False
 
     seen_agents: list = []
+    seen_urls: list = []
     real_urlopen = urllib.request.urlopen
 
     def blocked_urlopen(request, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
         seen_agents.append(request.get_header("User-agent"))
+        seen_urls.append(request.full_url)
         raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(b""))
 
     with isolated_home():
@@ -622,6 +624,35 @@ def check_history_blocked_route(checks: Checks) -> None:
                 "reaches the request through `server/pipeline_routes.py:_history_user_agent`, "
                 "not only through `pipeline/pricehistory.py`'s own default",
             )
+
+            # A SAVED PRODUCT LIST THAT LACKS THE CARD, past its life, whose refresh is refused:
+            # the refusal carries a report line for the commands, and neither screen route says it.
+            path = directory / "tcgcsv/89/24560/products.json"
+            other = {"productId": 1, "name": "Another Card",
+                     "extendedData": [{"name": "Number", "value": "001/219"}]}
+            path.write_text(json.dumps({"fetched_at": 0, "payload": {"results": [other]}}), "utf-8")
+            for route, press in (
+                ("the run's history", lambda: pipeline_routes.do_pipeline_history(name, "9189317")),
+                ("Product History", lambda: pipeline_routes.do_product_history("9189317")),
+            ):
+                # The routes share the lists they have read in memory; the saved file is read anew.
+                pipeline_routes._MARKET_MEMORIES.clear()
+                seen_urls.clear()
+                try:
+                    press()
+                    checks.ok(False, f"{route} refuses a stale-list miss under a 403", "it answered")
+                except pipeline_routes.PipelineRefusal as refusal:
+                    checks.ok(
+                        bool(seen_urls) and all(url.endswith("/24560/products") for url in seen_urls),
+                        f"SETUP: {route} met the 403 at the product list and read no history",
+                        seen_urls,
+                    )
+                    checks.equal(
+                        (refusal.code, str(refusal)),
+                        ("history_blocked", pricehistory.BLOCKED_MESSAGE),
+                        f"{route}: a stale-list miss under a 403 shows the plain blocked "
+                        "sentence, never the command's report line",
+                    )
         finally:
             urllib.request.urlopen = real_urlopen
             envfile.ENV_FILE, restore_from_file, envfile._loaded = env_before

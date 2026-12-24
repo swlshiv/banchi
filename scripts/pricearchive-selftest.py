@@ -394,13 +394,16 @@ class _HistoryHost:
                 redirect_stderr(io.StringIO()):
             yield self
 
-    def seed(self, at: int = OLD_READ, *, catalog=False, sold=(), unheld=()) -> None:
+    def seed(self, at: int = OLD_READ, *, catalog=False, sold=(), unheld=(), skip=()) -> None:
         """One card per SKU, its productId already archived, read at `at` in every range.
         `catalog` seeds a `skus` row in place of the card, so the SKU is in the catalog tail.
         `sold` also gives those SKUs an order line, so each has a ledger row to retry with.
-        `unheld` SKUs get the order line alone, so only the catalog lookup can name them."""
+        `unheld` SKUs get the order line alone, so only the catalog lookup can name them.
+        `skip` SKUs get nothing: the caller seeds them."""
         with Store().write() as snapshot:
             for n, (sku, product) in enumerate(self.pid_of.items()):
+                if sku in skip:
+                    continue
                 if sku in sold or sku in unheld:
                     snapshot.ledger.orders[f"tcg:{sku}"] = OrderRecord(
                         source="tcgplayer", number=sku, status="Open",
@@ -808,14 +811,17 @@ def _newer_set_arm() -> None:
     def _listing(results):
         return json.dumps({"results": results}).encode("utf-8")
 
-    def _night(*, card_set, card_name, ledger_name, groups, number="1/100", products=None):
-        """One pass over the sold card C1, with no archived productId, and a saved set list
+    def _night(*, card_set, card_name, ledger_name, groups, number="1/100", products=None,
+               held=(), more=()):
+        """`held` adds cards with an archived productId that sell, and `more` cards like C1.
+        One pass over the sold card C1, with no archived productId, and a saved set list
         holding `Origins` and older than its life. `groups` answers the refresh of that list, or
         is raised by it. The saved product list of `Origins` holds C1's product, and `products`,
         when given, is raised by its refresh. Every other set's product list is empty:
         `(exit code, said, SKUs read, cards waiting in Review)`."""
         with isolated_home():
-            host = _HistoryHost(["C1"], sales=["C1"])
+            host = _HistoryHost(["C1", *held, *more], sales=["C1", *held])
+            host.seed(skip=["C1", *more])
             product = {"productId": host.pid_of["C1"], "name": "Card C1",
                        "extendedData": [{"name": "Number", "value": "1/100"}]}
 
@@ -837,6 +843,12 @@ def _newer_set_arm() -> None:
                     game="riftbound", condition="Near Mint", state="identified",
                     photo="/photos/c1.jpg",
                 )
+                for n, sku in enumerate(more, 1):
+                    snapshot.inventory.cards[f"2/{n}"] = Card(
+                        box=2, index=n, sku=sku, name=card_name, number=number, set_name=card_set,
+                        game="riftbound", condition="Near Mint", state="identified",
+                        photo=f"/photos/{sku}.jpg",
+                    )
                 snapshot.ledger.orders["tcg:C1"] = OrderRecord(
                     source="tcgplayer", number="C1", status="Open",
                     lines=[OrderLine(sku="C1", quantity=1, unit_price="5.00", name=ledger_name)],
@@ -852,7 +864,7 @@ def _newer_set_arm() -> None:
             with host.live():
                 code, said = _sweep_write()
             after = Store().read()
-            read = {b.sku for b in after.archive.entries.values()}
+            read = {b.sku for b in after.archive.entries.values() if b.start == "2026-01-01"}
             waiting = len(after.review.entries)
         return code, said, read, waiting
 
@@ -929,6 +941,35 @@ def _newer_set_arm() -> None:
     ok(pricehistory.lost_call(said) and (code, waiting) == (1, 0),
        "a card row's lost lookup stays when its ledger row gets an answered miss: nothing goes "
        "to Review and the pass ends as failed", (code, waiting, said))
+
+    # A newer-set card in each of the first two batches, a 403 on the set list: the price reads
+    # all answer, so the catalog's refusal is no throttle. Rows run C1 (sold), then by SKU.
+    with mock.patch.object(archive_walk, "CHUNK_SKUS", 2):
+        code, said, read, waiting = _night(
+            groups=price_refusals.net_error(403), held=("A1", "A3", "A4", "A5"), more=("A2",),
+            **newer,
+        )
+    why = "a 403 set-list refresh with newer-set cards in two batches"
+    ok(read == {"A1", "A3", "A4", "A5"}, f"{why}: every SKU the price host answers is read",
+       (read, said))
+    ok("throttled" not in said, f"{why}: no throttle is said", said)
+    ok((code, waiting) == (0, 0), f"{why}: the pass ends ok and nothing goes to Review",
+       (code, waiting, said))
+
+    # The first batch holds nothing but such misses, so it asked the price host nothing.
+    for label, error, ends in (
+        ("no connection", net.Offline("no connection"), 1),
+        ("HTTP 403", price_refusals.net_error(403), 0),
+    ):
+        with mock.patch.object(archive_walk, "CHUNK_SKUS", 3):
+            code, said, read, waiting = _night(
+                groups=error, held=("B1", "B2", "B3"), more=("A1", "A2"), **newer,
+            )
+        why = f"a first batch of saved-list misses only ({label})"
+        ok(read == {"B1", "B2", "B3"}, f"{why}: the pass goes on to the next batch", (read, said))
+        ok("answered nothing in this batch" not in said,
+           f"{why}: the report does not say the price host answered nothing", said)
+        ok((code, waiting) == (ends, 0), f"{why}: the pass ends {ends}", (code, waiting, said))
 
 
 def _pace_arm() -> None:
