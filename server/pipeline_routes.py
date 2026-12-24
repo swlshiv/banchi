@@ -9736,8 +9736,11 @@ def _too_large_sentence(asked: Optional[dict]) -> str:
     it can ask for is 31.12 MB and the owner's own catalogue is one of the two that can. The
     actionable half is never "the file was big": it is that the scope went wide, and why, and
     that hinting the cards or naming the sets is what narrows it.
+
+    A game's own list (`do_game_export`) is whole on purpose and no narrower one serves it, so it
+    gets no advice.
     """
-    if not asked or not asked.get("widened"):
+    if not asked or not asked.get("widened") or asked.get("reason") == "whole_game":
         return ""
     unhinted = int(asked.get("unhinted") or 0)
     cards = int(asked.get("cards") or 0)
@@ -9870,7 +9873,7 @@ def do_game_export(game: str) -> dict:
             f"{game!r} has no TCGplayer category id, so there is nothing to ask for.",
         )
     scope = tcg_export.Scope(category_id=int(category))
-    asked = {"game": game, "category_id": int(category), "set_ids": [], "scope": "category", "widened": True}
+    asked = {"game": game, "category_id": int(category), "set_ids": [], "scope": "category", "widened": True, "reason": "whole_game"}
     target, age, fresh, reused = _covering_export(scope, asked)
     refuse = _export_refuser(target, fresh)
     try:

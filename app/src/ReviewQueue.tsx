@@ -3066,9 +3066,9 @@ function Waiting({
 
 // ------------------------------------------------------- the store-wide re-check (a sheet)
 
-/** A run named as the run list names its row: its box and its age. */
+/** A run named as the run list names its row: its box and when it was made. */
 function runName(row: RunSummary): string {
-  const when = whenLabel(row.updated_at ?? row.created_at)
+  const when = whenLabel(row.created_at ?? row.updated_at)
   return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
 }
 
@@ -3129,14 +3129,10 @@ function QueueRefresh({
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
           setMoved(answer.runs ?? [])
-          const next =
-            answer.left === 0
-              ? ''
-              : ' To give each a product and a price, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: `Every card that could be placed has left Review.${next}`,
+            body: `Every card that could be placed has left Review.${answer.left === 0 ? '' : ' Each now has its product.'}`,
           })
           onWrote()
         }
@@ -3216,9 +3212,11 @@ function QueueRefresh({
           <span>free</span>
         </span>
         <p className="review-recheck-says">
-          Re-resolves every waiting card against the current export. A card it can place
-          leaves Review. To give it a product and a price, open Runs, open its run, open its
-          Match step and press Fetch from TCGplayer. The rest stay, often with a better reason.{' '}
+          Re-resolves every waiting card against the current export. A card it can place gets
+          its product and leaves Review.{' '}
+          {/* The line above the run links holds the steps once there are links to press. */}
+          {moved.length === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
+          The rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
         </p>
@@ -3280,7 +3278,7 @@ function QueueRefresh({
             )}
             {moved.length === 0 ? null : (
               <div className="review-recheck-runs">
-                <p>Open each run below, open its Match step and press Fetch from TCGplayer.</p>
+                <p>To price them, open each run below, open its Match step and press Fetch from TCGplayer.</p>
                 <ul>
                   {moved.map((row) => (
                     <li key={row.run}>

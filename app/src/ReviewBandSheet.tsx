@@ -221,28 +221,36 @@ function GroupView({ group, kind, readerOn }: { readonly group: Group; readonly 
   )
 }
 
-/* ONE PRESS PER GAME. A run's own fetch needs a run, and a game's first cards have none: a run over cards that hold a
-   free answer has nothing to send, so none starts. The press fetches the game's list and the free reader files them. */
-function PriceLists({ cards, onFetched }: { readonly cards: readonly MatchSweepCard[]; readonly onFetched: () => void }) {
-  const games = new Map(cards.flatMap((card) => (card.game_id === undefined ? [] : [[card.game_id, card.game ?? card.game_id] as const])))
+/* The price list presses, held by `BandSheet` and not by the sheet's content: closing the sheet unmounts the content,
+   and a download still out, or its failure, is there when the sheet is opened again. */
+function usePriceLists(onFetched: () => void) {
   const [busy, setBusy] = useState<string | null>(null)
   const [here, setHere] = useState<ReadonlySet<string>>(new Set())
-  const [failure, setFailure] = useState<Failure | null>(null)
-  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
-  const signIn = useSignIn(expired, expired !== null)
-  const fetchList = async (game: string) => {
+  const [failed, setFailed] = useState<{ readonly name: string; readonly failure: Failure } | null>(null)
+  const fetchList = async (game: string, name: string) => {
     setBusy(game)
-    setFailure(null)
+    setFailed(null)
     try {
       await fetchGameExport(game)
       setHere((was) => new Set(was).add(game))
       onFetched()
     } catch (err) {
-      setFailure(describeFailure(err))
+      setFailed({ name, failure: describeFailure(err) })
     } finally {
       setBusy(null)
     }
   }
+  return { busy, here, failed, fetchList }
+}
+
+/* ONE PRESS PER GAME. A run's own fetch needs a run, and a game's first cards have none: a run over cards that hold a
+   free answer has nothing to send, so none starts. The press fetches the game's list and the free reader files them. */
+function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[]; readonly lists: ReturnType<typeof usePriceLists> }) {
+  const games = new Map(cards.flatMap((card) => (card.game_id === undefined ? [] : [[card.game_id, card.game ?? card.game_id] as const])))
+  const { busy, here, failed, fetchList } = lists
+  const failure = failed?.failure ?? null
+  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const signIn = useSignIn(expired, expired !== null)
   return (
     <div className="rbs-lists">
       {[...games].map(([game, name]) =>
@@ -251,27 +259,33 @@ function PriceLists({ cards, onFetched }: { readonly cards: readonly MatchSweepC
             The {name} price list is here.
           </p>
         ) : (
-          <Button key={game} size="sm" icon="refresh" busy={busy === game} disabled={busy !== null} onClick={() => void fetchList(game)}>
+          <Button key={game} size="sm" icon="refresh" busy={busy === game} disabled={busy !== null} onClick={() => void fetchList(game, name)}>
             Fetch {name} Price List
           </Button>
         ),
       )}
-      {failure === null ? null : expired !== null ? (
+      {failed === null ? null : expired !== null ? (
         <SignInNotice
           signIn={signIn}
           compact={false}
-          title="The TCGplayer sign-in has expired, so the price list was not fetched."
+          title={`The TCGplayer sign-in has expired, so the ${failed.name} price list was not fetched.`}
           code={expired.code}
           detail={expired.message}
         />
       ) : (
         <Notice
-          tone={failureTone(failure)}
-          title={serverDidNotAnswer(failure) ? 'The app got no answer about the price list.' : 'The price list was not fetched.'}
-          code={failure.code}
-          detail={failure.message}
+          tone={failureTone(failed.failure)}
+          title={
+            serverDidNotAnswer(failed.failure)
+              ? `The app got no answer about the ${failed.name} price list.`
+              : `The ${failed.name} price list was not fetched.`
+          }
+          code={failed.failure.code}
+          detail={failed.failure.message}
         >
-          Press the button to try again.
+          {failed.failure.code === 'tcg_export_too_large'
+            ? 'It is larger than this app downloads, so pressing again will not help.'
+            : `Press Fetch ${failed.name} Price List to try again.`}
         </Notice>
       )}
     </div>
@@ -305,6 +319,7 @@ export function BandSheet({
   const kind = data?.kind ?? 'paid'
   const cards = data?.cards ?? null
   const groups = useMemo(() => (cards === null ? [] : groupsOf(kind, cards)), [kind, cards])
+  const lists = usePriceLists(onAgain)
   const back = () => {
     onClose()
     window.location.hash = '#/capture'
@@ -340,11 +355,12 @@ export function BandSheet({
           {kind === 'unadopted' ? (
             <>
               <p className="rbs-pointer">
-                Each waits for a TCGplayer price list of its whole game. Fetch each game’s list below.{' '}
-                {readerOn ? 'The free reader then files it by itself.' : `${TURN_ON_READER} to file it then.`} If the set named
+                Each needs a TCGplayer price list of its whole game{readerOn ? '' : ', and the free reader on'}. Fetch a
+                game’s list below if it is not here yet.{' '}
+                {readerOn ? 'The free reader then files each card by itself.' : `${TURN_ON_READER} to file each card.`} If the set named
                 on a card is wrong, press its row to correct it.
               </p>
-              <PriceLists cards={cards} onFetched={onAgain} />
+              <PriceLists cards={cards} lists={lists} />
             </>
           ) : null}
           {groups.map((group) => (
