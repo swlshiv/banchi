@@ -4145,7 +4145,8 @@ function trayParts(st) {
       '10 answers were undone.',
       `${PLACE(13)} holds a different card than the one on your screen. Nothing was changed for that card.`,
       `${PLACE(17)}: No card at that place in Drawer A. Nothing was changed for that card.`,
-      'Not undone: Hollow Heron and Glimmer Fox. Reload the queue. If one of those answers is wrong, search Inventory for the card\u2019s name and correct it there.',
+      'Still answered: Hollow Heron and Glimmer Fox.',
+      'Reload the queue. If one of those answers is wrong and the card is still in Inventory, search for its name there and correct it.',
     ])
     return {
       rest: twelve,
@@ -4163,7 +4164,7 @@ function trayParts(st) {
   return {
     rest: before,
     now: (fresh
-      ? notice({ isNew: true, title: 'That listing is in no export on this Mac. Nothing was written. Open Past Runs, pick a run of this game, press Fetch from TCGplayer, then try again.', said: [], code: `sku_unknown ${PLACE(13)}` })
+      ? notice({ isNew: true, title: 'That listing is in no export on this Mac. Nothing was written. On Review, open Past Runs, pick a run of this game, press Fetch from TCGplayer, then try again.', said: [], code: `sku_unknown ${PLACE(13)}` })
       : notice({ title: SKU_WAS, code: `sku_unknown ${PLACE(13)}` })) + before,
   }
 }

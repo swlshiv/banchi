@@ -21,6 +21,7 @@ import {
   answerReview,
   answerReviewGroup,
   describeFailure,
+  failureGotNoAnswer,
   getQueues,
   getRuns,
   getRecentStatus,
@@ -709,15 +710,19 @@ function namesCardPlace(message: string): boolean {
   return /\bCard \d+/.test(message)
 }
 
-/* The server's closing words for a card that is not the one the screen holds. Its other screens reload the page; this
- * one draws "Reload the Queue". */
-const RELOAD_THE_PAGE = 'Reload the page and pick the card again.'
+/* The closing words of the server's refusal for a card that is not the one the screen holds, which it names in
+ * `data.remedy`. Its other screens reload the page; this one draws "Reload the Queue". */
+function pageRemedy(failure: Failure): string | null {
+  const remedy = (failure.data as { remedy?: unknown } | undefined)?.remedy
+  return typeof remedy === 'string' && remedy !== '' && failure.message.includes(remedy) ? remedy : null
+}
 
 /** A refusal as this screen says it: its remedy names the button under it, and a sentence that names no card takes the
  *  card's place in front. The server's own sentence goes behind "What the server said". */
 function saidHere(failure: Failure, label: string | null): Failure {
-  if (!failure.message.includes(RELOAD_THE_PAGE)) return failure
-  const words = failure.message.replace(RELOAD_THE_PAGE, 'Reload the queue.')
+  const remedy = pageRemedy(failure)
+  if (remedy === null) return failure
+  const words = failure.message.replace(remedy, 'Reload the queue.')
   const placed = label !== null && namesCardPlace(label) && !namesCardPlace(words)
   return { ...failure, message: placed ? `${label}: ${words}` : words, detail: failure.message }
 }
@@ -732,7 +737,7 @@ function canTakeBack(result: AnswerResult): boolean {
   return typeof origin === 'object' && origin !== null
 }
 
-/* The card at that place is another one, or none. A group's Undo goes past it and names it. */
+/* The card at that place is another one, or none. An Undo goes past it and says what still stands. */
 const LOST_CARD_CODES: ReadonlySet<string> = new Set(['card_changed', 'card_not_found'])
 
 /* Refusals after which the undo control comes down, because pressing again answers identically. */
@@ -745,7 +750,8 @@ function isFinalRefusal(err: unknown): boolean {
 /** The screen's write line (`writeLine.ts`). */
 const LINE = 'review'
 
-type UndoTarget = CardAim & { position: string; label: string }
+/** `name` is what Inventory's search finds the card by. */
+type UndoTarget = CardAim & { position: string; label: string; name: string }
 
 type Receipt = {
   key: string
@@ -1138,7 +1144,7 @@ export function ReviewQueue() {
           remember({
             key: position,
             reverse: how.kind === 'stand_down' ? undoStandDown : undoRetire,
-            targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
+            targets: [{ ...cardAim(row.entry), position, label: row.entry.label, name: row.entry.read.name || row.entry.candidates[0]?.name || row.entry.label }],
             label: row.entry.label,
             dropped,
             at,
@@ -1195,7 +1201,7 @@ export function ReviewQueue() {
             remember({
               key: position,
               reverse: undoAnswer,
-              targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
+              targets: [{ ...cardAim(row.entry), position, label: row.entry.label, name: candidate.name }],
               label: row.entry.label,
               dropped,
               at,
@@ -1232,13 +1238,13 @@ export function ReviewQueue() {
       const walk = async () => {
         const reversed: string[] = []
         const finished: string[] = []
-        const failures: { position: string; label: string; failure: Failure }[] = []
+        const failures: { position: string; label: string; name: string; failure: Failure }[] = []
         for (const target of receipt.targets) {
           try {
             await receipt.reverse(cardAim(target))
             reversed.push(target.position)
           } catch (err: unknown) {
-            failures.push({ position: target.position, label: target.label, failure: describeFailure(err) })
+            failures.push({ position: target.position, label: target.label, name: target.name, failure: describeFailure(err) })
             if (isFinalRefusal(err)) {
               finished.push(target.position)
               continue
@@ -1287,15 +1293,45 @@ export function ReviewQueue() {
           const [first] = failures
           if (first === undefined) return
           const one = failures.length === 1
-          if (receipt.group === true && failures.some(({ failure }) => LOST_CARD_CODES.has(failure.code))) {
-            /* The cards this Undo can never take back are named, since the receipt no longer holds them. */
-            const names = failures
-              .filter(({ position }) => finished.includes(position))
-              .map(({ position, label }) => receipt.dropped.find((row) => row.entry.position === position)?.entry.candidates[0]?.name ?? label)
+          if (failures.some(({ failure }) => LOST_CARD_CODES.has(failure.code))) {
+            /* What still stands is every card this walk did not take back: the refused and the never tried. A request
+               that got no answer may have written, so its card is in doubt and is said apart. */
+            const doubtful = failures.filter(({ failure }) => failureGotNoAnswer(failure))
+            const settled = new Set([...reversed, ...doubtful.map(({ position }) => position)])
+            for (const { position, failure } of failures) if (failure.code === 'not_answered') settled.add(position)
+            const still = receipt.targets.filter((target) => !settled.has(target.position))
+            const retry = receipt.targets.filter((target) => !done.has(target.position))
+            /* A card that has left the inventory takes no correction. */
+            const departed = new Set(failures.filter(({ failure }) => failure.code === 'card_departed').map(({ position }) => position))
+            const correctable = still.filter((target) => done.has(target.position) && !departed.has(target.position))
+            const namesOf = (targets: readonly { name: string }[], last: 'or' | 'and' = 'and') => orList(targets.map((target) => target.name), last)
+
+            const stands = receipt.counts === 'answered' ? 'answered' : receipt.outcome === 'retired' ? 'retired' : 'closed'
+            const several = correctable.length > 1
+            const whose =
+              correctable.length === still.length
+                ? several ? 'one of those answers is' : 'that answer is'
+                : `${several ? 'an' : 'the'} answer for ${namesOf(correctable, 'or')} is`
+            const pointer =
+              stands === 'answered'
+                ? `If ${whose} wrong and the card is still in Inventory, search for its name there and correct it.`
+                : stands === 'retired'
+                  ? 'If the card should come back and is still in Inventory, turn off In stock only there, search for its name, and press Bring this card back under Actions.'
+                  : 'If the card should come back and is still in Inventory, search for its name there and press Bring Back to Review.'
+            const remedies = [
+              'Reload the queue.',
+              ...(retry.length === 0 ? [] : [`To undo ${namesOf(retry)}, press Undo.`]),
+              ...(correctable.length === 0 ? [] : [pointer]),
+            ]
             const lines = [
               ...cameBack,
-              ...failures.map(({ label, failure }) => placed(label, failure.message.replace(` ${RELOAD_THE_PAGE}`, ''))),
-              `Not undone: ${orList(names, 'and')}. Reload the queue. If ${names.length === 1 ? 'that answer is' : 'one of those answers is'} wrong, search Inventory for the card's name and correct it there.`,
+              ...failures.map(({ label, failure }) => {
+                const remedy = pageRemedy(failure)
+                return placed(label, remedy === null ? failure.message : failure.message.replace(` ${remedy}`, ''))
+              }),
+              ...(still.length === 0 ? [] : [`Still ${stands}: ${namesOf(still)}.`]),
+              ...doubtful.map(({ name }) => `${name} may still be ${stands}.`),
+              remedies.join(' '),
             ]
             setRefusal({
               failure: { ...first.failure, code: one ? first.failure.code : 'group_undo_incomplete', message: lines.join(' '), detail: sent },
@@ -1312,7 +1348,7 @@ export function ReviewQueue() {
               failure: {
                 code: 'group_undo_incomplete',
                 message: [...cameBack, ...each].join(' '),
-                detail: failures.some(({ failure }) => failure.message.includes(RELOAD_THE_PAGE)) ? sent : undefined,
+                detail: failures.some(({ failure }) => pageRemedy(failure) !== null) ? sent : undefined,
               },
               at: null,
               stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
@@ -1362,6 +1398,7 @@ export function ReviewQueue() {
     const positions = new Set(offer.rows.map((row) => row.entry.position))
     const labels = new Map(offer.rows.map((row) => [row.entry.position, row.entry.label]))
     const aims = new Map(offer.rows.map((row) => [row.entry.position, cardAim(row.entry)]))
+    const names = new Map(offer.rows.map((row) => [row.entry.position, row.entry.candidates[0]?.name]))
 
     busyRef.current = true
     setBusy(true)
@@ -1399,6 +1436,7 @@ export function ReviewQueue() {
               ...cardAim({ box: member.box, index: member.index, cid: aims.get(member.position)?.cid }),
               position: member.position,
               label: labels.get(member.position) ?? member.position,
+              name: names.get(member.position) ?? labels.get(member.position) ?? member.position,
             })),
             label: `${result.count} cards: ${reasonLabel(result.reason)}`,
             dropped,

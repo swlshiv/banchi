@@ -8280,10 +8280,9 @@ def _game_lookup(card) -> Tuple[str, dict]:
 
 
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
-SKU_UNKNOWN_SENTENCE = (
-    "That listing is in no export on this Mac. Nothing was written. Open Past Runs, pick a run of this game, "
-    "press Fetch from TCGplayer, then try again."
-)
+#: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own.
+SKU_UNKNOWN_REMEDY = "On Review, open Past Runs, pick a run of this game, press Fetch from TCGplayer, then try again."
+SKU_UNKNOWN_SENTENCE = f"That listing is in no export on this Mac. Nothing was written. {SKU_UNKNOWN_REMEDY}"
 
 
 def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
@@ -8535,9 +8534,10 @@ def do_review_catalog(box: int, index: int, query: str) -> dict:
             "truncated": False,
         }
     matches = _catalog_matches(catalog, game, term, card)
-    if not matches and not query.strip():
-        # A read can write a name the export writes otherwise ("Volibear, Freijord"), and a panel nobody typed
-        # into must not open empty. The first word is searched in its place, and `query` says so.
+    if not matches and not query.strip() and card.sku:
+        # A read can write a name the export writes otherwise ("Volibear, Freijord"), and the Correct panel of a card
+        # with a listing must not open empty: the first word is searched in its place. A card with no listing gets no
+        # looser match, because Review draws its rows under the digit keys as matched on what was read.
         first = (term.split() or [""])[0].strip(",.;:")
         wider = _catalog_matches(catalog, game, first, card) if first else []
         if wider:
@@ -10546,6 +10546,8 @@ def do_review_group_answer(payload: dict) -> dict:
             # `place_within_box` would fall back to "card <index>", the raw store index. Such
             # cards are counted per box and said plainly instead.
             absent: Dict[int, int] = {}
+            # A listing in no export is said once for all its cards: a reload does not bring it.
+            unlisted: List[str] = []
             for key, exc in refused:
                 box, index = positions[key]
                 if box not in views:
@@ -10553,6 +10555,9 @@ def do_review_group_answer(payload: dict) -> dict:
                 view = views[box]
                 if index not in (view.occupied or ()) and index not in (view.departed or ()):
                     absent[box] = absent.get(box, 0) + 1
+                    continue
+                if exc.code == "sku_unknown":
+                    unlisted.append(join.place_within_box(view, box, index))
                     continue
                 # A refusal that already names the card's place is said once, as it stands.
                 placed = join.said_place(snapshot.inventory, box, index) in str(exc)
@@ -10562,14 +10567,17 @@ def do_review_group_answer(payload: dict) -> dict:
                     f"{count} of the cards you named {'is' if count == 1 else 'are'} not in "
                     f"{join.said_place(snapshot.inventory, box)}"
                 )
-            named = "; ".join(named_parts)
-            raise BadRequest(
-                HTTPStatus.CONFLICT,
-                "group_entry_refused",
-                f"{len(refused)} of {len(parsed)} cards refused, so the whole group is "
-                f"refused and nothing was written. Reload the queue and filter again — "
-                f"the store has moved past the screen that drew this group. {named}",
-            )
+            said = [f"{len(refused)} of {len(parsed)} cards refused, so the whole group is refused and nothing was written."]
+            if named_parts:
+                said.append(
+                    "Reload the queue and filter again — the store has moved past the screen that drew this group. "
+                    + "; ".join(named_parts)
+                )
+            if unlisted:
+                noun = "The listing" if len(unlisted) == 1 else "The listings"
+                verb = "is" if len(unlisted) == 1 else "are"
+                said.append(f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {SKU_UNKNOWN_REMEDY}")
+            raise BadRequest(HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said))
 
         # §8.1, review round: A `listing_disputed` ENTRY IS NEVER A GROUP MEMBER. The
         # SAME sku answered on two such entries can mean "confirm" on one and "correct"
@@ -16531,11 +16539,16 @@ def do_order_line_kind(payload: dict) -> dict:
 # ------------------------------------------------------------------------------- handler
 
 
+#: The closing words of an aim refusal. The reply names them in `data.remedy`, so a screen that draws its own reload
+#: control finds them in the sentence and keeps no copy.
+AIM_REMEDY = "Reload the page and pick the card again."
+
+
 def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
     """An aim refusal as (status, code, sentence). Nothing was written: the store raised
     inside the write, so the whole of it rolled back. The place is read afresh, because the
     write's own connection is closed."""
-    again = "Nothing was changed. Reload the page and pick the card again."
+    again = f"Nothing was changed. {AIM_REMEDY}"
     if isinstance(exc, master.CidRequired):
         return (
             HTTPStatus.BAD_REQUEST,
@@ -17079,7 +17092,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # THE AIM (`master.Inventory.aimed_card`), mapped here and nowhere else. Ahead of
         # `CardNotFound`, which `NoCardThere` also is.
         except master.AimRefused as exc:
-            self._fail(*_aim_refusal(exc))
+            self._fail(*_aim_refusal(exc), data={"remedy": AIM_REMEDY})
         except master.CardNotFound as exc:
             self._fail(HTTPStatus.NOT_FOUND, "card_not_found", str(exc))
         except master.CardDeparted as exc:

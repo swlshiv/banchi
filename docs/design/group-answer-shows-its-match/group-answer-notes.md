@@ -14,8 +14,8 @@ read (`gone`, `unundone`, `stopped`, `sku` in Light, at both widths).
 
 The CSS rules and the icon paths are the app's own, copied with their comments taken out. The new rules stand first
 in the second style block.
-The sidebar and the summary band are dashed stand-ins. Today means the branch this lane starts from. The words are
-drawn to satisfy the red cases on this lane's branch.
+The sidebar and the summary band are dashed stand-ins. The word Today labels the branch that this lane starts from.
+The words are drawn to satisfy the red cases on this lane's branch.
 
 No item needs the owner. Each one follows the lane brief or a repo rule.
 
@@ -43,8 +43,8 @@ No item needs the owner. Each one follows the lane brief or a repo rule.
 
 ## Notices (`app/src/ReviewQueue.tsx`, `Tray` and `RefusalNotice`)
 
-6. **The notice lies over what is under the tray.** It sits below the receipt, or in the empty slot when there is no
-   receipt, and covers "Details" until it is dismissed.
+6. **The notice lies over what is under the tray.** It sits below the receipt or the skipped notice, so their buttons
+   stay in reach. With neither, it sits in the empty slot. It covers "Details" until it is dismissed.
    Departs from: `.review-tray` in `app/src/ReviewQueue.css`, where the notice pushes "Details" down.
    Gain: nothing moves when it appears or clears, and the receipt and its Undo stay where they are.
    Loss: "Details" is covered meanwhile. Below 900, scroll the notice into view, not the tray slot: the slot no
@@ -53,7 +53,8 @@ No item needs the owner. Each one follows the lane brief or a repo rule.
 7. **One rule for the words of a refusal on Review.** The server's sentence, with "Reload the page and pick the card
    again." read as "Reload the queue.", so it names the button under it. Where the sentence names no card, the card's
    place goes in front, as `namesCardPlace` decides today. The server's own sentence stays behind "What the server
-   said": `_aim_refusal` in `server/capture_server.py` serves other screens too.
+   said": `_aim_refusal` in `server/capture_server.py` serves other screens too. Its reply names those closing words in
+   `data.remedy`, so the screen keeps no copy of them.
    Add `card_not_found` to `STALE_CODES`, so the notice has Reload the Queue and the card is not put back.
    Gain: today's words, and one rule covers a press, a group press and an Undo. Loss: after the place, "at that place
    in <box>" says it twice.
@@ -61,10 +62,12 @@ No item needs the owner. Each one follows the lane brief or a repo rule.
 8. **The Undo of a group goes past a card it cannot take back.** Add `card_changed` and `card_not_found` to
    `FINAL_UNDO_CODES`.
    Departs from: `undoNow`, which stops at the first of the two.
-   One title, one sentence to a line: how many came back, one line for each card left, then "Not undone: <names>.
-   Reload the queue. If one of those answers is wrong, search Inventory for the card's name and correct it there."
-   With one card: "If that answer is wrong". Names come from `receipt.dropped`. The receipt goes when nothing is left
-   to take back.
+   One title, one sentence to a line: how many came back, one line for each refusal, then "Still answered: <names>."
+   and "Reload the queue. If one of those answers is wrong and the card is still in Inventory, search for its name
+   there and correct it." A sold or retired card gets no correction pointer. Where the Undo stopped, the last line
+   also reads "To undo <names>, press Undo." A request with no reply reads "<name> may still be answered."
+   One card alone gets the same lines. After a close, the words are "Still closed" or "Still retired", and the pointer
+   names Bring Back to Review, or Bring this card back. The receipt goes when nothing is left to take back.
    Gain: each card is told by its place and its name. Loss: a long list makes a tall notice. It is not capped,
    because each card must be named.
    Pick: search by name, not by the old place, because that place no longer holds the card.
@@ -75,7 +78,8 @@ No item needs the owner. Each one follows the lane brief or a repo rule.
    were answered. The notice above it keeps today's words.
 
 10. **The listing that is not on file** (`sku_unknown`). Words: "That listing is in no export on this Mac. Nothing was
-    written. Open Past Runs, pick a run of this game, press Fetch from TCGplayer, then try again." Change the
+    written. On Review, open Past Runs, pick a run of this game, press Fetch from TCGplayer, then try again." A refused
+    group says it once for all its cards. Change the
     sentence where the server makes it (`_row_for_bind` and `_bind_identity`), so each screen and the group refusal
     lose the number. "What the server said" then holds the code alone.
     Gain: words, and a next step. Loss: the notice has no button for Past Runs, which stays in the header.
