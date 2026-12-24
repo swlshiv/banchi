@@ -18,7 +18,7 @@ lines. The rail is at its narrowest at 1280. The line is 248px there, so longer 
 
 ## Today, read from the code
 
-`store/master.py` `allocate_capture` accepts the second picture, and the unique index on `cid`
+`store/master.py` `Inventory`'s `allocate_capture` accepts the second picture, and the unique index on `cid`
 refuses the write. `server/capture_server.py` answers 500 `server_error`. The screen holds the
 photo as unsaved (`app/src/CaptureScreen.tsx` `doCapture`, `HALT_CODE_INFO`). `Retry saving` sends
 the same bytes, so it fails each time. Capture and Section stay off. Only a reload moves on, and it
