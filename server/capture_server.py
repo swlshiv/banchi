@@ -102,6 +102,7 @@
                                            (D227)
     GET    /pipeline/products/<sku>/realized   what this seller got for that product against the
                                            archived market on each sale date. Read-only (DEBT70)
+    POST   /pipeline/runs/<name>/collect   save a sent run's answers. One child, sends nothing
     POST   /pipeline/runs/<name>/<step>    join | emit | reconcile. Free, run in the request
     GET    /pipeline/markdowns             every stale-listing markdown, newest first (D100)
     POST   /pipeline/markdowns             which live listings are not selling, and what each
@@ -315,6 +316,8 @@ import hashlib
 import json
 import os
 import re
+import resource
+import shutil
 import signal
 import selectors
 import socketserver
@@ -767,6 +770,8 @@ _PRODUCT_REALIZED_RE = re.compile(r"^/pipeline/products/([A-Za-z0-9._-]+)/realiz
 # three above and the same remedy: `scope` is `[a-z]+`, so `_RUN_STEP_RE` would answer it
 # `no_such_step` if this were declared after it. GET only — it presses nothing.
 _RUN_SCOPE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/scope$")
+# A collect of a sent run, before `_RUN_STEP_RE` for the same reason: `collect` is `[a-z]+` too.
+_RUN_COLLECT_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/collect$")
 _RUN_STEP_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/([a-z]+)$")
 
 # The stale-listing markdown (D100). A stamp is `YYYYMMDD-HHMMSS` and nothing else mints one,
@@ -1289,7 +1294,7 @@ UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 # line at a position and lifts the pair the card carried BEFORE that answer out of it, which is
 # how a request arriving twenty seconds later knows what to put back — the card itself no longer
 # holds it. The scan stops at an `unanswered` line, so a withdrawn answer is never restored twice.
-CORRECTED = "corrected"
+CORRECTED = master.CORRECTED
 REMOVED = "removed"
 ANSWERED = queues.ANSWERED
 # D37. Outside `master.STATES` like every other event name here — T7 asserts that, and a
@@ -3462,6 +3467,7 @@ def do_status() -> dict:
     # is rare, and a second key invites a screen that shows one of them. With one finding
     # the string is byte-identical to what this route has always answered, which is the
     # property that made joining the cheap option.
+    problems.extend(_install_failures())
     if problems:
         body["problem"] = " ".join(problems)
 
@@ -4017,6 +4023,7 @@ def do_inventory_copies(
     # THE BOX SET IS DERIVED FROM THE SCAN ABOVE, NEVER FROM THE REQUEST — see the
     # docstring's "why this is safe" paragraph.
     places = _Places.for_keys(inventory, keys)
+    snapshot.skus.entries.load(skus)  # every SKU row's name in one keyed read
 
     cards: dict = {}
     for key in matched:
@@ -4025,8 +4032,10 @@ def do_inventory_copies(
             continue
         row = _decorate_card(asdict(card), places)  # no listing facts: read budget
         # THE STOCK IMAGE (D301), for EVERY card (the walk's thumbnails), never only a reclaimed one.
+        sku_row = snapshot.skus.entries.get(str(card.sku).strip())
         row["image_url"] = pipeline_routes.stock_image_url(
-            images, card.game, card.set_name, card.number, display_number=row.get("number_display")
+            images, card.game, card.set_name, card.number, display_number=row.get("number_display"),
+            product_name=None if sku_row is None else sku_row.product_name,
         )
         cards[key] = row
 
@@ -4042,6 +4051,32 @@ def do_inventory_copies(
         if sku in inventory.listings
     }
     return {"cards": cards, "listings": listings}
+
+
+# The claims a join reads: `cli/resolve.py` `current_claims`, and the game it partitions by.
+JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
+
+
+def _unbind_join_match(snapshot, key: str, changed) -> None:
+    """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
+    reads the card again. A SKU a person chose stays. So does the SKU of a copy that may be out at
+    TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
+    the SKU goes while the other copies on hand cover every one that is out."""
+    card = snapshot.inventory.cards.get(key)
+    if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
+        return
+    if not set(changed) & set(JOIN_CLAIM_FIELDS):
+        return
+    listing = snapshot.inventory.listings.get(card.sku)
+    out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
+    others = [
+        other for other in snapshot.inventory.cards.where(sku=card.sku)
+        if master.is_on_hand(other) and master.position_key(other.box, other.index) != key
+    ]
+    if out > len(others):
+        return
+    snapshot.inventory.keep_identity_as_read(key)
+    snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
 
 
 def do_put_card(box: int, index: int, payload: dict) -> dict:
@@ -4202,6 +4237,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # shape also carries both fields from one PUT without a second event.
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
+            _unbind_join_match(snapshot, key, changed)
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
@@ -4419,6 +4455,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
 
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
+            _unbind_join_match(snapshot, key, changed)
 
     _requeue_free_read([key for _at, key, _changed in applied])
 
@@ -12466,18 +12503,21 @@ def do_skus_photos(
     return {"photos": out, "stock_photos": stock, "pending": pending}
 
 
-def _group_image(images, copies) -> Optional[str]:
+def _group_image(images, copies, sku_rows, sku: str) -> Optional[str]:
     """`image_url` for one SKU group (D301): only a group holding a reclaimed copy resolves, so an
     ordinary search never wakes the catalog refresh. Keyed on `set_name`, never the operator's
-    `set_hint`, which narrows a search and does not identify a card."""
+    `set_hint`, which narrows a search and does not identify a card. The SKU row's name picks the
+    printing where two products share the number."""
     if not any(card.photo_reclaimed_at for card in copies):
         return None
+    sku_row = sku_rows.get(sku)
     return pipeline_routes.stock_image_url(
         images,
         _agreed(card.game for card in copies),
         _agreed(card.set_name for card in copies),
         _agreed(card.number for card in copies),
         _agreed(_number_display(card) for card in copies),
+        product_name=None if sku_row is None else sku_row.product_name,
     )
 
 
@@ -12532,7 +12572,8 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
     # length first let the 200-character cap be typed around with one repeated character.
     text = _require_query(query)
 
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     places = _Places(inventory)
 
     match_expr = _fts_query(text)
@@ -12752,7 +12793,7 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
                 # compared for equality against another group's.
                 "rank": rank,
                 # D301: the hotlinked stock photo, for a card whose own photograph was reclaimed.
-                "image_url": _group_image(images, copies),
+                "image_url": _group_image(images, copies, snapshot.skus.entries, sku),
             }
         )
 
@@ -16110,7 +16151,8 @@ def do_order_close(payload: dict) -> dict:
 
     AN ORDER-SHAPED CLOSE LEAVES A CLOSED LINE AS IT WAS, and every close answers `closed`, the
     `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
-    ceiling of its own, because it must take back whatever one press closed.
+    ceiling of its own, because it must take back whatever one press closed. A line that has left
+    its order since is named in `not_reopened`, and the others are reopened.
     """
     undo = _optional_flag(payload, "undo", "undo_invalid")
 
@@ -16228,11 +16270,19 @@ def do_order_close(payload: dict) -> dict:
         # A SKU THE BUYER DID NOT ORDER IS REFUSED BEFORE ANY LINE MOVES, not skipped: a
         # stand-down aimed at a line that is not there means the screen and the store disagree,
         # and standing the others down would leave the operator believing all of them went.
-        astray = [
-            f"{key} SKU {sku}"
+        gone = [
+            (key, sku)
             for key, sku in aimed
             if sku is not None and ledger.orders[key].line_for(sku) is None
         ]
+        # AN UNDO IS THE EXCEPTION: a line can leave its order between the press and the Undo (a later
+        # fetch no longer carries it). The lines still there are reopened, and the answer names the rest
+        # in `not_reopened`. Refusing whole would leave every other line stood down with no way back.
+        not_reopened: List[dict] = []
+        if undo and gone:
+            not_reopened = [_closed_line(ledger.orders[key], sku) for key, sku in gone]
+            aimed = [one for one in aimed if one not in gone]
+        astray = [f"{key} SKU {sku}" for key, sku in gone] if not undo else []
         if astray:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -16270,10 +16320,11 @@ def do_order_close(payload: dict) -> dict:
         return {
             "undone": bool(undo),
             "scope": "lines" if by_line else "orders",
-            "orders": len(aimed),
+            "orders": len(raw),
             "moved": int(moved),
             "lines": int(lines),
             "closed": closed,
+            "not_reopened": not_reopened,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.
             "still_open": len(_open_order_keys(ledger.unfulfilled())),
@@ -16715,7 +16766,23 @@ class CaptureHandler(BaseHTTPRequestHandler):
         """
         self.send_header("Connection", "close")
         self._replied = True
-        super().end_headers()
+        try:
+            super().end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            self._client_left()
+
+    #: Set once a write of the answer finds the client gone.
+    _gone = False
+
+    def _client_left(self) -> None:
+        """A screen that stopped waiting is no server error: one line, and nothing more is written.
+
+        Caught at the answer's own writes and nowhere else, so a broken pipe in a handler's own
+        work is still reported.
+        """
+        self._gone = True
+        self.close_connection = True
+        self.log_message("the client left before the answer was sent")
 
     def _send(
         self,
@@ -16756,10 +16823,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # THE SLOT IS FREED FIRST: the answer is whole, and a client that takes it slowly keeps no
         # other request waiting for a turn.
         self._free_slot()
-        if not self._head:
+        if not self._head and not self._gone:
             view = memoryview(body)
-            for at in range(0, len(view), SEND_PIECE_BYTES):
-                self.wfile.write(view[at : at + SEND_PIECE_BYTES])
+            try:
+                for at in range(0, len(view), SEND_PIECE_BYTES):
+                    self.wfile.write(view[at : at + SEND_PIECE_BYTES])
+            except (BrokenPipeError, ConnectionResetError):
+                self._client_left()
 
     def _photo(self, box: int, index: int) -> None:
         """`GET /photo/<box>/<index>`, as a conditional request. See `do_photo`.
@@ -16937,6 +17007,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # THE WAIT IS COUNTED FROM WHEN THE REQUEST REACHED THE POOL (`_IN_LINE`): its time in line for
         # a worker, then for a slot, is one limit, and what it spends comes off the store lock's.
         began = time.monotonic()
+        spent = _spent()
         queued = getattr(_IN_LINE, "seconds", 0.0)
         waited = queued
         busy_before = _supervisor_busy()
@@ -17100,13 +17171,21 @@ class CaptureHandler(BaseHTTPRequestHandler):
             self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc))
         except Exception as exc:  # noqa: BLE001 — 500 is reserved for bugs, and this is one
             self.log_error("unhandled %s: %s", type(exc).__name__, exc)
-            # A FULL DISK IS NOT A BUG AND A RESTART FREES NO SPACE, so it is named. It never says
-            # nothing was saved: an act that writes several files can be half done.
+            # A FULL DISK AND A DAMAGED STORE ARE NOT BUGS AND A RESTART CURES NEITHER, so each is
+            # named. Neither says that nothing was saved: an act that writes several files can be
+            # half done.
             if _disk_is_full(exc):
                 self._fail(
                     HTTPStatus.INSUFFICIENT_STORAGE,
                     "disk_full",
                     "The Mac's disk is full. Free some space, then check what was saved and try again.",
+                )
+                return
+            if _store_is_damaged(exc):
+                self._fail(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    "store_damaged",
+                    "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.",
                 )
                 return
             self._fail(
@@ -17118,19 +17197,21 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if taken:
                 _inflight_leave()
                 self._free_slot()
-            self._note_slow(began - queued, waited, pool, busy_before, refused)
+            self._note_slow(began - queued, waited, pool, busy_before, spent, refused)
             # The pool reuses this thread: a save's marks must not reach the next request's line.
             _PHASES.marks = None
 
-    def _note_slow(self, began, slot_wait, pool, busy_before, refused=False) -> None:
+    def _note_slow(self, began, slot_wait, pool, busy_before, spent, refused=False) -> None:
         """ONE LINE TO THE SERVER LOG when a request outlasts `SLOW_REQUEST_SECONDS`, naming why.
 
         The owner sees stalls and the log said nothing. The line splits the total into the two
         waits this server knows about, the slot and the store lock, and says whether the supervisor
         was rebuilding, syncing or restarting (`_supervisor_busy`). `began` is when the request
         reached the pool and `slot_wait` is all its time in line, for a worker and then for a slot.
-        What is left of the total is the upload, the work and the send. Route only, no query string, no
-        body: nothing about a card.
+        What is left of the total is the upload, the work and the send, OR the machine: `cpu` is
+        this request's own processor time, and beside a small one the load and the major page faults
+        (a swapping Mac) say why the total is large. All three are read in this process, with no
+        process start. Route only, no query string, no body: nothing about a card.
         `make status` prints the last few.
         """
         try:  # runs in `_dispatch`'s `finally`: a logging fault must never replace the answer
@@ -17139,10 +17220,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return
             busy = "+".join(dict.fromkeys(b for b in (busy_before, _supervisor_busy()) if b)) or "no"
             route = urlparse(self.path).path[:80]
+            cpu, faults = _spent()
             files.log_note(
                 f"{SLOW_LINE_PREFIX} {self.command} {route} total={total:.2f}s "
                 f"slot_wait={slot_wait:.2f}s ({pool} slots) lock_wait={files.lock_wait_seconds():.2f}s "
-                f"supervisor_busy={busy}" + (" refused" if refused else "")
+                f"supervisor_busy={busy} cpu={cpu - spent[0]:.2f}s load={os.getloadavg()[0]:.1f} "
+                f"major_faults={faults - spent[1]}" + (" refused" if refused else "")
                 + (_phase_line() if route == "/capture" else "")
             )
         except Exception:  # noqa: BLE001, S110
@@ -17413,7 +17496,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     pipeline_routes.do_pipeline_sets(images=pipeline_routes.STOCK_IMAGES),
                 )
             if path == "/pipeline/price-now":
-                # NAMED SKUs, THE ARCHIVE FIRST AND `readings` AS ITS FALLBACK
+                # NAMED SKUs, THE NEWER OF THE ARCHIVE AND THE `readings` ROW
                 # (D219, D189) — `#/revenue`'s sold-cards comparison
                 # (D225) over a SKU that has long since left the store, which
                 # `/pipeline/value`'s on-hand filter would silently drop, and which
@@ -18136,6 +18219,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.OK,
                     pipeline_routes.do_run_match(match.group(1), self._body()),
                 )
+            match = _RUN_COLLECT_RE.match(path)
+            if match:
+                status, body = pipeline_routes.do_run_collect(match.group(1), self._body())
+                return self._json(status, body)
             match = _RUN_STEP_RE.match(path)
             if match:
                 return self._json(
@@ -18356,7 +18443,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self._dispatch(run)
 
     def log_message(self, fmt: str, *args) -> None:
-        print(f"  {self.command:6} {fmt % args}")
+        # `command` is unset until a request line arrives (an idle connection timing out) and None
+        # for one that does not parse. A full disk holds this log too, and the answer must still go.
+        command = getattr(self, "command", None) or "-"
+        with contextlib.suppress(OSError):
+            print(f"  {command:6} {fmt % args}")
 
 
 # --------------------------------------------------------------------------- graceful drain
@@ -18467,11 +18558,65 @@ def _supervisor_busy() -> str:
         return ""
 
 
+def _spent() -> Tuple[float, int]:
+    """This thread's processor seconds, and the process's major page faults, so far."""
+    return time.thread_time(), resource.getrusage(resource.RUSAGE_SELF).ru_majflt
+
+
+#: Under this much free space a failed SQLite read is the disk's fault: it cannot make its
+#: `-shm` file, and says only that it cannot open the database. APFS keeps some room back, so
+#: the figure stands well above nothing: a 720 MB test image that could create no file still
+#: reported 15 MB free.
+LOW_DISK_BYTES = 64 * 1024 * 1024
+
+
 def _disk_is_full(exc: BaseException) -> bool:
-    """A write the disk had no room for: the file system's `ENOSPC`, or SQLite's own words for it."""
+    """A step the disk had no room for: the file system's `ENOSPC`, SQLite's own words for it, or
+    any other SQLite failure but a held lock on a volume with less than `LOW_DISK_BYTES` free."""
     if isinstance(exc, OSError):
         return exc.errno == errno.ENOSPC
-    return isinstance(exc, sqlite3.OperationalError) and "disk is full" in str(exc)
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    said = str(exc)
+    if "disk is full" in said:
+        return True
+    if "locked" in said or "busy" in said:
+        return False
+    try:
+        return shutil.disk_usage(files.home()).free < LOW_DISK_BYTES
+    except OSError:
+        return False
+
+
+def _store_is_damaged(exc: BaseException) -> bool:
+    """SQLite's two answers for bytes it cannot read. Matched by words: a held lock is a
+    `DatabaseError` too."""
+    said = str(exc)
+    return isinstance(exc, sqlite3.DatabaseError) and ("malformed" in said or "not a database" in said)
+
+
+def _install_failures() -> List[str]:
+    """What the supervisor could not install, as sentences for `GET /status`.
+
+    Only when this server serves its own checkout's store: `.serve/` belongs to that checkout.
+    """
+    if files.home() != files.REPO_ROOT.resolve():
+        return []
+    found: List[str] = []
+    try:
+        build = json.loads(files.REPO_ROOT.joinpath(*files.APP_BUILD_PATH).read_text("utf-8"))
+        if build.get("verdict") == "install-failed":
+            found.append("The screens are old: installing what the app needs failed.")
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        if files.REPO_ROOT.joinpath(*files.PIP_OWED_PATH).read_text("utf-8").startswith("failed"):
+            found.append("A newer part of the server could not be installed, so it runs on the older one.")
+    except OSError:
+        pass
+    if found:
+        found.append("Restart the app on the Mac to try again.")
+    return found
 
 
 def _route_of(target: str) -> str:

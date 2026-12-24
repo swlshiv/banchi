@@ -34,10 +34,12 @@ import {
   failureTone,
   ALREADY_SOLD,
   gotNoAnswer,
+  storeFaultSentence,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
   unconfirmedMoveUndo,
+  unconfirmedSaid,
   unconfirmedSale,
   type Unconfirmed,
   cardAim,
@@ -476,7 +478,7 @@ function reportWrite(err: unknown, copy: SearchCopy, name: string | null, unconf
     report(failure)
     return
   }
-  const said = unconfirmed(name ?? 'This card', copyPlaceName(copy))
+  const said = unconfirmedSaid(failure, () => unconfirmed(name ?? 'This card', copyPlaceName(copy)))
   toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: said.body })
 }
 
@@ -1045,7 +1047,7 @@ function InventoryWalk({
     (receipt: Receipt, err: unknown) => {
       const failure = describeFailure(err)
       if (gotNoAnswer(err)) {
-        const said = unconfirmedMoveUndo(receipt.name ?? 'This card', receipt.place, onScreen.current)
+        const said = unconfirmedSaid(failure, () => unconfirmedMoveUndo(receipt.name ?? 'This card', receipt.place, onScreen.current))
         keepUndo(receipt, failure, said.title, said.body)
       } else if (isFinalUndoRefusal(failure) && !CLEARS_LATER.has(failure.code)) {
         /* The same press is refused every time. */
@@ -1580,7 +1582,8 @@ function CopiesPanel({
 
   /* THE UNANSWERED SEARCH'S WARNING GOES TO THE FIGURES SLOT, which is reserved for it (D313). The copies
      slot keeps the card's own copy, which is still true. */
-  const unanswered = group === null && gaveUp
+  /* A search a full disk or a damaged store failed is named by the failure notice, so no second notice is drawn. */
+  const unanswered = group === null && gaveUp && (failure === null || storeFaultSentence(failure) === null)
   useLayoutEffect(() => {
     onNote(
       unanswered ? (

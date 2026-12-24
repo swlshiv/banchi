@@ -59,6 +59,7 @@ import json
 import re
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
@@ -89,6 +90,10 @@ TCGCSV_TTL_SECONDS = 3600.0
 # `pricehistory.OFFLINE_WAIT_SECONDS`, so Market's stale-list latch has lapsed by the time this does.
 # The app re-asks a pending photo for about 31 s, and the retry must land inside that.
 FETCH_RETRY_SECONDS = 20.0
+
+# How long a set whose product list answered "not found" is left alone. Only a real 404: an
+# outage or a dropped read says nothing about the set, and is asked again.
+GONE_SET_SECONDS = 24 * 3600.0
 
 VENDOR_ROOT = Path(__file__).resolve().parent.parent / "vendor" / "pokemon-tcg-data"
 
@@ -279,8 +284,8 @@ class CatalogProduct(NamedTuple):
 class _ImageIndex(NamedTuple):
     """One tcgcsv group's products, indexed for a photo lookup two ways.
 
-    `by_number` is a single card's key, as `_fetch_tcgcsv` always built — `setdefault`,
-    first-product-wins, same posture as before. `products`/`urls_by_product_id` are F2's own
+    `by_number` is a single card's key, and holds no number that two products share: a number
+    alone names neither. `products`/`urls_by_product_id` are F2's own
     addition (the owner: *"why does the sales page not pull the icons"*), for a SEALED
     product — a booster box, an ETB — which carries no card number at all.
 
@@ -335,6 +340,8 @@ class StockImages:
         # above. A failure never writes `_cache`: a cold pair stays cold (so `group_pending`
         # stays True) and a stale pair keeps its last good index.
         self._failed_at: Dict[Tuple[str, str], float] = {}
+        # `products list slug -> when it last answered 404`, read and written under `_market_lock`.
+        self._gone_at: Dict[str, float] = {}
         self._lock = threading.Lock()
         # `Market` (`pipeline/pricehistory.py`) documents no thread safety of its own —
         # `_memory` and `_indexes` are plain dicts. `warm()` starts one daemon thread PER
@@ -347,6 +354,38 @@ class StockImages:
         # `_pending` (never retried). Background work only, never the request thread `warm`
         # itself never blocks — serializing it here costs nothing `url_for` can feel.
         self._market_lock = threading.Lock()
+
+    def _products(self, category_id: int, group_id: int) -> Dict:
+        """One set's product list, the one read both walks here make. The caller holds
+        `_market_lock`.
+
+        A SET THE CATALOGUE NO LONGER KNOWS IS LEFT ALONE FOR `GONE_SET_SECONDS` and its saved
+        list is used. With none saved it raises `Unreachable`, as any failed read does, and
+        asks nothing.
+        """
+        # SAME SLUG `pipeline/pricehistory.py:Market.products` ALREADY USES for this exact URL
+        # (D301) — the archive sweep's own disk cache (`cli/cmd_pricearchive.py`) already
+        # answers this on the owner's Mac, so this reads that primitive rather than warming a
+        # second, private copy of it.
+        slug = f"tcgcsv/{category_id}/{group_id}/products"
+        gone_at = self._gone_at.get(slug)
+        if gone_at is not None and time.time() - gone_at < GONE_SET_SECONDS:
+            saved = self._market.saved(slug)
+            if saved is None:
+                raise Unreachable(f"The price service has no product list for set {group_id}.")
+            return saved
+        try:
+            return self._market.get(
+                f"{CATALOG_HOST}/tcgplayer/{category_id}/{group_id}/products", slug, self._ttl
+            )
+        except Unreachable as exc:
+            if getattr(exc.__cause__, "status", None) != 404:
+                raise
+            self._gone_at[slug] = time.time()
+            saved = self._market.saved(slug)
+            if saved is None:
+                raise
+            return saved
 
     def _fetch_tcgcsv(self, game: str, set_name: str) -> Optional[_ImageIndex]:
         """The blocking walk: category, group, products. Called ONLY from a background
@@ -364,16 +403,7 @@ class StockImages:
                 product_line = str(game_registry.get(game)["product_line"])
                 category_id = self._market.category_id(product_line)
                 group_id = self._market.group_id(category_id, set_name)
-                # SAME SLUG `pipeline/pricehistory.py:Market.products` ALREADY USES for
-                # this exact URL (D301) — the archive sweep's own disk
-                # cache (`cli/cmd_pricearchive.py`) already answers this on the owner's
-                # Mac, so this reads that primitive rather than warming a second, private
-                # copy of it.
-                payload = self._market.get(
-                    f"{CATALOG_HOST}/tcgplayer/{category_id}/{group_id}/products",
-                    f"tcgcsv/{category_id}/{group_id}/products",
-                    self._ttl,
-                )
+                payload = self._products(category_id, group_id)
         except (Unreachable, Blocked):
             return None
         except (PriceHistoryError, KeyError):
@@ -381,6 +411,12 @@ class StockImages:
                 by_number={}, products=ProductIndex(by_number={}, by_name={}), urls_by_product_id={}
             )
         results = payload.get("results") or ()
+        # COUNTED OVER EVERY LISTED PRODUCT, one with no picture or no `productId` included.
+        sharing = Counter(
+            join.number_index_key(number)
+            for number in (extended(product, EXTENDED_NUMBER) for product in results)
+            if number
+        )
         by_number: Dict[str, str] = {}
         urls_by_product_id: Dict[int, str] = {}
         for product in results:
@@ -389,12 +425,11 @@ class StockImages:
                 continue
             number = extended(product, EXTENDED_NUMBER)
             if number:
-                # `setdefault`: the first product a group lists for a number wins. A SECOND
-                # product sharing a number would be two physical cards this resolver cannot
-                # tell apart from a `(set, number)` pair alone — the same ambiguity
-                # `ProductIndex.find` refuses on, here just kept rather than raised, because
-                # a photo miss costs a blank tile and not a wrong listing.
-                by_number.setdefault(join.number_index_key(number), str(url))
+                # A NUMBER TWO PRODUCTS SHARE IS LEFT OUT: the first one listed would draw its
+                # picture for the other printing. `url_for_card` answers it, by name.
+                key = join.number_index_key(number)
+                if sharing[key] == 1:
+                    by_number[key] = str(url)
             try:
                 product_id = int(product["productId"])
             except (KeyError, TypeError, ValueError):
@@ -531,7 +566,8 @@ class StockImages:
 
     def url_for(self, game: str, set_name: str, number: str) -> Optional[str]:
         """The image for one card, or `None` on a join miss, a cold cache, or an
-        unreachable catalogue — NEVER raises and NEVER blocks on a network call. A tcgcsv
+        unreachable catalogue, or a number that two products share (`url_for_card` answers that
+        one by name). NEVER raises and NEVER blocks on a network call. A tcgcsv
         fetch that fails answers `None` exactly like a miss — `#/pricing` and Inventory's
         Sets view both draw fine with no photo, and a public mirror having a bad moment
         must not take either screen down with it (the same posture `_history_unreachable`
@@ -753,11 +789,7 @@ class StockImages:
             with self._market_lock:
                 category_id = self._market.category_id(str(game_registry.get(game)["product_line"]))
                 gid = group_id if group_id is not None else self._market.group_id(category_id, set_name)
-                payload = self._market.get(
-                    f"{CATALOG_HOST}/tcgplayer/{category_id}/{gid}/products",
-                    f"tcgcsv/{category_id}/{gid}/products",
-                    self._ttl,
-                )
+                payload = self._products(category_id, gid)
         except (PriceHistoryError, KeyError):
             return None
         numbered: List[CatalogProduct] = []

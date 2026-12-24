@@ -154,7 +154,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await expect(page.getByText('The records from deleted boxes could not be read.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Records from deleted boxes' })).toHaveCount(0)
     failing = false
-    await page.getByRole('button', { name: 'Try again' }).click()
+    await page.getByRole('button', { name: 'Try Again', exact: true }).click()
     await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
 
     const marked = page.locator('.browse-list .browse-row[aria-current="true"]')
