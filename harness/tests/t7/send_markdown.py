@@ -1889,6 +1889,91 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             "THE NEXT PRESS HEALS IT: it re-reads live and takes off what is still there",
         )
 
+    def refusal_of(run_dir):
+        """(code, message, data) of the press that must be refused, or ("no refusal", "", None)."""
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        except pipeline_routes.PipelineRefusal as caught:
+            return caught.code, str(caught), caught.data
+        return "no refusal", "", None
+
+    # ------------------------------------------------ a refused take-off's words
+    with _case(checks, "refused take-off words"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        hold(ARTICUNO_SKU, "keeping")
+        portal["refuse"] = {"uploadexportcsv"}
+        _code, said, data = refusal_of(run_dir)
+        checks.ok(
+            "still for sale" in said and "back on the list" not in said and "Nothing is live" not in said,
+            "A REFUSED HELD TAKE-OFF says the copies are still for sale, never that they are back on the list",
+            f"Got: {said!r}",
+        )
+        checks.equal(
+            data, {"take_off_only": True}, "A REFUSED HELD TAKE-OFF tells the screen it only took copies off"
+        )
+
+    with _case(checks, "held take-off already sent"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        hold(ARTICUNO_SKU, "keeping")
+        stamp = press(run_dir)["send"]["stamp"]
+        _age_receipt(stamp)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+        send_routes.do_live_check({})
+        code, said, _data = refusal_of(run_dir)
+        checks.equal(code, "already_sent", "PRECONDITION: the same rows again are refused as already sent")
+        checks.ok(
+            "take the copies off twice" in said and "still for sale" in said and "back on the list" not in said,
+            "A HELD TAKE-OFF ALREADY SENT warns of taking the copies off twice, and says they are still for sale",
+            f"Got: {said!r}",
+        )
+
+    # ------------------------------------------------ a press that stops after `emit` counted
+    def stopped(run_dir, failure):
+        """The press with `failure` raised at the first read of the file `emit` wrote."""
+
+        def stop(_path):
+            raise failure
+
+        with _patched(send_routes, "_copies", stop):
+            try:
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            except pipeline_routes.PipelineRefusal as caught:
+                return str(caught)
+            except _Died:
+                pass
+        return ""
+
+    for how, failure in (("failed", RuntimeError("stopped")), ("died", _Died())):
+        with _case(checks, f"a take-off that {how} after the count"), send_portal() as portal, synced_home():
+            run_dir = _settled_live(checks, portal)
+            hold(ARTICUNO_SKU, "keeping")
+            said = stopped(run_dir, failure)
+            stamp = send_routes._receipts()[0][0]
+            if how == "died":
+                directory = send_routes.sends_dir() / stamp
+                record = send_routes._read(directory)
+                record["holder"] = {"pid": _dead_pid(), "proc_start": "gone"}
+                send_routes._write(directory, record)
+                checks.ok("taken_off" not in record, "PRECONDITION: the dead press wrote no take size")
+            else:
+                checks.ok(
+                    "stopped partway through this take-off" in said,
+                    "A TAKE-OFF THAT FAILED AFTER THE COUNT is named as a take-off",
+                    f"Got: {said!r}",
+                )
+            checks.equal(
+                _banner_send(stamp)["taken_off"], 3,
+                f"A TAKE-OFF THAT {how.upper()} AFTER THE COUNT still says how many copies it takes off",
+            )
+            _age_receipt(stamp)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+            send_routes.do_live_check({})
+            after = _banner_send(stamp)
+            checks.equal(
+                (after["taken_off"], after["take_lapsed"]), (3, 3),
+                f"A TAKE-OFF THAT {how.upper()} AFTER THE COUNT, checked: the 3 copies are still for sale",
+            )
+
     # ------------------------------------------------ a download's take-off is outstanding
     with send_portal() as portal, synced_home():
         run_dir = _settled_live(checks, portal)
@@ -2407,11 +2492,99 @@ def check_master_take_off(checks: Checks) -> None:
 
     with _case(checks, "an open order not yet pulled"), send_portal() as portal, synced_home():
         stamp = took_off(portal)
-        _open_order(ARTICUNO_SKU, 1, "O-TAKE-OFF-OPEN")
+        _open_order(ARTICUNO_SKU, 1, "O-TAKE-OFF-OPEN", placed_at="2099-01-01T00:00:00+00:00")
         check_at_live(portal, stamp, 2)
         checks.equal(
             judged(stamp)[0], False,
-            "AN OPEN ORDER IS COUNTED: the figure it lowered does not file the take-off as landed",
+            "AN OPEN ORDER PLACED AFTER THE PRESS IS COUNTED: the figure it lowered does not file "
+            "the take-off as landed",
+        )
+
+    # TCGplayer had already taken an earlier order off the figure the press read, so it is no sale since.
+    for pulled in (False, True):
+        how = "pulled after the press" if pulled else "still open"
+        with _case(checks, f"an order placed before the press, {how}"), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            retire(3)
+            retire(2)
+            # One copy on hand, and TCGplayer shows two: it sold one the store has not read yet.
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+            portal["rows"].clear()
+            stamp = (press(3).get("take_off") or {}).get("stamp")
+            checks.equal(_portal_rows(portal), {ARTICUNO_SKU: "-1"}, f"PRECONDITION ({how}): one copy comes off")
+            _open_order(ARTICUNO_SKU, 1, "O-BEFORE-PRESS", placed_at="2000-01-01T00:00:00+00:00")
+            if pulled:
+                capture_server.do_order_pull({
+                    "source": "TCGplayer", "number": "O-BEFORE-PRESS", "sku": ARTICUNO_SKU,
+                    "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+                })
+            check_at_live(portal, stamp, 1)
+            checks.equal(
+                judged(stamp), (True, False),
+                f"AN ORDER PLACED BEFORE THE PRESS IS NO SALE SINCE IT ({how}): the take-off landed",
+            )
+            if not pulled:
+                checks.equal(
+                    _listing_counts(), (2, 1),
+                    "AN ORDER PLACED BEFORE THE PRESS: the landed take-off lowers `pushed` by its one copy",
+                )
+
+    # ------------------------------------------------ a send receipt's price change holds a take-off
+    def sent_two_more_after_retiring(portal, price=None):
+        """Three live at 22.03, one pulled for the master set, then two more copies sent: add-only,
+        or with a typed `price` that moves the live ones. Leaves a take-off owed. Returns the receipt."""
+        _settled_live(checks, portal)
+        retire(3)
+        run_dir, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in (4, 5)])
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: "22.03"})
+        payload = {"runs": [run_dir.name], "confirm": True}
+        if price:
+            book = corpus.Corpus.read()
+            book.answers[ARTICUNO_SKU] = corpus.Answer(value=price)
+            book.write()
+            payload["prices"] = [{"sku": ARTICUNO_SKU, "price": price, "was": "22.03"}]
+        stamp = send_routes.do_send(payload)["send"]["stamp"]
+        retire(2)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 4})
+        return send_routes._read(send_routes.sends_dir() / stamp)
+
+    with _case(checks, "take-off under a send's price-only row"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        retire(3)
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: "22.03"})
+        book = corpus.Corpus.read()
+        book.answers[ARTICUNO_SKU] = corpus.Answer(value="30.00")
+        book.write()
+        sent = send_routes.do_send({
+            "runs": [run_dir.name], "confirm": True,
+            "prices": [{"sku": ARTICUNO_SKU, "price": "30.00", "was": "22.03"}],
+        })["send"]
+        checks.equal(
+            (sent["copies"], sent["prices"]), (0, 1),
+            "PRECONDITION: the send published a price-only row and no copy",
+        )
+        refused_untouched("A SEND'S PRICE-ONLY ROW PUBLISHED INSIDE THE EXPORT LAG")
+
+    with _case(checks, "take-off under a send's move"), send_portal() as portal, synced_home():
+        record = sent_two_more_after_retiring(portal, price="30.00")
+        checks.ok(
+            bool(record.get("moves")) and not record.get("prices"),
+            "PRECONDITION: the send moved the live copies' price and has no price-only row",
+            f"Got: {record.get('moves')}, {record.get('prices')}",
+        )
+        refused_untouched("A SEND'S MOVE PUBLISHED INSIDE THE EXPORT LAG")
+
+    with _case(checks, "take-off after an add-only send"), send_portal() as portal, synced_home():
+        record = sent_two_more_after_retiring(portal)
+        checks.ok(
+            bool(record.get("published_at")) and not record.get("moves") and not record.get("prices"),
+            "PRECONDITION: the send published copies and changed no price",
+        )
+        portal["rows"].clear()
+        answer = press(3)
+        checks.equal(
+            _portal_rows(portal), {ARTICUNO_SKU: "-1"},
+            f"AN ADD-ONLY SEND INSIDE THE LAG stops no take-off. Press: {answer.get('refused', 'sent')}",
         )
 
     with _case(checks, "orders not read since"), send_portal() as portal, isolated_home():

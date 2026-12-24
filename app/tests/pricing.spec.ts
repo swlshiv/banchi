@@ -2577,6 +2577,42 @@ for (const [when, over] of [
   })
 }
 
+test('a take-off with a row TCGplayer turned away never says it was accepted whole', async ({ page }) => {
+  const partial = takeOffSummary({ taken_off: 2, rows: 2, accepted: 1, turned_away: 1 })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [partial] }) })
+  const card = page.locator('.send-standing')
+  await expect(card, 'the card says how many of the rows TCGplayer took off').toContainText('TCGplayer took off 1 of 2 cards.')
+  await expect(card, 'and never that the whole take-off was accepted').not.toContainText(/accepted taking/i)
+})
+
+/* THE TAKE-OFF THAT DID NOT LAND IS THE ONE WHOSE UPLOAD MOST LIKELY STILL WAITS IN STAGED. */
+for (const [when, over] of [
+  ['with copies still listed', () => ({ state: 'checked', checked_at: new Date().toISOString(), check: NOTHING_EXPECTED, take_missed: true, take_lapsed: 3 })],
+  ['with no copy listed any more', () => ({ state: 'checked', checked_at: new Date().toISOString(), check: NOTHING_EXPECTED, take_missed: true, take_lapsed: 0 })],
+  ['while the check cannot tell yet', () => ({ state: 'waiting', checked_at: new Date().toISOString() })],
+] as const) {
+  test(`a take-off keeps its Staged warning ${when}`, async ({ page }) => {
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [takeOffSummary({ ...over(), staged: true })] }) })
+    await expect(page.locator('.send-standing')).toContainText('may still wait in TCGplayer’s Staged list')
+  })
+}
+
+for (const takeOffOnly of [true, false]) {
+  test(`a press TCGplayer turns away is titled as a ${takeOffOnly ? 'take-off' : 'send'}`, async ({ page }) => {
+    await open(page, {
+      send: () => ({ status: 409, code: 'tcg_rejected', ...(takeOffOnly ? { data: { take_off_only: true } } : {}) }),
+    })
+    await sendPress(page).click()
+    const refusal = page.locator('.send-failure')
+    if (takeOffOnly) {
+      await expect(refusal).toContainText('TCGplayer did not take the take-off. Nothing came off, and the copies are still for sale.')
+      await expect(refusal).not.toContainText('back on the list')
+    } else {
+      await expect(refusal).toContainText('TCGplayer did not take the send. Nothing is live, and the copies are back on the list.')
+    }
+  })
+}
+
 test('a send that is live and took no copy off says nothing is still for sale', async ({ page }) => {
   const done = sendSummary({
     state: 'checked',

@@ -870,10 +870,6 @@ def _sold_since(inventory, sku, as_of) -> int:
 #: now, so the read is seconds-to-minutes old, never the day a mark-down's prices may rest on.
 TAKE_READ_FRESH_S = 60 * 60
 
-#: SKU -> the copies this press's file takes off, left in its send directory. A press that dies before
-#: its receipt names them is read from here (`server/send_routes.py` `_takes_written`).
-SEND_TAKES = "takes.json"
-
 
 def _read_is_fresh(path) -> bool:
     import time
@@ -1945,9 +1941,6 @@ def run(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
-    # BEFORE THE CLAIM, so a press that dies once the copies are counted still has its take sizes.
-    if takes and getattr(args, "send_dir", None):
-        files.write_json(Path(args.send_dir) / SEND_TAKES, {sku: t.count for sku, t in takes.items()})
     try:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, [c.sku for c in changes], list(takes))
