@@ -53,8 +53,16 @@ export function RunRescue({
   const [result, setResult] = useState<RescueResult | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
 
+  /* ONE WRITE AT A TIME. `busy` on the button stops the pointer alone, so a second Enter still
+     reaches it. This ref refuses that press, and the button keeps the focus. */
+  const writing = useRef(false)
+
   const send = useCallback(
     async (write: boolean) => {
+      if (write) {
+        if (writing.current) return
+        writing.current = true
+      }
       setBusy(true)
       setFailure(null)
       try {
@@ -70,6 +78,7 @@ export function RunRescue({
       } catch (err) {
         setFailure(describeFailure(err))
       } finally {
+        if (write) writing.current = false
         setBusy(false)
       }
     },
