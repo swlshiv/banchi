@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 
 import {
   describeFailure, getHoldingsValue, getOrders, getSkuPhotosSettled, getSoldPrices,
@@ -12,7 +12,7 @@ import {
 import { moneyGrouped } from './money'
 import { salesOf, sum, type Sale } from './revenueMath'
 import { absoluteDate, localDay, monthOf, saleDate, weekOf } from './dates'
-import { useCardCropWhenSeen } from './cardCrop'
+import { useCardCropWhenSeen, usePhotoWidth } from './cardCrop'
 import { didYouMean, matchQuery } from './kit/match'
 import { ReadingAge } from './CardLocations'
 import { LensSwitch, MixView } from './MixView'
@@ -599,9 +599,18 @@ function RowThumb({
   const at = entry === undefined ? null : { box: entry.box, index: entry.index }
   const host = useRef<HTMLSpanElement | null>(null)
   const crop = useCardCropWhenSeen(at, host)
-  const src = entry !== undefined ? photoUrl(entry.box, entry.index, entry, null, 480) : (stockPhotos[sku] ?? null)
+  /* The podium's art box (`lg`, the span's parent) follows the layout; a board thumb is 40 px. */
+  const [art, setArt] = useState<Element | null>(null)
+  const hold = useCallback((node: HTMLSpanElement | null) => {
+    host.current = node
+    setArt(node?.parentElement ?? null)
+  }, [])
+  const artWidth = usePhotoWidth(art)
+  const width = size === 'lg' ? artWidth : 480
+  const own = entry !== undefined && width !== null ? photoUrl(entry.box, entry.index, entry, null, width) : null
+  const src = entry !== undefined ? own : (stockPhotos[sku] ?? null)
   return (
-    <span ref={host} style={{ display: 'contents' }}>
+    <span ref={hold} style={{ display: 'contents' }}>
       <CardThumb
         src={src}
         alt={name}

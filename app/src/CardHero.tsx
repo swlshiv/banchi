@@ -38,6 +38,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { usePhotoWidth } from './cardCrop'
 
 import { ReadingAge } from './CardLocations'
 import { collectorNumber } from './cardNumber'
@@ -861,6 +862,9 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
      instead. Shared by `#/inventory` (`BoxBrowse.tsx`) and `#/orders`
      (`OrdersWalkPane.tsx`), so fixing it here fixes both callers at once. */
   const where = label === null ? `store key ${row.key}` : sayPlace(label)
+  /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
+  const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
+  const width = usePhotoWidth(frame)
 
   if (gone !== undefined) {
     return (
@@ -882,8 +886,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     return <ReclaimedPhoto key={stockImage ?? ''} row={row} stockImage={stockImage} />
   }
 
-  /* The card column is wider than 240 px on a desk. The full view asks for the whole file. */
-  const src = photoSrc(row, nonce, 960)
+  const src = photoSrc(row, nonce)
 
   /* The card's own name says it never had a photograph, so there is no file to ask for and
      nothing to call missing. */
@@ -908,12 +911,15 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     )
   }
 
+  /* The panel asks for the size it draws. The full view (`onZoom`) asks for the whole file. */
+  const drawn = width === null ? undefined : (photoSrc(row, nonce, width) ?? undefined)
+
   return (
-    <button type="button" className="bn-photo browse-photo-frame" onClick={onZoom} aria-label="Open the photograph full size">
+    <button ref={setFrame} type="button" className="bn-photo browse-photo-frame" onClick={onZoom} aria-label="Open the photograph full size">
       <img
-        key={`${row.key}:${row.card.capture_id ?? 'no-id'}:${src}`}
+        key={`${row.key}:${row.card.capture_id ?? 'no-id'}:${drawn}`}
         className="browse-photo"
-        src={src}
+        src={drawn}
         alt={`The card photographed at ${where}`}
         onError={onAbsent}
       />

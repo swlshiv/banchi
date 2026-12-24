@@ -32,10 +32,10 @@
  * A refusal, a missing rect, or a server that is not there leaves the element's own framing in
  * place. Every screen here was legible before this and must never be worse for it.
  */
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 import type { Crop } from './kit'
-import { cropPreview } from './server'
+import { cropPreview, type PhotoWidth } from './server'
 
 export type CropRead = Crop | null
 
@@ -212,4 +212,20 @@ export function useSeenCardCrop<T extends Element>(at: At): { crop: CropRead; ho
   const hostRef = useRef<T | null>(null)
   const crop = useCardCropWhenSeen(at, hostRef)
   return { crop, hostRef }
+}
+
+/* THE WIDTH TO ASK FOR, FOR A PICTURE WHOSE SIZE FOLLOWS THE LAYOUT (`server.ts` `PhotoWidth`).
+ * `box` is an element the picture does not size. It is read before the first paint, so one file is
+ * asked for and not two, and again when the box changes size. Null until then. */
+export function usePhotoWidth(box: Element | null): PhotoWidth | null {
+  const [width, setWidth] = useState<PhotoWidth | null>(null)
+  useLayoutEffect(() => {
+    if (box === null) return
+    const read = () => setWidth(box.clientWidth > 240 ? 960 : 480)
+    read()
+    const watch = new ResizeObserver(read)
+    watch.observe(box)
+    return () => watch.disconnect()
+  }, [box])
+  return width
 }
