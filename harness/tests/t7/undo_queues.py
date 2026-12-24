@@ -2279,7 +2279,7 @@ def check_queue_starvation(checks: Checks) -> None:
             photo="p",
             reason="r",
             candidates=[],
-            first_seen=stamp(queues.STARVATION_DAYS - 1),
+            first_seen=_queued_days_ago(queues.STARVATION_DAYS - 1),
         )
         checks.equal(
             one_day_short.sort_key[0],
