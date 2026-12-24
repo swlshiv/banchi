@@ -122,6 +122,13 @@ class Placed(NamedTuple):
     tail: Stage
 
 
+class Step(NamedTuple):
+    """One thing the shell does, in order: a subshell opens or closes (`paren`), or a stage runs."""
+    paren: str                # "(", ")", or "" for a stage
+    stage: Optional[Stage] = None
+    apart: bool = False       # a pipeline member or a background job: its `cd` moves no later stage
+
+
 class Reading(NamedTuple):
     """One command, parsed. `unreadable` is lines this file declined to read at all."""
     placed: List[Placed]
@@ -491,6 +498,56 @@ def read(command: str, _depth: int = 0) -> Reading:
             every += got.every
             unreadable += got.unreadable
     return Reading(placed, every, unreadable)
+
+
+def steps(command: str, _depth: int = 0) -> List[Step]:
+    """The stages in the order the shell runs them, with the subshells `read` drops, for a caller
+    that follows the shell's directory.
+
+    A `$( )` or `<( )` inside a stage is a subshell that runs first, and the stage keeps its words
+    on both sides of it. A `-c` script is a subshell after its stage.
+    """
+    found: List[Step] = []
+    held: List[Optional[Tuple[List[str], bool]]] = []    # per open paren: the stage it interrupted
+    words: List[str] = []
+    piped = False
+
+    def run(op: str) -> None:
+        nonlocal words, piped
+        if words:
+            stage = parse_stage(words)
+            found.append(Step("", stage, piped or op in PIPE_OPS or op == "&"))
+            inner = _dash_c_payload(stage.argv) if _depth < 3 else None
+            if inner:
+                found.extend([Step("(")] + steps(inner, _depth + 1) + [Step(")")])
+        words, piped = [], op in PIPE_OPS
+
+    for token in tokenize(command)[0]:
+        if not is_operator(token):
+            words.append(token)
+            continue
+        for piece in re.findall(r"[()]|[^()]+", token):
+            if piece == "(":
+                if words and words[-1].endswith(("$", "<", ">")):
+                    held.append((words, piped))
+                    words = []
+                else:
+                    run("")
+                    held.append(None)
+                piped = False
+                found.append(Step("("))
+            elif piece == ")":
+                run("")
+                found.append(Step(")"))
+                outer = held.pop() if held else None
+                if outer:
+                    words, piped = outer
+            elif op_kind(piece) == "redirect":
+                words.append(piece)
+            else:
+                run(piece)
+    run("")
+    return found
 
 
 def git_verb(argv: Sequence[str]) -> Tuple[str, List[str]]:
