@@ -784,6 +784,27 @@ def check_review_catalog(checks: Checks) -> None:
                 "and finds its row there",
             )
 
+        # A held card whose read spells the name as the export does not ("Volibear, Freijord"). The Correct panel
+        # searches with no typed query, so it must not open empty: the first word finds rows, and so does the card's own.
+        capture_server.do_capture(capture_payload(1, game="riftbound"))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("1/4", master.IDENTIFIED)
+            snapshot.inventory.cards["1/4"].game = "riftbound"
+            snapshot.inventory.hold_sku("1/4", "8925742", skus=snapshot.skus, read_disputes=True)
+            snapshot.inventory.cards["1/4"].read_name = "Volibear, Freijord"
+            snapshot.inventory.cards["1/4"].name = "Volibear, Freijord"
+        prefilled = answers(
+            checks,
+            lambda: capture_server.do_review_catalog(1, 4, ""),
+            "a lookup for a name the export writes otherwise answers",
+        )
+        if prefilled is not None:
+            checks.ok(
+                any("Volibear" in str(row["name"]) for row in prefilled["rows"]),
+                "a card whose name the export writes otherwise is still offered rows",
+                f"query {prefilled.get('query')!r}, {len(prefilled['rows'])} rows",
+            )
+
         # --- the answer, and the guard that stays standing ---
 
         refusal(
@@ -2689,6 +2710,22 @@ def check_identity_binding(checks: Checks) -> None:
             "sku_unknown",
             "answering a sku the `skus` table has never seen refuses — a review answer "
             "binds to a row the table ALREADY holds, never one it invents",
+        )
+        said = _refusal_text(
+            lambda: capture_server.do_review_answer(
+                60, 1, {"sku": picked["sku"], "condition": picked["condition"], "cid": cid_at(60, 1)}
+            )
+        )
+        sentence = said[1] if said else ""
+        checks.ok(
+            re.search(r"Nothing was (written|changed)", sentence) is not None,
+            "the sku_unknown refusal says that nothing was written",
+            sentence,
+        )
+        checks.ok(
+            re.search(rf"(?<!SKU )\b{picked['sku']}\b", sentence) is None,
+            "the sku_unknown refusal shows no number without saying what it is",
+            sentence,
         )
         checks.ok(
             Store().read().inventory.cards["60/1"].sku is None,
