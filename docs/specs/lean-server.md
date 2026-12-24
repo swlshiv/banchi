@@ -15,7 +15,7 @@ The owner wants the server to take less of the Mac. The plan: the photos the rig
 - **Write.** `server/capture_server.py:do_capture` calls `store/photos.py:write`. The file is `photos/<2 hex>/<cid>.jpg`, outside `captures/` and gitignored (D172, a card is filed by its name; D183, photos are filed by name). Photos are outside the SQLite transaction (`docs/specs/capture-server.md`, rule 3).
 - **Size.** About 1.8 MB each (D89). The corpus is 4.45 GB (`cli/cmd_cards.py`, the `cards photos` header). In this checkout no `photos/` or `captures/` directory exists, so the measure is 0 bytes. The owner's Mac figure is **unmeasured**.
 - **Serve.** `GET /photo/<box>/<index>` (`do_photo`) reads the file and hashes it for an ETag: about 0.6 ms read plus 0.15 ms hash (its docstring). `GET /photo/by-card/<cid>?v=<capture_id>` (`do_photo_by_card_ex`) answers a repeat view with a 304 and no file read. `?crop=card` runs the card finder (`identify/images.py:preview_cut`). One finder runs at a time (`_finder_lock`), and a busy finder answers the whole frame. The crop cache is 48 MB (`PREVIEW_CACHE_BYTES`).
-- **Lane.** `/photo/` and `/assets/` use `PHOTO_SLOTS = 4`, a pool apart from `REQUEST_SLOTS = 4` (DEBT11, a parked writer holds a request slot). The sweep measured 53 req/s at one slot against 12 unbounded. Photo p50 rose from 5 ms to 136 ms under six looping `/orders` readers.
+- **Lane.** `/photo/` and `/assets/` use `PHOTO_SLOTS = 4`, a pool apart from `REQUEST_SLOTS = 4` (DEBT11, a long write keeps its slot). The sweep measured 53 req/s at one slot against 12 unbounded. Photo p50 rose from 5 ms to 136 ms under six looping `/orders` readers.
 - **Reclaim.** `POST /boxes/<box>/photos/reclaim` deletes only sold cards' photos and keeps the digest (D89). No other photo is ever deleted.
 
 ### Where stock images come from
@@ -50,7 +50,7 @@ This comes from code and the records. Nothing here is a new measurement.
 - **Photo bytes: cheap.** About 0.75 ms per full-frame request, and a 304 skips the read. The lane exists to keep this path fast (DEBT11).
 - **Crop: the one named photo hot spot.** `preview_cut` runs the card finder on a cache miss. It is GIL-bound and runs one at a time. Cost per run: unmeasured.
 - **Free reader sweep.** `identify/sweep.py` reads every `captured` photo with the marqo model in a worker process. It reads real photos from disk and takes no request slot. Capture p99 measured 30.5 ms with it on and 30.6 ms with it off. Idle memory is the watcher only (stdlib and sqlite3). Worker CPU and memory: unmeasured.
-- **Heavy reads.** `/pipeline/waiting`, `/boxes`, `/search` and `/capture/sitting` are fixed (section 6, Q7). DEBT11 names `/orders`, `/inventory`, `/boxes`, `/search`, `/pricing`, `/graveyard` and `/pipeline/*` as the GIL-bound reads that wait behind parked writers. A stock image does not change these. They return rows, not photos.
+- **Heavy reads.** `/pipeline/waiting`, `/boxes`, `/search` and `/capture/sitting` are fixed (section 6, Q7). The GIL-bound reads stay out of the photo lane (DEBT11). A stock image does not change these. They return rows, not photos.
 - **Writes.** One SQLite transaction per capture: 2.4 to 2.9 ms from 1,560 to 50,000 cards (D88).
 - **Client request budget.** Reads in flight are capped at 4, and polls at one per 3 s (`app/tests/request-budget.spec.ts`, `docs/specs/efficiency.md`).
 

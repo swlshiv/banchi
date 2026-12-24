@@ -1418,13 +1418,15 @@ def check_failed_fast_forward_names_the_real_branch() -> None:
 
         serve_module.primary_sync = fake_sync(switch_then_fail)
         rig.branch = "claude/park"
-        sup = serve_module.Supervisor(root=rig_root(Path(tmp)), watch=False)
+        root = rig_root(Path(tmp))
+        sup = serve_module.Supervisor(root=root, watch=False)
         still = sup._sync_attempt("claude/park")
         rig.branch = "claude/park"
         rig.holder = (999, "python server/capture_server.py")
         mark = len(rig.out.getvalue())
+        # `do_up` clears an orphan of `REPO_ROOT`: on the real checkout that is the live server.
         with swapped(serve_module, supervisor_pid=lambda *_a: None,
-                     _sweep_orphans=lambda *_a: None):
+                     _sweep_orphans=lambda *_a: None, REPO_ROOT=root):
             serve_module.do_up(argparse.Namespace(restart=False, no_watch=True))
         up_said = rig.out.getvalue()[mark:]
     check(still is None, f"the supervisor reads that the tree is on main (answered {still!r})")

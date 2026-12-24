@@ -471,6 +471,32 @@ test('a raise is named on the row and sent, not refused', async ({ page }) => {
   await expect(page.locator('.pricing-state').first()).toHaveText('Down from $20.00')
 })
 
+/* ON A READ OPENED BY ITS STAMP only a typed price goes, so the release of a row with none never says that it goes out. */
+test('release toast: on a stamped read it says a row goes out only when a typed price rides', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [live({ sku: '8608464', name: 'Dunsparce', asking: '5.0000' }), live({ sku: '8608465', name: 'Wattrel', asking: '5.0000' })],
+  })
+  const typed = page.getByRole('textbox', { name: 'Price for Dunsparce' })
+  await typed.fill('4.00')
+  await typed.press('Tab')
+
+  for (const [name, says] of [
+    ['Dunsparce', 'It goes out with the next send.'],
+    ['Wattrel', 'It is no longer held. It is not in the next send.'],
+  ] as const) {
+    await page.getByRole('button', { name: `Keep ${name} off TCGplayer`, exact: true }).click()
+    await page.getByRole('button', { name: 'Keep it off' }).click()
+    await page.getByRole('button', { name: `Release ${name}`, exact: true }).click()
+    await expect.soft(page.locator('.bn-toast', { hasText: `Released ${name}` }), `the release of ${name}`).toContainText(says)
+  }
+
+  await page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }).click()
+  await expect.poll(() => wire.filter((row) => row.path.includes('/apply')).length).toBe(1)
+  expect((wire.find((row) => row.path.includes('/apply'))?.body as Record<string, unknown>).edits, 'the file carries the typed price alone').toEqual([
+    { sku: '8608464', price: '4.00' },
+  ])
+})
+
 test('the press sends only the rows a hand priced, and carries the revision it read', async ({
   page,
 }) => {
