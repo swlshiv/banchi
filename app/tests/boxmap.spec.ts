@@ -190,7 +190,42 @@ test('a failed map Undo says the map is current only after the re-read', async (
 
   release()
   await expect(page.getByRole('alert')).toContainText('The map shows what the store holds now.')
+  /* The boxes read as before the move, so it was undone: no work list is left to carry out, and no Undo. */
+  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.locator('.shelf-receipt-steps')).toHaveCount(0)
+  await expect(undo).toHaveCount(0)
 })
+
+for (const outcome of ['got no answer and the move stands', 'is refused as already undone'] as const) {
+  test(`a map Undo that ${outcome}: the receipt says what the store holds`, async ({ page }) => {
+    await openShelf(page)
+    await draftOneMove(page)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    const undo = page.getByRole('button', { name: /Undo/ })
+    await expect(undo).toBeVisible()
+    const stands = outcome === 'got no answer and the move stands'
+    await page.route(/\/boxes\/sections\/undo$/, (route) =>
+      stands ? route.abort() : route.fulfill({ status: 409, json: { error: { code: 'move_undone', message: 'That move was already undone.' } } }),
+    )
+    const moved = BOXES.map((entry) => ({ ...entry, content_digest: `moved-${entry.box}` }))
+    let reads = 0
+    await page.route(/\/boxes(\?.*)?$/, (route) => {
+      reads += 1
+      return route.fulfill({ json: { boxes: moved, facets: { games: [], sets: {}, rarities: {} } } })
+    })
+    await undo.click()
+    await expect.poll(() => reads, 'the map reads the boxes again').toBeGreaterThan(0)
+    if (stands) {
+      await expect(page.getByRole('alert')).toContainText('did not confirm the undo')
+      await expect(page.locator('.shelf-receipt')).toContainText('1 change to make.')
+      await expect(undo).toBeVisible()
+    } else {
+      await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(undo).toHaveCount(0)
+    }
+  })
+}
 
 test('a refused Confirm answers inside the viewport, even when the map is taller than the screen', async ({ page }) => {
   const filler = Array.from({ length: 14 }, (_, i) => box(10 + i, `Filler ${i + 1}`, [section(1, null, 20)]))
@@ -256,6 +291,10 @@ test('a Confirm the server fails with a 5xx still re-reads the shelf', async ({ 
   await page.getByRole('button', { name: 'Confirm' }).click()
   await expect.poll(() => posts, 'the Confirm reached the server').toBe(1)
   await expect.poll(() => reads, { message: 'the Confirm that failed with a 5xx is followed by a shelf read: no GET /boxes reached the server after it' }).toBeGreaterThan(before)
+  /* It may have saved: the words say it is not confirmed, and the draft is gone, so it is not sent a second time. */
+  await expect(page.getByRole('alert')).toContainText('did not confirm the layout')
+  await expect(page.getByRole('alert')).not.toContainText('did not save')
+  await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0)
 })
 
 /* THE GRIP IS A DRAG HANDLE: a real pointer drag from "Drag section <name> of <box>" onto a slot
