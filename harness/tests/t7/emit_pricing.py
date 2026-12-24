@@ -29,7 +29,7 @@ from unittest import mock
 from harness.tests import Checks
 from cli import cmd_emit, cmd_reconcile, runs
 from identify import cost
-from pipeline import corpus, join, merge, pricing, selection, tcgcsv
+from pipeline import corpus, join, merge, pricing, selection, suggest, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
 # `readings` above is already `pipeline.readings` — the walk. This is the store-side
@@ -4712,7 +4712,8 @@ def check_rule_saved_after_join_is_the_worklist_price(checks: Checks) -> None:
 
 def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
     """A rule on TCG Low cannot price a card whose Low is blank. That card stays behind and is named,
-    and the other card goes."""
+    and the other card goes. The roster then owes its price, so Home's tile and line name the same card. A typed
+    price, a hold, a kept tick or a send before the rule changed leaves nothing owed."""
     from cli import __main__ as entry
 
     checks.note("")
@@ -4732,6 +4733,46 @@ def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
         checks.equal((code, sorted(row[tcgcsv.SKU_COLUMN] for row in rows)), (0, [ARTICUNO_SKU]),
                      "the card the rule can price goes, and the other has no row")
         checks.ok("Dunsparce" in console, "the card left behind is named", console[-800:])
+
+        work = pipeline_routes.do_pipeline_worklist([])
+        left = work["roster"][0]
+        checks.equal(left["owed"], [{"code": "needs_price", "count": 1}],
+                     "the others gone, the roster owes a price for the card the rule cannot price")
+        checks.equal(left["owes"], ["1 card needs a price"], "and never says that card has no market price")
+        try:
+            home = _m_home({"left": {"pricing": work, "book": pipeline_routes.do_pricing_corpus().get("corpus") or {}}})
+        except _ToolchainMissing:
+            checks.skip("t7-rule-cannot-price-no-node-modules", "app/node_modules missing, run make worktree-setup")
+        else:
+            checks.equal(home["left"]["tile"], "run to price", "Home's Pricing tile names a run to price")
+            checks.ok("price 1 card" in home["left"]["line"]["text"], "as Home's line does", str(home["left"]["line"]))
+
+        for label, value in (("a typed price", "3.00"), ("a hold", {"withheld": "keeping"})):
+            book = corpus.Corpus.read()
+            book.answers[DUNSPARCE_SKU] = corpus.Answer(value=value)
+            book.write()
+            checks.equal(pipeline_routes.do_pipeline_worklist([])["roster"][0]["owed"], [], f"{label}: nothing is owed")
+        book = corpus.Corpus.read()
+        del book.answers[DUNSPARCE_SKU]
+        book.write()
+
+        # The listing's suggestion is scripted: a kept tick needs one, and which trigger made it is not this case.
+        pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+        suggested = {"sku": DUNSPARCE_SKU, "group": "needs_you", "source": suggest.SOURCE, "price": "2.06"}
+        with mock.patch.object(pipeline_routes, "_live_wire", return_value=[suggested]):
+            ticked = pipeline_routes.do_pipeline_worklist([])
+        checks.equal([one["ticked"] for one in ticked["live"]], [True], "precondition: the kept tick holds")
+        checks.equal(ticked["roster"][0]["owed"], [], "a kept tick: nothing is owed")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS, low={DUNSPARCE_SKU: ""})
+        _set_policy(rule="markup:15", basis="market", sub_threshold="floor")
+        command(checks, "emit", str(run_dir.directory))
+        _set_policy(basis="low")
+        checks.equal(len(tcgcsv.read_export(run_dir.path(runs.IMPORT_MERGED)).rows), 2,
+                     "precondition: both cards went before the rule changed")
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(work["roster"][0]["owed"], [], "sent before the rule changed to TCG Low: nothing is owed")
 
 
 def check_batch_floor_refusal_says_why(checks: Checks) -> None:
