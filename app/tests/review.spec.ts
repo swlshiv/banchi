@@ -1946,6 +1946,7 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
   const spends = await spendRoute(page, { cards: 2 })
   await open(page)
   await expect(press(page)).toContainText(/Read the 2 left/i)
+  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText('held by a run')
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'only the cards the sweep named as waiting for a paid look').toEqual(['9/4', '9/5'])
@@ -1963,6 +1964,7 @@ test('the press counts and sends only the cards no run holds', async ({ page }) 
 
   await expect(press(page)).toContainText(/Read the 2 left/i)
   await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('5')
+  await expect(page.locator('.review-band-health'), 'the line says why the press counts fewer than the figure').toContainText('3 held by a run')
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'the held cards are not sent').toEqual(['9/4', '9/5'])
@@ -1977,6 +1979,7 @@ test('while a run holds every waiting card, the band offers no press that sends 
 
   await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('3')
   await expect(page.locator('.review-band-read:enabled')).toHaveCount(0)
+  await expect(page.locator('.review-band-health'), 'the line says why there is no press').toContainText('3 held by a run')
 })
 
 /* AFTER A SPEND THE BAND STOPS OFFERING THOSE CARDS. The run claimed them, so the server's
