@@ -284,7 +284,7 @@
 .revenue-mix-split span:first-child { background: var(--bn-accent); }
 .revenue-mix-split span + span { background: var(--bn-ink-4); }
 /* "Finish not recorded" is data, so its fill reaches 3:1 on the card and stands apart from Normal's. */
-.revenue-mix-split span + span + span { background: var(--bn-ink-2); }
+.revenue-mix-split span + span + span { background: var(--bn-ink-3); }
 .revenue-mix-legend {
   display: flex;
   justify-content: space-between;
