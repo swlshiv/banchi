@@ -99,7 +99,7 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
 | Place | First wins |
 |---|---|
 | Read view line | held send, failed press, this press's result, failed new read, this read's check result, reading, closed, says text |
-| Send card and stale bar, free end | "Could not read your last sends", then every failed check result not yet dismissed as one, else the good ones |
+| Send card and stale bar, free end | "Could not read your last sends", then every check result with a card that did not go live, or a warning, not yet dismissed, as one, else the good ones |
 | Read line | failed Read Again, then the read's words |
 
 ## For the builder
@@ -115,7 +115,9 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
   say "no price live".
 - **"Dismiss" is a new write.** It needs a re-read after it, and the dismissal stored on the server.
   An all-live line also leaves after 24 hours, as other checked sends do. A result with a card
-  left out is not all live, and it stays until Dismiss.
+  left out or refused is not all live. It counts and lists that card, whatever else it says. It
+  leaves at Dismiss, or once every card of it is priced again and no Staged upload or unread send
+  remains.
 - **The press result needs its own state.** `setApplied(null)` runs when `pushable` changes. Keep the
   result until the next typed price or a new read.
 - **Apply's refusals must come back as data**, per card with a code. `app/src/types.ts`
