@@ -524,6 +524,19 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-primary[data-busy='true']::after, .bn-btn-danger-solid[data-busy='true']::after { color: var(--bn-on-accent); }
 @keyframes bn-spin { to { transform: rotate(360deg); } }
 
+/* RUNNING, AND THE WORDS STAY (`busy="labeled"`). The ring stands where the icon was, at the icon's size, so the button
+   keeps its box. It takes the label's color and is drawn at full strength, disabled or not. */
+.bn-btn[data-busy='labeled'] { pointer-events: none; }
+.bn-btn[data-busy='labeled']:disabled, .bn-btn[data-busy='labeled'][aria-disabled='true'] { opacity: 1; }
+.bn-btn-ring {
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: bn-spin var(--bn-t-spin) var(--bn-ease-linear) infinite;
+}
+
 /* A PRESS TAKEN AND QUEUED BEHIND ANOTHER WRITE (`busy="queued"`). It is its own value, so the ring rules above
    (`[data-busy='true']`) never match it. The face keeps its label at full strength and its own paint: it is not
    running and not disabled. `aria-disabled` would paint the disabled opacity, so it is put back to 1. A press on it is
