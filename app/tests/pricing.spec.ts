@@ -1594,6 +1594,7 @@ test('what the double-send guard held back is named, card by card', async ({ pag
   const trimmed = sendSummary({
     trimmed: [{ sku: '8608459', name: 'Dunsparce', live: 2, on_hand: 3, would: 3, goes: 1 }],
     trimmed_copies: 2,
+    disputed: ['Kled'],
   })
   const wire = await open(page, {
     send: () => ({ status: 200, body: { send: trimmed, console: '' } }),
@@ -1605,6 +1606,7 @@ test('what the double-send guard held back is named, card by card', async ({ pag
   await expect(held).toContainText('2 copies held back: TCGplayer already had them.')
   await expect(held).toContainText('Dunsparce')
   await expect(held).toContainText('2 of 3 already live')
+  await expect(page.getByText('Not sent: Kled. The name read from its photo does not match the listing.'), 'a card held for its read is named').toBeVisible()
 })
 
 /* ROUND 5, THE MIXED SEND (the owner's ruling, 2026-09-24: "Allow mixed"). One press lists new
@@ -11430,6 +11432,11 @@ test('one price: a row the rule cannot price says it has no price, stays behind,
   })
   const row = page.locator('.pricing-row', { has: page.getByRole('textbox', { name: 'Price for Charmander', exact: true }) })
   await expect(row, 'the row says it has no price').toContainText(/no price/i)
+  await expect.soft(sendFigures(page), 'the bar counts the card left behind').toContainText('1 card needs a price, not in this send')
+  await sendFigures(page).locator('.pricing-figures-parts').getByRole('button', { name: 'Price Them' }).click()
+  await expect(page.locator('.pricing-row'), 'Price Them shows the rows the bar counted').toHaveCount(1)
+  await expect(row).toHaveCount(1)
+  await expect(page.getByText(/filtered by No price yet/), 'the list says what narrowed it').toBeVisible()
   await sendByClass(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const body = sentBody(wire) as SentMoves
@@ -11464,20 +11471,104 @@ for (const [how, saved, press] of [
       live: (seen) => [listing('9000101', 'Mew', 'suggested', '3.40', after(seen) ? '3.80' : '4.00')],
     })
     await answerSavedCorpus(page, wire)
+    /* THE FIRST READ AFTER THE SAVE IS HELD, THEN FAILS: until a read lands, the fields still show the old rule's figures. */
+    let answerRead = () => {}
+    const readHeld = new Promise<void>((resolve) => (answerRead = resolve))
+    let broken = true
+    await page.route(/\/pipeline\/pricing/, async (route) => {
+      if (!broken || !after(wire)) return route.fallback()
+      await readHeld
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'failed', message: 'The server said no.' } }) })
+    })
     const mew = listGroup(page, 'Suggested Changes').getByRole('textbox', { name: 'Price for Mew', exact: true })
     const fresh = page.getByRole('textbox', { name: /^Price for Articuno/ })
+    const file = sendFigures(page).getByRole('button', { name: 'Write the file' })
+    const offLine = sendFigures(page).getByText('Could not read your new prices, so Send is off.')
     await expect(mew, 'before the save, the suggestion at the old rule').toHaveValue('4.00')
     await expect(fresh).toHaveValue('22.03')
 
     await page.getByRole('button', { name: 'Change', exact: true }).click()
     await press(page.getByRole('dialog', { name: 'Pricing rule' }))
     await expect.poll(() => sentPolicy(wire).rule).toBe(saved)
+    await page.keyboard.press('Escape')
+
+    await expect(sendByClass(page), 'Send is off while the new figures are being read').toBeDisabled()
+    await expect(file, 'the file is off while the new figures are being read').toBeDisabled()
+    answerRead()
+    await expect(offLine, 'a read that failed says why Send is off').toBeVisible()
+    await expect(sendByClass(page), 'Send stays off after the failed read').toBeDisabled()
+    await expect(file, 'the file stays off after the failed read').toBeDisabled()
+    broken = false
+    await sendFigures(page).getByRole('button', { name: 'Try Again' }).click()
 
     await expect(fresh, 'the new copy takes the figure at the saved rule').toHaveValue('25.33')
     await expect(mew, 'the live suggestion takes it too, in the same group').toHaveValue('3.80')
-    await page.keyboard.press('Escape')
+    await expect(offLine, 'the line goes once the figures are read').toHaveCount(0)
+    await expect(file, 'the file is on again').toBeEnabled()
     await sendByClass(page).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     expect((sentBody(wire).prices ?? []).map((one) => [one.sku, one.price]), 'the send carries the new suggestion').toEqual([['9000101', '3.80']])
   })
 }
+
+/* A CARD HELD FOR A DISPUTED READ IS NO DEAD END. With nothing else ready, Send stays on while the card is not yet in Review: the refused
+ * send is what puts it there, and the row then says to answer it. */
+test('one price: a disputed card keeps Send on until the refused send puts it in Review, and the row says the next step', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const held = 'Held back: the name read from the photo does not match this card.'
+  const wire = await open(page, {
+    skus: (seen) => {
+      const queued = sendPosts(seen).length > 0
+      const next = queued ? 'Answer it in Review.' : 'Press Send to put it in Review.'
+      return [{ ...sku({ add_to_quantity: 0, at_cap: true, nothing_to_add: `${held} ${next}` }), held_to_queue: !queued }]
+    },
+    send: () => ({ status: 409, code: 'nothing_to_send' }),
+  })
+  await expect(page.getByText(`${held} Press Send to put it in Review.`)).toBeVisible()
+  await expect(sendByClass(page), 'Send is on for a card it has yet to put in Review').toBeEnabled()
+  await sendByClass(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await expect(page.getByText(`${held} Answer it in Review.`), 'the row says where to answer it').toBeVisible()
+  await expect(sendByClass(page), 'with the card in Review, there is nothing to send').toBeDisabled()
+})
+
+/* A SAVE THE SERVER FAILED MAY STILL BE WRITTEN, so the save after it is measured against that one too: a press back to the old rule reads
+ * the figures again, and Send waits for that read. */
+test('rule save after a failed save: a press back to the old rule keeps Send off until the figures are read', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, { decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} } })
+  await answerSavedCorpus(page, wire)
+  let puts = 0
+  await page.route(/(?<!pipeline)\/pricing$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    puts += 1
+    if (puts > 1) return route.fallback()
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'failed', message: 'The server said no.' } }) })
+  })
+  let answerRead = () => {}
+  const readHeld = new Promise<void>((resolve) => (answerRead = resolve))
+  let holding = false
+  let asked = 0
+  await page.route(/\/pipeline\/pricing/, async (route) => {
+    asked += 1
+    if (holding) await readHeld
+    await route.fallback()
+  })
+  const press = async (name: RegExp) => {
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Pricing rule' }).getByRole('button', { name }).click()
+    await page.keyboard.press('Escape')
+  }
+  await expect(sendByClass(page)).toBeEnabled()
+  const before = asked
+
+  await press(/^Market −5%/)
+  await expect.poll(() => asked, 'the failed save reads the rows').toBeGreaterThan(before)
+  await expect(sendByClass(page), 'that read landed, so Send is on').toBeEnabled()
+  holding = true
+  await press(/^Match market/)
+  await expect.poll(() => puts).toBe(2)
+  await expect(sendByClass(page), 'Send waits for the figures at the rule pressed back').toBeDisabled()
+  answerRead()
+  await expect(sendByClass(page), 'the read landed, so Send is on').toBeEnabled()
+})

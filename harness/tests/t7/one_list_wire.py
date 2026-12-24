@@ -1482,6 +1482,10 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
     """A card whose newer read disputes its matched row is left out of a send. So the worklist
     offers none of its copies as ready, and the send's own answer names it (its console aside).
     The undisputed card beside it goes: the control.
+
+    The row also says the next step, and its run stays listed while the card waits: before a send
+    the step is Send, which writes the Review entry, and after it the step is Review. A question a
+    person closed asks for nothing more.
     """
     checks.note("")
     checks.note("SEND, A DISPUTED CARD — out of the ready count, and named on the receipt")
@@ -1494,6 +1498,16 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
                     master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
                 )
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+            held = "Held back: the name read from the photo does not match this card."
+
+            def waiting() -> tuple:
+                work = pipeline_routes.do_pipeline_worklist([])
+                row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+                listed = [one["open"] for one in work["roster"] if one["run"] == run_dir.name]
+                return row.get("nothing_to_add"), row.get("held_to_queue"), listed
+
+            checks.equal(waiting()[:2], (f"{held} Press Send to put it in Review.", True),
+                         "before a send, the row says Send puts the card in Review, and Send has it to queue")
             answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
             checks.equal((_pushed(ARTICUNO_SKU), _pushed(DUNSPARCE_SKU)), (1, 0),
                          "precondition: the undisputed card went and the disputed one did not")
@@ -1502,6 +1516,25 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
             ready = sum(row["add_to_quantity"] for row in pipeline_routes.do_pipeline_worklist([])["skus"]
                         if row["sku"] == DUNSPARCE_SKU)
             checks.equal(ready, 0, "the held-back card's copy is not offered as ready")
+            checks.equal(waiting(), (f"{held} Answer it in Review.", False, [True]),
+                         "after the send, the row says to answer it in Review, and its run stays listed")
+
+            with Store().write() as writable:
+                writable.review.entries[master.position_key(3, 2)].cleared_by_human = True
+            checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
+                          if one["run"] == run_dir.name], [False],
+                         "a question a person closed holds no run on the list")
+            named = pipeline_routes.do_pipeline_worklist([run_dir.name])["skus"]
+            row = next((one for one in named if one["sku"] == DUNSPARCE_SKU), {})
+            checks.equal((row.get("nothing_to_add"), row.get("held_to_queue")), (held, False),
+                         "a closed question's row says only why the card is held")
+
+            with Store().write() as writable:
+                writable.review.entries[master.position_key(3, 2)].cleared_by_human = False
+                writable.inventory.set_state(master.position_key(3, 2), master.SOLD)
+            checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
+                          if one["run"] == run_dir.name], [False],
+                         "a sold card with its question still open holds no run on the list")
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:

@@ -4736,7 +4736,8 @@ def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
 
 def check_batch_floor_refusal_says_why(checks: Checks) -> None:
     """A send over two batches priced at different floors is refused. The screen's sentence names the
-    floor and the batch that differs, never only the console's last line."""
+    floor and the batch that differs, never only the console's last line. It says to send a batch on
+    its own only where that works: every other batch takes the store's floor."""
     from cli import __main__ as entry
 
     checks.note("")
@@ -4752,11 +4753,39 @@ def check_batch_floor_refusal_says_why(checks: Checks) -> None:
         checks.equal(code, 1, "precondition: the two floors refuse the send")
         sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
         checks.ok("floor" in sentence.lower(), "the sentence names the setting that differs", sentence)
-        checks.ok(second.directory.name in sentence or "Box 4" in sentence,
-                  "the sentence names the batch whose floor differs", sentence)
+        place = join.said_place(Store().read().inventory, 4)
+        checks.ok(f"The floor for {place} differs" in sentence,
+                  "the sentence names the batch whose floor differs, by its shown name", sentence)
         checks.ok("nothing was sent" in sentence.lower(), "the sentence says nothing was sent", sentence)
         for never in ("REFUSING", "emit them separately", "no longer in the store", "`threshold`"):
             checks.ok(never not in sentence, f"the sentence never says {never!r}", sentence)
+
+    def refused(floors: Dict[int, str]) -> Tuple[str, Dict[int, str]]:
+        """One batch a box, with its own floor where `floors` names one: the sentence, and each box's shown name."""
+        with isolated_home():
+            made = {box: seam_run(checks, [(box, 1, "Dunsparce", "120", "normal")])[0] for box in floors}
+            _set_policy(threshold="0.49", sub_threshold="floor",
+                        per_run={made[box].directory.name: {"threshold": floor}
+                                 for box, floor in floors.items() if floor})
+            with quiet() as said:
+                code = entry.main(["emit", *(str(one.directory) for one in made.values())])
+            checks.equal(code, 1, f"precondition: floors {floors} refuse the send")
+            names = {box: join.said_place(Store().read().inventory, box) for box in made}
+            return str(send_routes._empty_send_refusal(said.getvalue(), [], "sent", code)), names
+
+    sentence, names = refused({3: "1.00", 4: "3.00"})
+    checks.ok("on its own" not in sentence,
+              "two batches with their own floors: neither is offered to go on its own", sentence)
+    checks.ok(f"$1.00 for {names[3]}" in sentence and f"$3.00 for {names[4]}" in sentence,
+              "two batches with their own floors: each floor is named with its batch", sentence)
+    checks.ok("one batch at a time" in sentence,
+              "two batches with their own floors: the next step is one batch at a time", sentence)
+
+    sentence, names = refused({3: "0.49", 4: "3.00", 5: ""})
+    checks.ok(names[3] not in sentence,
+              "a batch whose own floor is the store's is not named as differing", sentence)
+    checks.ok(f"send {names[4]} on its own" in sentence,
+              "the one batch that differs is offered to go on its own", sentence)
 
 
 def check_send_matrix(checks: Checks) -> None:
