@@ -547,39 +547,73 @@ for (const [what, note] of [
   })
 }
 
-test('a press that joins a running refresh takes the listings that refresh already read', async ({ page }) => {
-  /* `started: false`: the run was under way, and its listings step had ended before the press. */
-  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, CATALOG_FAILED) }, false)
-  const wire = await open(page)
-  await fetchPress(page).click()
+/* What `_refresh_worker` writes for a run that died. */
+const DEATH =
+  'The store could not finish the refresh because the store reported a problem. Try again, and if it repeats, restart the app on the Mac.'
+const DIED = { refresh: { at: LATER, ok: false, message: DEATH } }
 
-  await expect.poll(() => wire.length, { message: 'the joined run read the listings, and the press dropped them' }).toBe(1)
-  expect((wire[0]?.body as { fetched?: string }).fetched).toBe(OLD_FILE)
-})
+/* A joined run (`started: false`) keeps the file it read before the press, a later step that failed or died
+   notwithstanding. `at` is the note's listings time after the wait. */
+for (const [what, note, file] of [
+  ['a later step failed', refreshNote(EARLIER, OLD_FILE, CATALOG_FAILED), OLD_FILE],
+  ['it read the listings during the wait and then died', refreshNote(LATER, FRESH_FILE, DIED), FRESH_FILE],
+] as const) {
+  test(`a press that joins a running refresh takes the listings that refresh read, when ${what}`, async ({ page }) => {
+    await liveRead(page, { state: 'failed', note }, false)
+    const wire = await open(page)
+    await fetchPress(page).click()
 
-test('a skipped live read says another refresh is running, and compares nothing', async ({ page }) => {
-  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, {}, { skipped: SKIPPED }) })
-  const wire = await open(page)
-  await fetchPress(page).click()
+    await expect.poll(() => wire.length, { message: 'the joined run read the listings, and the press dropped them' }).toBe(1)
+    expect((wire[0]?.body as { fetched?: string }).fetched).toBe(file)
+  })
+}
 
-  await expect(panel(page)).toContainText('another refresh is running')
-  await expect(panel(page)).not.toContainText(APP_PROBLEM)
-  expect(wire, 'the earlier run\'s file was compared').toEqual([])
-})
+const SKIP_SAID = 'The live listings were not read because another refresh is running. Try again when it ends.'
+/** No server sent the live read's own sentences. */
+const serverSaid = (page: Page) => panel(page).getByText('What the server said')
 
-test('a refresh that died before reading says so, and never compares the earlier file', async ({ page }) => {
-  /* The sentence `_refresh_worker` writes for a run that died. */
-  const message =
-    'The store could not finish the refresh because the store reported a problem. Try again, and if it repeats, restart the app on the Mac.'
-  const died = { refresh: { at: LATER, ok: false, message } }
-  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, died) })
-  const wire = await open(page)
-  await fetchPress(page).click()
+/* The skip reaches the press in the note, or only on the server's state once the lock holder dropped the note.
+   A joined run that was turned away, or died, has no read of its own: its note still holds an earlier file. */
+const UNREAD: readonly { what: string; started: boolean; after: { state: string; note: unknown; skipped?: unknown }; says: string }[] = [
+  { what: 'a skipped live read', started: true, after: { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, {}, { skipped: SKIPPED }) }, says: SKIP_SAID },
+  {
+    what: 'a skipped live read whose note the lock holder dropped',
+    started: true,
+    after: { state: 'failed', note: refreshNote(EARLIER, OLD_FILE), skipped: SKIPPED },
+    says: SKIP_SAID,
+  },
+  {
+    what: 'a joined run that was turned away',
+    started: false,
+    after: { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, {}, { skipped: SKIPPED }) },
+    says: SKIP_SAID,
+  },
+  {
+    what: 'a refresh that died before reading',
+    started: true,
+    after: { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, DIED) },
+    says: `The live listings were not read. ${DEATH}`,
+  },
+  {
+    what: 'a joined run that died before reading',
+    started: false,
+    after: { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, DIED) },
+    says: `The live listings were not read. ${DEATH}`,
+  },
+]
 
-  await expect(panel(page).locator('.bn-notice')).toContainText(`The live listings were not read. ${message}`)
-  await expect(panel(page)).not.toContainText(APP_PROBLEM)
-  expect(wire, 'the earlier run\'s file was compared').toEqual([])
-})
+for (const { what, started, after, says } of UNREAD) {
+  test(`${what} says so, and never compares the earlier file`, async ({ page }) => {
+    await liveRead(page, after, started)
+    const wire = await open(page)
+    await fetchPress(page).click()
+
+    await expect(panel(page).locator('.bn-notice')).toContainText(says)
+    await expect(panel(page)).not.toContainText(APP_PROBLEM)
+    await expect(serverSaid(page), 'the app\'s own sentence is shown as the server\'s').toHaveCount(0)
+    expect(wire, 'the earlier run\'s file was compared').toEqual([])
+  })
+}
 
 test('a refused listings read shows the server\'s own sentence', async ({ page }) => {
   const refused = { at: LATER, ok: false, code: 'tcg_unreachable', message: 'TCGplayer did not answer.' }
@@ -591,6 +625,7 @@ test('a refused listings read shows the server\'s own sentence', async ({ page }
   await fetchPress(page).click()
 
   await expect(panel(page).locator('.bn-notice')).toContainText('TCGplayer did not answer.')
+  await expect(serverSaid(page), 'a refusal the server sent keeps its disclosure').toHaveCount(1)
   expect(wire).toEqual([])
 })
 
@@ -607,11 +642,12 @@ test('a live read still running after ten minutes says so', async ({ page }) => 
 
   await expect(panel(page).locator('.bn-notice')).toContainText('still being read', { timeout: 30_000 })
   await expect(panel(page)).not.toContainText(APP_PROBLEM)
+  await expect(serverSaid(page), 'the app\'s own sentence is shown as the server\'s').toHaveCount(0)
   expect(wire).toEqual([])
 })
 
-/* A COPY THAT DID NOT HAPPEN SAYS SO, on top of the sheet it was pressed in. A plain-http address has no
-   clipboard at all, and a browser can refuse the one it has. */
+/* A COPY THAT DID NOT HAPPEN SAYS SO in the log's own head, on top of the sheet and over no button. A plain-http
+   address has no clipboard at all, and a browser can refuse the one it has. */
 async function clipboard(page: Page, state: 'works' | 'refuses' | 'absent') {
   await page.addInitScript((state) => {
     const writeText = () =>
@@ -624,6 +660,8 @@ const said = (page: Page) => page.locator('.bn-toast:visible, [role="alert"]:vis
 
 for (const state of ['refuses', 'absent'] as const) {
   test(`Copy on a run log says it failed when the clipboard ${state === 'absent' ? 'is absent' : 'refuses'}`, async ({ page }) => {
+    /* One state at each width: the head is narrower at 820. */
+    await setViewport(page, { width: state === 'absent' ? 1440 : 820, height: 900 })
     await clipboard(page, state)
     await open(page)
     await pick(page)
@@ -640,6 +678,22 @@ for (const state of ['refuses', 'absent'] as const) {
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
     })
     expect(onTop, 'the words are behind the sheet').toBe(true)
+
+    await copy.click()
+    const words = panel(page).locator('.runslog').getByRole('alert')
+    await expect(words, 'the failure is not said in the head of the log that was pressed').toHaveText('Not copied. Select the text by hand.')
+    await expect(said(page), 'a second press stacked a second message').toHaveCount(1)
+    const covered = await words.evaluate((el) => {
+      const a = el.getBoundingClientRect()
+      /* The sheet's own buttons: the page behind it is covered by the sheet, not by these words. */
+      return [...el.closest('[role="dialog"]')!.querySelectorAll('button')]
+        .filter((button) => {
+          const b = button.getBoundingClientRect()
+          return b.width > 0 && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+        })
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent)
+    })
+    expect(covered, 'the words lie over a button').toEqual([])
   })
 }
 

@@ -1992,10 +1992,23 @@ test('Background Match: a failed first read shows Unavailable, a press re-reads,
     if (failing) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"boom","message":"no"}}' })
     return route.fallback()
   })
+  /* The narrow rig card, where the word has the least room. */
+  await setViewport(page, { width: 820, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/#/capture')
   const row = page.getByRole('switch', { name: /Background Match/ })
   await expect(row).toContainText('Unavailable')
   await expect(row).toBeEnabled()
+  await settleFonts(page)
+  /* The word is end-aligned, so a clip takes its START, which no scroll width counts. */
+  const cut = await row.locator('.capture-val').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const word = range.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    return Math.max(box.left - word.left, word.right - box.right)
+  })
+  expect(cut, 'pixels of "Unavailable" cut off').toBeLessThanOrEqual(0.5)
   failing = false
   const before = reads
   await row.click()
