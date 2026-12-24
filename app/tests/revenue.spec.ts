@@ -1585,6 +1585,7 @@ test('the Breakdown\'s Normal figure leaves out what the view hides', async ({ p
   await expect(normal, 'Singles: the plain single alone').toContainText('$5.00')
 
   await open(page, '?period=all&view=all')
+  await expect(page.locator('main.revenue'), 'All: the sealed line is listed').toContainText('Booster Box')
   await expect(normal, 'All: the sealed $100.00 is not Normal').toContainText('$5.00')
   await expect(page.locator('.revenue-mix-split'), 'and the bar says the same').toHaveAttribute('aria-label', 'Foil $10.00, normal $5.00')
 
