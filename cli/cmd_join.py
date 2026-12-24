@@ -281,7 +281,8 @@ def _bind_matched(writable, resolved) -> list:
 def standing_audit(held) -> frozenset:
     """The `match audit` warnings no join and no queue refresh may release: only a person's answer
     does, or the card being filed as the product the free reader picked (it was corrected another
-    way). `held` is a store snapshot or the open writable session."""
+    way). A re-shoot drops one itself, with the photograph it was about (`do_reshoot`). `held` is a
+    store snapshot or the open writable session."""
     from cli import cmd_match  # lazy: cmd_match imports this module
 
     cards, rows = held.inventory.cards, held.skus.entries

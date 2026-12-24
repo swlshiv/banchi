@@ -27,6 +27,8 @@ import shutil
 import signal
 import sqlite3
 import time
+from dataclasses import replace
+from functools import partial
 from typing import Callable, Dict, Optional
 
 from pathlib import Path
@@ -183,13 +185,17 @@ class _Session:
             self.keys, self.fresh, self.recover = [], True, False
         return self.run
 
+    def close(self) -> None:
+        """Leave the open run as it stands: the next cards get a run of their own."""
+        self.run, self.keys, self.fresh, self.recover = None, [], False, False
+
     def leave_joined(self) -> None:
         """A chunk that cannot price names its cards into an UNJOINED run: a joined run's priced
         cards would otherwise leave the worklist the moment an unjoined card joined them."""
         if self.run is not None:
             self.run.refresh()  # a press may have joined it since this worker last wrote it
         if self.run is not None and self.run.manifest.get("joined"):
-            self.run, self.keys, self.recover = None, [], False
+            self.close()
 
     def drop_empty_run(self) -> None:
         """A run this worker created and never joined a card into (every prep aborted) is
@@ -228,6 +234,11 @@ def _export_for(game: str, *, fresh: bool = False):
         if note is not None and pipeline_routes._covers(note, scope):
             return path
     return None
+
+
+def _from_today(wanted) -> bool:
+    """Every one of these games holds an export a press would reuse, so their cards can be priced."""
+    return all(_export_for(game, fresh=True) is not None for game in wanted)
 
 
 def _still_here(inventory, card) -> bool:
@@ -321,9 +332,16 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
     if adopt:
         session.resume(store)
         wanted = {str(meta[r.key][0].game or games.DEFAULT_GAME) for r in results if r.accepted}
-        if session.recover:
+        if session.keys and (wanted or session.recover):
             cards = store.read().inventory.cards
-            wanted |= {str(cards[k].game or games.DEFAULT_GAME) for k in session.keys}
+            # A card since deleted or sent back to be read is not the run's to join.
+            session.keys = [k for k in session.keys if k in cards and cards[k].state != "captured"]
+            # THE JOIN WALKS THE RUN'S CARDS TOO, so their games need an export as the new cards' do.
+            held = {str(cards[k].game or games.DEFAULT_GAME) for k in session.keys}
+            if wanted and _from_today(wanted) and not _from_today(held):
+                session.close()  # another game's old export does not hold these cards back
+            else:
+                wanted |= held
         for game in wanted:
             if (path := _export_for(game)) is not None:
                 paths[game] = path
@@ -351,11 +369,24 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
             adopted = _adopt(snap, ready, meta, paths, session, rehearsal=True)
             if priced and (adopted or session.recover):
                 run = session.open_run()
-                resolved = resolve.load_from_store(
-                    run, session.keys + adopted, paths, threshold=threshold,
-                    rule=pricing.MATCH, basis=pricing.BASIS_MARKET, review_below=routing.CONFIDENCE_LOW,
-                    snapshot=snap, export_cache=session.parsed,
+                join_over = partial(
+                    resolve.load_from_store, exports=paths, threshold=threshold, rule=pricing.MATCH,
+                    basis=pricing.BASIS_MARKET, review_below=routing.CONFIDENCE_LOW, snapshot=snap,
+                    export_cache=session.parsed,
                 )
+                try:
+                    resolved = join_over(run, session.keys + adopted)
+                except Exception:
+                    if not session.keys:
+                        raise
+                    # A CARD THE RUN ALREADY HOLDS CAN STOP THE JOIN, AND THAT IS NOT THE NEW CARDS'
+                    # FAULT: they are joined alone, into a run of their own. A raise here is theirs.
+                    alone = join_over(run, adopted) if adopted else None
+                    session.close()
+                    if alone is not None:
+                        run = session.open_run()
+                        resolved = replace(alone, run=run)
+            if resolved is not None:
                 book, _added, _written, choice = cmd_join.seed_corpus(run, resolved, write=False)
                 skus_snap = store.read().skus
                 for game_join in resolved.joins.values():
@@ -678,7 +709,7 @@ def _audit_locked(say, write: bool) -> int:
                     now = writable.inventory.aimed_card(card.box, card.index, card.cid)
                 except master.AimRefused:
                     continue
-                if (now.state in master.TERMINAL_STATES
+                if (now.state in master.TERMINAL_STATES or now.capture_id != card.capture_id
                         or (now.read_name, now.read_number) != (card.read_name, card.read_number)
                         or result.key in writable.review.entries):
                     continue  # changed since the read: the answer is about another card or photograph

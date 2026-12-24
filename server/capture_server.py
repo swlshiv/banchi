@@ -11376,6 +11376,14 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         if held is not None and held.engine == cache_mod.ENGINE_MATCHER and not held.cleared_by_human:
             del snapshot.cache.entries[key]
 
+        # A MATCH AUDIT WARNING IS ABOUT THE OLD PHOTOGRAPH, and no join releases it
+        # (`cmd_join.standing_audit`), so it goes with the bytes. An answered one stays.
+        if capture_id != previous_capture_id:
+            for queue in (snapshot.review, snapshot.parked):
+                warned = queue.entries.get(key)
+                if warned is not None and warned.reason == routing.FREE_READER_DISAGREES and not warned.cleared_by_human:
+                    del queue.entries[key]
+
         # The caller's own integers, exactly as `_card_row` renders from them: the record
         # was found under their key, and they have already matched (\\d+)/(\\d+) in the
         # route, while the stored fields may be strings `Inventory.parse` never coerced.
