@@ -1115,7 +1115,7 @@ export function Fulfillment() {
           }
           open = card
           if (watch === 'unsaid') unsaid = card
-          kept.push({ card, watch: watch === 'unsaid' ? 'said' : 'over' })
+          kept.push({ card, watch: 'said' })
         }
         lost.current = kept
         const last = sold.pop()
