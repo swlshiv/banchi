@@ -3442,7 +3442,7 @@ def _check_bought_ways_out(checks: Checks) -> None:
         _bought_run(checks, 1)
         _open_order(ARTICUNO_SKU, 1, _WAY_ORDER, _ORDERED_BEFORE, _IN_TRANSIT)
         capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
-        checks.equal(figures(), (2, 3, 0), "control: a copy marked sold by hand is not held a second time")
+        checks.equal(figures(), (2, 3, 0), "bought: a copy marked sold by hand is taken off once, neither held nor offered twice")
 
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:
