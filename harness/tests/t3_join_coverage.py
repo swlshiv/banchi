@@ -3759,6 +3759,65 @@ def _check_widen_scoped_to_named_reasons(c: Checks) -> None:
             "gate must never break even though today's ladder cannot drive it red",
         )
 
+    riftbound = join.Catalog.from_export(tcgcsv.read_export(REPO_ROOT / RIFTBOUND_FIXTURE), "riftbound")
+
+    def joined(name: str, number: str, set_hint: str, claim: str, **extra):
+        one = join.IdentifiedCard(
+            position=join.Position(box=BOX, index=394),
+            name=name,
+            number=number,
+            set_hint=set_hint,
+            rarity_claim=(claim,),
+            photo=f"captures/box{BOX}/0394.jpg",
+            confidence="high",
+            game="riftbound",
+            **extra,
+        )
+        return join.join_batch([one], riftbound, router=join.default_router())
+
+    def numbers(report) -> list:
+        rows = report.queued[0].candidates if report.queued else []
+        return sorted({str(row[tcgcsv.NUMBER_COLUMN]) for row in rows})
+
+    # TWO PRINTINGS, ONE NAME. `Ahri, Alluring` is the Rare 066/298 and the Showcase 066a/298 of one
+    # set. The read dropped the `a`, so the name cannot tell the two apart and is no second proof.
+    dropped_suffix = joined("Ahri, Alluring", "066/298", "Origins", "Showcase")
+    c.equal(
+        list(dropped_suffix.matches),
+        [],
+        "a claim of Showcase over a name that two printings of the set share lists nothing",
+    )
+    c.ok(
+        {"066/298", "066a/298"} <= set(numbers(dropped_suffix)),
+        "and the card queues with both printings offered",
+        f"offered numbers {numbers(dropped_suffix)}",
+    )
+    for claim, why in (
+        ("Rare", "a claim that agrees with the number's own row still lists it"),
+        ("Epic", "a claim that no printing of the name in that set carries is still released by the name"),
+    ):
+        c.equal(
+            [str(m.row[tcgcsv.NUMBER_COLUMN]) for m in joined("Ahri, Alluring", "066/298", "Origins", claim).matches.values()],
+            ["066/298"],
+            f"(control) {why}",
+        )
+
+    # THE WIDEN GATE, on a reason outside its three. The claimed Epic `Ahri, Inquisitive` is in another
+    # set, under another number, and no printing of this set carries Epic.
+    not_stocked = joined(
+        "Ahri, Inquisitive", "227*/221", "Spiritforged", "Epic", metadata_finish=("normal",)
+    )
+    c.equal(
+        [q.resolution_reason for q in not_stocked.queued],
+        [variant.METADATA_NOT_STOCKED],
+        "(scope) the card queues under `metadata_not_stocked`",
+    )
+    c.equal(
+        numbers(not_stocked),
+        ["227*/221"],
+        "the by-name widen adds no row under a reason outside its three",
+    )
+
 
 def _near_mint_row(sku: str, set_name: str, condition: str) -> dict:
     """A `tcgcsv.Row`-shaped dict carrying only the three columns

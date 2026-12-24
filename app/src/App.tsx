@@ -3,13 +3,13 @@ import { Component, useCallback, useEffect, useId, useLayoutEffect, useMemo, use
 import type { ComponentType, ErrorInfo, ReactNode } from 'react'
 import { tabTitle } from './tabTitle'
 import { nextTheme, rememberRail, storedRail, storedTheme, themeLabel } from './deviceMemory'
-import { enterReadScope, getStatus, leaveReadScope, onServerBoot, onServerReachable, ServerError } from './server'
+import { enterReadScope, getStatus, leaveReadScope, onServerBoot, onServerReachable, ServerError, serverDidNotAnswer } from './server'
 import { useSearch } from './useSearch'
 import { matchQuery } from './kit/match'
 import { usePoll } from './usePoll'
 import { confirmLeave } from './useLeaveWarning'
 import { Button, Icon, IconButton, Kbd, Lockup, Modal, Page, PageRouteContext, Sheet, SheetHost,
-  appliedTheme, applyTheme, syncThemeColor, openSheet, useScreenKeys, readTheme, stampTheme, type IconName, type Theme } from './kit'
+  appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, layersFull, useScreenKeys, readTheme, stampTheme, type IconName, type Theme } from './kit'
 import { BLOCK, PARAMS, ROMAN_TRACK_SOLVED } from './kit/lockupGeometry'
 import { Toaster, toast } from './kit/toast'
 import { SearchField } from './SearchField'
@@ -49,6 +49,8 @@ type Binding = {
   readonly when?: string
   /** Read the caps as a sequence rather than as alternatives. */
   readonly seq?: boolean
+  /** Asked when the sheet draws. False where the key does nothing here, and the row is not listed. */
+  readonly works?: () => boolean
 }
 
 /** A screen's own keys, registered on its `ROUTES` row. `where` defaults to "Only while <label>
@@ -82,6 +84,10 @@ export type Route = {
   /** The screen's own keys. The keyboard sheet draws them as the screen's own group. */
   readonly keys?: ScreenKeys
 }
+
+/* BELOW THIS WIDTH THE SIDEBAR IS NOT THE OWNER'S CHOICE: `App.css` rails it from 640 and drops it on a
+   phone, so a toggle would change nothing on screen and still be stored for the wide window. */
+const NO_RAIL_CHOICE = '(max-width: 1023px)'
 
 /* ---- each screen's own keys ---------------------------------------------------------------
    THE SHEET IS COMPLETE OR IT IS NOTHING: every binding, read out of the screen that owns it.
@@ -171,7 +177,8 @@ const ORDERS_KEYS: ScreenKeys = {
 }
 
 const SALES_KEYS: ScreenKeys = {
-  rows: [{ keys: ['/'], does: 'Jump into the product search field' }],
+  /* The Mix lens of this route has no search field. */
+  rows: [{ keys: ['/'], does: 'Jump into the product search field', works: () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('lens') !== 'mix' }],
 }
 
 const INVENTORY_KEYS: ScreenKeys = {
@@ -189,11 +196,17 @@ const INVENTORY_KEYS: ScreenKeys = {
 }
 
 const CODES_KEYS: ScreenKeys = {
-  rows: [{ keys: ['Esc'], does: 'Close the open sheet' }],
+  rows: [
+    { keys: ['R'], does: 'Reload' },
+    { keys: ['Esc'], does: 'Close the open sheet' },
+  ],
 }
 
 const SLABS_KEYS: ScreenKeys = {
-  rows: [{ keys: ['Esc'], does: 'Close the open sheet' }],
+  rows: [
+    { keys: ['R'], does: 'Reload' },
+    { keys: ['Esc'], does: 'Close the open sheet' },
+  ],
 }
 
 const FULFILLMENT_KEYS: ScreenKeys = {
@@ -472,16 +485,23 @@ type ServerState = 'unknown' | 'online' | 'offline'
  *  `useServerPresence` still owns two things `usePoll` cannot: the ONLINE/OFFLINE verdict a
  *  failed request draws no distinction on, and the boot toast, which fires the poll's own
  *  `refresh()` rather than re-implementing a check. */
-function useServerPresence(enabled: boolean): { state: ServerState; retry: () => void } {
+function useServerPresence(enabled: boolean): { state: ServerState; retry: () => void; retrying: boolean } {
   const [state, setState] = useState<ServerState>('unknown')
+  const [retrying, setRetrying] = useState(false)
   const { refresh } = usePoll({
     enabled,
     fn: getStatus,
-    onData: () => setState('online'),
+    onData: () => {
+      setRetrying(false)
+      setState('online')
+    },
     /* A REFUSAL THE SERVER SENT IS AN ANSWER. `/status` shares the photo lane and can be
      * turned away `photo_busy` (503) under a photo flood: the server is up, so the shell stays
      * online. Only "no response at all" (`status` 0) is offline. */
-    onError: (err) => setState(err instanceof ServerError && err.status > 0 && err.code !== 'http_error' ? 'online' : 'offline'),
+    onError: (err) => {
+      setRetrying(false)
+      setState(err instanceof ServerError && !serverDidNotAnswer(err) ? 'online' : 'offline')
+    },
     liveMs: 15000,
     idleMs: 15000,
     refreshOnFocus: true,
@@ -506,7 +526,11 @@ function useServerPresence(enabled: boolean): { state: ServerState; retry: () =>
       else setState('offline')
     })
   }, [enabled, refresh])
-  return { state, retry: refresh }
+  const retry = useCallback(() => {
+    setRetrying(true)
+    refresh()
+  }, [refresh])
+  return { state, retry, retrying }
 }
 
 /* ---- theme ---------------------------------------------------------------------------- */
@@ -619,7 +643,7 @@ function ReadScope({ children }: { readonly children: ReactNode }) {
 
 /* ---- error boundary ------------------------------------------------------------------ */
 class RouteBoundary extends Component<
-  { readonly path: string; readonly plain?: boolean; readonly children: ReactNode },
+  { readonly path: string; readonly plain?: boolean; readonly whole?: boolean; readonly children: ReactNode },
   { error: Error | null }
 > {
   state = { error: null as Error | null }
@@ -632,6 +656,12 @@ class RouteBoundary extends Component<
   componentDidUpdate(previous: { path: string }) {
     if (previous.path !== this.props.path && this.state.error !== null) this.setState({ error: null })
   }
+  /* Around the whole app a reset in place would draw the same broken part and crash again, so a press loads
+     the app again. Inside a screen it draws the screen again. */
+  private again() {
+    if (this.props.whole) window.location.reload()
+    else this.setState({ error: null })
+  }
   render() {
     if (this.state.error === null) return this.props.children
 
@@ -640,12 +670,13 @@ class RouteBoundary extends Component<
        not an exemption from it — it is the moment he is most likely to press whatever is
        offered. So he gets his own floors (20px body, 44px targets) and exactly one control,
        which retries the screen he is on. No wordmark, no error text, no link home. */
-    if (this.props.plain) {
+    const plain = this.props.whole ? !hasChrome(ROUTES.find((route) => route.path === currentPath())) : this.props.plain
+    if (plain) {
       return (
         <main className="crash-plain">
           <h1 className="crash-plain-title">This screen stopped.</h1>
           <p className="crash-plain-say">Nothing is lost. Tap the button to open it again.</p>
-          <button type="button" className="crash-plain-door" onClick={() => this.setState({ error: null })}>
+          <button type="button" className="crash-plain-door" onClick={() => this.again()}>
             Open it again
           </button>
         </main>
@@ -661,16 +692,34 @@ class RouteBoundary extends Component<
           <p className="no-such-view-path">{this.state.error.message}</p>
         </details>
         <div className="no-such-view-doors">
-          <button type="button" className="no-such-view-door" onClick={() => this.setState({ error: null })}>
+          <button type="button" className="no-such-view-door" onClick={() => this.again()}>
             <Icon name="refresh" /> Reload this screen <Icon name="arrowRight" />
           </button>
-          <a className="no-such-view-door" href="#/">
+          {/* On Home the address does not change, so the press clears the crash itself. */}
+          <a
+            className="no-such-view-door"
+            href="#/"
+            onClick={() => {
+              if (this.props.whole) window.location.hash = '#/'
+              this.again()
+            }}
+          >
             <Icon name="home" /> Go home <Icon name="arrowRight" />
           </a>
         </div>
       </Page>
     )
   }
+}
+
+/** What `main.tsx` mounts the app in: a throw outside a screen (a sheet, the palette, the sidebar, a toast)
+ *  draws the screens' own crash page over the whole window, never a blank one. */
+export function AppBoundary({ children }: { readonly children: ReactNode }) {
+  return (
+    <RouteBoundary path="" whole>
+      {children}
+    </RouteBoundary>
+  )
 }
 
 /* ---- unknown route -------------------------------------------------------------------- */
@@ -758,10 +807,13 @@ function CommandPalette({ open, onClose, commands }: { open: boolean; onClose: (
   }, [commands, q])
 
   /* A REFUSED CARD SEARCH HIDES THE CARDS GROUP, WITH ONE LINE. The published demo records no
-     search, so there the line says so; anywhere else the server did not answer. */
+     search, so there the line says so; anywhere else it says whether the server answered. */
   const refused = cardQuery !== '' && cards.failure !== null
+  /* A CARD ROW ANSWERS THE QUERY IN THE FIELD OR IT IS NOT LISTED: `useSearch` holds the last results while the
+     next request is out, and Enter would open the previous query's card. */
+  const answered = cards.query === cardQuery && !cards.loading
   const found = useMemo<Command[]>(() => {
-    if (cardQuery === '' || cards.results === null) return []
+    if (cardQuery === '' || !answered || cards.results === null) return []
     return cards.results.groups
       .filter((group) => group.sku !== null)
       .slice(0, CARD_LIMIT)
@@ -777,7 +829,7 @@ function CommandPalette({ open, onClose, commands }: { open: boolean; onClose: (
           run: () => openSheet('product', { sku, name }),
         }
       })
-  }, [cardQuery, cards.results])
+  }, [cardQuery, answered, cards.results])
   const matches = refused ? screens : [...screens, ...found]
 
   useEffect(() => {
@@ -864,7 +916,9 @@ function CommandPalette({ open, onClose, commands }: { open: boolean; onClose: (
         ))}
         {refused ? (
           <div>
-            <p className="bn-cmdk-note">{__BN_DEMO__ ? 'Card search is not in this demo.' : 'Card search did not answer.'}</p>
+            <p className="bn-cmdk-note">
+              {__BN_DEMO__ ? 'Card search is not in this demo.' : serverDidNotAnswer(cards.failure!) ? 'Card search did not answer.' : 'Card search could not be read.'}
+            </p>
           </div>
         ) : null}
       </div>
@@ -922,8 +976,7 @@ const ANYWHERE_KEYS: KeyGroup = {
     { keys: ['?'], does: 'Opens' },
     { keys: ['⌘K', 'Ctrl K'], does: 'Go to' },
     { keys: ['⌘←', '⌘→', '⌘↑', '⌘↓'], does: 'Navigate' },
-    { keys: ['⌘.'], does: 'Toggle' },
-    { keys: ['R'], does: 'Reload' },
+    { keys: ['⌘.'], does: 'Toggle', works: () => !window.matchMedia(NO_RAIL_CHOICE).matches },
     { keys: ['Esc'], does: 'Close' },
   ],
 }
@@ -1011,16 +1064,20 @@ function KeysSheet({ open, onClose, path }: { open: boolean; onClose: () => void
   }, [open])
 
   const q = query.trim().toLowerCase()
+  /* ONLY THE KEYS THAT WORK HERE. */
+  const listed = SHORTCUTS.map((group) => ({ ...group, rows: group.rows.filter((row) => row.works?.() ?? true) })).filter(
+    (group) => group.rows.length > 0,
+  )
   /* DEFAULT VIEW: Anywhere, Jump to a screen, and whichever group belongs to the screen
      already open. Typing a query, or pressing "Show every screen", overrides it. */
   const groups = q === ''
     ? (showAll
-        ? SHORTCUTS
-        : SHORTCUTS.filter((group) => group.id === 'anywhere' || group.id === 'jump' || group.at === path))
-    : SHORTCUTS.map((group) => ({ ...group, rows: group.rows.filter((row) => rowMatches(group, row, q)) })).filter(
+        ? listed
+        : listed.filter((group) => group.id === 'anywhere' || group.id === 'jump' || group.at === path))
+    : listed.map((group) => ({ ...group, rows: group.rows.filter((row) => rowMatches(group, row, q)) })).filter(
         (group) => group.rows.length > 0,
       )
-  const hidden = q === '' && !showAll && SHORTCUTS.length > groups.length
+  const hidden = q === '' && !showAll && listed.length > groups.length
 
   return (
     <Modal open={open} onClose={onClose} title="Shortcuts" icon="keyboard" className="app-keys">
@@ -1360,7 +1417,7 @@ export function App() {
   const [palette, setPalette] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
-  const { state: server, retry } = useServerPresence(chrome)
+  const { state: server, retry, retrying } = useServerPresence(chrome)
 
   useEffect(() => {
     document.title = tabTitle(route)
@@ -1370,6 +1427,8 @@ export function App() {
     setDrawer(false)
     setPalette(false)
     setKeysOpen(false)
+    /* The product sheet belongs to the screen it was opened over, so it goes with that screen. */
+    closeSheet()
   }, [path])
 
   /* A ROUTE CHANGE LANDS AT THE TOP. `path` is query-stripped (`currentPath`, above), so a
@@ -1402,20 +1461,23 @@ export function App() {
   }, [path])
 
   const tabletRail = useMedia(TABLET_RAIL)
+  const noRailChoice = useMedia(NO_RAIL_CHOICE)
   const toggleRail = useCallback(() => {
+    if (noRailChoice) return
     setRail((previous) => {
       const next = !previous
       rememberRail(next)
       return next
     })
-  }, [])
+  }, [noRailChoice])
 
   /* ⌘K OPENS AND CLOSES THE PALETTE, its own layer, from anywhere, a field included. */
   useScreenKeys(
     (event) => {
       if (!chrome || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
       event.preventDefault()
-      setPalette((open) => !open)
+      /* With two dimmed layers already open the palette would be a third, which the layer stack cannot shade. */
+      setPalette((open) => !open && !layersFull())
     },
     { withModifiers: true, inFields: true, underLayers: true, repeats: true },
   )
@@ -1452,11 +1514,13 @@ export function App() {
     }))
     const extras: Command[] = [
       { id: 'theme', group: 'Appearance', label: `Switch to ${themeLabel(nextTheme(theme))}`, icon: theme === 'light' ? 'moon' : 'sun', run: toggleTheme },
-      { id: 'rail', group: 'Appearance', label: rail ? 'Expand the sidebar' : 'Collapse the sidebar', icon: 'columns', hint: '⌘ .', run: toggleRail },
+      ...(noRailChoice
+        ? []
+        : [{ id: 'rail', group: 'Appearance', label: rail ? 'Expand the sidebar' : 'Collapse the sidebar', icon: 'columns' as const, hint: '⌘ .', run: toggleRail }]),
       { id: 'keys', group: 'Help', label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', keywords: 'hotkeys bindings reference cheatsheet keys shortcut arrow leader', run: () => setKeysOpen(true) },
     ]
     return [...screens, ...extras]
-  }, [theme, rail, toggleRail, toggleTheme])
+  }, [theme, rail, noRailChoice, toggleRail, toggleTheme])
 
   if (!chrome) {
     /* THE SAME PROVIDER THE CHROMED BRANCH SETS BELOW, MISSING HERE UNTIL ROUND 2's OWN REVIEW
@@ -1499,7 +1563,7 @@ export function App() {
               <span className="bn-grow">
                 Banchi can’t reach the server. Screens will show stale or empty data until it answers.
               </span>
-              <Button size="sm" variant="quiet" icon="refresh" onClick={retry}>
+              <Button size="sm" variant="quiet" icon="refresh" busy={retrying} disabled={retrying} onClick={retry}>
                 Retry
               </Button>
             </div>

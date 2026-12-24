@@ -1669,6 +1669,9 @@ def check_product_sheet_unsent_sku(checks: Checks) -> None:
             _seed_sku_table(snapshot, [{
                 "sku": "7700001", "name": "Unsent Test Dragon", "set": "Test Set",
                 "number": "001", "condition": "Near Mint Foil",
+            }, {
+                "sku": "7700002", "name": "Unswept Test Dragon", "set": "Test Set",
+                "number": "002", "condition": "Near Mint Foil",
             }], product_line=str(games.get("riftbound")["product_line"]))
             bucket = Bucket("7700001", 4242, "month", 1, "2026-09-10", "0.50", 5, 2, None, None, 0)
             snapshot.archive.upsert({"7700001:month:2026-09-10": bucket})
@@ -1686,6 +1689,22 @@ def check_product_sheet_unsent_sku(checks: Checks) -> None:
         except pipeline_routes.PipelineRefusal as exc:
             code = exc.code
         checks.ok(code == "sku_unknown", "a SKU in no table still refuses sku_unknown")
+
+        class Unplaced:
+            def reading_for_row(self, row):
+                raise pricehistory.NotResolvable("No tcgcsv group in category 3 is named 'Test Set'.")
+
+        real = pipeline_routes._history_market
+        pipeline_routes._history_market = Unplaced
+        try:
+            pipeline_routes.do_product_history("7700002")
+            said = (None, "")
+        except pipeline_routes.PipelineRefusal as exc:
+            said = (exc.code, str(exc))
+        finally:
+            pipeline_routes._history_market = real
+        checks.ok(said[0] == "history_unresolved" and "tcgcsv" not in said[1],
+                  f"a history the mirror cannot place is refused without the reader's own words, got {said}")
 
 
 # ------------------------------------------------------------------ archive command (D219, D222)

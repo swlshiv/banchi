@@ -19,6 +19,7 @@ import numpy as np
 from unittest import mock
 
 from harness.tests import Checks
+from harness.tests.home import central_clock
 from identify import match
 
 EPIC, SHOWCASE = "Epic", "Showcase"
@@ -198,6 +199,17 @@ def check_rule4_unreleased_sets(checks: Checks, codes=None) -> None:
               "a no-photo printing in a released set still trips the guard", f"{released.code}")
 
 
+def check_unreleased_by_the_central_day(checks: Checks) -> None:
+    """With release dates, a set is unreleased until its date begins in Central. On the eve it is
+    still unreleased at 19:30, and a set dated today is released."""
+    dated = {"Today": "2026-10-27T00:00:00", "Tomorrow": "2026-10-28T00:00:00", "Next Month": "2026-11-27T00:00:00"}
+    images = mock.Mock()
+    images.catalog_published.return_value = dated
+    with mock.patch.object(match, "_stock_images", lambda: images), central_clock("2026-10-27T19:30", match):
+        got = match.unreleased_sets("riftbound")
+    checks.equal(got, {"Tomorrow", "Next Month"}, "on the eve of a release, at 19:30 Central, the set is not out")
+
+
 def check_unreleased_fallback_needs_no_photo_rows(checks: Checks) -> None:
     """No dates: only a set with no row at all, or only `no_photo` rows, may count as unreleased.
     A released set whose rows are all `unreadable` or `no_url` (a transient failure) is not."""
@@ -231,4 +243,5 @@ def check_accept_reasons_distinct(checks: Checks) -> None:
 
 CHECKS = (check_claim_settles_printing, check_claim_never_guesses, check_claim_round_two, check_claim_four_candidates,
           check_rule1_claim_narrows, check_rule2_battlefield, check_rule4_unreleased_sets,
+          check_unreleased_by_the_central_day,
           check_unreleased_fallback_needs_no_photo_rows, check_claim_as_bare_string, check_accept_reasons_distinct)

@@ -170,7 +170,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -1192,9 +1194,10 @@ class Market:
         self._memory: Dict[str, Tuple[float, Dict]] = {}
         self._indexes: Dict[Tuple[int, int], ProductIndex] = memory.indexes if memory is not None else {}
         self.requests = 0
-        # Slugs fetched over the network this instance's life: a miss refetches a catalogue
-        # list once, never once per card.
-        self._attempted: set = set()
+        # `slug -> when it was last asked for over the network`: a miss refetches a catalogue
+        # list once, never once per card. A day later a miss may ask again (`refetch`), so a
+        # `Market` that lives past one request still learns of a new set.
+        self._attempted: Dict[str, float] = {}
         # `slug -> when a refresh failed and the stale list was served instead`. It lifts
         # `_attempted`'s latch once `OFFLINE_WAIT_SECONDS` has passed, so a stale catalogue
         # list is asked for again after an outage and not only after a restart.
@@ -1252,17 +1255,24 @@ class Market:
             # Same-directory temporary plus `os.replace` is `store/files.py`'s rule and it is
             # borrowed rather than reinvented: a reader must never see a half-written file.
             # Not imported from there, because `pipeline/` may not depend on `store/`.
-            temporary = path.with_suffix(".json.tmp")
-            temporary.write_text(
-                json.dumps({"fetched_at": entry[0], "payload": payload}), "utf-8"
-            )
-            temporary.replace(path)
+            # Process and thread in the name: two writers must never share a temporary.
+            temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                temporary.write_text(
+                    json.dumps({"fetched_at": entry[0], "payload": payload}), "utf-8"
+                )
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
         except OSError:
             # A cache that cannot be written is slower, not wrong.
             pass
 
     def refetch(self, url: str, slug: str) -> Dict:
         """Refetch a catalogue list after a miss against the cached one: `get` past any TTL."""
+        asked = self._attempted.get(slug)
+        if asked is not None and self._now() - asked >= GROUPS_TTL_SECONDS:
+            del self._attempted[slug]
         return self.get(url, slug, -1, catalog=True)
 
     def get(self, url: str, slug: str, ttl: float, catalog: bool = False) -> Dict:
@@ -1285,7 +1295,7 @@ class Market:
             return stale
         if self.requests and self._courtesy_delay and not net.unanswered(url):
             time.sleep(max(self._courtesy_delay, net.retry_after(url)))
-        self._attempted.add(slug)
+        self._attempted[slug] = self._now()
         self.requests += 1
         try:
             payload = self._fetch(url)
