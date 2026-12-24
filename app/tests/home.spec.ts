@@ -905,8 +905,8 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     expect(asked, 'the first read of the boxes is not the one the case holds').toBe(0)
     await page.evaluate((body) => {
       const held = (window as unknown as { heldReads: Record<string, { resolve: (r: Response) => void; reject: (e: Error) => void }> }).heldReads
-      held['/boxes'].reject(new TypeError('Failed to fetch'))
-      held['/orders'].resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      held['/boxes']!.reject(new TypeError('Failed to fetch'))
+      held['/orders']!.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }))
     }, JSON.stringify(emptyOrders))
     await expect(banner, 'the server replied and the banner stayed').toHaveCount(0)
     if (then === 'is answered') {
