@@ -402,3 +402,162 @@ test('the fetch press keeps its place and size while it runs', async ({ page }) 
   }
 })
 
+
+/* THE LIVE READ RUNS IN THE BACKGROUND, through the worker "Refresh now" uses, so its end also carries how the
+   catalog and join steps went. The bodies below are `GET /pipeline/prices/refresh` as `do_prices_refresh_state`
+   and `pipeline/pricerefresh.py` write them: the listings note on top, then `steps`, then `skipped`. */
+const EARLIER = 1_790_000_000
+const LATER = EARLIER + 600
+
+const FRESH_FILE = 'live-fresh.csv'
+const OLD_FILE = 'live-old.csv'
+
+const listingsStep = (at: number, fetched: string) => ({ at, ok: true, live_rows: 2, fetched, last_ok_at: at })
+
+function refreshNote(at: number, fetched: string, extra: Record<string, unknown> = {}, more: Record<string, unknown> = {}) {
+  return {
+    at,
+    ok: true,
+    live_rows: 2,
+    steps: { listings: listingsStep(at, fetched), join: { at, ok: true, runs: 0, joined: 0, message: '' }, ...extra },
+    ...more,
+  }
+}
+
+const CATALOG_FAILED = { catalog: { at: LATER, ok: false, runs: 1, fetched: 0, message: 'run 4: the card list could not be read.' } }
+
+/** Plays one background read: `before` is what the store holds until the press, `after` what the run leaves. */
+async function liveRead(page: Page, after: { state: string; note: unknown }, started = true) {
+  const before = { state: started ? 'idle' : 'running', note: refreshNote(EARLIER, OLD_FILE) }
+  let pressed = false
+  await page.route(/\/pipeline\/live-export$/, async (route) => {
+    pressed = true
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ state: 'running', started }) })
+  })
+  await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
+    const now = pressed ? after : before
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ step: null, done: 0, total: 0, ...now }),
+    })
+  })
+}
+
+const fetchPress = (page: Page) => panel(page).getByRole('button', { name: 'Fetch your live listings', exact: true })
+const APP_PROBLEM = /hit a problem|client_bug|Reload the page/
+
+test('a live read that worked is compared although the card list step of the same refresh failed', async ({ page }) => {
+  await liveRead(page, { state: 'failed', note: refreshNote(LATER, FRESH_FILE, CATALOG_FAILED) })
+  const wire = await open(page)
+  await fetchPress(page).click()
+
+  await expect.poll(() => wire.length, { message: 'the download was dropped: no compare was asked for' }).toBe(1)
+  expect((wire[0]?.body as { fetched?: string }).fetched).toBe(FRESH_FILE)
+  await expect(page.locator('.livecheck-console')).toContainText('unexplained')
+  await expect(panel(page)).not.toContainText(APP_PROBLEM)
+})
+
+test('a press that joins a running refresh takes the listings that refresh already read', async ({ page }) => {
+  /* `started: false`: the run was under way, and its listings step had ended before the press. */
+  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, CATALOG_FAILED) }, false)
+  const wire = await open(page)
+  await fetchPress(page).click()
+
+  await expect.poll(() => wire.length, { message: 'the joined run read the listings, and the press dropped them' }).toBe(1)
+  expect((wire[0]?.body as { fetched?: string }).fetched).toBe(OLD_FILE)
+})
+
+test('a skipped live read says another refresh is running, and compares nothing', async ({ page }) => {
+  const skipped = { at: LATER, message: 'Skipped: another refresh is running.' }
+  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, {}, { skipped }) })
+  const wire = await open(page)
+  await fetchPress(page).click()
+
+  await expect(panel(page)).toContainText('another refresh is running')
+  await expect(panel(page)).not.toContainText(APP_PROBLEM)
+  expect(wire, 'the earlier run\'s file was compared').toEqual([])
+})
+
+test('a refresh that died before reading says so, and never compares the earlier file', async ({ page }) => {
+  const died = { refresh: { at: LATER, ok: false, message: 'the store reported a problem' } }
+  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, died) })
+  const wire = await open(page)
+  await fetchPress(page).click()
+
+  await expect(panel(page).locator('.bn-notice')).toBeVisible()
+  await expect(panel(page)).not.toContainText(APP_PROBLEM)
+  expect(wire, 'the earlier run\'s file was compared').toEqual([])
+})
+
+test('a refused listings read shows the server\'s own sentence', async ({ page }) => {
+  const refused = { at: LATER, ok: false, code: 'tcg_unreachable', message: 'TCGplayer did not answer.' }
+  await liveRead(page, {
+    state: 'failed',
+    note: { at: LATER, ok: false, code: refused.code, message: refused.message, steps: { listings: refused } },
+  })
+  const wire = await open(page)
+  await fetchPress(page).click()
+
+  await expect(panel(page).locator('.bn-notice')).toContainText('TCGplayer did not answer.')
+  expect(wire).toEqual([])
+})
+
+test('a live read still running after ten minutes says so', async ({ page }) => {
+  /* The wait polls once a second. Each one-second timer runs at once, so ten minutes pass in seconds. */
+  await page.addInitScript(() => {
+    const real = window.setTimeout.bind(window)
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...rest: unknown[]) =>
+      real(fn, ms === 1000 ? 0 : ms, ...rest)) as typeof window.setTimeout
+  })
+  await liveRead(page, { state: 'running', note: refreshNote(EARLIER, OLD_FILE) })
+  const wire = await open(page)
+  await fetchPress(page).click()
+
+  await expect(panel(page).locator('.bn-notice')).toContainText('still being read', { timeout: 30_000 })
+  await expect(panel(page)).not.toContainText(APP_PROBLEM)
+  expect(wire).toEqual([])
+})
+
+/* A COPY THAT DID NOT HAPPEN SAYS SO, on top of the sheet it was pressed in. A plain-http address has no
+   clipboard at all, and a browser can refuse the one it has. */
+async function clipboard(page: Page, state: 'works' | 'refuses' | 'absent') {
+  await page.addInitScript((state) => {
+    const writeText = () =>
+      state === 'works' ? Promise.resolve() : Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: state === 'absent' ? undefined : { writeText } })
+  }, state)
+}
+
+const said = (page: Page) => page.locator('.bn-toast:visible, [role="alert"]:visible')
+
+for (const state of ['refuses', 'absent'] as const) {
+  test(`Copy on a run log says it failed when the clipboard ${state === 'absent' ? 'is absent' : 'refuses'}`, async ({ page }) => {
+    await clipboard(page, state)
+    await open(page)
+    await pick(page)
+    const copy = panel(page).getByRole('button', { name: 'Copy what would change' })
+    await expect(copy).toBeVisible()
+    await expect(said(page)).toHaveCount(0)
+    await copy.click()
+
+    await expect(said(page), 'a press that copied nothing shows nothing').not.toHaveCount(0)
+    await expect(said(page).first()).toContainText(/cop(y|ied)/i)
+    await settleMotion(page)
+    const onTop = await said(page).first().evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })
+    expect(onTop, 'the words are behind the sheet').toBe(true)
+  })
+}
+
+test('Copy on a run log that worked raises no failure', async ({ page }) => {
+  await clipboard(page, 'works')
+  await open(page)
+  await pick(page)
+  await panel(page).getByRole('button', { name: 'Copy what would change' }).click()
+
+  await expect(panel(page).getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1)
+  await expect(said(page)).toHaveCount(0)
+})

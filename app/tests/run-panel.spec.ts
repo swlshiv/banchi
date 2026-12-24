@@ -4386,3 +4386,66 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
   await expect(bar.locator(':scope > [data-state="done"]')).toHaveCount(6)
   await expect(page.locator('.runs-detail-side .bn-pill .bn-icon path[d="M5 12l5 5 9-10"]')).toHaveCount(1)
 })
+
+/* THE LIST'S OWN ERROR BANNER BELONGS TO THE OUTAGE: a good read takes it down, and the next outage puts it
+   back. A refused press is a different banner, and a good read of the list leaves it. */
+test('the run list\'s error banner goes when the server is back, and returns at the next outage', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  let down = false
+  let reads = 0
+  await page.route(/\/pipeline\/runs$/, async (route) => {
+    reads += 1
+    if (!down) return route.fallback()
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server could not read the runs.' } }),
+    })
+  })
+  const banner = page.locator('.runs-master .runs-trouble')
+  const nextRead = async () => {
+    const before = reads
+    await page.clock.fastForward(21_000)
+    await expect.poll(() => reads).toBeGreaterThan(before)
+  }
+  await expect(page.locator('.run-row').first()).toBeVisible()
+  await expect(banner).toHaveCount(0)
+
+  down = true
+  await nextRead()
+  await expect(banner).toContainText('could not read the runs')
+
+  down = false
+  await nextRead()
+  await expect(banner, 'the server answered and the banner stayed').toHaveCount(0)
+
+  down = true
+  await nextRead()
+  await expect(banner, 'a later outage was not announced').toContainText('could not read the runs')
+})
+
+test('a good read of the run list leaves a refused press on screen', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await openRun(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'run_busy', message: 'This run is busy with another step. Wait for it to finish.' } }),
+    })
+  })
+  let reads = 0
+  page.on('response', (response) => {
+    if (/\/pipeline\/runs$/.test(new URL(response.url()).pathname)) reads += 1
+  })
+  await page.getByRole('button', { name: 'Preview' }).click()
+  const refusal = page.locator('.runs-trouble', { hasText: 'busy with another step' })
+  await expect(refusal).toBeVisible()
+  const before = reads
+  await page.clock.fastForward(21_000)
+  await expect.poll(() => reads).toBeGreaterThan(before)
+  await afterPaint(page)
+  await expect(refusal).toBeVisible()
+})
