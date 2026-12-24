@@ -9385,7 +9385,7 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
     # A card's game and set as it claims them now. A card whose game changed is not in the fetch,
     # unless no other card is left: then its new game's export lets the join file it in Review.
     cards = run_resolve.current_claims({"cards": cards}, Store().read().inventory, by_key=False)["cards"]
-    counted = [r for r in cards.values() if r.get("status") != run_resolve.GAME_CHANGED] or list(cards.values())
+    counted = [r for r in cards.values() if r.get("status") is not None] or list(cards.values())
 
     by_game: Dict[str, dict] = {}
     for record in counted:
