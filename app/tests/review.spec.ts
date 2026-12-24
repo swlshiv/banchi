@@ -216,7 +216,8 @@ async function stubBandReads(page: Page): Promise<BandSweep> {
   await stubMatchState(page)
   const answer: BandSweep = { paidKeys: [], unread: 0, heldKeys: [], stuckKeys: [] }
   await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) => {
-    const asked = new Set((new URL(route.request().url()).searchParams.get('keys') ?? '').split(','))
+    const query = new URL(route.request().url()).searchParams.get('keys') ?? ''
+    const asked = new Set(Array.from(query.matchAll(/[^,]+/g), (found) => found[0]))
     const named = (keys: string[]) => (answer.scoped === true ? keys.filter((key) => asked.has(key)) : keys)
     const paid = named(answer.paidKeys)
     return route.fulfill({
@@ -2034,7 +2035,7 @@ async function spendRoute(
   return spends
 }
 
-const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
+const PAST = [runRow({ counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 0.3 } })]
 
 /* THE BAND REPLACED THE IDENTIFY STRIP (identify-engine-pick.md section 8). Its one press reads "Read the N left, about $X",
  * N is the cards waiting for a paid look (the sweep's `paid`), and the press spends at once. The cases below are the
@@ -2059,16 +2060,21 @@ test('the band shows no press while no card waits for a paid look', async ({ pag
 
 test('the press names the waiting count and this store’s own past cost per card', async ({ page }) => {
   await waiting(page, 12)
-  /* $0.30 over 100 cards is $0.003 a card, so 12 cards is about $0.036. The second run spent
-     nothing and the third read no cards: neither may move the rate. */
+  /* The rate is spend over the cards SENT: $0.60 over 200 is $0.003 a card, so 12 cards is about $0.036.
+     The first run held 250 cards and sent 100: the rest were answered already, or did not go. The second
+     does not record what its batch held, so its photographed count stands in. */
   await runsReads(
     page,
     [
-      runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } }),
-      runRow({ run: 'b', counts: { cards_in: 50 }, usage: { cost_usd: 0 } }),
-      runRow({ run: 'c', counts: {}, usage: { cost_usd: 9 } }),
-      /* A run a paid press would not read with today: its dearer cost may not move the rate either. */
-      runRow({ run: 'd', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } }),
+      runRow({ counts: { cards_in: 250 }, photographed: 200, batched: 100, usage: { cost_usd: 0.2 } }),
+      runRow({ run: 'g', counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 0.4 } }),
+      /* None of the rest may move the rate: no spend, no record of a send, nothing sent, an unfinished
+         run whose spend covers only part of its send, and a run a press would not read with today. */
+      runRow({ run: 'b', counts: { cards_in: 50 }, photographed: 50, usage: { cost_usd: 0 } }),
+      runRow({ run: 'c', counts: { cards_in: 50 }, usage: { cost_usd: 9 } }),
+      runRow({ run: 'e', counts: { cards_in: 30 }, photographed: 0, usage: { cost_usd: 9 } }),
+      runRow({ run: 'f', collected: false, counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 3 } }),
+      runRow({ run: 'd', current_model: false, counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 3 } }),
     ],
     keysOf(12),
   )
@@ -2083,7 +2089,7 @@ test('a store with no recorded spend draws the press with no figure rather than 
   await waiting(page, 1)
   await runsReads(
     page,
-    [runRow({ usage: {} }), runRow({ run: 'old', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } })],
+    [runRow({ photographed: 100, usage: {} }), runRow({ run: 'old', current_model: false, photographed: 100, usage: { cost_usd: 3 } })],
     keysOf(1),
   )
   await paidWait(page, keysOf(1))
@@ -2668,7 +2674,7 @@ test.describe('the Review summary band', () => {
       route.fulfill(json({ keys: Object.keys(wire.fates).filter((key) => ['matched', 'paid', 'unread'].includes(wire.fates[key] ?? '')), claimed: 0 })),
     )
     /* $0.30 over 10 cards: $0.03 a card, so two paid cards read "about $0.06". */
-    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 10 }, usage: { cost_usd: 0.3 } })] })))
+    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 30 }, photographed: 10, usage: { cost_usd: 0.3 } })] })))
     await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }))
     await page.route(/\/review\/\d+\/\d+\/catalog/, (route) => route.fulfill(json({ box: 3, index: 8, game: 'pokemon', query: '', searched: false, rows: [], found: 0, truncated: false })))
     await page.route(/\/pipeline\/identify$/, (route) => {
@@ -3108,7 +3114,7 @@ test.describe('the Review band sheets', () => {
       route.fulfill(json({ review: Object.keys(wire.fates).filter((key) => wire.fates[key] === 'review').map(reviewEntry), parked: [] })),
     )
     await page.route(/\/pipeline\/waiting$/, (route) => route.fulfill(json({ keys: [], claimed: 0 })))
-    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 10 }, usage: { cost_usd: 0.3 } })] })))
+    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 30 }, photographed: 10, usage: { cost_usd: 0.3 } })] })))
     await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }))
     return wire
   }

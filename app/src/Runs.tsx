@@ -90,9 +90,9 @@ export function perCardRate(runs: readonly RunSummary[]): number | null {
   let cards = 0
   for (const run of runs) {
     /* An unfinished run's spend covers only the answers that are in, not every card it sent. */
-    if (run.current_model === false || !run.collected) continue
+    if (run.current_model === false ) continue
     const spent = run.usage.cost_usd
-    const sent = run.batched ?? run.photographed
+    const sent = run.counts.cards_in
     if (typeof spent !== 'number' || spent <= 0 || typeof sent !== 'number' || sent <= 0) continue
     usd += spent
     cards += sent
