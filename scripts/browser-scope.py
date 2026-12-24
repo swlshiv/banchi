@@ -76,6 +76,7 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         be balanced, so it is cut in two by Playwright's own `--shard=1/2` and `--shard=2/2`,
         and each half gets a shard to itself. The line this prints then ends in that flag.
         A shard that holds a half holds nothing else, because `--shard` cuts every file the run names.
+        `--whole` cuts no file and prints no flag, for a caller that can pass spec paths only.
     scripts/browser-scope.py shard-refresh FILE ... [--write]
         Re-time from `.serve/design-check.json` files (`fileSeconds`); a spec's time is the median
         over the files that list it, so pass several runs' files for a median. A cut file is listed
@@ -1432,7 +1433,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sh.add_argument("n", type=int)
     sh.add_argument("m", type=int)
     sh.add_argument("specs", nargs="*")
-    refresh = sub.add_parser("shard-refresh", help="re-time from design-check.json files")
+    sh.add_argument("--whole", action="store_true", help="whole files only, no `--shard` flag")
+    refresh =sub.add_parser("shard-refresh", help="re-time from design-check.json files")
     refresh.add_argument("files", nargs="+")
     refresh.add_argument("--write", action="store_true")
     sub.add_parser("list", help="the scope, with each entry's reason")
@@ -1448,6 +1450,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not 1 <= args.n <= args.m:
             print(f"shard {args.n} is outside 1..{args.m}", file=sys.stderr)
             return 2
+        if args.whole:
+            packed = pack_shards(args.specs or all_specs(), args.m, load_spec_times())[args.n - 1]
+            print(" ".join(sorted(packed[1])))
+            return 0
         plan = plan_shards(args.specs or all_specs(), args.m, load_spec_times())[args.n - 1]
         flag = [f"--shard={plan.part[0]}/{plan.part[1]}"] if plan.part and plan.specs else []
         print(" ".join(sorted(plan.specs) + flag))
