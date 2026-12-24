@@ -172,6 +172,36 @@ def test_stale_list_miss_is_a_network_fault():
         type(got).__name__,
     )
 
+    # The set's own product list, one hop down: a card it lacks is the same silence.
+    def mirror(url):
+        if url.endswith("/products"):
+            return {"results": [{"productId": 7, "name": "Held Card"}]}
+        if url.endswith("/groups"):
+            return _groups("Vendetta")
+        return {"results": [{"categoryId": 1, "name": "Riftbound"}]}
+
+    def card(name):
+        return {
+            pricehistory.tcgcsv.PRODUCT_LINE_COLUMN: "Riftbound",
+            pricehistory.tcgcsv.SET_COLUMN: "Vendetta",
+            pricehistory.tcgcsv.NAME_COLUMN: name,
+            pricehistory.tcgcsv.NUMBER_COLUMN: "",
+        }
+
+    market = pricehistory.Market(fetcher=mirror, now=clock, courtesy_delay=0)
+    ok(market.product_id_for_row(card("Held Card")) == 7, "control: a card the fresh list holds resolves")
+    market._fetch = down
+    clock.advance_years(1)
+    try:
+        got = market.product_id_for_row(card("Newer Card"))
+    except pricehistory.PriceHistoryError as exc:
+        got = exc
+    ok(
+        isinstance(got, pricehistory.Unreachable),
+        "a card missing from a product list that could not be refreshed is a network fault",
+        type(got).__name__,
+    )
+
 
 def test_new_set_is_found_after_a_success():
     print("group_id() — a set released after a successful fetch is found by the same Market")
