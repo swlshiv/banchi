@@ -56,11 +56,13 @@ class SessionProblem(Exception):
     """A refusal with a fixed sentence. `code` names it; `exit_code` is the command's exit status
     (2 when the owner must choose, 1 otherwise). The message never carries a value."""
 
-    def __init__(self, code: str, message: str, exit_code: int = 1, names: Sequence[str] = ()):
+    def __init__(self, code: str, message: str, exit_code: int = 1, choices: Sequence[Profile] = ()):
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
-        self.names = tuple(names)
+        #: The profiles the owner is asked to choose between, each as `(label, folder)`. The label is
+        #: what he reads; the folder is what picks it, since two profiles may share a name.
+        self.choices = tuple((_label(profile), profile.folder) for profile in choices)
 
 
 @dataclass(frozen=True)
@@ -189,47 +191,67 @@ def has_login(profile: Profile, now: Optional[float] = None) -> bool:
     return any(row[1] == TICKET and _live(row, now_us) for row in _rows(profile.database))
 
 
-def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = None) -> Profile:
-    """The one profile to read. With `wanted`, the folder or display name it names (any case).
-    Without it, the only profile that holds a ticket; two or more is a refusal that lists their
-    names and exits 2, because the right one is the owner's to say."""
+def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = None, usual: str = "") -> Profile:
+    """The one profile to read. With `wanted`, the folder it names, else the display name (any case).
+
+    Without it, the only profile that holds a ticket, when that is a sure answer. Otherwise it is a
+    refusal that lists the choices and exits 2, because the right one is the owner's to say: a
+    cookie file could not be read, so that profile may be the store's; `usual`, the folder to
+    expect, holds no ticket while another does; or two or more hold a ticket."""
     everything = profiles(chrome_dir)
     if not everything:
         raise SessionProblem("no_chrome", "Chrome has no profile with a cookie file on this Mac.")
     if wanted:
         folded = wanted.casefold()
-        picked = [p for p in everything if folded in (n.casefold() for n in p.names())]
+        # The folder first: a profile may be named what another one's folder is called.
+        picked = [p for p in everything if folded == p.folder.casefold()]
+        picked = picked or [p for p in everything if folded == p.display.casefold()]
         if len(picked) > 1:
             label = ", ".join(_label(p) for p in picked)
             raise SessionProblem(
                 "ambiguous_profile",
                 f"More than one Chrome profile has that name: {label}. Run again with --profile and a folder name.",
                 exit_code=2,
-                names=[p.folder for p in picked],
+                choices=picked,
             )
         if not picked:
             raise SessionProblem(
                 "unknown_profile",
                 "No Chrome profile has that name. Profiles: " + ", ".join(_label(p) for p in everything) + ".",
                 exit_code=2,
-                names=[p.names()[-1] for p in everything],
+                choices=everything,
             )
         profile = picked[0]
         if not has_login(profile, now):
             raise SessionProblem("no_chrome_login", f"Chrome profile {profile.names()[-1]!r} holds no TCGplayer sign-in.")
         return profile
-    signed_in = [p for p in everything if has_login(p, now)]
+    signed_in: List[Profile] = []
+    unreadable: Optional[SessionProblem] = None
+    for profile in everything:
+        try:
+            if has_login(profile, now):
+                signed_in.append(profile)
+        except SessionProblem as problem:
+            # Only a broken cookie file is passed over. A file this Mac may not open stops the read.
+            if problem.code != "chrome_db_unreadable":
+                raise
+            unreadable = problem
     if not signed_in:
+        if unreadable is not None:
+            raise unreadable
         raise SessionProblem("no_chrome_login", "No Chrome profile holds a TCGplayer sign-in.")
-    if len(signed_in) > 1:
-        label = ", ".join(_label(p) for p in signed_in)
-        raise SessionProblem(
-            "needs_profile",
-            f"More than one Chrome profile holds a TCGplayer sign-in: {label}. Run again with --profile NAME.",
-            exit_code=2,
-            names=[p.names()[-1] for p in signed_in],
-        )
-    return signed_in[0]
+    label = ", ".join(_label(p) for p in signed_in)
+    # What may keep the store's profile out of the choices comes first: the count alone would hide it.
+    if unreadable is not None:
+        why = f"A Chrome profile's cookie file could not be read, and it may be the store's. Signed in: {label}."
+    elif usual and usual not in [p.folder for p in signed_in]:
+        why = f"The Chrome profile used last is not signed in to TCGplayer. Signed in: {label}."
+    elif len(signed_in) > 1:
+        why = f"More than one Chrome profile holds a TCGplayer sign-in: {label}."
+    else:
+        return signed_in[0]
+    ways = "Run again with --profile NAME, or copy the store's header and run with --clipboard."
+    raise SessionProblem("needs_profile", f"{why} {ways}", exit_code=2, choices=signed_in)
 
 
 def keychain_password() -> bytes:
@@ -446,7 +468,8 @@ def verify(header: str) -> List[Tuple[str, str, str]]:
 
 # --------------------------------------------------------------------------- the save time
 
-#: When the sign-in was last saved, in the store home. A time and nothing else.
+#: When the sign-in was last saved, and the Chrome profile folder of the last save that both hosts
+#: confirmed, in the store home. No sign-in value.
 SAVED_NAME = "session-saved.json"
 
 
@@ -456,23 +479,40 @@ def _saved_path() -> Path:
     return files.inventory_dir() / SAVED_NAME
 
 
-def saved_at() -> Optional[int]:
-    """Seconds since 1970 of the last save, or None when none is recorded."""
+def _saved() -> dict:
+    """The record, or empty: none, or one that cannot be read, is "not known"."""
     from store import files
 
     try:
-        return int((files.read_json(_saved_path(), default={}) or {})["saved_at"])
-    except Exception:  # no record, or one that cannot be read, is "not known"
+        return dict(files.read_json(_saved_path(), default={}) or {})
+    except Exception:
+        return {}
+
+
+def saved_at() -> Optional[int]:
+    """Seconds since 1970 of the last save, or None when none is recorded."""
+    try:
+        return int(_saved()["saved_at"])
+    except Exception:
         return None
 
 
-def record_saved(at: Optional[int] = None) -> bool:
-    """Record a save, now or at `at`. The one writer of the save time. A failure never undoes or
-    fails the save it follows: it is said by class name and answers False."""
+def saved_profile() -> str:
+    """The Chrome profile folder of the last confirmed save, or "" when none is recorded."""
+    folder = _saved().get("profile")
+    return folder if isinstance(folder, str) else ""
+
+
+def record_saved(at: Optional[int] = None, profile: Optional[str] = None) -> bool:
+    """Record a save, now or at `at`. The one writer of the record. `profile` is the folder
+    `saved_profile` answers from here on; None keeps the one on record, and "" forgets it. A failure
+    never undoes or fails the save it follows: it is said by class name and answers False."""
     from store import files
 
     try:
-        files.write_json(_saved_path(), {"saved_at": int(time.time() if at is None else at)})
+        folder = saved_profile() if profile is None else profile
+        record = {"saved_at": int(time.time() if at is None else at)}
+        files.write_json(_saved_path(), {**record, "profile": folder} if folder else record)
     except Exception as caught:
         print(f"session: the save time was not recorded ({type(caught).__name__})", file=sys.stderr, flush=True)
         return False
@@ -480,7 +520,7 @@ def record_saved(at: Optional[int] = None) -> bool:
 
 
 def forget_saved() -> None:
-    """No save time is known: what an undo of the first save leaves."""
+    """No save is on record: what an undo of the first save leaves."""
     try:
         _saved_path().unlink(missing_ok=True)
     except OSError as caught:

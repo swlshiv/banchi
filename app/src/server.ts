@@ -4867,9 +4867,9 @@ export async function getSession(): Promise<SessionStatus> {
 
 /**
  * Take the TCGplayer sign-in from Chrome on the Mac, or from a header copied on the Mac, and save it.
- * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; two signed-in
- * profiles list their names in `data.profiles`. No client timeout: the Mac's Keychain may be waiting
- * for a person.
+ * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; a choice of
+ * profile lists them in `data.profiles` (`SessionProfile`), and `profile` sends one's folder back.
+ * No client timeout: the Mac's Keychain may be waiting for a person.
  */
 export async function saveSession(source: 'chrome' | 'clipboard', profile?: string): Promise<SessionSaved> {
   return (await request('/session/save', {
