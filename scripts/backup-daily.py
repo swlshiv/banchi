@@ -32,8 +32,8 @@ photographs cannot be re-shot, so they exist in one place without this. One run 
                           so a file whose size or mtime differs replaces its copy, and the replaced copy is
                           moved to `earlier/<YYYY-MM-DD>/` under the same path, over nothing kept before.
                           Nothing is deleted. The line counts them as `answers=N`. A damaged `.json` or
-                          `.jsonl` file (`damaged`) replaces no copy: it counts as a file that could not
-                          be copied.
+                          `.jsonl` file, or a `prices.json` that the app refuses (`damaged`), replaces no
+                          copy: it counts as a file that could not be copied.
 
 One file that cannot be read does not stop the run: the rest are copied and the run ends `failed` with the
 count. A source with no `photos/` tree fails. In a linked worktree the job refuses unless `DEST_ENV` is set.
@@ -526,14 +526,26 @@ def swap_in(staged, live, aside):
 
 
 def damaged(path):
-    """Whether the app refuses to read this file. Only the two kinds it parses are judged."""
+    """Whether the app refuses this file. `prices.json` is judged by the app's own price reader, with every
+    answer and every run's override: it can parse and still be refused. Any other `.json` or `.jsonl`
+    file is judged by whether it parses. A file that cannot be opened raises `OSError`."""
+    from pipeline import corpus
     from store import files
 
+    def read_prices(target):
+        book = corpus.Corpus.read(target)
+        for run_name in (None, *book.overrides):
+            book.for_run(run_name)
+
     read = {".json": files.read_json, ".jsonl": files.read_jsonl}.get(path.suffix)
+    if path.name == corpus.FILENAME:
+        read = read_prices
     try:
         if read:
             read(path)
-    except (files.StoreError, ValueError):
+    except OSError:
+        raise
+    except Exception:  # noqa: BLE001 - a wrong shape raises more than ValueError, and each one is a refusal
         return True
     return False
 
