@@ -197,12 +197,11 @@ def crop_rect(
     left, top, right, bottom = card_rect(size, box, aspect)
     box_w, box_h = right - left, bottom - top
     pad_x, pad_y = box_w * pad, box_h * pad
-    return (
-        max(0, int(left - pad_x)),
-        max(0, int(top - pad_y)),
-        min(width, int(right + pad_x)),
-        min(height, int(bottom + pad_y)),
-    )
+    left, top, right, bottom = left - pad_x, top - pad_y, right + pad_x, bottom + pad_y
+    if box.keep is not None:
+        left, top = min(left, box.keep[0] * width), min(top, box.keep[1] * height)
+        right, bottom = max(right, box.keep[2] * width), max(bottom, box.keep[3] * height)
+    return max(0, int(left)), max(0, int(top)), min(width, int(right)), min(height, int(bottom))
 
 
 # ------------------------------------------------- IS THE DETECTED BOX ACTUALLY THE CARD?
@@ -374,14 +373,17 @@ def card_crop(image, box, pad: Optional[float] = None, aspect: float = geometry.
     return image.crop(crop_rect(image.size, box, pad, aspect))
 
 
-# A MODEL BOX WITH A SHORT-OVER-LONG RATIO UNDER THIS HAS STOPPED SHORT OF PART OF THE CARD (a card
-# is 0.716). On some sideways cards in a black tray the model boxes only the art and one text column.
-# That box is large enough to pass `crop_refusal` and leaves the collector number outside the cut.
+# A MODEL BOX WITH A SHORT-OVER-LONG RATIO UNDER THIS IS TOO THIN TO BE A CARD (a card is 0.716). On
+# some sideways cards in a black tray the model boxes only the art and one text column. That box is
+# large enough to pass `crop_refusal` and leaves the collector number outside the cut. The number sits
+# in the black border past the printed frame, where the outline finder's box stops: its margin holds it.
 SHORT_BOX_ASPECT = 0.66
 
 
 def _with_outline(size, box, outline, aspect):
-    """The upright `box` grown to also hold the card that `outline` found. It never shrinks."""
+    """The upright `box` widened across its short side to hold the card that `outline` found, with
+    `keep` set so that the cut holds `outline`'s own cut there. It never shrinks. The long side stays
+    the model's: a box can also be thin because it runs long into the empty tray."""
     width, height = size
     # `outline` is in fractions of the frame rotated by its angle, so its corners are turned back.
     turn = math.radians(outline.angle)
@@ -389,13 +391,32 @@ def _with_outline(size, box, outline, aspect):
     canvas_w = width * abs(cos) + height * abs(sin)
     canvas_h = width * abs(sin) + height * abs(cos)
     left, top, right, bottom = geometry.corrected_bounds((canvas_w, canvas_h), outline, aspect)
-    corners = [(x - canvas_w / 2, y - canvas_h / 2) for x in (left, right) for y in (top, bottom)]
-    xs = [(x * cos - y * sin + width / 2) / width for x, y in corners]
-    ys = [(x * sin + y * cos + height / 2) / height for x, y in corners]
-    left, top = max(0.0, min(box.left, *xs)), max(0.0, min(box.top, *ys))
-    right, bottom = min(1.0, max(box.right, *xs)), min(1.0, max(box.bottom, *ys))
-    sides = sorted(((right - left) * width, (bottom - top) * height))
-    return replace(box, left=left, top=top, right=right, bottom=bottom, aspect=sides[0] / sides[1])
+    across = (box.right - box.left) * width <= (box.bottom - box.top) * height
+
+    def widened(pad):
+        pad_x, pad_y = (right - left) * pad, (bottom - top) * pad
+        corners = [
+            (x - canvas_w / 2, y - canvas_h / 2)
+            for x in (left - pad_x, right + pad_x)
+            for y in (top - pad_y, bottom + pad_y)
+        ]
+        if across:
+            xs = [(x * cos - y * sin + width / 2) / width for x, y in corners]
+            return max(0.0, min(box.left, *xs)), box.top, min(1.0, max(box.right, *xs)), box.bottom
+        ys = [(x * sin + y * cos + height / 2) / height for x, y in corners]
+        return box.left, max(0.0, min(box.top, *ys)), box.right, min(1.0, max(box.bottom, *ys))
+
+    card = widened(0.0)
+    sides = sorted(((card[2] - card[0]) * width, (card[3] - card[1]) * height))
+    return replace(
+        box,
+        left=card[0],
+        top=card[1],
+        right=card[2],
+        bottom=card[3],
+        aspect=sides[0] / sides[1],
+        keep=widened(geometry.pad_for(outline, CROP_PAD)),
+    )
 
 
 def _guarded_box(path, aspect):
@@ -416,9 +437,9 @@ def _guarded_box(path, aspect):
 
 def card_box_for(path, aspect: Optional[float] = geometry.CARD_ASPECT):
     """The one guarded card box: `locate_card`'s, or `detect_card`'s when `crop_refusal` refuses
-    a model box. A model box under `SHORT_BOX_ASPECT` is grown to hold `detect_card`'s too. None
-    when no card is found, or the model box is refused and `detect_card` finds nothing.
-    `geometry.GeometryError` propagates."""
+    a model box. A model box under `SHORT_BOX_ASPECT` is widened across its short side to hold
+    `detect_card`'s too. None when no card is found, or the model box is refused and `detect_card`
+    finds nothing. `geometry.GeometryError` propagates."""
     return _guarded_box(path, aspect)[0]
 
 
