@@ -12,6 +12,7 @@ import json
 import http.server
 import os
 import shutil
+import sqlite3
 import re
 import subprocess
 import sys
@@ -5507,6 +5508,11 @@ def _lost_prices_reprice(checks: Checks, priced_before, banchi) -> None:
             checks.ok(not files.prices_path().exists(), "reprice apply over a lost file writes no prices.json")
 
 
+def _postings() -> int:
+    with contextlib.closing(sqlite3.connect(files.inventory_dir() / "store.sqlite")) as conn:
+        return conn.execute("SELECT COUNT(*) FROM price_postings").fetchone()[0]
+
+
 def _capture_queued(count: int) -> None:
     """`count` captured cards in box 3, identified and waiting in Review on the Articuno row."""
     for _ in range(count):
@@ -5592,7 +5598,7 @@ def _lost_prices_however_named(checks: Checks, banchi, refusal) -> None:
             files.prices_path().unlink()
             listings = Store().read().inventory.listings.values()
             checks.ok(
-                not Store().postings_count() and not any(e.pushed or e.staged for e in listings),
+                not _postings() and not any(e.pushed or e.staged for e in listings),
                 f"(precondition) {way}: nothing was posted or sent, so only the card's SKU counts",
             )
             run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
@@ -5628,7 +5634,14 @@ def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
     with isolated_home(), free_adopt._pinned_day(day):
         card = free_adopt._shoot(free_adopt.ARTICUNO)
         free_adopt._seed_export(at=day.timestamp())
-        with mock.patch.object(cmd_join, "seed_corpus", side_effect=full):
+        seed = cmd_join.seed_corpus
+
+        def full_at_the_write(*args, **kwargs):
+            if kwargs.get("write", True):
+                raise full
+            return seed(*args, **kwargs)
+
+        with mock.patch.object(cmd_join, "seed_corpus", full_at_the_write):
             try:
                 free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}), expect_code=1)
             except OSError:
@@ -5693,7 +5706,7 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
                 checks.ok(not files.prices_path().exists(), "and no new price file ends the refusal")
                 continue
             checks.equal(code, None, "a master-set take-off on a new store is sent")
-            checks.ok(bool(Store().postings_count()), "(precondition) the take-off recorded its posting")
+            checks.ok(bool(_postings()), "(precondition) the take-off recorded its posting")
             run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
             code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
             checks.ok(code == 0, "and the store's first join after it works", f"exit {code}\n{said[-600:]}")
