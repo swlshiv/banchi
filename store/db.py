@@ -2146,11 +2146,15 @@ class SqliteSource:
         correctness depends on another guard never failing is one this repo writes down; a
         constraint that cannot fire is one it fixes.
         """
+        self.upsert_many([(key, columns, payload)])
+
+    def upsert_many(self, rows: Sequence[Tuple[str, Dict[str, Any], dict]]) -> None:
+        """`upsert` for every `(key, columns, payload)`, in one statement per chunk of the bound-variable limit.
+
+        ONE STATEMENT, NEVER ONE PER ROW. Each statement lets go of the interpreter lock and waits to
+        take it back, so a row-by-row write held the store for as long as other requests ran Python."""
         names = list(self.fixed) + ["key"] + list(self.columns) + ["payload"]
-        values = list(self.fixed.values()) + [str(key)]
-        values += [columns.get(name) for name in self.columns]
-        values.append(payload_text(payload))
-        marks = ", ".join("?" for _ in names)
+        marks = "(" + ", ".join("?" for _ in names) + ")"
         # The primary key, which for every table but `queues` is `key` alone.
         target = ", ".join(list(self.fixed) + ["key"])
         # Everything that is not part of the key gets written on a collision. `excluded` is
@@ -2158,11 +2162,19 @@ class SqliteSource:
         assignments = ", ".join(
             f"{name} = excluded.{name}" for name in list(self.columns) + ["payload"]
         )
-        self.conn.execute(
-            f"INSERT INTO {self.table} ({', '.join(names)}) VALUES ({marks}) "
-            f"ON CONFLICT ({target}) DO UPDATE SET {assignments}",
-            values,
-        )
+        size = self.conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // len(names)
+        for start in range(0, len(rows), size):
+            chunk = rows[start : start + size]
+            values: list = []
+            for key, columns, payload in chunk:
+                values += [*self.fixed.values(), str(key)]
+                values += [columns.get(name) for name in self.columns]
+                values.append(payload_text(payload))
+            self.conn.execute(
+                f"INSERT INTO {self.table} ({', '.join(names)}) VALUES {', '.join([marks] * len(chunk))} "
+                f"ON CONFLICT ({target}) DO UPDATE SET {assignments}",
+                values,
+            )
 
     def rewrite(self, key: str, state: str, payload: str, was: str) -> bool:
         """Set one row's `state` column and raw payload text, only if its state is `was`.
@@ -2177,9 +2189,17 @@ class SqliteSource:
         return cur.rowcount == 1
 
     def delete(self, key: str) -> None:
+        self.delete_many([key])
+
+    def delete_many(self, keys: Sequence[str]) -> None:
+        """Delete every one of `keys`, in one statement per chunk, as `upsert_many` writes."""
         where, params = self._where({})
-        where = (where + " AND " if where else " WHERE ") + "key = ?"
-        self.conn.execute(f"DELETE FROM {self.table}{where}", params + [str(key)])
+        joiner = " AND " if where else " WHERE "
+        size = self.conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) - len(params)
+        for start in range(0, len(keys), size):
+            chunk = [str(key) for key in keys[start : start + size]]
+            marks = ",".join("?" * len(chunk))
+            self.conn.execute(f"DELETE FROM {self.table}{where}{joiner}key IN ({marks})", params + chunk)
 
 
 def source(conn: sqlite3.Connection, table: str, fixed: Optional[Dict[str, Any]] = None) -> SqliteSource:
@@ -2219,12 +2239,8 @@ def flush_rows(rows: Rows) -> Tuple[int, int]:
     if src is None:
         raise files.StoreError(f"{rows.spec.name} is not bound to the database")
     deleted, upserts = rows.changes()
-    for key in deleted:
-        src.delete(key)
-    for key, _columns, _payload in upserts:
-        src.delete(key)
-    for key, columns, payload in upserts:
-        src.upsert(key, columns, payload)
+    src.delete_many([*deleted, *(key for key, _columns, _payload in upserts)])
+    src.upsert_many(upserts)
     rows.flushed(upserts)
     return len(deleted), len(upserts)
 
