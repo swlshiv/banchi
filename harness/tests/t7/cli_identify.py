@@ -8670,6 +8670,44 @@ def check_join_lock_held_answers_running(checks: Checks) -> None:
         checks.ok(manifest.get("joined") is not True, "and the locked press joins nothing", text)
 
 
+def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
+    """A join killed by a signal (a restart stops the server's process group) leaves no standing problem."""
+    checks.note("")
+    checks.note("MATCH CUT OFF — a killed join is asked again by itself; a refusing join still stands")
+    not_waiting = {"ran": False, "reason": "not_waiting", "summary": {}}
+    for box, name, exit_code in ((5, "t7-killed", -15), (6, "t7-refused", 1)):
+        with isolated_home() as home, _stand_in_portal():
+            caps = Path(home) / f"{name}-caps"
+            _paid_caps(caps, [(box, 1)])
+            run = runs.create(name)
+            _as_child(run.directory)
+            with mock.patch.object(pipeline_routes, "do_run_match", return_value=not_waiting):
+                _run_press_with_log(run, caps, {f"{box}/1": DUNSPARCE_PAYLOAD})
+            step = {"ok": False, "exit_code": exit_code, "console": ""}
+            with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                    mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step) as joined:
+                first = pipeline_routes.do_run_match(run.directory.name, {})
+                second = pipeline_routes.do_run_match(run.directory.name, {})
+            standing = (pipeline_routes._read_match(run.directory) or {}).get("problem")
+            checks.equal(first.get("ran"), True, f"exit {exit_code}: the fixture's run is waiting to match")
+            if exit_code < 0:
+                checks.ok(not standing, "a join a restart killed leaves no problem on the run", repr(standing))
+                checks.equal(
+                    (second.get("ran"), joined.call_count), (True, 2),
+                    "and the next automatic match joins it again")
+                with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                        mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step):
+                    refreshed = pipeline_routes.do_prices_refresh(history=None)
+                checks.equal(
+                    ((refreshed.get("steps") or {}).get("join") or {}).get("message"),
+                    "A match was stopped before it finished. Banchi tries it again.",
+                    "the refresh says a stopped match is tried again")
+            else:
+                checks.equal(
+                    (second.get("reason"), joined.call_count), ("problem_stands", 1),
+                    "control: a join that refused still stands until the owner retries")
+
+
 def check_join_refusals_say_their_reason(checks: Checks) -> None:
     """Each refusal the join can give has its own sentence. An unexpected error is logged, not only said."""
     import subprocess
@@ -11047,6 +11085,7 @@ CHECKS = (
     check_run_dir_outside_store_is_not_joined,
     check_join_lock_held_answers_running,
     check_join_refusals_say_their_reason,
+    check_match_cut_off_by_a_restart_is_tried_again,
     check_identify_export_starts_at_the_join,
     check_run_of_only_retired_empty_slots_joins_nothing,
     check_match_settles_an_unmarked_run_of_empty_slots,
