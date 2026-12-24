@@ -56,7 +56,8 @@ For cards still held, value them at the market and show that value moving (D236)
   count is a stale mirror until the next reconcile.
 - Every mark carries its age. A total carries the count of names it could not mark.
 - The headline figure is the whole held shelf at each SKU's newest price, dated by the oldest price
-  used. The drawn line holds only the span its range's label names.
+  used. The drawn line holds only the span its range's label names. It ends at the last reading that
+  priced nearly every name the best one did, and says how many readings it left off.
 - **Sealed stock has no card record, so it has no quantity in the card table.** Revenue is
   dominated by sealed product, and unsold sealed stock cannot be valued. It is a named, counted gap.
 

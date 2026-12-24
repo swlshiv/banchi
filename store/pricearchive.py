@@ -64,6 +64,12 @@ RANGE_WIDTH_DAYS: Dict[str, int] = {
 }
 
 
+def newest_key(start: str, width_days: int) -> Tuple[str, int]:
+    """The order "the newest archived price" is picked in, across ranges: the later start, and on one
+    date the finer bucket."""
+    return start, -width_days
+
+
 class Bucket(NamedTuple):
     """One SKU's one bucket, from one range, as archived. See the module docstring for why
     `range` (not `width_days`) is the discriminator this is keyed on."""
@@ -304,7 +310,7 @@ class PriceArchive:
         points = [Point(*p) for row in rows if row.range == range_ for p in row.points]
         newest = max(
             (p for row in rows for p in row.points if p[1] is not None),
-            key=lambda p: (p[0], -p[2]),
+            key=lambda p: newest_key(p[0], p[2]),
             default=None,
         )
         return bool(rows), points, None if newest is None else Point(*newest)

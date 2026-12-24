@@ -4989,13 +4989,15 @@ export type PricesRefreshState = {
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and
- *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market. */
+ *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market.
+ *  `market_now` is the newer of the reading and the archive, the figure price-now gives. */
 export type PriceFacts = {
   sku: string
   name: string | null
   at: number | null
   through: string | null
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
+  market_now: string | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
   facts: SalesFacts

@@ -396,17 +396,21 @@ const HOLDINGS_RANGE_OPTIONS: readonly { readonly value: HoldingsRange; readonly
   { value: 'annual', label: 'Year' },
 ]
 
-/** A DAY THAT PRICED ONLY A HANDFUL OF NAMES IS NOT A LOW VALUE, IT IS AN UNFINISHED SWEEP.
- *  Measured on the owner's store: the archive's first day priced 3 of 706 names, so its total
- *  was $0.26 against about $1,100 the next day, and the line drew a cliff that was never a
- *  fall in what is on the shelf. Only LEADING readings below half of the best coverage are left
- *  off (the note under the chart says how many); every later reading draws. The headline is not
- *  read off this line. Never plotted as a low figure, never drawn as a zero.
- *  ponytail: half is a display cut, not a data rule. */
+/** A DAY THAT PRICED ONLY SOME OF THE NAMES IS NOT A LOW VALUE, IT IS AN UNFINISHED SWEEP, and
+ *  drawn as one it is a cliff that never happened. The line starts at the first reading with half
+ *  of the best coverage. It ends at the last FULL one: at most one name in a hundred (never less
+ *  than one name) short of the best, because the line's end is read beside the headline and even a
+ *  tenth missing draws a fall. Readings in between all draw. The note under the chart says how many
+ *  were left off. The headline is not read off this line. Never plotted as a low figure, never
+ *  drawn as a zero.
+ *  ponytail: both cuts are display cuts, not data rules. */
 export function plottedTotals(totals: readonly HoldingsTotal[]): readonly HoldingsTotal[] {
   const best = Math.max(0, ...totals.map((t) => t.priced_names))
+  const full = best - Math.max(1, Math.floor(best / 100))
   const first = totals.findIndex((t) => t.priced_names * 2 >= best)
-  return first < 0 ? totals : totals.slice(first)
+  let end = totals.length
+  while (end > 0 && totals[end - 1]!.priced_names < full) end -= 1
+  return totals.slice(Math.max(0, first), end)
 }
 
 /** A `gap_before` point that lands alone — its neighbor on both sides broken off — is still
@@ -968,15 +972,18 @@ function SalesView() {
   // `products` — the same rows the podium and the board already draw, so the mix always
   // agrees with what is on screen under the current search, bucket and period.
   const mix = useMemo(() => {
-    let gross = 0
+    // THE FINISH SPLIT IS OVER SINGLES. Sealed product has no finish, so it is in none of the three.
     let foilGross = 0
-    // NO RECORDED CONDITION IS NO FINISH, never Normal and never read off the name. Sealed product has none to record.
+    let normalGross = 0
+    // NO RECORDED CONDITION IS NO FINISH, never Normal and never read off the name.
     let unknownGross = 0
     const byRarity = new Map<string, number>()
     for (const p of products) {
-      gross += p.gross
-      if (isFoil(p.condition)) foilGross += p.gross
-      else if (p.condition === null && !isSealed(p.kind, p.condition)) unknownGross += p.gross
+      if (!isSealed(p.kind, p.condition)) {
+        if (isFoil(p.condition)) foilGross += p.gross
+        else if (p.condition === null) unknownGross += p.gross
+        else normalGross += p.gross
+      }
       // SEALED PRODUCT HAS NO RARITY, EVER — it is labelled as what it is, never as an
       // identification this screen failed to make (item 2, review round: "0% ... Unknown
       // rarity" on a store that plainly sold foils and singles was this line reading a
@@ -988,13 +995,15 @@ function SalesView() {
     const rarity = Array.from(byRarity.entries())
       .map(([label, gross]) => ({ label, gross }))
       .sort((a, b) => b.gross - a.gross)
-    // NORMAL IS WHAT IS LEFT OF THE PRODUCTS DRAWN, never of the period's total, which holds hidden ones.
-    return { foilGross, unknownGross, normalGross: Math.max(0, gross - foilGross - unknownGross), rarity }
+    return { foilGross, unknownGross, normalGross, rarity }
   }, [products])
 
   const drawnTotals = holdings === null ? [] : plottedTotals(holdings.totals)
-  const leftOff = holdings === null ? 0 : holdings.totals.length - drawnTotals.length
   const drawnFirst = drawnTotals[0]
+  const leftEarly = holdings === null || drawnFirst === undefined ? 0 : holdings.totals.indexOf(drawnFirst)
+  const leftLate = holdings === null ? 0 : holdings.totals.length - leftEarly - drawnTotals.length
+  const leftOff = leftEarly + leftLate
+  const leftWhich = [leftEarly === 0 ? '' : `${leftEarly} early`, leftLate === 0 ? '' : `${leftLate} recent`].filter(Boolean).join(' and ')
   const drawnLast = drawnTotals[drawnTotals.length - 1]
   const drawnFrom = drawnFirst === undefined ? null : parseIsoDate(drawnFirst.start)
   const drawnTo = drawnLast === undefined ? null : parseIsoDate(drawnLast.start)
@@ -1058,11 +1067,14 @@ function SalesView() {
           <p className="revenue-shelf-note">
             {drawnDays === 0
               ? 'No prices were read over this time range.'
-              : `${holdings.width_days === 1 ? 'Daily' : `Every ${holdings.width_days} days`}, over the last ${drawnDays} days`}
+              : `${holdings.width_days === 1 ? 'Daily' : `Every ${holdings.width_days} days`}, ${
+                  /* A line that stops short of the newest reading names the day it stops on. */
+                  leftLate === 0 || drawnLast === undefined ? `over the last ${drawnDays} days` : `${drawnDays} days ending ${dayDate(drawnLast.start)}`
+                }`}
           </p>
           {leftOff === 0 ? null : (
             <p className="revenue-shelf-note">
-              {`${leftOff} early ${leftOff === 1 ? 'reading' : 'readings'} left off because too few of your cards had prices.`}
+              {`${leftWhich} ${leftOff === 1 ? 'reading' : 'readings'} left off because too few of your cards had prices.`}
             </p>
           )}
           <p className="revenue-shelf-note">{`${holdings.unmarked.names} ${holdings.unmarked.names === 1 ? 'card has' : 'cards have'} never had a price`}</p>
@@ -1348,22 +1360,27 @@ function SalesView() {
             ))}
             <article className="revenue-tile revenue-mix">
               <h3 className="bn-h3">Breakdown</h3>
-              <div
-                className="revenue-mix-split"
-                role="img"
-                aria-label={`Foil ${moneyGrouped(mix.foilGross)}, normal ${moneyGrouped(mix.normalGross)}${mix.unknownGross > 0 ? `, finish not recorded ${moneyGrouped(mix.unknownGross)}` : ''}`}
-              >
-                <span style={{ flex: Math.max(mix.foilGross, 0.4) }} />
-                <span style={{ flex: Math.max(mix.normalGross, 0.4) }} />
-                {mix.unknownGross > 0 ? <span style={{ flex: Math.max(mix.unknownGross, 0.4) }} /> : null}
-              </div>
-              <div className="revenue-mix-legend">
-                <span><i className="revenue-mix-swatch" />Foil <Money value={mix.foilGross} /></span>
-                <span><i className="revenue-mix-swatch revenue-mix-swatch-b" />Normal <Money value={mix.normalGross} /></span>
-                {mix.unknownGross > 0 ? (
-                  <span><i className="revenue-mix-swatch revenue-mix-swatch-c" />Finish not recorded <Money value={mix.unknownGross} /></span>
-                ) : null}
-              </div>
+              {/* No singles money, no finish to split: two equal slivers would read as half each. */}
+              {mix.foilGross + mix.normalGross + mix.unknownGross <= 0 ? null : (
+                <>
+                  <div
+                    className="revenue-mix-split"
+                    role="img"
+                    aria-label={`Foil ${moneyGrouped(mix.foilGross)}, normal ${moneyGrouped(mix.normalGross)}${mix.unknownGross > 0 ? `, finish not recorded ${moneyGrouped(mix.unknownGross)}` : ''}`}
+                  >
+                    <span style={{ flex: Math.max(mix.foilGross, 0.4) }} />
+                    <span style={{ flex: Math.max(mix.normalGross, 0.4) }} />
+                    {mix.unknownGross > 0 ? <span style={{ flex: Math.max(mix.unknownGross, 0.4) }} /> : null}
+                  </div>
+                  <div className="revenue-mix-legend">
+                    <span><i className="revenue-mix-swatch" />Foil <Money value={mix.foilGross} /></span>
+                    <span><i className="revenue-mix-swatch revenue-mix-swatch-b" />Normal <Money value={mix.normalGross} /></span>
+                    {mix.unknownGross > 0 ? (
+                      <span><i className="revenue-mix-swatch revenue-mix-swatch-c" />Finish not recorded <Money value={mix.unknownGross} /></span>
+                    ) : null}
+                  </div>
+                </>
+              )}
               {mix.rarity.length === 0 ? null : (
                 <div className="revenue-mix-rarity">
                   {mix.rarity.map((r) => (

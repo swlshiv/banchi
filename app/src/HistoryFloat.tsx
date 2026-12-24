@@ -15,10 +15,11 @@
  * size is the same while the history loads: the chart box and the four prices are held, and a
  * dash stands in for a figure not read yet.
  *
- * THE FOUR PRICES. Market is the newer of the reading and the history (`marketNow`). The history
- * route carries no listing price, so Lowest, Lowest shipped and Direct Low come off
- * `getPriceFacts` (the figures the product sheet's "Prices Now" draws). A price neither read
- * carries shows "not carried". The chart draws the last 90 days of the 90-day range.
+ * THE FOUR PRICES. Market is `market_now` off `getPriceFacts`, the server's newer of the reading
+ * and the archive (the figure Sales compares against); where the store holds neither, the history
+ * just read answers. The history route carries no listing price, so Lowest, Lowest shipped and
+ * Direct Low come off `getPriceFacts` too (the figures the product sheet's "Prices Now" draws). A
+ * price neither read carries shows "not carried". The chart draws the last 90 days of the 90-day range.
  *
  * PLACEMENT. Above the row when the viewport has room there, under any `[data-float-ceiling]` (the
  * page's stuck bar), else on the side with more room, held inside the viewport. Wholly above the row, its right edge sits on the row's
@@ -34,7 +35,7 @@ import { describeFailure, failureTone, floatReadsKept, getFloatHistory, getFloat
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { Button, CardThumb, Icon, IconButton, Money, Notice, Section, useScreenKeys } from './kit'
 import { ProductChart, rangeSince, type Fill } from './ProductHistory'
-import { localDay, utcDay } from './dates'
+import { localDay } from './dates'
 import './HistoryFloat.css'
 
 export type HistoryFloatMode = 'focus' | 'door'
@@ -68,18 +69,6 @@ function pickRange(payload: ProductHistoryPayload, now: Date = new Date()): Prod
   return rangeSince(range, begins !== null && begins > span ? begins : span)
 }
 
-/** THE NEWER OF THE READING AND THE ARCHIVE, the popover's copy of the server's
- * `_reading_is_newer`: the reading wins when its UTC day is later than the newest priced bucket's.
- * The bucket is the daily range's where the history has one, the range price-now reads. */
-function marketNow(payload: ProductHistoryPayload | null, facts: Pick<PriceFacts, 'at' | 'prices'> | null): string | null {
-  const range = payload === null ? undefined : (payload.ranges.find((r) => r.range === 'month') ?? payload.ranges.find((r) => r.range === 'quarter') ?? payload.ranges[0])
-  const archived = range === undefined ? undefined : [...range.points].reverse().find((p) => p.market !== null && p.at !== null)
-  const reading = facts?.prices?.market || null
-  const at = facts?.at ?? null
-  if (reading !== null && (archived === undefined || (at !== null && utcDay(new Date(at * 1000)) > archived.at!))) return reading
-  return archived?.market ?? reading
-}
-
 /** How long focus must rest on a row before its card reads (D278: no request per arrow key). Held
  * ArrowDown repeats about every 30 ms, and a quick tapping walk steps every 100 to 150 ms, so 250 ms
  * skips both and still starts the read before the owner has looked at the card. */
@@ -102,7 +91,7 @@ export function HistoryFloat({
   const wide = useWide()
   const cardRef = useRef<HTMLElement>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const [facts, setFacts] = useState<{ readonly sku: string; readonly at: number | null; readonly prices: PriceFacts['prices'] } | null>(null)
+  const [facts, setFacts] = useState<{ readonly sku: string; readonly marketNow: string | null; readonly prices: PriceFacts['prices'] } | null>(null)
   const [place, setPlace] = useState<{ top: number; left: number; side: 'above' | 'below' }>({ top: 0, left: 0, side: 'above' })
 
   // Read only this card's history. `ProductHistory.tsx:useProductHistory` also reads every order,
@@ -116,8 +105,8 @@ export function HistoryFloat({
         .then((payload) => alive && setAnswer({ sku, payload, failure: null }))
         .catch((error) => alive && setAnswer({ sku, payload: null, failure: describeFailure(error) }))
       getFloatPriceFacts(sku)
-        .then((f) => alive && setFacts({ sku, at: f.at, prices: f.prices }))
-        .catch(() => alive && setFacts({ sku, at: null, prices: null }))
+        .then((f) => alive && setFacts({ sku, marketNow: f.market_now, prices: f.prices }))
+        .catch(() => alive && setFacts({ sku, marketNow: null, prices: null }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
       alive = false
@@ -239,7 +228,7 @@ export function HistoryFloat({
       </div>
       <footer className="hfloat-foot">
         <dl className="hfloat-facts">
-          <div><dt>Market</dt><dd>{price(marketNow(payload, read ? facts : null))}</dd></div>
+          <div><dt>Market</dt><dd>{price(read ? (facts.marketNow ?? range?.latest_market) : null)}</dd></div>
           <div><dt>Lowest</dt><dd>{price(prices?.low)}</dd></div>
           <div><dt>Lowest, shipped</dt><dd>{price(prices?.low_with_shipping)}</dd></div>
           <div><dt>Direct Low</dt><dd>{price(prices?.direct_low)}</dd></div>

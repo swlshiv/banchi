@@ -161,7 +161,7 @@ from pipeline import holdings  # noqa: E402
 from pipeline import movers as price_movers  # noqa: E402
 from pipeline import pricerefresh  # noqa: E402
 from pipeline import stockimages  # noqa: E402
-from store.pricearchive import RANGE_WIDTH_DAYS, Bucket  # noqa: E402
+from store.pricearchive import RANGE_WIDTH_DAYS, Bucket, newest_key  # noqa: E402
 # THE SAME RULE, AND IT IS WHY THE RATES MOVED OUT OF `cli/cmd_identify.py`. `identify/cost.py`
 # reaches `decimal` and nothing else, and `identify/__init__.py` is a docstring with no imports
 # in it, so this costs one stdlib module. The command module could not be imported for them:
@@ -4328,17 +4328,29 @@ def _bucket_at(start: str) -> int:
         return 0
 
 
-def _reading_is_newer(reading: _Reading, bucket_start: str) -> bool:
-    """True when the reading was taken on a later UTC day than the archive bucket. A reading on the
-    bucket's own day leaves the archive's answer. `app/src/HistoryFloat.tsx` `marketNow` is the
-    popover's copy of this rule."""
-    return reading.at >= _bucket_at(bucket_start) + 86400
+def _market_now(reading: Optional[_Reading], buckets: Sequence) -> Optional[dict]:
+    """THE NEWER OF THE READING AND THE ARCHIVE, `{market, at, source}`, or None where neither has a
+    price. Both `do_pipeline_price_now` and `do_price_facts` answer with it, so no screen works it out.
+
+    The archive's side is its newest priced bucket in ANY range (`store/pricearchive.py`
+    `newest_key`): a SKU can be swept in a coarse range and not yet in the daily one. A bucket with no
+    `market` is a day the source answered with nothing, and is skipped. The reading wins when it was
+    taken on a later UTC day than that bucket's start."""
+    priced = [b for b in buckets if b.market]
+    if priced:
+        latest = max(priced, key=lambda b: newest_key(b.start, b.width_days))
+        at = _bucket_at(latest.start)
+        if reading is None or not reading.market or reading.at < at + 86400:
+            return {"market": latest.market, "at": at, "source": "archive"}
+    if reading is None:
+        return None
+    return {"market": reading.market, "at": reading.at, "source": "live"}
 
 
 def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     """`GET /pipeline/price-now?sku=...` — for each named SKU, the closest thing this store
-    has to "what the market says today": the newer of the price-history archive's newest `month`
-    bucket (D219) and the `readings` table's row (D189).
+    has to "what the market says today": the newer of the price-history archive (D219) and the
+    `readings` table's row (D189), as `_market_now` picks it.
 
     **THIS ROUTE REPLACES AN EARLIER, NARROWER ONE.** `#/revenue`'s first cut read `readings`
     alone. Measured against the owner's real store: 93 of 539 sold names had a `readings`
@@ -4348,14 +4360,10 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     walk in the first place, so leaning on it here was answering for under one percent of
     what this feature was built to cover.
 
-    THE NEWER OF THE TWO ANSWERS (`_reading_is_newer`), never merged into one average, so the
-    figure is never older than one this store already holds. `banchi archive sweep` (D219) walks every
+    ONE OF THE TWO ANSWERS, never merged into one average. `banchi archive sweep` (D219) walks every
     SKU this store has ever recorded, sold or held, across four ranges — sealed product
     included, because unlike `readings` it is not filtered through on-hand inventory or
-    `#/pricing`'s own live-export walk. `month` is the finest range the archive keeps, so its
-    newest bucket is the closest thing to a live quote the archive can offer; a bucket with no
-    `market` (a real day the endpoint answered with nothing) is skipped in favor of an older
-    one that has a price, rather than counted as this SKU's answer.
+    `#/pricing`'s own live-export walk.
 
     A SKU NEITHER SOURCE HAS EVER PRICED IS SIMPLY ABSENT FROM THE RESULT, never a null or a
     zero — D277's `no_reading` shape, which every reader of either table now inherits rather
@@ -4377,20 +4385,9 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     out: Dict[str, dict] = {}
     for sku in skus:
         sku = str(sku)
-        reading = found.get(sku)
-        if snapshot is not None:
-            month_buckets = [
-                b for b in snapshot.archive.for_sku(sku)
-                if b.range == "month" and b.market
-            ]
-            if month_buckets:
-                latest = max(month_buckets, key=lambda b: b.start)
-                if reading is None or not reading.market or not _reading_is_newer(reading, latest.start):
-                    out[sku] = {"market": latest.market, "at": _bucket_at(latest.start), "source": "archive"}
-                    continue
-        if reading is None:
-            continue
-        out[sku] = {"market": reading.market, "at": reading.at, "source": "live"}
+        said = _market_now(found.get(sku), [] if snapshot is None else snapshot.archive.for_sku(sku))
+        if said is not None:
+            out[sku] = said
     return {"prices": out}
 
 
@@ -8454,11 +8451,11 @@ def do_pipeline_saved_trends() -> dict:
     }
 
 
-def _archive_strip(archive, sku: str) -> dict:
+def _archive_strip(archived: Sequence, sku: str) -> dict:
     """The strip `pricerefresh.entry_facts` saves, built off the archive's daily `month` buckets for
     a SKU no refresh asks about (sold out, sealed): the 30 days up to the newest archived one, so
     `through` says how old it is. Empty when the archive holds no daily bucket."""
-    daily = [b for b in archive.for_sku(sku) if b.range == "month"]
+    daily = [b for b in archived if b.range == "month"]
     if not daily:
         return {}
     newest = date.fromisoformat(daily[-1].start)
@@ -8489,7 +8486,10 @@ def do_price_facts(sku: str) -> dict:
 
     The prices are the SKU's one reading (D189), all four cells from one source and one second.
     `at` is the row's own read time (`snap_at`) when the reading came from a run table, so the
-    row and the sheet never show two times for one card."""
+    row and the sheet never show two times for one card.
+
+    `market_now` is the history card's Market: `_market_now`'s answer, the figure
+    `do_pipeline_price_now` gives, or null where neither source has a price."""
     sku = str(sku or "").strip()
     if not sku:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")
@@ -8501,8 +8501,10 @@ def do_price_facts(sku: str) -> dict:
         snapshot = None
     reading = None if snapshot is None else snapshot.readings.entries.get(sku)
     saved = pricerefresh.read_trends().get(sku) or {}
-    strip = saved if saved.get("days") or snapshot is None else _archive_strip(snapshot.archive, sku)
+    archived = [] if snapshot is None else snapshot.archive.for_sku(sku)
+    strip = saved if saved.get("days") or snapshot is None else _archive_strip(archived, sku)
     row = None
+    own_row = None  # the row of the run the reading came from
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None:
         legs = {str(card.run) for card in snapshot.inventory.copies_on_hand(sku) if card.run}
@@ -8523,6 +8525,8 @@ def do_price_facts(sku: str) -> dict:
             if not mine:
                 continue
             row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
+            if reading is not None and reading.kind == store_readings.KIND_RUN and leg == str(reading.source):
+                own_row = row
             tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
         if tables:
             ledger = _unsent_ledger(snapshot.inventory, tables)
@@ -8533,11 +8537,18 @@ def do_price_facts(sku: str) -> dict:
         "low_with_shipping": reading.low_with_shipping,
         "direct_low": reading.direct_low,
     }
-    # THE ROW'S OWN READ WINS WHENEVER IT IS AS NEW AS THE TABLE'S: one source, one second, so the row
+    # A ROW'S READ WINS WHENEVER IT IS AS NEW AS THE TABLE'S: one source, one second, so the row
     # and the sheet never show two times (or two figures) for one card, even on a tie with a live read.
-    if row is not None and row.get("snap_at") and (reading is None or int(row["snap_at"]) >= int(reading.at) or reading.kind == store_readings.KIND_RUN):
-        at = int(row["snap_at"])
-        snap = row.get("snap") or {}
+    # A run reading's `at` is its table's join, later than the export it read, so that run's own row is
+    # the same read and wins too, and so does a row off a later export than that one. A row off an
+    # older export never replaces the reading.
+    said = row
+    if said is not None and reading is not None and int(said.get("snap_at") or 0) < int(reading.at):
+        if own_row is None or int(said.get("snap_at") or 0) < int(own_row.get("snap_at") or 0):
+            said = own_row
+    if said is not None and said.get("snap_at"):
+        at = int(said["snap_at"])
+        snap = said.get("snap") or {}
         if snap.get("market"):
             prices = {
                 "market": snap["market"], "low": snap.get("low"),
@@ -8552,6 +8563,7 @@ def do_price_facts(sku: str) -> dict:
         "at": at,
         "through": strip.get("through"),
         "prices": prices,
+        "market_now": (_market_now(reading, archived) or {}).get("market"),
         "shelf": None if row is None else {
             "on_hand": None if ledger is None else ledger.on_hand.get(sku, 0),
             "can_be_sent": None if ledger is None else ledger.unsent(sku, [run.name for run, _ in tables]),

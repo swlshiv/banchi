@@ -487,7 +487,9 @@ clock decides. It gains the rest of the price row.
 
 Two readers draw from it. Neither holds a second copy:
 
-- The T panel reads it through `GET /pipeline/price-facts?sku=`, a local read.
+- The T panel reads it through `GET /pipeline/price-facts?sku=`, a local read. The history card's
+  Market is `market_now` on the same reply: the newer of this reading and the price archive, the
+  figure Sales compares against.
 - The row keeps drawing `snap`, which step 3 made fresh. Its age is `snap_at`, a new field on each
   worklist row. It is the fetch time of the export the run was last joined against. That is the
   file's mtime, which is its fetch time by D104's own rule.
