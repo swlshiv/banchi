@@ -940,6 +940,7 @@ export function Retry({
   busy,
   disabled,
   retryLabel = 'Try again',
+  retryTabIndex,
   compact,
   className,
 }: {
@@ -952,6 +953,8 @@ export function Retry({
   /** The press is off without being busy: something else holds it, and says why. */
   readonly disabled?: boolean
   readonly retryLabel?: string
+  /** `-1` where the surface takes no tab stop (the history card a price field opened). */
+  readonly retryTabIndex?: number
   readonly compact?: boolean
   readonly className?: string
 }) {
@@ -964,7 +967,7 @@ export function Retry({
       compact={compact}
       className={['bn-retry', className].filter(Boolean).join(' ')}
       action={
-        <Button size="sm" icon="refresh" busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        <Button size="sm" icon="refresh" tabIndex={retryTabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
           {retryLabel}
         </Button>
       }
@@ -985,6 +988,7 @@ export function FailureNotice({
   busy,
   compact,
   retryLabel,
+  retryTabIndex,
   className,
 }: {
   readonly failure: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' }
@@ -993,14 +997,27 @@ export function FailureNotice({
   readonly busy?: boolean
   readonly compact?: boolean
   readonly retryLabel?: string
+  readonly retryTabIndex?: number
   readonly className?: string
 }) {
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} className={className} />
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className} />
     )
   }
   return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className} />
+}
+
+/** A part that could not be read, said in one line with its press, where a notice would move what is under it. */
+export function UnreadLine({ words, onRetry, busy, tabIndex }: { readonly words?: ReactNode; readonly onRetry: () => void; readonly busy?: boolean; readonly tabIndex?: number }) {
+  return (
+    <span className="bn-unread" role="status">
+      {words === undefined ? null : <span className="bn-unread-words">{words}</span>}{' '}
+      <button type="button" className="bn-filtercount-clear" tabIndex={tabIndex} data-busy={busy ? 'true' : undefined} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        Try Again
+      </button>
+    </span>
+  )
 }
 
 /* ---- Reload ---------------------------------------------------------------------------------- */
@@ -1589,7 +1606,7 @@ export function applyTheme(theme: Theme): void {
    is how a new screen inherits every other screen's frame (D272). */
 export { Page, PageRouteContext, usePageRoute, Verdict, Toolbar, StatusSlot, Loading, Skeleton, SkeletonText, Section } from './Page'
 export type { PageProps, PageRoute } from './Page'
-export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
+export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, layersFull, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
 export type { OverlayLayerOptions } from './overlay'
 
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------

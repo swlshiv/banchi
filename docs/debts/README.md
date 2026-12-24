@@ -91,7 +91,6 @@ DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded ma
 DEBT114 the waiting-page scan misses some address and credential shapes
 DEBT115 a new copy's tick on the pricing list outlives a change to its price
 DEBT118 a new code file with no map line passes the commit and fails only in make check and CI
-DEBT119 a stale list makes a network fault look like an unknown set
 DEBT121 a hold take-off writes a price with no posting
 DEBT122 the owner's 2 to 4 second saves are not fully reproduced
 DEBT123 a card retired as lost has no screen that takes it off TCGplayer
