@@ -6,20 +6,23 @@ because CLAUDE.md's hard rule makes both mandatory: a capability that exists onl
 Two callers, one implementation, so the Codes screen and `banchi scan` can never come to
 disagree about what a scan did.
 
-NOTHING HERE WRITES. `read_directory` is pure with respect to the store — it opens
-photographs and returns what it found. `apply` is the only writer and takes an already-open
+NOTHING HERE WRITES. `read_directory` writes nothing to the store — it opens
+photographs, reads the card each one belongs to, and returns what it found. `apply` is the only writer and takes an already-open
 writable session, so the caller decides the lock's extent. That split is what lets the CLI
 offer `--dry-run` and the route offer a preview with the same code underneath.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 from codes import ledger, products, qr
 from identify import sidecar
+from pipeline import games
+from store import photos
+from store.session import Store
 
 # The one game this track reads. Imported rather than restated — `codes/products.py:GAME`
 # is the single place it is written, and the capture screen learns it from the same value
@@ -35,10 +38,12 @@ class Reading:
     problems: List[str]
     photographs: int
     code_cards: int
+    # Photographs in the photograph store that nothing is written for, each with its reason.
+    skipped: List[str]
 
     @property
     def other_games(self) -> int:
-        return self.photographs - self.code_cards
+        return self.photographs - self.code_cards - len(self.skipped)
 
     @property
     def malformed(self) -> List[ledger.Entry]:
@@ -87,15 +92,47 @@ def read_one(capture) -> Tuple[Optional[ledger.Entry], Optional[str]]:
     )
 
 
+def _by_card(captures) -> Tuple[list, List[str]]:
+    """(captures, skipped). A photograph named for a card is that card's, wherever it is now.
+
+    Its sidecar keeps the position it was taken at, so box, number, game and product come from
+    the card record. One with no card, or one claimed as a code card whose card is of another
+    game, is skipped and named.
+    """
+    if not any(photos.is_photo_cid(c.photo.stem) for c in captures):
+        return list(captures), []
+    cards = {card.cid: card for card in Store().read().inventory.cards.values()}
+    kept, skipped = [], []
+    for capture in captures:
+        cid = capture.photo.stem
+        if not photos.is_photo_cid(cid):
+            kept.append(capture)
+            continue
+        card = cards.get(cid)
+        if card is None:
+            skipped.append(f"{capture.photo.name}: no card has this photograph")
+            continue
+        game = card.game or games.DEFAULT_GAME
+        if game != CODE_GAME and capture.game_or_default == CODE_GAME:
+            skipped.append(f"{capture.photo.name}: its card is a {game} card, not a code card")
+            continue
+        kept.append(replace(
+            capture, box=int(card.box), index=int(card.index), game=game,
+            product=card.product or capture.product,
+        ))
+    return kept, skipped
+
+
 def read_directory(directory, box: Optional[int] = None) -> Reading:
-    """Every code card in one capture directory. Reads photographs; writes nothing.
+    """Every code card in one capture directory. Reads photographs and cards; writes nothing.
 
     A PHOTO WHOSE GAME CLAIM IS NOT `pokemon_code` IS LEFT ENTIRELY ALONE, not reported as a
     problem. Mixed boxes are legal (D21), so a Pokemon single sitting in a code-card box is
     an ordinary thing and not a fault — and calling it one would train the operator to
     ignore this command's warnings.
     """
-    captures = sidecar.scan(Path(directory), box=box)
+    found = sidecar.scan(Path(directory), box=box)
+    captures, skipped = _by_card(found)
     mine = [c for c in captures if c.game_or_default == CODE_GAME]
     entries: List[ledger.Entry] = []
     problems: List[str] = []
@@ -108,8 +145,9 @@ def read_directory(directory, box: Optional[int] = None) -> Reading:
     return Reading(
         entries=entries,
         problems=problems,
-        photographs=len(captures),
+        photographs=len(found),
         code_cards=len(mine),
+        skipped=skipped,
     )
 
 
@@ -131,7 +169,15 @@ def apply(writable, entries) -> Tuple[List[ledger.Entry], dict, int]:
     stamped = 0
     for entry in entries:
         key = f"{entry.box}/{entry.index}"
-        if writable.inventory.get(key) is not None:
+        card = writable.inventory.get(key)
+        # A card of another game keeps its name and number, whatever the photograph read. So
+        # does a card that took this position after a photograph named for a card was read.
+        stem = Path(entry.photo).stem if entry.photo else ""
+        if (
+            card is not None
+            and (card.game or games.DEFAULT_GAME) == CODE_GAME
+            and (not photos.is_photo_cid(stem) or card.cid == stem)
+        ):
             writable.inventory.record_identification(
                 key,
                 name=products.display(entry.product) if entry.product else "",
