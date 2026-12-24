@@ -473,12 +473,31 @@ test.describe('#/product — the per-product view', () => {
     expect(await view.innerText(), 'the screen shows the reader\'s internal words').not.toMatch(/tcgcsv|committed exports/i)
   })
 
+  test('a sale older than the chart is listed where the history has no begin day', async ({ page }) => {
+    await page.route(HISTORY_URL, (route) => json(route, { ...historyPayload(), history_begins: null }))
+    await page.goto(VIEW_ROUTE)
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('svg.producthistory-chart').first()).toBeVisible()
+    await expect(view.getByText('ORD-0900', { exact: false }), 'an older sale is neither drawn nor listed').toBeVisible()
+  })
+
+  test('a history the demo does not hold is headed as not in the demo, never as a failed read', async ({ page }) => {
+    await page.route(HISTORY_URL, (route) => refuse(route, 404, 'demo_not_recorded', 'Not in this demo.'))
+    await page.goto(VIEW_ROUTE)
+    const wait = page.locator('main.producthistory .producthistory-wait')
+    await expect.poll(() => wait.innerText(), { message: 'the page does not say the history is not in the demo' }).toMatch(/not in this demo/i)
+    expect(await wait.innerText(), 'the demo heads a history it does not hold as a failed read').not.toMatch(/could not be read/i)
+  })
+
   test('when only the sales cannot be read, the history still draws and says the sales are missing', async ({ page }) => {
+    /* A card never sold by the history's own count: the failed read still may not say so. */
+    await page.route(HISTORY_URL, (route) => json(route, { ...historyPayload(), never_sold: true }))
     await page.route(/\/orders$/, (route) => refuse(route, 503, 'store_unavailable', 'The store could not be read.'))
     await page.goto(VIEW_ROUTE)
     const view = page.locator('main.producthistory')
     await expect(view.locator('svg.producthistory-chart').first(), 'a failed sales read hid the whole price history').toBeVisible()
     await expect(view, 'nothing says the sales could not be read').toContainText(/sales[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales/i)
+    await expect(view, '"No sales are on record" stands beside a failed order read').not.toContainText('No sales are on record')
   })
 
   test('price facts that could not be read offer a retry that draws them', async ({ page }) => {

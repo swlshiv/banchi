@@ -9042,6 +9042,31 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
   await expect(bandMarket(page)).toHaveText('$7.31')
 })
 
+test('walking a box of cards with no run asks for their store prices once, and draws each', async ({ page }) => {
+  const prices: Record<string, string> = { '8937370': '7.31', '8937373': '2.25', '8937374': '3.50' }
+  let asked = 0
+  const at = 1755864000
+  await page.route(/\/pipeline\/price-(facts|now)\?/, (route) => {
+    asked += 1
+    const url = new URL(route.request().url())
+    const skus = url.searchParams.getAll('sku')
+    const body = url.pathname.endsWith('price-now')
+      ? { prices: Object.fromEntries(skus.filter((sku) => prices[sku]).map((sku) => [sku, { market: prices[sku], at, source: 'live' }])) }
+      : { sku: skus[0], name: null, at, through: null, prices: { market: prices[skus[0]!] ?? null, low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  /* SCOPE FIRST: no card of this fixture has a run. */
+  expect(Object.values(CARDS).every((held) => held.run === null), 'the fixture gained a run').toBe(true)
+  await open(page)
+  await expandAll(page)
+  for (const [row, sku] of [[0, '8937370'], [5, '8937373'], [6, '8937374']] as const) {
+    await page.locator('.browse-row').nth(row).click()
+    await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText(sku)
+    await expect(bandMarket(page)).toHaveText(`$${prices[sku]}`)
+  }
+  expect(asked, 'one price request for each card, not one for the box').toBeLessThanOrEqual(1)
+})
+
 test("the band's figure is labelled Market, and the Details row names its figure At capture", async ({
   page,
 }) => {

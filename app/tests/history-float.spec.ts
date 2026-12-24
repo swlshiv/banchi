@@ -1191,6 +1191,85 @@ test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
   await expect(card(page).locator('.producthistory-chart')).not.toContainText('May')
 })
 
+/* A range longer than 90 days is cut to 90, so it may never be headed with its own window. */
+for (const own of ['semiannual', 'annual'] as const) {
+  test(`a ${own} range cut to 90 days is never headed with the longer window`, async ({ page }) => {
+    const history = quarterOf(['2026-03-01', '2026-06-10', '2026-07-20', '2026-09-01'])
+    history.ranges = [{ ...history.ranges[0]!, range: own, width_days: 7 }]
+    await openOver(page, history, '2026-09-04T12:00:00Z')
+    await expect(card(page).locator('.producthistory-spread'), 'the March bucket is cut').toHaveCount(3)
+    await expect(card(page).locator('.hfloat-h')).toHaveText('Last 90 days')
+  })
+}
+
+for (const [what, days, never] of [
+  ['that begins ten days ago', ['2026-08-26', '2026-08-29', '2026-09-01'], /90/],
+  ['that ended two months ago', ['2026-06-10', '2026-06-20', '2026-06-30'], /\blast\b/i],
+] as const) {
+  test(`the heading names the drawn span of a history ${what}`, async ({ page }) => {
+    await openOver(page, quarterOf(days), '2026-09-04T12:00:00Z')
+    await expect(card(page).locator('.producthistory-spread'), 'every point is drawn').toHaveCount(days.length)
+    await expect(card(page).locator('.hfloat-h')).toContainText(/\w/)
+    await expect(card(page).locator('.hfloat-h'), 'the heading names a span that is not the one drawn').not.toContainText(never)
+  })
+}
+
+test('a saved reading older than the chart is dated, or gives way to the newer figure', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-08-01T12:00:00Z', '2.72', { at: '2026-08-01T12:00:00Z', source: 'live' })
+  await expect(marketFact(page), 'Market is an old figure with no day, and the chart ends on another').toContainText(/Aug 1, 2026|\$11\.00/)
+})
+
+test('a history whose last price is older than 90 days keeps the asking line, or gives the day of that price', async ({ page }) => {
+  await openOver(page, { ...quarterOf(['2026-04-01', '2026-05-20']), asking_postings: payloadWithAsking().asking_postings }, '2026-09-04T12:00:00Z')
+  await expect(card(page).locator('.hfloat-legend'), 'the legend names his asking line').toContainText('Your price')
+  await expect
+    .poll(async () => (await card(page).locator('[data-float="asking"]').count()) > 0 || /May 20/.test(await card(page).locator('.hfloat-chart').innerText()), {
+      message: 'the legend names marks that are not drawn, and no day is given for the last price',
+    })
+    .toBe(true)
+})
+
+/* A window too short for the card caps the chart. Its price labels stay apart, or the card says why it drew none. */
+for (const width of [1440, 820]) {
+  test(`at ${width} wide a short window draws a chart that can be read, or says why it is gone`, async ({ page }) => {
+    await page.clock.setFixedTime(ON)
+    await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+    await setViewport(page, { width, height: 900 })
+    await page.goto(GALLERY)
+    await expect(page.locator('[data-kit-section="history-float"]')).toBeVisible()
+    const unread: string[] = []
+    let capped = 0
+    for (let height = 760; height >= 420; height -= 20) {
+      await setViewport(page, { width, height })
+      await placeRow(page, Math.round(height / 2) - 20)
+      await openByFocus(page)
+      await expect(card(page)).toHaveAttribute('data-state', 'ready')
+      await afterPaint(page)
+      const seen = await card(page).evaluate((el) => {
+        const chart = el.querySelector<HTMLElement>('.hfloat-chart')
+        const shown = chart !== null && chart.offsetHeight > 0
+        const ticks = [...el.querySelectorAll('.producthistory-tick-price')].map((t) => t.getBoundingClientRect()).sort((a, b) => a.top - b.top)
+        return {
+          capped: (el as HTMLElement).style.maxHeight !== '',
+          shown,
+          overlap: shown && ticks.some((t, i) => i > 0 && t.top < ticks[i - 1]!.bottom - 1),
+          words: (el as HTMLElement).innerText,
+        }
+      })
+      if (seen.capped) capped += 1
+      if (seen.overlap) unread.push(`${height}: the price labels print over each other`)
+      if (!seen.shown && !(/chart/i.test(seen.words) && /window|screen|room|space|taller|short|fit/i.test(seen.words))) {
+        unread.push(`${height}: the chart is gone and nothing says why`)
+      }
+      await page.keyboard.press('Escape')
+      await expect(card(page)).toHaveCount(0)
+      await priceOf(page, 1).blur()
+    }
+    expect(capped, 'no window in the sweep capped the card').toBeGreaterThan(0)
+    expect(unread).toEqual([])
+  })
+}
+
 test('the card draws the market line on the scale of its price axis', async ({ page }) => {
   await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z')
   const chart = card(page).locator('.producthistory-chart')
@@ -1330,16 +1409,37 @@ test.describe('#/pricing card words', () => {
     })
   }
 
-  test('a card with no history at all is not said to be unread', async ({ page }) => {
+  for (const sales of ['read', 'refused'] as const) {
+    test(`a card with no history at all, its sales ${sales}, is not said to be unread, and a failed read is never no sales`, async ({ page }) => {
+      if (sales === 'refused') await page.route(/\/orders$/, (route) => route.fulfill(refuse))
+      await page.route(HISTORY, (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...productHistory(), source: 'live', history_begins: null, never_sold: true, ranges: [] }) }),
+      )
+      await page.goto(PRICING)
+      await expect(page.locator('.pricing-row')).toHaveCount(2)
+      await listPrice(page, 0).click()
+      await expect(card(page)).toHaveAttribute('data-state', 'ready')
+      const box = card(page).locator('.hfloat-chart')
+      if (sales === 'read') {
+        await expect(box).toContainText(/no sales/i)
+      } else {
+        await expect(card(page), 'the failed sales read is not said').toContainText(SALES_UNREAD)
+        await expect(card(page), 'a failed sales read is told as no sales').not.toContainText(/no sales/i)
+      }
+      await expect(box, 'the history was read and is empty, and the card says it has not been read').not.toContainText(/has been read|not (been )?read/i)
+    })
+  }
+
+  test('a history the demo does not hold is headed as not in the demo, never as a failed read', async ({ page }) => {
     await page.route(HISTORY, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...productHistory(), source: 'live', history_begins: null, never_sold: true, ranges: [] }) }),
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'demo_not_recorded', message: 'Not in this demo.' } }) }),
     )
     await page.goto(PRICING)
     await expect(page.locator('.pricing-row')).toHaveCount(2)
     await listPrice(page, 0).click()
     await expect(card(page)).toHaveAttribute('data-state', 'ready')
     const box = card(page).locator('.hfloat-chart')
-    await expect(box).toContainText(/\w/)
-    await expect(box, 'the history was read and is empty, and the card says it has not been read').not.toContainText(/has been read|not (been )?read/i)
+    await expect.poll(() => box.innerText(), { message: 'the card does not say the history is not in the demo' }).toMatch(/not in this demo/i)
+    expect(await box.innerText(), 'the demo heads a history it does not hold as a failed read').not.toMatch(/could not be read/i)
   })
 })

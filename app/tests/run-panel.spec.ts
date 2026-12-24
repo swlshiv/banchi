@@ -3973,13 +3973,36 @@ test('rebind: the write lands a receipt with a way back to the new run, never co
 
 const matchPosts = (wire: Wire[]) => wire.filter((call) => call.method === 'POST' && call.path.endsWith('/match'))
 
-test('a finished reading is matched with nobody pressing anything', async ({ page }) => {
+test('a finished reading is matched with nobody pressing anything, and one slow match holds no other', async ({ page }) => {
   /* THE DEFAULT RUN HAS READ ITS CARDS AND WAITS FOR ITS MATCH: collected, not joined. The owner's
      ruling (flow interview, Q4) is that this step runs by itself, so arriving is the cue. */
-  const wire = await open(page, { match: () => ({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
-  await expect.poll(() => matchPosts(wire).length).toBe(1)
+  let asked = 0
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  const wire = await open(page, {
+    runs: [runRow(), runRow({ run: '2026-09-02-box9-01' })],
+    /* The first match does not answer until the case ends. */
+    match: async () => {
+      asked += 1
+      if (asked === 1) await held
+      return { ran: true, ok: true, summary: runRow({ phase: 'emit' }) }
+    },
+  })
+  await expect.poll(() => matchPosts(wire).length).toBeGreaterThan(0)
   expect(matchPosts(wire)[0]?.body).toEqual({})
   await expect(page.locator('.run-row').first()).toContainText('Matching')
+  await expect.poll(() => matchPosts(wire).length, 'the second run waits for the first match to answer').toBe(2)
+  release()
+})
+
+test('a Try again answered that the match is already going says so, and never Matched', async ({ page }) => {
+  const { wire } = await openStoppedMatch(page, { match: () => ({ ran: false, reason: 'running', summary: runRow() }) })
+  await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the Try again reached the server').toBe(1)
+  await expect(page.locator('body'), 'nothing says a match is already going').toContainText(
+    /\balready\b[^.]*\b(match|matching|matched|going|running|under way)\b|\bmatch(ing)?\b[^.]*\balready\b|still (being )?match/i,
+  )
+  await expect(page.getByText('Matched', { exact: true }), 'a match that is still going is called Matched').toHaveCount(0)
 })
 
 test('a match that stopped is the run\'s next step, with one door, and is not asked again by itself', async ({
