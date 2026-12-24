@@ -660,8 +660,11 @@ for (const size of SIZES) {
       expect(meets(c, await boxOf(listPrice(page, ROW))), 'the card does not cover the price field').toBe(false)
     })
 
-    for (const height of { 1440: [660, 620], 1200: [660], 820: [800, 660, 620] }[size.width]) {
-      test(`with room on neither side at ${height} tall, the card covers neither its row nor the Send bar, and its labels stay full size`, async ({ page }) => {
+    /* A window's height and the row's place in it. A null place is 40px short of room for the whole card above the
+       row, so the card is capped there. At 260 in 660 the card is capped below the row. */
+    const above = { 1440: [660, 620], 1200: [660], 820: [800, 660, 620] }[size.width].map((height) => [height, null] as const)
+    for (const [height, place] of [...above, [660, 260] as const]) {
+      test(`with room on neither side at ${height} tall${place === null ? '' : `, the row at ${place}`}, the card covers neither its row nor the Send bar, and its labels stay full size`, async ({ page }) => {
         const tick = () => card(page).locator('.producthistory-chart text').first()
         const h = await cardHeight(page)
         /* The label of a card with room, to hold the capped card's label against. */
@@ -670,8 +673,7 @@ for (const size of SIZES) {
         await page.keyboard.press('Escape')
         await expect(card(page)).toHaveCount(0)
         await listPrice(page, 0).blur()
-        /* A short viewport and a row 40px short of room for the whole card above it: the chart shrinks and stays. */
-        const top = Math.min(height - 125, Math.round(h + (await boxOf(barOf(page))).height - 40))
+        const top = place ?? Math.min(height - 125, Math.round(h + (await boxOf(barOf(page))).height - 40))
         await setViewport(page, { width: size.width, height })
         await settleMotion(page)
         await putRowAt(page, ROW, top)
@@ -684,9 +686,15 @@ for (const size of SIZES) {
         await expect(card(page)).toHaveAttribute('data-state', 'ready')
         const c = await boxOf(card(page))
         expect(meets(c, await boxOf(listRow(page, ROW))), `the card (y ${Math.round(c.y)} to ${Math.round(c.y + c.height)}) covers its own row`).toBe(false)
-        /* Half a pixel of slack: the card is placed by its whole-pixel height against a fractional row. */
+        /* Above the row, half a pixel of slack: the card is placed by its whole-pixel height against a fractional row. */
         const under = await boxOf(barOf(page))
-        expect(c.y, 'the card covers the Send bar').toBeGreaterThanOrEqual(under.y + under.height - 0.5)
+        const slack = (await card(page).getAttribute('data-placement')) === 'above' ? 0.5 : 0
+        expect(c.y, 'the card covers the Send bar').toBeGreaterThanOrEqual(under.y + under.height - slack)
+        /* Where not even the smallest chart fits, the card draws none, so it has no label to measure. */
+        if ((await card(page).getAttribute('data-chart')) === 'off') {
+          expect(size.width, 'only the narrow card gives up its chart at these sizes').toBe(820)
+          return
+        }
         await expect.poll(async () => Math.abs((await boxOf(tick())).height - full), 'the capped card draws its chart labels at another size').toBeLessThanOrEqual(1)
       })
     }

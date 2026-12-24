@@ -62,6 +62,7 @@ from harness.tests.t7.common import (
 from harness.tests.t7.send_markdown import _markdown_dir, send_portal, synced_home
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
+from store import files
 from store import clock, files, master
 from store.readings import KIND_RUN, Reading, Source, _source_key
 from store.session import Store
@@ -729,6 +730,21 @@ def check_saved_file_and_routes(checks: Checks) -> None:
         checks.equal(
             (body.get("sales_read"), other.get("sales_read")), (True, False),
             "13. `sales_read` says whether the card's sales history was read, so no days can mean none sold",
+        )
+        class Unreadable:
+            def read(self):
+                raise files.StoreError("the store cannot be read")
+
+        real_store = pipeline_routes.Store
+        pipeline_routes.Store = Unreadable
+        try:
+            status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        finally:
+            pipeline_routes.Store = real_store
+        code = (json.loads(raw or b"{}").get("error") or {}).get("code")
+        checks.equal(
+            (status, code), (503, "store_unavailable"),
+            "13. a store that cannot be read is a refusal, never an empty answer",
         )
         pricerefresh.trends_path().write_text("{ not json", "utf-8")
         status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")

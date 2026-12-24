@@ -304,6 +304,7 @@ test.describe('#/product — the per-product view', () => {
       const sheet = page.locator('[role="dialog"]')
       await expect(sheet.locator('.bn-notice').first()).toBeVisible()
       failing = false
+      await expect(sheet.getByRole('button', { name: /try again|retry/i }).first(), 'the sheet offers no retry').toBeVisible()
       await sheet.getByRole('button', { name: /try again|retry/i }).first().click()
       await expect(sheet.getByText('No sales are on record for this card.')).toBeVisible()
     })
@@ -445,6 +446,7 @@ test.describe('#/product — the per-product view', () => {
       const view = page.locator('main.producthistory')
       await expect(view.getByText('Your sales comparison could not be read.')).toBeVisible()
       failing = false
+      await expect(view.getByRole('button', { name: RETRY }), 'the failed comparison offers no retry').toBeVisible()
       await view.getByRole('button', { name: RETRY }).click()
       await expect(view.getByRole('heading', { name: 'What You Got' })).toBeVisible()
     })

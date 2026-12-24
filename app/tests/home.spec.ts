@@ -718,6 +718,7 @@ for (const [how, fail, saysNoAnswer, offersPress] of [
     if (!offersPress) return
     down = false
     for (const [which, row] of [['.home-boxes', '.home-box'], ['.home-runs', '.home-run']] as const) {
+      await expect(panel(page, which).getByRole('button', { name: 'Try Again' }), `${which}: the failed panel offers no Try Again`).toBeVisible()
       await panel(page, which).getByRole('button', { name: 'Try Again' }).click()
       await expect(panel(page, which).locator(row).first(), `${which}: Try Again did not read the panel again`).toBeVisible()
     }
@@ -732,6 +733,7 @@ for (const [how, fail, saysNoAnswer, offersPress] of [
     await judge(line, 'the standing line is wrong about whether the server answered')
     if (!offersPress) return
     down = false
+    await expect(page.locator('.home-standing').getByRole('button', { name: 'Try Again' }), 'the failed ledger read offers no Try Again').toBeVisible()
     await page.locator('.home-standing').getByRole('button', { name: 'Try Again' }).click()
     await expect(line, 'Try Again did not read the ledger again').not.toContainText(/ledger/i)
   })
