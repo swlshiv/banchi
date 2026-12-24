@@ -2779,7 +2779,9 @@ test('send card: after Take Back the card says how many copies moved, and names 
     'Garen, Might of Demacia',
   ]
   const missing = held.map((name, i) => ({ sku: String(8608459 + i), name, sent: 1, found: 0 }))
-  const taken = sendSummary({ ...short, takeable: 0, check: { export: 'live.csv', found: 0, expected: 12, missing } })
+  /* AND ONE CARD THAT ANOTHER SEND OFFERS FIRST: judged already, so no judgment is pending for it. */
+  const offered = { sku: '8608999', name: 'Yasuo, Unforgiven', sent: 1, found: 0, offered_elsewhere: true }
+  const taken = sendSummary({ ...short, takeable: 0, check: { export: 'live.csv', found: 0, expected: 13, missing: [...missing, offered] } })
   const wire = await open(page, {
     sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path.endsWith('/take-back')) ? taken : short] }),
   })
@@ -2797,11 +2799,15 @@ test('send card: after Take Back the card says how many copies moved, and names 
   const notice = page.locator('.send-took-back')
   await expect(notice, 'the screen says the number the server moved').toContainText(/\b2 copies back on the list/i)
   await expect(notice, 'and not the number the button named').not.toContainText(/\b4 copies\b/i)
-  await expect(notice.getByRole('listitem'), 'one row a card, at most six, then the count of the rest').toHaveText([
+  await expect(notice.getByRole('list').first().getByRole('listitem'), 'one row a card, at most six, then the count of the rest').toHaveText([
     ...held.slice(0, 6),
     'and 2 more',
   ])
   await expect(notice, 'it says that some are not back yet').toContainText('Not taken back yet. Banchi offers Take Back again once it can tell.')
+  await expect(notice, 'a card another send offers is not told to wait').toContainText(
+    'Not taken back yet. Another send offers Take Back for this card first.',
+  )
+  await expect(notice.getByRole('list').nth(1).getByRole('listitem'), 'and it is named under that sentence').toHaveText([offered.name])
 })
 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */

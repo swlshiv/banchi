@@ -3632,12 +3632,26 @@ def check_send_snapshot_shared_sku(checks: Checks) -> None:
             [(4, 1, "Articuno", "161", None), (4, 2, "Articuno", "161", None)],
             {ARTICUNO_SKU: 0},
         )
+
+        def elsewhere(row: dict) -> list:
+            return [one.get("offered_elsewhere", False) for one in row["check"]["missing"]]
+
+        checks.equal(
+            elsewhere(_banner_send(first)),
+            [False],
+            "control: while the card waits on the newer send, its row is not judged and says no such thing",
+        )
         send_routes.do_live_check({})
         older, newer = _banner_send(first), _banner_send(second)
         checks.equal(
             older["takeable"],
             0,
             "NEWEST RECEIPT ONLY: the older send that carries the SKU offers nothing",
+        )
+        checks.equal(
+            (elsewhere(older), elsewhere(newer)),
+            ([True], [False]),
+            "THE OLDER SEND'S MISSING ROW SAYS ANOTHER SEND OFFERS IT, and the row that is offered does not",
         )
         checks.ok(
             1 <= newer["takeable"] <= 3 and older["takeable"] + newer["takeable"] <= 3,
@@ -3729,6 +3743,11 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
             summary["takeable"],
             0,
             "ORDER SYNC OLDER THAN THE READING: the check holds, and no Take Back is offered",
+        )
+        checks.equal(
+            [row.get("offered_elsewhere", False) for row in summary["check"]["missing"]],
+            [False],
+            "control: a row that waits on the order sync is not said to be offered by another send",
         )
         checks.ok(
             summary.get("awaiting_order_read") is True,
@@ -5127,6 +5146,71 @@ def check_send_hazards(checks: Checks) -> None:
             "A SEND THAT STOPPED BEFORE IT COUNTED A COPY IS CLOSED AS FAILED, never read as live",
         )
         checks.equal((row["takeable"], row["warning"]), (0, None), "and it offers nothing back and warns of nothing")
+
+    # A PRICE CHANGE IS CLAIMED AT 0 COPIES: a press that stops after `emit` holds a claim that counted nothing.
+    for label, stop in (("the server dies", _Died()), ("the server survives", OSError("stopped after emit"))):
+        with _case(checks, f"a price-only send stopped after emit, {label}"), send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, cards)
+            portal["live"] = _live_export_bytes(empty)
+            send_routes.do_send({"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0}, "confirm": True})
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "22.03"})
+            _typed_answer(ARTICUNO_SKU, "30.00")
+            before = {one for one, _ in send_routes._receipts()}
+            portal["calls"].clear()
+            real_run = pipeline_routes._run_sync
+            claimed: List[dict] = []
+
+            def stops_after_emit(argv, *args, stop=stop, real_run=real_run, claimed=claimed, before=before, **kwargs):
+                answer = real_run(argv, *args, **kwargs)
+                if "emit" in argv:
+                    claimed.extend(
+                        (stamp, dict(claim.skus))
+                        for stamp, claim in (
+                            (one, Store().read().send_claims.get(one))
+                            for one, _ in send_routes._receipts()
+                            if one not in before
+                        )
+                        if claim is not None
+                    )
+                    raise stop
+                return answer
+
+            try:
+                with _patched(pipeline_routes, "_run_sync", stops_after_emit):
+                    send_routes.do_send({
+                        "runs": [run_dir.name], "quantities": {ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0},
+                        "confirm": True, "prices": [{"sku": ARTICUNO_SKU, "price": "30.00", "was": "22.03"}],
+                    })
+            except BaseException:  # noqa: BLE001 — what the press raises is the stop itself
+                pass
+            checks.equal(
+                ([skus for _, skus in claimed], _posts(portal)),
+                ([{ARTICUNO_SKU: 0}], []),
+                f"PRECONDITION ({label}): `emit` claimed the price change at 0 copies, and nothing was posted",
+            )
+            stamp = claimed[0][0]
+            if isinstance(stop, _Died):
+                directory = send_routes.sends_dir() / stamp
+                record = send_routes._read(directory)
+                record["holder"] = {"pid": _dead_pid(), "proc_start": "gone"}
+                send_routes._write(directory, record)
+                _age_receipt(stamp)
+                send_routes.do_live_check({})
+                checks.equal(
+                    _banner_send(stamp)["state"],
+                    "failed",
+                    "A PRICE-ONLY SEND THAT DIED BEFORE IT WENT IS CLOSED AS FAILED, never read as live",
+                )
+            else:
+                checks.equal(
+                    {one for one, _ in send_routes._receipts()},
+                    before,
+                    "A PRICE-ONLY SEND THAT STOPPED BEFORE IT WENT LEAVES NO RECEIPT",
+                )
+            checks.ok(
+                Store().read().send_claims.get(stamp) is None,
+                f"({label}) and its claim is released",
+            )
 
     # ------------------------------------------------------- S1-a: two presses at once
     with _case(checks, "S1-a: two presses at once"), send_portal() as portal, synced_home():
