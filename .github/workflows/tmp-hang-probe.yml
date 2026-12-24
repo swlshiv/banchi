@@ -1,0 +1,67 @@
+name: tmp-hang-probe
+
+on:
+  push:
+    branches: ['tmp-run-hang-*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: python3 -I -c "import glob,os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+
+jobs:
+  probe:
+    name: probe (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      - name: where
+        run: |
+          echo "RUNNER_WORKSPACE=$RUNNER_WORKSPACE"
+          ls -d "$(dirname "$RUNNER_WORKSPACE")"/_actions/swlshiv/claude-settings/*/bin/hang-shell
+          command -v python3
+          python3 --version
+          false | true
+          echo "plain {0}: passed with no pipefail, as the default shell does"
+
+      - name: pipefail kept on bash
+        shell: python3 -I -c "import glob,os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" bash {0}
+        run: |
+          if false | true; then echo "NO PIPEFAIL"; exit 1; fi
+          echo "pipefail kept"
+
+      - name: silent step is stopped
+        env:
+          VERDICT_HANG_SECONDS: 30
+        run: sleep 300
+
+  probe-container:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      - name: where
+        run: |
+          echo "RUNNER_WORKSPACE=$RUNNER_WORKSPACE"
+          ls -d "$(dirname "$RUNNER_WORKSPACE")"/_actions/swlshiv/claude-settings/*/bin/hang-shell
+          command -v python3
+          python3 --version
+
+      - name: silent step is stopped
+        env:
+          VERDICT_HANG_SECONDS: 30
+        run: sleep 300
