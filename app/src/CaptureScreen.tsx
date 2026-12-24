@@ -1715,8 +1715,8 @@ export function CaptureScreen() {
   /* SECTION 6'S GRANULARITY: A SEPARATE PRESS BESIDE `U`, NOT INSTEAD OF IT. `undoBack` above
    * always deletes the newest of a box (`undoCapture`) and walks newest-first; this is D10
    * ruling 1's other route (`removeCardInPlace`), aimed at any row the strip still shows, and
-   * it renumbers every higher card in the same box rather than refusing to touch one behind
-   * the newest. `removeConfirm` is the target a dialog is open over — null closes it. The
+   * it moves every higher card in the same box down one index rather than refusing to touch
+   * one behind the newest. `removeConfirm` is the target a dialog is open over — null closes it. The
    * note shares `undoNote`'s shape and paragraph: both are the strip reporting on itself, and
    * a second note region one row down would say the same thing twice in two places. */
   const [removeConfirm, setRemoveConfirm] = useState<UndoTarget | null>(null)
@@ -4404,6 +4404,10 @@ export function CaptureScreen() {
       setBusy(true)
       setRemoveBusy(true)
       setUndoNote(null)
+      // `shifted` counts the whole box and a card number counts inside its own section, so the count says whose
+      // numbers changed only in a box of one section.
+      const spans = boxRecords.find((record) => record.box === target.box)?.sections_detail
+      const oneSection = spans !== undefined && spans.length <= 1
       try {
         const result: RemoveResult = await removeCardInPlace(cardAim(target))
         setShots((prev) => {
@@ -4441,7 +4445,9 @@ export function CaptureScreen() {
           text:
             result.shifted === 0
               ? 'Removed. It was the last card in its box, so nothing else moved.'
-              : `Removed. ${count(result.shifted, 'card')} behind it moved down one place — every one of those labels just changed.`,
+              : oneSection
+                ? `Removed. ${count(result.shifted, 'card')} behind it moved down one place — every one of those labels just changed.`
+                : 'Removed. Any card behind it in its section moved down one place. Other sections keep their card numbers.',
           position: positionText(target),
           code: null,
           did: 1,
@@ -4467,7 +4473,7 @@ export function CaptureScreen() {
         setRemoveBusy(false)
       }
     },
-    [patchOnHand, patchSectionCount, refreshShotLabels, refuseWhileSaving],
+    [boxRecords, patchOnHand, patchSectionCount, refreshShotLabels, refuseWhileSaving],
   )
 
 
@@ -7050,13 +7056,12 @@ export function CaptureScreen() {
                   the photograph along with the record. */}
               <p>
                 This permanently deletes the record and its photograph, and{' '}
-                <strong>every card behind it in this box moves down one place</strong> — every
-                stored position above it changes, and the sitting still holds everything after
-                it.
+                <strong>every card behind it in its section moves down one place</strong>. Other
+                sections keep their card numbers, and the sitting still holds everything after it.
               </p>
               <p className="bn-muted">
-                It is refused if a card behind it has already sold, retired, or been picked up
-                for a listing.
+                It is refused if a card behind it anywhere in this box has already sold, retired,
+                or been picked up for a listing.
               </p>
             </div>
             <div className="inv-dialog-foot">
