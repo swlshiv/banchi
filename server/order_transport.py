@@ -913,7 +913,8 @@ class FetchResult:
     the detailing: the new or moved orders not read were SEEN and are named as a number rather
     than dropped without a trace, and the next press picks them up because the ledger then knows
     the ones this press detailed. `unread` is `{orderNumber, reason}` for each order whose detail
-    call was refused; one that can never be read is not counted in `remaining`.
+    call was refused, and each moved order an early end left unasked; one that can never be read is
+    not counted in `remaining`.
 
     `names` IS THE BACKFILL, AND IT COSTS NOTHING (D193). Every entry
     is `{orderNumber, buyer}` for a MATCHED, ALREADY-KNOWN order — one the ledger holds at
