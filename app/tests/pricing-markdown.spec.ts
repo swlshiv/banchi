@@ -931,13 +931,13 @@ for (const settled of [
 }
 
 /* A HOLD WITH NO PRICE OF ITS OWN ENDS AS A READ THAT WAS SENT: the screen does not know what went, so it offers nothing
-   of this read and counts what the read says it sent. Two routes reach one: a press refused `send_held`, and a press that
-   gets no answer after a reload over a send nobody confirmed. */
+   of this read and counts what the read says it sent. A press refused `send_held` reaches one. A reload over a send nobody
+   confirmed reaches none: the read is closed. */
 for (const route of [
   { what: 'a press refused as held', reload: false },
-  { what: 'a lost second answer after a reload', reload: true },
+  { what: 'a lost answer and a reload', reload: true },
 ]) {
-  test(`a held send with no price of its own ends as sent, after ${route.what}`, async ({ page }) => {
+  test(`a held send with no price of its own ${route.reload ? 'offers no second press' : 'ends as sent'}, after ${route.what}`, async ({ page }) => {
     let sends = 0
     let word = 'unknown'
     let publishedAt: string | undefined
@@ -952,17 +952,20 @@ for (const route of [
       sends: () => (sends > 0 ? sendsSaying(word) : SENDS_CLEAN),
       liveCheck: () => ({ status: 200 }),
     })
+    await pressOnePrice(page)
     if (route.reload) {
-      await pressOnePrice(page)
+      /* AFTER A RELOAD THE STATUS CLOSES THE HELD READ, so no second press is offered and nothing more is asked. */
       await expect(checkButton(page), 'the first send is held').toBeVisible()
       await page.reload()
       await page.locator('.pricing-row').first().waitFor()
       await typePrice(page, '19.99')
-      await sendCard(page).locator('.send-press').click()
-    } else {
-      await pressOnePrice(page)
+      await expect(sendCard(page).locator('.pricing-bar-says')).toContainText('TCGplayer did not confirm these prices.')
+      await expect(sendCard(page).locator('.send-press'), 'Send is off on a held read').toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Download File' }), 'and so is Download File').toBeDisabled()
+      expect(count(wire, '/send'), 'nothing more is sent').toBe(1)
+      return
     }
-    await expect.poll(() => count(wire, '/send')).toBe(route.reload ? 2 : 1)
+    await expect.poll(() => count(wire, '/send')).toBe(1)
     await expect(checkButton(page), 'the send is held').toBeVisible()
     const line = sendCard(page).locator('.pricing-send-trouble')
     await expect(line, 'these prices wait on the earlier send').toContainText('These prices wait on a send TCGplayer has not confirmed, so nothing was sent.')
@@ -1448,7 +1451,8 @@ test('two held sends on two reads both keep Send off', async ({ page }) => {
       presses += 1
       return { status: 0, drop: true }
     },
-    sends: () => (presses > 0 ? { ...SENDS_CLEAN, markdowns: { [STAMP]: 'unknown', [OTHER]: 'unknown' } } : SENDS_CLEAN),
+    /* The status has a word for a read only once a press was made on it. */
+    sends: () => (presses > 0 ? { ...SENDS_CLEAN, markdowns: { [STAMP]: 'unknown', ...(presses > 1 ? { [OTHER]: 'unknown' } : {}) } } : SENDS_CLEAN),
   })
   const send = sendCard(page).locator('.send-press')
   const heldHere = async (read: string) => {
@@ -1480,7 +1484,9 @@ test('a hold that settles while another read is open says nothing there and leav
       presses += 1
       return { status: 0, drop: true }
     },
-    sends: () => (presses > 0 ? { ...SENDS_CLEAN, markdowns: { [STAMP]: checked ? 'live' : 'unknown', [OTHER]: 'unknown' } } : SENDS_CLEAN),
+    /* The status has a word for a read only once a press was made on it. */
+    sends: () =>
+      presses > 0 ? { ...SENDS_CLEAN, markdowns: { [STAMP]: checked ? 'live' : 'unknown', ...(presses > 1 ? { [OTHER]: 'unknown' } : {}) } } : SENDS_CLEAN,
     liveCheck: () => {
       checked = true
       return { status: 200 }
