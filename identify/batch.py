@@ -168,13 +168,18 @@ class BatchRun:
 def _may_have_arrived(exc: BaseException) -> bool:
     """True unless a failed create was definitely refused: the service may have taken the batch.
 
-    Two things are definite: a 4xx, which is the service saying no, and the SDK's missing-key
-    refusal, raised while it builds the request, before anything is sent. A dropped connection, a
-    timeout, a 5xx and a reply that will not read all leave it open.
+    Three things are definite: a 4xx, which is the service saying no; the SDK's missing-key
+    refusal, raised while it builds the request, before anything is sent; and a connection that
+    was refused or never opened, which carried nothing. A dropped connection, a timeout after
+    that, a 5xx and a reply that will not read all leave it open.
     """
     status = getattr(exc, "status_code", None)
     if status is not None:
         return not 400 <= status < 500
+    # Read off the class name of the cause: the SDK wraps its HTTP library's error, and has
+    # changed that library's import name before.
+    if type(exc.__cause__).__name__ in ("ConnectError", "ConnectTimeout"):
+        return False
     return not (isinstance(exc, TypeError) and "authentication method" in str(exc))
 
 
