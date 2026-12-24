@@ -8999,7 +8999,7 @@ def settle_nothing_to_join(directory: Path) -> bool:
 
 
 def _scope_for_run(
-    directory: Path, payload: dict, counts=None, list_timeout: float = tcg_export.TIMEOUT_S
+    directory: Path, payload: dict, counts=None, list_timeout: Optional[float] = None
 ) -> Tuple[object, dict]:
     """What to ask TCGplayer for: the run's own claims, the game's rule, and the operator.
 
@@ -9029,7 +9029,7 @@ def _scope_for_run(
       the cards      under `sets`: every card hinted and every hint resolved, or it widens.
 
     `list_timeout` is how long the set list is waited for: `tcg_export.LIST_TIMEOUT_S` from a read.
-    A press that goes on to download keeps the long limit.
+    A press that goes on to download passes none, and keeps the long limit.
     """
     payload_game = payload.get("game")
     by_game, catalogued = counts or _scope_counts(directory)

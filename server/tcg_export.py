@@ -401,7 +401,7 @@ def _open(
     data: Optional[bytes] = None,
     content_type: str = "",
     idempotent: bool = True,
-    timeout: float = TIMEOUT_S,
+    timeout: Optional[float] = None,
 ) -> Tuple[int, dict, bytes]:
     """One request. Returns (status, headers, body) and raises only for a dead socket.
 
@@ -415,6 +415,8 @@ def _open(
     if cookie:
         request.add_header("Cookie", cookie)
     host = urlparse(url).netloc
+    # Read at the call, never bound as a default: a case lowers `TIMEOUT_S` to reach the slow mode.
+    timeout = TIMEOUT_S if timeout is None else timeout
     return portal_http.send(
         request,
         timeout=timeout,
@@ -547,7 +549,7 @@ def filters(
     category_id: int,
     *,
     cookie: Optional[str] = None,
-    timeout: float = TIMEOUT_S,
+    timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
     """One category's filter vocabulary: `Sets`, `Rarities`, `Conditions`, `Printings`.
 

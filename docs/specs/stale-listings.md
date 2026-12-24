@@ -636,7 +636,7 @@ Bars use reduced opacity and the line uses ink. A text alternative names what it
 one line per step. `pricerefresh` gains the step notes. Today's two notes (`run`, `trends`) stay
 readable, because `PriceMovers` reads them.
 
-Off main, the job tries one sync, records the skip and reads nothing (D158, D176).
+Off main, the job tries one sync and reads nothing. It records the skip when a refresh was due (D158, D176).
 
 ### Checks that can go red
 
