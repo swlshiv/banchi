@@ -3607,8 +3607,10 @@ test('an undo the server answers pull_not_recorded leaves the walk at the storeâ
     refuse: (body) => (body.undo === true ? { status: 409, code: 'pull_not_recorded', message: 'That pull is no longer recorded.' } : null),
   })
   let walkPlanReads = 0
+  let held: Promise<void> | null = null
   await page.route(/\/orders\/walk-plan$/, async (route) => {
     walkPlanReads += 1
+    if (held !== null) await held
     await route.fallback()
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
@@ -3629,6 +3631,11 @@ test('an undo the server answers pull_not_recorded leaves the walk at the storeâ
   expect(walkPlanReads, 'the return read reached the server').toBeGreaterThan(0)
 
   await page.getByRole('heading', { name: 'Orders' }).click()
+  /* The refused undo reads the plan again. That answer is held, so the figure below is what the undo itself left. */
+  let release!: () => void
+  held = new Promise<void>((done) => {
+    release = done
+  })
   await page.keyboard.press('u')
   await expect.poll(() => pullsOf(wire).length, 'the undo reaches the server').toBe(2)
   expect(pullsOf(wire)[1]?.body).toMatchObject({ undo: true, targets: [{ box: 3, index: 21, cid: CID_A }] })
@@ -3647,6 +3654,15 @@ test('an undo the server answers pull_not_recorded leaves the walk at the storeâ
   await page.keyboard.press('1')
   await afterPaint(page)
   expect(pullsOf(wire).length, 'its key sends no fifth write').toBe(4)
+
+  /* The held read lands, and the store holds both sales by now. */
+  gone = new Set(['3/22', '3/23'])
+  const reread = page.waitForResponse(/\/orders\/walk-plan$/)
+  release()
+  await reread
+  await afterPaint(page)
+  await expect(rows.nth(2).getByRole('button', { name: /^Undo/ }), 'the second sale stands after the read').toBeEnabled()
+  await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'the read offers no third copy either').toHaveCount(0)
 })
 
 test('a copy another Orders tab already pulled leaves its row Sold with no Mark sold, and focus on the row, as already_sold does', async ({ page }) => {
