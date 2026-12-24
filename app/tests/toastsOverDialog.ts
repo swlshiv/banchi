@@ -49,28 +49,30 @@ export async function placesOf(controls: readonly Control[]): Promise<Record<str
   return places
 }
 
-/** How many standing toasts cannot have their Dismiss pressed: hidden, off the window or under the dialog. */
-async function unpressable(page: Page): Promise<number> {
-  return page.locator(STANDING).evaluateAll(
-    (all) =>
-      all.filter((toast) => {
-        const close = toast.querySelector('.bn-toast-close')
-        if (close === null) return true
-        const r = close.getBoundingClientRect()
-        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-        return hit === null || !toast.contains(hit)
-      }).length,
-  )
+/** Whether the newest toast can have its Dismiss pressed: not hidden, off the window or under the dialog. An older one may
+ *  stand behind a newer one, so only the newest is asked. */
+async function newestPressable(page: Page): Promise<boolean> {
+  return page
+    .locator(STANDING)
+    .last()
+    .evaluate((toast) => {
+      const close = toast.querySelector('.bn-toast-close')
+      if (close === null) return false
+      const r = close.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return hit !== null && toast.contains(hit)
+    })
 }
 
+/** Newest first, the order a person can reach them in when they stand one behind another. */
 export async function dismissToasts(page: Page): Promise<void> {
   const open = page.locator(`${STANDING} .bn-toast-close`)
-  for (let left = await open.count(); left > 0; left -= 1) await open.first().click()
+  for (let left = await open.count(); left > 0; left -= 1) await open.last().click()
   await expect(page.locator('.bn-toasts .bn-toast')).toHaveCount(0)
   await settleAnimations(page)
 }
 
-/** One, two and three toasts come: none covers a control, none moves one, and each can still be dismissed. They are left
+/** One, two and three toasts come: none covers a control, none moves one, and the newest can be dismissed. They are left
  *  standing. Returns where the controls stood before the first. */
 export async function toastsComeAndKeepClear(page: Page, controls: readonly Control[]): Promise<Record<string, string>> {
   await settleAnimations(page)
@@ -79,7 +81,7 @@ export async function toastsComeAndKeepClear(page: Page, controls: readonly Cont
     await raiseRefusal(page)
     expect.soft(await covered(page, controls), `${standing} standing toasts cover these controls of the dialog`).toEqual([])
     expect.soft(await placesOf(controls), `toast ${standing} arriving moved a control of the dialog`).toEqual(before)
-    expect.soft(await unpressable(page), `${standing} standing toasts, and some cannot be dismissed`).toBe(0)
+    expect.soft(await newestPressable(page), `${standing} standing toasts, and the newest cannot be dismissed`).toBe(true)
   }
   return before
 }
