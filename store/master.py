@@ -3762,28 +3762,34 @@ class Inventory:
         before = list(entry.sections)
         layout = check_sections(sections)
         # THE NAMES RIDE THE DIVIDERS (D132). `section_names` is keyed by the index a divider
-        # sits at, so a divider nudged one card later would otherwise leave its name behind on
-        # an index no section starts at. A layout with the SAME NUMBER of dividers is read as
-        # the same dividers moved — the i-th old one is the i-th new one — and every name goes
-        # with its divider. A layout that adds or drops a divider keeps names by exact index
-        # only: nothing here can say which of the new dividers is "the same" one, and guessing
-        # would put a name on the wrong plastic. An index that vanished loses its name, and
-        # the `resectioned` line below carries both layouts so the loss is on the record.
-        old_layout = list(check_sections(before)) if before else [1]
-        new_layout = list(layout) if layout else [1]
+        # sits at. A divider that stayed keeps its name. With the SAME NUMBER of dividers, one
+        # that is gone and one that is new between the same two that stayed are one divider
+        # nudged, and its name goes with it. Nothing else is paired: guessing would put a name
+        # on the wrong plastic. A dropped name is on the record, because the `resectioned` line
+        # below carries both layouts.
+        old_keys = [divider_key(at) for at in (check_sections(before) if before else [1])]
+        new_keys = [divider_key(at) for at in (layout or [1])]
+        stayed = set(old_keys) & set(new_keys)
         held = dict(entry.section_names)
-        if len(old_layout) == len(new_layout):
-            moved: Dict[str, str] = {}
-            for was, now in zip(old_layout, new_layout):
-                name = held.get(divider_key(was))
-                if name:
-                    moved[divider_key(now)] = name
-            entry.section_names = moved
-        else:
-            entry.section_names = {
-                key: name for key, name in held.items()
-                if name and any(divider_key(at) == key for at in new_layout)
-            }
+        names = {key: held[key] for key in new_keys if held.get(key)}
+
+        def between(keys: List[str]) -> Dict[int, List[str]]:
+            gaps: Dict[int, List[str]] = {}
+            passed = 0
+            for key in keys:
+                if key in stayed:
+                    passed += 1
+                else:
+                    gaps.setdefault(passed, []).append(key)
+            return gaps
+
+        if len(old_keys) == len(new_keys):
+            nudged = between(new_keys)
+            for gap, gone in between(old_keys).items():
+                for was, now_at in zip(gone, nudged.get(gap, [])):
+                    if held.get(was):
+                        names[now_at] = held[was]
+        entry.section_names = names
         entry.sections = list(layout)
         self._log(
             "resectioned", None, box=entry.box, sections_from=before, sections_to=list(layout)

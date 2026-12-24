@@ -13502,14 +13502,20 @@ def do_put_box(box: int, payload: dict) -> dict:
             # THE FRONT OF THE BOX IS INDEX 1 WHATEVER HAS SOLD OUT OF IT, which is what
             # keeps `check_sections`' own rule — a layout starts at 1, because there is no
             # card before the front of a box — true when card 1 itself has left.
-            # AN UNCHANGED START KEEPS ITS STORED DIVIDER (the R5 review). The editor sends
-            # every start it was seeded with, and an EMPTY section shares the start of the
-            # section after it, so mapping both back through the cards gave one key twice and
-            # the save was refused. A start the operator did not touch is the divider that is
-            # already there; only an edited start is mapped through the cards.
+            # AN UNCHANGED START KEEPS ITS STORED DIVIDER (the R5 review), whatever place it now
+            # takes in the list: one divider added or removed moves every later one along. An
+            # EMPTY section shares the start of the section after it, so where fewer of one
+            # start are sent than are stored, the LAST ones stay: they hold the cards. Only an
+            # edited start is mapped through the cards.
             stored = list(inventory.sections_for(box))
             seeded = [int(d["start"]) for d in _box_row(inventory, box)["sections_detail"]]
-            keep = stored if len(stored) == len(seeded) else []
+            unchanged: Dict[int, List[float]] = {}
+            if len(stored) == len(seeded):
+                for start, divider in zip(seeded, stored):
+                    unchanged.setdefault(start, []).append(divider)
+            for start, dividers in unchanged.items():
+                sent = sum(1 for k in sections if k == start)
+                unchanged[start] = dividers[max(0, len(dividers) - sent):]
             occupied = _Places(inventory).occupied(box)
             if occupied is not None:
                 # IN ORDER SPACE (D294): the dividers are stored as orders.
@@ -13518,9 +13524,9 @@ def do_put_box(box: int, payload: dict) -> dict:
                 in_order = tuple(order.of(i) for i in occupied)
                 sections = master.check_sections(
                     [
-                        keep[at] if keep and at < len(seeded) and seeded[at] == k
+                        unchanged[k].pop(0) if unchanged.get(k)
                         else join.divider_index(k, in_order, gone)
-                        for at, k in enumerate(sections)
+                        for k in sections
                     ]
                 )
             inventory.set_sections(box, sections)
