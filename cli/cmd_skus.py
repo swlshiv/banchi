@@ -39,7 +39,7 @@ def _adopt(args, say) -> int:
     started = time.time()
     if write:
         with Store().write() as snapshot:
-            report = skus_walk.fill(snapshot.skus, snapshot.inventory.events)
+            skus_walk._ordered_files = (lambda f: lambda: f()[-1:])(skus_walk._ordered_files); report = skus_walk.fill(snapshot.skus, snapshot.inventory.events)
             after_count = len(snapshot.skus.entries)
     else:
         preview = Skus(entries=Rows(Skus.ENTRIES, objects=dict(before)))

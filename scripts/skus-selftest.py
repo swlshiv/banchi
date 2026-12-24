@@ -28,6 +28,7 @@ from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Dict, List
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -390,6 +391,7 @@ def main() -> int:
         ok(False, f"fixture missing: {REAL_FIXTURE}")
 
     cli_adopt_arms()
+    cli_adopt_lock_arms()
 
     print("\nskus self-test: {0} passed{1}".format(
         PASS, ", {0} FAILED".format(FAIL) if FAIL else ""))
@@ -506,6 +508,81 @@ def cli_adopt_arms() -> None:
         ok(after == before and len(after) == len(expected),
            "with no export on disk, a write keeps every row it wrote",
            f"{len(before)} before, {len(after)} after, {len(expected)} expected")
+
+
+def cli_adopt_lock_arms() -> None:
+    """`banchi skus adopt --write` reads the saved files without holding the store's write
+    lock, and still leaves on each row what the newest file said last."""
+    print("\n  -- banchi skus adopt --write: a save during the walk, and the last row kept --")
+    with isolated_home() as home:
+        inv = home / "inventory"
+        inv.mkdir(parents=True, exist_ok=True)
+        write_export(inv, "Pokemon", "20260101-000000", [
+            export_row("111", product_name="Same Facts", market="1.00"),
+            export_row("222", product_name="Old Name"),
+            export_row("444", product_name="Fetched Since", market="1.00"),
+        ])
+        _adopt_run(write=True)
+        newer = write_export(inv, "Pokemon", "20260201-000000", [
+            export_row("111", product_name="Same Facts", market="2.00"),
+            export_row("222", product_name="New Name"),
+            export_row("444", product_name="Fetched Since", market="1.00"),
+        ])
+        fetched_at = skus_walk.stamp_of("20260301-000000")
+        saves: List[str] = []
+        read_export = tcgcsv.read_export
+
+        def read_while_saving(path, *args, **kwargs):
+            # A fetch saves a newer row while the walk is reading a file.
+            try:
+                with Store().write(timeout=0) as snapshot:
+                    skus_walk.apply_rows(
+                        [export_row("444", product_name="Fetched Since", market="9.00")],
+                        at=fetched_at, source="export-tcgplayer-20260301-000000-deadbeef.csv",
+                        skus=snapshot.skus, events=snapshot.inventory.events,
+                    )
+                saves.append("saved")
+            except files.LockTimeout:
+                saves.append("locked out")
+            return read_export(path, *args, **kwargs)
+
+        with mock.patch.object(tcgcsv, "read_export", read_while_saving):
+            code, said = _adopt_run(write=True)
+
+        entries = dict(Store().read().skus.entries)
+        ok(bool(saves), "SETUP: the walk read a saved file while the probe stood by", str(saves))
+        ok(code == 0 and set(saves) == {"saved"},
+           "a save made while `--write` reads the files gets the store, it is not locked out",
+           f"{code} {saves}")
+        ok(entries["444"].raw[tcgcsv.MARKET_PRICE_COLUMN] == "9.00",
+           "and the newer row that save wrote is not overwritten by an older file",
+           f"{entries['444'].raw[tcgcsv.MARKET_PRICE_COLUMN]}")
+        row = entries["111"]
+        ok((row.last_seen, row.source, row.raw[tcgcsv.MARKET_PRICE_COLUMN])
+           == (skus_walk.stamp_of(newer.name), newer.name, "2.00"),
+           "a SKU whose facts did not change still takes the newest file's date, name and row",
+           f"{row.last_seen} {row.source} {row.raw[tcgcsv.MARKET_PRICE_COLUMN]}")
+        changes = [e for e in Store().history() if e.get("event") == "sku_facts_changed"]
+        ok(entries["222"].product_name == "New Name" and len(changes) == 1,
+           "a SKU whose facts changed takes the new ones and records the change once",
+           f"{entries['222'].product_name} {changes}")
+
+    with isolated_home() as home:
+        inv = home / "inventory"
+        inv.mkdir(parents=True, exist_ok=True)
+        stamps = ("20260101-000000", "20260201-000000", "20260301-000000")
+        for stamp, name in zip(stamps, ("First Name", "Second Name", "First Name")):
+            newest = write_export(inv, "Pokemon", stamp,
+                                  [export_row("555", product_name=name)])
+        _adopt_run(write=True)
+        row = Store().read().skus.entries["555"]
+        changes = [e for e in Store().history() if e.get("event") == "sku_facts_changed"]
+        ok((row.product_name, row.first_seen, row.last_seen, row.source, len(changes))
+           == ("First Name", skus_walk.stamp_of(stamps[0]), skus_walk.stamp_of(stamps[-1]),
+               newest.name, 2),
+           "one `--write` over a SKU renamed and renamed back keeps the oldest first date and "
+           "the newest file's last one, and records both changes",
+           f"{row.product_name} {row.first_seen} {row.last_seen} {row.source} {len(changes)}")
 
 
 def _table_counts(path: Path) -> Dict[str, int]:
