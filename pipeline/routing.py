@@ -119,6 +119,11 @@ SECOND_LOOK_UNSURE = "second_look_unsure"
 # `FREE_READER_DISAGREES`: in `ROUTING_REASONS` as a destination this module owns.
 CLEARED_ANSWER_UNREADABLE = "cleared_answer_unreadable"
 
+# A claim or game correction that disagrees with the listing a join bound takes the listing off
+# (`server/capture_server.py` `_unbind_join_match`), which opens this so the card stands on a list.
+# The next join, or a person's answer, settles it. Until then a send of its run is refused.
+CLAIM_CHANGED = "claim_changed"
+
 # ROUTING'S OWN REVIEW REASONS, PUBLISHED AS A SET. The ladder's six live in
 # `pipeline/variant.py:LADDER_REASONS`; together the two tuples are the whole vocabulary, and
 # the split is the same one docs/DESIGN.md credits each reason by.
@@ -142,6 +147,7 @@ ROUTING_REASONS = (
     READERS_DISAGREE,
     SECOND_LOOK_UNSURE,
     CLEARED_ANSWER_UNREADABLE,
+    CLAIM_CHANGED,
 )
 
 # Hard failures: no usable answer at all, so no price can be reasoned about. Always main,

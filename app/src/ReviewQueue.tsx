@@ -295,6 +295,9 @@ function sentence(entry: QueueEntryWire): Segment[] {
     case 'no_position':
       return [say('This card has no box or index recorded — this screen can\'t say where it is.')]
 
+    case 'claim_changed':
+      return [say('A claim on this card changed, so its listing came off. Press Join again on its run, or pick the listing here.')]
+
     case 'identification_failed':
       return [say('Identification returned nothing at all for this photograph.')]
 
@@ -401,6 +404,8 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   second_look_unsure: 'Is this the card?',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`: a saved answer for this card cannot be used. */
   cleared_answer_unreadable: 'Which card is this?',
+  /* `pipeline/routing.py:CLAIM_CHANGED`: a corrected claim took the card's listing off. */
+  claim_changed: 'Which listing is this card?',
 }
 
 const RETIRED_HEADLINE = 'This question was retired.'
@@ -854,8 +859,8 @@ export function ReviewQueue() {
      loaded size, so the answer fills it and moves nothing. */
   /** `/status` has answered, either way: a failed read must not hold the strip's frame forever. */
   const [statusDone, setStatusDone] = useState(false)
-  /** The per-card rate has answered, either way: the estimate is the last thing to land in the strip. */
-  const [rate, setRate] = useState<number | null>(null)
+  /** The per-card rate. `undefined` until the run list answers, so the band prices nothing before then. */
+  const [rate, setRate] = useState<number | null | undefined>(undefined)
   useEffect(() => {
     let live = true
     /* The shell's last answer on a visit; a read after this screen's own write is fresh. */
@@ -964,7 +969,10 @@ export function ReviewQueue() {
       .then((runs) => {
         if (live) setRate(perCardRate(runs))
       })
-      .catch(() => undefined)
+      /* A list that cannot be read gives no rate: the band then takes the free check's figure. */
+      .catch(() => {
+        if (live) setRate((held) => held ?? null)
+      })
     return () => {
       live = false
     }

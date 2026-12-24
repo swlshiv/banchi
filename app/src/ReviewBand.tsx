@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } from './server'
+import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns, preflightRun } from './server'
+import { sendOfKeys } from './RunsComposer'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
 import { Button, Money, Stat } from './kit'
@@ -43,8 +44,8 @@ export function ReviewBand({
   readonly carried: readonly string[] | null
   /** Position keys of the open review rows, or null while the queues load. */
   readonly reviewKeys: readonly string[] | null
-  /** This store's past cost per card, or null when it has none. */
-  readonly rate: number | null
+  /** This store's past cost per card, null when it has none, undefined while that is read. */
+  readonly rate: number | null | undefined
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
@@ -152,7 +153,28 @@ export function ReviewBand({
     you: reviewing?.length ?? 0,
   }
   const left = figures.paid
-  const about = rate === null ? null : rate * left
+  /* THE PRESS NEVER SPENDS WITHOUT A NAMED COST. With no past rate, the figure is the free check's, at the
+     paid model's own rates, over exactly the keys the press sends. */
+  const paidSig = (sweep?.paid_keys ?? []).join(',')
+  const [quote, setQuote] = useState<{ sig: string; usd: number | null } | null>(null)
+  const [asked, setAsked] = useState(0)
+  useEffect(() => {
+    if (rate !== null || paidSig === '') return
+    let live = true
+    void preflightRun({ ...sendOfKeys(paidSig.split(',')), engine: 'haiku' })
+      .then((answer) => live && setQuote({ sig: paidSig, usd: answer.total.estimate_usd }))
+      .catch(() => live && setQuote({ sig: paidSig, usd: null }))
+    return () => {
+      live = false
+    }
+  }, [rate, paidSig, asked])
+  const checking = rate === null && quote !== null && quote.sig !== paidSig
+  const about = rate === undefined ? null : rate === null ? (quote?.usd ?? null) : rate * left
+  const unchecked = rate === null && quote?.sig === paidSig && quote.usd === null
+  const checkAgain = () => {
+    setQuote(null)
+    setAsked((n) => n + 1)
+  }
   const parts: string[] = []
   if (loaded) {
     if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
@@ -240,10 +262,14 @@ export function ReviewBand({
         </span>
         <span className="review-band-presses">
           <span className="review-band-slot">
-            {!loaded || left === 0 ? null : (
-              <Button variant="primary" icon="zap" busy={busy} disabled={busy} onClick={() => void read()} className="review-band-read">
+            {!loaded || left === 0 ? null : unchecked ? (
+              <Button variant="primary" icon="zap" onClick={checkAgain} className="review-band-read">
+                Check the Cost Again
+              </Button>
+            ) : about === null ? null : (
+              <Button variant="primary" icon="zap" busy={busy || checking} disabled={busy || checking} onClick={() => void read()} className="review-band-read">
                 Read the {left} Left
-                {about === null ? null : roundsToNothing(about) ? (
+                {roundsToNothing(about) ? (
                   ', under a cent'
                 ) : (
                   <>

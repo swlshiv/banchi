@@ -2529,7 +2529,9 @@ _MANIFESTS = files.FileMemo()
 
 def _manifest(directory: Path) -> dict:
     try:
-        return _MANIFESTS.get(directory / run_files.MANIFEST, lambda path: json.loads(path.read_text()))
+        return _MANIFESTS.get(
+            directory / run_files.MANIFEST, lambda path: run_files.without_source_sends(json.loads(path.read_text()))
+        )
     except (OSError, ValueError):
         return {}
 

@@ -52,7 +52,7 @@ from store.session import Store
 
 # The manifest key naming the run this one was derived from. Read by `rescue` itself to spot
 # a repeat, and it is the only thing that makes a rescue run tellable from an ordinary one.
-RESCUED_FROM = "rescued_from"
+RESCUED_FROM = runs.RESCUED_FROM
 
 
 def _digests_in(payload: dict) -> Tuple[Dict[str, str], List[str], List[str]]:
@@ -430,26 +430,10 @@ def run(args, say) -> int:
             "usage",
             "batch_ids",
             "collected",
-            # The source's compare, its send and how its own process ended are its acts too.
+            # The source's compare, its sends and how its own process ended are its acts too.
             "reconciled",
             "nothing_to_join",
-            "unconfirmed",
-            "may_be_billed",
-            "submitted",
-            "sent_cards",
-            "sent_games",
-            "retried",
-            "batches_before",
-            "batched",
-            "failed_reason",
-            "collect_started",
-            "sent_at",
-            "pressed",
-            # An open read and a create that never ended are the source's, or the rescue reads unfinished.
-            "read_open",
-            "paid_read_out",
-            "sending",
-            "in_flight",
+            *runs.SEND_FIELDS,
             "capture_dir",
             "exports",
             "export",
@@ -458,6 +442,7 @@ def run(args, say) -> int:
     }
     exports = _carry_exports(source, rescued)
     written[RESCUED_FROM] = source.name
+    written["in_flight"] = []  # this record holds no send but its own (`runs.without_source_sends`)
     # THE BOX'S CAPTURE DIRECTORY, ASKED OF `store/photos.py` RATHER THAN SPELLED HERE.
     # It is still the LEGACY address, and that is the honest answer rather than an oversight:
     # a `capture_dir` is a directory `identify.sidecar.scan` could be pointed at, and the

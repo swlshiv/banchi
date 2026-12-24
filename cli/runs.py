@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
+from identify import batch
 from pipeline import games
 from store import clock, files, photos
 
@@ -240,21 +241,46 @@ def describe_source(path) -> Dict[str, Any]:
 
 OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")  # the counts of a run whose read is not finished
 
+RESCUED_FROM = "rescued_from"  # a rescue run's source (`cli/cmd_rescue.py`)
+
+# What a run's record holds of its OWN sends. A rescue sends nothing, so it takes none of these from its source.
+SEND_FIELDS = (
+    "sending", "in_flight", "unconfirmed", "may_be_billed", "not_sent", "submitted", "sent_cards", "sent_games",
+    "retried", "batches_before", "batched", "resent", "left_waiting", "second_read_due", "written", "banked",
+    "read_open", "paid_read_out", "failed_reason", "failed_sentence", "collect_started", "sent_at", "pressed",
+)
+
+
+def without_source_sends(manifest):
+    """`manifest` less the send fields a rescue copied from its source, as an older rescue did. A run
+    that has sent for itself holds `in_flight` or a batch id, and so does every rescue written since:
+    each keeps what it holds."""
+    if not manifest or not manifest.get(RESCUED_FROM) or "in_flight" in manifest or manifest.get("batch_ids"):
+        return manifest
+    return {key: value for key, value in manifest.items() if key not in SEND_FIELDS}
+
+
+def read_manifest(path: Path):
+    """A run's `manifest.json` as every reader takes it, or None where there is none."""
+    return without_source_sends(files.read_json(path))
+
 
 def in_flight(manifest: Dict[str, Any]) -> List[str]:
     """The places of a create whose end the record does not hold, so the send may have gone. Empty once
     the run noted how it ended.
 
     A record with no `in_flight` key noted no create of its own, and its `sending` covers the wait for
-    the answers too. A batch id taken for it shows that the create ended and that a resume can collect
-    it. With no batch id, it names every place its send may have held."""
+    the answers too. A batch id taken for it shows that the create of THAT PART ended and that a resume
+    can collect it. With no batch id, or with more places than the parts taken can hold, it names every
+    place its send may have held."""
     if not manifest.get("sending"):
         return []
     places = manifest.get("in_flight")
     if places is None:
-        if len(manifest.get("batch_ids") or []) > int(manifest.get("batches_before") or 0):
-            return []
         places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
+        taken = len(manifest.get("batch_ids") or []) - int(manifest.get("batches_before") or 0)
+        if taken > 0 and len(places) <= taken * batch.MAX_REQUESTS_PER_BATCH:
+            return []
     return sorted(places)
 
 
@@ -333,7 +359,7 @@ class Run:
 
     def refresh(self) -> None:
         """Read the manifest again from the disk, dropping this object's unsaved edits."""
-        disk = files.read_json(self.manifest_path, {}) or {}
+        disk = read_manifest(self.manifest_path) or {}
         self.manifest.clear()
         self.manifest.update(disk)
         self._base = copy.deepcopy(disk)
@@ -350,7 +376,7 @@ class Run:
 
     def _write(self, explicit) -> None:
         """The read-modify-write itself. The caller holds `_locked`."""
-        disk = files.read_json(self.manifest_path, {}) or {}
+        disk = read_manifest(self.manifest_path) or {}
         out = dict(disk)
         for key, value in self.manifest.items():
             if key in explicit or key not in self._base or value != self._base[key]:
@@ -368,7 +394,7 @@ class Run:
         """Compare-and-set under the manifest lock: `refuse(disk)` reads the manifest on disk and
         answers why not, or nothing. A refusal writes nothing, re-reads the disk and is returned."""
         with self._locked():
-            why = refuse(files.read_json(self.manifest_path, {}) or {})
+            why = refuse(read_manifest(self.manifest_path) or {})
             if why:
                 self.refresh()
                 return why
@@ -629,7 +655,7 @@ def open_run(path) -> Run:
         directory = files.runs_dir() / directory
     if not directory.is_dir():
         raise RunError(f"not a run directory: {directory}")
-    manifest = files.read_json(directory / MANIFEST)
+    manifest = read_manifest(directory / MANIFEST)
     if manifest is None:
         raise RunError(f"{directory} has no {MANIFEST} — is it a run directory?")
     return Run(directory=directory, manifest=manifest)
@@ -651,7 +677,7 @@ def made_last_first(root: Optional[Path] = None, pattern: str = "*") -> Iterator
     made = []
     for directory in base.glob(pattern):
         try:
-            manifest = files.read_json(directory / MANIFEST)
+            manifest = read_manifest(directory / MANIFEST)
         except (files.StoreError, OSError, ValueError):
             continue
         if manifest is not None:

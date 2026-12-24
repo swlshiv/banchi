@@ -179,9 +179,12 @@ joins with. A join reads each card's finish, set hint and rarity as the card hol
 emptied stays empty. A card whose game was changed to another one after its read is not joined: it goes
 to the review queue.
 
-A correction of one of those claims or of the game drops the SKU a join bound, so the next join reads the
-card again (`server/capture_server.py` `_unbind_join_match`). A SKU a person chose stays. The SKU of a copy
-that may be out at TCGplayer stays too: Correct Answer moves it.
+A correction of one of those claims or of the game that disagrees with the SKU's own game, set, rarity or
+finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). The card waits in Review,
+and a send of its run is refused until a join or a person settles it. A SKU a person chose stays. The SKU of
+a copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
+corrected records the game each card was sent as, so the card goes to Review. A run with no card record takes
+an answer only onto a photograph whose digest it saved.
 
 Every first answer is saved before a retry is sent, and that save lets go of each card the retry does not
 hold. A retry batch that was taken and has not answered leaves the run open and holds only its cards. What
@@ -195,7 +198,8 @@ claim and says the send is not confirmed. So does a process stopped or killed in
 names the places of each create before it starts (`in_flight`, read while `sending` is true), and no resume
 sends them unasked. A process that is told to stop also records them as unconfirmed. That holds for a second send into a
 collected run too, which is out again. A record with no `in_flight` key is not read so where it holds a batch
-id for its send, which a resume collects. Only a definite refusal releases the claim: a
+id for its send and one part can hold every card, which a resume collects. With several parts, a card that no
+collected batch answered may be billed. Only a definite refusal releases the claim: a
 4xx, a missing key, or a connection that was refused or never opened. After a later part is refused, the
 report says to resume first, because a release before that buys the earlier part again.
 

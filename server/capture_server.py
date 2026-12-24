@@ -347,7 +347,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from codes import products  # noqa: E402
 from pipeline import games, join, setnames, stockimages, stockmix, tcgcsv  # noqa: E402
-from pipeline.identity_binding import _read_number_key  # noqa: E402
+from pipeline.identity_binding import _read_number_key, claims_disagree  # noqa: E402
 from pipeline import orders as order_engine  # noqa: E402
 from pipeline import routing  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
@@ -4055,14 +4055,19 @@ JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
 def _unbind_join_match(snapshot, key: str, changed) -> None:
-    """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
-    reads the card again. A SKU a person chose stays. So does the SKU of a copy that may be out at
-    TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
-    the SKU goes while the other copies on hand cover every one that is out."""
+    """A claim a join reads was corrected on a card a join bound, and now disagrees with the SKU's own
+    game, set, rarity or finish: the binding goes, and the card waits in Review for the next join or a
+    person. A claim that agrees leaves it. A SKU a person chose stays. So does the SKU of a copy that
+    may be out at TCGplayer, which Correct Answer moves and releases. Copies of one SKU are
+    interchangeable (D7), so the SKU goes while the other copies on hand cover every one that is out."""
     card = snapshot.inventory.cards.get(key)
     if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
         return
-    if not set(changed) & set(JOIN_CLAIM_FIELDS):
+    claimed = set(changed) & set(JOIN_CLAIM_FIELDS)
+    if not claimed:
+        return
+    row = snapshot.skus.entries.get(card.sku)
+    if row is not None and not claims_disagree(card, row, claimed):
         return
     listing = snapshot.inventory.listings.get(card.sku)
     out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
@@ -4074,6 +4079,8 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
         return
     snapshot.inventory.keep_identity_as_read(key)
     snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
+    if snapshot.review.upsert(run_resolve.claim_changed_entry(snapshot.inventory.cards.get(key))):
+        snapshot.parked.entries.pop(key, None)  # one open question a card
 
 
 def do_put_card(box: int, index: int, payload: dict) -> dict:

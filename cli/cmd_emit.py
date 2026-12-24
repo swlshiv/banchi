@@ -281,6 +281,31 @@ def _refuse_unheld(run_name, unheld, say) -> None:
     )
 
 
+def _recorded(snapshot, position: str) -> bool:
+    """Whether a join has put this card's question on a queue. The note that a claim took its listing
+    off is not the join's answer, so such a card still waits for a join."""
+    entry = snapshot.review.entries.get(position) or snapshot.parked.entries.get(position)
+    return entry is not None and (entry.cleared_by_human or entry.reason != routing.CLAIM_CHANGED)
+
+
+def _refuse_unjoined(run_name, missing, inventory, say) -> None:
+    """A game or a claim that changed since the last join: name each card, the run and the press."""
+    places = "; ".join(join.said_place(inventory, *key.split("/")) for key in missing[:5])
+    more = f"; and {len(missing) - 5} more" if len(missing) > 5 else ""
+    _refused(
+        say,
+        f"Run {run_name} has to be joined again for {places}{more}, so nothing was sent. "
+        f"Press Join again on that run, then send.",
+    )
+
+
+def _close_claim_note(writable, key: str) -> None:
+    """The card has a listing again, so Review no longer asks which one it is."""
+    entry = writable.review.entries.get(key)
+    if entry is not None and not entry.cleared_by_human and entry.reason == routing.CLAIM_CHANGED:
+        del writable.review.entries[key]
+
+
 def _report_withheld(withheld: List[dict], say) -> None:
     """The heading the review asked for: named by position, the way a D86 hold is, rather
     than folded into the ordinary "no room" count — this is not a room problem, it is a
@@ -1657,14 +1682,10 @@ def run(args, say) -> int:
     missing = sorted(
         position
         for position in resolved.queued_positions
-        if position not in snapshot.review.entries
-        and position not in snapshot.parked.entries
+        if not _recorded(snapshot, position)
     )
     if missing:
-        say("REFUSING to write: cards were routed to a queue but are not in one on disk.")
-        say("Run `banchi join` first — nothing may be written before they are recorded.")
-        for position in missing[:10]:
-            say(f"    {position}")
+        _refuse_unjoined(run_dir.name, missing, snapshot.inventory, say)
         _warn_stale(run_dir, say)
         return 1
 
@@ -2149,6 +2170,7 @@ def _stamp_single(
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
                 )
+                _close_claim_note(writable, key)
             if not stamped:
                 unstamped.append(key)
             else:
@@ -2822,6 +2844,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
                     number_strategy=entry["join_key"],
                     expected_product_line=entry.get("product_line") or None,
                 )
+                _close_claim_note(writable, key)
             if not stamped:
                 unstamped.append(key)
             else:

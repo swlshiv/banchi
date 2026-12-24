@@ -78,12 +78,11 @@ export function boxInHash(): number | null {
 }
 
 /** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS OF THE MODEL A PRESS NOW USES:
- *  their recorded spend divided by the cards they read. The "~$X" on Review's Identify strip (D291) is this
- *  times the waiting count. It is not a quote, and nothing is gated on it: the composer's free
- *  preflight is still the one figure the spend press is confirmed against. A store with no run
- *  that recorded a spend has no rate, and the strip then says no figure at all rather than a
- *  guess. Both figures are the server's (`usage.cost_usd`, `counts.cards_in`); this only
- *  divides them, and multiplies no token count by any rate. */
+ *  their recorded spend divided by the cards they read. The "about $X" on Review's paid press (D291) is
+ *  this times the waiting count. A store with no run that recorded a spend, as after a change of model,
+ *  has no rate, and the press then takes the free check's figure (`ReviewBand.tsx`). Both figures are
+ *  the server's (`usage.cost_usd`, `counts.cards_in`); this only divides them, and multiplies no token
+ *  count by any rate. */
 export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0

@@ -346,7 +346,7 @@ A worker that dies inside a chunk, even by an out-of-memory kill, leaves the fil
   - Its scope is this sitting. It uses the same position keys as the Capture head's "matched" counter, so the two numbers agree. With no sitting on this device, the scope is every captured card that has no identification.
   - It shows four counts, each a labeled number: matched free, waiting for a paid look, not yet looked at, and waiting for you. The same keys-scoped read adds `paid` and `unread` beside `matched_here`. A card set aside counts in neither.
   - It shows one health line: matching now, needs setup, or how many cards were set aside. It reads `running`, `blocked` and `aside` from `GET /pipeline/match/sweep`.
-  - It has one press, "Read the N left, about $X". N is the cards waiting for a paid look. The press shows only when N is above 0. It names its count and cost, and it starts the paid look with no confirm.
+  - It has one press, "Read the N left, about $X". N is the cards waiting for a paid look. The press shows only when N is above 0. It names its count and cost, and it starts the paid look with no confirm. The cost is this store's past cost per card on the model in use. With none, as after a change of model, it is the free check's figure for the same keys on the paid reading, and the press waits for it.
   - It has one way back: "Back to Capture".
   - The band holds its loaded size from the first paint. A count that changes moves nothing. It polls as the Capture counter does.
   - Every card in scope lands in exactly one count. A card with an open review row counts only in "waiting for you". A card no reader can read yet shows as "N need a set named". A selection handed to Review wins over the sitting.

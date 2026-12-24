@@ -99,6 +99,8 @@ export const REASON_LABELS: Readonly<Record<string, string>> = {
   second_look_unsure: 'The second look is not sure',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`, opened by `./banchi identify`. */
   cleared_answer_unreadable: 'The saved answer cannot be used',
+  /* `pipeline/routing.py:CLAIM_CHANGED`, opened by a claim correction on the server. */
+  claim_changed: 'The claim no longer fits the listing',
 }
 
 /* CODES THE PIPELINE NO LONGER EMITS AND THE STORE STILL HOLDS. A separate map on purpose:

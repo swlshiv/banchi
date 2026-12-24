@@ -3049,6 +3049,31 @@ def failure_entry(failure: PreJoinFailure) -> queues.QueueEntry:
     )
 
 
+def claim_changed_entry(card: master.Card) -> queues.QueueEntry:
+    """A card whose listing a corrected claim took off, as a queue entry. It offers no row: the one it
+    had disagrees with the claim, so the next join or a search names the new one."""
+    reading = card_reading(card)
+    return queues.QueueEntry(
+        position=card.key,
+        box=card.box,
+        index=card.index,
+        label=join.place_text(card.game or games.DEFAULT_GAME, join.Position(box=card.box, index=card.index)),
+        photo=card.photo,
+        read={
+            "name": reading.name,
+            "number": reading.number,
+            "printed_total": reading.printed_total,
+            "set_hint": card.set_hint,
+            "metadata_finish": card.metadata_finish,
+            "rarity_claim": card.rarity_claim,
+        },
+        confidence=card.confidence,
+        reason=routing.CLAIM_CHANGED,
+        candidates=[],
+        market=None,
+    )
+
+
 def entries_for(resolved: Resolved):
     """(main, parked) queue entries for one run — every game's, plus the pre-join
     failures. The queues are per-position and game-agnostic; only the catalogs are
