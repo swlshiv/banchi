@@ -104,6 +104,9 @@ from store.numbers import (
     box_title, catalog_number_fields, display_number, join_key, strip_name_suffix,
 )
 
+# `store/clock.py` imports only the stdlib.
+from store import clock
+
 VERSION = 2
 
 CAPTURED = "captured"
@@ -532,6 +535,14 @@ def newer_stamp(a: Optional[str], b: Optional[str]) -> Optional[bool]:
     if left is None or right is None:
         return None
     return left > right
+
+
+def _reading_holds(as_of: Optional[str], sold_at: Optional[str]) -> bool:
+    """Does a reading taken at `as_of` already hold the sale made at `sold_at`? Only one that
+    can be shown to be later. A sale with a date and no time may have followed any reading of
+    that day (`clock.latest_moment`), so only a later day's reading holds it."""
+    read, sold = _parse_stamp(as_of), clock.latest_moment(sold_at)
+    return read is not None and sold is not None and read > sold
 
 
 def box_disowns_run(
@@ -1478,7 +1489,7 @@ class Listing:
 
     def _sales_after(self, as_of: Optional[str]) -> List[Optional[str]]:
         """The counted sales a reading taken at `as_of` does not hold."""
-        return [at for at in self._sale_times() if newer_stamp(as_of, at) is not True]
+        return [at for at in self._sale_times() if not _reading_holds(as_of, at)]
 
     def _keep_sales(self, times: Sequence[Optional[str]]) -> None:
         """Count these sales and no other: the counter, the times and the newest of them."""
@@ -1494,9 +1505,9 @@ class Listing:
         """One copy of this SKU sold HERE, or that sale reversed. Returns the new counter.
 
         `at` IS WHEN IT SOLD: the order's `placed_at`, or the press for a hand mark, which is
-        also what a sale with no time takes. A READING NEWER THAN THE SALE ALREADY HOLDS IT, so
-        it is not counted, and reversing it gives nothing back. Counting it too would take one
-        copy off twice.
+        also what a sale with no time takes. A READING NEWER THAN THE SALE ALREADY HOLDS IT
+        (`_reading_holds`), so it is not counted, and reversing it gives nothing back. Counting
+        it too would take one copy off twice.
 
         IT TOUCHES NEITHER `live` NOR `live_as_of`, AND THAT IS THE ENTRY (D115). `live` is the
         export's reading and this store did not read an export; dating a sale into `live_as_of`
@@ -1512,12 +1523,12 @@ class Listing:
         times = self._sale_times()
         if not undone:
             sold_at = at or now()
-            if newer_stamp(self.live_as_of, sold_at) is True:
+            if _reading_holds(self.live_as_of, sold_at):
                 return self.sold_here
             times.append(sold_at)
         elif at in times:
             times.remove(at)
-        elif newer_stamp(self.live_as_of, at) is True:
+        elif _reading_holds(self.live_as_of, at):
             return self.sold_here
         elif times:
             # NO SALE OF THIS TIME IS ON RECORD (a row stored before the times were): the newest goes.

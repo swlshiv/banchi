@@ -2176,12 +2176,17 @@ def do_sends() -> dict:
     receipts = _receipts()
     store = Store().read()  # ONE READ per call: the held stamps and the snapshot both use it
     held = _held_stamps(store)
-    # A RECEIPT STILL CARRYING A WARNING IS LISTED WHATEVER ITS AGE: the warning goes when the
-    # owner dismisses it, never because twenty newer sends pushed it off the list.
-    listed = receipts[:SENDS_SHOWN] + [
-        (stamp, record) for stamp, record in receipts[SENDS_SHOWN:] if _warning(record)
-    ]
     reading = (receipts, store, {})
+    # A RECEIPT STILL CARRYING A WARNING, OR NAMING COPIES SOLD AND SHIPPED WITH NO PULL, IS LISTED
+    # WHATEVER ITS AGE: each goes when the owner acts on it, never because newer sends pushed it
+    # off the list. Only a receipt that carries a SKU a shipped order owes is judged for names.
+    owing = store.ledger.shipped_owing_skus()
+    listed = receipts[:SENDS_SHOWN] + [
+        (stamp, record)
+        for stamp, record in receipts[SENDS_SHOWN:]
+        if _warning(record)
+        or (owing.intersection(record.get("copies") or {}) and _judge(stamp, record, reading).shipped)
+    ]
     shown = [_summary(stamp, record, now, held, reading) for stamp, record in listed]
     unconfirmed = [
         (stamp, record)

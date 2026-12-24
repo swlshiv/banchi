@@ -894,6 +894,9 @@ const shippedSays = (n: number): string =>
     ? '1 copy was sold and shipped, and is not marked pulled here.'
     : `${n} copies were sold and shipped, and are not marked pulled here.`
 
+/** Does this receipt name copies sold and shipped with no pull here (`ShippedLine`)? */
+const namesUnpulled = (send: SendSummary): boolean => (send.sold_unpulled ?? 0) > 0
+
 /** The receipt's line about its orders: why a missing copy waits, or what the fetch answered. */
 function waitSays(send: SendSummary, fetched: OrderFetch | undefined): string | null {
   const waits = send.awaiting_order_read === true
@@ -1582,7 +1585,7 @@ export function SendCard({
       ? null
       : latest.state === 'waiting' || latest.state === 'short'
         ? latest
-        : latest.state === 'checked' && Number.isFinite(settledAt) && Date.now() - settledAt < STANDS_MS
+        : latest.state === 'checked' && (namesUnpulled(latest) || (Number.isFinite(settledAt) && Date.now() - settledAt < STANDS_MS))
           ? latest
           : null
   const running = open.some((send) => send.state === 'sending')
@@ -1594,6 +1597,12 @@ export function SendCard({
   const lastSend = (live.status?.sends ?? []).find((send) => send.kind === 'send') ?? null
   const blocking = lastSend !== null && lastSend.state === 'short' && !passed.includes(lastSend.stamp) ? lastSend : null
   const incomplete = blocking !== null
+  /* EVERY OTHER RECEIPT THAT NAMES COPIES SOLD AND SHIPPED WITH NO PULL is drawn too, whatever its
+     age or state: the server names each card's copies on one receipt, and the line is read nowhere
+     else. It stays until those orders are marked. */
+  const unpulled = (live.status?.sends ?? []).filter(
+    (send) => namesUnpulled(send) && ![...open, standing, blocking].some((drawn) => drawn?.stamp === send.stamp),
+  )
   const busy = phase !== 'idle' || running || taking !== null
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy and no price change the press could
      only be refused, so it is disabled until a copy is ready. */
@@ -1919,6 +1928,9 @@ export function SendCard({
           <PricesRefreshed send={blocking} />
         </>
       )}
+      {unpulled.map((send) => (
+        <Fragment key={send.stamp}>{receipt(send)}</Fragment>
+      ))}
 
       {(live.status?.unreadable ?? []).map((row) => (
         <Notice

@@ -1576,9 +1576,10 @@ class Ledger:
         many, oldest first. Those copies left with no pull recorded and no card marked sold.
 
         SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantity` leaves out, so no
-        order is in both. A stood-down line and a pulled copy owe nothing. An order whose
-        `placed_at` cannot be read counts: it cannot be shown to be older, and a copy wrongly held is
-        safer than a sold copy offered back.
+        order is in both. A stood-down line and a pulled copy owe nothing. An order that cannot be
+        shown to be older than `since` counts: one whose `placed_at` cannot be read, and one with a
+        date and no time on the day of `since` (`clock.latest_moment`). A copy wrongly held is safer
+        than a sold copy offered back.
 
         `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD SINCE `since`. The caller
         already counts each one. A card a line holds was pulled, so its line owes it no longer. A
@@ -1590,9 +1591,10 @@ class Ledger:
         for key, record in self.orders.items():
             if is_canceled_status(record.status) or record.line_for(wanted) is None:
                 continue
-            placed = clock.parse(record.placed_at)
-            if placed is not None and placed < since:
+            latest = clock.latest_moment(record.placed_at)
+            if latest is not None and latest < since:
                 continue
+            placed = clock.parse(record.placed_at)
             row = self.recorded(key, wanted)
             filled += int(row.by_hand)
             if not is_terminal_status(record.status) or row.closed:
@@ -1612,6 +1614,16 @@ class Ledger:
             if owed > len(used):
                 out.append((record, owed - len(used)))
         return out
+
+    def shipped_owing_skus(self) -> Set[str]:
+        """Every SKU a shipped order still owes copies of: the only SKUs `shipped_unpulled` can name."""
+        return {
+            str(line.sku).strip()
+            for key, record in self.orders.items()
+            if is_terminal_status(record.status) and not is_canceled_status(record.status)
+            for line in record.lines
+            if self.outstanding(key, line.sku) > 0 and not self.recorded(key, line.sku).closed
+        }
 
     def latest_ingest(self) -> Optional[str]:
         """When the newest order the feed taught this ledger was added or changed, or None for
