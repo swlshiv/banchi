@@ -8860,7 +8860,7 @@ for (const [when, kept, press] of [
 
 /* ONE TABLE OF ACTS ON AN OFFERED ROW, each in the same visit with no reload: after the act the field holds what the press
  * then posts for the card. A price is named in the body or saved in the store; with neither, the press sends the rule's own
- * price, and only then does the field show the rule's figure, which a custom rule does not have. The card has copies to add,
+ * price, and only then does the field show the rule's figure; no act under the custom rule ends there. The card has copies to add,
  * a price saved on an earlier visit (the live one) and a kept tick, so it is offered its suggestion at load. */
 type OfferedAct = {
   act: string
@@ -8868,9 +8868,9 @@ type OfferedAct = {
   want: string
   /** The store starts with no saved price, and an earlier clear is offered back. */
   cleared?: true
-  /** The run's own group for the card is at the rule, so only its listing asks for a tick. Under a custom rule alone:
-   *  a ready-made rule moves such a row to the rule's figure by name. The page is loaded again after the act. */
-  atRule?: true
+  /** The rule has nothing to start from on the card (`rule_price: null`), so the box pressed on its listing is all that
+   *  gives it a figure. Under a custom rule alone. The page is loaded again after the act. */
+  noFigure?: true
   press: (page: Page, wire: Wire[], custom: boolean) => Promise<void>
 }
 const ahriBox = (page: Page) => rowNamed(page, 'Ahri').getByRole('checkbox', { name: 'Send the new price for Ahri' }).first()
@@ -8882,7 +8882,7 @@ async function clearTyped(page: Page): Promise<void> {
 }
 const OFFERED_ACTS: readonly OfferedAct[] = [
   { act: 'Clear Typed Prices', want: '12.41', press: (page) => clearTyped(page) },
-  { act: 'Clear Typed Prices on a row at the rule', want: '12.41', atRule: true, press: (page) => clearTyped(page) },
+  { act: 'Clear Typed Prices on a row the rule cannot price', want: '12.41', noFigure: true, press: (page) => clearTyped(page) },
   {
     act: 'Restore of an earlier clear',
     want: '12.41',
@@ -8971,15 +8971,15 @@ for (const [ruled, rule, figure] of [
   ['a custom rule', 'markup:15', ''],
   ['a ready-made rule', 'match', '22.03'],
 ] as const) {
-  for (const { act, want, cleared, atRule, press } of OFFERED_ACTS) {
-    if (atRule && figure !== '') continue
+  for (const { act, want, cleared, noFigure, press } of OFFERED_ACTS) {
+    if (noFigure && figure !== '') continue
     test(`offered row, under ${ruled}: the field and the press agree after ${act}`, async ({ page }) => {
       await setViewport(page, { width: 1440, height: 900 })
       const custom = rule !== 'match'
       const store: Record<string, { value: string }> = cleared ? {} : { '9000006': { value: '3.40' } }
       let policy: Record<string, unknown> = { rule, basis: 'market', threshold: '0.40', sub_threshold: { flat: '0.40' } }
       const wire = await open(page, {
-        skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: atRule ? 'at_rule' : 'needs_you', ...liveAt('3.40', 2) })],
+        skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...(noFigure ? { rule_price: null } : {}), ...liveAt('3.40', 2) })],
         /* At the low floor the server suggests another figure, and the tick kept at the old one no longer holds. */
         live: (seen) => {
           const low = sentPolicy(seen).threshold === '0.14'
@@ -9029,7 +9029,7 @@ for (const [ruled, rule, figure] of [
 
       await press(page, wire, custom)
       await expect(ahriField(page), 'the field after the act').toHaveValue(want)
-      if (atRule) {
+      if (noFigure) {
         const offer = async (when: string) => {
           await expect(ahriField(page), `${when}: the field holds the suggestion`).toHaveValue(want)
           await expect(ahriBox(page), `${when}: the box stays ticked`).toBeChecked()

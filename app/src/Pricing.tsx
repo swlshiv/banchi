@@ -1864,7 +1864,7 @@ export function Pricing() {
          priced card, as a ready-made one does, and that row follows the rule. A row with no figure takes the suggestion
          once its box was pressed, so a clear that takes its price leaves the box, the suggested figure and the named move
          on it, and a reload draws the same. An untick keeps the box, so a second press sends the same price. */
-      if (own === '') return pressed ? one : null
+      if (own === '') return pressed && tickableWith(row, standing) ? one : null
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
     [readView, source, listed, liveBySku, listedTicks, suggestionFor, tickableWith],
