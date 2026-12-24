@@ -220,8 +220,8 @@ A card that passes is recorded, or the screen says why not:
   without the `S` does not end the count: the note then says where the saved cards are, and the
   viewfinder and a stop banner say to do what it says before they feed the counted cards again.
   The viewfinder also counts cards missed before the `S`, and says to feed those
-  first. A card saved as one of those leaves that number and the total, and an undo of it puts
-  it back. When none is left, the line no longer names them. Once the `S` lands, it says to feed
+  first. No saved card lowers either number, because the screen cannot tell which card it was:
+  the lines then ask only for the cards not fed yet. Once the `S` lands, it says to feed
   again the cards not fed yet and then press `Set aside`. While a stop banner is up, it states
   one total for its own cards and the viewfinder's, and the viewfinder warning is not drawn.
   When the banner goes, its cards join that warning's count.
