@@ -692,7 +692,7 @@ function inBoxNames(places: readonly { box: number; box_name: string | null }[])
 }
 
 function inBoxes(copies: SearchCopy[]): string {
-  return inBoxNames(copies.map((copy) => copy.place).filter((place) => !placeUnread(place)))
+  return inBoxNames(copies.map((copy) => copy.place))
 }
 
 function groupKey(group: SearchGroup, at: number): string {
