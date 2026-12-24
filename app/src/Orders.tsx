@@ -637,7 +637,7 @@ function StatusPicker({
     <div className="orders-statuses bn-well" role="group" aria-label="Which orders to fetch">
       {failure !== null ? (
         <div className="orders-statuses-state">
-          <Notice tone={failureTone(failure)} title={failure.message} code={failure.code} />
+          <SettingsTrouble failure={failure} />
           <Button size="sm" icon="refresh" onClick={onRetry}>
             Count them again
           </Button>
@@ -1139,15 +1139,38 @@ const SALE_REFUSAL_WORDS: Readonly<Record<string, string>> = {
 const LINE_REFUSAL_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   over_fulfilled: ['This line was already closed', 'Nothing more was written.'],
   sku_not_on_order: ['That line is no longer on the order', 'Nothing was written.'],
-  order_not_ingested: ['That order is no longer in the store', 'Nothing was written. Fetch or paste it again.'],
+}
+
+/** The refusal of a list write whose order left the store. */
+const ORDER_GONE = 'order_not_ingested'
+
+type AskedOrder = { readonly source: string; readonly number: string }
+
+/** The first order a press asked for that is gone: the one the server's sentence names by its store key, else the only
+ *  one asked for, else the first one the list no longer holds. Undefined where none of these can tell. */
+function goneOrder(asked: readonly AskedOrder[], said: string, ledger?: readonly OrderRow[]): AskedOrder | undefined {
+  /* A key ends at a comma or a space, so one number does not match inside a longer one. */
+  const named = asked.find((one) => [' ', ','].some((end) => `${said} `.includes(` ${foldedOrderKey(one)}${end}`)))
+  if (named !== undefined) return named
+  if (asked.length === 1) return asked[0]
+  if (ledger === undefined) return undefined
+  const known = new Set(ledger.map(foldedOrderKey))
+  return asked.find((one) => !known.has(foldedOrderKey(one)))
 }
 
 /** A failed list write: the pair of a write that got no answer, this screen's words for a refusal that names a store key,
- *  and the server's own sentence for every other one. */
-function listFailure(err: unknown, unconfirmed: () => Unconfirmed): Failure {
+ *  and the server's own sentence for every other one. `asked` is the orders the press named. */
+function listFailure(err: unknown, unconfirmed: () => Unconfirmed, asked: readonly AskedOrder[]): Failure {
   const trouble = noAnswerFailure(err, unconfirmed)
   if (gotNoAnswer(err)) return trouble
-  const said = LINE_REFUSAL_WORDS[trouble.code]
+  let said = LINE_REFUSAL_WORDS[trouble.code]
+  if (trouble.code === ORDER_GONE) {
+    const gone = goneOrder(asked, trouble.message, hubState().payload?.orders)
+    said =
+      gone === undefined
+        ? ['One of those orders is no longer in the store', 'Nothing was written, and which one it is could not be told. Fetch or paste them again.']
+        : ['That order is no longer in the store', `Nothing was written. Fetch or paste order ${gone.number} again.`]
+  }
   return said === undefined ? trouble : { ...trouble, title: said[0], message: said[1], detail: trouble.message }
 }
 
@@ -1178,6 +1201,8 @@ type Trouble = Failure & {
   readonly range?: string
   /** The stand-down panel of the Add Orders sheet whose press failed. */
   readonly panel?: 'backlog' | 'reconcile'
+  /** The words of `message` that send the person to the Add Orders sheet: a button's label, or what is done there. */
+  readonly press?: string
   /** The line a hand fill was refused on because it was already closed: `<order key>/<sku>`. */
   readonly closedLine?: string
 }
@@ -1917,7 +1942,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       } catch (err) {
         if (!live.current) return
         const trouble = noAnswerFailure(err, () => unconfirmedListRead('paste'))
-        setFailure({ ...(trouble.code === 'order_key_invalid' ? colonSourceRefusal(trouble) : trouble), from: 'add' })
+        setFailure({ ...(trouble.code === 'order_key_invalid' ? colonSourceRefusal(trouble) : trouble), from: 'add', press: 'read the paste' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2173,7 +2198,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
               : isSignInExpired(trouble.code)
                 ? trouble
                 : fetchRefusal(trouble, fetchPress(range))
-        setFailure({ ...said, from: 'add', fetched: true, range })
+        setFailure({ ...said, from: 'add', fetched: true, range, press: fetchPress(range) })
       } finally {
         if (live.current) {
           setBusy(null)
@@ -2194,9 +2219,15 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const onFetch = (range?: string) => runFetch(range)
   /* A receipt beside it means an earlier batch of this press was read. */
   const expiredTitle = `The TCGplayer sign-in has expired, so no ${receipt === null ? '' : 'more '}orders were read.`
+  /* With the Add Orders sheet closed, nothing it holds is on the page, so the sentence says where it is. A list with no
+     order has no way into the sheet: it draws its own fetch button and paste box. */
+  const pageFailure =
+    failure?.press !== undefined && !storeOpen && (payload?.orders.length ?? 0) > 0 && failure.message.includes(failure.press)
+      ? { ...failure, message: `Open Add Orders. ${failure.message}` }
+      : failure
   const fetchTrouble =
     expired === null ? (
-      <SettingsTrouble failure={failure} />
+      <SettingsTrouble failure={pageFailure} />
     ) : (
       <SignInNotice
         signIn={signIn}
@@ -2206,7 +2237,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         compact={false}
         again={
           <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch(expired.range)}>
-            Fetch from TCGplayer
+            {fetchPress(expired.range)}
           </Button>
         }
       />
@@ -2466,7 +2497,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        const trouble = listFailure(err, () => unconfirmedButtonSays(label, name))
+        const trouble = listFailure(err, () => unconfirmedButtonSays(label, name), [order])
         const closedLine = trouble.code === 'over_fulfilled' ? `${line.order_key}/${line.sku}` : undefined
         setFailure({ ...trouble, from: 'manage', closedLine })
       } finally {
@@ -2495,7 +2526,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         if (!live.current) return
         /* THE SCREEN DRAWS ONE CLAIM, Sealed Product, AND ITS UNDO: an accessory has no control here, so a press that is not the undo is the claim. */
         const name = cardName(line.line, rawCards) ?? line.sku
-        const trouble = listFailure(err, () => (kind === null ? unconfirmedPressUndo(name, SEALED_LABEL) : unconfirmedStillThere(SEALED_LABEL, name)))
+        const trouble = listFailure(err, () => (kind === null ? unconfirmedPressUndo(name, SEALED_LABEL) : unconfirmedStillThere(SEALED_LABEL, name)), [order])
         setFailure({ ...trouble, from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
@@ -2544,8 +2575,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           },
         })
       } catch (err) {
+        /* Where the server's sentence names no order, only a fresh read of the list can tell which one is gone. */
+        const refusal = describeFailure(err)
+        if (refusal.code === ORDER_GONE && goneOrder(rows, refusal.message) === undefined) await reread()
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label)), from: 'add', panel: 'backlog' })
+        const trouble = listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label), rows)
+        setFailure({ ...trouble, from: 'add', panel: 'backlog', press: trouble.code === ORDER_GONE ? 'Fetch or paste' : label })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2626,7 +2661,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         }
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStillThere(STAND_DOWN_REASON_LABEL[reason], `order ${order.number}`, STAND_DOWN_ORDER_LABEL)), from: 'manage' })
+        setFailure({ ...listFailure(err, () => unconfirmedStillThere(STAND_DOWN_REASON_LABEL[reason], `order ${order.number}`, STAND_DOWN_ORDER_LABEL), [order]), from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2676,7 +2711,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label)), from: 'add', panel: 'reconcile' })
+        /* The press sends a cutoff and names no order: the server picks them inside its own write. */
+        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label), []), from: 'add', panel: 'reconcile', press: label })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2720,7 +2756,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStillThere(NOT_SHIPPING_LABEL, name)), from: 'manage' })
+        setFailure({ ...listFailure(err, () => unconfirmedStillThere(NOT_SHIPPING_LABEL, name), [order]), from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2769,7 +2805,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStillThere(label, `order ${order.number}`)), from: 'manage' })
+        setFailure({ ...listFailure(err, () => unconfirmedStillThere(label, `order ${order.number}`), [order]), from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2937,7 +2973,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         emptyTrouble={
           storeOpen || expired !== null ? null : (
             <SettingsTrouble
-              failure={failure}
+              failure={failure?.fetched === true ? failure : pageFailure}
               action={
                 failure?.fetched === true ? (
                   <Button size="sm" icon="refresh" disabled={busy !== null} onClick={() => onFetch(failure.range)}>

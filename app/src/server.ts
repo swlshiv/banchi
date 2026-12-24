@@ -458,6 +458,10 @@ export function unconfirmedPriceSave(): Unconfirmed {
 /** The code of the failure a Send holds when the save before it got no answer (`gotNoAnswer`), so its title is the line below. */
 export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
 
+/** The order service's seller key is not set. The server's sentence names the settings file and its path, so a screen
+ *  draws this one and keeps that one behind "What the server said". */
+export const SELLER_KEY_LINE = 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
+
 /** A read, a save, a clear or a send refused because the typed-prices file is gone or damaged, or holds a setting that
  *  cannot be used. The server's sentence names the file, the command or the setting's key, so a screen draws one of
  *  these and keeps that one behind "What the server said". A way out through default settings says what it drops. */
@@ -469,6 +473,7 @@ const PRICES_UNREADABLE_LINE =
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
   corpus_unreadable: PRICES_UNREADABLE_LINE,
+  order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
     'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.',
 }

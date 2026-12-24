@@ -57,7 +57,7 @@ export function SettingsTrouble({ failure, compact, children, action }: { failur
   /* A REFUSAL WITH ITS OWN SCREEN WORDS (`screenLine`) draws them; the server's sentence sits behind "What the server said". */
   const line = screenLine(failure)
   if (line !== failure.message) {
-    return <Notice tone={failureTone(failure)} title={line} code={failure.code} detail={failure.message} compact={compact} />
+    return <Notice tone={failureTone(failure)} title={line} code={failure.code} detail={failure.message} compact={compact} action={action} />
   }
   const said = failureParts(failure)
   /* `Notice` draws its body block for any truthy `children`, and an array is always truthy: an empty body would still take a box. */
