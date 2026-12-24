@@ -134,7 +134,7 @@ def prepare(
         for name in report.unresolved:
             say(f"                card list not read this time: {name}")
         for name in report.absent:
-            say(f"                not in the card catalog: {name}")
+            say(f"                not found by name in the card catalog: {name}")
         _write_progress(
             "done", "fingerprints", 1, 1, "The free reader is ready", started,
             unresolved=len(report.unresolved), absent=report.absent,
@@ -656,7 +656,9 @@ def sweep_worker(say) -> int:
         if a_card:
             # THE CHUNK HALVES (a lone card is set aside), so one bad card cannot hold the queue behind it.
             sweep.mark_inflight(chunk)  # cleared once the photographs were read
-            sweep.settle_inflight(crashed=True)
+            # The cause is shown on screen, and an OSError's own words name a path, so it is put plainly.
+            said = store_files.plain_cause(exc) if isinstance(exc, OSError) else exc
+            sweep.settle_inflight(crashed=True, cause=f"{type(exc).__name__}: {said}")
         else:
             sweep.clear_inflight()  # nobody's card: the cards stay queued, and the screen names the fault
             sweep.set_fault(store_files.plain_cause(exc))

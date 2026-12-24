@@ -45,6 +45,6 @@
 .rbs-thin { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 /* Indented to the row's words, past the photo. */
 .rbs-said { padding-inline-start: calc(40px + var(--bn-3) + var(--bn-1)); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
-.rbs-said summary { min-block-size: 40px; align-content: center; cursor: pointer; }
+.rbs-said summary { min-block-size: 40px; }
 .rbs-said p { margin: 0 0 var(--bn-2); overflow-wrap: anywhere; }
 .rbs-more { margin-block-start: var(--bn-2); }

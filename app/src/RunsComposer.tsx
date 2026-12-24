@@ -401,14 +401,14 @@ function MatchPrepare({
   const running = state.running || preparing
   const progress = state.progress
   const download = byteSize(state.model_bytes)
-  /* A Prepare that ends well can still leave sets out, for two causes. A set the catalog does not have stays out
-     however often it is asked, so its sentence names no press. A card list that could not be read may be read by
-     another press, so that sentence names it and comes last, beside the button. */
+  /* A Prepare that ends well can still leave sets out, for two causes. A set the catalog holds under no matching name
+     stays out however often it is asked, so its sentence names no press. A card list that could not be read may be
+     read by another press, so that sentence names it and comes last, beside the button. */
   const absent = running ? [] : (progress?.absent ?? [])
   const lacking =
     absent.length === 0
       ? ''
-      : ` ${nounCount(absent.length, 'set')} ${absent.length === 1 ? 'is' : 'are'} not in the card catalog, so ${absent.length === 1 ? 'its' : 'their'} cards are not matched for free: ${absent.join(', ')}.`
+      : ` ${nounCount(absent.length, 'set')} ${absent.length === 1 ? 'was' : 'were'} not found by name in the card catalog, so ${absent.length === 1 ? 'its' : 'their'} cards are not matched for free: ${absent.join(', ')}.`
   const unresolved = running ? 0 : (progress?.unresolved ?? 0)
   const missed =
     unresolved === 0
@@ -426,8 +426,10 @@ function MatchPrepare({
       <div className="runs-match-ready">
         <p className="run-step-fine">
           Ready. {count(state.fingerprints)} stock photos read
-          {(state.no_image ?? 0) > 0 ? `, ${state.no_image} printings have none` : ''}.
-          {(state.unreadable ?? 0) > 0 ? ` ${state.unreadable} could not be read yet and are asked again.` : ''}
+          {(state.no_image ?? 0) > 0 ? `, ${nounCount(state.no_image ?? 0, 'printing')} ${state.no_image === 1 ? 'has' : 'have'} none` : ''}.
+          {(state.unreadable ?? 0) > 0
+            ? ` ${nounCount(state.unreadable ?? 0, 'stock photo')} could not be read yet and ${state.unreadable === 1 ? 'is' : 'are'} asked again.`
+            : ''}
           {typeof state.matched === 'number' ? ` ${nounCount(state.matched, 'card')} matched for free so far.` : ''}
           {running && progress !== null && progress.phase !== 'model' && progress.total > 0 ? ` ${line}.` : ''}
           {lacking}

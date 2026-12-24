@@ -3140,7 +3140,7 @@ export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'una
 
 /** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
- *  `accept` ride a matched row and an unadopted one; `cause` ("" where none was kept), `has_product` and the card's own
+ *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) an unadopted one; `cause` ("" where none was kept), `has_product` and the card's own
  *  `name`, `set` and `number` ride a set-aside one. */
 export type MatchSweepCard = {
   key: string
@@ -3156,6 +3156,7 @@ export type MatchSweepCard = {
   set?: string
   number?: string
   accept?: string
+  game?: string
   cause?: string
   has_product?: boolean
 }
@@ -3188,7 +3189,7 @@ export type MatchState = {
     message: string
     /** How many sets' card lists a finished Prepare could not read. Another press may read them. */
     unresolved?: number
-    /** The sets the card catalog does not have, by name, so their cards are not matched. */
+    /** The sets not found in the card catalog by name, so their cards are not matched. */
     absent?: string[]
   } | null
   /** Where the model file is fetched from, so the screen can say so before anything downloads. */

@@ -2926,15 +2926,17 @@ export async function reconcileLive(
  *
  * AN ANSWERED ENTRY IS NEVER RE-QUEUED. `store/queues.py:upsert` refuses a cleared position
  * and `release` refuses to drop one, so D28's undo stays the only door back out of an answer.
+ *
+ * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them.
  */
 export async function refreshQueues(
   options: { write?: boolean } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string }> {
+): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: RunSummary[] }> {
   return (await request('/queues/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ write: Boolean(options.write) }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string }
+  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: RunSummary[] }
 }
 
 /* ------------------------------------------------- the stale-listing markdown (D100) */

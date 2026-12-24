@@ -33,7 +33,7 @@ are one met while its photograph is read, and one in its own data as its answer 
 other (the store, the disk, a shared file) is named for the screen (`set_fault`) and retried. A card
 that crashes a chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted
 in `.serve/match-sweep` state as `aside` until it is re-shot or the model changes. So is a card of a
-run whose own data stops a later join of that run.
+run whose own data stops a later join of that run; one that keeps a product is let go when it is corrected.
 
 ONE WATCHER, BY ONE LOCK. The watcher holds an `flock` on `inventory/match-sweep.lock` for its whole
 life. A held lock is the only thing that reads as running: a pid is reused and a lock is not. The
@@ -146,6 +146,21 @@ def set_aside(cards: Dict[str, Tuple[str, str]]) -> None:
         "model": MODEL_SHA256,
         "aside": {**aside(), **{key: capture_id for key, (capture_id, _) in cards.items()}},
         "causes": {**causes, **{key: cause for key, (_, cause) in cards.items()}},
+    })
+
+
+def release_aside(keys: Sequence[str]) -> None:
+    """Drop the set-aside marks of the named positions, and their causes. For a card that keeps its product and was
+    corrected: the reader never reads it again, so the mark would only keep it listed."""
+    gone = set(keys) & set(aside())
+    if not gone:
+        return
+    record = _crash_record()
+    causes = record.get("causes") if isinstance(record.get("causes"), dict) else {}
+    _write_json(crash_path(), {
+        **record,
+        "aside": {k: v for k, v in aside().items() if k not in gone},
+        "causes": {k: v for k, v in causes.items() if k not in gone},
     })
 
 
@@ -583,13 +598,13 @@ def _stop(worker) -> None:
         worker.wait()
 
 
-def settle_inflight(crashed: bool = False) -> int:
+def settle_inflight(crashed: bool = False, cause: str = "") -> int:
     """Settle the chunk a dead worker was reading. A crash is not a read, so no card is tried.
 
     ONLY `crashed=True` counts: the watcher saw a worker exit that our own stop did not cause, or the
     worker caught its own exception. The chunk is then halved, and a chunk of one is set aside (see
-    `aside`). Any other leftover (our stop, a server restart, a dead watcher) is an interruption: the
-    file is removed and the chunk is retried whole.
+    `aside`), with `cause` where the worker caught one. Any other leftover (our stop, a server restart, a
+    dead watcher) is an interruption: the file is removed and the chunk is retried whole.
 
     The worker writes the chunk it is about to read and clears it afterwards. A file still here
     belongs to a worker that died inside the chunk (a crash, an out-of-memory kill). Returns how
@@ -607,9 +622,10 @@ def settle_inflight(crashed: bool = False) -> int:
         pass
     elif len(settled) == 1:
         record["aside"] = {**aside(), **settled}
-        # This mark has no cause. One kept for an earlier mark on the same key is not about it.
-        if isinstance(record.get("causes"), dict):
-            record["causes"] = {k: v for k, v in record["causes"].items() if k not in settled}
+        # A cause kept for an earlier mark on the same key is not about this one.
+        causes = record.get("causes") if isinstance(record.get("causes"), dict) else {}
+        causes = {k: v for k, v in causes.items() if k not in settled}
+        record["causes"] = {**causes, **({k: cause for k in settled} if cause else {})}
         record.pop("chunk", None)
     elif settled:
         record["chunk"] = max(1, len(settled) // 2)

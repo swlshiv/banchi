@@ -14,6 +14,7 @@ import type {
   ServerStatus,
   StandDownReason,
   CardAim,
+  RunSummary,
 } from './types'
 import type { Failure } from './server'
 import {
@@ -75,6 +76,8 @@ import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { money } from './money'
 import { sinceText } from './dates'
+import { runBoxLabel } from './runScope'
+import { whenLabel } from './RunsStage'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
 import './ReviewQueue.css'
@@ -3023,6 +3026,21 @@ function Waiting({
 
 // ------------------------------------------------------- the store-wide re-check (a sheet)
 
+/** The runs that hold the cards a re-check moved, each named as the run list names its row (its box and its age). Runs
+ *  that read the same are said once, with their number. */
+function runsSaid(runs: readonly RunSummary[]): string {
+  if (runs.length === 0) return ''
+  const names = new Map<string, number>()
+  for (const row of runs) {
+    const when = whenLabel(row.updated_at ?? row.created_at)
+    const name = `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
+    names.set(name, (names.get(name) ?? 0) + 1)
+  }
+  const said = [...names].map(([name, n]) => (n === 1 ? name : `${name} (${n} runs)`))
+  const more = said.length > 3 ? `; and ${said.length - 3} more` : ''
+  return ` ${runs.length === 1 ? 'Its run' : 'Their runs'}: ${said.slice(0, 3).join('; ')}${more}.`
+}
+
 /* EVERY WAITING CARD, PUT BACK THROUGH THE LADDER — `POST /queues/refresh`, reachable from
  * this screen's header because this is the screen the waiting cards are on.
  *
@@ -3074,10 +3092,14 @@ function QueueRefresh({
         setWrote(answer.ok && answer.wrote)
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
+          const next =
+            answer.left === 0
+              ? ''
+              : ` To give each a product and a price, open Runs, open its run and press Fetch from TCGplayer.${runsSaid(answer.runs ?? [])}`
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: 'Every card that could be placed has left Review. To give each a product and a price, open Runs and press Join again on its run.',
+            body: `Every card that could be placed has left Review.${next}`,
           })
           onWrote()
         }
@@ -3149,8 +3171,8 @@ function QueueRefresh({
         </span>
         <p className="review-recheck-says">
           Re-resolves every waiting card against the current export. A card it can place
-          leaves Review. To give it a product and a price, open Runs and press Join again on
-          its run. The rest stay, often with a better reason.{' '}
+          leaves Review. To give it a product and a price, open Runs, open its run and press
+          Fetch from TCGplayer. The rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
         </p>

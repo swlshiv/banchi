@@ -882,7 +882,7 @@ export function Notice({
         {children ? <div className="bn-notice-body">{children}</div> : null}
       </div>
       {said ? (
-        <details className="bn-notice-said">
+        <details className="bn-notice-said bn-said">
           <summary>What the server said</summary>
           <div className="bn-notice-said-body">
             {detail ? <div>{detail}</div> : null}

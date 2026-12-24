@@ -1236,16 +1236,18 @@ span.bn-slot { display: inline-block; }
 /* "WHAT THE SERVER SAID" (D269): the machine's own words, one press away and never in
    plain view. On its own line under the sentence, indented to the text's edge. */
 .bn-notice-said { flex: 1 0 100%; order: 3; padding-left: calc(var(--bn-4) + var(--bn-3)); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-.bn-notice-said > summary {
+/* THE DISCLOSURE LOOK, for any `details` that opens over the server's words: a triangle and a dotted underline. */
+.bn-said > summary {
   display: inline-flex;
   align-items: center;
   gap: var(--bn-1);
+  color: var(--bn-ink-2);
   font-weight: 500;
   text-decoration: underline dotted;
   text-underline-offset: 0.2em;
   border-radius: var(--bn-r-xs);
 }
-.bn-notice-said > summary::before {
+.bn-said > summary::before {
   content: '';
   width: 0;
   height: 0;
@@ -1254,8 +1256,8 @@ span.bn-slot { display: inline-block; }
   border-color: transparent transparent transparent currentColor;
   transition: transform var(--bn-t-fast) var(--bn-ease);
 }
-.bn-notice-said[open] > summary::before { transform: rotate(90deg); }
-.bn-notice-said > summary:hover { color: var(--bn-ink); }
+.bn-said[open] > summary::before { transform: rotate(90deg); }
+.bn-said > summary:hover { color: var(--bn-ink); }
 .bn-notice-said-body {
   display: flex;
   flex-direction: column;

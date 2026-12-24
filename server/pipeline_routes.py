@@ -1293,17 +1293,17 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
     one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). The box name and
     the slot only: no layout walk. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
     serve, and None for a mark made before reasons were kept. A set-aside card carries the cause kept
-    for it ("" where none was), whether it has a product, and its name where it has one."""
+    for it ("" where none was), whether it has a product, and its name where it has one. A not-filed card names its game."""
     found: dict = {}
     said: dict = {}
     for at in range(0, len(keys), 500):
         chunk = keys[at : at + 500]
         marks = ",".join("?" * len(chunk))
-        for key, box, idx, cid, hint, claim in conn.execute(
-            "select key, box, idx, cid, coalesce(set_hint, ''), json_extract(payload, '$.rarity_claim') "
+        for key, box, idx, cid, hint, claim, game in conn.execute(
+            "select key, box, idx, cid, coalesce(set_hint, ''), json_extract(payload, '$.rarity_claim'), coalesce(game, '') "
             f"from cards where key in ({marks})", chunk
         ):
-            found[str(key)] = (int(box), int(idx), str(cid or ""), str(hint), claim)
+            found[str(key)] = (int(box), int(idx), str(cid or ""), str(hint), claim, str(game) or game_registry.DEFAULT_GAME)
         if detail in ("matched", "unadopted"):
             for key, name, number, set_, rule, set_name in conn.execute(
                 "select i.key, json_extract(i.payload, '$.identification.name'), json_extract(i.payload, '$.identification.number'), "
@@ -1327,7 +1327,7 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
         if boxes else {}
     )
     rows = []
-    for key, (box, idx, cid, hint, claim) in sorted(found.items(), key=lambda kv: (kv[1][0], kv[1][1])):
+    for key, (box, idx, cid, hint, claim, game) in sorted(found.items(), key=lambda kv: (kv[1][0], kv[1][1])):
         row = {"key": key, "box": box, "box_name": names.get(box) or f"Box {box}", "index": idx, "cid": cid, "set_hint": hint,
                "rarity_claim": json.loads(claim) if isinstance(claim, str) else None}
         if detail == "paid":
@@ -1338,6 +1338,8 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
                 row.update(code=reason.get("code"), candidates=list(reason.get("candidates") or []))
         elif detail in ("matched", "unadopted"):
             row.update(said.get(key, {"name": "", "set": "", "number": "", "accept": "baseline"}))
+            if detail == "unadopted":
+                row["game"] = str((game_registry.get(game) or {}).get("display") or game)
         elif detail == "aside":
             row.update(said.get(key, {}), cause=causes.get(key, ""))
         rows.append(row)
@@ -5392,17 +5394,31 @@ def do_queue_refresh(payload: dict) -> dict:
     STDOUT VERBATIM, like every other command on this server (D33). The command's own report
     names what it would change, what it refuses and why, and a structured summary here would
     be a second description of it to keep in step.
+
+    A WRITE ALSO ANSWERS `left`, how many cards left Review, and `runs`, the runs that hold them, so
+    the screen can name the run to open. Read off the queues before and after: a released entry is
+    gone, and an answered or moved one is not.
     """
     argv = [str(BANCHI), "queue", "refresh"]
-    if payload.get("write"):
+    write = bool(payload.get("write"))
+    before: set = set()
+    if write:
         argv.append("--write")
+        held = Store().read()
+        before = {key for queue in (held.review, held.parked) for key, entry in queue.entries.items() if not entry.cleared_by_human}
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
-    return {
-        "ok": code == 0,
-        "exit_code": code,
-        "wrote": bool(payload.get("write")) and code == 0,
-        "console": console,
-    }
+    answer = {"ok": code == 0, "exit_code": code, "wrote": write and code == 0, "console": console}
+    if answer["wrote"]:
+        after = Store().read()
+        left = before - set(after.review.entries) - set(after.parked.entries)
+        cards = after.inventory.cards
+        names = _box_names()
+        runs = sorted({cards[key].run for key in left if key in cards and cards[key].run})
+        answer["left"] = len(left)
+        answer["runs"] = [
+            _summary(files.runs_dir() / run, names) for run in runs if (files.runs_dir() / run / run_files.MANIFEST).is_file()
+        ]
+    return answer
 
 
 # ------------------------------------------------------------------------ the rescue, D145

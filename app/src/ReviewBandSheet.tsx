@@ -90,7 +90,7 @@ const ASIDE_HELD = {
 }
 const ASIDE_KEPT = {
   title: 'Has a product, left its run',
-  fix: 'Its details stopped that run from being matched again. Correct what is wrong on the card.',
+  fix: 'Its details stopped that run from being matched again. Correct what is wrong on the card. It then leaves this list.',
 }
 
 function groupsOf(kind: MatchSweepDetail, cards: readonly MatchSweepCard[]): Group[] {
@@ -109,7 +109,16 @@ function groupsOf(kind: MatchSweepDetail, cards: readonly MatchSweepCard[]): Gro
       }),
     )
   }
-  if (namesCard(kind)) return bySize(gather(cards, (card) => ({ key: card.set || 'No set', title: card.set || 'No set' })))
+  /* A not-filed card waits on a run of its game, so its group names the game. */
+  if (namesCard(kind)) {
+    return bySize(
+      gather(cards, (card) => {
+        const set = card.set || 'No set'
+        const title = card.game === undefined ? set : `${set} (${card.game})`
+        return { key: title, title }
+      }),
+    )
+  }
   return gather(cards, (card) => ({ key: String(card.box), title: card.box_name }))
 }
 
@@ -164,7 +173,7 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
       </a>
       {/* The reader's own words for the cause, outside the row's link so each has its own press. */}
       {(card.cause ?? '') === '' ? null : (
-        <details className="rbs-said">
+        <details className="rbs-said bn-said">
           <summary>What the server said</summary>
           <p>{card.cause}</p>
         </details>
@@ -273,8 +282,9 @@ export function BandSheet({
             <p className="rbs-pointer">
               Each waits for a TCGplayer price list of its whole game. To get one, open a run of that game on{' '}
               <a href="#/runs">Runs</a>, open its Match step, press Options, pick Every set in the category, then press Fetch from
-              TCGplayer. {readerOn ? 'The free reader then files it by itself.' : `${TURN_ON_READER} to file it then.`} If the set
-              named on a card is wrong, press its row to correct it.
+              TCGplayer. {readerOn ? 'The free reader then files it by itself.' : `${TURN_ON_READER} to file it then.`} If the game
+              has no run yet, start a run over these cards on Runs. If the set named on a card is wrong, press its row to
+              correct it.
             </p>
           ) : null}
           {groups.map((group) => (

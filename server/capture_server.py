@@ -4210,18 +4210,21 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
+        filed = [key] if card.sku else []
 
     if changed:
-        _requeue_free_read([key])
+        _requeue_free_read([key], filed)
     return body
 
 
-def _requeue_free_read(keys: List[str]) -> None:
-    """After a claims write commits: the free background reader reads these cards again."""
+def _requeue_free_read(keys: List[str], filed: Sequence[str] = ()) -> None:
+    """After a correction commits: the free background reader reads these cards again. `filed` are the ones that keep a
+    product. A set-aside mark on one of those only says that it left a run, so the correction drops it."""
     if keys:
         from identify import sweep
 
         sweep.forget_tried(keys)
+        sweep.release_aside(filed)
 
 
 def do_put_box_claims(box: int, payload: dict) -> dict:
@@ -4424,8 +4427,9 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
 
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
+        filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
-    _requeue_free_read([key for _at, key, _changed in applied])
+    _requeue_free_read([key for _at, key, _changed in applied], filed)
 
     return {
         "box": int(box),
@@ -9836,11 +9840,22 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
             number_strategy=number_strategy, expected_product_line=expected_product_line,
             read_disputes=disputes,
         )
+        # A `match audit` warning asks whether the card is the one it is filed as. A correction that files it as
+        # the free reader's pick answers that, so the row does not stay to say two names for one card.
+        warning = snapshot.review.entries.get(key)
+        answered = False
+        if warning is not None and warning.reason == routing.FREE_READER_DISAGREES and not warning.cleared_by_human:
+            from cli import cmd_join
+
+            answered = key not in cmd_join.standing_audit(snapshot)
+            if answered:
+                warning.cleared_by_human = True
 
         _history(
             snapshot.inventory,
             SKU_CORRECTED,
             key,
+            closed_warning=answered or None,
             sku=sku,
             condition=result["condition"],
             set_name=card.set_name,
@@ -9874,6 +9889,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
 
+    _requeue_free_read([key], [key])
     return body
 
 
@@ -9979,6 +9995,8 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
         # one. Its own generic `identity_restored` line logs first; the route's richer
         # `sku_correction_undone`, carrying `withdrew`/`restored`/`reclaimed`, lands after.
         snapshot.inventory.restore_identity(key, pair, event=IDENTITY_RESTORED)
+        if event.get("closed_warning"):
+            snapshot.review.reopen(key)
 
         # AFTER THE RESTORE, so this card counts under its old SKU unless it has sold.
         reclaimed = None
