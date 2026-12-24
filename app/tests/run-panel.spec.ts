@@ -3139,6 +3139,17 @@ test('the release names its receipt and confirms, and the page does not move und
   expect(release.map((call) => [call.path, call.body])).toEqual([
     ['/pipeline/submissions/sub-dead-1/release', { confirm: true }],
   ])
+
+  /* A SECOND ENTER CLOSES NOTHING. The Release button that asked is gone, so the focus goes back to the Runs sheet that
+     holds the panel, and never to its Close. */
+  const sheet = page.locator('.review-runs-sheet')
+  const close = sheet.getByRole('button', { name: 'Close', exact: true })
+  await expect(close).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus went nowhere').toBe(true)
+  await expect.soft(close, 'after the release the focus stands on the Runs sheet’s Close').not.toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  await expect(page.locator('.review-runs-sheet:not([data-leaving])'), 'a second Enter after the release closed the Runs sheet').toHaveCount(1)
 })
 
 /* THE OFFLINE BANNER LIES FOR UP TO FIFTEEN SECONDS, AND THE FIX IS NOT IN THE BANNER (D207).
