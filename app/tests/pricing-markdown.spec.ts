@@ -892,14 +892,17 @@ const count = (wire: Wire[], end: string) => wire.filter((row) => row.path.endsW
 /** The result the check writes for a held read it has settled, and the sentence it draws. */
 const heldResult = (state: string) => ({ ...checked('11.60', '11.60'), state })
 const HELD_SAYS = 'Zapdos ex - 202/165 did not change, still $11.60.'
+const UNREAD_SAYS = 'Banchi could not read what a price change sent, so check its prices on TCGplayer.'
 
 /* THE HOLD ENDS on a check that answered and a status read that settles this mark-down. A read found live was sent, so Send
    stays off; one found not live goes again. */
 for (const settled of [
-  { word: 'live', said: 'The prices in that send are live' },
-  { word: 'not_live', said: 'These prices did not go live' },
+  { word: 'live', said: 'The prices in that send are live', unread: false },
+  { word: 'not_live', said: 'These prices did not go live', unread: false },
+  /* THE CHECK COULD NOT READ WHAT WAS SENT, so it proved nothing about these prices. */
+  { word: 'not_live', said: 'Banchi could not tell if these prices went live', unread: true },
 ]) {
-  test(`a held send is released when the check finds the mark-down ${settled.word}`, async ({ page }) => {
+  test(`a held send is released when the check finds the mark-down ${settled.word}${settled.unread ? ' and cannot read what was sent' : ''}`, async ({ page }) => {
     let word = 'unknown'
     let sends = 0
     let pressed = false
@@ -917,7 +920,11 @@ for (const settled of [
         return sends === 1 ? { status: 0, drop: true } : { status: 200 }
       },
       publishedAt: () => publishedAt,
-      sends: () => (pressed ? { ...sendsSaying(word), markdown_outcomes: word === 'unknown' ? [] : [heldResult(word)] } : SENDS_CLEAN),
+      sends: () => {
+        if (!pressed) return SENDS_CLEAN
+        const result = settled.unread ? { ...heldResult(word), unchanged: [], unread: true } : heldResult(word)
+        return { ...sendsSaying(word), markdown_outcomes: word === 'unknown' ? [] : [result] }
+      },
       liveCheck: () => ({ status: 200 }),
     })
     await pressOnePrice(page)
@@ -932,8 +939,10 @@ for (const settled of [
     await expect(toastSaying(page, settled.said), `the release says the mark-down is ${settled.word}`).toBeVisible()
     await expect(toastSaying(page, STAYS_OFF), 'no toast still says the send stays off').toHaveCount(0)
     await expect(checkButton(page), 'the hold line is gone').toHaveCount(0)
-    await expect(sendCard(page).getByText(HELD_SAYS), 'the check\u2019s result is in view').toBeInViewport()
+    const result = settled.unread ? sendCard(page).getByText(UNREAD_SAYS) : sendCard(page).getByText(HELD_SAYS)
+    await expect(result, 'the check\u2019s result is in view').toBeInViewport()
     if (settled.word === 'live') {
+      await expect(toastSaying(page, settled.said), 'the live toast promises no later check').not.toContainText(/checks TCGplayer|after the wait/)
       await expect(sendCard(page).locator('.pricing-bar-says'), 'the read view says the held prices went').toHaveText('The prices in that send are live')
       await expect(send, 'what went is not offered again').toBeDisabled()
       /* No pointer: the release toast can lie over the row. */
@@ -2596,6 +2605,46 @@ for (const found of [
   test(`a later check that finds ${found.what} says which`, async ({ page }) => {
     await open(page, { sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [checked(found.live, '11.60')] }) })
     await expect.poll(() => outsideList(page)).toContain(found.says)
+  })
+}
+
+/* AN UNREAD RESULT NAMES NO CARD, and that is not "every price is live". A second read that took all its prices does not swallow it. */
+test('a check that could not read what was sent says so beside a read that took every price', async ({ page }) => {
+  const result = { state: 'live', at: WENT, unchanged: [], staged: false }
+  await open(page, {
+    route: '/#/pricing',
+    sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [{ ...result, stamp: OTHER }, { ...result, stamp: STAMP, unread: true }] }),
+  })
+  await expect.poll(() => outsideList(page)).toContain(UNREAD_SAYS)
+  expect(await outsideList(page), 'no price is claimed live').not.toMatch(/every price sent is live/i)
+})
+
+/* A NEW SEND LEAVES A NEW RECEIPT, answered or refused: the earlier check's result goes with the old one, and the new wait gets its timer.
+   The second status read is that timer's: it answers due, so the screen asks what is live. */
+for (const next of [
+  { what: 'an answered send', send: { status: 200 } },
+  { what: 'a refused send', send: { status: 409, code: 'send_rolled_back' } },
+]) {
+  test(`after ${next.what} the earlier check's result is gone and the new wait is checked`, async ({ page }) => {
+    let pressed = false
+    let reads = 0
+    const wire = await open(page, {
+      send: () => {
+        pressed = true
+        return next.send
+      },
+      sends: () => {
+        if (!pressed) return { ...SENDS_CLEAN, markdown_outcomes: [{ ...checked('11.60', '11.60'), state: 'not_live' }] }
+        reads += 1
+        return { ...SENDS_CLEAN, check_at: '2026-09-24T12:00:01+00:00', due: reads > 1 }
+      },
+      liveCheck: () => ({ status: 200 }),
+    })
+    await expect(sendCard(page).getByText(HELD_SAYS), 'precondition: the earlier result is on screen').toBeVisible()
+    await pressOnePrice(page)
+    await expect.poll(() => count(wire, '/send')).toBe(1)
+    await expect(sendCard(page).getByText(HELD_SAYS), 'the earlier result left with its receipt').toHaveCount(0)
+    await expect.poll(() => count(wire, '/pipeline/live-check'), { message: 'the new wait has its timer, so the check is asked' }).toBeGreaterThan(0)
   })
 }
 
