@@ -132,6 +132,41 @@ def main() -> int:
         except catalog_index_cli.CatalogBuildError as exc:
             check("a card file with no matching set is refused", "ghost" in str(exc), str(exc))
 
+        # A build that stops, refused or midway, leaves the index that was there. A good one replaces it.
+        kept_dir = tmp / "vendor-kept"
+        make_fixture(kept_dir)
+        kept = kept_dir / "catalog.sqlite"
+        catalog_index_cli.build(kept_dir, kept)
+        held = kept.read_bytes()
+        ghost = kept_dir / "cards" / "en" / "ghost.json"
+        broken = kept_dir / "cards" / "en" / "fx2.json"
+        good = broken.read_text(encoding="utf-8")
+        for label, path, text in (
+            ("a refused build leaves the old index whole", ghost, "[]"),
+            ("a build stopped midway leaves the old index whole", broken, '[{"id": "fx2-1", '),
+        ):
+            path.write_text(text, encoding="utf-8")
+            try:
+                catalog_index_cli.build(kept_dir, kept)
+                stopped = False
+            except (catalog_index_cli.CatalogBuildError, ValueError):
+                stopped = True
+            now = kept.read_bytes() if kept.exists() else b""
+            check(label, stopped and now == held, f"stopped={stopped}, the index holds {len(now)} of {len(held)} bytes")
+            ghost.unlink(missing_ok=True)
+            broken.write_text(good, encoding="utf-8")
+            kept.write_bytes(held)
+
+        (kept_dir / "cards" / "en" / "fx2.json").write_text("[]", encoding="utf-8")
+        catalog_index_cli.build(kept_dir, kept)
+        with CatalogIndex.open(kept) as idx:
+            check("a good build replaces the old index", idx.counts() == {"sets": 2, "cards": 2}, str(idx.counts()))
+        check(
+            "no temporary file is left beside the index",
+            sorted(p.name for p in kept_dir.iterdir()) == ["cards", "catalog.sqlite", "sets"],
+            str(sorted(p.name for p in kept_dir.iterdir())),
+        )
+
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -67,6 +67,7 @@ def send(
     unreachable: Callable[[Exception], Exception],
     dropped: Callable[[], Exception],
     idempotent: bool = True,
+    budget: float = net.REQUEST_TIMEOUT_SECONDS,
 ) -> Tuple[int, dict, bytes]:
     """One request through the one retry home (`pipeline/net.py`, D319). Returns (status, headers,
     body) for any HTTP answer and raises only for a dead socket.
@@ -90,6 +91,7 @@ def send(
             idempotent=idempotent,
             follow_redirects=False,
             max_bytes=max_bytes,
+            budget=budget,
         )
     except net.Dropped:
         # A write that may have been sent (a broken pipe on the body, a TLS failure after the connect)
