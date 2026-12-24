@@ -2048,6 +2048,55 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         )
 
 
+def _retire(index, reason="master_set"):
+    return capture_server.do_retire(3, index, {"cid": cid_at(3, index), "reason": reason})
+
+
+def _press_take_off(index, **extra):
+    """The take-off press's answer, or `{"refused": code}` on the refusal."""
+    try:
+        return send_routes.do_master_take_off(3, index, {"confirm": True, "cid": cid_at(3, index), **extra})
+    except pipeline_routes.PipelineRefusal as caught:
+        return {"refused": caught.code}
+
+
+def _take_off_judged(stamp):
+    """(settled, lapsed) for the take-off `stamp` pressed."""
+    record = send_routes._read(send_routes.sends_dir() / stamp)
+    return (
+        ARTICUNO_SKU in (record.get("take_settled") or []),
+        ARTICUNO_SKU in (record.get("take_lapsed") or []),
+    )
+
+
+def _check_take_off_at_live(portal, stamp, live):
+    _age_receipt(stamp)
+    portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+    send_routes.do_live_check({})
+
+
+def _refused_untouched(checks: Checks, portal, label):
+    """Card 3's take-off is refused before anything is written or sent, and the card is still owed."""
+    portal["rows"].clear()
+    receipts = len(send_routes._receipts())
+    try:
+        send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        code, said = None, ""
+    except pipeline_routes.PipelineRefusal as caught:
+        code, said = caught.code, str(caught)
+    checks.ok(code is not None, f"{label}: the take-off is refused", f"Got: rows {_portal_rows(portal)}")
+    checks.equal(
+        (len(send_routes._receipts()) - receipts, _take_off_postings(), _portal_rows(portal)),
+        (0, [], {}),
+        f"{label}: REFUSED BEFORE ITS RECEIPT: no receipt, no posting, no row at TCGplayer",
+    )
+    checks.ok("nothing was sent" in said.lower(), f"{label}: and it says nothing was sent. Got: {said!r}")
+    checks.equal(
+        send_routes.master_take_off_state(3, 3).get("state"), "offered",
+        f"{label}: and the card is still owed, with its press",
+    )
+
+
 def check_master_take_off(checks: Checks) -> None:
     """A master_set pull's live copy comes off TCGplayer on one press (D100's exception).
 
@@ -2059,15 +2108,8 @@ def check_master_take_off(checks: Checks) -> None:
     checks.note("")
     checks.note("MASTER-SET TAKE-OFF — a master_set pull's live copy comes off TCGplayer, on one press")
 
-    def retire(index, reason="master_set"):
-        return capture_server.do_retire(3, index, {"cid": cid_at(3, index), "reason": reason})
-
-    def press(index, **extra):
-        """The press's answer, or `{"refused": code}` on the refusal."""
-        try:
-            return send_routes.do_master_take_off(3, index, {"confirm": True, "cid": cid_at(3, index), **extra})
-        except pipeline_routes.PipelineRefusal as caught:
-            return {"refused": caught.code}
+    retire, press = _retire, _press_take_off
+    judged, check_at_live = _take_off_judged, _check_take_off_at_live
 
     def state(index):
         return send_routes.master_take_off_state(3, index)
@@ -2378,29 +2420,12 @@ def check_master_take_off(checks: Checks) -> None:
         )
 
     # ------------------------------------------------ no take-off under a price change TCGplayer may not show yet
-    def refused_untouched(label):
-        portal["rows"].clear()
-        receipts = len(send_routes._receipts())
-        try:
-            send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
-            code, said = None, ""
-        except pipeline_routes.PipelineRefusal as caught:
-            code, said = caught.code, str(caught)
-        checks.ok(code is not None, f"{label}: the take-off is refused", f"Got: rows {_portal_rows(portal)}")
-        checks.equal(
-            (len(send_routes._receipts()) - receipts, _take_off_postings(), _portal_rows(portal)),
-            (0, [], {}),
-            f"{label}: REFUSED BEFORE ITS RECEIPT: no receipt, no posting, no row at TCGplayer",
-        )
-        checks.ok("nothing was sent" in said.lower(), f"{label}: and it says nothing was sent. Got: {said!r}")
-        checks.equal(state(3).get("state"), "offered", f"{label}: and the card is still owed, with its press")
-
     with _case(checks, "take-off under a claimed price change"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
         retire(3)
         with Store().write() as writable:
             writable.send_claims.claim("md-20260924-130000", "markdown", {ARTICUNO_SKU: 0}, pid=_dead_pid())
-        refused_untouched("A PRICE CHANGE OF THE CARD IS CLAIMED")
+        _refused_untouched(checks, portal, "A PRICE CHANGE OF THE CARD IS CLAIMED")
 
     with _case(checks, "take-off under a fresh price change"), send_portal() as portal, synced_home() as home:
         _settled_live(checks, portal)
@@ -2412,8 +2437,8 @@ def check_master_take_off(checks: Checks) -> None:
             and not Store().read().send_claims.live(),
             "PRECONDITION: the price change is published and holds no claim",
         )
-        refused_untouched("A PRICE CHANGE PUBLISHED INSIDE THE EXPORT LAG")
-        push = pipeline_routes._read_push(directory)
+        _refused_untouched(checks, portal, "A PRICE CHANGE PUBLISHED INSIDE THE EXPORT LAG")
+        push =pipeline_routes._read_push(directory)
         push["published_at"] = "2000-01-01T00:00:00+00:00"
         pipeline_routes._write_push(directory, push)
         portal["rows"].clear()
@@ -2429,19 +2454,6 @@ def check_master_take_off(checks: Checks) -> None:
         _settled_live(checks, portal)
         retire(3)
         return (press(3).get("take_off") or {}).get("stamp")
-
-    def judged(stamp):
-        """(settled, lapsed) for the take-off `stamp` pressed."""
-        record = send_routes._read(send_routes.sends_dir() / stamp)
-        return (
-            ARTICUNO_SKU in (record.get("take_settled") or []),
-            ARTICUNO_SKU in (record.get("take_lapsed") or []),
-        )
-
-    def check_at_live(portal, stamp, live):
-        _age_receipt(stamp)
-        portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
-        send_routes.do_live_check({})
 
     def send_two_more(portal, live):
         run_dir, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in (4, 5)])
@@ -2500,108 +2512,6 @@ def check_master_take_off(checks: Checks) -> None:
             "the take-off as landed",
         )
 
-    # TCGplayer had already taken an earlier order off the figure the press read, so it is no sale since.
-    for pulled in (False, True):
-        how = "pulled after the press" if pulled else "still open"
-        with _case(checks, f"an order placed before the press, {how}"), send_portal() as portal, synced_home():
-            _settled_live(checks, portal)
-            retire(3)
-            retire(2)
-            # One copy on hand, and TCGplayer shows two: it sold one the store has not read yet.
-            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
-            portal["rows"].clear()
-            stamp = (press(3).get("take_off") or {}).get("stamp")
-            checks.equal(_portal_rows(portal), {ARTICUNO_SKU: "-1"}, f"PRECONDITION ({how}): one copy comes off")
-            _open_order(ARTICUNO_SKU, 1, "O-BEFORE-PRESS", placed_at="2000-01-01T00:00:00+00:00")
-            if pulled:
-                # A pull refuses a card with no stored identity, and `seam_run`'s cards have none.
-                with Store().write() as writable:
-                    writable.inventory.cards[master.position_key(3, 1)].capture_id = "before-press-copy"
-                capture_server.do_order_pull({
-                    "source": "TCGplayer", "number": "O-BEFORE-PRESS", "sku": ARTICUNO_SKU,
-                    "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
-                })
-            check_at_live(portal, stamp, 1)
-            checks.equal(
-                judged(stamp), (True, False),
-                f"AN ORDER PLACED BEFORE THE PRESS IS NO SALE SINCE IT ({how}): the take-off landed",
-            )
-            if not pulled:
-                checks.equal(
-                    _listing_counts(), (2, 1),
-                    "AN ORDER PLACED BEFORE THE PRESS: the landed take-off lowers `pushed` by its one copy",
-                )
-
-    # ------------------------------------------------ a send receipt's price change holds a take-off
-    def sent_two_more_after_retiring(portal, price=None):
-        """Three live at 22.03, one pulled for the master set, then two more copies sent: add-only,
-        or with a typed `price` that moves the live ones. Leaves a take-off owed. Returns the receipt."""
-        _settled_live(checks, portal)
-        retire(3)
-        run_dir, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in (4, 5)])
-        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: "22.03"})
-        payload = {"runs": [run_dir.name], "confirm": True}
-        if price:
-            book = corpus.Corpus.read()
-            book.answers[ARTICUNO_SKU] = corpus.Answer(value=price)
-            book.write()
-            payload["moves"] = [{"sku": ARTICUNO_SKU, "price": price, "copies": 3, "was": "22.03"}]
-        stamp = send_routes.do_send(payload)["send"]["stamp"]
-        # Two more pulls, so the store's own live figure (3) is past what is on hand (2).
-        retire(2)
-        retire(1)
-        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 4})
-        return send_routes._read(send_routes.sends_dir() / stamp)
-
-    def published_unclaimed(record):
-        """A claim still held would refuse the take-off before the send's receipt is ever read."""
-        checks.ok(
-            bool(record.get("published_at")) and not Store().read().send_claims.live(),
-            "PRECONDITION: the send is published and holds no claim",
-        )
-
-    with _case(checks, "take-off under a send's price-only row"), send_portal() as portal, synced_home():
-        run_dir = _settled_live(checks, portal)
-        retire(3)
-        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: "22.03"})
-        book = corpus.Corpus.read()
-        book.answers[ARTICUNO_SKU] = corpus.Answer(value="30.00")
-        book.write()
-        sent = send_routes.do_send({
-            "runs": [run_dir.name], "confirm": True,
-            "prices": [{"sku": ARTICUNO_SKU, "price": "30.00", "was": "22.03"}],
-        })["send"]
-        checks.equal(
-            (sent["copies"], sent["prices"]), (0, 1),
-            "PRECONDITION: the send published a price-only row and no copy",
-        )
-        published_unclaimed(sent)
-        refused_untouched("A SEND'S PRICE-ONLY ROW PUBLISHED INSIDE THE EXPORT LAG")
-
-    with _case(checks, "take-off under a send's move"), send_portal() as portal, synced_home():
-        record = sent_two_more_after_retiring(portal, price="30.00")
-        checks.ok(
-            bool(record.get("moves")) and not record.get("prices"),
-            "PRECONDITION: the send moved the live copies' price and has no price-only row",
-            f"Got: {record.get('moves')}, {record.get('prices')}",
-        )
-        published_unclaimed(record)
-        refused_untouched("A SEND'S MOVE PUBLISHED INSIDE THE EXPORT LAG")
-
-    with _case(checks, "take-off after an add-only send"), send_portal() as portal, synced_home():
-        record = sent_two_more_after_retiring(portal)
-        checks.ok(
-            not record.get("moves") and not record.get("prices"),
-            "PRECONDITION: the send changed no price",
-        )
-        published_unclaimed(record)
-        portal["rows"].clear()
-        answer = press(3)
-        checks.equal(
-            _portal_rows(portal), {ARTICUNO_SKU: "-2"},
-            f"AN ADD-ONLY SEND INSIDE THE LAG stops no take-off. Press: {answer.get('refused', 'sent')}",
-        )
-
     with _case(checks, "orders not read since"), send_portal() as portal, isolated_home():
         with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
             _open_order("9999999", 1, "O-TAKE-OFF-STALE")
@@ -2625,6 +2535,119 @@ def check_master_take_off(checks: Checks) -> None:
             and not capture_server._TAKE_OFF_RE.match("/inventory/3/3/take-off/extra")
             and not capture_server._RETIRE_RE.match("/inventory/3/3/take-off"),
             "THE ROUTE is /inventory/<box>/<index>/take-off and nothing shorter or longer",
+        )
+
+
+def check_take_off_earlier_order(checks: Checks) -> None:
+    """TCGplayer had already taken an order placed before the press off the figure the press read,
+    so it is no sale since, however late the store read or pulled it."""
+    checks.note("")
+    checks.note("MASTER-SET TAKE-OFF — an order placed before the press is no sale since it")
+    for pulled in (False, True):
+        how = "pulled after the press" if pulled else "still open"
+        with _case(checks, f"an order placed before the press, {how}"), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            _retire(3)
+            _retire(2)
+            # One copy on hand, and TCGplayer shows two: it sold one the store has not read yet.
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+            portal["rows"].clear()
+            stamp = (_press_take_off(3).get("take_off") or {}).get("stamp")
+            checks.equal(_portal_rows(portal), {ARTICUNO_SKU: "-1"}, f"PRECONDITION ({how}): one copy comes off")
+            _open_order(ARTICUNO_SKU, 1, "O-BEFORE-PRESS", placed_at="2000-01-01T00:00:00+00:00")
+            if pulled:
+                # A pull refuses a card with no stored identity, and `seam_run`'s cards have none.
+                with Store().write() as writable:
+                    writable.inventory.cards[master.position_key(3, 1)].capture_id = "before-press-copy"
+                capture_server.do_order_pull({
+                    "source": "TCGplayer", "number": "O-BEFORE-PRESS", "sku": ARTICUNO_SKU,
+                    "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+                })
+            _check_take_off_at_live(portal, stamp, 1)
+            checks.equal(
+                _take_off_judged(stamp), (True, False),
+                f"AN ORDER PLACED BEFORE THE PRESS IS NO SALE SINCE IT ({how}): the take-off landed",
+            )
+            if not pulled:
+                checks.equal(
+                    _listing_counts(), (2, 1),
+                    "AN ORDER PLACED BEFORE THE PRESS: the landed take-off lowers `pushed` by its one copy",
+                )
+
+
+def check_take_off_send_price(checks: Checks) -> None:
+    """A send receipt's price-only row or move, published inside the export lag, refuses a master-set
+    take-off of that card. A send that only added copies does not."""
+    checks.note("")
+    checks.note("MASTER-SET TAKE-OFF — a send's price change inside the lag holds it")
+
+    def sent_two_more_after_retiring(portal, price=None):
+        """Three live at 22.03, one pulled for the master set, then two more copies sent: add-only,
+        or with a typed `price` that moves the live ones. Leaves a take-off owed. Returns the receipt."""
+        _settled_live(checks, portal)
+        _retire(3)
+        run_dir, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in (4, 5)])
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: "22.03"})
+        payload = {"runs": [run_dir.name], "confirm": True}
+        if price:
+            book = corpus.Corpus.read()
+            book.answers[ARTICUNO_SKU] = corpus.Answer(value=price)
+            book.write()
+            payload["moves"] = [{"sku": ARTICUNO_SKU, "price": price, "copies": 3, "was": "22.03"}]
+        stamp = send_routes.do_send(payload)["send"]["stamp"]
+        # Two more pulls, so the store's own live figure (3) is past what is on hand (2).
+        _retire(2)
+        _retire(1)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 4})
+        return send_routes._read(send_routes.sends_dir() / stamp)
+
+    def published_unclaimed(record):
+        """A claim still held would refuse the take-off before the send's receipt is ever read."""
+        checks.ok(
+            bool(record.get("published_at")) and not Store().read().send_claims.live(),
+            "PRECONDITION: the send is published and holds no claim",
+        )
+
+    with _case(checks, "take-off under a send's price-only row"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        _retire(3)
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: "22.03"})
+        book = corpus.Corpus.read()
+        book.answers[ARTICUNO_SKU] = corpus.Answer(value="30.00")
+        book.write()
+        sent = send_routes.do_send({
+            "runs": [run_dir.name], "confirm": True,
+            "prices": [{"sku": ARTICUNO_SKU, "price": "30.00", "was": "22.03"}],
+        })["send"]
+        checks.equal(
+            (sent["copies"], sent["prices"]), (0, 1),
+            "PRECONDITION: the send published a price-only row and no copy",
+        )
+        published_unclaimed(sent)
+        _refused_untouched(checks, portal, "A SEND'S PRICE-ONLY ROW PUBLISHED INSIDE THE EXPORT LAG")
+
+    with _case(checks, "take-off under a send's move"), send_portal() as portal, synced_home():
+        record = sent_two_more_after_retiring(portal, price="30.00")
+        checks.ok(
+            bool(record.get("moves")) and not record.get("prices"),
+            "PRECONDITION: the send moved the live copies' price and has no price-only row",
+            f"Got: {record.get('moves')}, {record.get('prices')}",
+        )
+        published_unclaimed(record)
+        _refused_untouched(checks, portal, "A SEND'S MOVE PUBLISHED INSIDE THE EXPORT LAG")
+
+    with _case(checks, "take-off after an add-only send"), send_portal() as portal, synced_home():
+        record = sent_two_more_after_retiring(portal)
+        checks.ok(
+            not record.get("moves") and not record.get("prices"),
+            "PRECONDITION: the send changed no price",
+        )
+        published_unclaimed(record)
+        portal["rows"].clear()
+        answer = _press_take_off(3)
+        checks.equal(
+            _portal_rows(portal), {ARTICUNO_SKU: "-2"},
+            f"AN ADD-ONLY SEND INSIDE THE LAG stops no take-off. Press: {answer.get('refused', 'sent')}",
         )
 
 
@@ -2865,24 +2888,27 @@ def check_master_take_off_mutants(checks: Checks) -> None:
         ),
         (
             "lag guard: a send's price-only rows are not read", "skus = [sku for sku in skus if sku in changed]",
-            "skus = []", check_master_take_off, "A SEND'S PRICE-ONLY ROW PUBLISHED INSIDE THE EXPORT LAG",
+            "skus = []", check_take_off_send_price, "A SEND'S PRICE-ONLY ROW PUBLISHED INSIDE THE EXPORT LAG",
         ),
         (
             "lag guard: a send's moves are not read",
             ', *(str(m.get("sku")) for m in record.get("moves") or [])', "",
-            check_master_take_off, "A SEND'S MOVE PUBLISHED INSIDE THE EXPORT LAG",
+            check_take_off_send_price, "A SEND'S MOVE PUBLISHED INSIDE THE EXPORT LAG",
         ),
         (
             "lag guard: an add-only send is read as a price change",
             "if price_changes_only and receipt.name == SEND_RECEIPT:", "if False:",
-            check_master_take_off, "AN ADD-ONLY SEND INSIDE THE LAG",
+            check_take_off_send_price, "AN ADD-ONLY SEND INSIDE THE LAG",
         ),
     )
     for number, (name, anchor, replacement, target, label) in enumerate(mutants, start=1):
         began = time.perf_counter()
         sub = Checks()
         module, function = send_routes, "_master_take_off"
-        if "record.get" in anchor:
+        # First, by name: one lag guard's anchor also holds `record.get`.
+        if name.startswith("lag guard"):
+            module, function = cmd_reprice, "published_recently"
+        elif "record.get" in anchor:
             function = "_outstanding_takes"
         elif "listing.bump" in anchor:
             function = "_lower_takes"
@@ -2892,8 +2918,6 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             function = "_master_state"
         elif "so nothing was sent" in anchor:
             function = "_push_and_publish"
-        elif name.startswith("lag guard"):
-            module, function = cmd_reprice, "published_recently"
         with _mutant(module, function, anchor, replacement), hermetic():
             target(sub)
         fails = [line for line in sub.lines if line.startswith("  FAIL")]
@@ -9616,6 +9640,8 @@ CHECKS = (
     check_send_hold_takes_off,
     check_send_take_outstanding,
     check_master_take_off,
+    check_take_off_earlier_order,
+    check_take_off_send_price,
     check_master_owed,
     check_master_take_off_mutants,
     check_take_off_failure_words,
