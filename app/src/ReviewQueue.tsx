@@ -3278,7 +3278,7 @@ function QueueRefresh({
                 Read what would move, then apply it below.
               </Notice>
             )}
-            {moved.length === 0 ? null : (
+            {moved.length >= 0 ? null : (
               <div className="review-recheck-runs">
                 <p>Open each run below, open its Match step and press Fetch from TCGplayer.</p>
                 <ul>
