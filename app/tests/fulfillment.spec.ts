@@ -429,6 +429,8 @@ type Mood = {
   pull?: PullAnswer
   /** `GET /orders` is held until this settles: the orders are unread. */
   ordersHeld?: Promise<void>
+  /** `GET /inventory` is held until this settles. */
+  holdList?: Promise<void>
   /** The named orders read answers 500: the orders read failed. */
   ordersFail?: 'orders' | 'walk plan'
   /** The wire's length when each `GET /inventory` was answered. A read the screen sends after a write sees a longer
@@ -958,6 +960,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
   await page.route(/\/inventory$/, async (route) => {
     mood.reads = (mood.reads ?? 0) + 1
     mood.listReads = [...(mood.listReads ?? []), wire.length]
+    if (mood.holdList !== undefined) await mood.holdList
     // Long enough to read the screen and short enough not to be the test's runtime. The
     // loading state is the one screen here that nothing else can hold still.
     if (mood.slow === true) await new Promise((done) => setTimeout(done, 1200)) // keep: stubbed answer held 1200 ms on purpose, a latency fixture
@@ -2724,7 +2727,7 @@ test('ux-w2 B23: each owed card carries a round ordinal badge', async ({ page })
   await openList(page, [], { orders: ONE_OPEN_ORDER, plan: ONE_OPEN_ORDER_PLAN })
   const card = view(page).locator('.ff-owed-card', { hasText: 'Charizard ex' })
   await expect(card, 'the owed card is drawn').toHaveCount(1)
-  const badge = card.getByText('1', { exact: true }).first()
+  const badge = card.locator('.card-locations-badge')
   await expect(badge, 'the ordinal badge is drawn').toBeVisible()
   const shape = await badge.evaluate((el) => {
     const r = el.getBoundingClientRect()
@@ -2848,8 +2851,8 @@ test('a card an open order owes is drawn with its N Left count and every copy th
      below it are the other way in. */
   const card = view(page).locator('.ff-owed-card', { hasText: 'Charizard ex' })
   // B23: the one copy owed carries its round ordinal badge in place of the "Pick N" label.
-  const badge = card.getByText('1', { exact: true }).first()
-  await expect(badge, 'the copy owed carries a round ordinal badge').toBeVisible()
+  const badge = card.locator('.card-locations-badge')
+  await expect(badge, 'the copy owed carries a round ordinal badge').toHaveText('1')
   const round = await badge.evaluate((el) => {
     const r = el.getBoundingClientRect()
     const radius = getComputedStyle(el).borderTopLeftRadius
@@ -2893,7 +2896,7 @@ test('a card owed by two orders reads "2 orders" with no space before the comma'
   await openList(page, [], { orders: ONE_OPEN_ORDER, plan: twoOrders })
   const owed = view(page).locator('.ff-owed-card', { hasText: 'Charizard ex' })
   // B23: the copy carries its round ordinal badge in place of the "Pick N" label.
-  await expect(owed.getByText('1', { exact: true }).first(), 'the copy carries a round ordinal badge').toBeVisible()
+  await expect(owed.locator('.card-locations-badge'), 'the copy carries a round ordinal badge').toHaveText('1')
   // The order count still reads beside it, and no stray space sits before a comma (SCREEN PASS F11).
   const said = await owed.evaluate((el) => (el as HTMLElement).innerText.replace(/\s+/g, ' ').trim())
   expect(said, 'the card says it is owed by two orders').toMatch(/2 orders/)
@@ -2915,9 +2918,9 @@ test('a SKU owed 2 with 3 copies on hand shows the 2 left count and every copy, 
   // ALL THREE, not two -- the wanted count never caps the copies list (D212, D93).
   await expect(card.locator('.card-locations-copy')).toHaveCount(3)
   // B23: each of the three copies carries its round ordinal badge, 1 to 3.
-  for (const ordinal of ['1', '2', '3']) {
-    await expect(card.getByText(ordinal, { exact: true }).first(), `copy ${ordinal} carries its ordinal badge`).toBeVisible()
-  }
+  await expect(card.locator('.card-locations-badge'), 'each copy carries its ordinal badge').toHaveText(['1', '2', '3'])
+  // D279: the card says how many to pull, beside its name.
+  await expect(card.locator('h2')).toHaveText('2 of Promising Future')
   await expect(card.locator('.card-locations-place-large')).toHaveText([
     'Box 1, Section 1, Card 5',
     'Box 2, Section 1, Card 9',
@@ -2987,7 +2990,7 @@ const WALK_ORDER_PLAN = {
 test('two owed cards delivered out of walk order are drawn IN walk order', async ({ page }) => {
   await openList(page, [], { orders: ONE_OPEN_ORDER, plan: WALK_ORDER_PLAN })
   // The wire named Box 5 (Xerneas) before Box 1 (Aerodactyl); the screen draws Box 1 first.
-  await expect(view(page).locator('.ff-owed-card h2')).toHaveText(['Aerodactyl', 'Xerneas'])
+  await expect(view(page).locator('.ff-owed-card h2')).toHaveText(['1 of Aerodactyl', '1 of Xerneas'])
 })
 
 /* `compareNullable`'s own case: a box the server COULD NOT COUNT answers `section: null,
@@ -3051,7 +3054,7 @@ test('a copy whose section could not be counted sorts after a countable one in t
 }) => {
   // Delivered uncounted-first on the wire, same as the walk-order case above.
   await openList(page, [], { orders: ONE_OPEN_ORDER, plan: UNCOUNTED_SECTION_PLAN })
-  await expect(view(page).locator('.ff-owed-card h2')).toHaveText(['Countable', 'Uncounted'])
+  await expect(view(page).locator('.ff-owed-card h2')).toHaveText(['1 of Countable', '1 of Uncounted'])
 })
 
 /* A card the same order also claims, reached by browsing a box instead of through "Cards to
@@ -3781,8 +3784,6 @@ for (const ahead of ['sale', 'undo'] as const) {
       ahead === 'sale' ? /waits for the .*sale to save/i : /waits for the .*undo to save/i,
     )
     expect(sent(), 'the second sale went out past the write ahead of it').toBe(0)
-    // Forced: a queued control may refuse the pointer, and the claim is what leaves for the server.
-    await press.click({ force: true })
 
     first.release()
     await expect.poll(sent, 'the queued sale never reached the server').toBe(1)
@@ -3792,12 +3793,197 @@ for (const ahead of ['sale', 'undo'] as const) {
       'the answer ahead put the waiting card back to Pull',
     ).toHaveCount(0)
 
+    // Its sale is out and the button is at rest again: a press on it must be refused, not queued behind itself.
+    await expect(press, 'the sale is out, so nothing waits').not.toHaveAttribute('data-busy', 'queued')
+    await press.click()
+    await expect(press, 'a second press on a card whose sale is out was taken').not.toHaveAttribute('data-busy', 'queued')
+
     second.release()
     await expect(receiptOrRow(page, 'Iono'), 'the second sale is not on screen').toContainText('Marked sold.')
     await expect(view(page).locator('[data-busy="queued"]'), 'a queued mark outlived its write').toHaveCount(0)
     expect(sent(), 'a second press on the same card sent a second sale').toBe(1)
   })
 }
+
+/* A sale with no order that waited behind an undo is aimed again: the undo can open an order that wants the card. */
+for (const after of ['opens an order for it', 'leaves the orders unreadable'] as const) {
+  test(`a sale with no order waits behind an undo that ${after}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const held = gate()
+    const mood: Mood = { holdSold: (undo) => (undo ? held.promise : null) }
+    mood.sold = (undo, key, states) => {
+      if (undo && after === 'opens an order for it') {
+        mood.orders = ONE_OPEN_ORDER
+        mood.plan = ONE_OPEN_ORDER_PLAN
+      } else if (undo) mood.ordersFail = 'orders'
+      return soldModel(undo, key, states)
+    }
+    await openList(page, wire, mood)
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await page.locator('.ff-undo').click()
+    await expect.poll(() => reversals(wire).length, 'the undo is out and held').toBe(1)
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await expect(view(page), 'the second sale does not wait for the undo').toContainText(/waits for the .*undo to save/i)
+    const before = wire.length
+
+    held.release()
+    await expect(view(page).locator('[data-busy="queued"]'), 'the waiting sale never had its turn').toHaveCount(0)
+    const made = () => wire.slice(before).map((call) => [new URL(call.url).pathname, call.number])
+    if (after === 'opens an order for it') {
+      await expect.poll(made, 'the sale did not go through the order the undo opened').toEqual([['/orders/pull', ORDER_NUMBER]])
+    } else {
+      await expect(
+        view(page).locator('.ff-trouble, .ff-receipt', { hasText: 'Nothing was saved' }).first(),
+        'the sale that was not sent is said nowhere',
+      ).toBeVisible()
+      expect(made(), 'a sale was sent though the orders could not be read').toEqual([])
+    }
+  })
+}
+
+/* An earlier press of the card has no answer, and its next sale is never sent: the words cannot say nothing was saved,
+ * and one more read looks for the card. */
+for (const stored of ['on hand', 'sold'] as const) {
+  test(`a waiting sale that is never sent, after a lost press, says what a later read finds: the card ${stored}`, async ({
+    page,
+  }) => {
+    const wire: Wire[] = []
+    const undo = gate()
+    const orders = gate()
+    const mood: Mood = { holdSold: (isUndo) => (isUndo ? undo.promise : null) }
+    mood.sold = (isUndo, key, states) => (!isUndo && key === '3/7' ? NO_ANSWER : soldModel(isUndo, key, states))
+    const states = await openList(page, wire, mood)
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await expect(receiptOrRow(page, 'Iono')).toContainText('Marked sold.')
+    mood.fail = true
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await expect(saidAnywhere(page)).toHaveCount(1)
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
+    await receiptOrRow(page, 'Iono').getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => reversals(wire).length, 'the undo is out and held').toBe(1)
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await expect(view(page), 'the second press does not wait for the undo').toContainText(/waits for the .*undo to save/i)
+
+    mood.fail = false
+    mood.ordersHeld = orders.promise
+    mood.ordersFail = 'orders'
+    if (stored === 'sold') states['3/7'] = 'sold'
+    // The undo's own read lands while the sale still waits, and only then do the orders fail.
+    const read = page.waitForResponse(/\/inventory$/)
+    undo.release()
+    await read
+    await settleLayout(page)
+    orders.release()
+    await expect(view(page).locator('[data-busy="queued"]'), 'the waiting sale never had its turn').toHaveCount(0)
+
+    if (stored === 'sold') await expectUnproven(page, 'Charizard ex')
+    else await expect(saidAnywhere(page).first(), 'the lost press is no longer said to be unconfirmed').toBeVisible()
+    await expect(view(page), 'the words say nothing was saved, and his first press may have been').not.toContainText(
+      'Nothing was saved',
+    )
+    expect(sales(wire).filter((call) => call.url.includes('/inventory/3/7/')).length, 'the waiting sale was sent').toBe(1)
+  })
+}
+
+test('a second press on a lost sale waits behind another card, and a read that finds it sold leaves it hedged', async ({
+  page,
+}) => {
+  const wire: Wire[] = []
+  const first = gate()
+  const other = gate()
+  const list = gate()
+  let presses = 0
+  const mood: Mood = {
+    holdSold: (undo, key) => {
+      if (undo) return null
+      if (key === IONO_KEY) return other.promise
+      presses += 1
+      return presses === 1 ? first.promise : null
+    },
+  }
+  let lost = false
+  // The first press on Charizard is saved, and its answer is lost.
+  mood.sold = (undo, key, states) => {
+    if (key !== '3/7' || lost) return soldModel(undo, key, states)
+    lost = true
+    states[key] = 'sold'
+    return NO_ANSWER
+  }
+  await openList(page, wire, mood)
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+
+  mood.holdList = list.promise
+  first.release()
+  await expect.poll(() => sales(wire).length, 'the sale of the other card is out').toBe(2)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(view(page), 'the second press does not wait').toContainText(/waits for the .*sale to save/i)
+
+  const read = page.waitForResponse(/\/inventory$/)
+  list.release()
+  await read
+  await settleLayout(page)
+  other.release()
+  await expect.poll(() => sales(wire).length, 'the second press never reached the server').toBe(3)
+  await expectUnproven(page, 'Charizard ex')
+  await expect(view(page), 'his own lost press is said to be another person\'s sale').not.toContainText(
+    'Somebody else sold this card',
+  )
+})
+
+test('a reload while a second sale waits says that it was not sold', async ({ page }) => {
+  const wire: Wire[] = []
+  const held = gate()
+  await openList(page, wire, { holdSold: (undo) => (undo ? held.promise : null) })
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await page.locator('.ff-undo').click()
+  await expect.poll(() => reversals(wire).length, 'the undo is out and held').toBe(1)
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect(view(page), 'the second sale does not wait').toContainText(/waits for the .*undo to save/i)
+
+  await reloadScreen(page)
+  const receipt = view(page).locator('.ff-receipt')
+  await expect(receipt, 'the sale that was never sent is said nowhere').toContainText('Not sold.')
+  await expect(receipt).toContainText('Nothing was saved for Iono')
+  expect(sales(wire).filter((call) => call.url.includes('/inventory/1/3/')), 'the waiting sale was sent').toHaveLength(0)
+})
+
+test('two sales that both fail: the first card\'s words move to the receipt', async ({ page }) => {
+  const wire: Wire[] = []
+  const first = gate()
+  const second = gate()
+  let pulls = 0
+  const mood = twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 })
+  mood.holdPull = () => {
+    pulls += 1
+    return pulls === 1 ? first.promise : second.promise
+  }
+  mood.pull = () => NO_ANSWER
+  await openList(page, wire, mood)
+  await sellCopy(page, PAIR_FIRST)
+  await sellCopy(page, PAIR_SECOND)
+  first.release()
+  await expect(copyCard(page, PAIR_FIRST), 'the first failure is not said on its copy').toContainText(NOT_CONFIRMED)
+
+  second.release()
+  await expect(copyCard(page, PAIR_SECOND), 'the second failure is not said on its copy').toContainText(NOT_CONFIRMED)
+  await expect(
+    receiptFor(page, PAIR_FIRST).filter({ hasText: NOT_CONFIRMED }),
+    'the first card\'s words went when the second sale failed',
+  ).toBeVisible()
+})
 
 test('a sale that fails ahead of a queued one is still said, by name, after the queued one lands', async ({ page }) => {
   const wire: Wire[] = []
@@ -3988,7 +4174,8 @@ for (const row of ['in view', 'scrolled far off screen'] as const) {
     await expect(sold, 'the older sale has its row').toHaveCount(1)
     await settleLayout(page)
     await settleAnimations(page)
-    if (row === 'in view') await sold.scrollIntoViewIfNeeded()
+    // Centered: `scrollIntoViewIfNeeded` can leave the row under the pinned bar.
+    if (row === 'in view') await sold.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     else {
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
       await expect(sold, 'the fixture did not take the row off screen').not.toBeInViewport()
@@ -5626,21 +5813,26 @@ const PAIR_FIRST = 'Box 2, Section 1, Card 9'
 const PAIR_SECOND = 'Box 4, Section 1, Card 2'
 const namedBy = (wire: Wire[]) => wire.filter((call) => !call.undo).map((call) => call.number)
 
-test('a second press before the new plan arrives goes to the order that still owes a copy', async ({ page }) => {
-  const wire: Wire[] = []
-  const mood = twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 })
-  await openList(page, wire, mood)
-  await expect(copyCard(page, PAIR_FIRST)).toBeVisible()
-  const held = gate()
-  mood.ordersHeld = held.promise
-  await sellCopy(page, PAIR_FIRST)
-  await expect(view(page).locator('.ff-receipt')).toContainText('Marked sold.')
+for (const when of ['before the new plan arrives', 'while the first sale is out'] as const) {
+  test(`a second press ${when} goes to the order that still owes a copy`, async ({ page }) => {
+    const wire: Wire[] = []
+    const out = gate()
+    const mood = twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 })
+    if (when === 'while the first sale is out') mood.holdPull = () => out.promise
+    await openList(page, wire, mood)
+    await expect(copyCard(page, PAIR_FIRST)).toBeVisible()
+    const held = gate()
+    mood.ordersHeld = held.promise
+    await sellCopy(page, PAIR_FIRST)
+    if (when === 'before the new plan arrives') await expect(view(page).locator('.ff-receipt')).toContainText('Marked sold.')
 
-  await sellCopy(page, PAIR_SECOND)
-  await expect.poll(() => wire.length, 'the second sale reaches the server').toBe(2)
-  expect(namedBy(wire), 'the second press aimed at an order already filled').toEqual([FIRST_ORDER, SECOND_ORDER])
-  held.release()
-})
+    await sellCopy(page, PAIR_SECOND)
+    out.release()
+    await expect.poll(() => wire.length, 'the second sale reaches the server').toBe(2)
+    expect(namedBy(wire), 'the second press aimed at an order already filled').toEqual([FIRST_ORDER, SECOND_ORDER])
+    held.release()
+  })
+}
 
 for (const plan of ['before the new plan arrives', 'after the new plan arrives'] as const) {
   test(`control: an order that owes two takes the second press too, ${plan}`, async ({ page }) => {
@@ -5891,7 +6083,7 @@ for (const then of ['went back to the cards', 'pulled another card'] as const) {
     await openCard(page, 'Charizard ex')
     await sellOpenCard(page)
     await page.getByRole('button', { name: 'Back to the cards' }).click()
-    await expect(copyCard(page, ASKED_FOR).getByRole('button', { name: 'Pull' })).toBeVisible()
+    await expect(copyCard(page, ASKED_FOR), 'the copy whose sale is out lost its pulled face').toContainText('Pulled.')
     if (then === 'pulled another card') {
       await openCard(page, 'Iono')
       await page.getByRole('button', { name: 'Pull' }).click()
