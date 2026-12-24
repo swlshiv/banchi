@@ -2422,13 +2422,15 @@ test('Download writes the file, and its copies are named until they are found', 
 })
 
 /* A HOLD TAKES THE LIVE COPIES OFF WITH THE NEXT PRESS, so a held live card is something to send by itself. */
-for (const [when, options] of [
+type Opening = NonNullable<Parameters<typeof open>[1]>
+const heldAlone: [string, Opening][] = [
   ['every batch is sent', { worklist: { runs: [], skus: [] } }],
   ['the loaded batch holds no ready copy', { skus: [liveSku('8608459', 'Dunsparce')] }],
-] as const) {
+]
+for (const [when, options] of heldAlone) {
   test(`a held card that is live lights Send when ${when}`, async ({ page }) => {
     const wire = await open(page, {
-      ...(options as Parameters<typeof open>[1]),
+      ...options,
       heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies: 3 }],
     })
     const press = page.locator('.send-press')
@@ -2455,15 +2457,16 @@ const shortFile = {
   checked_at: '2026-09-24T12:18:00+00:00',
   check: { export: 'live.csv', found: 0, expected: 4, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 4, found: 0 }] },
 }
-for (const [when, receipt, card, options] of [
+const unsaved: [string, Record<string, unknown>, string, Opening][] = [
   ['written and not yet checked', { ...writtenFile, state: 'written' }, '.send-unconfirmed', {}],
   ['checked and not found', shortFile, '.send-short-check', {}],
   ['written, with every batch gone from the list', { ...writtenFile, state: 'written' }, '.send-unconfirmed', { worklist: { runs: [], skus: [] } }],
-] as const) {
+]
+for (const [when, receipt, card, options] of unsaved) {
   test(`a file ${when} can be fetched again after a reload`, async ({ page }) => {
     const sent = sendSummary(receipt)
     await open(page, {
-      ...(options as Parameters<typeof open>[1]),
+      ...options,
       sends: () => ({ ...SENDS_NONE, sends: [sent] }),
     })
     const link = page.locator(`${card} a[download="import.csv"]`)
