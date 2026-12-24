@@ -9454,7 +9454,13 @@ def _fake_children():
         def poll(self):
             return self.returncode
 
-    with mock.patch.object(pipeline_routes.subprocess, "Popen", Child):
+    real = subprocess.Popen
+
+    def popen(argv, **kwargs):
+        # The patch reaches the whole `subprocess` module, so `ps`, which a claim's holder is read by, runs.
+        return Child(argv) if argv[0] == str(pipeline_routes.BANCHI) else real(argv, **kwargs)
+
+    with mock.patch.object(pipeline_routes.subprocess, "Popen", popen):
         yield spawned
 
 
