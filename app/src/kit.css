@@ -235,8 +235,10 @@
 .bn-toolbar > .bn-btn,
 .bn-toolbar > .bn-select { height: var(--bn-control-h); min-height: var(--bn-control-h); }
 .bn-toolbar > .bn-btn { --btn-h: var(--bn-control-h); }
-.bn-toolbar > .bn-seg { height: var(--bn-control-h); align-items: stretch; padding: 1px; }
-.bn-toolbar > .bn-seg > .bn-seg-item { height: auto; }
+.bn-toolbar > .bn-seg,
+.bn-toolbar > .mix-controls > .bn-seg { height: var(--bn-control-h); align-items: stretch; padding: 1px; }
+.bn-toolbar > .bn-seg > .bn-seg-item,
+.bn-toolbar > .mix-controls > .bn-seg > .bn-seg-item { height: auto; }
 @container bn-page (max-width: 640px) {
   .bn-toolbar > .bn-input,
   .bn-toolbar > .bn-input-wrap,
