@@ -170,15 +170,43 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
   })
 
   test('the shelf is reached while the boxes are unread', async ({ page }) => {
+    let failing = true
     await openInventory(page, DEPARTED, {
       boxesRoute: (route) =>
-        route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+        failing
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+          : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) }),
     })
     await expect(page.getByText('Could not read your boxes')).toBeVisible()
     const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
     await expect(shelf, 'the shelf is hidden although its own read worked').toBeVisible()
     await shelf.click()
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+
+    // The next read of the boxes works. The pressed box's own read is held, so the case can look while it is out.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(/\/inventory\/1$/, async (route) => {
+      await held
+      await route.fallback()
+    })
+    failing = false
+    await page.getByRole('button', { name: 'Try Again', exact: true }).click()
+    await expect(page.getByText('Could not read your boxes')).toHaveCount(0)
+    const cells = page.locator('.browse-boxcell')
+    await expect(cells, 'no rail after Try Again, so no way on').toHaveCount(3)
+    await expect(page.locator('.browse-body-loading'), 'the loading shape stands after the boxes were read').toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+
+    const boxRead = page.waitForRequest(/\/inventory\/1$/)
+    await cells.filter({ hasText: 'Common bulk' }).click()
+    await boxRead
+    await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(3)
+    release()
+    await expect(page.locator('.browse')).toHaveText('DIAG', { useInnerText: true, timeout: 8000 })
+    await expect(page.locator('.browse-list .browse-row').filter({ hasText: 'Sableye' })).toBeVisible()
   })
 
   test('a late answer moves nothing: the screen waits for it before drawing the rail (D313)', async ({ page }) => {
