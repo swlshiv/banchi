@@ -591,7 +591,8 @@ test('leaving a box keeps the section when the server answers 409, and shows no 
   await expect(page.locator('.capture-opt').filter({ hasText: /Section 3 of 3/ })).toBeVisible()
 })
 
-test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change after Undo does', async ({ page }) => {
+for (let i = 0; i < 15; i += 1) {
+test(`leaving a box after Clear and Undo: Clear sends no DELETE, the box change after Undo does #${i}`, async ({ page }) => {
   const wire = await open(page, { six: 'undeclared' })
   const clear = page.getByRole('button', { name: 'Clear' })
   await expect(clear).toBeEnabled()
@@ -599,11 +600,15 @@ test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
   const receipt = page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })
   await expect(receipt).toBeVisible()
+  // At rest before the press. A press on a moving button is retried with a page scroll, and this toast, anchored to
+  // the last-capture photo, reports its old position until the next frame: the click then lands where it was.
+  await settleMotion(page)
   await receipt.getByRole('button', { name: 'Undo' }).click()
   await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
   await pickBox(page, 6)
   await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
 })
+}
 
 test('leaving a box after S on an undeclared box takes the S divider back, and the box holds no declared section', async ({ page }) => {
   // Box 5's last section is named, so leaving box 5 sends nothing and only box 6's divider goes.
