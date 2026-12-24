@@ -72,7 +72,7 @@ import hashlib
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import (
-    TYPE_CHECKING, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union,
+    TYPE_CHECKING, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
 )
 
 # `Skus` (`store/skus.py`) IS A TYPE-CHECKING-ONLY IMPORT, NEVER A RUNTIME ONE.
@@ -2437,13 +2437,13 @@ class Inventory:
             return
         self._write_layout(box, kept)
 
-    def newest_captured(self, limit: int) -> List[Tuple[str, int, int, Optional[str]]]:
-        """`(key, box, index, cid)` of the `limit` most recently captured cards, newest
-        first, for Home's hero deck (D192/item 2). Column values only — no `Card` built —
-        because the deck over-fetches and filters (state, name, photo) on the small
-        surviving set, never on the full result."""
-        rows = self.cards.top("captured_at", limit, ("box", "idx", "cid"))
-        return [(key, int(box), int(idx), cid) for key, (box, idx, cid) in rows]
+    def newest_captured(self) -> Iterator[Tuple[str, str, Optional[str]]]:
+        """`(key, state, name)` of every captured card, newest first and one at a time, for
+        Home's hero deck (D192/item 2). Column values only, no `Card` built, so the deck
+        passes over unread and departed cards without loading them and stops when it has
+        enough."""
+        for key, (state, name) in self.cards.descending("captured_at", ("state", "name")):
+            yield key, state, name
 
     def capture_history(self) -> List[Tuple[str, str, int, str]]:
         """`(key, captured_at, box, state)` of every captured card, newest first. Column

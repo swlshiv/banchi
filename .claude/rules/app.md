@@ -102,13 +102,13 @@ Fulfiller's. The shell has these parts:
 ## Browser storage
 
 - **Not a Claude artifact.** No `window.storage`, no `facingMode: "environment"`, nothing about a card in `localStorage`.
-  **Ten keys are stored on the device**, each a fact about this machine and not a card. `app/src/useCamera.ts`
+  **Eleven keys are stored on the device**, each a fact about this machine and not a card. `app/src/useCamera.ts`
   holds `banchi.capture.deviceId` and `banchi.capture.rotation`. `app/src/deviceMemory.ts` holds `banchi.theme` (a `THEMES` id: light, dark, abyssal-bloom or carnival-midway),
   `banchi.rail`, `banchi.orders.fetch-filter`, `banchi.inventory.hide-sold`, `banchi.box-recency`,
-  `banchi.capture.setup` (six values as one document, D142, the setup outlives the browser) and `banchi.capture.sections` (kept until the sitting
-  ends, D164, the undo stack is the sitting). `app/src/Orders.tsx` holds
+  `banchi.capture.setup` (six values as one document, D142, the setup outlives the browser), `banchi.capture.sections` (kept until the sitting
+  ends, D164, the undo stack is the sitting) and `banchi.shipping.saved-orders` (the order numbers in the shipping files saved here, each kept 30 days). `app/src/Orders.tsx` holds
   `banchi.orders.last-check`.
   `app/eslint.config.js` bans `localStorage` outside `useCamera.ts` and `deviceMemory.ts`.
 
-  `sessionStorage` is a separate store. It holds `banchi.session.captureId`, `banchi.session.homeDeck` (the Home deck already played this sitting) and `banchi.run-scope` (D39, a run's scope is a selection handed off).
-  The `storage keys` row of `make docs-audit` reconciles this roster (D27, session state is device-local).
+  `sessionStorage` is a separate store. It holds `banchi.session.captureId`, `banchi.session.homeDeck` (the Home deck already played this sitting), `banchi.run-scope` (D39, a run's scope is a selection handed off) and `banchi.session.fulfiller` (the Fulfiller's undo list, card in hand and sale being written, D27, session state is device-local).
+  The `storage keys` row of `make docs-audit` reconciles this roster (D27).

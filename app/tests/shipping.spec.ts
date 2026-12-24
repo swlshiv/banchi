@@ -1,11 +1,13 @@
 // Protects: The shipping export routes rows into three lanes and never reaches the capture server.
 // Governs: D16, D61, D63, D117, D196, D218
-import { test, expect, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { test, expect, type Download, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { batchOf, order as orderRow, payloadOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
+import { batchOf, order as orderRow, payloadOf, progressOf, shippingRow as row, threeLaneBatch } from './routeFixtures'
 
-import type { OrderRow, ShippingBatch } from '../src/types'
+import type { OrderLineProgress, OrderRow, ShippingBatch } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { sameBox, settleMotion, type BoxRect } from './motionSettled'
 
 /* NOTHING HERE MAY REACH THE CAPTURE SERVER, AND THE SHELL'S OWN READ IS NOT THIS SCREEN'S.
    `app/tests/shell.ts` carries the argument; the call has to sit above every hook and every
@@ -41,8 +43,8 @@ sealEveryTest()
  *   lane, and asserts the survivors keep their original relative order — which is the property a
  *   `sort` slipped in later would break and a count-based assertion would not notice.
  *
- *   THE DOWNLOAD IS NOT CLICKED. Case 6 asserts the `href` and the `download` attribute and
- *   stops there. Pressing it starts a real download against a batch no server is holding.
+ *   THE DOWNLOAD IS PRESSED ONLY OVER A STUBBED FILE ROUTE. Case 6 asserts the `href` and the
+ *   `download` attribute; the cases that press it answer the file themselves (`FILE_ROUTE`).
  *
  * NO REAL REQUEST IS EVER MADE. Every route is intercepted, and the POST that hands the export
  * over is RECORDED rather than performed — which is what lets case 9 assert the exact shape the
@@ -52,9 +54,15 @@ sealEveryTest()
 const VIEW_ROUTE = '/#/shipping'
 const VIEW = 'main.shipping'
 
+/** The browser is not told how long a file is held before it reads one, so no sentence names it. */
+const A_TIME_SPAN = /\bmin(ute)?s?\b|half an hour/i
+
 /** The batch id every stub answers with, and the one case 6 expects to find inside the
  *  download's `href`. */
 const BATCH = 'b-2026-08-30-01'
+
+/** Where the Download press fetches the file from. */
+const FILE_ROUTE = /\/shipping\/batches\/[^/]+\/file\?/
 
 /** A CSV body with no meaning whatsoever: the file never reaches a parser, because the route
  *  that would parse it is stubbed. What it has to be is a real `File` the browser can read as
@@ -74,9 +82,8 @@ type Wire = { method: string; path: string; body: unknown }
  * pre-read empty state and the cases drive it from there.
  *
  * THE ROUTES ARE THE ONES THE INTEGRATION PASS WIRES: `POST /shipping/batches` hands an upload
- * over and answers a batch, and `DELETE /shipping/batches/<batch>` forgets one. The download's
- * address is asserted rather than routed, in case 6, because the operator's browser is what
- * fetches it and this file never presses it.
+ * over and answers a batch, and `DELETE /shipping/batches/<batch>` forgets one. The file route
+ * is stubbed by each case that presses Download.
  */
 async function open(
   page: Page,
@@ -440,9 +447,7 @@ test('the parcel file is offered as a download, and the caption says what it doe
   const file = page.locator('a.shipping-file')
   const href = await file.getAttribute('href')
 
-  /* NOT CLICKED. This asserts the address and the attribute and stops: pressing it starts a real
-     download against a batch no server is holding, and the browser's own dialog is not something
-     a design check should be steering. */
+  /* The link keeps its address and attribute, which a modified press still follows. */
   expect(href ?? '').toMatch(
     new RegExp(`/shipping/batches/${BATCH}/file\\?name=pirateship-import\\.csv$`),
   )
@@ -514,6 +519,17 @@ test('the file card names an object with its verb, and says its own memory note 
   await expect(meta).toContainText('kept')
   await expect(meta).toContainText('min')
   await expect(meta).not.toContainText('written to disk')
+
+  /* The icon and its word center together in the room the longer label holds. */
+  const off = await page.locator('.shipping-file-card .shipping-pick').evaluate((button) => {
+    const face = button.querySelector('.shipping-swap-btn > span:not([data-ghost])') as Element
+    const icon = face.querySelector('svg') ?? (button.querySelector('svg') as Element)
+    const word = document.createRange()
+    word.selectNodeContents([...face.childNodes].find((node) => node.textContent === 'Replace') as Node)
+    const outer = button.getBoundingClientRect()
+    return icon.getBoundingClientRect().left - outer.left - (outer.right - word.getBoundingClientRect().right)
+  })
+  expect(Math.abs(off), `the Replace icon and word sit ${off}px off the middle of their button`).toBeLessThanOrEqual(1)
 })
 
 /* -------------------------------------------------------------------------------------- 6c */
@@ -782,6 +798,7 @@ test('before a file is read, the empty stage says a read saves only the name eac
   await expect(note, 'it says the street stays in the downloaded file').toContainText(
     'The street stays in the file you download',
   )
+  await expect(note, 'the empty-stage note names a number of minutes').not.toContainText(A_TIME_SPAN)
 })
 
 test('a read that saves names says Ship To saved on the file card, with the count', async ({ page }) => {
@@ -802,4 +819,729 @@ test('a read whose names were saved before says Ship To already saved, and no co
   await expect(meta, 'the file card names no count for a read that saved nothing new').not.toContainText(
     'Ship To saved on',
   )
+})
+
+/* ------------------------------------------------------ what the ledger says about a row */
+
+/** A ledger line of `wanted` copies with `recorded` pulled, stood down when `closed`. */
+function ledgerLine(sku: string, wanted: number, recorded: number, closed = false): OrderLineProgress {
+  const line = progressOf({ wanted, recorded })[0] as OrderLineProgress
+  return {
+    ...line,
+    sku,
+    closed_at: closed ? '2026-08-30T12:00:00+00:00' : null,
+    closed_reason: closed ? 'not_shipping' : null,
+  }
+}
+
+/** The row of `VALUE_ORDER`, over a ledger order in the state given. Every one of these is closed. */
+async function ledgerRow(page: Page, over: Partial<OrderRow>) {
+  const held = orderRow({ key: `TCGplayer:${VALUE_ORDER}`, number: VALUE_ORDER, open: false, ...over })
+  await open(page, { batch: threeKinds(), orders: [held] })
+  await readExport(page)
+  return page.locator('.shipping-row').filter({ hasText: VALUE_ORDER })
+}
+
+const SHORT_ROWS: { name: string; over: Partial<OrderRow>; count: string | null; says: RegExp }[] = [
+  {
+    name: 'a canceled order with nothing pulled',
+    over: { status: 'Canceled', terminal: true },
+    count: '0 of 1',
+    says: /cancell?ed/i,
+  },
+  {
+    name: 'a shipped order one copy short',
+    over: {
+      status: 'Shipped - In Transit',
+      terminal: true,
+      wanted: 2,
+      recorded: 1,
+      progress: [ledgerLine('9191486', 2, 1)],
+    },
+    count: '1 of 2',
+    says: /shipped/i,
+  },
+  {
+    name: 'a stood-down order with nothing pulled',
+    over: { status: 'Completed - Paid', progress: [ledgerLine('9191486', 1, 0, true)] },
+    count: '0 of 1',
+    says: /closed/i,
+  },
+  {
+    name: 'an over-filled line beside a short one',
+    over: {
+      status: 'Completed - Paid',
+      wanted: 2,
+      recorded: 2,
+      progress: [ledgerLine('9191486', 1, 2), ledgerLine('9191487', 1, 0, true)],
+    },
+    count: null,
+    says: /closed/i,
+  },
+]
+
+for (const shape of SHORT_ROWS) {
+  test(`${shape.name} says so, and never that every copy is pulled`, async ({ page }) => {
+    const line = await ledgerRow(page, shape.over)
+    await expect(line).toHaveCount(1)
+    await expect.soft(line).not.toContainText(/every copy pulled/i)
+    await expect.soft(line).toContainText(shape.says)
+    if (shape.count !== null) await expect.soft(line).toContainText(shape.count)
+    // Two copies wanted and two recorded is not every line pulled, so the totals may not be shown as the count.
+    else await expect.soft(line).not.toContainText('2 of 2')
+  })
+}
+
+test('a shipped order says it already shipped, even with every copy pulled', async ({ page }) => {
+  const line = await ledgerRow(page, {
+    status: 'Shipped - In Transit',
+    terminal: true,
+    recorded: 1,
+    progress: [ledgerLine('9191486', 1, 1)],
+  })
+  await expect(line).toContainText(/shipped/i)
+})
+
+test('an order with every line pulled still says every copy pulled', async ({ page }) => {
+  const line = await ledgerRow(page, {
+    status: 'Completed - Paid',
+    recorded: 1,
+    progress: [ledgerLine('9191486', 1, 1)],
+  })
+  await expect(line).toContainText(/every copy pulled/i)
+})
+
+/* ----------------------------------------------------------------- an export that is gone */
+
+/* `server/shipping_routes.py`'s own refusal for a batch it no longer holds. */
+const GONE = {
+  code: 'no_such_batch',
+  message:
+    'That export is no longer held. Banchi keeps a file for 30 minutes, 4 at a time at most, ' +
+    'and a restart of the server drops it. Read the file again on the Shipping screen.',
+}
+
+/* The note's drawn text only: the server's own sentence may sit behind a closed disclosure. */
+async function expectLetGo(page: Page) {
+  await expect.soft(page.locator('a.shipping-download')).toHaveCount(0)
+  await expect.soft(page.getByRole('button', { name: /^(Locations|Refill)$/ })).toHaveCount(0)
+  await expect.soft(page.getByRole('button', { name: 'Forget This File' })).toHaveCount(0)
+  await expect.soft(page.getByLabel('Read an export')).toBeAttached()
+  const note = page.locator('.shipping-note')
+  await expect.soft(note).toBeVisible()
+  await expect.soft(note).not.toContainText(/restart/i, { useInnerText: true })
+}
+
+test('an export that runs out of time is let go, with a sentence that says why', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { batch: { ...threeKinds(), expires_in: 90 } })
+  await readExport(page)
+  await expect(page.locator('a.shipping-download'), 'held while it has time left').toBeVisible()
+
+  await page.clock.runFor(120_000)
+
+  await expectLetGo(page)
+  await expect.soft(page.locator('.shipping-note')).toContainText(/expired|ran out|no longer/i)
+  await expect.soft(page.locator('.shipping-note'), 'the expired card names a number of minutes').not.toContainText(
+    A_TIME_SPAN,
+    { useInnerText: true },
+  )
+})
+
+test('a replacement read before the old deadline outlives it', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  let reads = 0
+  await page.route(/\/shipping\/batches$/, async (route) => {
+    reads += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...threeKinds(), expires_in: reads === 1 ? 90 : 1800 }),
+    })
+  })
+  await readExport(page)
+  await expect(page.locator('a.shipping-download')).toBeVisible()
+  await page.clock.runFor(60_000)
+  await page.locator('.shipping-file-actions input[type="file"]').setInputFiles({
+    name: 'second.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(CSV),
+  })
+  await expect.poll(() => reads).toBe(2)
+  await page.clock.runFor(60_000)
+
+  await expect(page.locator('a.shipping-download')).toBeVisible()
+})
+
+for (const press of [
+  { button: 'Forget This File', path: /\/shipping\/batches\/[^/]+$/ },
+  { button: 'Locations', path: /\/shipping\/batches\/[^/]+\/stamps$/ },
+  { button: 'Download', path: FILE_ROUTE },
+]) {
+  test(`${press.button} on an export the server dropped lets it go`, async ({ page }) => {
+    await open(page, { batch: threeKinds() })
+    await page.route(press.path, async (route) => {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: GONE }),
+      })
+    })
+    await readExport(page)
+    const control =
+      press.button === 'Download' ? page.locator('a.shipping-download') : page.getByRole('button', { name: press.button, exact: true })
+    await control.click()
+
+    await expectLetGo(page)
+  })
+}
+
+const HELD = 'TCGplayer_ShippingExport_20260830.csv'
+
+type Reply = Parameters<Route['fulfill']>[0] | 'no answer' | 'cut off'
+
+function refusing(status: number, code: string, message: string): Reply {
+  return { status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }
+}
+
+const WRONG_FILE = refusing(400, 'export_not_shipping', 'That file is not the Export Shipping file this screen reads.')
+
+/** Hand the held export's own file control a second file. */
+async function pickReplacement(page: Page, name: string): Promise<void> {
+  await page.locator('.shipping-file-actions input[type="file"]').setInputFiles({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(CSV),
+  })
+}
+
+/** Read one export, then hand the screen `wrong.csv` and answer that read with `reply`. `before`
+ *  runs while the export is held and no second file is chosen. */
+async function replaceWith(page: Page, reply: Reply, before: () => Promise<void> = async () => {}): Promise<void> {
+  await open(page)
+  let reads = 0
+  await page.route(/\/shipping\/batches$/, async (route) => {
+    reads += 1
+    if (reads === 1) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) })
+    } else if (reply === 'no answer' || reply === 'cut off') await route.abort()
+    else await route.fulfill(reply)
+  })
+  await readExport(page)
+  await expect(page.locator('.shipping-row')).toHaveCount(3)
+  if (reply === 'cut off') {
+    /* A route can answer whole or not at all, so the page's own `fetch` sends a status and then
+       drops the body. */
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window)
+      window.fetch = async (input, init) =>
+        init?.method === 'POST' && String(input).endsWith('/shipping/batches')
+          ? new Response(new ReadableStream({ start: (body) => body.error(new TypeError('cut off')) }), { status: 200 })
+          : real(input, init)
+    })
+  }
+  await before()
+  await pickReplacement(page, 'wrong.csv')
+}
+
+const REPLACEMENTS: { name: string; reply: Reply; says: string[]; never: RegExp }[] = [
+  {
+    name: 'a wrong replacement file leaves the held export in place and says why',
+    reply: WRONG_FILE,
+    says: ['wrong.csv did not load.', 'not the Export Shipping file', `${HELD} is still loaded.`],
+    never: /no answer came back|could not take/i,
+  },
+  {
+    name: 'a server fault on a replacement says the server could not take it, and what is still loaded',
+    reply: refusing(500, 'server_error', 'The server hit a fault.'),
+    says: ['The server could not take wrong.csv.', 'The server hit a fault.', `${HELD} is still loaded.`],
+    never: /no answer came back|did not load/i,
+  },
+  {
+    name: 'a replacement that got no answer says so, and claims nothing about the held export',
+    reply: 'no answer',
+    says: ['No answer came back for wrong.csv.'],
+    never: /could not take|did not load|still loaded/i,
+  },
+  {
+    name: 'a replacement whose answer was cut off after its status is no answer either',
+    reply: 'cut off',
+    says: ['No answer came back for wrong.csv.', 'The connection dropped'],
+    never: /could not take|did not load|still loaded/i,
+  },
+  {
+    name: 'an unreadable answer to a replacement is not called no answer',
+    reply: { status: 200, contentType: 'text/html', body: '<p>not this server</p>' },
+    says: ['wrong.csv did not load.', `${HELD} is still loaded.`],
+    never: /no answer came back/i,
+  },
+]
+
+for (const one of REPLACEMENTS) {
+  test(one.name, async ({ page }) => {
+    await replaceWith(page, one.reply)
+
+    const note = page.locator('.shipping-note')
+    for (const sentence of one.says) await expect.soft(note).toContainText(sentence)
+    await expect.soft(note).not.toContainText(one.never)
+    await expect(page.locator('.shipping-row')).toHaveCount(3)
+    await expect(page.locator('a.shipping-download')).toBeVisible()
+  })
+}
+
+/* `server/shipping_routes.py`'s longest refusal of a file, so it wraps at both widths. */
+const NOT_CSV = refusing(
+  400,
+  'export_not_csv',
+  "That file's first line has no comma in it, so it is not a CSV. This screen wants TCGplayer's " +
+    "Orders -> Export Shipping file, not the Pricing tab's Filtered Export.",
+)
+
+for (const width of [1440, 820]) {
+  test(`a refused-file note keeps the kept time, moves nothing and sets its mark beside its first line at ${width}`, async ({
+    page,
+  }) => {
+    await setViewport(page, { width, height: 900 })
+    const still = [
+      page.locator('.shipping-file-card .shipping-pick'),
+      page.locator('a.shipping-download'),
+      page.locator('.shipping-lanes'),
+    ]
+    const boxes = async () => {
+      await settleMotion(page)
+      return Promise.all(still.map((one) => one.boundingBox()))
+    }
+    let held: Awaited<ReturnType<typeof boxes>> = []
+    await replaceWith(page, NOT_CSV, async () => {
+      held = await boxes()
+    })
+
+    const note = page.locator('.shipping-note')
+    await expect(note).toContainText('wrong.csv did not load.')
+    await expect(note.locator('.bn-icon'), 'the note draws no mark').toHaveCount(1)
+    const at = await note.evaluate((el) => {
+      const words = [...el.childNodes].find((node) => node.nodeType === Node.TEXT_NODE) as Node
+      const range = document.createRange()
+      range.selectNodeContents(words)
+      const line = range.getClientRects()[0] as DOMRect
+      const mark = (el.querySelector('.bn-icon') as Element).getBoundingClientRect()
+      return { middle: mark.top + mark.height / 2, right: mark.right, top: line.top, bottom: line.bottom, left: line.left }
+    })
+    expect(at.middle, `the mark sits above the first line (${JSON.stringify(at)})`).toBeGreaterThanOrEqual(at.top)
+    expect(at.middle, `the mark sits below the first line (${JSON.stringify(at)})`).toBeLessThanOrEqual(at.bottom)
+    expect(at.right, `the mark is not to the left of the words (${JSON.stringify(at)})`).toBeLessThanOrEqual(at.left + 0.5)
+
+    await expect.soft(page.getByText(/^kept \d+ min$/), 'the refusal hides how long the file is kept').toBeVisible()
+    expect.soft(await boxes(), 'Replace, Download or the lanes moved').toEqual(held)
+  })
+}
+
+/* ------------------------------------------------------------------------- the Download press */
+
+/** Answer the file the press fetches. `before` runs while the request is still unanswered. */
+async function serveFile(page: Page, body: string, before: () => Promise<void> = async () => {}): Promise<string[]> {
+  const asked: string[] = []
+  await page.route(FILE_ROUTE, async (route) => {
+    asked.push(route.request().url())
+    await before()
+    await route.fulfill({ status: 200, contentType: 'text/csv', body })
+  })
+  return asked
+}
+
+test('a press on Download saves the file the server answers with', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  const asked = await serveFile(page, 'Order,Name\n1,Ada\n')
+  await readExport(page)
+  const saved: Download[] = []
+  page.on('download', (download) => saved.push(download))
+
+  await page.locator('a.shipping-download').click()
+
+  await expect.poll(() => saved.length, { message: 'the press saved no file' }).toBe(1)
+  const file = saved[0] as Download
+  expect(file.suggestedFilename()).toBe('pirateship-import.csv')
+  expect(await readFile(await file.path(), 'utf8')).toBe('Order,Name\n1,Ada\n')
+  expect(asked).toHaveLength(1)
+})
+
+test('the Download link is busy while its own fetch runs', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  let finishFile = () => {}
+  const fileHeld = new Promise<void>((done) => (finishFile = done))
+  await serveFile(page, 'Order\n1\n', () => fileHeld)
+  await readExport(page)
+  const link = page.locator('a.shipping-download')
+
+  await link.click()
+  await expect.soft(link, 'its own fetch runs and the link is not busy').toHaveAttribute('data-busy', 'true')
+  await expect.soft(link).toHaveCSS('opacity', '1')
+  finishFile()
+  await expect(link).not.toHaveAttribute('data-busy', 'true')
+})
+
+test('the Download link looks off while another action runs, and a press on it fetches nothing', async ({ page }) => {
+  await open(page, { batch: threeKinds() })
+  let finishStamps = () => {}
+  const stampsHeld = new Promise<void>((done) => (finishStamps = done))
+  await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+    await stampsHeld
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(threeKinds()) })
+  })
+  const asked = await serveFile(page, 'Order\n1\n')
+  await readExport(page)
+  const link = page.locator('a.shipping-download')
+
+  await page.getByRole('button', { name: 'Locations', exact: true }).click()
+  await expect.soft(link, 'another action runs and the link does not say it is off').toHaveAttribute('aria-disabled', 'true')
+  await expect.soft(link, 'another action runs and the link is drawn at full strength').toHaveCSS('opacity', /^0\./)
+  await expect.soft(link, 'the link claims the other action as its own').not.toHaveAttribute('data-busy', 'true')
+  await link.dispatchEvent('click')
+  finishStamps()
+  await expect(link).not.toHaveAttribute('aria-disabled', 'true')
+
+  await link.click()
+  await expect.poll(() => asked.length, { message: 'the later press fetched no file' }).toBeGreaterThan(0)
+  expect(asked, 'the press made while another action ran fetched the file').toHaveLength(1)
+})
+
+test('a cancel that lands by the download leaves that parcel out of the counts on the card', async ({ page }) => {
+  const held = threeKinds()
+  const rows = held.rows.map((one) => (one.lane === 'parcel' ? { ...one, stamp: 'A1' } : one))
+  const orders = (canceled: boolean) =>
+    [VALUE_ORDER, WEIGHT_ORDER].map((number) =>
+      orderRow({
+        key: `TCGplayer:${number}`,
+        number,
+        ...(canceled && number === VALUE_ORDER ? { status: 'Canceled', terminal: true, open: false } : {}),
+      }),
+    )
+  await open(page, {
+    batch: { ...held, rows, stamps: { ledger_orders: 2, matched: 2, stamped: 2, unstamped: 0 } },
+    orders: orders(false),
+  })
+  let canceled = false
+  await page.route(/\/orders$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(payloadOf(orders(canceled), [])),
+    })
+  })
+  await serveFile(page, 'Order\n1\n')
+  await readExport(page)
+  const ship = page.locator('.shipping-ship')
+  await expect(ship.locator('.shipping-download-count')).toHaveText('2 orders')
+  await expect(ship).toContainText('2 of 2 carry a pick location, 0 do not')
+
+  canceled = true
+  await page.locator('a.shipping-download').click()
+
+  await expect.soft(ship.locator('.shipping-download-count')).toHaveText('1 order')
+  await expect.soft(ship.locator('.shipping-left-out')).toContainText('1 canceled order left out')
+  await expect.soft(ship).toContainText('1 of 1 carry a pick location, 0 do not')
+  await expect.soft(ship.locator('.shipping-file-size'), 'the size of the file before the cancel stays').toHaveCount(0)
+})
+
+/* -------------------------------------------------------------------- canceled after a download */
+
+/** The import file for these orders, each one a whole quoted cell, as `pipeline/pirateship.py`
+ *  `render` writes it. */
+const savedFile = (...orders: string[]) => ['Name,Order ID', ...orders.map((order) => `"Ada","${order}"`), ''].join('\r\n')
+
+/** The screen over `batch`, with its parcel orders in the ledger. The function returned cancels
+ *  the orders it is given in every later read of the ledger. */
+async function openParcels(page: Page, batch: ShippingBatch): Promise<(...numbers: string[]) => void> {
+  const canceled = new Set<string>()
+  const orders = () =>
+    batch.rows.filter((one) => one.lane === 'parcel').map(({ order: number }) =>
+      orderRow({
+        key: `TCGplayer:${number}`,
+        number,
+        ...(canceled.has(number) ? { status: 'Canceled', terminal: true, open: false } : {}),
+      }),
+    )
+  await open(page, { batch, orders: orders() })
+  await page.route(/\/orders$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf(orders(), [])) })
+  })
+  return (...numbers) => numbers.forEach((number) => canceled.add(number))
+}
+
+/** `held` as the server answers it once it has seen these parcel orders canceled. */
+function withCanceled(held: ShippingBatch, numbers: string[] = [VALUE_ORDER]): ShippingBatch {
+  return {
+    ...held,
+    parcel_count: held.parcel_count - numbers.length,
+    rows: held.rows.map((one) => (numbers.includes(one.order) ? { ...one, canceled: true } : one)),
+  }
+}
+
+/** Press Download and wait until the screen is done with the file. The link itself goes when no
+ *  parcel order is left to download. */
+async function download(page: Page, asked: string[]): Promise<void> {
+  const before = asked.length
+  const link = page.locator('a.shipping-download')
+  await link.click()
+  await expect.poll(() => asked.length, { message: 'the press fetched no file' }).toBeGreaterThan(before)
+  await expect(page.locator('a.shipping-download[data-busy="true"]')).toHaveCount(0)
+}
+
+const ONE_SINCE =
+  '1 canceled order is in a file you saved. Do not import any file saved before the cancel. If you did, remove the order in Pirate Ship.'
+const NEW_FILE = `${ONE_SINCE} A new download leaves it out.`
+
+test('an order canceled after the download is still warned on after a file without it is saved', async ({ page }) => {
+  const held = threeKinds()
+  const cancel = await openParcels(page, held)
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+  await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...withCanceled(held),
+        stamps: { ledger_orders: 2, matched: 1, stamped: 1, unstamped: 0 },
+      }),
+    })
+  })
+  const row = page.locator('.shipping-row').filter({ hasText: VALUE_ORDER })
+  const ship = page.locator('.shipping-ship')
+  const card = page.locator('.shipping-file-card')
+
+  cancel(VALUE_ORDER)
+  await download(page, asked)
+
+  await expect.soft(row, 'the row').toContainText('In a file you saved')
+  await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
+  await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
+
+  await page.getByRole('button', { name: 'Locations', exact: true }).click()
+  await expect(ship).toContainText('1 of 1 carry a pick location')
+  await expect.soft(row, 'the row, after Locations').toContainText('In a file you saved')
+  await expect.soft(ship, 'the import card, after Locations').toContainText(ONE_SINCE)
+
+  await page.route(/\/shipping\/batches$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...withCanceled(held), name: 'again.csv' }),
+    })
+  })
+  await pickReplacement(page, 'again.csv')
+  await expect(card).toContainText('again.csv')
+  await expect.soft(ship, 'the import card, after a new read').toContainText(ONE_SINCE)
+
+  await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
+
+  await expect.soft(row, 'the row, once a file without the order is saved').toContainText('In a file you saved')
+  await expect.soft(ship, 'the import card, once a file without the order is saved').toContainText(ONE_SINCE)
+  await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
+})
+
+test('a cancel the screen has not read when the next file is saved is warned on after the re-read', async ({ page }) => {
+  const cancel = await openParcels(page, threeKinds())
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+  // Two saved files hold the order, so the words may name no single one.
+  await download(page, asked)
+  await download(page, asked)
+  const ship = page.locator('.shipping-ship')
+  await expect(ship, 'warned before any cancel').not.toContainText('Do not import')
+
+  cancel(VALUE_ORDER)
+  await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
+
+  await expect.soft(ship.locator('.shipping-download-count'), 'the ledger was not read again').toHaveText('1 order')
+  await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
+  await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
+})
+
+/** Reload the page and read the same export again, which the server now answers with
+ *  `VALUE_ORDER` canceled. */
+async function reloadAndRead(page: Page, held: ShippingBatch): Promise<void> {
+  await page.route(/\/shipping\/batches$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withCanceled(held)) })
+  })
+  await page.reload()
+  await readExport(page)
+}
+
+test('after a reload, the same export read again still warns, and counts the order once', async ({ page }) => {
+  const held = threeKinds()
+  const cancel = await openParcels(page, held)
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+  await download(page, asked)
+
+  cancel(VALUE_ORDER)
+  await reloadAndRead(page, held)
+
+  const ship = page.locator('.shipping-ship')
+  await expect(ship.locator('.shipping-download-count')).toHaveText('1 order')
+  await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
+  await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
+  await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
+})
+
+test('with a browser storage that throws, the screen works and only the warning is lost on a reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    // eslint-disable-next-line no-restricted-syntax -- BREAKING THE STORE UNDER TEST, so every read of it throws.
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    })
+  })
+  const faults: string[] = []
+  page.on('pageerror', (error) => faults.push(error.message))
+  const held = threeKinds()
+  const cancel = await openParcels(page, held)
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+  await download(page, asked)
+
+  cancel(VALUE_ORDER)
+  await download(page, asked)
+  const ship = page.locator('.shipping-ship')
+  await expect(ship, 'the warning holds for this tab').toContainText(NEW_FILE)
+
+  await reloadAndRead(page, held)
+
+  await expect(ship.locator('.shipping-download-count')).toHaveText('1 order')
+  await expect(ship.locator('.shipping-left-out')).toContainText('1 canceled order left out')
+  await expect(ship).not.toContainText('Do not import')
+  expect(faults, 'the screen threw').toEqual([])
+})
+
+test('a download keeps a saved order for 30 days and drops an older one', async ({ page }) => {
+  const now = Date.parse('2026-08-30T12:00:00Z')
+  const day = 24 * 60 * 60 * 1000
+  const key = 'banchi.shipping.saved-orders'
+  await page.clock.install({ time: now })
+  await page.addInitScript(
+    ([at, value]) => {
+      // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
+      if (localStorage.getItem(at as string) === null) localStorage.setItem(at as string, value as string)
+    },
+    [key, JSON.stringify({ 'OLD-31-DAYS': now - 31 * day, 'KEPT-29-DAYS': now - 29 * day })],
+  )
+  await openParcels(page, threeKinds())
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+  await download(page, asked)
+
+  // eslint-disable-next-line no-restricted-syntax -- READING THE KEY UNDER TEST.
+  const held = await page.evaluate((at) => Object.keys(JSON.parse(localStorage.getItem(at) ?? '{}')).sort(), key)
+  expect(held).toEqual([VALUE_ORDER, WEIGHT_ORDER, 'KEPT-29-DAYS'].sort())
+})
+
+test('with every parcel order canceled after the download, the warning offers no new download', async ({ page }) => {
+  const cancel = await openParcels(page, threeKinds())
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+
+  cancel(VALUE_ORDER, WEIGHT_ORDER)
+  await download(page, asked)
+
+  const ship = page.locator('.shipping-ship')
+  await expect(ship).toContainText(
+    '2 canceled orders are in files you saved. Do not import any file saved before the cancel. If you did, remove the orders in Pirate Ship.',
+  )
+  await expect.soft(ship).not.toContainText('A new download leaves')
+})
+
+test('once the export expires, the warning offers no new download', async ({ page }) => {
+  await page.clock.install()
+  const cancel = await openParcels(page, { ...threeKinds(), expires_in: 90 })
+  const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+  await readExport(page)
+
+  cancel(VALUE_ORDER)
+  await download(page, asked)
+  const ship = page.locator('.shipping-ship')
+  await expect(ship, 'offered while the file is held').toContainText(NEW_FILE)
+
+  await page.clock.runFor(120_000)
+
+  await expect(ship).toContainText('Nothing to download')
+  await expect.soft(ship).toContainText(ONE_SINCE)
+  await expect.soft(ship).not.toContainText('A new download leaves')
+})
+
+for (const width of [1440, 1024, 820]) {
+  test(`a download, and a cancel read in after it, move no card, press or lane at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    // Ten canceled of eleven: a two-digit count, the plural and the new-download sentence.
+    const extra = Array.from({ length: 9 }, (_, at) => `D0000000-00000${at}-00000`)
+    const canceled = [VALUE_ORDER, ...extra]
+    const parcels = [...canceled, WEIGHT_ORDER]
+    const plain = batchOf([...threeKinds().rows, ...extra.map((order) => row({ order }))])
+    const held: ShippingBatch = {
+      ...plain,
+      rows: plain.rows.map((one) => (one.lane === 'parcel' ? { ...one, stamp: 'A1' } : one)),
+      stamps: { ledger_orders: 11, matched: 11, stamped: 11, unstamped: 0 },
+    }
+    await openParcels(page, held)
+    const asked = await serveFile(page, savedFile(...parcels))
+    await readExport(page)
+    await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...withCanceled(held, canceled),
+          stamps: { ledger_orders: 11, matched: 1, stamped: 1, unstamped: 0 },
+        }),
+      })
+    })
+    const boxes = async (): Promise<Record<string, BoxRect>> => {
+      await settleMotion(page)
+      const of = {
+        'the export card': page.locator('.shipping-file-card'),
+        'the import card': page.locator('.shipping-ship'),
+        Replace: page.locator('.shipping-file-card .shipping-pick'),
+        Forget: page.getByRole('button', { name: 'Forget This File' }),
+        Refill: page.getByRole('button', { name: 'Refill', exact: true }),
+        Download: page.locator('a.shipping-download'),
+        'the envelope lane': page.locator('.shipping-chip-envelope'),
+        'the parcel lane': page.locator('.shipping-chip-parcel'),
+        'the unjudged lane': page.locator('.shipping-chip-unjudged'),
+      }
+      const read: Record<string, BoxRect> = {}
+      for (const [name, one] of Object.entries(of)) read[name] = await one.boundingBox()
+      return read
+    }
+    const moved = (was: Record<string, BoxRect>, is: Record<string, BoxRect>) =>
+      Object.keys(was)
+        .filter((name) => !sameBox(was[name] as BoxRect, is[name] as BoxRect))
+        .map((name) => `${name}: ${JSON.stringify(was[name])} -> ${JSON.stringify(is[name])}`)
+    const atRead = await boxes()
+    await download(page, asked)
+    expect.soft(moved(atRead, await boxes()), 'moved by the Download press').toEqual([])
+
+    await page.getByRole('button', { name: 'Refill', exact: true }).click()
+    await expect(page.locator('.shipping-ship')).toContainText('1 of 1 carry a pick location')
+    await expect
+      .soft(page.locator('.shipping-ship'))
+      .toContainText(
+        '10 canceled orders are in files you saved. Do not import any file saved before the cancel. If you did, remove the orders in Pirate Ship. A new download leaves them out.',
+      )
+
+    expect(moved(atRead, await boxes()), 'moved by the cancel read in').toEqual([])
+  })
+}
+
+test('an export with no orders that expires offers to close it, not to clear a list', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { batch: batchOf([], { expires_in: 90 }) })
+  await readExport(page)
+  await expect(page.getByRole('button', { name: 'Forget this export' })).toBeVisible()
+
+  await page.clock.runFor(120_000)
+
+  await expect.soft(page.getByRole('button', { name: 'Close This Export' })).toBeVisible()
+  await expect.soft(page.getByRole('button', { name: 'Clear This List' })).toHaveCount(0)
 })
