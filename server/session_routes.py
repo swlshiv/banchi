@@ -15,7 +15,8 @@ NO COOKIE VALUE IS IN ANY ANSWER OR LOG LINE. A refusal carries a sentence writt
 `server/tcg_session.py`, and an unexpected exception gives its class name in `data`, never its text.
 
 THE UNDO SLOT IS THIS PROCESS'S MEMORY (`CaptureServer.session_undo`). It holds the `.env` bytes
-the last save replaced, so it is written to no file, works once, and goes with a restart.
+the last new sign-in replaced, so it is written to no file, works once, and goes with a restart. A
+press that repeats the saved sign-in keeps the slot, or Undo would put back what is already there.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ import sys
 import threading
 from datetime import datetime, timezone
 from http import HTTPStatus
-from typing import Iterator, Optional, Sequence, Tuple
+from typing import Iterator, NamedTuple, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
 import envfile
@@ -53,6 +54,17 @@ _FORWARDED = (
 
 #: One press at a time: a second one would ask the Keychain again while the first still waits.
 _press = threading.Lock()
+
+
+class _Undo(NamedTuple):
+    """What Undo puts back, and what it checks first."""
+
+    before: Optional[bytes]  # `.env` before the sign-in was new, None for no file
+    after: bytes  # `.env` as the last save left it
+    mode: int
+    saved_at: Optional[int]
+    profile: str  # `tcg_session.saved_profile` before the sign-in was new
+    ticket: str  # the sign-in the slot's saves wrote
 
 
 @contextlib.contextmanager
@@ -257,7 +269,9 @@ def do_save(server, peer: str, headers, payload: dict, origins: Sequence[str]) -
         raise
     except tcg_session.SessionProblem as problem:
         fallback = "clipboard_refused" if source == "clipboard" else "unreadable"
-        data = {"profiles": list(problem.names)} if _STATES.get(problem.code) == "profiles" else {}
+        data = {}
+        if _STATES.get(problem.code) == "profiles":
+            data["profiles"] = [{"label": label, "folder": folder} for label, folder in problem.choices]
         raise _refused(problem.code, str(problem), _STATES.get(problem.code, fallback), **data) from None
     except envfile.WriteRefused as problem:
         raise _refused(
@@ -275,13 +289,13 @@ def do_save(server, peer: str, headers, payload: dict, origins: Sequence[str]) -
 
 
 def _save(server, source: str, wanted: str) -> dict:
-    name = None
+    name = folder = None
     if source == "clipboard":
         cookies = tcg_session.parse_header(tcg_session.clipboard_text())
     else:
-        profile = tcg_session.choose_profile(tcg_session.CHROME_DIR, wanted)
+        profile = tcg_session.choose_profile(tcg_session.CHROME_DIR, wanted, usual=tcg_session.saved_profile())
         cookies, _notes = tcg_session.read_chrome(profile, tcg_session.keychain_password)
-        name = profile.names()[-1]
+        name, folder = profile.names()[-1], profile.folder
     header = tcg_session.build_header(cookies)
 
     verdicts = tcg_session.verify(header)
@@ -295,14 +309,22 @@ def _save(server, source: str, wanted: str) -> dict:
             checks=checks,
         )
 
-    previous = tcg_session.saved_at()
+    confirmed = all(verdict == "ok" for _host, verdict, _code in verdicts)
+    ticket = next((cookie.value for cookie in cookies if cookie.name == tcg_session.TICKET), "")
+    previous, previous_profile = tcg_session.saved_at(), tcg_session.saved_profile()
     before, mode = envfile.read_whole()
     envfile.set_value(portal_http.COOKIE_ENV, header)
     after, _mode = envfile.read_whole()
-    server.session_undo = (before, after, mode, previous)
-    tcg_session.record_saved()
+    slot = server.session_undo
+    # The same sign-in over the file the last save left keeps the slot. A hand edit made in between
+    # is not that file, so this save replaces it and Undo gives it back.
+    if slot is not None and slot.ticket == ticket and slot.after == before:
+        server.session_undo = slot._replace(after=after)
+    else:
+        server.session_undo = _Undo(before, after, mode, previous, previous_profile, ticket)
+    tcg_session.record_saved(profile=folder if confirmed else None)
     return {
-        "state": "saved" if all(verdict == "ok" for _h, verdict, _c in verdicts) else "unverified",
+        "state": "saved" if confirmed else "unverified",
         "source": source,
         "profile": name,
         "checks": checks,
@@ -313,23 +335,22 @@ def _save(server, source: str, wanted: str) -> dict:
 
 
 def do_undo(server, peer: str, headers, origins: Sequence[str]) -> dict:
-    """`POST /session/undo`: put back the `.env` the last save replaced, once, and only while the
-    file is still as that save left it."""
+    """`POST /session/undo`: put back the `.env` the last new sign-in replaced, once, and only while
+    the file is still as the last save left it."""
     _require_mac(peer, headers, origins)
     with _one_press():
         slot = server.session_undo
         if slot is None:
             raise _refused("nothing_to_undo", "There is no save to undo.", "nothing_to_undo")
-        before, after, mode, previous = slot
         server.session_undo = None
-        if envfile.read_whole()[0] != after:
+        if envfile.read_whole()[0] != slot.after:
             raise _refused(
                 "env_changed",
                 "The settings file changed after that save, so it was left as it is.",
                 "env_changed",
             )
         try:
-            envfile.write_whole(before, mode)
+            envfile.write_whole(slot.before, slot.mode)
         except OSError as caught:
             server.session_undo = slot
             raise BadRequest(
@@ -338,8 +359,8 @@ def do_undo(server, peer: str, headers, origins: Sequence[str]) -> dict:
                 "The settings file could not be written, so it was left as it was.",
                 data={"state": "unexpected", "cause": type(caught).__name__},
             ) from None
-        if previous is None:
+        if slot.saved_at is None:
             tcg_session.forget_saved()
         else:
-            tcg_session.record_saved(previous)
+            tcg_session.record_saved(slot.saved_at, profile=slot.profile)
     return {"state": "undone", **_when()}
