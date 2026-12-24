@@ -6191,6 +6191,87 @@ for (const [when, at, savedAt, says, never] of [
   })
 }
 
+/* THE PRESS'S OWN ANSWERS IN THE ADD ORDERS SHEET (`app/src/SignIn.tsx` `SignInNotice`). Each reply has the
+   shape `server/session_routes.py` `do_save` sends. `sent` holds the body of every save the screen made. */
+async function pressSignIn(page: Page, replies: { status: number; body: unknown }[]) {
+  const sent: unknown[] = []
+  await open(page, {})
+  await page.route(/\/session\/save$/, (route) => {
+    const reply = replies[Math.min(sent.length, replies.length - 1)]!
+    sent.push(route.request().postDataJSON())
+    return route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) })
+  })
+  await openStore(page)
+  await page.getByRole('dialog').getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+  return { notice: page.locator('.orders-signin'), sent }
+}
+
+function savedReply(profile: string, state: 'saved' | 'unverified', orderCode = '') {
+  return {
+    status: 200,
+    body: {
+      state,
+      source: 'chrome',
+      profile,
+      checks: [
+        { host: 'export host', verdict: 'ok', code: '' },
+        { host: 'order host', verdict: orderCode === '' ? 'ok' : 'unknown', code: orderCode },
+      ],
+      shadowed: false,
+      saved_at: '2026-09-24T12:00:00Z',
+      saved_days_ago: 0,
+    },
+  }
+}
+
+function choiceReply(profiles: { label: string; folder: string }[]) {
+  return {
+    status: 409,
+    body: { error: { code: 'needs_profile', message: 'Choose the Chrome profile of the store.', data: { state: 'profiles', profiles } } },
+  }
+}
+
+for (const [what, profiles, pick] of [
+  [
+    'two profiles of one name',
+    [
+      { label: 'Work (Profile 4)', folder: 'Profile 4' },
+      { label: 'Work (Profile 5)', folder: 'Profile 5' },
+    ],
+    1,
+  ],
+  ['one profile', [{ label: 'Personal (Profile 2)', folder: 'Profile 2' }], 0],
+] as const) {
+  test(`the sign-in choice of ${what} draws each label and sends its folder`, async ({ page }) => {
+    const { notice, sent } = await pressSignIn(page, [choiceReply([...profiles]), savedReply('Work', 'saved')])
+    for (const one of profiles) {
+      await expect(notice.getByRole('button', { name: one.label, exact: true }), `a press labelled ${one.label}`).toBeVisible()
+    }
+    if (profiles.length === 1) {
+      await expect(notice, 'one profile is offered, so the notice does not speak of several').not.toContainText(/more than one/i, {
+        useInnerText: true,
+      })
+    }
+    await notice.getByRole('button', { name: profiles[pick].label, exact: true }).click()
+    await expect.poll(() => sent[1], 'the pick sends the folder, not the label').toEqual({ source: 'chrome', profile: profiles[pick].folder })
+  })
+}
+
+for (const code of ['order_seller_key_missing', 'order_seller_key_rejected']) {
+  test(`a save the order service did not confirm for ${code} names the seller key`, async ({ page }) => {
+    const { notice } = await pressSignIn(page, [savedReply('Person 1', 'unverified', code)])
+    await expect(notice, 'the save is reported').toContainText('Saved')
+    await expect(notice, 'what to fix is the seller key').toContainText(/seller key/i)
+    await expect(notice, 'a new sign-in in Chrome does not fix a seller key').not.toContainText(/in Chrome again/i)
+  })
+}
+
+test('a save the order service did not answer does not blame the seller key', async ({ page }) => {
+  const { notice } = await pressSignIn(page, [savedReply('Person 1', 'unverified', 'order_unreachable')])
+  await expect(notice, 'the save is reported').toContainText('Saved')
+  await expect(notice).not.toContainText(/seller key/i)
+})
+
 test('an empty cutoff refuses the press', async ({ page }) => {
   const old = payloadOf(
     [order({ key: 'TCGplayer:A-1', number: 'A-1', status: 'Completed - Paid', recorded: 0, placed_at: '2020-01-01T00:00:00+00:00' })],
