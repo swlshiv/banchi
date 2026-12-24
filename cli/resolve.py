@@ -23,19 +23,22 @@ flags keeping.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import (
-    Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union,
+    Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union,
 )
 
 from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import games, join, orders, pricing, routing, sendguard, tcgcsv, variant
-from store import files, master, photos, queues
+from store import clock, files, master, photos, queues
+from store import orders as order_store
 from store.session import Store
 
 
@@ -805,6 +808,7 @@ def _copies_out(
     *,
     by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
     skus: Optional[Iterable[str]] = None,
+    bought: Optional[Mapping[str, order_store.Bought]] = None,
 ) -> Tuple[Dict[str, int], Dict[str, int]]:
     """Per SKU: how many copies TCGplayer is holding right now, live AND pending (D59) —
     and, beside it, the `live` figure that answer was computed from.
@@ -827,6 +831,9 @@ def _copies_out(
     Returns `(copies_out, live_now)`: the first is what the cap subtracts, the second the
     live figure it was built on, per SKU.
 
+    `bought` IS `bought_copies`' ANSWER. A caller that will offer copies for sale passes it, so
+    one sale is taken off once: here, or in `bought` beside this figure, never both.
+
     THE CEILING IS PHYSICAL, AND IT IS WHAT CORRECTS A STUCK `pushed`. `Listing.held` is a
     claim this Mac made when it wrote a CSV; `cli/cmd_reconcile.py` is the only thing that
     clears it, and an operator who never exports from Staged never does. Once the import
@@ -845,7 +852,7 @@ def _copies_out(
     for sku in set(live_by_sku) | set(inventory.listings) if skus is None else skus:
         entry = inventory.listings.get(sku)
         reading = live_by_sku.get(sku)
-        figure, live = _out_for(entry, reading, by_sku.get(sku, ()))
+        figure, live = _out_for(entry, reading, by_sku.get(sku, ()), (bought or {}).get(sku))
         if reading is not None or entry is not None:
             live_now[sku] = live
         if figure is not None:
@@ -853,10 +860,56 @@ def _copies_out(
     return out, live_now
 
 
+def _read_at(entry: Optional[master.Listing], reading: Optional[LiveReading]) -> Optional[str]:
+    """When the live figure `_out_for` counts for one SKU was read."""
+    offered, as_of = (reading.quantity, reading.as_of) if reading else (None, None)
+    return entry.reading_taken_at(offered, as_of) if entry is not None else as_of
+
+
+def read_times(
+    inventory: master.Inventory, live_by_sku: Mapping[str, LiveReading]
+) -> Callable[[str], Optional[str]]:
+    """SKU -> when the live figure `_copies_out` counts for it was read, for `bought_copies`."""
+    return lambda sku: _read_at(inventory.listings.get(sku), live_by_sku.get(sku))
+
+
+def bought_copies(
+    inventory: master.Inventory,
+    ledger: order_store.Ledger,
+    read_at: Callable[[str], Optional[str]],
+    skus: Optional[Iterable[str]] = None,
+) -> Dict[str, order_store.Bought]:
+    """SKU -> what orders have bought of it as of `read_at(sku)` (`Ledger.bought`), for each SKU an
+    order names. `skus` scopes the answer. Every reader of the unsent count takes this beside
+    `_copies_out` (D147, D273)."""
+    index = ledger.lines_by_sku()
+    out: Dict[str, order_store.Bought] = {}
+    for sku in index if skus is None else {str(sku) for sku in skus} & set(index):
+        answer = ledger.bought(
+            sku, read_at(sku), functools.partial(_sold_marks, inventory, sku), index[sku]
+        )
+        if answer.orders or answer.marks:
+            out[sku] = answer
+    return out
+
+
+def _sold_marks(inventory: master.Inventory, sku: str) -> List[Tuple[Optional[str], datetime]]:
+    """(capture id, when) for each card of `sku` marked sold, pulled or by hand."""
+    return [
+        (capture_id, at)
+        for _key, (state, capture_id, state_at) in inventory.cards.select(
+            ("state", "capture_id", "state_at"), sku=sku
+        )
+        for at in (clock.parse(state_at),)
+        if state == master.SOLD and at is not None
+    ]
+
+
 def _out_for(
     entry: Optional[master.Listing],
     reading: Optional[LiveReading],
     rows: Sequence[_SkuCardRow],
+    bought: Optional[order_store.Bought] = None,
 ) -> Tuple[Optional[int], int]:
     """`_copies_out` for one SKU: `(copies out, live)`. The first is None where nothing was read
     and nothing was claimed. `entry` may be a detached copy, which is how a release preview asks
@@ -885,6 +938,14 @@ def _out_for(
         else (reading.quantity if reading else 0)
     )
     read = max(0, int(read))
+    # A HAND MARK THAT STANDS FOR A COPY AN ORDER HAD BOUGHT BY THE READING IS THAT SALE, which
+    # the reading already shows. It is marked after the reading, so it is counted as pending,
+    # and it is not taken off again.
+    read_at = _read_at(entry, reading)
+    seen = clock.parse(read_at)
+    shown = sum(1 for at in bought.marks if seen is not None and at > seen) if bought else 0
+    pending = entry.sales_pending(as_of) if entry is not None else 0
+    pending = max(0, pending - shown)
     # THE ESTIMATE, ARBITRATED BY THE SAME TWO RULES THE STORE WRITES BY (D115).
     # `live_reading` picks which READING to believe and `sales_pending` picks which SALES
     # survive it, so this line and `Listing.observe_live` cannot answer differently about
@@ -896,7 +957,7 @@ def _out_for(
     # and the estimate is the ONLY arm of the `max` below that can refill a SKU after a
     # sale. On the reading alone, four live and two sold gives `max(4, -2) = 4`, no room,
     # and D7's refill is silently retired.
-    live = max(0, read - (entry.sales_pending(as_of) if entry is not None else 0))
+    live = max(0, read - pending)
     claim = entry.held if entry is not None else 0
     # THE SKIP READS THE READING, SO THIS MAP'S KEY SET DOES NOT MOVE. A SKU whose reading
     # is 1 and whose estimate is 0 must be RECORDED as zero rather than dropped: absent
@@ -971,7 +1032,6 @@ def _out_for(
     # "was this sale before the reading" of a reading that was not used is how the two
     # halves of one arbitration come apart. `Listing.reading_taken_at` is the same three
     # branches, so they cannot.
-    read_at = entry.reading_taken_at(offered, as_of) if entry is not None else as_of
     # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
     # over the rows the caller read once, instead of three separate per-SKU
     # store reads each time the SKU is visited.
@@ -981,13 +1041,15 @@ def _out_for(
         sold = sum(1 for row in rows if row.state == master.SOLD)
     else:
         # `sales_before(sku, read_at)` exactly: SOLD, and strictly before the reading.
-        sold = sum(
+        sold = shown + sum(
             1
             for row in rows
             if row.state == master.SOLD
             and master.newer_stamp(read_at, row.state_at) is True
         )
-    return max(live, claim - sold), live
+    # A COPY BOUGHT AND NOT YET PULLED HAS LEFT THE CLAIM AS A SOLD ONE HAS: it is counted off
+    # beside this figure (`sendguard.unsent`), so it may not stand in the claim too.
+    return max(live, claim - sold - (bought.copies if bought else 0)), live
 
 
 class Pool(NamedTuple):
@@ -2492,7 +2554,8 @@ def _resolve(
     held_cards = snapshot.inventory.cards
     by_sku = _cards_by_sku(snapshot.inventory)
     readings = _live_by_sku(parsed, {p: str(src["mtime"]) for p, src in sources.items()})
-    copies_out, live_now = _copies_out(snapshot.inventory, readings, by_sku=by_sku)
+    bought = bought_copies(snapshot.inventory, snapshot.ledger, read_times(snapshot.inventory, readings))
+    copies_out, live_now = _copies_out(snapshot.inventory, readings, by_sku=by_sku, bought=bought)
     # D58's label coordinates, off the same snapshot for the same reason — one read, and
     # every position this run renders counted against the box as it stands right now.
     # Bounded to exactly the boxes THIS RUN'S OWN positions name —
@@ -2714,7 +2777,7 @@ def _resolve(
             threshold=threshold,
             live_now=live_now,
         )
-        _fill_pools(report, snapshot.inventory, by_sku, readings)
+        _fill_pools(report, snapshot.inventory, by_sku, readings, bought)
         joins_out[game] = GameJoin(
             game=game,
             export=catalog.export,
@@ -2745,12 +2808,15 @@ def _fill_pools(
     inventory: master.Inventory,
     by_sku: Mapping[str, Sequence[_SkuCardRow]],
     readings: Mapping[str, LiveReading],
+    bought: Mapping[str, order_store.Bought],
 ) -> None:
     """Give every match the pool it shares with every other run and box of its SKU (D147):
-    the copies on hand, as keys, so a merged send can union them."""
+    the copies on hand, as keys, so a merged send can union them, and the copies of it that
+    orders have bought."""
     for sku, match in report.matches.items():
         matched = [_key(position) for position in match.uncommitted_positions]
         match.pool_keys = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, matched, sku)
+        match.bought = bought[sku].copies if sku in bought else 0
         # A READABLE READING WITH NOTHING OUT IS ZERO OUT, not an unanswered figure: without
         # this the row's own column would answer (`SkuMatch.copies_out`). A cell nobody could
         # read stays unanswered, and `live_before` refuses it.

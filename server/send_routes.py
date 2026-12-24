@@ -1140,7 +1140,10 @@ def _trimmed_words(trimmed: list) -> str:
         return ""
     names = [str(trim.get("name") or trim.get("sku")) for trim in trimmed]
     shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
-    return f" {len(names)} held back: TCGplayer already had them ({shown})."
+    had = "TCGplayer already had them"
+    if any(trim.get("bought") for trim in trimmed):
+        had += " or an order has bought them"
+    return f" {len(names)} held back: {had} ({shown})."
 
 
 def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":

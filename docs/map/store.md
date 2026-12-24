@@ -25,7 +25,7 @@ The master store: inventory, cache, standing queues, order ledger and the histor
   - Decisions: `D55`, `D67`, `D234`, `D63`, `D36`, `D252`, `D259`
   - Tested by: `harness/tests/t7/drift_homes_batch2.py`
 - `store/orders.py` — The `orders` and `fulfilment` tables — one record per {source}:{order_number}, upserted.
-  - Decisions: `D113`, `D63`, `D063`, `D193`, `D88`, `D326`, `D7`, `D10`, `D13`, `D16`, `D20`, `D21`, `D24`, `D26`, `D29`, `D36`, `D138`, `D69`
+  - Decisions: `D113`, `D63`, `D063`, `D193`, `D88`, `D326`, `D7`, `D10`, `D13`, `D16`, `D20`, `D21`, `D24`, `D26`, `D29`, `D36`, `D138`, `D69`, `D212`, `D273`
   - Tested by: `harness/tests/t7/orders.py`, `harness/tests/t7/read_budget.py`, `harness/tests/t7/send_markdown.py`, `harness/tests/t7/sets_stock.py`, `harness/tests/t7/undo_built_on.py`, `harness/tests/t7/undo_queues.py`
 - `store/photos.py` — Where a card's photograph lives, and the ONLY module permitted to compose that path: `<home>/photos/<aa>/<cid>.jpg`, a pure function of the card's own name.
   - Decisions: `D172`, `D83`, `D3`, `D23`, `D26`, `D43`, `D89`, `D183`

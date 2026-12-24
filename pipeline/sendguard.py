@@ -49,6 +49,8 @@ class Trim:
     on_hand: int
     would: int
     goes: int
+    #: Copies on hand that orders have bought (`room`).
+    bought: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -58,6 +60,7 @@ class Trim:
             "on_hand": self.on_hand,
             "would": self.would,
             "goes": self.goes,
+            **({"bought": self.bought} if self.bought else {}),
         }
 
 
@@ -139,15 +142,21 @@ def on_hand(
     return len(on_hand_keys(carrying, cards, matched, sku))
 
 
-def room(live: int, held: int) -> int:
-    """The copies a send may still add: what is on hand, less what TCGplayer already holds."""
-    return max(0, int(held) - max(0, int(live)))
+def room(live: int, held: int, bought: int = 0) -> int:
+    """The copies a send may still add: what is on hand, less what TCGplayer already holds, less
+    what orders have bought (`store/orders.py` `Ledger`'s `bought`). Never under 0."""
+    return max(0, int(held) - max(0, int(live)) - max(0, int(bought)))
 
 
-def unsent(copies_out: int, keys: Collection[str]) -> int:
-    """THE ONE HOME OF THE UNSENT COUNT (D147): one SKU's copies on hand less `copies_out`.
+def unsent(copies_out: int, keys: Collection[str], bought: int = 0) -> int:
+    """THE ONE HOME OF THE UNSENT COUNT (D147): one SKU's copies on hand less `copies_out`, less
+    the copies orders have bought (D273: an open order counts as sold).
     `keys` are those copies' position keys, as the caller gathered them (`on_hand_keys`)."""
-    return room(copies_out, len(keys))
+    return room(copies_out, len(keys), bought)
+
+
+#: Why a card adds no copy when orders are the reason: TCGplayer's figure alone would leave one.
+ALL_BOUGHT = "Every copy that could be sent is bought by an order"
 
 
 def trims(
@@ -156,6 +165,7 @@ def trims(
     rooms: Mapping[str, int],
     held: Mapping[str, int],
     names: Optional[Mapping[str, str]] = None,
+    bought: Optional[Mapping[str, int]] = None,
 ) -> List[Trim]:
     """Every SKU where the guard's room is less than what the send would otherwise have added.
 
@@ -163,6 +173,7 @@ def trims(
     operator typed). A SKU the send adds nothing to is never a trim, whatever TCGplayer holds.
     """
     names = names or {}
+    bought = bought or {}
     out: List[Trim] = []
     for sku in sorted(would):
         before = max(0, int(would[sku]))
@@ -179,6 +190,7 @@ def trims(
                 on_hand=int(held.get(sku, 0)),
                 would=before,
                 goes=max(0, int(allowed)),
+                bought=min(int(bought.get(sku, 0)), int(held.get(sku, 0))),
             )
         )
     return out

@@ -79,6 +79,16 @@ def latest_moment(stamp: Optional[str]) -> Optional[datetime]:
     bare, or as the noon `utc_stamp` makes of it. Any other stamp is its own moment. A caller that
     asks whether a sale can have followed something reads this, never the noon.
     """
+    return _moment_of(stamp, time(23, 59, 59))
+
+
+def earliest_moment(stamp: Optional[str]) -> Optional[datetime]:
+    """`latest_moment`'s other end: a date alone is that Central day's first second. A caller that
+    asks whether a sale can have come before something reads this."""
+    return _moment_of(stamp, time(0, 0))
+
+
+def _moment_of(stamp: Optional[str], of_a_day: time) -> Optional[datetime]:
     moment = parse(stamp)
     if moment is None:
         return None
@@ -88,7 +98,7 @@ def latest_moment(stamp: Optional[str]) -> Optional[datetime]:
         day = date.fromisoformat(text) if len(text) == 10 else central_day(moment)
         if len(text) != 10 and text != utc_stamp(day.isoformat()):
             return moment
-        return datetime.combine(day, time(23, 59, 59), CENTRAL).astimezone(timezone.utc)
+        return datetime.combine(day, of_a_day, CENTRAL).astimezone(timezone.utc)
     except (ValueError, OverflowError):  # a year past what UTC can hold
         return moment
 

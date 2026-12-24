@@ -2468,6 +2468,10 @@ export type PricingSku = {
   /** Copies still in a box (not sold, not departed). Absent when the store could not be read:
    *  the screen then states no on-hand figure and never invents one. */
   on_hand?: number
+  /** Copies on hand that orders have bought (an open order, or a shipped one with no pull), so none
+   *  of them is offered, and those orders. Only the pricing worklist answers them. */
+  bought?: number
+  bought_orders?: OwingOrder[]
   add_to_quantity: number
   backstock: number
   /** The export's `Total Quantity` cell for this SKU — what TCGplayer reports LIVE, and
@@ -4830,7 +4834,11 @@ export type SetsReport = {
  *  live check past the wait. */
 export type SendState = 'sending' | 'unknown' | 'written' | 'waiting' | 'checked' | 'short' | 'failed' | 'taken_back'
 
-/** One card the double-send guard held back: TCGplayer already held `live` of `on_hand`. */
+/** One order that still owes copies: its store key, its buyer, the cards on it and how many copies. */
+export type OwingOrder = { key: string; buyer: string | null; names: string[]; copies: number }
+
+/** One card the double-send guard held back: TCGplayer already held `live` of `on_hand`, and orders
+ *  have bought `bought` of them (absent when none). */
 export type SendTrim = {
   sku: string
   name: string
@@ -4838,6 +4846,7 @@ export type SendTrim = {
   on_hand: number
   would: number
   goes: number
+  bought?: number
 }
 
 export type SendSummary = {
@@ -4915,7 +4924,7 @@ export type SendSummary = {
   /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
    *  and those orders: `names` is the cards on each. Absent where none. */
   sold_unpulled?: number
-  sold_unpulled_orders?: { key: string; buyer: string | null; names: string[]; copies: number }[]
+  sold_unpulled_orders?: OwingOrder[]
   /** A missing copy waits on an order fetch, so none of it is offered back yet. */
   awaiting_order_read?: boolean
   /** When taking these back becomes possible, while a check past the wait has not run yet. */

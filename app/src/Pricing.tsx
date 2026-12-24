@@ -60,6 +60,7 @@ import type {
   CorpusAnswer,
   MergedSku,
   OrderRow,
+  OwingOrder,
   RosterRun,
   PricingCorpus,
   PricingClearable,
@@ -136,6 +137,7 @@ import {
   matchQuery,
   didYouMean,
   openSheet,
+  sheetHref,
   useFacetParams,
   useSortParam,
   useUndoHotkey,
@@ -765,6 +767,60 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
   )
 }
 
+/** THE COPIES ORDERS HAVE BOUGHT AND THAT ARE STILL COUNTED HERE (D273), with the way to those
+ *  orders: pulling the card, recording it by hand or closing the line there is what clears them.
+ *  The server counts them and nothing is written from this screen. One order is a link to it; more
+ *  open a list over the rows, so no row moves. */
+function BoughtPart({ name, bought, orders }: { name: string; bought: number; orders: readonly OwingOrder[] }) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  const one = orders.length === 1 ? orders[0] : undefined
+  return (
+    <span className="pricing-bought">
+      <span>{bought} bought, not pulled yet</span>
+      {one !== undefined ? (
+        <a className="pricing-way" href={sheetHref('order', { orderKey: one.key })} aria-label={`Open the Order for ${name}`}>
+          Open the Order
+        </a>
+      ) : orders.length === 0 ? (
+        <a className="pricing-way" href="#/orders" aria-label={`Open Orders for ${name}`}>
+          Open Orders
+        </a>
+      ) : (
+        <>
+          <button
+            ref={anchor}
+            type="button"
+            className="pricing-way"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label={`Show ${orders.length} Orders for ${name}`}
+            onClick={() => setOpen((on) => !on)}
+          >
+            Show {orders.length} Orders
+          </button>
+          <Popover open={open} onClose={close} anchor={anchor} label={`Orders for ${name}`} className="pricing-orderspop">
+            <ul className="send-names">
+              {orders.map((order) => (
+                <li key={order.key}>
+                  <span className="send-name">
+                    <span data-typed>{order.buyer || `Order ${order.key.slice(order.key.indexOf(':') + 1)}`}</span>
+                  </span>
+                  <span className="send-figure">{order.copies === 1 ? '1 copy' : `${order.copies} copies`}</span>
+                  <a className="bn-btn bn-btn-sm" href={sheetHref('order', { orderKey: order.key })}>
+                    Open Order
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </Popover>
+        </>
+      )}
+    </span>
+  )
+}
+
 /* THE ROW THUMBNAILS ARE CROPPED TO THE CARD (D125): one card per call, only what an observer
    has brought near the viewport, answered once per session. 0.34 keeps the art and the name. */
 const THUMB_FOCUS = 0.34
@@ -1333,6 +1389,9 @@ export function Pricing() {
     return oneListSource(work, run, SECTIONS, { history: getPriceHistory, trends: getPriceTrends })
   }, [stamp, sheet, work, run])
   const oneList = listed.size > 0
+  /** THE TRACK BEFORE THE PRICE, decided by the load: what TCGplayer holds now stands in it, and on
+   *  a narrower page so do the copies orders have bought (`BoughtPart`). */
+  const nowTrack = oneList || (source.copies && source.rows.some((row) => (row.bought ?? 0) > 0))
   /** Live listings are drawn in the one list under the server's groups, and they price from what the
    *  server suggests: the field opens on it, a typed price is held here until a send, and only a hold
    *  is ever stored for one. */
@@ -3899,7 +3958,7 @@ export function Pricing() {
           {filtering && order.length === 0 ? (
             <EmptyState icon="search" title="Nothing matches" body="Loosen a filter." didYouMean={{ name: nearName, onPick: setQuery }} />
           ) : null}
-          <div className="pricing-list" ref={measureList} data-copies={source.copies ? 'some' : 'none'} data-range={rangeOn ? 'some' : undefined} data-now={oneList ? 'some' : undefined} data-send={sendOn ? 'some' : undefined}
+          <div className="pricing-list" ref={measureList} data-copies={source.copies ? 'some' : 'none'} data-range={rangeOn ? 'some' : undefined} data-now={nowTrack ? 'some' : undefined} data-send={sendOn ? 'some' : undefined}
             // Focus leaving the list closes the card. The card takes no focus in this mode, so the list is all there is to stay in.
             onBlur={(event) => {
               const to = event.relatedTarget as Element | null
@@ -3920,7 +3979,7 @@ export function Pricing() {
               ) : null}
               <span className="pricing-col-trend" role="columnheader">Trend</span>
               {source.copies ? <span className="pricing-col-qty" role="columnheader">Qty</span> : null}
-              {oneList ? <span className="pricing-now-ghost" aria-hidden="true" /> : null}
+              {nowTrack ? <span className="pricing-now-ghost" aria-hidden="true" /> : null}
               <SortHeader grid className="pricing-col-price" sortKey="asking" value={sort} onChange={setSort} rest={SORT_AT_REST}>{readView ? 'New price' : 'Price'}</SortHeader>
               {source.copies ? <span className="pricing-col-src" role="columnheader">From</span> : null}
               <span />
@@ -3945,7 +4004,7 @@ export function Pricing() {
                     flag={liveFlag(flagOf(sku, answerFor(sku), source.locked(sku.sku) !== null, cut), readView || oneList)}
                     suggestion={suggestionFor(sku)}
                     from={fromWord(sku)}
-                    was={!oneList ? undefined : (() => {
+                    was={!nowTrack ? undefined : (() => {
                       const one = listed.get(sku.sku)
                       if (one === undefined) return null
                       const standing = answerFor(sku)
@@ -4384,6 +4443,9 @@ function PricingRow({
           )}
           {sku.listing === null || (sku.listing.live ?? 0) === 0 ? null : (
             <LiveCount live={sku.listing.live} soldHere={sku.listing.sold_here} age={readAge} />
+          )}
+          {!source.copies || (sku.bought ?? 0) <= 0 ? null : (
+            <BoughtPart name={sku.name} bought={sku.bought ?? 0} orders={sku.bought_orders ?? []} />
           )}
           {(sku.listing?.held_copies ?? 0) <= 0 ? null : (
             /* D273 R-S4: the copies the owner took down by hand are held, never missing. The caption is

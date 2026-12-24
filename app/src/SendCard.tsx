@@ -602,14 +602,15 @@ function TookOff({ taken, download }: { readonly taken?: number; readonly downlo
 function TrimList({ trimmed }: { readonly trimmed: readonly SendTrim[] }) {
   if (trimmed.length === 0) return null
   const held = trimmed.reduce((total, trim) => total + (trim.would - trim.goes), 0)
+  const why = trimmed.some((trim) => trim.bought) ? 'TCGplayer already had them, or an order bought them' : 'TCGplayer already had them'
   return (
-    <Notice tone="info" compact className="send-trimmed" title={`${count(held, 'copy', 'copies')} held back: TCGplayer already had them.`}>
+    <Notice tone="info" compact className="send-trimmed" title={`${count(held, 'copy', 'copies')} held back: ${why}.`}>
       <ul className="send-names">
         {trimmed.slice(0, 6).map((trim) => (
           <li key={trim.sku}>
             <span className="send-name">{trim.name || trim.sku}</span>
             <span className="send-figure">
-              {trim.live} of {trim.on_hand} already live
+              {trim.live} of {trim.on_hand} already live{trim.bought ? `, ${trim.bought} bought` : ''}
             </span>
           </li>
         ))}

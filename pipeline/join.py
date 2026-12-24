@@ -2217,6 +2217,9 @@ class SkuMatch:
     # `join_batch` in the harness — and the answer there is `live_before` alone, which is
     # D7's own `min(cap - live, backstock)` and what those cases have always asserted.
     held_out: Optional[int] = None
+    # THE COPIES ORDERS HAVE BOUGHT AND THE STORE STILL COUNTS ON HAND, as of the reading
+    # `held_out` was built from (`cli/resolve.py:bought_copies`). Off the pool beside it.
+    bought: int = 0
     # `cli/resolve.py:_copies_out`'s `live_now` for this SKU: the NEWER of the store's own
     # `live` reading and the export's, by `store/master.py:Listing.live_reading` (D87,
     # amended). `None` for a store-less match, where the row alone answers — `live_before`.
@@ -2228,6 +2231,9 @@ class SkuMatch:
     # is a different sentence from a different cause. Set only in `cli/cmd_emit.py:_apply_guard`,
     # and only where the guard is the reason `asked` reads 0.
     guard_trimmed: bool = False
+    # WHETHER ORDERS ARE WHY THE GUARD'S ROOM CLOSED: its read is later than the join's, so it can
+    # count an order the join could not.
+    guard_bought: bool = False
     # WHETHER `emit` LEFT THIS CARD'S LISTING ROW OUT because TCGplayer's price moved since the screen
     # showed it (`cli/cmd_emit._leave_out_moved`). It lowers `asked` to 0, so `nothing_to_add` needs this
     # to say why; the owner typed no zero.
@@ -2291,12 +2297,28 @@ class SkuMatch:
 
     @property
     def unsent(self) -> int:
-        """The SKU's copies on hand that TCGplayer does not hold (D147): the pool less
-        `copies_out`. Without a store it is this run's own copies."""
+        """The SKU's copies on hand that TCGplayer does not hold and no order has bought (D147):
+        the pool less `copies_out` and `bought`. Without a store it is this run's own copies."""
         if self.pool_keys is None:
             return len(self.uncommitted_positions)
+        return sendguard.unsent(self.copies_out, self._on_shelf, self.bought)
+
+    @property
+    def _on_shelf(self) -> set:
+        """The pool less the copies that have left (`committed_positions`)."""
         gone = {f"{p.box}/{p.index}" for p in self.committed_positions}
-        return sendguard.unsent(self.copies_out, self.pool_keys - gone)
+        return (self.pool_keys or set()) - gone
+
+    @property
+    def held_for_orders(self) -> bool:
+        """Whether orders are why no copy can go: this run holds one, and TCGplayer's figure alone
+        would leave it room."""
+        return bool(
+            self.bought
+            and not self.sendable
+            and self.uncommitted_positions
+            and sendguard.unsent(self.copies_out, self._on_shelf)
+        )
 
     @property
     def sendable(self) -> int:
@@ -2439,6 +2461,8 @@ class SkuMatch:
         # NOTHING LEFT UNSENT IS SAID BEFORE ANY CAP, or a capped SKU with no unsent copy
         # would read "at the cap" when TCGplayer holds every copy on hand.
         if not self.sendable:
+            if self.held_for_orders:
+                return sendguard.ALL_BOUGHT
             return "Every copy in this run is already listed or has left the box."
         # THE SEND'S OWN ANSWER, BEFORE ANY SENTENCE ABOUT A CAP (D7, amended 2026-09-11): a
         # zero typed for this card is why nothing goes, and it is not a hold, so the way
@@ -2457,6 +2481,8 @@ class SkuMatch:
             # `sendguard.trims()` never saw a trim to name), but the FACT is identical —
             # TCGplayer already holds every copy on hand — so it reads exactly like the
             # ordinary trim rather than naming the guard, a mechanism no screen exposes.
+            if self.guard_bought:
+                return sendguard.ALL_BOUGHT
             if self.guard_trimmed:
                 return "TCGplayer already holds every copy on hand"
             return "this send asked for none of this card"

@@ -199,9 +199,17 @@ def _merged_match(sku: str, legs: Sequence[Leg]) -> join.SkuMatch:
             if all(leg.match.live_out is None for leg in legs)
             else max(leg.match.live_out or 0 for leg in legs)
         ),
+        # ONE SALE IS TAKEN OFF ONCE. A leg with an older reading shows a sale as `held_out`
+        # where a newer one shows it as `bought`, so the two maxima cannot be added: what is
+        # off is the largest either leg takes off in all.
+        bought=(
+            max((leg.match.held_out or 0) + leg.match.bought for leg in legs)
+            - max(leg.match.held_out or 0 for leg in legs)
+        ),
         # ANY LEG'S GUARD TRIM CARRIES, the same way `_apply_guard` writes it onto every leg
         # sharing one SKU (`cli/cmd_emit.py:_apply_guard`'s own comment on the union).
         guard_trimmed=any(leg.match.guard_trimmed for leg in legs),
+        guard_bought=any(leg.match.guard_bought for leg in legs),
         live_moved=any(leg.match.live_moved for leg in legs),
     )
 
