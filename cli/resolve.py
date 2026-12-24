@@ -832,7 +832,7 @@ def _copies_out(
     live figure it was built on, per SKU.
 
     `bought` IS `bought_copies`' ANSWER. A caller that will offer copies for sale passes it, so a
-    copy bought since the last send does not stand in the claim as well as in `bought`.
+    copy bought out of the claim does not stand in the claim as well as in `bought`.
 
     THE CEILING IS PHYSICAL, AND IT IS WHAT CORRECTS A STUCK `pushed`. `Listing.held` is a
     claim this Mac made when it wrote a CSV; `cli/cmd_reconcile.py` is the only thing that
@@ -1050,10 +1050,11 @@ def _out_for(
         )
     # A COPY BOUGHT AND NOT YET PULLED HAS LEFT THE CLAIM AS A SOLD ONE HAS: it is counted off
     # beside this figure (`sendguard.unsent`), so it may not stand in the claim too. ONLY AN ORDER
-    # PLACED SINCE THE LAST COPIES WENT OUT CAN HAVE BOUGHT ONE OF THEM. An older order, or no time
-    # to compare, leaves the claim whole, so copies not yet seen live stay counted as out.
+    # PLACED SINCE THE CLAIM'S OLDEST SEND CAN HAVE BOUGHT ONE OF ITS COPIES (`Listing.claim_since`).
+    # An older order, or no time to compare, leaves the claim whole, so copies not yet seen live
+    # stay counted as out.
     if bought and entry is not None:
-        sold += bought.placed_since(entry.pushed_at)
+        sold += bought.placed_since(entry.claim_since)
     return max(live, claim - sold), live
 
 

@@ -1221,8 +1221,8 @@ class Listing:
     live: int = 0
     at: Optional[str] = None
     staged_at: Optional[str] = None
-    # WHEN COPIES LAST WENT OUT IN A FILE (`push`). A copy bought by an order placed since then
-    # comes off the claim (`cli/resolve.py:_out_for`). None is a row with no time to compare.
+    # WHEN THE OLDEST SEND STILL COUNTED IN THE CLAIM WENT OUT IN A FILE (`push`). None is a row
+    # with no send stamped. `claim_since` is what reads it.
     pushed_at: Optional[str] = None
     # WHEN THE `live` READING WAS TAKEN — not when this record was touched. The export
     # file's mtime for `join` and `reconcile --live` (a fetch's mtime is its fetch time, an
@@ -1642,11 +1642,22 @@ class Listing:
 
     def push(self, copies: int) -> int:
         """`copies` more go out in a file for TCGplayer. The one writer of `pushed_at`: an undo
-        that puts a claim back uses `bump`, which leaves the stamp as it was."""
+        that puts a claim back uses `bump`, which leaves the stamp as it was.
+
+        ONLY A SEND THAT STARTS A CLAIM STAMPS IT. An order placed between two sends can have
+        bought a copy of the first, so a claim that already holds copies keeps its stamp, or its
+        lack of one."""
+        starts = self.held == 0
         value = self.bump(PUSHED, copies)
-        if copies > 0:
+        if copies > 0 and starts:
             self.pushed_at = self.at
         return value
+
+    @property
+    def claim_since(self) -> Optional[str]:
+        """The earliest time an order can have bought a copy of the claim: `pushed_at`, or for a
+        claim with no stamp the first time the SKU was seen live. None is no such time."""
+        return self.pushed_at or self.first_seen_live
 
     def release(self, budget: int) -> Dict[str, int]:
         """Give up at most `budget` copies TCGplayer is believed to hold. Returns what went.
