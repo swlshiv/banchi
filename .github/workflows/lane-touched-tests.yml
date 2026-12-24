@@ -40,22 +40,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
 
-      # Six runners at most, and whole files only: `try.yml` takes spec paths and no `--shard` flag.
+      # The pick and its packing are `draft-shards` of the shard planner, where a self-test can reach them.
       - name: Pick the edited browser specs
         id: specs
-        run: |
-          set -euo pipefail
-          picked="$(git diff --name-only --no-renames --diff-filter=d HEAD^1 HEAD -- ':(glob)app/tests/*.spec.ts')"
-          shards=()
-          if [ -n "$picked" ]; then
-            mapfile -t specs <<< "$picked"
-            runners=$(( ${#specs[@]} < 6 ? ${#specs[@]} : 6 ))
-            for ((n = 1; n <= runners; n++)); do
-              files="$(python3 scripts/browser-scope.py shard --whole "$n" "$runners" "${specs[@]}")"
-              if [ -n "$files" ]; then shards+=("${files//app\/tests\//tests/}"); fi
-            done
-          fi
-          echo "shards=$(jq -cn '$ARGS.positional' --args "${shards[@]}")" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/browser-scope.py draft-shards
 
   # THE EDITED UNIT FILES AND HARNESS MODULES. The action picks them, installs what they need and runs them. No `npm ci` here: the
   # action links its own `app/node_modules`, and refuses one that is already there.
@@ -97,7 +85,7 @@ jobs:
       fail-fast: false
       matrix:
         specs: ${{ fromJSON(needs.pick.outputs.shards) }}
-    uses: ./.github/workflows/try.yml
+    uses: $/.github/workflows/try.yml
     with:
       specs: ${{ matrix.specs }}
 

@@ -1,5 +1,7 @@
-# ONE SUITE ON ONE BRANCH, for a quick red or green. It gates nothing and writes nothing.
-# `checks.yml` stays the proof before a merge: no check a merge needs reads this workflow.
+# ONE SUITE ON ONE BRANCH, for a quick red or green. It writes nothing.
+# `checks.yml` stays the proof before a merge, and no required check reads this workflow. Its red still counts: the merge tool
+# refuses a head that holds any red check or run, required or not. That covers a run started by hand and a job that
+# `lane-touched-tests.yml` calls here.
 # A person starts it by hand, and `lane-touched-tests.yml` calls it with the specs a draft edits.
 #
 #   gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='undo'
@@ -10,7 +12,7 @@
 # before anything else runs when it holds a character it does not need.
 #
 # THE BROWSER JOB DOES NOT INSTALL THE DEJAVU FONTS that `design-check` in `checks.yml` installs, so a
-# width or stability case can differ here from the full run. The full run is the proof.
+# width or stability case can differ here from the full run. A green full run does not clear a red from here.
 
 name: try
 
