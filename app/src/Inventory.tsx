@@ -801,7 +801,6 @@ function InventoryWalk({
      has, and it reaches this receipt whatever was written since. */
   const keepUndo = useCallback(
     (receipt: Receipt, failure: Failure, title: string, body?: string) => {
-      dropUndoFailure(receipt.key)
       const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body, action: { label: 'Try Again', onPress: () => doUndoRef.current(receipt, true) } })
       undoFailures.current.set(receipt.key, id)
     },
