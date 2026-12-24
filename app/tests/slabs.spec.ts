@@ -932,8 +932,9 @@ test('a slabs read that gets no answer says it could not read, never that nothin
   await expect(page.locator('body'), 'a read says that nothing was saved').not.toContainText('Nothing was saved')
 
   down = false
-  await expect(retryButtons(page), 'a dropped list read offers no retry').toBeVisible()
-  await retryButtons(page).click()
+  const again = page.getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again, 'a dropped list read offers no button named Try Again').toBeVisible()
+  await again.click()
   await expect(dataRows(page), 'the retry did not draw the list').toHaveCount(5)
 })
 
@@ -949,8 +950,8 @@ test('a dropped slab sheet read offers a retry, and the press draws the slab', a
   const sheet = page.getByRole('dialog', { name: LABEL.terapagos, exact: true })
   await expect(sheet.locator('.bn-notice').filter({ hasText: 'The slab could not be read.' }), 'the dropped sheet read drew no notice').toBeVisible()
   down = false
-  const again = sheet.getByRole('button', { name: /retry|try again/i })
-  await expect(again, 'a dropped sheet read offers no retry').toBeVisible()
+  const again = sheet.getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again, 'a dropped sheet read offers no button named Try Again').toBeVisible()
   await again.click()
   await expect(sheet.getByText('PSA 8', { exact: true }), 'the retry did not draw the slab').toBeVisible()
 })
