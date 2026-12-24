@@ -509,6 +509,25 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
         )
         checks.ok("skipped" not in note, "6. and it drops the skip note too", json.dumps(note.get("skipped")))
 
+    with world(checks) as w:
+        # a press turned away while another holds the lock, and that holder ends before the press reads
+        with pricerefresh.refresh_lock():
+            attempt(checks, "7. a turned-away press does not raise out of its worker", lambda: pipeline_routes._refresh_worker(None))
+            pricerefresh.drop_skip()
+        state = pipeline_routes.do_prices_refresh_state()
+        checks.equal(
+            (state.get("skipped") or {}).get("message"), pipeline_routes.SKIPPED_SENTENCE,
+            "7. a turned-away press reads its skip after the lock holder dropped the note",
+        )
+        real_steps = pipeline_routes._prices_refresh_steps
+        pipeline_routes._prices_refresh_steps = lambda *_args: {"ok": True}
+        try:
+            attempt(checks, "7. the next press runs", lambda: pipeline_routes._refresh_worker(None))
+        finally:
+            pipeline_routes._prices_refresh_steps = real_steps
+        state = pipeline_routes.do_prices_refresh_state()
+        checks.ok("skipped" not in state, "7. a press that ran answers no skip", json.dumps(state.get("skipped")))
+
 
 # ------------------------------------------------------------- the reading, and the daily job
 
