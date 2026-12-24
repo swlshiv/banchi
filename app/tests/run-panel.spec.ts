@@ -1066,12 +1066,19 @@ for (const line of [
     over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: true },
     says: '5 cards read, 3 still out. The send was not confirmed',
   },
+  {
+    run: 'with a card whose read failed',
+    over: { counts: { cards_read: 2, cards_failed: 1, cards_out: 1 }, photographed: null },
+    says: '2 cards read, 1 with no usable answer, 1 still out',
+    row: '2 of 4 read',
+  },
 ]) {
   test(`the step line of an open run ${line.run} says what still comes`, async ({ page }) => {
     const fields = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], usage: {}, ...line.over }
     await open(page, { runs: [runRow(fields)], detail: fields })
     await openRun(page)
-    await expect(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(line.says)
+    await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(line.says)
+    if ('row' in line) await expect.soft(page.locator('.run-row'), 'the failed card is one of the run’s').toContainText(line.row ?? '')
   })
 }
 
@@ -1981,16 +1988,37 @@ for (const [name, state] of [
   })
 }
 
-test('a press that died before sending reads failed, never waiting', async ({ page }) => {
-  const why = 'No key is set on this Mac.'
-  const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {} }
-  await open(page, { runs: [runRow(died)], detail: died })
-  const row = page.locator('.run-row').first()
-  await expect(row).toContainText(/failed/i)
-  await expect(row).not.toContainText(/pending|unknown|matching/i)
-  await openRun(page)
-  await expect(page.locator('.runs-detail-panel')).toContainText(why)
-})
+for (const at of [
+  { waiting: 'not known', to_identify: null },
+  { waiting: 'two', to_identify: ['9/1', '9/2'] },
+  { waiting: 'none', to_identify: [] },
+]) {
+  test(`a press that died before sending reads failed, never waiting, with cards waiting ${at.waiting}`, async ({ page }) => {
+    const why = 'No key is set on this Mac.'
+    const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {}, to_identify: at.to_identify }
+    const wire = await open(page, { runs: [runRow(died)], detail: died })
+    const row = page.locator('.run-row').first()
+    await expect(row).toContainText(/failed/i)
+    await expect(row).not.toContainText(/pending|unknown|matching/i)
+    await openRun(page)
+    const panel = page.locator('.runs-detail-panel')
+    const again = panel.getByRole('button', { name: 'Identify Again' })
+    if (at.to_identify === null) {
+      await expect(panel).toContainText(why)
+      await expect(again).toHaveCount(1)
+    } else if (at.to_identify.length === 0) {
+      await expect.soft(panel).toContainText('None of this run’s cards waits for a read now. There is nothing to identify again.')
+      await expect(again).toHaveCount(0)
+    } else {
+      await again.click()
+      await expect(page.locator('.runs-composer-note'), 'the composer opens on everything').toContainText('2 cards of this run in Box 9')
+      await expect(page.locator('.run-quote')).toBeVisible()
+      await page.locator('.run-button-money').click()
+      await expect.poll(() => wire.some((call) => call.path === '/pipeline/identify')).toBe(true)
+      expect((wire.find((call) => call.path === '/pipeline/identify')?.body as Record<string, unknown>).keys).toEqual(at.to_identify)
+    }
+  })
+}
 
 /* Every state a sent, unfinished run draws. `collect` is what its one button does there. */
 const WAITING = { ...CUT_OFF, batched: 2, unsent: 0, answers_pending: true, collectable: true }
@@ -2124,6 +2152,30 @@ for (const state of [
     collect: 'hidden',
     again: 'none',
   },
+  /* Past the keeping time with answers saved, the server offers a finish, which fetches nothing. */
+  {
+    name: 'expired with saved answers that can be finished',
+    over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 3 }, claim_held: false, collectable: true },
+    says: /^The answers for 5 cards are saved\. 3 cards were sent more than 29 days ago, and their answers are no longer kept\. Finish This Run keeps the saved answers\. It sends nothing new and costs nothing\. The other 3 go back to waiting\.$/,
+    collect: 'hidden',
+    again: 'none',
+    finish: true,
+  },
+  /* A later read took every card of the run, so nothing asks to identify them again. */
+  {
+    name: 'expired with every card read since',
+    over: { answers_expired: true, claim_held: false, to_identify: [] },
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. None of this run’s cards waits for a read now\.$/,
+    collect: 'hidden',
+    again: 'none',
+  },
+  {
+    name: 'expired with saved answers and the other cards read since',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unsent: 1, claim_held: false, collectable: false, to_identify: [] },
+    says: /^The answers for 5 cards are saved\. 1 card was never sent\. None of this run’s cards waits for a read now\.$/,
+    collect: 'hidden',
+    again: 'none',
+  },
   { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
 ] as const) {
   test(`a sent run in the ${state.name} state says what became of it`, async ({ page }) => {
@@ -2136,6 +2188,14 @@ for (const state of [
     if (state.collect === 'hidden') await expect(collect).toHaveCount(0)
     else if (state.collect === 'busy') await expect(collect).toBeDisabled()
     else await expect(collect).toBeEnabled()
+    if ('finish' in state) {
+      await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) =>
+        route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(runRow(fields)) }),
+      )
+      const asked = page.waitForRequest(/\/collect$/)
+      await panel.getByRole('button', { name: 'Finish This Run' }).click()
+      expect((await asked).postDataJSON()).toEqual({ confirm: true })
+    }
     if (!('again' in state)) return
     const again = panel.getByRole('button', { name: 'Identify Again' })
     if (state.again === 'none') {
@@ -2213,15 +2273,24 @@ for (const at of [
     cards: 1,
     says: `${UNSURE}press Identify Again. If it is there, do not identify this card again.`,
   },
+  {
+    name: 'once a later read took the card',
+    held: false,
+    cards: 1,
+    to_identify: [] as string[],
+    says: 'The send was not confirmed. None of this run’s cards waits for a read now. The Anthropic console shows whether that send was billed.',
+  },
 ]) {
   test(`an unconfirmed send draws the Identify Again button that its sentence names, ${at.name}`, async ({ page }) => {
-    const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: at.cards, claim_held: at.held, usage: {} }
+    const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: at.cards, claim_held: at.held, usage: {}, to_identify: at.to_identify }
     await open(page, { runs: [runRow(unsure)], detail: unsure })
     await openRun(page)
     const panel = page.locator('.runs-detail-panel')
     await expect(panel.getByText(at.says, { exact: true }).filter({ visible: true })).toHaveCount(1)
     const again = panel.getByRole('button', { name: 'Identify Again' })
-    if (at.held) {
+    if ('to_identify' in at) {
+      await expect(again).toHaveCount(0)
+    } else if (at.held) {
       await expect(again).toBeDisabled()
     } else {
       await again.click()
@@ -3798,11 +3867,13 @@ for (const failed of [
   { how: 'a lost reply', fault: 'lost' as const, mayHaveWritten: true },
   { how: 'a 500', fault: 500, mayHaveWritten: true },
   { how: 'a 409', fault: 409, mayHaveWritten: false },
+  { how: 'a command that stopped with no reason', answer: { ...RESCUE_CHECK, ok: false, exit_code: 1, reason: null }, mayHaveWritten: true },
 ]) {
   test(`rebind: after ${failed.how}, the notice says only what is known about the write`, async ({ page }) => {
     const wire: Wire[] = []
     await open(page, { detail: { box_former: true, box_bid: 1 } })
-    await rescueStub(page, wire, [RESCUE_CHECK, { fault: failed.fault }, { ...RESCUE_CHECK, already_rescued: 'box3-rescue-01' }])
+    const second = 'answer' in failed ? failed.answer : { fault: failed.fault }
+    await rescueStub(page, wire, [RESCUE_CHECK, second, { ...RESCUE_CHECK, already_rescued: 'box3-rescue-01' }])
     await openRun(page)
     await page.getByRole('button', { name: 'Rebind' }).click()
 
@@ -3818,25 +3889,32 @@ for (const failed of [
     }
     await expect(notice).toBeVisible()
     await expect.soft(notice, 'a write with no answer is said to have written nothing').not.toContainText('nothing was written')
+    await expect.soft(notice, 'a write that may have landed is said not to have run').not.toContainText('did not run')
     await expect.soft(notice).toContainText('The store did not confirm the rebind')
+    if ('answer' in failed) await expect.soft(notice).toContainText('Look for a new run in the list before you press Rebind these cards again.')
     await rebind.click()
     await expect(sheet.getByText(/Already rebound —/), 'the second press does not find the run that was written').toBeVisible()
   })
 }
 
 /* The free check writes nothing and knows nothing of an earlier rebind, which may have landed. */
-test('rebind: a check that fails says the check did not run, and nothing about a rebind', async ({ page }) => {
-  const wire: Wire[] = []
-  await open(page, { detail: { box_former: true, box_bid: 1 } })
-  await rescueStub(page, wire, [{ fault: 500 }])
-  await openRun(page)
-  await page.getByRole('button', { name: 'Rebind' }).click()
+for (const check of [
+  { how: 'fails', answer: { fault: 500 }, says: 'The check did not run' },
+  { how: 'stops with no reason', answer: { ...RESCUE_CHECK, ok: false, exit_code: 1, reason: null }, says: 'The check did not finish' },
+]) {
+  test(`rebind: a check that ${check.how} speaks of the check, and nothing about a rebind`, async ({ page }) => {
+    const wire: Wire[] = []
+    await open(page, { detail: { box_former: true, box_bid: 1 } })
+    await rescueStub(page, wire, [check.answer])
+    await openRun(page)
+    await page.getByRole('button', { name: 'Rebind' }).click()
 
-  const notice = page.locator('.rescue-sheet .bn-notice')
-  await expect(notice).toBeVisible()
-  await expect.soft(notice, 'a failed check speaks of a rebind that did not run').not.toContainText(/rebind did not run|nothing was written/)
-  await expect(notice).toContainText('The check did not run')
-})
+    const notice = page.locator('.rescue-sheet .bn-notice')
+    await expect(notice).toBeVisible()
+    await expect.soft(notice, 'a failed check speaks of a rebind that did not run').not.toContainText(/rebind did not run|nothing was written/i)
+    await expect(notice).toContainText(check.says)
+  })
+}
 
 /* THE SAME FOR A RELEASE: only a refusal says that the claim was not released. */
 for (const failed of [
@@ -3845,7 +3923,8 @@ for (const failed of [
   { how: 'a 409', fault: 409, mayHaveReleased: false },
 ]) {
   test(`release: after ${failed.how}, the toast says only what is known about the claim`, async ({ page }) => {
-    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
+    /* A claim with no run has no name on screen but its row's: the card count and the start time. */
+    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: null })] })
     await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => answerFault(route, { fault: failed.fault }))
     await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
@@ -3860,6 +3939,25 @@ for (const failed of [
       /was not released|nothing was written/,
     )
     await expect(said).toContainText('The store did not confirm the release')
+    const named = /[Tt]he send of 3 cards \(started [^)]+\)/
+    await expect.soft(said, 'the message does not name the send as its row does').toContainText(named)
+    await expect.soft(said, 'the message names a receipt the row never shows').not.toContainText('sub-')
+    await expect.soft(said).toContainText('If its row is gone, those cards are no longer held.')
+
+    /* THE SECOND PRESS IS ANSWERED: released by it, or already released by the first. */
+    const released = failed.fault === 'lost'
+    await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ receipt: 'sub-20260912T090000-aaaaaa', run: null, released, cards: released ? 3 : 0, claims: [] }),
+      }),
+    )
+    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+    const answered = said.filter({ hasText: released ? 'Released 3 cards' : 'was already released' })
+    await expect.soft(answered, 'the answered press does not name the send').toContainText(named)
+    await expect(said.filter({ hasText: 'did not confirm the release' }), 'the old message stays beside the answer').toHaveCount(0)
   })
 }
 
@@ -3982,7 +4080,11 @@ test('a finished reading is matched with nobody pressing anything', async ({ pag
   await expect(page.locator('.run-row').first()).toContainText('Matching')
 })
 
-test('a match that stopped is the run\'s next step, with one door, and is not asked again by itself', async ({
+for (const at of [
+  { read: 'finished', over: {} },
+  { read: 'still open', over: { phase: 'identify', collected: false, batch_ids: ['msgbatch_a'], counts: { cards_read: 1, cards_out: 1 }, usage: {} } },
+]) {
+test(`a match that stopped is the run's next step, with one door, and is not asked again by itself, its read ${at.read}`, async ({
   page,
 }) => {
   const problem = {
@@ -3991,13 +4093,14 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
     step: 'fetch',
   }
   const wire = await open(page, {
-    runs: [runRow({ match_problem: problem })],
-    detail: { match_problem: problem },
+    runs: [runRow({ ...at.over, match_problem: problem })],
+    detail: { ...at.over, match_problem: problem },
     match: () => ({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }),
   })
-  /* THE PILL SAYS WHAT IS IN THE WAY, in two words. */
-  await expect(page.locator('.run-row').first()).toContainText('Needs sets')
+  /* THE PILL SAYS WHAT IS IN THE WAY, in two words. An open read's pill counts its cards instead. */
+  if (at.read === 'finished') await expect(page.locator('.run-row').first()).toContainText('Needs sets')
   await openRun(page)
+  if (at.read !== 'finished') await identifyStep(page)
   const notice = page.locator('.run-match-problem')
   await expect(notice).toContainText('Some cards need a set before they can be matched.')
   /* A PROBLEM THAT STANDS IS NOT ASKED AGAIN WITHOUT A PRESS: TCGplayer is asked nothing. */
@@ -4006,6 +4109,7 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
   await expect.poll(() => matchPosts(wire).length).toBe(1)
   expect(matchPosts(wire)[0]?.body).toEqual({ retry: true })
 })
+}
 
 test('a Try again on a stopped match counts as a match that is out, on Home too', async ({ page }) => {
   let release!: () => void
@@ -4973,6 +5077,34 @@ test('a joined free run settles what neither queue holds: second-look total less
   )
 })
 
+for (const at of [
+  {
+    name: 'one card never sent',
+    over: { manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3), not_sent: ['9/3'] } },
+    says: 'Matched 30 cards free. 2 cards got a second look from the paid read, waiting to be matched. 1 more has no second look yet.',
+  },
+  {
+    name: 'every card given back unanswered',
+    over: { manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(2), left_waiting: ['9/1', '9/2'] } },
+    says: 'Matched 30 cards free. 2 cards have no second look yet.',
+  },
+  {
+    name: 'a held card never sent, once joined',
+    over: {
+      joined: true,
+      counts: joinedCounts({ held: 1, main: 1, parked: 0, out: 1 }),
+      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3), not_sent: ['9/3'] },
+    },
+    says: 'Matched 30 cards free. 2 cards got a second look from the paid read: 2 to review. 1 more has no second look yet.',
+  },
+]) {
+  test(`a free run counts apart the cards with no second look, ${at.name}`, async ({ page }) => {
+    await open(page, { detail: at.over })
+    await openFreeRun(page)
+    await expect(page.locator('.runs-detail-panel span.bn-muted', { hasText: 'no second look' })).toHaveText(at.says)
+  })
+}
+
 test('a joined free run whose join wrote no second-look counts ends at the paid read', async ({ page }) => {
   await open(page, {
     detail: {
@@ -5440,7 +5572,7 @@ for (const late of [
 
 /** Submission records the store cannot read, answered as the server answers them: a release takes the row off the
  *  list and a restore puts it back. -> the writes the page sent. */
-async function stuckRecords(page: Page, holders: boolean[]) {
+async function stuckRecords(page: Page, holders: boolean[], lost: readonly string[] = []) {
   const rows = holders.map((holder_alive, at) => ({ key: `bad-${at + 1}`, run: null, started_at: '2026-09-12T09:00:00+00:00', holder_alive }))
   const gone = new Set<string>()
   const writes: { path: string; body: unknown }[] = []
@@ -5453,6 +5585,8 @@ async function stuckRecords(page: Page, holders: boolean[]) {
     writes.push({ path: `${key}/${verb}`, body: route.request().postDataJSON() })
     if (verb === 'release') gone.add(key ?? '')
     else gone.delete(key ?? '')
+    /* A lost reply: the write landed, and its answer never arrives. */
+    if (lost.includes(verb ?? '')) return route.abort('connectionreset')
     return route.fulfill({ status: 200, contentType: 'application/json', body: answer() })
   })
   await page.reload()
@@ -5479,6 +5613,27 @@ test('an unreadable send record is released on a confirm, put back by Undo, and 
   await expect.soft(panel.getByRole('button', { name: 'Release this record' }), 'the record is back').toHaveCount(1)
   await expect.soft(heading).toHaveText('A send is stuck')
   expect(writes.map((write) => write.path), 'Undo restores the record').toEqual(['bad-1/release', 'bad-1/restore'])
+})
+
+test('a release with no answer that landed still offers Undo', async ({ page }) => {
+  const writes = await stuckRecords(page, [false], ['release'])
+  const panel = page.locator('.claims')
+  await panel.getByRole('button', { name: 'Release this record' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => writes.map((write) => write.path)).toEqual(['bad-1/release', 'bad-1/restore'])
+})
+
+test('an Undo with no answer that landed shows the record it put back', async ({ page }) => {
+  await stuckRecords(page, [false], ['restore'])
+  const panel = page.locator('.claims')
+  await releaseFirstRecord(page)
+  await panel.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
+  await expect.soft(panel.getByRole('button', { name: 'Release this record' }), 'the restored record is hidden').toHaveCount(1)
+  await expect.soft(panel.locator('#claims-heading'), 'sending is called open while it is refused').toHaveText('A send is stuck')
+  await expect.soft(panel.getByRole('button', { name: 'Undo' }), 'Undo stays for a record that is listed').toHaveCount(0)
 })
 
 test('releasing one of two unreadable records does not say sending is open', async ({ page }) => {
