@@ -557,10 +557,15 @@ def real_kit_file_reaches_copy_rules_by_directory_read() -> None:
 
 @case
 def real_mjs_script_run_by_subprocess_reaches_tab_title() -> None:
-    """Class 3 in TypeScript: tab-title.unit.ts runs scripts/kit-adoption.mjs by a literal path in argv."""
+    """Class 3 in TypeScript: tab-title.unit.ts imports routeTable.ts, which runs scripts/kit-adoption.mjs by a literal
+    path in argv."""
     CURRENT[0] = "real_mjs_script_run_by_subprocess_reaches_tab_title"
-    if not expect("'scripts/kit-adoption.mjs'" in (ROOT / "app/tests/unit/tab-title.unit.ts").read_text(encoding="utf-8"),
-                  "scope: tab-title.unit.ts no longer runs scripts/kit-adoption.mjs") or not require_selector():
+    if not all([
+        expect("from '../routeTable'" in (ROOT / "app/tests/unit/tab-title.unit.ts").read_text(encoding="utf-8"),
+               "scope: tab-title.unit.ts no longer imports routeTable"),
+        expect("'scripts/kit-adoption.mjs'" in (ROOT / "app/tests/routeTable.ts").read_text(encoding="utf-8"),
+               "scope: routeTable.ts no longer runs scripts/kit-adoption.mjs"),
+    ]) or not require_selector():
         return
     code, lines, _ = run_selector(["scripts/kit-adoption.mjs"], ROOT)
     if code is None:
