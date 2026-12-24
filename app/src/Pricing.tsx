@@ -1535,10 +1535,21 @@ export function Pricing() {
   /* THE PRICES THE OWNER TYPED ON THIS WORKLIST, THIS VISIT (round 6). Only these may ride a send
      as a price change. Remembered nowhere, and spent by a send. */
   const [typedHere, setTypedHere] = useState<ReadonlySet<string>>(() => new Set())
+  /* THE MARKS A CLEAR TOOK, by the clear's id, so its Restore or Undo puts them back as they were. */
+  const typedCleared = useRef(new Map<string, readonly string[]>())
+  const forgetTyped = useCallback(() => {
+    setTypedHere(new Set())
+    typedCleared.current.clear()
+  }, [])
+  const retype = useCallback((clear: string | undefined, restored: readonly string[]) => {
+    const taken = typedCleared.current.get(clear ?? '')
+    if (taken === undefined) return
+    setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.includes(sku))]))
+  }, [])
 
   const afterSend = useCallback(() => {
     clearAsked()
-    setTypedHere(new Set())
+    forgetTyped()
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */
     setListedTyped({})
@@ -1546,7 +1557,7 @@ export function Pricing() {
     setTicks({})
     setListedTicks({})
     reload()
-  }, [clearAsked, reload])
+  }, [clearAsked, reload, forgetTyped])
 
   /** Write one or more answers as ONE undo entry (UN-12), pushing each one's previous value —
    *  including its ABSENCE — onto the undo stack together. Returns the entry's own id
@@ -1669,8 +1680,8 @@ export function Pricing() {
   }, [sheet])
   /* A NEW READ STARTS A NEW VISIT: what was typed over another read is not typed over this one. */
   useEffect(() => {
-    setTypedHere(new Set())
-  }, [stamp])
+    forgetTyped()
+  }, [stamp, forgetTyped])
 
 
   /** The tick pressed this visit that still stands: the same suggested figure in the same group. An untick stands until
@@ -2048,7 +2059,7 @@ export function Pricing() {
           setSentOuts((all) => new Map(all).set(stamp, count))
           setFilesWritten((all) => without(all, stamp))
           /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */
-          if (markdownInHash() === stamp) setTypedHere(new Set())
+          if (markdownInHash() === stamp) forgetTyped()
           reloadLatest.current()
           toast({ kind: 'ok', title: `${count} ${count === 1 ? 'price is' : 'prices are'} live` })
         } else if (result.wrote && markdownInHash() === stamp) {
@@ -2073,7 +2084,7 @@ export function Pricing() {
         setPush('idle')
       }
     })()
-  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent])
+  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent, forgetTyped])
 
   /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
   useEffect(() => {
@@ -2102,9 +2113,9 @@ export function Pricing() {
     }
     const live = ended.filter(({ outcome }) => outcome === 'live')
     /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */
-    if (live.some(({ hold }) => hold.stamp === stamp && hold.carried)) setTypedHere(new Set())
+    if (live.some(({ hold }) => hold.stamp === stamp && hold.carried)) forgetTyped()
     if (live.length > 0) void load(picked, hashStamp)
-  }, [holds, sends, stamp, load, picked, hashStamp])
+  }, [holds, sends, stamp, load, picked, hashStamp, forgetTyped])
 
   const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
   const sendHeld = sendHold !== null
@@ -2462,8 +2473,8 @@ export function Pricing() {
       ? [{ head: titleCase('Kept off', true), lede: 'Not in this send. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
-          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and newly typed prices go with the next send. Untick a row to keep its live price.', rows: suggested },
-          { head: titleCase('Going at the rule', true), lede: 'These go at your rule, at the floor, or at a price you typed.', rows: ready },
+          { head: titleCase('Suggested changes', true), lede: 'Ticked rows, and prices typed on this visit, go with the next send.', rows: suggested },
+          { head: titleCase('Going at the rule', true), lede: 'These go at your rule or the floor, unless you typed a price.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
@@ -3312,6 +3323,7 @@ export function Pricing() {
       takeRevision(held.revision)
       savedBook.current = held.corpus
       setBook(held.corpus)
+      retype(clear.id, back.restored)
       setClearable(held.clearable ?? null)
       for (const sku of back.restored) {
         const input = inputs.current.get(sku)
@@ -3338,7 +3350,7 @@ export function Pricing() {
           : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: trouble.message },
       )
     }
-  }, [takeRevision, listed, fieldFollows])
+  }, [takeRevision, listed, fieldFollows, retype])
 
   /** A clear landed: drop those answers, clear the fields, re-read, and offer the way back. */
   const onCleared = useCallback(
@@ -3352,6 +3364,9 @@ export function Pricing() {
         savedBook.current = next
         setBook(next)
       }
+      /* A CLEARED PRICE IS NO LONGER A TYPED ONE, so an offered row takes its offer back (`offerOf`). */
+      typedCleared.current.set(result.clear_id ?? '', gone.filter((sku) => typedHere.has(sku)))
+      setTypedHere((held) => new Set([...held].filter((sku) => !(sku in result.cleared))))
       takeRevision(result.revision)
       for (const sku of gone) {
         const input = inputs.current.get(sku)
@@ -3385,6 +3400,7 @@ export function Pricing() {
                   savedBook.current = next
                   setBook(next)
                 }
+                retype(result.clear_id, back.restored)
                 for (const sku of back.restored) {
                   const input = inputs.current.get(sku)
                   const was = result.cleared[sku]
@@ -3406,7 +3422,7 @@ export function Pricing() {
         },
       })
     },
-    [takeRevision, listed, fieldFollows],
+    [takeRevision, listed, fieldFollows, typedHere, retype],
   )
 
   const activePreset = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis) ?? null
