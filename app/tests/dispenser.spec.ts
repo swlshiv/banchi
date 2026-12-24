@@ -277,8 +277,14 @@ async function held(page: Page, failIf: (post: number) => boolean, setup?: () =>
 
 test('R1: Retry saving sends card 1 then card 2, in order, each once, and the notice clears', async ({ page }) => {
   const wire = await held(page, (n) => n <= 2)
+  // A third card passes under the stop, which draws no banner over a held photo in motion mode.
+  await sceneTo(page, CARD)
+  await expect(page.locator('.capture-motion-hud')).toContainText('dropped 1')
   await page.getByRole('button', { name: 'Retry saving' }).click()
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(4)
+  await expect(page.locator('.capture-stage-warn'), 'Retry saving lost the count of the card that passed').toContainText(
+    '1 card passed',
+  )
   await page.waitForTimeout(1_500) // keep: a stray extra POST gets time to show
   expect(wire.events()).toEqual([
     'sent:1', 'answered:1', 'sent:2', 'answered:2', 'sent:3', 'answered:3', 'sent:4', 'answered:4',
@@ -809,6 +815,14 @@ test('a lost card ahead of the S, with one behind it: both lines put the lost ca
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
   const note = page.locator('.capture-section-note')
   await expect(note).toContainText('The next card was not saved. Capture it after that S.')
+  // Under the stop the banner is the one count. The lost card passed in front of the S, so it is not behind it.
+  const stop = page.locator('.capture-halt')
+  await expect(stop.locator('.capture-halt-count')).toContainText('do what the note under Section says')
+  await stop.getByRole('button', { name: 'Use the last section' }).click()
+  await expect(stop).toHaveCount(0)
+  await expect(note, 'the answered stop counts the lost card behind the S').toContainText(
+    'The next card was not saved. Capture it after that S.',
+  )
   const warn = page.locator('.capture-stage-warn')
   await expect(warn).toContainText('Do what the note under Section says')
   await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press S again first')

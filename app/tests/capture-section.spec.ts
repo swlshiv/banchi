@@ -2534,6 +2534,11 @@ test('a lost camera over a photo that cannot be sent offers Close and names no r
   })
   await expect(halted(page)).toContainText('the camera stopped sending video')
   await expect.soft(halted(page).getByRole('button', { name: 'Close', exact: true }), 'Close waits for a camera it does not need').toBeEnabled()
+  const middle = async (name: string) => {
+    const box = (await halted(page).getByRole('button', { name, exact: true }).boundingBox())!
+    return box.x + box.width / 2
+  }
+  expect.soft(Math.abs((await middle('Close')) - (await middle('Reopen the camera'))), 'Close is off center under Reopen').toBeLessThan(1)
   await halted(page).getByRole('button', { name: 'Reopen the camera' }).click()
   await expect(halted(page).locator('.capture-resume-go')).toBeEnabled()
   await injectScene(page)
@@ -3069,6 +3074,7 @@ test('a second S refused because the section moved stops for the card behind the
   await expect(passedLine(page), 'the stop and the note ask for two orders').toContainText(
     '2 cards passed and were not saved. Set them aside. After you resume, do what the note under Section says, then feed them again.',
   )
+  await expect(sectionNoteLine(page), 'the note counts fewer cards than the stop over it').toContainText('2 cards were not saved')
   // At 820 the banner lies over the viewfinder's warning, so it is the only count he can read.
   await setViewport(page, { width: 820, height: 1180 })
   await expect.soft(stageWarn(page), 'a second warning is drawn under the stop').toHaveCount(0)
