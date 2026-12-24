@@ -2431,7 +2431,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       if (describeFailure(err).code === PULL_NOT_RECORDED) {
         toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${place} holds it, from somewhere else.` })
         forgetPull(target.cid)
-        /* THE LEDGER NO LONGER HELD THE PULL, so this undo moved nothing: the walk's figure stays what the store said. */
+        /* THE LEDGER NO LONGER HELD THE PULL, so this undo moved nothing: the walk's figure stays what the store said, and the
+           walk reads the store again, because the copy went back without it. */
+        rereadWalk()
         return { ok: true, refreshed: [], moved: false }
       }
       /* A BODY THAT SENDS THE READER TO A CARD NAMES THE PLACE THE ROW DRAWS NOW: a later sale may have renumbered the
