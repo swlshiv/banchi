@@ -28,7 +28,9 @@ import {
   getMatchSweep,
   getStatus,
   newCaptureId,
+  noAnswerToast,
   setMatchSweep,
+  unconfirmedWrite,
   openSection,
   photoUrl,
   type PhotoRef,
@@ -1426,11 +1428,16 @@ export function CaptureScreen() {
     }
     setSweepBusy(true)
     setMatchSweep(!sweepOn)
-      .then((answer) => {
-        setSweepOn(answer.on)
-        setSweepBusy(false)
+      .then((answer) => setSweepOn(answer.on))
+      /* A FAILED PRESS SAYS SO, and the row then shows what the store holds, since a lost reply may have
+         written it. When that read fails too, the row is unread and the poll above asks again. */
+      .catch(async (err: unknown) => {
+        const held = await getMatchSweep().then((answer) => answer.on, () => null)
+        setSweepOn(held)
+        const shows = held === null ? 'The switch shows it again once the store answers.' : 'The switch shows what the store holds now.'
+        toast(noAnswerToast(err, () => unconfirmedWrite('Background Match change', shows)))
       })
-      .catch(() => setSweepBusy(false))
+      .finally(() => setSweepBusy(false))
   }
   useEffect(() => {
     if (rigTouched.current) return
@@ -3421,8 +3428,11 @@ export function CaptureScreen() {
         frame = await camera.grabFrameJpeg()
       } catch (err) {
         // A capture that produced no frame is a capture that produced no record. Same halt,
-        // different remedy — the run stops either way.
-        setHalt({ where: 'camera', ...describe(err) })
+        // different remedy — the run stops either way. No request was made: `grabFrameJpeg` throws
+        // plain Errors written for the person, and a browser's own exception is not one.
+        const own = err instanceof Error && err.name === 'Error'
+        if (!own) console.error('The camera frame could not be taken.', err)
+        setHalt({ where: 'camera', text: own ? err.message : 'The camera gave no photo. Reopen the camera, then capture.', code: null })
         return
       }
 
@@ -5008,6 +5018,8 @@ export function CaptureScreen() {
                      than "unconfirmed" and D196 forbids printing the code itself here. */
                   : (haltCodeInfo?.headline ?? 'Captures stopped — check whether that card was recorded.')}
               </h2>
+              {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. */}
+              {halt.where === 'camera' ? <p className="capture-halt-message">{halt.text}</p> : null}
               <p className="capture-halt-message">
                 {halt.where === 'camera'
                   ? 'Set aside the card at the lens and check the camera feed before you resume.'
@@ -5045,10 +5057,14 @@ export function CaptureScreen() {
           <details className="capture-halt-details">
             <summary>
               <Icon name="chevronRight" size={14} />
-              What the server said
+              {halt.where === 'camera' ? 'Details' : 'What the server said'}
             </summary>
-            <p className="capture-halt-message capture-halt-server">{halt.text}</p>
-            {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
+            {halt.where === 'camera' ? null : (
+              <>
+                <p className="capture-halt-message capture-halt-server">{halt.text}</p>
+                {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
+              </>
+            )}
             <p className="capture-halt-message capture-halt-last">
               {last === undefined ? (
                 'Nothing has been recorded in this session.'

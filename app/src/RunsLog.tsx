@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, IconButton } from './kit'
+import { toast } from './kit/toast'
 import './Runs.css'
 
 /* A COMMAND'S STDOUT, VERBATIM, in a well: a mono log that follows its tail, counts its
@@ -35,7 +36,8 @@ export function LogWell({
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     } catch {
-      /* clipboard unavailable — the text is selectable in the well */
+      /* A plain-http address has no clipboard and a browser may refuse it. A toast draws over a sheet. */
+      toast({ kind: 'refusal', title: 'The text was not copied.', body: 'Select the text in the log and copy it by hand.' })
     }
   }
 

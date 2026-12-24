@@ -468,27 +468,31 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const [rescueOpen, setRescueOpen] = useState(false)
 
   /* ---------------------------------------------------------------------- the list */
+  const announced = useRef(false)
+  /* A GOOD READ OF THE LIST ENDS THE OUTAGE: its banner goes and the next outage is announced again. A
+     refused press keeps its own banner. */
+  const showRuns = useCallback((rows: RunSummary[]) => {
+    announced.current = false
+    setRuns(rows)
+    setLoaded(true)
+    setTrouble((held) => (held !== null && held.key === 'poll' ? null : held))
+  }, [])
   const loadRuns = useCallback(async () => {
     try {
-      setRuns(await getRuns())
-      setLoaded(true)
+      showRuns(await getRuns())
     } catch (err) {
       setTrouble({ key: 'poll', failure: describeFailure(err) })
       setLoaded(true)
     }
-  }, [])
+  }, [showRuns])
 
   /* Re-read while on screen: fast while something is live, slow otherwise — `usePoll`'s own
-     live/idle pair (D207). The first failure is reported and later ones swallowed,
+     live/idle pair (D207). The first failure of an outage is reported and later ones swallowed,
      which `announced` still decides; what the shared hook adds is the pause while this tab
      is hidden and the backoff a run of failures gets, neither of which this poll had before. */
-  const announced = useRef(false)
   usePoll<RunSummary[]>({
     fn: getRuns,
-    onData: (rows) => {
-      setRuns(rows)
-      setLoaded(true)
-    },
+    onData: showRuns,
     onError: (err) => {
       if (!announced.current) setTrouble({ key: 'poll', failure: describeFailure(err) })
       announced.current = true
