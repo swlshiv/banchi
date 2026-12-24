@@ -33,6 +33,7 @@ from unittest import mock
 from harness.tests import Checks
 from harness.tests.t7 import engine_sweep
 from harness.tests.t7.common import (
+    ARTICUNO_SKU,
     FIXTURE_EXPORT,
     capture_payload,
     card_photo,
@@ -40,7 +41,7 @@ from harness.tests.t7.common import (
     quiet,
 )
 from pipeline import tcgcsv
-from identify import batch, match, prompt
+from identify import batch, match, prompt, sweep
 from server import capture_server
 from store import cache as cache_mod
 from store import clock, files, master
@@ -926,6 +927,116 @@ def check_joined_run_after_the_look(checks: Checks) -> None:
                          "3. the named card's run points at the new run")
 
 
+def _run_keys(run: Path) -> set:
+    return set((_manifest(run).get("selection") or {}).get("keys") or [])
+
+
+def check_waiting_run_is_never_left_behind(checks: Checks) -> None:
+    """A run that waits to join is joined together with the new cards. One card's own bad data takes that
+    card out alone, and a passing error sets nothing aside and leaves the same run for the next pass."""
+    from cli import resolve
+
+    checks.note("")
+    checks.note("WAITING RUN — one bad card is set aside and the rest are priced; a passing error keeps the run")
+    stale = _central(2026, 10, 21, 23, 59).timestamp()
+    fresh = _central(2026, 10, 22, 9, 0).timestamp()
+
+    def waiting_run():
+        export = _seed_export(at=stale)
+        held = [_shoot(ARTICUNO) for _ in range(3)]
+        _sweep(_results(held, {k: ARTICUNO for k in held}))
+        os.utime(export, (fresh, fresh))
+        return held, _shoot(ARTICUNO)
+
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        (first, bad, third), new = waiting_run()
+        runs_before = _sweep_runs()
+        checks.equal(len(runs_before), 1, "(precondition) one run waits to join")
+        engine_sweep._bad_claim(bad)
+        lines: list = []
+        _sweep(_results((new,), {new: ARTICUNO}), lines=lines)
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].sku for k in (first, third, new)], [ARTICUNO_SKU] * 3,
+                     "1. the run's other cards and the new one get their product")
+        checks.equal(sorted(sweep.aside()), [bad], "1. the bad card is set aside, and it alone")
+        cause = (sweep._crash_record().get("causes") or {}).get(bad) or ""
+        said = [line for line in lines if "set aside" in line]
+        checks.ok(bool(cause), "1. with its cause in the reader's record")
+        checks.ok(len(said) == 1 and bool(cause) and cause in said[0] and f"Card {bad.split('/')[1]}" in said[0],
+                  "1. and one log line names its place and the cause", f"said: {said!r}")
+        checks.equal(_sweep_runs(), runs_before, "1. no second run is opened")
+
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        held, new = waiting_run()
+        runs_before = _sweep_runs()
+        real, failed = resolve.load_from_store, []
+
+        def once(*a, **k):
+            if not failed:
+                failed.append(1)
+                raise OSError("the disk was busy")
+            return real(*a, **k)
+
+        read = _results((new,), {new: ARTICUNO})
+        with mock.patch.object(resolve, "load_from_store", once):
+            try:
+                _sweep(read, expect_code=1)
+                carried_on = None
+            except AssertionError as exc:  # `_sweep` asserts the worker's exit code
+                carried_on = str(exc)
+            checks.equal(carried_on, None, "2. a passing error stops the pass")
+            checks.equal(sweep.aside(), {}, "2. a passing error sets nothing aside")
+            checks.equal(sweep.fault(), files.plain_cause(OSError("the disk was busy")), "2. the reader pauses with the cause")
+            checks.equal(_sweep_runs(), runs_before, "2. and opens no second run")
+            _sweep(read)
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].sku for k in (*held, new)], [ARTICUNO_SKU] * 4, "2. the next pass prices every card")
+        checks.equal(_sweep_runs(), runs_before, "2. into the same run")
+
+    with isolated_home():
+        card = _shoot(ARTICUNO)
+        _seed_export()
+
+        def broken(*_a, **_k):
+            raise OSError("the disk was busy")
+
+        with mock.patch.object(resolve, "load_from_store", broken):
+            _sweep(_results((card,), {card: ARTICUNO}), expect_code=1)
+        checks.equal(_sweep_runs(), [], "3. a first join that fails leaves no run with no card behind")
+
+
+def check_each_game_has_its_own_run(checks: Checks) -> None:
+    checks.note("")
+    checks.note("ONE GAME A RUN — another game's old price list holds no card back")
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89,
+                     at=_central(2026, 10, 21, 23, 59).timestamp())
+        _seed_export(at=_central(2026, 10, 22, 9, 0).timestamp())
+        rift = [_shoot(ADAPTATRON, hint="", game="riftbound") for _ in range(2)]
+        _sweep(_results(rift, {k: ADAPTATRON for k in rift}))
+        waiting = _sweep_runs()
+        checks.equal([_manifest(r).get("joined") for r in waiting], [False], "(precondition) the Riftbound cards wait to join")
+        poke = [_shoot(ARTICUNO) for _ in range(2)]
+        _sweep(_results(poke, {k: ARTICUNO for k in poke}))
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].sku for k in poke], [ARTICUNO_SKU] * 2, "1. the Pokemon cards are joined and priced")
+        own = [r for r in _sweep_runs() if r not in waiting]
+        checks.equal([(_run_keys(r), _manifest(r).get("joined")) for r in own], [(set(poke), True)],
+                     "1. in a joined run of their own")
+        checks.equal([(_run_keys(r), _manifest(r).get("joined")) for r in waiting], [(set(rift), False)],
+                     "1. and the Riftbound run still waits, with its own cards only")
+
+    with isolated_home():
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        poke = _shoot(ARTICUNO)
+        rift = _shoot(ADAPTATRON, hint="", game="riftbound")
+        reads = _sweep(_results((poke, rift), {poke: ARTICUNO, rift: ADAPTATRON}))
+        checks.equal(reads, 1, "(precondition) the two games are read in one chunk")
+        got = sorted((sorted(_run_keys(r)), _manifest(r).get("joined")) for r in _sweep_runs())
+        checks.equal(got, sorted([([poke], True), ([rift], True)]), "2. two games in one chunk give two joined runs")
+
+
 def _join_run(run_dir: Path, export: Path) -> tuple:
     """`join <run-dir>`, the press `do_run_match` runs over a run the reader named into. Returns (exit code, say lines)."""
     from cli import __main__ as cli_entry
@@ -1032,6 +1143,8 @@ CHECKS = (
     check_export_from_earlier_day_names_only,
     check_export_from_earlier_today_prices,
     check_stale_chunk_opens_own_run,
+    check_waiting_run_is_never_left_behind,
+    check_each_game_has_its_own_run,
     check_joined_run_after_the_look,
     check_card_named_mid_join,
     check_removed_run_stays_gone,
