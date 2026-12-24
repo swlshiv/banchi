@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-23T20:00:00-06:00",
+  "context": "Goal: The Sales chart shows how your sales really ran, week by week.\nProblem (rule): You ruled that the known faults of the month chart stay until a session asks you, and it still leaves out a week or month with no sales; may it draw them at $0?\nBased on (read): docs/specs/sales-plan.md:24 says to make no repair and no deletion, and a future session must ask before it treats the faults as a defect to fix.\nBased on (notes): The Banchi lead reports that on a copy of your data, the range from Oct 19 to Nov 22 draws four weeks and leaves out Nov 2 to 8, so two bars side by side are two weeks apart.\nDeparts from: main \u2014 a week or month with no sale gets its own empty bar at $0, from your first sale to today.\nWaiting on: only this one part of the Sales fix; the Banchi lead lands the rest without it.",
+  "home": "step sales-chart-empty-weeks",
+  "kind": "decision",
+  "n": 304,
+  "options": [
+    {
+      "gain": "A quiet week looks quiet, and two bars side by side are always neighbors in time.",
+      "how": "The chart draws an empty bar at $0 for each week or month with no sale.",
+      "id": "draw-empty",
+      "key": "a",
+      "label": "Yes",
+      "lose": "The chart holds more bars, and some of them are empty."
+    },
+    {
+      "gain": "The chart stays as short as it is today.",
+      "how": "The chart goes on leaving out each week or month with no sale.",
+      "id": "leave-out",
+      "key": "b",
+      "label": "No",
+      "lose": "Two bars side by side can still hide a gap between them."
+    }
+  ],
+  "owner": "local_f59ea19b-ee02-4068-8092-fa2b2f4eeec4",
+  "port": false,
+  "rank": 23,
+  "rankWhy": "Nothing is blocked by it.",
+  "recommended": "a",
+  "repo": "swlshiv/banchi",
+  "short": "Empty weeks on chart",
+  "shown": [
+    {
+      "id": "draw-empty",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "leave-out",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May the Sales chart draw a week or month with no sales?",
+  "why": "The reason for leaving them out was a word limit that has since been removed."
+}
