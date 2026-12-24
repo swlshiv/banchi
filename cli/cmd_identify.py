@@ -1246,10 +1246,12 @@ def _give_back_unspent(claim, run_dir, store, say, may_be_bought: Sequence[str] 
         return False
     with store.write() as giving:
         freed = giving.submissions.release(claim.receipt, submissions.BY_RUN)
-    say(
-        f"claim           {len(claim.keys)} card(s) released ({claim.receipt}) — no batch was "
-        f"submitted, so nothing was spent and nothing is being held"
+    said = (
+        "this send was not taken, so nothing is being held. An earlier send that was not confirmed may be billed"
+        if getattr(run_dir, "manifest", {}).get("may_be_billed")
+        else "no batch was submitted, so nothing was spent and nothing is being held"
     )
+    say(f"claim           {len(claim.keys)} card(s) released ({claim.receipt}) — {said}")
     return freed is not None
 
 
@@ -2014,23 +2016,14 @@ def _run(args, say) -> int:
     settled_unsure: set = set()
     if resumed and unconfirmed:
         # A PLACE STOPS BEING UNCONFIRMED when the store has its answer, or when the operator released
-        # the claim that held it: they checked the console, and this resume may send it.
-        name = Path(args.run_dir).name
-        released = {
-            key
-            for sub in snapshot.submissions.entries.where(state=submissions.STATE_RELEASED)
-            if sub.run == name and sub.released_by == submissions.BY_OPERATOR
-            for key in sub.keys
-        }
-        released -= {key for sub in snapshot.submissions.live() if sub.run == name for key in sub.keys}
+        # the claim that held it: they checked the console, and this resume may send it. Either way
+        # that first send may be billed, so the run keeps it on record.
+        released = snapshot.submissions.released_by_operator(Path(args.run_dir).name)
         settled_unsure = {
             key for key in unconfirmed
-            if key in own and own[key].cached and not {key, own[key].key} & released
+            if key in own and (own[key].cached or {key, own[key].key} & released)
         }
-        unconfirmed = {
-            key for key in unconfirmed
-            if key not in own or not (own[key].cached or {key, own[key].key} & released)
-        }
+        unconfirmed -= settled_unsure
     unsure_items = [own[key] for key in sorted(unconfirmed) if key in own]
     unsure = {id(item) for item in unsure_items}
     to_send = [item for item in to_send if id(item) not in unsure]

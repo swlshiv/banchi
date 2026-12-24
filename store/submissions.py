@@ -531,6 +531,17 @@ class Submissions:
                     freed.append(released)
         return freed
 
+    def released_by_operator(self, run: str) -> set:
+        """The places of `run` that the operator released and that no live claim of it holds again.
+        A send of theirs that got no reply is settled: not held any more, and it may be billed."""
+        freed = {
+            key
+            for sub in self.entries.where(state=STATE_RELEASED)
+            if sub.run == str(run) and sub.released_by == BY_OPERATOR
+            for key in sub.keys
+        }
+        return freed - {key for sub in self.live() if sub.run == str(run) for key in sub.keys}
+
 
 def conflict_sentence(conflicts: Sequence[Tuple["Submission", List[str]]], shown: int = 6) -> str:
     """The refusal, in one sentence per claim, naming the receipt and the cards.

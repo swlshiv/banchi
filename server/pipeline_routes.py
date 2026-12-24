@@ -2519,6 +2519,21 @@ def _phase(manifest: dict, live: bool) -> str:
     return "done"
 
 
+def _unsure_sends(directory: Path, manifest: dict) -> Tuple[set, set, set]:
+    """The places of this run's sends that got no reply: the ones not confirmed, the ones that may be
+    billed, and of those the ones the operator has released. A release settles a place before any
+    resume writes it down, so it is read off the claims."""
+    unsure = set(manifest.get("unconfirmed") or [])
+    billed = set(manifest.get("may_be_billed") or [])
+    released: set = set()
+    if unsure:
+        try:
+            released = unsure & Store().read().submissions.released_by_operator(directory.name)
+        except files.UnreadableClaim as exc:
+            print(f"unreadable claim: {exc}", file=sys.stderr)
+    return unsure - released, billed | released, released
+
+
 def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     """One run, as every route that mentions one answers with it.
 
@@ -2541,6 +2556,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     if names is None:
         names = _box_names()
     drawer = _run_drawer(box, bid, directory.name, manifest.get("created_at"), names)
+    unsure, billed, released = _unsure_sends(directory, manifest)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -2571,9 +2587,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "collected": bool(manifest.get("collected")),
         "joined": bool(manifest.get("joined")),
         # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
-        "unconfirmed": len(manifest.get("unconfirmed") or []),
+        "unconfirmed": len(unsure),
         # Cards whose send got no reply and which are not held for it: the run may be billed for them.
-        "may_be_billed": len(manifest.get("may_be_billed") or []),
+        "may_be_billed": len(billed),
+        # Of those, the ones the operator has released and no resume has taken up.
+        "released": len(released),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "counts": manifest.get("counts") or {},

@@ -275,6 +275,11 @@ function openSaid(detail: RunDetail): string | null {
     .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
   const counted = parts.join(', ')
   if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
+  const released = detail.released ?? 0
+  if (released > 0) {
+    const freed = `${released} card${released === 1 ? '' : 's'} released with no answer`
+    return counted ? `${counted}. ${freed}` : freed
+  }
   /* A batch of an open run can be uncollected with every card answered. */
   if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
   return counted || null
