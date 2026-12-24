@@ -1193,7 +1193,9 @@ export function Fulfillment() {
       queueWrite(
         () => {
           /* The sales still waiting now wait for this write. */
-          setSelling((held) => new Map([...held].map(([key, ahead]) => [key, ahead === null ? null : what])))
+          setSelling(
+            (held) => new Map([...held].map(([key, ahead]): [string, string | null] => [key, ahead === null ? null : what])),
+          )
           return run()
         },
         { screen: LINE, what },
