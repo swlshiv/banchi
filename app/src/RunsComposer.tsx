@@ -371,6 +371,16 @@ function spendFine(free: boolean): string {
     : 'One run. Identification takes minutes to hours and keeps going if you close this tab.'
 }
 
+/** HOW MANY CARDS THE PRICE IS FOR: the quote's cards to send, never the run's own count, which also
+ *  holds the cards already answered. The server's count of what it took caps it. Where the server took
+ *  fewer than the quote and the quote held answered cards, the number is only a ceiling. */
+function paidCards(total: RunPreflight['total'], taken: number): { readonly count: number; readonly atMost: boolean } {
+  return {
+    count: Math.min(total.to_send ?? taken, taken),
+    atMost: total.to_send === null || (taken < total.cards && total.to_send < total.cards),
+  }
+}
+
 /** WHY A COST CHECK FAILED, in the command's own refusal line, or a plain sentence where it gave none
  *  a screen may show (a crash, a line naming a path or a flag). The three openings are the ones
  *  `cli/cmd_identify.py` prints, and a line indented under one only continues it. */
@@ -600,7 +610,7 @@ export function RunsComposer({
   const [started, setStarted] = useState<{
     readonly runs: RunStartedRun[]
     readonly estimate: number | null
-    readonly cards: number | null
+    readonly paid: ReturnType<typeof paidCards>
   } | null>(null)
 
   /* The crop preview. */
@@ -966,11 +976,11 @@ export function RunsComposer({
       const quoted = { ...send, selection: sendOfKeys(quote.keys).selection }
       /* THE RUNS LIST IS RE-READ WHATEVER THE START CAME TO (`afterWrite`, D73): a start the server failed may still have started a run. `RunPanel` registers that read. */
       const answer = await afterWrite(() => startRun(quoted))
+      const paid = paidCards(quote.total, answer.started.reduce((sum, row) => sum + row.cards, 0))
       setStarted({
         runs: answer.started,
         estimate: quote.total.estimate_usd ?? quote.total.ceiling_usd ?? null,
-        /* The server's own count of what it took, never the quote's. */
-        cards: answer.started.reduce((sum, row) => sum + row.cards, 0),
+        paid,
       })
       /* The quote is spent: identifying more needs a fresh preflight. */
       setQuote(null)
@@ -983,7 +993,7 @@ export function RunsComposer({
         toast({
           kind: 'ok',
           title: `${runLabel(first, boxes) ?? line} started`,
-          body: `${money(quote.total.estimate_usd ?? quote.total.ceiling_usd)} (${nounCount(first.cards, 'card')})`,
+          body: `${money(quote.total.estimate_usd ?? quote.total.ceiling_usd)} (${paid.atMost ? 'at most ' : ''}${nounCount(paid.count, 'card')})`,
         })
       }
     } catch (err) {
@@ -1772,7 +1782,8 @@ export function RunsComposer({
                 {started.runs.length === 1 ? 'The run has started' : `${started.runs.length} runs have started`}
               </h3>
               <p className="runs-receipt-line">
-                {nounCount(started.cards ?? 0, 'card')} in this run (<strong>{money(started.estimate)}</strong>)
+                {started.paid.atMost ? 'At most ' : ''}
+                {nounCount(started.paid.count, 'card')} sent to be read (<strong>{money(started.estimate)}</strong>)
               </p>
               <ul className="runs-receipt-runs">
                 {started.runs.map((row) => (

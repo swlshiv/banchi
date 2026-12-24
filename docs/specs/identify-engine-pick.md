@@ -345,7 +345,7 @@ A worker that dies inside a chunk, even by an out-of-memory kill, leaves the fil
 - Capture's "Review" button opens Review. The top of Review is the summary band. It replaces the Identify strip, in the same slot.
   - Its scope is this sitting. It uses the same position keys as the Capture head's "matched" counter, so the two numbers agree. With no sitting on this device, the scope is every captured card that has no identification.
   - It shows four counts, each a labeled number: matched free, waiting for a paid look, not yet looked at, and waiting for you. The same keys-scoped read adds `paid` and `unread` beside `matched_here`. A card set aside counts in neither.
-  - It shows one health line: matching now, needs setup, or how many cards were set aside. It reads `running`, `blocked` and `aside` from `GET /pipeline/match/sweep`.
+  - It shows one health line: matching now, needs setup, how many cards a run holds, or how many cards were set aside. It reads `running`, `blocked`, `paid_keys`, `held_keys` and `aside` from `GET /pipeline/match/sweep`.
   - It has one press, "Read the N left, about $X". N is the cards waiting for a paid look that no run holds. The press shows only when N is above 0. It names its count and cost, and it starts the paid look with no confirm.
   - It has one way back: "Back to Capture".
   - The band holds its loaded size from the first paint. A count that changes moves nothing. It polls as the Capture counter does.

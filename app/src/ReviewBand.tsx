@@ -162,6 +162,9 @@ export function ReviewBand({
   if (loaded) {
     if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
     else if (sweep.running) parts.push('Matching now')
+    /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all. */
+    const held = (sweep.paid_keys?.length ?? 0) - left
+    if (held > 0) parts.push(`${held} held by a run`)
     if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
   }
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
