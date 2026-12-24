@@ -108,6 +108,8 @@ const SHOWN_OWED = 6
 const NO_NAME = 'This card has no name yet'
 
 const NOT_SOLD = 'not_sold'
+/** What a receipt says of a card that is off his list with no sale of his. A read that shows it on hand drops it. */
+const SOLD_SAID = 'Already sold.'
 /** `POST /orders/pull`'s own refusals: the copy is already on the ledger, or the list he is
  *  looking at no longer describes the store. */
 const ALREADY_PULLED = 'copy_already_pulled'
@@ -810,7 +812,7 @@ function named(card: Sellable): string {
 function unprovenSale(card: Sellable, also: readonly Sellable[] = [], open: Sellable | null = null): Omit<Sale, 'day'> {
   return {
     card: { ...card, order: null },
-    said: 'Already sold.',
+    said: SOLD_SAID,
     canUndo: false,
     note: [
       'Your press may have saved it, or somebody else sold it.',
@@ -1084,16 +1086,19 @@ export function Fulfillment() {
           setPulledKey((held) => (held === hand.key ? null : held))
           setChosenKey((held) => (held === hand.chosen ? null : held))
         }
-        /* A card sold here and read on hand again was taken back elsewhere: search and Cards to Pull show it again. */
-        setSoldHere((held) =>
-          held.filter((key) => {
-            const row = inventory.cards[key]
-            return row === undefined || !forSale(row)
-          }),
-        )
+        /* A card sold here and read on hand again was taken back elsewhere: search and Cards to Pull show it again, and
+           a receipt that says it has sold goes. */
+        const onHand = (key: string): boolean => {
+          const row = inventory.cards[key]
+          return row !== undefined && forSale(row)
+        }
+        setSoldHere((held) => held.filter((key) => !onHand(key)))
+        setSales((held) => held.filter((standing) => standing.said !== SOLD_SAID || !onHand(standing.card.key)))
         /* The sales with no answer: a card that now shows sold has left, by his press or another's. A read that shows it
            on hand ends the watch. After a reload one more read is allowed, as the request it cut may still be running. */
         const sold: Sellable[] = []
+        /* The newest press this read does not find sold, and the newest of those whose words are still to be said. */
+        let open: Sellable | null = null
         let unsaid: Sellable | null = null
         const kept: Lost[] = []
         for (const press of lost.current) {
@@ -1108,6 +1113,7 @@ export function Fulfillment() {
             sold.push(card)
             continue
           }
+          open = card
           if (watch === 'unsaid') unsaid = card
           kept.push({ card, watch: watch === 'unsaid' ? 'said' : 'over' })
         }
@@ -1117,7 +1123,8 @@ export function Fulfillment() {
           const gone = [...sold, last]
           setTrouble((held) => (gone.some((card) => card.key === held?.card.key) ? null : held))
           gone.forEach(drop)
-          remember(unprovenSale(last, sold, unsaid))
+          /* This receipt replaces the standing one, so it says the open press again. */
+          remember(unprovenSale(last, sold, open))
         } else if (unsaid !== null) {
           setTrouble({ card: unsaid, why: 'unconfirmed' })
         }
@@ -1375,7 +1382,7 @@ export function Fulfillment() {
               ? unprovenSale(card)
               : {
                   card,
-                  said: 'Already sold.',
+                  said: SOLD_SAID,
                   canUndo: false,
                   note: 'Somebody else sold this card, so it has come off your list.',
                   receiptOnly: true,
