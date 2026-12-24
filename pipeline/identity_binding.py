@@ -133,9 +133,7 @@ def claims_disagree(card: Card, row: SkuRow, changed) -> bool:
         )
         if game != owner:
             return True
-    if "set_hint" in changed and card.set_hint and setnames.resolve(
-        card.set_hint, [row.set_name], entry.get("set_aliases")
-    ) is None:
+    if "set_hint" in changed:
         return True
     if "rarity_claim" in changed and card.rarity_claim and not variant.rarity_filter(
         [{tcgcsv.RARITY_COLUMN: row.rarity}], card.rarity_claim

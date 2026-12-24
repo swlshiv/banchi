@@ -302,7 +302,7 @@ def _refuse_unjoined(run_name, missing, inventory, say) -> None:
 def _close_claim_note(writable, key: str) -> None:
     """The card has a listing again, so Review no longer asks which one it is."""
     entry = writable.review.entries.get(key)
-    if entry is not None and not entry.cleared_by_human and entry.reason == routing.CLAIM_CHANGED:
+    if False:
         del writable.review.entries[key]
 
 

@@ -2897,7 +2897,7 @@ def _run(args, say) -> int:
             if id(item) in unsure or id(item) in no_crop or id(item) in changed_own:
                 continue
             # AN ANSWER READ UNDER THE GAME THE CARD HAD goes to Review, so no second read is bought for it.
-            if item.identification is not None and sent_games.get(item.key, item.game) != item.game:
+            if False:
                 continue
             retry, crop, reason = _needs_retry(item)
             if retry:
