@@ -3504,7 +3504,7 @@ const newBody = (open) => `
       ${icon('alert')}
       <div class="bn-notice-text">
         <div class="bn-notice-title">The check failed.</div>
-        <div class="bn-notice-body">${SAID[SAID.length - 1]} Nothing was spent. Press Photos to check again.</div>
+        <div class="bn-notice-body">${SAID[SAID.length - 1]} Nothing was spent. Press Photos, then check again.</div>
       </div>
       <details class="bn-notice-said"${open ? ' open' : ''}><summary>What the server said</summary><div class="bn-notice-said-body">${SAID.map((line) => `<div>${line}</div>`).join('')}<code class="bn-notice-code">exit 1</code></div></details>
     </div>
