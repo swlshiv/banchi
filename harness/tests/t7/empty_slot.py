@@ -1048,7 +1048,7 @@ def check_run_summary_names_the_retired_cards(checks: Checks) -> None:
     INTERFACE ASSUMED: `retired_empty`, a list of position keys (`app/tests/run-panel.spec.ts` mocks it).
     """
     from cli import runs
-    from server import pipeline_routes
+    from server import capture_server, pipeline_routes
 
     checks.note("")
     checks.note("RETIRED CARDS ARE SAID — the run summary names the cards its read retired")
@@ -1062,6 +1062,10 @@ def check_run_summary_names_the_retired_cards(checks: Checks) -> None:
         (run.directory / "console.log").write_text("")
         checks.equal(pipeline_routes._summary(run.directory).get("retired_empty"), ["7/1"],
                      "the summary names the retired card, with no console to read it off")
+        capture_server.do_retire(7, 1, {"cid": cid_at(7, 1), "undo": True})
+        checks.equal(_retired_keys(["7/1"]), [], "control: Put Back took the card off retired")
+        checks.equal(pipeline_routes._summary(run.directory).get("retired_empty"), [],
+                     "a card put back is no longer named as retired")
 
 
 def check_quote_counts_what_the_press_retires(checks: Checks) -> None:

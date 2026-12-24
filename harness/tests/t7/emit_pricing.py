@@ -35,6 +35,7 @@ from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
 from identify import cost, prompt
 from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
+from store import db as store_db
 from store import files, master
 # `readings` above is already `pipeline.readings` — the walk. This is the store-side
 # table module (`KIND_RUN`/`KIND_LIVE`), aliased for the same reason.
@@ -1922,6 +1923,25 @@ def check_live_reconcile(checks: Checks) -> None:
             "a preview over a store already checked answers with when it was checked (`live_read_at`)",
             f"keys={sorted(answered)}",
         )
+        # A store checked before the time was recorded has listings with their own stamps and no check time.
+        conn = store_db.connect(files.inventory_dir())
+        try:
+            recorded = store_db.live_checked_at(conn)
+            with conn:
+                conn.execute("DELETE FROM meta WHERE key = ?", (store_db.LIVE_CHECKED_AT,))
+            checks.ok(
+                any(e.first_seen_live and e.live_as_of for e in Store().read().inventory.listings.values()),
+                "(precondition) a listing seen live holds a stamp of its own",
+            )
+            unrecorded = pipeline_routes.do_reconcile_live({"export": upload})
+            checks.equal(
+                unrecorded.get("live_read_at"), None,
+                "with no check on record no time is answered: a listing's stamp is not a check",
+            )
+            with conn:
+                store_db.set_live_checked_at(conn, recorded)
+        finally:
+            conn.close()
         after = Store().read().inventory.listings
         checks.equal(
             after[ARTICUNO_SKU].live,
@@ -6216,9 +6236,9 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
         priced_before("a listing")
         answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
         checks.equal(
-            (answer["ok"], answer["console"].strip()),
-            (False, "Typed prices are missing. See Pricing."),
-            "a join from Runs stopped by the lost file says one short line with no file name",
+            (answer["ok"], answer["console"].strip(), answer.get("sentence")),
+            (False, "Typed prices are missing. See Pricing.", "Typed prices are missing. See Pricing."),
+            "a join from Runs stopped by the lost file says one short line with no file name, and sends it as the screen's sentence",
         )
 
     # WHAT THE RUN PANEL SAYS of a file that cannot be read and of one setting that cannot be used.
@@ -6236,8 +6256,8 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             files.prices_path().write_bytes(data)
             answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
             checks.equal(
-                (answer["ok"], answer["console"].strip()), (False, line),
-                f"a join from Runs over {label} says one short line, with no file name and no traceback",
+                (answer["ok"], answer["console"].strip(), answer.get("sentence")), (False, line, line),
+                f"a join from Runs over {label} says one short line, with no file name and no traceback, and sends it as the screen's sentence",
             )
             checks.ok(len(line) < 60, f"the Runs line for {label} is under 60 characters")
 
