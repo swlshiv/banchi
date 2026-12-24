@@ -1716,7 +1716,7 @@ img.bn-crop[data-cropped='true'] {
   box-shadow: var(--bn-shadow-3);
   overflow: hidden;
   pointer-events: auto;
-  animation: bn-receipt-in var(--bn-t-slow) var(--bn-ease-spring) backwards;
+  animation: bn-receipt-in 1500ms var(--bn-ease-spring) backwards;
 }
 :root[data-theme='dark'] .bn-toast { background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-3); }
 /* A dismissed toast fades and keeps its box (opacity and transform only), so the toasts beside it hold
