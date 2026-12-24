@@ -368,6 +368,8 @@ type Receipt = {
   /** Kept here, so a reversal never needs the plan: a failed read may have dropped it. */
   readonly name: string
   readonly phase: 'queued' | 'sending' | 'recorded' | 'undoQueued' | 'undoing' | 'elsewhere' | 'spent'
+  /** The server has recorded the sale. A reversal still `undoQueued` after that waits for another press. */
+  readonly saved?: boolean
 }
 
 /* ------------------------------------------------------------------------------ the sales line */
@@ -386,6 +388,7 @@ type LineSale = {
   readonly takeKey: string
   readonly name: string
   phase: Receipt['phase']
+  saved?: boolean
   /** Its reversal is queued behind its write (`U` pressed while the write was out). */
   undoAfter: boolean
   /** It did not stand (refused, cancelled while queued, or reversed): the line skips what is left of it. */
@@ -450,12 +453,9 @@ if (typeof window !== 'undefined') {
   })
 }
 
-/** What the row shows for a sale. A reversal pressed while its sale is still out is `undoQueued`: taken, and waiting for
- *  the sale to save. Once the sale has landed and the reversal is out, it is `undoing`. */
-const phaseOf = (sale: LineSale): Receipt['phase'] => {
-  if (!sale.undoAfter) return sale.phase
-  return sale.phase === 'sending' ? 'undoQueued' : 'undoing'
-}
+/** What the row shows for a sale. A reversal is `undoQueued` from the press until its own write goes out, behind its
+ *  sale or behind any other write in the line, and `undoing` while that write is out. */
+const phaseOf = (sale: LineSale): Receipt['phase'] => (sale.undoAfter && sale.phase === 'sending' ? 'undoQueued' : sale.phase)
 
 const receiptOf = (sale: LineSale): Receipt => ({
   at: sale.at,
@@ -466,6 +466,7 @@ const receiptOf = (sale: LineSale): Receipt => ({
   takeKey: sale.takeKey,
   name: sale.name,
   phase: phaseOf(sale),
+  saved: sale.saved,
 })
 
 /** A sale that does not stand leaves the line, and every walk is told so its row goes back. */
@@ -522,7 +523,8 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
     } else dropLineSale(sale)
   } else {
     sale.place = outcome.place
-    if (sale.undoAfter) sale.phase = 'undoing'
+    sale.saved = true
+    if (sale.undoAfter) sale.phase = 'undoQueued'
     else {
       sale.phase = 'recorded'
       if (lineSales.get(sale.copyKey) === sale) lineSales.delete(sale.copyKey)
@@ -548,6 +550,8 @@ async function runUndo(job: Extract<LineWrite, { kind: 'undo' }>): Promise<void>
   const { sale } = job
   /* A reversal made elsewhere while this one waited has already taken the sale: nothing left to reverse. */
   if (sale.gone) return
+  sale.phase = 'undoing'
+  emitLine({ type: 'phase', copyKey: sale.copyKey, phase: sale.phase })
   setLineBusy(sale.copyKey)
   let outcome: WalkUndoOutcome
   try {
@@ -625,11 +629,14 @@ export function newestWalkSale(): { readonly copyKey: string } | null {
   return newest
 }
 
+/** A reversal of this sale is queued or out. */
+const reversing = (sale: LineSale): boolean => sale.undoAfter || sale.phase === 'undoQueued' || sale.phase === 'undoing'
+
 /** Is a reversal of this pull already in the line, queued behind its write or out? `U` skips that pull in the hub's `pulls`
  *  while this says yes, so a second press never queues a second reversal of the same copy. */
 export function walkReversalHeld(cid: string): boolean {
   for (const sale of lineSales.values()) {
-    if (!sale.gone && sale.target.cid === cid && (sale.undoAfter || sale.phase === 'undoing')) return true
+    if (!sale.gone && sale.target.cid === cid && reversing(sale)) return true
   }
   return false
 }
@@ -644,6 +651,22 @@ export function undoWalkRecorded(target: PullTarget): boolean {
   return false
 }
 
+/** The walk mounted now. A sale's write reads the rows and places this one draws: the walk that pressed it may be
+ *  gone, and its list is of a plan no longer on screen. */
+let mountedWalk: {
+  readonly staleAfter: (box: number, pressedKey: string) => PullRefresh[]
+  readonly rowPlaceOf: (copyKey: string) => string | null
+} | null = null
+
+/** The mounted walks' own silent plan read, for a reversal made outside them. */
+const walkRereaders = new Set<() => void>()
+
+/** A card went back into its box by a reversal no walk holds: the rows ahead of it take their old numbers back, so the
+ *  mounted walk reads its plan again. */
+export function rereadWalk(): void {
+  for (const reread of walkRereaders) reread()
+}
+
 /** Reverse one press: still queued, it leaves the line and the server never hears of it; out, its reversal
  *  waits behind it; recorded, its reversal goes to the line. */
 export function undoWalkSale(held: { readonly copyKey: string }): void {
@@ -655,13 +678,13 @@ export function undoWalkSale(held: { readonly copyKey: string }): void {
     dropLineSale(sale)
     return
   }
-  if (sale.undoAfter || sale.phase === 'undoing') return
+  if (reversing(sale)) return
   if (sale.phase === 'sending') {
     sale.undoAfter = true
     /* THE PRESS ANSWERS AT ONCE. With the row drawn, its Undo shows the queued state and the words beside it. With no row
        (the walk stepped to another card), nothing is there to carry the words, so a toast does. */
     if (!undoShownFor(sale.copyKey)) toast({ kind: 'status', icon: 'queued', title: 'Undo waits for the sale to save', body: sale.place })
-  } else sale.phase = 'undoing'
+  } else sale.phase = 'undoQueued'
   emitLine({ type: 'phase', copyKey: sale.copyKey, phase: phaseOf(sale) })
   pushUndo({ kind: 'undo', sale })
 }
@@ -850,6 +873,8 @@ export function useOrderWalk({
   useEffect(() => {
     if (walkedKeys.size === 0) return
     let timer: ReturnType<typeof setTimeout> | undefined
+    /* The read after an outside reversal drops the places this walk's own sales answered: they are behind it. */
+    let renumbered = false
     const reread = () => {
       if (document.visibilityState === 'hidden') return
       clearTimeout(timer)
@@ -858,19 +883,28 @@ export function useOrderWalk({
         const issued = writes.current
         walkPlan([...walkedKeys])
           .then((got) => {
-            if (live.current && currentSig.current === asked) land(asked, got, issued)
+            if (!live.current || currentSig.current !== asked) return
+            land(asked, got, issued)
+            if (renumbered) setFacts(new Map())
+            renumbered = false
           })
           .catch(() => {
             /* A failed return read leaves the plan held: the walk is stale, not dark. */
           })
       }, 300)
     }
+    const afterReversal = () => {
+      renumbered = true
+      reread()
+    }
     window.addEventListener('focus', reread)
     document.addEventListener('visibilitychange', reread)
+    walkRereaders.add(afterReversal)
     return () => {
       clearTimeout(timer)
       window.removeEventListener('focus', reread)
       document.removeEventListener('visibilitychange', reread)
+      walkRereaders.delete(afterReversal)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `walkedKeys` is `keysSig`'s set.
   }, [keysSig])
@@ -934,7 +968,8 @@ export function useOrderWalk({
     if (!receiptsRef.current.has(event.copyKey)) return
     if (event.refreshed !== undefined) absorb(event.refreshed)
     if (event.type === 'drop') dropSale(event.copyKey)
-    else patchReceipt(event.copyKey, event.place === undefined ? { phase: event.phase } : { phase: event.phase, place: event.place })
+    /* A phase that carries a place is the sale's own answer: the server has it. */
+    else patchReceipt(event.copyKey, event.place === undefined ? { phase: event.phase } : { phase: event.phase, place: event.place, saved: true })
   }
   useEffect(() => {
     const listener = (event: LineEvent) => onLine.current(event)
@@ -1050,6 +1085,25 @@ export function useOrderWalk({
     return null
   }
 
+  /** A sale's two reads of the walk, answered by whichever walk is mounted when its write goes out, and by the one
+   *  that pressed it when none is. */
+  const rowReaders = (box: number, copyKey: string) => ({
+    refresh: () => (mountedWalk?.staleAfter ?? staleAfter)(box, copyKey),
+    rowPlace: () => mountedWalk?.rowPlaceOf(copyKey) ?? rowPlaceOf(copyKey),
+  })
+  const readers = useRef({ staleAfter, rowPlaceOf })
+  readers.current = { staleAfter, rowPlaceOf }
+  useEffect(() => {
+    const mine = {
+      staleAfter: (box: number, pressedKey: string) => readers.current.staleAfter(box, pressedKey),
+      rowPlaceOf: (copyKey: string) => readers.current.rowPlaceOf(copyKey),
+    }
+    mountedWalk = mine
+    return () => {
+      if (mountedWalk === mine) mountedWalk = null
+    }
+  }, [])
+
   const absorb = (blocks: readonly Place[]) => {
     if (blocks.length === 0) return
     setFacts((prev) => {
@@ -1150,7 +1204,7 @@ export function useOrderWalk({
       toast({
         kind: 'refusal',
         title: 'Nobody here still owes a copy',
-        body: `${take.name ?? take.sku}: no order in this walk needs another one. Reload the walk to check.`,
+        body: `${take.name ?? take.sku}: no order in this walk needs another one. Reload the page to check.`,
       })
       return
     }
@@ -1173,8 +1227,7 @@ export function useOrderWalk({
       undoAfter: false,
       gone: false,
       onUndo,
-      refresh: () => staleAfter(target.box, copy.key),
-      rowPlace: () => rowPlaceOf(copy.key),
+      ...rowReaders(target.box, copy.key),
     }
     commitReceipts(new Map(receiptsRef.current).set(copy.key, receiptOf(sale)))
     /* THE SALE IS NOTED HERE, not in the button: a digit key reaches this too, and its Undo plays the burst. */
@@ -1210,8 +1263,7 @@ export function useOrderWalk({
       undoAfter: false,
       gone: false,
       onUndo,
-      refresh: () => staleAfter(receipt.target.box, copyKey),
-      rowPlace: () => rowPlaceOf(copyKey),
+      ...rowReaders(receipt.target.box, copyKey),
     })
     undoWalkSale({ copyKey })
   }
@@ -1699,7 +1751,7 @@ export function RowAction({ walk, copy, pick, hint }: { readonly walk: OrderWalk
         describedBy={queued ? noteId : undefined}
         onClick={() => walk.undoCopy(copy.key)}
       />
-      {queued ? <QueuedNote id={noteId}>{sayQueued('sale')}</QueuedNote> : null}
+      {queued ? <QueuedNote id={noteId}>{sayQueued(receipt?.saved === true ? 'earlier press' : 'sale')}</QueuedNote> : null}
     </>
   )
 }
