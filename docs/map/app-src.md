@@ -138,7 +138,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D313`, `D291`
 - `app/src/ReviewBandSheet.css` — The band sheets' styles: group heads, pointer lines, rows with a `40` by `56` photo held from first paint, the held "count has moved" slot.
   - Decisions: `D313`
-- `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S FIVE SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched and not filed yet (by set) and the cards that need a set named (by box).
+- `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S SIX SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched but not filed (by set), the cards that need a set named (by box) and the set-aside cards (by whether each keeps a product).
   - Decisions: `D313`, `D181`, `D196`
 - `app/src/ReviewQueue.css` — Its layout — a photo track sized from its own height beside a choice column in the tuned `656px` measure, with the worklist as a self-scrolling rail so `47` rows cost the page no height — and the price-driven type scale that makes the sort visible — name size and price size stepping down together, parked rows dimmed.
   - Decisions: `D13`, `D32`, `D313`, `D117`, `D291`, `D259`, `D28`, `D23`, `D162`, `D5`, `D9`, `D24`, `D29`, `D35`, `D37`, `D41`, `D50`, `D77`, `D123`, `D329`

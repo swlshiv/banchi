@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react'
 import type { MatchSweepCard, MatchSweepDetail } from './types'
 import { previewUrl } from './server'
 import { titleCase } from './CardHero'
-import { NO_REASON, NO_REASON_OFF, unreadGroup } from './reasons'
+import { NO_REASON, NO_REASON_OFF, TURN_ON_READER, unreadGroup } from './reasons'
 import { Button, EmptyState, Loading, Sheet, Slot } from './kit'
 import './ReviewBandSheet.css'
 
 /* THE REVIEW BAND'S SHEETS (`docs/specs/identify-engine-pick.md`, section 10). One sheet per count: waiting for a paid look
- * (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched and not filed yet (by
- * set) and the cards that need a set named (by box). A sheet's ROWS are a SNAPSHOT taken at open (D313, D181): when the band's count later differs it says so in a held
+ * (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched but not filed (by
+ * set), the cards that need a set named (by box) and the set-aside cards (by whether each keeps a product). A sheet's ROWS are a SNAPSHOT taken at open (D313, D181): when the band's count later differs it says so in a held
  * line and offers "Show it again", and never rewrites its rows. Its TITLE COUNT is the one exception (D313): it follows the
  * band's live count. It builds no fix. It points at the free fix the app already has,
  * and a row press goes to the card's own place on Inventory, where the claim and the set hint are corrected.
@@ -30,7 +30,8 @@ export const SHEET_LABELS: Record<MatchSweepDetail, string> = {
   paid: 'waiting for a paid look',
   unread: 'not looked at yet',
   unhinted: 'need a set named',
-  unadopted: 'matched, not filed yet',
+  unadopted: 'matched but not filed',
+  aside: 'set aside',
 }
 
 /** The sheet's title and the count button's name: the count's own words with the number. */
@@ -81,7 +82,25 @@ function gather(cards: readonly MatchSweepCard[], name: (card: MatchSweepCard) =
   })
 }
 
+/* A SET-ASIDE CARD EITHER HAS NO PRODUCT, so the free reader leaves it until it is shot again, or keeps its product and
+   only left the run whose matching it stopped. */
+const ASIDE_HELD = {
+  title: 'Stopped the free reader',
+  fix: 'Check what is recorded on the card, then shoot it again. The free reader leaves it until then.',
+}
+const ASIDE_KEPT = {
+  title: 'Has a product, left its run',
+  fix: 'Its details stopped that run from being matched again. Correct what is wrong on the card.',
+}
+
 function groupsOf(kind: MatchSweepDetail, cards: readonly MatchSweepCard[]): Group[] {
+  if (kind === 'aside') {
+    const said = (card: MatchSweepCard) => (card.has_product === true ? ASIDE_KEPT : ASIDE_HELD)
+    return bySize(gather(cards, (card) => ({ key: said(card).title, title: said(card).title }))).map((group) => ({
+      ...group,
+      fix: group.title === ASIDE_KEPT.title ? ASIDE_KEPT.fix : ASIDE_HELD.fix,
+    }))
+  }
   if (kind === 'paid') {
     return bySize(
       gather(cards, (card) => {
@@ -129,6 +148,11 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
           ) : (
             <>
               <span className="rbs-place rbs-place-lead">{place}</span>{' '}
+              {kind === 'aside' && (card.name ?? '') !== '' ? (
+                <span className="rbs-line">
+                  <span className="rbs-name">{card.name}</span> <span className="rbs-set">{card.set}</span> <span className="bn-mono">{card.number}</span>
+                </span>
+              ) : null}
               {(card.candidates ?? []).map((cand, at) => (
                 <span key={at} className="rbs-line">
                   <span className="rbs-name">{cand.name}</span> <span className="rbs-set">{cand.set}</span> <span className="bn-mono">{cand.number}</span>{' '}
@@ -138,6 +162,13 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
           )}
         </span>
       </a>
+      {/* The reader's own words for the cause, outside the row's link so each has its own press. */}
+      {(card.cause ?? '') === '' ? null : (
+        <details className="rbs-said">
+          <summary>What the server said</summary>
+          <p>{card.cause}</p>
+        </details>
+      )}
     </li>
   )
 }
@@ -240,9 +271,10 @@ export function BandSheet({
           {kind === 'unhinted' ? <p className="rbs-pointer">Name the set on the card.</p> : null}
           {kind === 'unadopted' ? (
             <p className="rbs-pointer">
-              Each waits for a TCGplayer price list for its game that has its set.{' '}
-              {readerOn ? 'The free reader then files it by itself.' : 'Turn on the reader to file it then.'} If the set named on the card is wrong,
-              correct it there.
+              Each waits for a TCGplayer price list of its whole game. To get one, open a run of that game on{' '}
+              <a href="#/runs">Runs</a>, open its Match step, press Options, pick Every set in the category, then press Fetch from
+              TCGplayer. {readerOn ? 'The free reader then files it by itself.' : `${TURN_ON_READER} to file it then.`} If the set
+              named on a card is wrong, press its row to correct it.
             </p>
           ) : null}
           {groups.map((group) => (

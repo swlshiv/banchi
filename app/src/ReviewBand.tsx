@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } from './server'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
-import { Button, Money, Stat } from './kit'
+import { Button, Money, Sheet, Stat } from './kit'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
 import { roundsToNothing } from './money'
 
@@ -13,8 +13,8 @@ import { roundsToNothing } from './money'
  * `usePoll`, about 3 s while a worker reads or the reader has cards to look at, and 20 s otherwise, over the keys-scoped sweep read.
  *
  * EVERY CARD IN SCOPE LANDS IN EXACTLY ONE COUNT. The server splits the unanswered ones (matched, paid, unread, unhinted);
- * a card that also has an open review row counts only in "waiting for you". One kind is in no count: a free answer banked
- * for a card that is not identified yet, which the health line names.
+ * a card that also has an open review row counts only in "waiting for you". Two kinds are in no count, and the health line
+ * names both: a free answer banked for a card that is not identified yet, and a set-aside card with no product.
  *
  * IT HOLDS ITS LOADED SIZE FROM THE FIRST PAINT (D313): the four figures sit in equal columns with the number above the
  * label, so a figure gaining a digit moves nothing; the health line and the press row always take their room. */
@@ -26,7 +26,7 @@ const COUNTS = [
   ['you', 'Waiting for You'],
 ] as const
 
-/* THREE COUNTS ABOVE ZERO, THE NOT-FILED LINE AND THE SET-NAMED LINE OPEN A SHEET (`ReviewBandSheet.tsx`); "waiting for you" opens nothing, so it stays plain
+/* THREE COUNTS ABOVE ZERO AND THE SET-ASIDE, NOT-FILED AND SET-NAMED PARTS OF THE HEALTH LINE OPEN A SHEET (`ReviewBandSheet.tsx`); "waiting for you" opens nothing, so it stays plain
    (Review's rail is its list). A sheet's rows are a snapshot taken at open: `sigOf` is the signature of what the band counts now, so
    the sheet can tell when the count has moved. Its title count follows the band's live figure (D313's one exception). */
 
@@ -155,22 +155,26 @@ export function ReviewBand({
   }
   const left = figures.paid
   const about = rate === null ? null : rate * left
-  /* THE CAUSE OF A PAUSE IS THE LINE'S TITLE: written out, it wraps the line past the room the band holds. */
+  /* THE CAUSE OF A PAUSE IS BEHIND A PRESS: written out, it wraps the line past the room the band holds. */
   const paused = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
   const parts: string[] = []
   if (loaded) {
     if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
-    else if (sweep.on && sweep.down === true) parts.push('The free reader is not running')
-    else if (paused !== undefined) parts.push('Paused, the store could not be used')
+    /* Both clear by themselves: the server starts a reader that is not running, and a paused one tries again. */
+    else if (sweep.on && sweep.down === true) parts.push('Free reader not running, starting again')
+    else if (paused !== undefined) parts.push('Paused, trying again')
     else if (sweep.running) parts.push('Matching now')
-    if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
   }
+  const aside = loaded ? sweep.aside : 0
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
   const unadopted = loaded ? (sweep.unadopted ?? 0) : 0
   const health = parts.length === 0 ? null : parts.join(', ')
+  /* The pause cause as it stood when pressed (D313); it outlives the close for the leave beat. */
+  const [why, setWhy] = useState({ open: false, cause: '' })
   /* THE PARTS OF THE LINE THAT ARE PRESSES: each names cards, so each opens its sheet. */
   const presses = (
     [
+      ['aside', aside],
       ['unadopted', unadopted],
       ['unhinted', unhinted],
     ] as const
@@ -235,12 +239,22 @@ export function ReviewBand({
         ))}
       </div>
       <div className="review-band-foot">
-        <span
-          className="review-band-health"
-          aria-live="polite"
-          title={paused === undefined ? undefined : `The store could not be used because ${paused}.`}
-        >
+        <span className="review-band-health" aria-live="polite">
           {health}
+          {paused === undefined ? null : (
+            <>
+              {', '}
+              <button
+                type="button"
+                className="review-band-named"
+                aria-haspopup="dialog"
+                aria-expanded={why.open}
+                onClick={() => setWhy({ open: true, cause: paused })}
+              >
+                Why It Paused
+              </button>
+            </>
+          )}
           {presses.map(([kind, n], at) => (
             <Fragment key={kind}>
               {health === null && at === 0 ? null : ', '}
@@ -280,12 +294,15 @@ export function ReviewBand({
         open={shown}
         onClose={() => setShown(false)}
         data={sheet}
-        figure={sheet === null ? 0 : sheet.kind === 'unhinted' ? unhinted : sheet.kind === 'unadopted' ? unadopted : figures[sheet.kind]}
+        figure={sheet === null ? 0 : { ...figures, unhinted, unadopted, aside }[sheet.kind]}
         moved={moved}
         busy={again}
         readerOn={sheet?.on === true}
         onAgain={() => sheet !== null && void openSheet(sheet.kind)}
       />
+      <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Paused" icon="alert" className="review-band-sheet">
+        <p className="rbs-pointer">The store could not be used because {why.cause}. The free reader tries again by itself.</p>
+      </Sheet>
     </section>
   )
 }

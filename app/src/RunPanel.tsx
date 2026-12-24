@@ -25,7 +25,7 @@ import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
 import { COMMANDS, StageBar, StagePill, matchProblemSignedOut, matchProblemTitle, openCounts, runningFor, stageOf, whenLabel, type Command } from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
-import { boxOf, runBoxLabel } from './runScope'
+import { boxOf, isFreeReaderRun, runBoxLabel } from './runScope'
 import { roundsToNothing } from './money'
 import { matchWaiting } from './autoMatch'
 import { relativeDate } from './dates'
@@ -974,11 +974,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               </Button>
               <div className="runs-detail-title">
                 <span className="bn-eyebrow">
-                  <span>
-                    {detail.scope != null && !detail.scope.whole_box
-                      ? `${count(detail.scope.cards)} ticked cards`
-                      : 'Whole box'}
-                  </span>
+                  {isFreeReaderRun(detail) ? null : (
+                    <span>
+                      {detail.scope != null && !detail.scope.whole_box
+                        ? `${count(detail.scope.cards)} ticked cards`
+                        : 'Whole box'}
+                    </span>
+                  )}
                   <span>{whenLabel(detail.updated_at ?? detail.created_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>

@@ -401,7 +401,14 @@ function MatchPrepare({
   const running = state.running || preparing
   const progress = state.progress
   const download = byteSize(state.model_bytes)
-  /* A Prepare that ends well can still have sets whose card list it could not read, a lost connection included. */
+  /* A Prepare that ends well can still leave sets out, for two causes. A set the catalog does not have stays out
+     however often it is asked, so its sentence names no press. A card list that could not be read may be read by
+     another press, so that sentence names it and comes last, beside the button. */
+  const absent = running ? [] : (progress?.absent ?? [])
+  const lacking =
+    absent.length === 0
+      ? ''
+      : ` ${nounCount(absent.length, 'set')} ${absent.length === 1 ? 'is' : 'are'} not in the card catalog, so ${absent.length === 1 ? 'its' : 'their'} cards are not matched for free: ${absent.join(', ')}.`
   const unresolved = running ? 0 : (progress?.unresolved ?? 0)
   const missed =
     unresolved === 0
@@ -421,9 +428,10 @@ function MatchPrepare({
           Ready. {count(state.fingerprints)} stock photos read
           {(state.no_image ?? 0) > 0 ? `, ${state.no_image} printings have none` : ''}.
           {(state.unreadable ?? 0) > 0 ? ` ${state.unreadable} could not be read yet and are asked again.` : ''}
-          {missed}
           {typeof state.matched === 'number' ? ` ${nounCount(state.matched, 'card')} matched for free so far.` : ''}
           {running && progress !== null && progress.phase !== 'model' && progress.total > 0 ? ` ${line}.` : ''}
+          {lacking}
+          {missed}
         </p>
         <Button size="sm" variant="quiet" busy={running} disabled={running} onClick={onPrepare}>
           Refresh stock photos
@@ -446,6 +454,7 @@ function MatchPrepare({
         : progress?.state === 'failed'
           ? progress.message
           : `A ${download} download, then a read of the stock photos for the sets you hold and every Riftbound set. It costs nothing and keeps going if you close this sheet.`}
+      {lacking}
       {missed}
       {trouble !== null ? <span> {trouble}</span> : null}
     </Notice>

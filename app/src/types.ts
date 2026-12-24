@@ -747,6 +747,8 @@ export type QueueRead = {
   /** The free reader's top pick, present only on a card it did not accept, whose paid answer is
    *  held here. Absent on every other entry. */
   matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
+  /** True when the free reader named the card: it matched a picture and read no number. Absent otherwise. */
+  free_reader?: boolean
 }
 
 /** One card waiting for a human. `store/queues.py:QueueEntry`, minus the two Python
@@ -793,6 +795,8 @@ export type QueueEntryWire = {
   place?: Place
   cid?: string | null
   capture_id?: string | null
+  /** DECORATED BY THE ROUTE on a `free_reader_disagrees` entry: what the card is filed as now. */
+  filed?: { name: string | null; number: string | null; printed_total: string | null } | null
 }
 
 /** `GET /queues`. Both queues, each already in `store/queues.py:sort_key` order. */
@@ -3124,18 +3128,20 @@ export type MatchSweep = {
   unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */
   worker?: boolean
-  /** Cards the reader set aside for a fault in their own photograph or data: out of the free queue, never paid. */
+  /** Cards the reader set aside for a fault in their own photograph or data: out of the free queue, never paid. On the
+   *  keys-scoped read it counts a card that keeps its product too. */
   aside: number
   /** Only with `detail=`: the rows of that one count, in position order (`MatchSweepCard`). */
   cards?: MatchSweepCard[]
 }
 
 /** The counts the band's sheets open, and the `detail=` value that names each. */
-export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted'
+export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted' | 'aside'
 
 /** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
- *  `accept` ride a matched row and an unadopted one. */
+ *  `accept` ride a matched row and an unadopted one; `cause` ("" where none was kept), `has_product` and the card's own
+ *  `name`, `set` and `number` ride a set-aside one. */
 export type MatchSweepCard = {
   key: string
   box: number
@@ -3150,6 +3156,8 @@ export type MatchSweepCard = {
   set?: string
   number?: string
   accept?: string
+  cause?: string
+  has_product?: boolean
 }
 
 /** `GET /pipeline/match`: is the free reader prepared, and is a Prepare running. Free; the server
@@ -3178,8 +3186,10 @@ export type MatchState = {
     done: number
     total: number
     message: string
-    /** Sets a finished Prepare found no card list for, so their cards are not matched. */
+    /** How many sets' card lists a finished Prepare could not read. Another press may read them. */
     unresolved?: number
+    /** The sets the card catalog does not have, by name, so their cards are not matched. */
+    absent?: string[]
   } | null
   /** Where the model file is fetched from, so the screen can say so before anything downloads. */
   model_url: string

@@ -287,13 +287,20 @@ function sentence(entry: QueueEntryWire): Segment[] {
       ]
     }
 
-    case 'free_reader_disagrees':
+    case 'free_reader_disagrees': {
+      /* The filed card is named too: its listing is one of the choices below, and pressing it confirms the filing. */
+      const filedName = text(entry.filed?.name)
+      const filedNumber = entry.filed == null ? null : sharedCollectorNumber({ number: entry.filed.number, printed_total: entry.filed.printed_total })
       return [
         say('The free reader sees '),
         ...(name === null ? [say('a card it could not name')] : [cardName(name)]),
         ...(number === null ? [] : [say(' '), value(number)]),
         say(' in this photograph, which is not the card it is filed as.'),
+        ...(filedName === null
+          ? []
+          : [say(' It is filed as '), cardName(filedName), ...(filedNumber === null ? [] : [say(' '), value(filedNumber)]), say('.')]),
       ]
+    }
 
     case 'second_look_unsure':
       return [say('The free reader could not settle this card, and the paid read is '), claim(text(entry.confidence) ?? 'low', humanize(text(entry.confidence) ?? 'low')), say(' confidence, so it is held for you.')]
@@ -344,7 +351,11 @@ function sentence(entry: QueueEntryWire): Segment[] {
             : [say('The rarities claimed at capture match none of the listings '), value(number), say(' found. ')]
       return [
         ...head,
-        say('A confident misread number can land on real listings for a different card. Check against the photograph before answering.'),
+        say(
+          entry.read.free_reader === true
+            ? 'The free reader matched the picture to this listing. Check against the photograph before answering.'
+            : 'A confident misread number can land on real listings for a different card. Check against the photograph before answering.',
+        ),
       ]
     }
 
@@ -3066,7 +3077,7 @@ function QueueRefresh({
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: 'Every card that could be placed has left Review. Each gets a product and a price when its run is joined again.',
+            body: 'Every card that could be placed has left Review. To give each a product and a price, open Runs and press Join again on its run.',
           })
           onWrote()
         }
@@ -3138,8 +3149,8 @@ function QueueRefresh({
         </span>
         <p className="review-recheck-says">
           Re-resolves every waiting card against the current export. A card it can place
-          leaves Review, and gets a product and a price when its run is joined again. The
-          rest stay, often with a better reason.{' '}
+          leaves Review. To give it a product and a price, open Runs and press Join again on
+          its run. The rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
         </p>
