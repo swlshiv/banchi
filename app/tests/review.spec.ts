@@ -2745,7 +2745,7 @@ test.describe('the Review band sheets', () => {
     { width: 820, height: 1000 },
   ] as const
 
-  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted'
+  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted' | 'unadopted'
   type Why = { code: string | null; candidates?: { name: string; set: string; number: string }[] }
 
   const keyOf = (n: number): string => `3/${n}`
@@ -2808,7 +2808,7 @@ test.describe('the Review band sheets', () => {
       const why = wire.why[key]
       const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
-      if (fate === 'matched') return { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+      if (fate === 'matched' || fate === 'unadopted') return { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
       return base
     }
     await page.route(/\/capture\/sitting$/, (route) =>
@@ -2835,6 +2835,7 @@ test.describe('the Review band sheets', () => {
         matched_here: keysOf('matched', keys).length, matched_keys: keysOf('matched', keys),
         paid: keysOf('paid', keys).length, paid_keys: keysOf('paid', keys),
         unread: keysOf('unread', keys).length, unhinted: keysOf('unhinted', keys).length,
+        unadopted: keysOf('unadopted', keys).length,
       }
       if (detail !== null) {
         const fate = detail as Fate
@@ -3024,6 +3025,24 @@ test.describe('the Review band sheets', () => {
         await expect(sheet(page)).toHaveCount(0)
         await expect(line).toBeFocused()
       })
+
+      for (const [on, next] of [
+        [true, 'The free reader then files it by itself.'],
+        [false, 'Turn on the reader to file it then.'],
+      ] as const) {
+        test(`22. the not-filed sheet lists its cards and says what files them, with the reader ${on ? 'on' : 'off'}`, async ({ page }) => {
+          await seed(page, { on, fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
+          await openReview(page)
+          await loaded(page)
+          await openCount(page, /2 matched, not filed yet$/i)
+          await expect(sheet(page)).toHaveAccessibleName(/^2 matched, not filed yet$/i)
+          await expect(sheet(page).getByRole('listitem')).toHaveCount(2)
+          await expect(sheet(page).getByRole('listitem').first()).toContainText('Snorlax')
+          await expect(sheet(page).locator('.rbs-pointer')).toHaveText(
+            `Each waits for a TCGplayer price list for its game that has its set. ${next} If the set named on the card is wrong, correct it there.`,
+          )
+        })
+      }
 
       test('19. the set-named sheet groups by box, shows photo, box and slot, points to the fix, and a row goes to the card', async ({ page }) => {
         await seed(page, {

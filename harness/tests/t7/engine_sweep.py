@@ -985,33 +985,33 @@ def check_sweep_band_scope(checks: Checks) -> None:
 
 
 def check_sweep_band_aside_is_current(checks: Checks) -> None:
-    """`aside` counts a named key only while the set-aside mark still holds: the card is captured, has no identification,
-    and carries the capture id the mark was made on. A card re-photographed after it was set aside is unread, never aside;
-    one that later got an identification is neither (it is matched or read)."""
+    """`aside` counts a named key only while the set-aside mark still holds: the card has no product and carries the
+    capture id the mark was made on. Such a card counts in `aside` and nowhere else, with a saved answer or not. A card
+    re-photographed after it was set aside is unread, never aside."""
     checks.note("")
-    checks.note("SWEEP BAND ASIDE — a stale set-aside mark counts nowhere")
+    checks.note("SWEEP BAND ASIDE — a set-aside card is in one count, and a stale mark counts nowhere")
     with isolated_home():
-        held = _capture(game="pokemon", set_hint="sv9")
-        reshot = _capture(game="pokemon", set_hint="sv9")
-        identified = _capture(game="pokemon", set_hint="sv9")
+        held, reshot, identified, banked, waiting = (_capture(game="pokemon", set_hint="sv9") for _ in range(5))
         cards = Store().read().inventory.cards
-        marks = {key: cards[key].capture_id or "" for key in (held, reshot, identified)}
+        marks = {key: cards[key].capture_id or "" for key in (held, reshot, identified, banked)}
         sweep._write_json(sweep.crash_path(), {"model": matchconst.MODEL_SHA256, "aside": marks})
         _reshoot(reshot)
         _matched(identified)
-        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
-        port = httpd.server_address[1]
-        thread = _spawn_server(httpd)
-        try:
-            status, body, _ = request(port, "GET", "/pipeline/match/sweep?keys=" + ",".join([held, reshot, identified]))
-            answer = json.loads(body) if status == 200 else {}
-            checks.equal(status, 200, "GET with keys answers")
-            checks.equal(answer.get("aside"), 1, "aside counts only the card whose mark still holds")
-            checks.equal(answer.get("unread"), 1, "the re-photographed card is unread")
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
-            thread.join(timeout=5)
+        _put(banked, MATCHER)
+        _put(waiting, MATCHER)
+        named = [held, reshot, identified, banked, waiting]
+        with _serving() as port:
+            for on in (True, False):
+                _switch(on)
+                reader = "reader on" if on else "reader off"
+                answer = _sweep_get(port, named)
+                checks.equal(answer.get("aside"), 3, f"{reader}: aside counts each card whose mark still holds")
+                checks.equal(answer.get("unread"), 1, f"{reader}: the re-photographed card is unread")
+                checks.equal(answer.get("matched_keys"), [], f"{reader}: a set-aside card is not matched")
+                checks.equal(answer.get("unadopted"), 1, f"{reader}: the not-filed count leaves out the set-aside card")
+                sheet = _sweep_get(port, named, "unadopted")
+                checks.equal(_keys_of(sheet), {waiting},
+                             f"{reader}: the not-filed sheet lists only the card that is not set aside")
 
 
 def _mark_tried(*keys: str) -> None:

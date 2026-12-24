@@ -712,7 +712,7 @@ def _audit_locked(say, write: bool) -> int:
                     now = writable.inventory.aimed_card(card.box, card.index, card.cid)
                 except master.AimRefused:
                     continue
-                if (now.state in master.TERMINAL_STATES or now.capture_id != card.capture_id
+                if (now.state in master.TERMINAL_STATES
                         or (now.read_name, now.read_number) != (card.read_name, card.read_number)
                         or result.key in writable.review.entries):
                     continue  # changed since the read: the answer is about another card or photograph
