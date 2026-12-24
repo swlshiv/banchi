@@ -144,9 +144,9 @@ async function draftOneMove(page: Page): Promise<void> {
 test('a failed Undo moves nothing: the receipt and its Undo stay where they were', async ({ page }) => {
   await openShelf(page)
   /* `do_undo_section_move`'s own refusal. */
-  await page.route(/\/boxes\/sections\/undo$/, (route) =>
-    route.fulfill({ status: 409, json: { error: { code: 'box_changed_since', message: 'RB Origins has changed since that move, so it cannot be put back exactly. Move it back instead.' } } }),
-  )
+  const refused = { status: 409, json: { error: { code: 'box_changed_since', message: 'RB Origins has changed since that move, so it cannot be put back exactly. Move it back instead.' } } }
+  let answer: typeof refused | typeof failed | 'lost' = refused
+  await page.route(/\/boxes\/sections\/undo$/, (route) => (answer === 'lost' ? route.abort('connectionfailed') : route.fulfill(answer)))
   await draftOneMove(page)
   await page.getByRole('button', { name: 'Confirm' }).click()
   const undo = page.getByRole('button', { name: /Undo/ })
@@ -168,7 +168,17 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   /* The sentence in sight, not the server's words behind "What the server said". */
   const said = page.locator('.shelf-receipt .bn-notice-text')
   await expect(said, 'a refused Undo says the layout did not save').not.toContainText(/did not save|not saved/i)
-  await expect(said).toContainText(/undo|undone|put back/i)
+  await expect(said).toContainText('The move was not undone.')
+
+  /* A lost reply or a 5xx may have applied the undo, so only an answered refusal may say it did not. A refusal stands between
+     the two, so each has to change the sentence itself. */
+  const unconfirmed = 'The store did not confirm the undo. Check the boxes before you press Undo again.'
+  for (const [next, sentence] of [['lost', unconfirmed], [refused, 'The move was not undone.'], [failed, unconfirmed]] as const) {
+    answer = next
+    await undo.click()
+    await expect(said, `after ${next === 'lost' ? 'a lost reply' : `a ${next.status}`}, the sentence does not match the answer`).toContainText(sentence)
+  }
+  await expect(said, 'an unanswered Undo claims that nothing was undone').not.toContainText('was not undone')
 })
 
 test('a refused Confirm answers inside the viewport, even when the map is taller than the screen', async ({ page }) => {
