@@ -1695,14 +1695,16 @@ test('a card with no name and no SKU is a one-copy list, not a special case', as
 
 /* A SEARCH THAT FAILED SAYS SO ITSELF, whatever failed it, so the warning below is never drawn beside it. */
 for (const fault of [
-  { code: 'server_error', status: 500, message: 'Something went wrong inside the server.' },
+  { code: 'server_error', status: 500, message: 'Something went wrong inside the server.', plain: 0 },
   BOX_READ_FAULTS[1]!,
   BOX_READ_FAULTS[2]!,
 ]) {
   test(`a card search that fails says why, and never that the search left the card out: ${fault.code}`, async ({ page }) => {
     await open(page, BOXES, STORE, () => PRICING, SALE, { searchFault: fault })
 
-    await expect(page.locator('.bn-notice', { hasText: fault.message }), 'the failed search says nothing').toBeVisible()
+    const notice = page.locator('.bn-notice', { hasText: fault.message })
+    await expect(notice, 'the failed search says nothing').toBeVisible()
+    await expect(notice.getByText(fault.message).filter({ visible: true }), 'what stands as plain text on the failed search').toHaveCount(fault.plain)
     await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
     await expect(
       page.locator('.bn-notice', { hasText: 'did not return' }),
