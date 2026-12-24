@@ -389,10 +389,13 @@ CARRIES_COPIES = "copies"
 CARRIES_PRICES = "prices"  # price changes alone: no copy, no take-off
 CARRIES_TAKES = "takes"  # take-offs alone: no copy to send, no price
 CARRIES_TAKES_PRICES = "takes_prices"  # both, and no copy to send
+CARRIES_MASTER = "master"  # a master-set pull's take-off: the card is retired, never held
 
 
 def _carries(record: dict) -> str:
-    """One of the four words above, off the receipt. A receipt that names nothing reads as copies."""
+    """One of the five words above, off the receipt. A receipt that names nothing reads as copies."""
+    if record.get("take_off_for"):
+        return CARRIES_MASTER
     if record.get("copies"):
         return CARRIES_COPIES
     if record.get("taken_off"):
@@ -755,6 +758,8 @@ def _summary(
         "held": stamp in held,
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
+        # THE TAKE-OFF OF A MASTER-SET PULL: the card was retired, so no sentence calls it held.
+        "master_set_pull": bool(record.get("take_off_for")),
         # A TAKE-OFF A CHECK FOUND STILL LIVE: the card draws no "they are off" over it.
         "take_lapsed": bool(record.get("take_lapsed")),
         "takeable": sum(offer.values()),
@@ -930,6 +935,20 @@ def _names(path: Path) -> Dict[str, str]:
         tcgcsv.sku_cell(row): str(row.get(tcgcsv.NAME_COLUMN) or "")
         for row in tcgcsv.read_export(path).rows
     }
+
+
+def _takes_and_prices(path: Path) -> dict:
+    """The take-offs and price-only rows of a send's one file, for a press that stopped before its
+    receipt named them. Empty when the file cannot be read: the press must still be settled."""
+    try:
+        return {
+            "taken_off": {sku: -n for sku, n in _copies(path).items() if n < 0},
+            "prices": {sku: {"price": price, "was": None} for sku, price in _price_rows(path).items()},
+            "names": _names(path),
+        }
+    except Exception as exc:  # noqa: BLE001 — a file that will not read must not stop the settle
+        files.log_cause("reading a send's file", exc)
+        return {}
 
 
 def _sold_by_sku(skus) -> Dict[str, int]:
@@ -2005,6 +2024,11 @@ def _settle(directory: Path, caught: BaseException) -> None:
         on_disk["copies_total"] = sum(on_disk["copies"].values())
     if not on_disk.get("files"):
         on_disk["files"] = [path.name for path in sorted(directory.glob("import*.csv"))]
+    # A PRESS THAT STOPPED WHILE DECIDING HAS NAMED NO TAKE-OFF AND NO PRICE YET. Once the claim
+    # says the store write landed, the written file is the record of both. A send is one file;
+    # a split download's two are left unread.
+    if claim is not None and phase == PHASE_DECIDING and len(on_disk["files"]) == 1:
+        on_disk.update(_takes_and_prices(directory / on_disk["files"][0]))
     pushed = on_disk.get("pushed") or {}
     stage = {PHASE_DECIDING: "deciding", PHASE_SENDING: "push"}.get(phase, "publish")
     cause = caught.code if isinstance(caught, PipelineRefusal) else type(caught).__name__
@@ -2075,7 +2099,11 @@ def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
             "already_sent",
             f"These exact rows went to TCGplayer in the send of {earlier}, and TCGplayer cannot "
             f"show them yet. Sending them again would "
-            + ("take the copies off twice" if _carries(record) in (CARRIES_TAKES, CARRIES_TAKES_PRICES) else "double every copy")
+            + (
+                "take the copies off twice"
+                if _carries(record) in (CARRIES_TAKES, CARRIES_TAKES_PRICES, CARRIES_MASTER)
+                else "double every copy"
+            )
             + f", so nothing was sent; {_back(record)}.",
             HTTPStatus.CONFLICT,
         )
@@ -2137,9 +2165,8 @@ def _back(record: dict) -> str:
     """What a refusal that left nothing at TCGplayer says stands. Every failure message takes its
     wording from here. A master pull's retirement stands; a send with no copy puts none back, so
     it says what is still for sale or still shown."""
-    if record.get("take_off_for"):
-        return "the retirement stands"
     return {
+        CARRIES_MASTER: "the retirement stands",
         CARRIES_PRICES: f"TCGplayer still shows {_old_price(record)}",
         CARRIES_TAKES: "the held cards are still for sale",
         CARRIES_TAKES_PRICES: f"the held cards are still for sale, and TCGplayer still shows {_old_price(record)}",
@@ -2148,9 +2175,8 @@ def _back(record: dict) -> str:
 
 
 def _nothing_left(record: dict) -> str:
-    if record.get("take_off_for"):
-        return f"Nothing came off TCGplayer; {_back(record)}."
     return {
+        CARRIES_MASTER: f"Nothing came off TCGplayer; {_back(record)}.",
         CARRIES_PRICES: f"No price changed; {_back(record)}.",
         CARRIES_TAKES: f"Nothing came off TCGplayer; {_back(record)}.",
         CARRIES_TAKES_PRICES: f"Nothing came off TCGplayer and no price changed; {_back(record)}.",
@@ -2254,19 +2280,25 @@ def _unknown(
     )
     one = len(record.get("prices") or {}) == 1
     change = "the price change" if one else "the price changes"
+    carries = _carries(record)
+    one_master = sum((record.get("taken_off") or {}).values()) == 1
     went, counted = {
+        CARRIES_MASTER: (f"the {'copy' if one_master else 'copies'} came off", "wrote the take-off"),
         CARRIES_PRICES: (f"{change} went live", f"wrote {change}"),
         CARRIES_TAKES: ("the held cards came off", "wrote the take-off"),
         CARRIES_TAKES_PRICES: (f"{change} went live or the held cards came off", "wrote the file"),
         CARRIES_COPIES: ("these copies went live", "counted the copies"),
-    }[_carries(record)]
+    }[carries]
+    # A PRESS WHOSE FILE COULD NOT BE READ NAMES NOTHING, so no sentence says what it held.
+    named = any(record.get(key) for key in ("copies", "taken_off", "prices"))
     if stage == "publish" or stage == "error":
-        first = f"TCGplayer did not say whether {went}."
+        first = f"TCGplayer did not say whether {went if named else 'this send went through'}."
     elif stage == "deciding":
-        first = f"Banchi stopped partway through this send, after it {counted}."
+        first = "Banchi stopped partway through this send" + (f", after it {counted}." if named else ".")
     else:
         first = "TCGplayer did not finish this send."
-    again = "it" if one and _carries(record) == CARRIES_PRICES else "them"
+    single = not named or (one and carries == CARRIES_PRICES) or (one_master and carries == CARRIES_MASTER)
+    again = "it" if single else "them"
     message = (
         f"{first}{staged} Do not send {again} again: Banchi checks what is live after {wait} and "
         f"says what happened."
@@ -2900,10 +2932,12 @@ def _settle_takes(record: dict, live_now: Dict[str, int]) -> Dict[str, int]:
     done = list(record.get("take_settled") or [])
     lapsed = list(record.get("take_lapsed") or [])
     gone = {}
+    # A SEND THAT STOPPED WHILE DECIDING WAS NEVER PUSHED, so no fall in the live count is its doing.
+    unpushed = record.get("kind") == KIND_SEND and (record.get("unknown") or {}).get("stage") == "deciding"
     for sku, n in (record.get("taken_off") or {}).items():
         if sku in done or sku in lapsed:
             continue
-        if live_now.get(sku, 0) <= max(0, int((record.get("live_seen") or {}).get(sku, 0)) - int(n)):
+        if not unpushed and live_now.get(sku, 0) <= max(0, int((record.get("live_seen") or {}).get(sku, 0)) - int(n)):
             gone[sku] = int(n)
         else:
             # STILL LIVE PAST THE WINDOW: it never landed, and only now may a new one be sized.

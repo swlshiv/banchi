@@ -34,7 +34,7 @@ The sizes are the lane's 1440 and 820.
 ## What moves
 
 When the take-off appears or clears, nothing in the bar or the list moves: `check=1` reads 0.0px at
-1440 and at 820. To get that, the press holds the width of "Take 88 Copies Off" at all times it has
+1440 and at 820. To get that, the press always holds the width of "Take 88 Copies Off" when it has
 no send words, so at rest it is about 2px wider than today. A count of 100 or more widens it by a
 few pixels.
 
@@ -72,7 +72,8 @@ new receipt is taller than today's words for the same case:
    comes off. Gain: one label stays short. Loss: the press does not name the take-off. Pick: keep.
 6. **No list of the cards on the bar.** Gain: nothing new pushes the list when a card is held.
    Loss: to see which cards, he uses the "Kept off" press. Pick: the count only.
-7. **A take-off receipt says copies came off, and "The cards stay in their box, held."** For a
+7. **A take-off receipt says copies came off, and "The cards stay in their box, held."** A
+   master-set pull's receipt leaves the second sentence out, since its card is retired. For a
    take-off alone, `TookOff` is not drawn too. Gain: one notice, and it survives a reload. Loss:
    none seen. Pick: one notice.
 8. **A checked take-off is drawn only when every take-off landed.** If one lapsed, no receipt is
@@ -111,6 +112,10 @@ The mockup draws one of each. The builder uses these too.
 | Take-off `send_unknown` | "TCGplayer did not confirm this take-off. Do not send it again." | |
 | Price turned away (`tcg_*`) | "TCGplayer did not take the price change. It still shows the old price." (plural: "the price changes", "the old prices") | |
 | Price `send_unknown` | "TCGplayer did not confirm this price change. Do not send it again." (plural: "these price changes", "them") | |
+| Take-off, TCGplayer not reached (`tcg_unreachable`) | "Banchi could not reach TCGplayer, so 5 copies are still for sale." | |
+| Price, TCGplayer not reached | "Banchi could not reach TCGplayer, so it still shows the old price." (plural: "the old prices") | |
+| Both, TCGplayer not reached | "Banchi could not reach TCGplayer. The held cards are still for sale, and the old prices stand." | |
+| Receipt that names nothing, not confirmed | "TCGplayer has not confirmed this send." | "It may have gone through. Banchi checks after 2:31 PM." |
 | Price not confirmed, receipt | today's title | "It may be live. Until Banchi checks, after 2:31 PM, this card stays out of every send." Keep `staged` and `deciding`. No "can come back". |
 | Price written | today's title | the links only |
 | Price, card not live (`not_live`) | "Nothing was sent. Gardevoir ex is not live at TCGplayer, so its price cannot change." | |

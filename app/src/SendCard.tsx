@@ -110,19 +110,25 @@ const copiesOf = (n: number): string => count(n, 'copy', 'copies')
 function noCopyTitle(code: string, press: Carried): string | null {
   if (press.copies > 0 || (press.prices === 0 && press.takeOff === 0)) return null
   const one = press.prices === 1
-  const turnedAway = code.startsWith('tcg_') && code !== 'tcg_session_expired' && code !== 'tcg_unreachable'
+  /* NEVER REACHED IS NOT TURNED AWAY: these say Banchi could not reach it, then what still stands. */
+  const unreached = code === 'tcg_unreachable'
+  const turnedAway = code.startsWith('tcg_') && code !== 'tcg_session_expired' && !unreached
   if (press.prices === 0) {
-    if (turnedAway) return `TCGplayer did not take anything off, so ${copiesOf(press.takeOff)} ${press.takeOff === 1 ? 'is' : 'are'} still for sale.`
+    const forSale = `${copiesOf(press.takeOff)} ${press.takeOff === 1 ? 'is' : 'are'} still for sale.`
+    if (unreached) return `Banchi could not reach TCGplayer, so ${forSale}`
+    if (turnedAway) return `TCGplayer did not take anything off, so ${forSale}`
     if (code === 'send_unknown') return 'TCGplayer did not confirm this take-off. Do not send it again.'
     if (code === 'already_sent') return 'This take-off was already sent, so nothing was sent again.'
     return null
   }
   if (press.takeOff > 0) {
+    if (unreached) return 'Banchi could not reach TCGplayer. The held cards are still for sale, and the old prices stand.'
     if (turnedAway) return 'TCGplayer did not take the send. The held cards are still for sale, and the old prices stand.'
     if (code === 'send_unknown') return 'TCGplayer did not confirm this send. Do not send it again.'
     if (code === 'already_sent') return 'These changes were already sent, so nothing was sent again.'
     return null
   }
+  if (unreached) return `Banchi could not reach TCGplayer, so it still shows the old ${one ? 'price' : 'prices'}.`
   if (turnedAway) return `TCGplayer did not take the ${one ? 'price change. It still shows the old price' : 'price changes. It still shows the old prices'}.`
   if (code === 'send_unknown') return `TCGplayer did not confirm ${one ? 'this price change. Do not send it again' : 'these price changes. Do not send them again'}.`
   if (code === 'already_sent') return one ? 'This price change was already sent, so nothing was sent again.' : 'These price changes were already sent, so nothing was sent again.'
@@ -858,11 +864,12 @@ const LEFT_WHY: Record<string, string> = {
 }
 
 /** WHAT A RECEIPT HOLDS, for its words (`server/send_routes.py` `_carries`): copies to send, price
- *  changes alone (with or without a take-off), or take-offs alone. */
-function holds(send: SendSummary): 'copies' | 'prices' | 'takes' {
+ *  changes alone (with or without a take-off), take-offs alone, or nothing it names: a press that
+ *  is still deciding, or one that stopped before its receipt was written out. */
+function holds(send: SendSummary): 'copies' | 'prices' | 'takes' | 'none' {
   if (send.copies > 0) return 'copies'
   if (send.prices > 0) return 'prices'
-  return send.taken_off > 0 ? 'takes' : 'copies'
+  return send.taken_off > 0 ? 'takes' : 'none'
 }
 
 /** THE PRICES WERE READ AGAIN FIRST, because the runs' export was from an earlier day. They may
@@ -1092,10 +1099,13 @@ function SendStanding({
          check, and says so plainly rather than "they may be live". */
       const before = send.staged ? STAGED_WARNING : send.unknown?.stage === 'deciding' ? 'Banchi stopped partway through this send.' : null
       const oneCard = kind === 'prices' && send.prices === 1
-      const lead = kind === 'takes' ? [before, 'They may still be for sale.'].filter(Boolean).join(' ') : (before ?? (oneCard ? 'It may be live.' : 'They may be live.'))
-      const out = kind === 'takes' ? 'no send takes them off again.' : oneCard ? 'this card stays out of every send.' : 'they stay out of every send.'
+      const maybe = kind === 'none' ? 'It may have gone through.' : oneCard ? 'It may be live.' : 'They may be live.'
+      const lead = kind === 'takes' ? [before, 'They may still be for sale.'].filter(Boolean).join(' ') : (before ?? maybe)
+      const out = kind === 'takes' ? 'no send takes them off again.' : kind === 'none' ? 'its cards stay out of every send.' : oneCard ? 'this card stays out of every send.' : 'they stay out of every send.'
+      const title =
+        kind === 'takes' ? `TCGplayer has not confirmed that ${took} came off.` : kind === 'none' ? 'TCGplayer has not confirmed this send.' : `TCGplayer has not confirmed ${copies}.`
       return (
-        <Notice tone="warn" compact className="send-standing send-unknown" title={kind === 'takes' ? `TCGplayer has not confirmed that ${took} came off.` : `TCGplayer has not confirmed ${copies}.`}>
+        <Notice tone="warn" compact className="send-standing send-unknown" title={title}>
           {lead}{' '}
           {send.held
             ? `Until Banchi checks, after ${clockTime(send.check_after)}, ${out}`
@@ -1137,12 +1147,14 @@ function SendStanding({
       }
       return (
         <Notice tone="ok" compact className="send-standing" title={kind === 'takes' ? `${took} came off TCGplayer at ${clockTime(send.published_at)}.` : `${copies} went live at ${clockTime(send.published_at)}.`}>
-          {kind === 'takes' ? 'The cards stay in their box, held. ' : null}
+          {/* A MASTER-SET PULL'S CARD WAS RETIRED, so it is not held in a box. */}
+          {kind === 'takes' && !send.master_set_pull ? 'The cards stay in their box, held. ' : null}
           Banchi checks TCGplayer again after {clockTime(send.check_after)}.
         </Notice>
       )
     case 'checked':
-      if (send.check === null) return null
+      /* A RECEIPT THAT NAMES NOTHING HAS NOTHING FOUND TO REPORT. */
+      if (send.check === null || kind === 'none') return null
       if (kind === 'takes') {
         /* "THEY ARE OFF" ONLY WHEN EVERY ONE LANDED. One still for sale is owed again, and the press lights for it. */
         return send.take_lapsed ? null : (

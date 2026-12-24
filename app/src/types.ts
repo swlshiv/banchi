@@ -4897,8 +4897,11 @@ export type SendSummary = {
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
   trimmed_copies: number
-  /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
+  /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
+   *  master-set pull. 0 when none. */
   taken_off: number
+  /** True when the take-off is a master-set pull's: its card was retired, and is not held. */
+  master_set_pull?: boolean
   /** True when a check found one of those take-offs still for sale. */
   take_lapsed?: boolean
   accepted: number | null
