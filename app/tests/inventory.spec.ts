@@ -6606,10 +6606,16 @@ test('a Move refused for a sale made elsewhere names no Undo the screen does not
 
 test('UN-14 back — a move’s Undo refused for a sale made elsewhere leads to the sold card', async ({ page }) => {
   const { cards, moved } = await movedWithNamedCard(page)
+  let sold = true
   await answerMoves(page, (path, body) => {
-    if (body.undo === true || path !== '/inventory/7/41/move') return null
+    if (body.undo === true || path !== '/inventory/7/41/move' || !sold) return null
     cards['7/41'] = card({ ...IN_SPARES, state: 'sold', name: 'Inteleon', sku: '8937373', cid: CID_14 })
     return soldMove('ME01 spares, Section 1, Card 41')
+  })
+  await page.route(/\/inventory\/7\/41\/sold$/, async (route) => {
+    sold = false
+    cards['7/41'] = inteleon({ ...IN_SPARES, cid: CID_14 })
+    await route.fallback()
   })
   await moved.getByRole('button', { name: 'Undo' }).click()
 
@@ -6620,8 +6626,18 @@ test('UN-14 back — a move’s Undo refused for a sale made elsewhere leads to 
   if ((await page.getByRole('button', { name: /^Undo (the )?sale/i }).count()) === 0) {
     await expect(told, 'the refusal says to undo a sale, and nothing on screen undoes it').not.toContainText(/\bundo (it|the sale)\b/i)
   }
+  /* A touch screen has no U key, so the toast itself keeps the press that takes the move back. */
+  const again = told.getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again, 'the refused Undo leaves no press to take the move back').toBeVisible()
   await told.getByRole('button', { name: 'Show Card' }).click()
-  await expect(currentIdentity(page), 'Show Card did not land on the sold card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
+  await expect(currentIdentity(page), 'Show Card did not land on the sold card').toHaveAttribute('aria-label', 'Was at Box 7, Section 1, Card 41')
+  await expect(again, 'the press on Show Card took Try Again away').toBeVisible()
+
+  await page.getByRole('button', { name: 'Actions' }).click()
+  await page.getByRole('menuitem', { name: 'Bring this card back' }).click()
+  await expect(toastSaying(page, 'Sale undone'), 'the sale was not undone from the card’s own menu').toBeVisible()
+  await again.click()
+  await expect(toastSaying(page, 'Move undone'), 'Try Again did not take the move back once the card was brought back').toContainText('Section 2, Card 3')
 })
 
 test('UN-14 back — a card that slid, with its box unread, is not said to have left the box', async ({ page }) => {
