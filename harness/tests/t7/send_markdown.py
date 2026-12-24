@@ -3110,6 +3110,41 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
             "control: A PULLED COPY IS COUNTED SOLD ONCE: two of four are missing, and none is named as unpulled",
         )
 
+    # A CARD MARKED SOLD BY HAND IS ONE OF THE SHIPPED COPIES, so one sale is taken off once. Each
+    # shipped order takes one copy. A line filled by hand is the same sale as one mark.
+    # Each order is placed at the press: a mark made before its order was placed cannot stand for it,
+    # and these marks are made as soon as the case runs.
+    #        label, shipped orders, marked, undone, filled by hand, live, takeable, sold unpulled
+    rows = (
+        ("control: nothing marked", 1, 0, False, False, 2, 1, 1),
+        ("marked sold", 1, 1, False, False, 2, 1, 0),
+        ("marked sold, then Undo", 1, 1, True, False, 2, 1, 1),
+        ("two shipped, one marked", 2, 1, False, False, 1, 1, 1),
+        ("two shipped, both marked", 2, 2, False, False, 1, 1, 0),
+        ("two shipped, one marked and filled by hand", 2, 1, False, True, 1, 1, 1),
+    )
+    for label, orders, marked, undone, filled, live, takeable, sold in rows:
+        with _case(checks, f"marked and shipped: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            for number in range(1, orders + 1):
+                _open_order(ARTICUNO_SKU, 1, f"O-MARK-{number}", _from_press(stamp, 0), shipped)
+            if filled:
+                with Store().write() as snapshot:
+                    snapshot.ledger.record_fill(order_store.order_key("TCGplayer", "O-MARK-1"), ARTICUNO_SKU, 1, "marked sold on Inventory")
+            for index in range(1, marked + 1):
+                capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
+                if undone:
+                    capture_server.do_mark_sold(3, index, {"undo": True, "cid": cid_at(3, index)})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            send_routes.do_live_check({})
+            summary = _banner_send(stamp)
+            checks.equal(
+                (summary["state"], summary["takeable"], summary["check"]["found"]),
+                ("short", takeable, 4 - takeable),
+                f"ONE SALE IS TAKEN OFF ONCE ({label}): the copy that never landed is offered back",
+            )
+            checks.equal(summary.get("sold_unpulled") or 0, sold, f"({label}) copies the send names as sold and not pulled")
+
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:
     """Snapshot case 3: the store's reading of the SKU is dated before the send's wait.
