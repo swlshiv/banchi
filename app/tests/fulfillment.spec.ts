@@ -3970,7 +3970,7 @@ test('a reload while a second sale waits says that it was not sold', async ({ pa
 })
 
 /* The screen has no link away, so this is a typed address: the screen unmounts, the write line does not. */
-async function leaveAndReturn(page: Page): Promise<void> {
+async function leaveScreen(page: Page): Promise<void> {
   await page.route(/\/boxes(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [], facet_cells: [] }) }),
   )
@@ -3978,6 +3978,9 @@ async function leaveAndReturn(page: Page): Promise<void> {
     window.location.hash = '#/gallery'
   })
   await expect(view(page), 'the screen was never left').toHaveCount(0)
+}
+
+async function comeBack(page: Page): Promise<void> {
   const read = page.waitForResponse(/\/inventory$/)
   await page.evaluate(() => {
     window.location.hash = '#/fulfillment'
@@ -3986,6 +3989,11 @@ async function leaveAndReturn(page: Page): Promise<void> {
   await expect(view(page), 'the screen did not come back').toBeVisible()
   await read
   await settleLayout(page)
+}
+
+async function leaveAndReturn(page: Page): Promise<void> {
+  await leaveScreen(page)
+  await comeBack(page)
 }
 
 /* A screen he came back to knows which sale is out and which waits, so a reload says only the waiting one as not made. */
@@ -4071,6 +4079,88 @@ for (const second of ['saves', 'is refused'] as const) {
     expect(sales(wire), 'a sale was sent twice').toHaveLength(2)
   })
 }
+
+/** Sells Charizard ex, then Iono behind it, and leaves the screen with the first sale out and the second waiting. */
+async function sellTwoAndLeave(page: Page, wire: Wire[]): Promise<void> {
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect.poll(() => sales(wire).length, 'the first sale is out').toBe(1)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect(view(page), 'the second sale does not wait').toContainText(/waits for the .*sale to save/i)
+  await leaveScreen(page)
+}
+
+/** Lets a held sale answer, and returns once the page has taken the answer in. */
+async function answerWhileAway(page: Page, key: string, release: () => void): Promise<void> {
+  const answered = page.waitForResponse((response) => response.url().endsWith(`/inventory/${key}/sold`))
+  release()
+  await (await answered).finished()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+}
+
+for (const away of ['the first', 'both'] as const) {
+  test(`two sales, ${away} answered while he is away: the screen he comes back to says each, with its Undo`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = gate()
+    const second = gate()
+    await openList(page, wire, { holdSold: (undo, key) => (undo ? null : key === IONO_KEY ? second.promise : first.promise) })
+    await sellTwoAndLeave(page, wire)
+
+    await answerWhileAway(page, '3/7', first.release)
+    await expect.poll(() => sales(wire).length, 'the waiting sale never reached the server').toBe(2)
+    if (away === 'both') await answerWhileAway(page, IONO_KEY, second.release)
+    await comeBack(page)
+    await expect(
+      receiptOrRow(page, 'Charizard ex').getByRole('button', { name: 'Undo' }),
+      'the first sale saved while he was away, and nothing offers its Undo',
+    ).toBeVisible()
+    second.release()
+    await expect(
+      receiptOrRow(page, 'Iono').getByRole('button', { name: 'Undo' }),
+      'the second sale saved, and nothing offers its Undo',
+    ).toBeVisible()
+    expect(sales(wire), 'a sale was sent twice').toHaveLength(2)
+  })
+}
+
+test('two sales refused while he is away are both said, by name, when he comes back', async ({ page }) => {
+  const wire: Wire[] = []
+  const first = gate()
+  const second = gate()
+  await openList(page, wire, {
+    holdSold: (undo, key) => (undo ? null : key === IONO_KEY ? second.promise : first.promise),
+    sold: () => refuses('box_locked', 'Refused.'),
+  })
+  await sellTwoAndLeave(page, wire)
+  await answerWhileAway(page, '3/7', first.release)
+  await expect.poll(() => sales(wire).length, 'the waiting sale never reached the server').toBe(2)
+  await answerWhileAway(page, IONO_KEY, second.release)
+
+  await comeBack(page)
+  const receipt = view(page).locator('.ff-receipt')
+  await expect(receipt, 'the first refusal is said nowhere').toContainText('Nothing was saved for Charizard ex')
+  await expect(receipt, 'the second refusal is said nowhere').toContainText('Nothing was saved for Iono')
+})
+
+test('a sale saved while he is away is still said after the next sale goes out and the page is loaded again', async ({
+  page,
+}) => {
+  const wire: Wire[] = []
+  const first = gate()
+  const never = gate()
+  await openList(page, wire, { holdSold: (undo, key) => (undo ? null : key === IONO_KEY ? never.promise : first.promise) })
+  await sellTwoAndLeave(page, wire)
+  await answerWhileAway(page, '3/7', first.release)
+  await expect.poll(() => sales(wire).length, 'the waiting sale never reached the server').toBe(2)
+
+  // The tab keeps its stored sitting. What the page held in memory is gone.
+  await page.goto('about:blank')
+  await page.goto(VIEW_ROUTE)
+  await settleFonts(page)
+  await expectUnproven(page, 'Charizard ex')
+})
 
 test('a double-tap on a waiting Mark it sold selects no text, sends nothing, and the button does not move', async ({
   page,
