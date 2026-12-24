@@ -910,6 +910,8 @@ class BoxFacts:
     cids: FrozenSet[str] = frozenset()
     #: Those of them that are retired now.
     retired: FrozenSet[str] = frozenset()
+    #: `(card, place)` of those still photographed and not read, which a press can read.
+    captured: FrozenSet[Tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -1028,17 +1030,20 @@ def _box_names() -> Dict[int, "BoxFacts"]:
         present: Dict[int, set] = {}
         cids: Dict[int, set] = {}
         retired: Dict[int, set] = {}
+        captured: Dict[int, set] = {}
         for key in inventory.boxes:
             try:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            stamps = [values for _key, values in inventory.cards.select(("run", "cid", "state"), box=box)]
+            rows = list(inventory.cards.select(("run", "cid", "state"), box=box))
+            stamps = [values for _key, values in rows]
             runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
             cids[box] = {cid for _run, cid, _state in stamps if cid}
             retired[box] = {cid for _run, cid, state in stamps if cid and state == master.RETIRED}
+            captured[box] = {(cid, place) for place, (_run, cid, state) in rows if cid and state == master.CAPTURED}
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
     names: Dict[int, BoxFacts] = {}
@@ -1064,6 +1069,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             runs=frozenset(present.get(box, ())),
             cids=frozenset(cids.get(box, ())),
             retired=frozenset(retired.get(box, ())),
+            captured=frozenset(captured.get(box, ())),
         )
     return names
 
@@ -1243,7 +1249,7 @@ def _claim_collect(run: Optional[str]) -> dict:
         return {"collectable": False, "collecting": False}
     live = _live_pid(directory) is not None
     return {
-        "collectable": not live and not _answers_expired(manifest),
+        "collectable": not live and not run_files.answers_expired(manifest),
         "collecting": live and bool(manifest.get("collect_started")),
     }
 
@@ -2463,17 +2469,21 @@ def do_run_collect(name: str, payload: dict) -> Tuple[HTTPStatus, dict]:
                 "run_still_running",
                 "A read started on the Mac itself is still going on this run. Collect when it ends.",
             )
+        # PAST THE KEEPING TIME WITH NO ANSWER SAVED, there is nothing to fetch and nothing to finish with.
+        if (
+            _cut_off(manifest) and run_files.names_cards(manifest) and run_files.answers_expired(manifest)
+            and not manifest.get("written")
+        ):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "answers_expired",
+                f"These cards were sent more than {run_files.ANSWERS_KEPT_DAYS} days ago, and the answers are no longer kept.",
+            )
         if not _collectable(manifest, directory.name):
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "nothing_to_collect",
                 "This run has no sent cards a collect can save now. Reload the page.",
-            )
-        if _answers_expired(manifest):
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT,
-                "answers_expired",
-                f"These cards were sent more than {ANSWERS_KEPT_DAYS} days ago, and the answers are no longer kept.",
             )
         argv = [str(BANCHI), "identify", "--run-dir", str(directory)]
         try:
@@ -2734,10 +2744,6 @@ def _phase(manifest: dict, live: bool) -> str:
     return "done"
 
 
-# How long the service keeps a batch's answers, in days.
-ANSWERS_KEPT_DAYS = 29
-
-
 def _maybe_out(manifest: dict) -> set:
     """The places the run's own record says a send may hold with no batch id: the ones whose send got no
     reply, and the ones of a create whose end it does not hold (`cli/runs.py` `in_flight`)."""
@@ -2786,10 +2792,16 @@ def _collectable(manifest: dict, name: str) -> bool:
     """A run a collect can move on. It recorded which cards it sent: without that a collect only refuses.
     And it has a batch whose answers are not saved, or its answers are saved and it can finish: no card with
     an unconfirmed send is still held by it. A collect of such a run while the claim stands would end as it
-    began, so none is offered until the claim is released."""
+    began, so none is offered until the claim is released. Past the keeping time nothing can be fetched, so
+    only the finish is left, and only where an answer is saved."""
     if not _cut_off(manifest) or not run_files.names_cards(manifest):
         return False
-    return bool(_unbanked(manifest) or not _maybe_out(manifest) or not _holds_claim(name))
+    expired = run_files.answers_expired(manifest)
+    if _unbanked(manifest) and not expired:
+        return True
+    if expired and not manifest.get("written"):
+        return False
+    return not _maybe_out(manifest) or not _holds_claim(name)
 
 
 def _holds_claim(name: str) -> bool:
@@ -2807,14 +2819,6 @@ def _read_elsewhere(name: str) -> bool:
         return bool(Store().read().submissions.held_by_another(name, os.getpid()))
     except files.UnreadableClaim:
         return False  # unknown: the child refuses a run it cannot claim
-
-
-def _answers_expired(manifest: dict) -> bool:
-    """Counted from the latest batch. A run that recorded no batch time counts from when it was made."""
-    sent = clock.parse(manifest.get("sent_at") or manifest.get("created_at"))
-    if sent is None:
-        return False  # no time on record: unknown is not expired
-    return datetime.now(timezone.utc) - sent > timedelta(days=ANSWERS_KEPT_DAYS)
 
 
 def _billed_waiting(manifest: dict) -> int:
@@ -2940,8 +2944,19 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     if elsewhere and flying:
         unconfirmed = len(unsure | flying)
     collectable = _collectable(manifest, directory.name) and not elsewhere
-    expired = bool(cut_off and _answers_expired(manifest))
+    expired = bool(cut_off and run_files.answers_expired(manifest))
     unlisted = bool(cut_off and not run_files.names_cards(manifest))
+    # THE CARDS OF THIS RUN A PRESS CAN STILL READ, for a run that may ask for one: the places they stand at
+    # now. Null where that is not known (no box read, or a run that names no card). Empty once a later read
+    # took them all, so the screen stops asking.
+    to_identify = None
+    if pid is None and names and phase in ("failed", "ready", "identify"):
+        ids = _run_card_ids(directory, manifest)
+        if ids:
+            to_identify = sorted(
+                (place for facts in names.values() for cid, place in facts.captured if cid in ids),
+                key=claims.by_position,
+            )
     return {
         "run": directory.name,
         "path": str(directory),
@@ -3014,6 +3029,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them) AND STILL RETIRED, by place.
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
+        "to_identify": to_identify,
         "counts": manifest.get("counts") or {},
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
@@ -3021,12 +3037,12 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
             len(manifest["submitted"]) if isinstance(manifest.get("submitted"), list) else None
         ),
         "usage": _usage(manifest),
-        # WHAT STOPPED THE AUTOMATIC MATCH, while the run still waits for one (Q4). Null when
-        # nothing did, and null once the run has moved on: a problem is the run's next step
-        # only for as long as it is the thing in the way.
+        # WHAT STOPPED THE AUTOMATIC MATCH, while the run still waits for one (Q4) or its read is still open
+        # and what is saved of it could not be matched. Null when nothing did, and null once the run has
+        # moved on: a problem is the run's next step only for as long as it is the thing in the way.
         "match_problem": (
             (_read_match(directory) or {}).get("problem")
-            if phase == "join"
+            if phase == "join" or (manifest.get("read_open") and pid is None)
             else None
         ),
     }
@@ -3409,12 +3425,14 @@ def _export_seconds(directory: Path) -> Dict[str, int]:
     is gone is left out: an unknown age is never drawn as a guess."""
     found: Dict[str, int] = {}
     try:
-        recorded = run_files.open_run(directory).exports_by_game
+        run = run_files.open_run(directory)
+        held = run.export_files
     except (OSError, ValueError, run_files.RunError):
         return found
-    for game, path in recorded.items():
+    for game, path in run.exports_by_game.items():
         try:
-            found[str(game)] = int(Path(path).stat().st_mtime)
+            if held[game].is_file():
+                found[str(game)] = int(run_files.export_moment(run, game, path).timestamp())
         except OSError:
             continue
     return found
@@ -3658,21 +3676,29 @@ def _run_live_by_sku(
     """
     # Each export is walked once per version of the file (`_EXPORT_LIVE`), not once per call.
     live: Dict[Path, Dict[str, "run_resolve.LiveReading"]] = {}
-    for path in {p for run in runs for p in run.exports_by_game.values()}:
-        try:
-            live[path] = _EXPORT_LIVE.get(
-                path,
-                lambda p: run_resolve.live_of_export(
-                    tcgcsv.read_export(p), str(run_files.describe_source(p)["mtime"])
-                ),
-            )
-        except (OSError, ValueError, KeyError):
-            continue
+    held = [run.export_files for run in runs]
+    for run, files_of in zip(runs, held):
+        for game, recorded in run.exports_by_game.items():
+            path = files_of[game]
+            if path in live:
+                continue
+            try:
+                # DATED BY WHEN THE RUN READ IT (`export_moment`): a file that stands in for a moved one keeps
+                # that date, so an old reading is never read as newer than a sale.
+                live[path] = _EXPORT_LIVE.get(
+                    path,
+                    lambda p, run=run, game=game, recorded=recorded: run_resolve.live_of_export(
+                        tcgcsv.read_export(p),
+                        run_files.export_moment(run, game, recorded).isoformat(timespec="milliseconds"),
+                    ),
+                )
+            except (OSError, ValueError, KeyError):
+                continue
     # Runs over the same exports share one answer, so each distinct set is folded once.
     answers: Dict[frozenset, Dict[str, "run_resolve.LiveReading"]] = {}
     out: List[Dict[str, "run_resolve.LiveReading"]] = []
-    for run in runs:
-        mine = frozenset(p for p in run.exports_by_game.values() if p in live)
+    for files_of in held:
+        mine = frozenset(p for p in files_of.values() if p in live)
         if mine not in answers:
             answers[mine] = run_resolve.newest_readings([live[p] for p in mine])
         out.append(answers[mine])
@@ -3680,7 +3706,7 @@ def _run_live_by_sku(
 
 
 # EACH EXPORT'S `Total Quantity` PER SKU, WALKED ONCE PER VERSION OF THE FILE. The map is a function of
-# the file alone (its rows and its time, `describe_source`), so it holds no store or corpus state. About
+# the file alone (its rows and its time, `cli/runs.export_moment`), so it holds no store or corpus state. About
 # 12,000 `LiveReading`s an export, 5 MB over the owner's four exports. THE MAP IS SHARED and never edited.
 _EXPORT_LIVE = files.FileMemo()
 
@@ -3716,7 +3742,7 @@ def _catalog_rows(
     for run, _table in tables:
         if len(found) == len(wanted):
             break
-        for game, path in run.exports_by_game.items():
+        for game, path in run.export_files.items():
             if path in read:
                 continue
             read.add(path)
@@ -10383,7 +10409,7 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
     # firing on the one case it is not about.
     baselines = {
         game: path
-        for game, path in run.exports_by_game.items()
+        for game, path in run.export_files.items()
         if game not in claimed and Path(path).is_file()
     }
     plan = None
@@ -10459,7 +10485,7 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
     # fetch's fault.
     previous: Dict[str, dict] = {}
     for game in answers_for:
-        prev = run.exports_by_game.get(game)
+        prev = run.export_files.get(game)
         if prev is None or not Path(prev).is_file():
             continue
         try:
@@ -10603,9 +10629,13 @@ def do_run_match(name: str, payload: dict, *, open_read: bool = False) -> dict:
     lock held is answered `running` and does nothing. A process that dies releases it.
 
     `open_read` is `cli/cmd_identify` matching what it saved of a read that is not finished, which is
-    not a run waiting at the match step. No route passes it.
+    not a run waiting at the match step. No route passes it: the door's own press (`retry`) on such a
+    run matches what is saved, where no child of this server runs it.
     """
     directory = _open_run(name)
+    if payload.get("retry") and _live_pid(directory) is None:
+        manifest = _manifest(directory)
+        open_read = open_read or bool(manifest.get("read_open") and not manifest.get("collected"))
     with contextlib.ExitStack() as held:
         try:
             held.enter_context(files.exclusive(directory, timeout=0, name=MATCH_LOCK))

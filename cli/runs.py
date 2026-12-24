@@ -19,7 +19,7 @@ import copy
 import hashlib
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
@@ -138,8 +138,12 @@ def sha256_of(path) -> str:
     return digest.hexdigest()
 
 
+# Each candidate export's digest, computed once per version of the file: the pricing reads ask on every call.
+_DIGESTS = files.FileMemo()
+
+
 def recorded_digest_file(run: "Run", missing: Path) -> Optional[Path]:
-    """The file this run recorded, found by its DIGEST under `inventory/.exports/`.
+    """The file this run recorded, found by its DIGEST in the run's own folder or under `inventory/.exports/`.
 
     NEVER A GUESS AND NEVER A SUBSTITUTE (D166). It answers only with a file
     whose FULL sha256 equals the one the manifest recorded for this exact path, so it cannot
@@ -165,10 +169,9 @@ def recorded_digest_file(run: "Run", missing: Path) -> Optional[Path]:
     if len(wanted) != 64:
         return None
     root = files.inventory_dir() / files.EXPORTS_DIRNAME
-    if not root.is_dir():
-        return None
-    for candidate in sorted(root.glob(f"*/*-{wanted[:8]}.csv")):
-        if candidate.is_file() and sha256_of(candidate) == wanted:
+    kept = sorted(root.glob(f"*/*-{wanted[:8]}.csv")) if root.is_dir() else []
+    for candidate in [run.path(missing.name), *kept]:
+        if candidate.is_file() and _DIGESTS.get(candidate, sha256_of) == wanted:
             return candidate
     return None
 
@@ -177,7 +180,7 @@ def recorded_digest_file(run: "Run", missing: Path) -> Optional[Path]:
 UNDATED = datetime.fromtimestamp(0, timezone.utc)
 
 
-def _export_moment(run: "Run", game: str, path: Path) -> datetime:
+def export_moment(run: "Run", game: str, path: Path) -> datetime:
     """When one recorded export was read. A live file is dated by its own mtime (D166). A file that
     moved is dated by the `mtime` the manifest recorded, then by the file its digest recovers,
     else it is `UNDATED`, which counts as stale: a price of unknown age is never read as fresh."""
@@ -193,7 +196,7 @@ def _export_moment(run: "Run", game: str, path: Path) -> datetime:
 
 
 def export_moments(opened: List["Run"], overrides=None) -> Dict[str, datetime]:
-    """`{run name: the moment its prices were read}`: the oldest export's moment (`_export_moment`).
+    """`{run name: the moment its prices were read}`: the oldest export's moment (`export_moment`).
 
     THE PRICES A SEND USES ARE THE EXPORT'S: `overrides` when `emit` was handed files, otherwise the
     files the run's join recorded. A named override that is missing is left out: `emit` names it
@@ -204,7 +207,7 @@ def export_moments(opened: List["Run"], overrides=None) -> Dict[str, datetime]:
         if overrides:
             stamps = [datetime.fromtimestamp(Path(p).stat().st_mtime, timezone.utc) for p in overrides if Path(p).is_file()]
         else:
-            stamps = [_export_moment(run, game, path) for game, path in run.exports_by_game.items()]
+            stamps = [export_moment(run, game, path) for game, path in run.exports_by_game.items()]
         if stamps:
             out[run.name] = min(stamps)
     return out
@@ -242,6 +245,19 @@ def describe_source(path) -> Dict[str, Any]:
 
 
 OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")  # the counts of a run whose read is not finished
+# Of an open run, the cards whose read came back with no usable answer. None of `OPEN_COUNTS` holds them.
+FAILED_COUNT = "cards_failed"
+
+# How long the service keeps a batch's answers, in days.
+ANSWERS_KEPT_DAYS = 29
+
+
+def answers_expired(manifest: Dict[str, Any]) -> bool:
+    """Counted from the latest batch. A run that recorded no batch time counts from when it was made."""
+    sent = clock.parse(manifest.get("sent_at") or manifest.get("created_at"))
+    if sent is None:
+        return False  # no time on record: unknown is not expired
+    return datetime.now(timezone.utc) - sent > timedelta(days=ANSWERS_KEPT_DAYS)
 
 
 def in_flight(manifest: Dict[str, Any]) -> List[str]:
@@ -493,6 +509,15 @@ class Run:
         if legacy.get("path"):
             return {games.DEFAULT_GAME: Path(legacy["path"])}
         return {}
+
+    @property
+    def export_files(self) -> Dict[str, Path]:
+        """`exports_by_game`, each as the file that holds it now. A recorded full path goes stale when the
+        store moves (`recorded_digest_file`). Where no file holds it, the recorded path stands."""
+        return {
+            game: path if path.is_file() else recorded_digest_file(self, path) or path
+            for game, path in self.exports_by_game.items()
+        }
 
     @property
     def export_path(self) -> Optional[Path]:

@@ -56,6 +56,9 @@ confirm and refuses a second one, and a `current_model` field on the run row. Th
      answers cannot be collected here."
    - With answers saved, partly or wholly: the sentence says they are saved, and names only the cards with none
      (sent and not answered, send not confirmed, never sent). With no such card there is no button.
+   - Past the keeping time with answers saved, and no claim holding a send with no reply, the block draws
+     `Finish This Run`. It fetches nothing, keeps the saved answers and gives the other cards back to waiting.
+   - With no card of the run still waiting for a read, no sentence asks to identify again, and there is no button.
    - The step line says `never collected` for such a run, not `still out` or `not yet collected`. A sent run with no
      card list says `not collected`.
 6. **The receipt takes the press's place** (`Answers saved`). The step stays open.

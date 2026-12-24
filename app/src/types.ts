@@ -3012,6 +3012,9 @@ export type RunSummary = {
   /** The places of the cards this run's read retired as empty slots, and their names by place. */
   retired_empty?: string[]
   retired_cids?: Record<string, string>
+  /** The places of this run's cards that still wait for a read, on a run that may ask for one. Null where the
+   *  server does not know, and on every other run. Optional because an older server sends no key. */
+  to_identify?: string[] | null
   /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
    *  sentence the screen says for it. */
   failed_reason?: string | null

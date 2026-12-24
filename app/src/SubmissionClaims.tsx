@@ -17,7 +17,7 @@ import type { SubmissionClaim, SubmissionClaims as ClaimsAnswer, UnreadableSubmi
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { Button, ConfirmSheet, IconButton, Notice, Pill, ServerSaid } from './kit'
-import { toast } from './kit/toast'
+import { dismissToast, toast } from './kit/toast'
 import { clockTime } from './dates'
 import './SubmissionClaims.css'
 
@@ -67,6 +67,11 @@ function cardCount(n: number): string {
 /** A row's count and start. A collected row whose saved count is not read says no count. */
 function metaLine(claim: SubmissionClaim, cards: number | undefined): string {
   return cards === undefined ? `Started ${started(claim.started_at)}` : `${cardCount(cards)} (started ${started(claim.started_at)})`
+}
+
+/** A claim with no run has no name on screen but its row's: the card count and the start time. */
+function sendNamed(claim: SubmissionClaim, article: 'The' | 'the'): string {
+  return `${article} send of ${metaLine(claim, claim.cards)}`
 }
 
 /** The held cards a bill may exist for. `mixed` says other held cards were never bought. */
@@ -166,6 +171,8 @@ export function SubmissionClaims() {
   const collectingRuns = useRef(new Map<string, SubmissionClaim>())
   /** The receipts released here, for `take`: a release is read back at once, and that read keeps their rows. */
   const releasedNow = useRef(new Set<string>())
+  /** By receipt, the toast that says a release got no answer: a press that does answer takes it away. */
+  const unanswered = useRef(new Map<string, number>())
 
   /** Whether a read has EVER landed, in a ref rather than derived from `claims`.
    *
@@ -288,6 +295,11 @@ export function SubmissionClaims() {
            operator's finger. The row is marked instead, and the next poll takes the server's
            answer whole. */
         setReleased((held) => new Set(held).add(claim.receipt))
+        const old = unanswered.current.get(claim.receipt)
+        if (old !== undefined) {
+          unanswered.current.delete(claim.receipt)
+          dismissToast(old)
+        }
         /* A RECEIPT, BECAUSE A RELEASE IS A WRITE WITH A FIGURE ON IT. `released: false` is
            the already-released answer and is a status rather than a receipt — nothing
            happened, so there is nothing to account for. */
@@ -296,24 +308,28 @@ export function SubmissionClaims() {
             ? {
                 kind: 'receipt',
                 title: `Released ${cardCount(answer.cards)}`,
-                body: `${answer.run ?? answer.receipt} no longer holds ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
+                body: `${answer.run ?? sendNamed(claim, 'The')} no longer holds ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
                 icon: 'unlock',
               }
             : {
                 kind: 'status',
-                title: `${answer.run ?? answer.receipt} was already released`,
+                title: `${answer.run ?? sendNamed(claim, 'The')} was already released`,
               },
         )
       } catch (err) {
         /* A release with no answer may have landed. A second one releases nothing twice. `afterWrite` has asked for the
            list again: it says whether the claim still stands. */
-        toast(
+        const id = toast(
           gotNoAnswer(err)
             ? noAnswerToast(err, () =>
-                unconfirmedWrite('release', `${claim.run ?? claim.receipt}. If its Release button is still there, press it again.`),
+                unconfirmedWrite(
+                  'release',
+                  `${claim.run ?? sendNamed(claim, 'The')}. If its Release button is still there, press it again. If its row is gone, those cards are no longer held.`,
+                ),
               )
             : refusalToast(err, 'That claim was not released'),
         )
+        if (gotNoAnswer(err)) unanswered.current.set(claim.receipt, id)
       } finally {
         setReleasing(null)
       }
@@ -330,6 +346,9 @@ export function SubmissionClaims() {
       setFreed(undo ? null : row)
       take(answer, false)
     } catch (err) {
+      /* A RELEASE WITH NO ANSWER MAY HAVE LANDED, so its Undo is kept ready. The list read back says which: the
+         Undo shows only where the record is no longer listed. An Undo with no answer leaves `freed` as it is. */
+      if (!undo && gotNoAnswer(err)) setFreed(row)
       const failed = undo ? 'That record was not put back' : 'That record was not released'
       toast(
         gotNoAnswer(err)
@@ -342,14 +361,17 @@ export function SubmissionClaims() {
   }
 
   if (failure !== null && claims === null) return null
+  /* THE SERVER'S LIST SAYS WHETHER A RECORD IS STILL HELD. One it lists is drawn with its release, whatever was
+     pressed here, and the Undo is offered only for one it no longer lists. */
+  const freedShown = freed !== null && !unreadable.some((row) => row.key === freed.key) ? freed : null
   const recordsDrawn = unreadable.length > 0 || freed !== null
   if (claims === null || (claims.length === 0 && collected.length === 0 && !recordsDrawn)) return null
 
   const records = (
     <>
       <UnreadableClaims
-        rows={unreadable.filter((row) => row.key !== freed?.key)}
-        freed={freed}
+        rows={unreadable}
+        freed={freedShown}
         busy={writingRecord}
         onRelease={(row) => setAskingRecord({ row, open: true })}
         onUndo={(row) => void writeRecord(row, true)}
@@ -375,7 +397,7 @@ export function SubmissionClaims() {
     return (
       <section className="claims bn-panel" aria-labelledby="claims-heading">
         <h2 className="claims-title" id="claims-heading">
-          {unreadable.some((row) => row.key !== freed?.key) ? 'A send is stuck' : 'No send is stuck'}
+          {unreadable.length > 0 ? 'A send is stuck' : 'No send is stuck'}
         </h2>
         {records}
       </section>

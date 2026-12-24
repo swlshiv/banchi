@@ -1259,12 +1259,30 @@ def _land(inventory, item: Item) -> bool:
     return True
 
 
-def _set_open_counts(run_dir, read: int = 0, out: int = 0, unsent: int = 0) -> None:
+def _set_open_counts(run_dir, read: int = 0, out: int = 0, unsent: int = 0, failed: Optional[int] = None) -> None:
     """What the screen says of a run that is still open: cards read and saved, cards sent with no
-    answer yet, and cards never sent. A zero is left out, so no arguments clears all three."""
-    counts = {k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k not in runs.OPEN_COUNTS}
+    answer yet, cards never sent, and cards whose read came back with no usable answer. A zero is left
+    out. The last stands until a save counts it again (`failed` None)."""
+    held = run_dir.manifest.get("counts") or {}
+    counts = {k: v for k, v in held.items() if k not in (*runs.OPEN_COUNTS, runs.FAILED_COUNT)}
     counts.update({k: v for k, v in zip(runs.OPEN_COUNTS, (read, out, unsent)) if v})
+    failed = held.get(runs.FAILED_COUNT, 0) if failed is None else failed
+    if failed:
+        counts[runs.FAILED_COUNT] = failed
     run_dir.set(counts=counts)
+
+
+def _resume_naming(run_dir, keys) -> str:
+    """The resume that sends these cards, as typed. A resume that names no card only collects."""
+    return f"--run-dir {run_dir.directory} --keys {','.join(sorted(keys, key=submissions.by_position))}"
+
+
+def _sent_a_batch(run_dir) -> bool:
+    """Whether this run has a batch out, which is what `--run-dir` alone can collect."""
+    with contextlib.suppress(runs.RunError, OSError, ValueError):
+        held = runs.open_run(run_dir)
+        return bool(runs.out_ids(held.batch_ids, held.manifest))
+    return False
 
 
 def _left_out(key: str, say) -> None:
@@ -1507,7 +1525,7 @@ def run(args, say) -> int:
         say("stopped: the store is busy, so this press could not write to it.")
         say("                  Try again in a moment. If it repeats, close other programs that use the store."
             " Answers already paid for are kept by the service for 29 days."
-            + (f" Resume with --run-dir {run_dir}" if run_dir else " Then press again."))
+            + (f" Resume with --run-dir {run_dir}" if run_dir and _sent_a_batch(run_dir) else " Then press again."))
         return 1
     except SystemExit:
         args.stopped = True
@@ -1651,6 +1669,8 @@ def _run(args, say) -> int:
     prior_flags = (prior.get("flags") or {}) if resumed else {}
     # `{photograph digest: first answer}` of each card saved while its second read was still out.
     second_due = (prior.get("second_read_due") or {}) if resumed else {}
+    # A COLLECT PAST THE KEEPING TIME FETCHES NOTHING: it finishes the run over the answers already saved.
+    lapsed = collect and runs.answers_expired(prior)
     reidentify = bool(args.reidentify_stale or prior_flags.get("reidentify_stale"))
 
     if collect:
@@ -2403,7 +2423,7 @@ def _run(args, say) -> int:
             second_read_due={},
             written=[],
         )
-        _set_open_counts(run_dir)
+        _set_open_counts(run_dir, failed=0)
     else:
         run_dir.set(
             unconfirmed=sorted(unconfirmed), may_be_billed=sorted(billed_before), sending=False,
@@ -2661,8 +2681,8 @@ def _run(args, say) -> int:
                     f"Resume first with --run-dir {run_dir.directory}: it saves them and lets them go. "
                     f"Releasing the claim before that lets a press pay for them again.")
             if never:
-                say(f"                  {len(never)} card(s) were never sent. "
-                    f"A resume that names the cards sends them.")
+                say(f"                  {len(never)} card(s) were never sent. A resume that names the cards sends "
+                    f"them: {_resume_naming(run_dir, [i.key for i in never])}")
             say("                  Check the Anthropic console for the batch, then release the claim on #/runs "
                 "to send again those that may have been taken.")
             return False
@@ -2678,8 +2698,8 @@ def _run(args, say) -> int:
                 _set_open_counts(run_dir, read_before, len(cards) - len(never), len(never))
                 _give_back_unspent(claim, run_dir, store, say, may_be_bought())
                 if never and out_now():
-                    say(f"                  {len(never)} of them were never sent. A resume sends those once every "
-                        f"batch that is out has been collected.")
+                    say(f"                  {len(never)} of them were never sent. Once every batch that is out has "
+                        f"been collected, send those with {_resume_naming(run_dir, [i.key for i in never])}")
             return False
         run_dir.set(sending=False)
         _apply(items_by_key, result)
@@ -2687,7 +2707,9 @@ def _run(args, say) -> int:
         usage_out += result.usage.output_tokens
         return True
 
-    existing = out_now()
+    existing = [] if lapsed else out_now()
+    if lapsed:
+        got.extend(run_dir.manifest.get("banked") or [])
     unanswered: List[Item] = []  # a resume's send that did not answer, beside answers it has to save
     still_out: List[Item] = []  # in a batch that was taken and has not answered
     never_sent: List[Item] = []  # no create was taken for them, and this process does not send them
@@ -2784,14 +2806,19 @@ def _run(args, say) -> int:
             for item in rest:
                 item.stage = STAGE_OTHER
             run_dir.set(left_waiting=sorted(
-                {i.key for i in rest} | set(run_dir.manifest.get("left_waiting") or [])))
+                # Past the keeping time, a card whose first answer is saved and whose second is lost is read.
+                {i.key for i in rest if not (lapsed and i.photo_sha256 in second_due)}
+                | set(run_dir.manifest.get("left_waiting") or [])))
             # A released card had a send with no reply: nothing shows that the service did not take it.
             taken = {id(own[key]) for key in billed_before if key in own}
             maybe = sum(1 for item in rest if id(item) in taken)
-            if maybe:
+            if lapsed:
+                say(f"not collected   {len(rest)} card(s) of this run have no answer that is still kept. They are "
+                    f"waiting again, and a new press reads them.")
+            elif maybe:
                 say(f"not confirmed   {maybe} card(s) of this run were sent with no reply, so they may be billed. "
                     f"They are waiting again, and a new press reads them.")
-            if len(rest) > maybe:
+            if not lapsed and len(rest) > maybe:
                 say(f"never sent      {len(rest) - maybe} card(s) of this run were never sent. They are waiting "
                     f"again, and a new press reads them.")
             rest = []
@@ -2914,8 +2941,9 @@ def _run(args, say) -> int:
     # `collected` IS SET AFTER THE ANSWERS ARE IN THE STORE, never here: until then a resume has
     # to reattach to the batch that was paid for.
     model = run_dir.manifest.get("model")
+    # A collect that fetched nothing has no tokens of its own, so the run keeps what it recorded.
     run_dir.set(
-        usage={
+        **{} if lapsed else {"usage": {
             "input_tokens": usage_in,
             "output_tokens": usage_out,
             # WHAT IT COST, AT THE RATES IN FORCE THE DAY IT RAN. `cli/runs.py`'s header has
@@ -2926,7 +2954,7 @@ def _run(args, say) -> int:
             # predates the field, and never over one that carries it: a recorded figure is
             # evidence and a computed one is an opinion about evidence.
             "cost_usd": cost.recorded(usage_in, usage_out, model),
-        },
+        }},
     )
 
     retired_empty: List[Item] = []
@@ -2936,6 +2964,7 @@ def _run(args, say) -> int:
     unanswered = [i for i in unanswered if i.key not in unsent_places]
     ran = set(run_dir.manifest.get("sent_cards") or sent_before)  # the places this run's send named
     read_places: set = set()
+    failed_places: set = set()  # read with no usable answer: neither read, out nor unsent
     out_ids = {id(i) for i in [*still_out, *unanswered, *never_sent]}
     # A CARD WHOSE SECOND READ IS OUT IS SAVED WITH ITS FIRST ANSWER AND STILL HELD. A resume reads this
     # list, so that answer is not taken for the card's last. Noted before the save, and cut to the
@@ -2977,6 +3006,8 @@ def _run(args, say) -> int:
                     continue
             elif sent_as in ran and item.identification is not None:
                 read_places.add(sent_as)
+            elif sent_as in ran and item.stage not in (STAGE_HELD, STAGE_EMPTY):
+                failed_places.add(sent_as)
             banked.append(item)
 
         # --------------------------------------------------------------------------- record
@@ -3162,10 +3193,10 @@ def _run(args, say) -> int:
         run_dir.set(second_read_due=due)
     if left_open:
         out_left = sum(1 for i in [*still_out, *waiting_on] if i.key in keep)
-        _set_open_counts(run_dir, len(read_places), out_left, len(unsent_left))
+        _set_open_counts(run_dir, len(read_places), out_left, len(unsent_left), len(failed_places))
         run_dir.set(read_open=True, paid_read_out=paid_read_out)  # the join's receipt does not call these settled
     else:
-        _set_open_counts(run_dir)
+        _set_open_counts(run_dir, failed=0)
         run_dir.set(collected=True)
 
     # ------------------------------------------------------------------------ join, then report
@@ -3199,12 +3230,15 @@ def _run(args, say) -> int:
 
     say("")
     say(f"identified      {len(answered)}/{len(reported)}")
-    say(f"tokens          in {usage_in}, out {usage_out}")
+    if not lapsed:
+        say(f"tokens          in {usage_in}, out {usage_out}")
     # THE RATES ARE NAMED ON THE LINE so the figure explains itself and nobody reads it as an
     # invoice. It cannot collide with the preflight's own line, which `_ESTIMATE` anchors at
     # `^estimated cost`.
     per = cost.rates(model)
-    if per is None:
+    if lapsed:
+        say("cost            nothing new: no answer was fetched")
+    elif per is None:
         say(f"cost            not known: there is no price here for {model}")
     else:
         say(f"cost            ${cost.usd(usage_in, usage_out, model).quantize(Decimal('0.01'))} "
@@ -3310,14 +3344,15 @@ def _run(args, say) -> int:
         say(f"not sent yet    {len(unsent_left)} card(s) were never sent: "
             f"{', '.join(sorted((i.key for i in unsent_left), key=submissions.by_position))}. "
             f"They stay held and this run stays open. A resume sends them{after}.")
-        say(f"                  Resume, naming the cards, with --run-dir {run_dir.directory}")
+        say(f"                  Resume, naming the cards, with "
+            f"{_resume_naming(run_dir, [i.key for i in unsent_left])}")
     if held_unsure:
         say(f"not confirmed   {len(held_unsure)} card(s) have no answer and may have been taken by the service: "
             f"{', '.join(sorted((i.key for i in held_unsure.values()), key=submissions.by_position))}. "
             f"They stay held and this run stays open.")
         say(f"                  {'Resume first. Then check' if still_out else 'Check'} the Anthropic console, "
-            f"release the claim on #/runs, and resume, naming the cards, with --run-dir {run_dir.directory} "
-            f"to send them.")
+            f"release the claim on #/runs, and resume, naming the cards, with "
+            f"{_resume_naming(run_dir, [i.key for i in held_unsure.values()])} to send them.")
     if left_open:
         if tried and not_joined is None:
             say("matched so far  what is saved is matched against the game's export, and is matched again "

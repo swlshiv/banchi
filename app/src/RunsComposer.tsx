@@ -306,7 +306,10 @@ export function selectionLine(
   } else if (draft.start === 'ticked') {
     if (carried === null || carried.keys.length === 0) return 'No cards were handed over.'
     const legs = carriedByBox(carried)
-    parts.push(`${nounCount(carried.keys.length, 'ticked card')} in ${boxesLabel(legs) ?? ''}`)
+    const counted = carried.fromRun
+      ? nounCount(carried.keys.length, 'card of this run', 'cards of this run')
+      : nounCount(carried.keys.length, 'ticked card')
+    parts.push(`${counted} in ${boxesLabel(legs) ?? ''}`)
   } else {
     if (draft.run === null) return 'Pick a run to read again.'
     parts.push(`the cards of ${draft.runSaid ?? 'an earlier run'}`)
@@ -964,7 +967,7 @@ export function RunsComposer({
     { value: 'drawers' as StartKey, label: 'Boxes', icon: 'box' as const },
     ...(carried === null
       ? []
-      : [{ value: 'ticked' as StartKey, label: 'The cards you ticked', icon: 'check' as const }]),
+      : [{ value: 'ticked' as StartKey, label: carried.fromRun ? 'This run’s cards' : 'The cards you ticked', icon: 'check' as const }]),
     { value: 'run' as StartKey, label: 'A previous run’s cards', icon: 'history' as const },
   ]
 
@@ -1124,6 +1127,16 @@ export function RunsComposer({
                          today — keeps the exact wording this button has always had. */
                       const legs = carriedByBox(carried)
                       const only = legs.length === 1 ? legs[0] : undefined
+                      if (carried.fromRun) {
+                        return (
+                          <div className="runs-pick-said">
+                            <p className="runs-pick-lede">
+                              {nounCount(carried.keys.length, 'card')} of this run in {boxesLabel(legs) ?? ''}. Only those
+                              cards are sent.
+                            </p>
+                          </div>
+                        )
+                      }
                       return (
                         <div className="runs-pick-said">
                           <p className="runs-pick-lede">

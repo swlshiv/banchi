@@ -322,7 +322,7 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
 /** The Identify step's one line while the read is not finished, from the run's own counts. Null where
  *  the run recorded none. */
 function openSaid(detail: RunDetail): string | null {
-  const { read, out, unsent } = openCounts(detail)
+  const { read, out, unsent, failed } = openCounts(detail)
   const unconfirmed = detail.unconfirmed ?? 0
   /* A card with no confirmed reply has no answer yet either. Once no claim holds it, it waits again. */
   const waiting = read > 0 || out > 0 || unsent > 0 ? out + (detail.claim_held === true ? unconfirmed : 0) : 0
@@ -335,6 +335,7 @@ function openSaid(detail: RunDetail): string | null {
   const parts = (
     [
       [read, 'read'],
+      [failed, 'with no usable answer'],
       [waiting, stillOut],
       [unsent, 'not sent'],
     ] as const
@@ -470,17 +471,28 @@ function freeRun(detail: RunDetail): boolean {
  *  `record_join`). Before the join they wait to be matched. After it, "to review" is held and main together, the queue
  *  the "To review" figure counts, and the low-value queue takes Review's own words for it. A run joined before the
  *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
- *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest. */
+ *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest. A card the run records as never
+ *  sent, or as given back with no answer, got no second look, so it is counted apart. */
 function matchReceipt(detail: RunDetail): string {
   const matched = typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
-  const second = Array.isArray(detail.manifest.second_look) ? detail.manifest.second_look.length : 0
+  const rows = Array.isArray(detail.manifest.second_look) ? (detail.manifest.second_look as { key?: unknown }[]) : []
   const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
-  if (second === 0) return `Matched ${cards(matched)}.`
+  if (rows.length === 0) return `Matched ${cards(matched)}.`
+  const places = (list: unknown) => new Set<unknown>(Array.isArray(list) ? list : [])
+  const unsent = places(detail.manifest.not_sent)
+  const givenBack = places(detail.manifest.left_waiting)
+  const without = rows.filter((row) => unsent.has(row.key) || givenBack.has(row.key)).length
+  /* Of those, the ones the run still holds are counted in `paid_read_out` too. */
+  const heldUnsent = rows.filter((row) => unsent.has(row.key) && !givenBack.has(row.key)).length
+  const second = rows.length - without
+  if (second === 0) return `Matched ${cards(matched)} free. ${cards(without)} ${without === 1 ? 'has' : 'have'} no second look yet.`
+  const rest = without === 0 ? '' : ` ${without} more ${without === 1 ? 'has' : 'have'} no second look yet.`
   const base = `Matched ${cards(matched)} free. ${cards(second)} got a second look from the paid read`
-  if (!detail.joined) return `${base}, waiting to be matched.`
-  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: out = 0 } = detail.counts
-  if (held === undefined || main === undefined) return `${base}.`
+  if (!detail.joined) return `${base}, waiting to be matched.${rest}`
+  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: paidOut = 0 } = detail.counts
+  if (held === undefined || main === undefined) return `${base}.${rest}`
   const review = held + main
+  const out = Math.max(0, paidOut - heldUnsent)
   const said = (
     [
       [review, 'to review'],
@@ -491,7 +503,7 @@ function matchReceipt(detail: RunDetail): string {
   )
     .filter(([n]) => n > 0)
     .map(([n, words]) => `${n} ${words}`)
-  return said.length === 0 ? `${base}.` : `${base}: ${said.join(', ')}.`
+  return `${said.length === 0 ? `${base}.` : `${base}: ${said.join(', ')}.`}${rest}`
 }
 
 /** Whether the figure beside the tokens is the run's own record or today's rates over it. */
@@ -512,11 +524,16 @@ const theseCards = (n: number) => (n === 1 ? 'this card' : 'these cards')
 
 const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
 
+/** Whether the server knows that no card of this run still waits for a read: a later one took them all. */
+const noneWaits = (detail: RunDetail) => detail.to_identify != null && detail.to_identify.length === 0
+
+const NONE_WAITS = 'None of this run’s cards waits for a read now.'
+
 /* What a run says when its answers can no longer be collected: past their keeping time, or sent with no card
  * list. An answer already saved stays saved, partly or wholly, so then only the cards with none are named.
  * `held` is said while a claim holds those cards and `free` once none does. `again` is whether any card is
- * left to identify. */
-function goneSaid(detail: RunDetail): { held: string; free: string; again: boolean } {
+ * left to identify, and `finish` whether the run can be closed over its saved answers. */
+function goneSaid(detail: RunDetail): { held: string; free: string; again: boolean; finish?: boolean } {
   const expired = detail.answers_expired === true
   const saved = detail.saved_answers ?? 0
   if (detail.answers_pending !== false && saved === 0) {
@@ -527,6 +544,7 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
         ? 'This card was sent more than 29 days ago, and its answer is no longer kept.'
         : 'These cards were sent more than 29 days ago, and the answers are no longer kept.'
     const them = one ? 'it' : 'them'
+    if (noneWaits(detail)) return { held: `${why} ${NONE_WAITS}`, free: `${why} ${NONE_WAITS}`, again: false }
     return { held: `${why} Release ${them} above, then identify ${them} again.`, free: `${why} Identify ${them} again.`, again: true }
   }
   /* In a batch with no answer saved; no reply to the send, held or released since; never sent. */
@@ -554,7 +572,14 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
   ]
     .filter(Boolean)
     .join(' ')
+  /* PAST THE KEEPING TIME, the server offers a finish: it fetches nothing and gives the other cards back. */
+  if (expired && detail.collectable === true) {
+    const back = left === 0 ? '' : ` ${left === 1 ? 'The other card goes' : `The other ${count(left)} go`} back to waiting.`
+    const close = `${said} Finish This Run keeps the saved answers. It sends nothing new and costs nothing.${back}`
+    return { held: close, free: close, again: false, finish: true }
+  }
   if (left === 0) return { held: said, free: said, again: false }
+  if (noneWaits(detail)) return { held: `${said} ${NONE_WAITS}`, free: `${said} ${NONE_WAITS}`, again: false }
   const those = left === 1 ? 'that card' : `those ${count(left)}`
   const again = unsent === 0 ? ' again' : ''
   return {
@@ -567,7 +592,8 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
 /* What to do about a send that got no reply, while the run's claim holds its cards and after its release.
  * It does not say "May be billed": the step's own money words say that at every width (`identifyCost`,
  * `moneyLine`). */
-function unsureSaid(n: number, held: boolean): string {
+function unsureSaid(n: number, held: boolean, readSince: boolean): string {
+  if (readSince) return `The send was not confirmed. ${NONE_WAITS} The Anthropic console shows whether that send was billed.`
   const release = held ? `release ${theseCards(n)} above, then ` : ''
   return `The send was not confirmed. Check the Anthropic console for the batch. If it is not there, ${release}press Identify Again. If it is there, do not identify ${theseCards(n)} again.`
 }
@@ -593,10 +619,12 @@ function RunBecame({
   readonly savedHere: boolean
   readonly busy: boolean
   readonly onCollect: () => void
-  readonly onIdentify: () => void
+  readonly onIdentify: (keys?: readonly string[]) => void
 }) {
   const collecting = detail.live && detail.collecting_since != null
   const off = (hidden: boolean) => (hidden ? { 'data-off': '', inert: true } : {})
+  /* IDENTIFY AGAIN OPENS ON THE CARDS IT NAMES, where the server says which of them still wait. */
+  const identify = () => onIdentify(detail.to_identify ?? undefined)
 
   if (savedHere || collecting || cutOff(detail)) {
     /* NOTHING TO COLLECT: the answers are past their keeping time, or the run never recorded its cards. The
@@ -615,8 +643,12 @@ function RunBecame({
               {said.free}
             </p>
           </div>
-          {said.again ? (
-            <Button icon="zap" disabled={held} onClick={onIdentify}>
+          {said.finish ? (
+            <Button variant="primary" busy={busy} disabled={busy} onClick={onCollect}>
+              Finish This Run
+            </Button>
+          ) : said.again ? (
+            <Button icon="zap" disabled={held} onClick={identify}>
               Identify Again
             </Button>
           ) : null}
@@ -714,15 +746,17 @@ function RunBecame({
             {ELSEWHERE_SAID}
           </p>
           <p className="runs-step-lede" {...off(elsewhere || !held)}>
-            {unsureSaid(unsure, true)}
+            {unsureSaid(unsure, true, noneWaits(detail))}
           </p>
           <p className="runs-step-lede" {...off(elsewhere || held)}>
-            {unsureSaid(unsure, false)}
+            {unsureSaid(unsure, false, noneWaits(detail))}
           </p>
         </div>
-        <Button icon="zap" disabled={held || elsewhere} onClick={onIdentify}>
-          Identify Again
-        </Button>
+        {noneWaits(detail) ? null : (
+          <Button icon="zap" disabled={held || elsewhere} onClick={identify}>
+            Identify Again
+          </Button>
+        )}
       </div>
     )
   }
@@ -743,12 +777,16 @@ function RunBecame({
           }
           detail={why ?? undefined}
         >
-          {(failed ? detail.failed_sentence : null) ??
-            `${NO_REASON} ${why ? '' : 'The log below may say why. '}Press Identify Again.`}
+          {noneWaits(detail)
+            ? `${NONE_WAITS} There is nothing to identify again.`
+            : ((failed ? detail.failed_sentence : null) ??
+              `${NO_REASON} ${why ? '' : 'The log below may say why. '}Press Identify Again.`)}
         </Notice>
-        <Button icon="zap" onClick={onIdentify}>
-          Identify Again
-        </Button>
+        {noneWaits(detail) ? null : (
+          <Button icon="zap" onClick={identify}>
+            Identify Again
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -763,7 +801,8 @@ type RunPanelProps = {
   readonly onOpenRun: (run: string | null) => void
   /** Bumped by the page's Reload; the list re-reads when it moves. */
   readonly reloadTick: number
-  readonly onIdentify: () => void
+  /** Opens the composer. With keys, on those cards alone. */
+  readonly onIdentify: (keys?: readonly string[]) => void
   /** The page's own read failure (the box registry). Drawn here, once, in the list's column,
    *  so an unreachable server is said one time on the screen rather than by every column. */
   readonly pageFailure: Failure | null
@@ -828,7 +867,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* An expired TCGplayer sign-in stops the export fetch and the automatic match. One press answers each (`SignIn.tsx`). */
   const fetchExpired = fetchRefusal !== null && isSignInExpired(fetchRefusal.code) ? fetchRefusal : null
-  const stopped = detail?.phase === 'join' ? (detail.match_problem ?? null) : null
+  /* The server sends it for a run at the match step, and for one whose read is still open. */
+  const stopped = detail?.match_problem ?? null
   const matchSignedOut = stopped !== null && matchProblemSignedOut(stopped.code)
   const matchKey = matchSignedOut ? `${openRun}/${stopped.code}` : null
   /* ONE SIGN-IN PRESS FOR THE SHEET: a save pressed at the fetch answers the match too, so only one expiry notice stands. */
@@ -1324,6 +1364,42 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       </div>
     )
 
+  /* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the server's own words behind the
+     disclosure, and one door. */
+  const matchProblem = () => {
+    const problem = detail?.match_problem
+    if (problem == null) return null
+    const retry = (
+      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
+        Try again
+      </Button>
+    )
+    if (matchProblemSignedOut(problem.code)) {
+      return !matchNotice ? null : (
+        <SignInNotice
+          signIn={signIn}
+          compact={false}
+          className="run-match-problem"
+          title="The TCGplayer sign-in has expired, so the cards were not matched."
+          code={problem.code}
+          detail={problem.message}
+          beside={retry}
+          again={retry}
+        />
+      )
+    }
+    return (
+      <Notice
+        tone="warn"
+        className="run-match-problem"
+        title={matchProblemTitle(problem.code)}
+        code={problem.code}
+        detail={problem.message}
+        action={retry}
+      />
+    )
+  }
+
   const toggleStep = (cmd: Command) => setOpenStep((held) => (held === cmd ? null : cmd))
   const pricingHref = openRun === null ? '#/pricing' : `#/pricing?run=${encodeURIComponent(openRun)}`
 
@@ -1376,7 +1452,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 title="No runs yet"
                 body="Identifying is the only step that spends money."
                 actions={
-                  <Button icon="zap" onClick={onIdentify}>
+                  <Button icon="zap" onClick={() => onIdentify()}>
                     Identify a box
                   </Button>
                 }
@@ -1518,6 +1594,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   onIdentify={onIdentify}
                 />
                 {troubleFor(['collect'])}
+                {/* A read still open has this step as its own, so what stopped the match of its saved cards stands here. */}
+                {detail.phase !== 'join' ? matchProblem() : null}
                 <div className="runs-kv-row">
                   {detail.usage.input_tokens != null ? (
                     <span className="bn-muted">
@@ -1639,43 +1717,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   />
                 )}
 
-                {/* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the
-                    server's own words behind the disclosure, and one door. */}
-                {detail.phase === 'join' && detail.match_problem != null ? (
-                  matchProblemSignedOut(detail.match_problem.code) ? (
-                    !matchNotice ? null : <SignInNotice
-                      signIn={signIn}
-                      compact={false}
-                      className="run-match-problem"
-                      title="The TCGplayer sign-in has expired, so the cards were not matched."
-                      code={detail.match_problem.code}
-                      detail={detail.match_problem.message}
-                      beside={
-                        <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
-                          Try again
-                        </Button>
-                      }
-                      again={
-                        <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
-                          Try again
-                        </Button>
-                      }
-                    />
-                  ) : (
-                  <Notice
-                    tone="warn"
-                    className="run-match-problem"
-                    title={matchProblemTitle(detail.match_problem.code)}
-                    code={detail.match_problem.code}
-                    detail={detail.match_problem.message}
-                    action={
-                      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
-                        Try again
-                      </Button>
-                    }
-                  />
-                  )
-                ) : null}
+                {detail.phase === 'join' ? matchProblem() : null}
 
                 {/* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). */}
                 {detail.phase !== 'join' || detail.match_problem != null || matchFailure(detail.run) === null ? null : (

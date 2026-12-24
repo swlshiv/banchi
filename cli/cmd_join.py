@@ -482,7 +482,7 @@ def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = Non
     # ended since its last join is now joined over all of it (`pipeline_routes._phase`).
     ended = bool(run_dir.manifest.get("collected"))
     still = {} if ended else {
-        k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k in runs.OPEN_COUNTS
+        k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k in (*runs.OPEN_COUNTS, runs.FAILED_COUNT)
     }
     # A second-look card with no answer is in no queue, so the receipt needs it named to not call it settled.
     out = 0 if ended else int(run_dir.manifest.get("paid_read_out") or 0)

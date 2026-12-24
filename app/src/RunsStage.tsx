@@ -47,19 +47,24 @@ export type Stage = {
 }
 
 /** The counts `identify` writes on a run it leaves open: cards read and saved, cards sent with no answer
- *  yet, and cards never sent. All zero on any other run. */
-export function openCounts(row: RunSummary): { read: number; out: number; unsent: number } {
-  return { read: row.counts?.cards_read ?? 0, out: row.counts?.cards_out ?? 0, unsent: row.counts?.cards_unsent ?? 0 }
+ *  yet, cards never sent, and cards whose read came back with no usable answer. All zero on any other run. */
+export function openCounts(row: RunSummary): { read: number; out: number; unsent: number; failed: number } {
+  return {
+    read: row.counts?.cards_read ?? 0,
+    out: row.counts?.cards_out ?? 0,
+    unsent: row.counts?.cards_unsent ?? 0,
+    failed: row.counts?.cards_failed ?? 0,
+  }
 }
 
 /** The pill of a run whose read is not finished, in the fewest words that are true. */
 function openStage(row: RunSummary): Stage {
-  const { read, out, unsent } = openCounts(row)
+  const { read, out, unsent, failed } = openCounts(row)
   /* OF THE CARDS THE RUN WAS SENT OVER. A card whose read failed is in none of the open counts, and it
      is still one of them. A run that recorded no send list has only the counts. */
   const label =
     read > 0
-      ? `${read} of ${row.photographed ?? read + out + unsent + (row.unconfirmed ?? 0)} read`
+      ? `${read} of ${row.photographed ?? read + out + unsent + failed + (row.unconfirmed ?? 0)} read`
       : unsent > 0 && out === 0
         ? 'Not sent'
         : 'Not read'
