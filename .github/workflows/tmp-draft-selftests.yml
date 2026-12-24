@@ -1,0 +1,85 @@
+# A PROBE, NEVER FOR A MERGE: which script self-tests run on the runner of a draft. It is a copy of the job `touched` of
+# `lane-touched-tests.yml` that starts on a push of this branch. No file is edited to make the pick: the job builds a merge
+# commit whose first parent holds no self-test, so HEAD^1..HEAD adds every one. `depth: 0` is here to tell a red that the
+# short history causes from any other.
+
+name: tmp-draft-selftests
+
+on:
+  push:
+    branches: [tmp-draft-selftests]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+  touched:
+    name: touched (depth ${{ matrix.depth }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        depth: [2, 0]
+    env:
+      BANCHI_HARNESS: '1'
+    steps:
+      - name: Download claude-settings stable for the hang stop and the pick
+        if: false
+        uses: swlshiv/claude-settings/actions/touched-tests@stable # tracks claude-settings stable
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ matrix.depth }}
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Identify git
+        run: |
+          git config --global user.email "check@example.com"
+          git config --global user.name "check"
+
+      - name: Make the merge commit whose change is every self-test
+        run: |
+          head="$(git rev-parse HEAD)"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/probe-index"
+          git read-tree "$head"
+          git rm -q --cached -- 'scripts/*-selftest.py' 'scripts/*-selftest.sh'
+          base="$(git commit-tree -m base -p "$head" "$(git write-tree)")"
+          unset GIT_INDEX_FILE
+          git checkout -q --detach "$(git commit-tree -m merge -p "$base" -p "$head" "$head^{tree}")"
+          git diff --name-status HEAD^1 HEAD
+
+      - name: Install the packages for the commands a harness module or script self-test starts
+        run: |
+          if git diff --name-only HEAD^1 HEAD -- harness/tests 'scripts/*-selftest.py' 'scripts/*-selftest.sh' | grep -q .; then
+            python3 -m pip install --quiet --disable-pip-version-check -r requirements.txt
+          else
+            echo "no harness module and no script self-test changed, so none is installed"
+          fi
+
+      - name: Run the pick, as the action does
+        run: |
+          tool="$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/actions/touched-tests/touched_tests.py"
+          env -u GITHUB_SHA python3 "$tool" --profile banchi
+
+      # For the lead's ask of the shared profile: what the three it leaves out do here, in the runner's own python3.
+      - name: Run the self-tests the profile leaves out
+        if: ${{ !cancelled() }}
+        run: |
+          red=0
+          for suite in scripts/map-check-selftest.py scripts/githooks-selftest.sh scripts/worktree-provision-selftest.sh; do
+            case "$suite" in *.py) run=python3 ;; *) run=bash ;; esac
+            if "$run" "$suite"; then echo "PASS $suite"; else echo "FAIL $suite"; red=1; fi
+          done
+          exit "$red"
