@@ -922,6 +922,30 @@ def check_card_move_refusals(checks: Checks) -> None:
             "a drag that names no gap into a box that holds cards is refused",
         )
         checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        # A MOVE OF A SOLD CARD SAYS IT IS SOLD, whatever section it aims at. "That section is gone" reads on the
+        # screen as a card that stays where it is, and the sold card is not there.
+        stale = {"to_box": 2, **back_of(2), "layout_token": "an-old-token"}
+        capture_server.do_mark_sold(1, 3, {"cid": cid_at(1, 3)})
+        walks = (_walk(1), _walk(2))
+        refusal(
+            checks,
+            lambda: capture_server.do_move_card(1, 4, {"cid": cid_at(1, 4), **stale}),
+            "section_gone",
+            "a move of a card on hand into a section that is gone is refused for the section",
+        )
+        refusal(
+            checks,
+            lambda: capture_server.do_move_card(1, 3, {"cid": cid_at(1, 3), **stale}),
+            "card_sold",
+            "a move of a sold card into a section that is gone is refused for the sale",
+        )
+        refusal(
+            checks,
+            lambda: capture_server.do_move_cards(1, {"indices": [3], "cid": [cid_at(1, 3)], **stale}),
+            "card_sold",
+            "and so is a ticked move of it",
+        )
+        checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
 
 
 def check_divider_editor_keys(checks: Checks) -> None:
