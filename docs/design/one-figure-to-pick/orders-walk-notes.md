@@ -69,7 +69,7 @@ No item here needs an owner grant. The lane brief orders both changes and the co
 - **The share's figure.** For each card: `openOwed` is what open orders still want, `of` is `pickFigureOf`'s `of`, and the
   card's share is `of - openOwed`, never below 0 and never above the shipped orders' owed. Give it to the card's rows from
   the last in walk order back, each taking at most its `take.wanted`. The head's "on shipped orders" must be the sum of the
-  cards' shares. Then `shippedToPick` cannot count a copy that "to pick" counts.
+  cards' shares. Then the shipped figure cannot count a copy that "to pick" counts.
 - **Read the figure once per plan, and hold the room per walk.** `owedBySku` follows the orders' re-reads and a sale's
   answer replaces `ref.owed`. So take each row's share when the plan is drawn, in the same paint as the rows. Keep the set of
   SKUs that a shipped order has wanted since the person last changed the walk (the same scope `HoldWalkHeight` reads), and

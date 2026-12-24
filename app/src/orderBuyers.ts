@@ -263,6 +263,58 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
 }
 
+/** An order's answered lines, less the stood-down ones: a line with `closed_at` owes nothing
+ *  (`pipeline/walkplan.py:demand`'s own filter). `!= null` (loose): a wire that omits the key reads as open. */
+export function liveLinesOf(order: OrderRow, answers: ReadonlyMap<string, ResolvedOrder>): readonly ResolvedLine[] {
+  const closed = new Set(order.progress.filter((row) => row.closed_at != null).map((row) => row.sku))
+  return (answers.get(order.key)?.lines ?? []).filter((line) => !closed.has(line.sku))
+}
+
+export type CopyCounts = {
+  /** What the open orders owe and a copy on hand can fill. */
+  readonly toPick: number
+  /** What the open orders owe and no copy on hand can fill. */
+  readonly notInBoxes: number
+  /** What shipped orders can still have, from the copies the open orders leave (D63). */
+  readonly shipped: number
+}
+
+/** THE ONE RULE FOR WHAT IS LEFT TO PICK, per SKU over `orders`. Every order that wants a card is offered every copy of
+ *  it (D212), so a shortage belongs to the SKU and never to one line: what the open orders owe past the copies on hand.
+ *  `toPick` plus `notInBoxes` is what they owe. The headline, a buyer's figures and the walk all count from this. */
+export function copiesBySku(orders: readonly OrderRow[], answers: ReadonlyMap<string, ResolvedOrder>): ReadonlyMap<string, CopyCounts> {
+  const sums = new Map<string, { owed: number; unfilled: number; onHand: number; shipped: number }>()
+  for (const order of orders) {
+    for (const line of liveLinesOf(order, answers)) {
+      const sum = sums.get(line.sku) ?? { owed: 0, unfilled: 0, onHand: 0, shipped: 0 }
+      sum.onHand = Math.max(sum.onHand, line.on_hand)
+      if (order.open) {
+        sum.owed += line.owed
+        sum.unfilled += line.outstanding
+      } else sum.shipped += Math.max(0, line.owed - line.outstanding)
+      sums.set(line.sku, sum)
+    }
+  }
+  return new Map(
+    [...sums].map(([sku, { owed, unfilled, onHand, shipped }]) => {
+      const notInBoxes = Math.min(owed, Math.max(unfilled, owed - onHand))
+      return [sku, { toPick: owed - notInBoxes, notInBoxes, shipped: Math.min(shipped, Math.max(0, onHand - owed)) }]
+    }),
+  )
+}
+
+export function totalCopies(bySku: ReadonlyMap<string, CopyCounts>): CopyCounts {
+  let toPick = 0
+  let notInBoxes = 0
+  let shipped = 0
+  for (const one of bySku.values()) {
+    toPick += one.toPick
+    notInBoxes += one.notInBoxes
+    shipped += one.shipped
+  }
+  return { toPick, notInBoxes, shipped }
+}
+
 /** A buyer's orders that still own a walkable body: what the walk is over. */
 export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
