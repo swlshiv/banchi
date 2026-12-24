@@ -1,6 +1,6 @@
 ## DEBT103 — A nightly sweep that stops still ends the job with exit 0
 
-**What.** The daily price job runs `archive sweep --write` after its refresh (D224). A second throttle, a host that refused from the first sku or a host that answered a whole batch nothing stops the sweep. A call that got no answer also fails the pass (`pipeline/pricehistory.py` `LOST_CALL_MESSAGES`). Each keeps every bucket it wrote (D222) and records a failed `archive` step. The job still ends 0, by the owner's default. `#/pricing` draws a step's sentence only when the whole refresh failed, so on the screen a stopped night looks like a finished one.
+**What.** The daily price job runs `archive sweep --write` after its refresh (D224). A sweep that ends 1 (the text at the head of `cli/cmd_pricearchive.py` says when) keeps every bucket it wrote (D222) and records a failed `archive` step. The job still ends 0, by the owner's default. `#/pricing` draws a step's sentence only when the whole refresh failed, so on the screen a stopped night looks like a finished one.
 
 **Outcome at risk.** The archive stops growing on nights when the host throttles, and nobody sees it until they read the job log.
 

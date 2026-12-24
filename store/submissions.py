@@ -170,6 +170,27 @@ def by_position(key: str) -> Tuple[int, int, int, str]:
     return (1, 0, 0, str(key))
 
 
+def process_alive(pid: int) -> bool:
+    """Is a process with this pid still running? Signal 0 also succeeds on a zombie, a process that
+    ended and that its parent has not collected, so the state is asked too. A `ps` that will not
+    answer reads alive."""
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        got = subprocess.run(  # noqa: S603 — argv list, no shell, one integer argument
+            ["ps", "-o", "state=", "-p", str(int(pid))],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return not (got.stdout or "").strip().startswith("Z")
+
+
 def holder_alive(submission: "Submission") -> bool:
     """Is the process that wrote this claim still running?
 
@@ -184,9 +205,7 @@ def holder_alive(submission: "Submission") -> bool:
     pid = submission.pid
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
-    try:
-        os.kill(pid, 0)
-    except OSError:
+    if not process_alive(pid):
         return False
     if not submission.proc_start:
         # No recorded start. Signal 0 is all there is, and it cannot tell this pid from a
@@ -378,13 +397,17 @@ class Submissions:
 
         `resuming` IS A RUN CONTINUING, NOT A SECOND PRESS. `--run-dir` re-enters a run that
         already claimed these cards and died, and its own stale claim is the first thing the
-        resume would collide with — so a press that names the run it is resuming RELEASES that
-        run's live claims here, in this transaction, before the intersection is computed. It
-        releases nothing belonging to any other run, which is what keeps this from being a
-        back door around the guard: the caller can only ever name the run it is re-entering.
+        resume would collide with — so the intersection ignores the named run's own claims, and
+        they are released only once nothing else refuses the press. A refused resume therefore
+        writes nothing. It releases nothing belonging to any other run, which is what keeps this
+        from being a back door around the guard: the caller can only ever name the run it is
+        re-entering.
+
+        A RUN WHOSE OWN PROCESS IS STILL ALIVE IS NOT CONTINUED. A claim of the named run that
+        another live process holds is a conflict, whatever `wanted` is: that process is still
+        buying, and a second one beside it buys the same cards again. This process's own claim
+        is not that.
         """
-        if resuming:
-            self.release_run(str(resuming), BY_RUN)
         forced = {str(key) for key in force}
         def is_hit(key: str, digest: str) -> bool:
             entry = cache.reusable(key, digest, reread_matcher=reread_matcher)
@@ -395,13 +418,21 @@ class Submissions:
             for key, digest in candidates.items()
             if digest and (str(key) in forced or not is_hit(str(key), str(digest)))
         )
-        conflicts = self.overlap(wanted)
+        holder = int(pid if pid is not None else os.getpid())
+        conflicts = [(sub, shared) for sub, shared in self.overlap(wanted) if not (resuming and sub.run == str(resuming))]
+        if resuming:
+            conflicts += [
+                (sub, list(sub.keys))
+                for sub in self.live()
+                if sub.run == str(resuming) and sub.pid != holder and holder_alive(sub)
+            ]
         if conflicts:
             return None, conflicts
+        if resuming:
+            self.release_run(str(resuming), BY_RUN)
         if not wanted:
             return None, []
         token = str(receipt) if receipt else new_receipt()
-        holder = int(pid if pid is not None else os.getpid())
         claim = Submission(
             receipt=token,
             pid=holder,
@@ -458,6 +489,31 @@ class Submissions:
         # in the SAME transaction, and it must see this claim as no longer live.
         self.entries[claim.receipt] = claim
         return claim
+
+    def drop_keys(
+        self, keys: Iterable[str], by: str = BY_RUN, *, receipt: Optional[str] = None
+    ) -> int:
+        """Let `keys` go on every live claim, or on `receipt` alone. Returns how many holds ended.
+
+        A claim left holding nothing is released, with its keys kept on the tombstone. A claim
+        already released is not touched.
+        """
+        going = {str(key) for key in keys}
+        dropped = 0
+        for sub in self.live(strict=False):
+            if receipt is not None and sub.receipt != receipt:
+                continue
+            shared = going & sub.key_set
+            if not shared:
+                continue
+            dropped += len(shared)
+            if shared == sub.key_set:
+                self.release(sub.receipt, by)
+                continue
+            sub.keys = sorted(sub.key_set - shared)
+            # Reassigned, as `release` does (D192).
+            self.entries[sub.receipt] = sub
+        return dropped
 
     def release_run(self, run: str, by: str = BY_RUN) -> List["Submission"]:
         """Release every live claim belonging to one run.

@@ -7,6 +7,7 @@ empty store nests another. `hermetic()` in `harness/tests/t7/common.py` nests `n
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -14,10 +15,12 @@ import tempfile
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 import envfile
-from store import files
+from store import clock, files
 
 
 @contextmanager
@@ -31,6 +34,27 @@ def no_env_file(directory=None):
         envfile.ENV_FILE, from_file, envfile._loaded = saved
         envfile._from_file.clear()
         envfile._from_file.update(from_file)
+
+
+@contextmanager
+def central_clock(wall: str, *modules):
+    """The clock stands at `wall`, a US Central wall time such as `2026-12-22T20:00`.
+
+    Every reading of now is that instant: `store/clock`'s own, and the `datetime` of each module
+    in `modules`, so a module that reads the time itself is held too.
+    """
+    moment = datetime.fromisoformat(wall).replace(tzinfo=clock.CENTRAL).astimezone(timezone.utc)
+
+    class Held(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromtimestamp(moment.timestamp(), tz)
+
+    with contextlib.ExitStack() as held:
+        for module in (clock, *modules):
+            held.enter_context(mock.patch.object(module, "datetime", Held, create=True))
+        held.enter_context(mock.patch.object(clock, "_current", lambda: moment))
+        yield
 
 
 @contextmanager

@@ -41,6 +41,7 @@ case and it is unchanged. The lock is why the flock survives D88 at all.
 from __future__ import annotations
 
 import contextlib
+import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -190,6 +191,7 @@ class Store:
                 orders=bound(Ledger.ORDERS, "orders"),
                 fulfilment=bound(Ledger.FULFILMENT, "fulfilment"),
                 labels=bound(Ledger.LABELS, "labels"),
+                read_synced_at=lambda: db.orders_synced_at(conn),
             ),
             submissions=Submissions(entries=bound(Submissions.ENTRIES, "submissions")),
             send_claims=SendClaims(entries=bound(SendClaims.ENTRIES, "send_claims")),
@@ -237,7 +239,8 @@ class Store:
 
     @contextmanager
     def write(self, timeout: float = files.LOCK_TIMEOUT_SECONDS):
-        """Exclusive, read inside the lock, committed whole on a clean exit or not at all."""
+        """Exclusive, read inside the lock, committed whole on a clean exit or not at all.
+        A database another program holds (a writer outside the flock) is `LockTimeout`, as the flock is."""
         with files.exclusive(self.directory, timeout=timeout):
             conn = db.connect(self.directory, locked=True)
             try:
@@ -253,13 +256,17 @@ class Store:
                 # BEFORE THE COMMIT, so a box row and the mark that says its id is spent land
                 # together or not at all. `set_box_ids_issued` never lowers the stored figure.
                 db.set_box_ids_issued(conn, snapshot.inventory.box_ids_issued)
+                db.set_orders_synced_at(conn, snapshot.ledger.synced_at)
                 conn.execute("COMMIT")
                 snapshot.inventory.events = []
                 snapshot.postings.entries = []
-            except BaseException:
+            except BaseException as exc:
                 # Best effort on a connection that may already be dead; the raise is the point.
                 with contextlib.suppress(Exception):
                     conn.execute("ROLLBACK")
+                if isinstance(exc, sqlite3.OperationalError) and any(w in str(exc) for w in ("locked", "busy")):
+                    files.log_cause("store write", exc)
+                    raise files.LockTimeout("The store is busy. Try again in a moment.") from exc
                 raise
             finally:
                 conn.close()
