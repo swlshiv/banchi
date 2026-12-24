@@ -12074,12 +12074,19 @@ test('after a reload, a row whose tick was dropped draws the untick another devi
 /* A SEND REFUSED AS MOVED HAS A WAY OUT, as a refused save has: read the prices again. */
 test('a send refused because the prices moved offers to read them again', async ({ page }) => {
   await open(page, { send: () => ({ status: 409, code: 'corpus_moved' }) })
+  const title = page.locator('.send-card .send-failure')
+  const says = 'The prices changed after this screen read them, so nothing was sent.'
   await sendPress(page).click()
+  await expect(title, 'a refused send has the one title of this refusal').toContainText(says)
   const again = page.locator('.send-card').getByRole('button', { name: /read .*again|reload/i })
   await expect(again, 'the send card offers to read the prices again').toBeVisible()
   const sent = recordSent(page)
   await again.click()
   await expect.poll(() => sent.some((r) => r.method === 'GET' && r.path === '/pricing'), { message: 'the saved prices are read again' }).toBe(true)
+  await expect(title, 'reading again drops the refusal').toHaveCount(0)
+  await page.getByRole('button', { name: 'Download' }).click()
+  await page.getByRole('button', { name: 'Write the file' }).click()
+  await expect(title, 'a refused download has the same title').toContainText(says)
 })
 
 /* TAKE BACK WRITES NO FILE FOR WHAT IS TYPED, so what is typed and not sent stays: a typed number is spent only by the write. */

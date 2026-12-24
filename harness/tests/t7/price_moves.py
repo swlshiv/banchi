@@ -134,7 +134,7 @@ def check_stale_history_counts_central_days(checks: Checks) -> None:
     """At 19:30 Central the newest finished day is still yesterday in Central, whatever zone this
     machine is set to. History saved through that day is current, and an older one is not."""
     saved = {"current": {"through": "2026-10-26"}, "old": {"through": "2026-10-25"}}
-    work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}]}
+    work = {"skus": [{"sku": sku, "in": [{"run": "r"}]} for sku in ("current", "old", "none")]}
     with mock.patch.object(pipeline_routes.pricerefresh, "read_trends", lambda: saved), \
             central_clock("2026-10-27T19:30", pipeline_routes, machine_zone="UTC"):
         stale = pipeline_routes._stale_history(work)
