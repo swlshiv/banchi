@@ -1489,6 +1489,11 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
     person closed asks for nothing more. A card moved to another listing is no longer the old row's
     copy: that row says nothing about its read, leaves a send nothing to put in Review, and holds no
     run on the list once the card has gone.
+
+    Every copy in the pool is judged (D147): a held copy in a run the press leaves out backs no new
+    copy, on the list or in the file, and a copy a person bound there still counts. The row with other
+    copies to send says how many are held. The answer and the refusal name each held card once, with
+    its count, set apart by semicolons, since a name may hold a comma.
     """
     checks.note("")
     checks.note("SEND, A DISPUTED CARD — out of the ready count, and named on the receipt")
@@ -1566,6 +1571,65 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
         checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
                       if one["run"] == run_dir.name], [False],
                      "a moved card that has gone: the old row holds no run on the list")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: a disputed copy in another run"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 2})  # two copies are already at TCGplayer
+        first, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")],
+                            live={DUNSPARCE_SKU: 2})
+        seam_run(checks, [(4, 1, "Dunsparce", "120", "normal"), (4, 2, "Dunsparce", "120", "normal")])
+        with Store().write() as writable:
+            for index in (1, 2):
+                key = master.position_key(4, index)
+                writable.inventory.record_identification(
+                    key, name="Charizard", number="4", printed_total="102", confidence="high",
+                )
+                writable.inventory.cards[key].sku = DUNSPARCE_SKU
+            writable.inventory.cards[master.position_key(4, 2)].bound_by = "confirm"
+
+        def offered(runs_named: list) -> dict:
+            work = pipeline_routes.do_pipeline_worklist(runs_named)
+            return next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+
+        # On hand and unheld: this run's two copies and the person's choice. Two are live, so one is left to add.
+        checks.equal(offered([first.directory.name]).get("add_to_quantity"), 1,
+                     "the held copy in the other run backs no new copy on the list, and the person's choice does")
+        checks.equal(offered([]).get("held_for_read"),
+                     "1 copy held back: the name read from the photo does not match this card. "
+                     "Press Send to put it in Review.",
+                     "a row with other copies to send says how many are held")
+        send_routes.do_send({"runs": [first.directory.name], "confirm": True})
+        checks.equal(_pushed(DUNSPARCE_SKU), 1, "the file adds what the list offered")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: held cards named once"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
+        run_dir, _ = seam_run(checks, [
+            (3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal"),
+            (3, 3, "Articuno", "161", None), (3, 4, "Dunsparce", "120", "reverse_holo"),
+        ])
+        with Store().write() as writable:
+            for index in (1, 2, 3):
+                writable.inventory.record_identification(
+                    master.position_key(3, index), name="Charizard", number="4", printed_total="102",
+                    confidence="high",
+                )
+        answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the undisputed card went")
+        checks.equal(sorted(answer["send"]["disputed"]), ["Articuno", "Dunsparce (2 copies)"],
+                     "the answer names each held card once, with its count")
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            said = "nothing was refused"
+        except Exception as caught:  # noqa: BLE001 - the refusal's own words are the subject
+            said = str(caught)
+        checks.ok(any(f"does not match: {names}." in said for names in
+                      ("Dunsparce (2 copies); Articuno", "Articuno; Dunsparce (2 copies)")),
+                  "the refusal names them once each, set apart by semicolons", said)
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:
