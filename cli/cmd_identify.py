@@ -1482,6 +1482,7 @@ def _run(args, say) -> int:
 
     # ONE SNAPSHOT FOR THE FILTER, and a second after the hash pass for the cache, deliberately:
     # the cache consult must see the store as it is when the send list is decided.
+    strays: list = []
     try:
         captures, scanned = selection_mod.resolve(
             selection,
@@ -1491,6 +1492,7 @@ def _run(args, say) -> int:
             variant_default=getattr(args, "variant", None),
             run_keys=lambda name: _run_keys_of(name, say),
             run_photos=lambda name: runs.open_run(name).photograph_digests(),
+            left_out=strays,
         )
     except FileNotFoundError as exc:
         say(f"no capture directory at {exc.filename}")
@@ -1498,6 +1500,11 @@ def _run(args, say) -> int:
     except selection_mod.SelectionError as exc:
         say(f"refused: {exc}")
         return 1
+    for stray in strays:
+        say(
+            f"left out        {stray.photo.name}: no card has this photograph, and a card holds "
+            f"the place it names ({stray.key})"
+        )
 
     if resumed:
         # BEFORE THE EMPTY TEST: a selection by state can hold none of the run's cards once it saved them.

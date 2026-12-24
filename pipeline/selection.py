@@ -831,6 +831,27 @@ def _places(
     return places, stray
 
 
+def _without_taken_places(
+    captures: Sequence[Any], home: Path, inventory: master.Inventory
+) -> Tuple[List[Any], List[Any]]:
+    """`(kept, left out)`: a content-store photograph no card holds, whose sidecar names a position
+    a card holds, is left out. A capture that failed after its photograph was written leaves one, and
+    the next shot takes the same place: read as a second card under one key, it ends every paid read
+    of that card. A stray at a free position is still a card, so no other photograph is skipped."""
+    loose: Dict[str, Tuple[str, str]] = {}  # path -> (cid, the position its sidecar names)
+    for capture in captures:
+        path = os.fspath(capture.photo)
+        stem = os.path.splitext(os.path.basename(path))[0]
+        if capture.has_position and photos.is_photo_cid(stem) and os.fspath(photos.path(stem, home)) == path:
+            loose[path] = (stem, master.position_key(capture.box, capture.index))
+    owned = {values[0] for _, values in inventory.cards.select_in(("cid",), "cid", [cid for cid, _ in loose.values()])}
+    strays = {path: key for path, (cid, key) in loose.items() if cid not in owned}
+    held = {key for key, _ in inventory.cards.select_in(("box",), "key", list(strays.values()))}
+    taken = {path for path, key in strays.items() if key in held}
+    kept = [capture for capture in captures if os.fspath(capture.photo) not in taken]
+    return kept, [capture for capture in captures if os.fspath(capture.photo) in taken]
+
+
 def _photographs_under(roots: Sequence[Path]) -> List[str]:
     """Every photograph under `roots` by name alone: one `os.walk`, no file opened or stat'd
     (about 0.09 s over the owner's 5,310). `sidecar.PHOTO_SUFFIXES` decides what a photograph is, as `scan` does."""
@@ -865,8 +886,12 @@ def resolve(
     variant_default: Optional[str] = None,
     run_keys: Optional[Callable[[str], Sequence[str]]] = None,
     run_photos: Optional[Callable[[str], Optional[set]]] = None,
+    left_out: Optional[List[Any]] = None,
 ) -> Tuple[List[Any], int]:
     """`(captures, scanned)`: the cards this selection is over, reading only what it needs.
+
+    A STRAY NEVER TAKES A PLACE A CARD HOLDS (`_without_taken_places`): where the scan answers, such
+    a photograph is not returned, and it is appended to `left_out` for a caller that reports it.
 
     THE ONE RESOLVER. A selection that names `keys` or `run`, or names any of `state`, `since`,
     `box`, `bid`, `section` and `game` with no path (`answered_by_store`), is answered from the
@@ -990,7 +1015,13 @@ def resolve(
             except OSError:
                 if selection.paths:  # a named root that fails refuses; a default one is skipped
                     raise
-    scanned = len(captures)
+        scanned = len(captures)
+        if store_file:
+            captures, dropped = _without_taken_places(captures, home, inventory_once())
+            if left_out is not None:
+                left_out.extend(dropped)
+    else:
+        scanned = len(captures)
     if places is None and store_file:
         # EVERY OTHER FORM: the records of the photographs it read, so `resolve` hands each card back at
         # its record position (`_at_its_record`) and `keys`, `run` and a path's `state` judge by it too.
