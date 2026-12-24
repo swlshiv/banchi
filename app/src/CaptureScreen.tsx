@@ -4495,7 +4495,6 @@ export function CaptureScreen() {
       setUndoNote(null)
       try {
         const result: RemoveResult = await removeCardInPlace(cardAim(target))
-        askAheadAgain(target)
         setShots((prev) =>
           prev
             // The removed shot itself leaves the sitting, the same filter `undoBack` uses.
