@@ -954,6 +954,7 @@ export function BoxBrowse({
         if (live) setValueByBox(new Map(aggregates.boxes.map((box) => [box.box, Number(box.total)])))
       })
       .catch(() => {
+        toast({ kind: 'refusal', title: 'The boxes could not be sorted by value.' })
         // Deliberately nothing — the rail falls back to box order below (D18's own reason:
         // a sort with no data to sort by is not a failure the operator asked to hear about).
       })
