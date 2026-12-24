@@ -986,16 +986,43 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   animation: bn-pop var(--bn-t) var(--bn-ease-spring) backwards;
 }
 .orders-paste-note .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-accent); }
-/* WHAT WAS DROPPED, drawn louder than a note: it is the PII boundary reporting itself. */
-.orders-paste-dropped { background: var(--bn-warn-tint); }
-.orders-paste-dropped .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
+/* WHAT WAS DROPPED, drawn louder than a note: it is the PII boundary reporting itself. A paste that could not be read
+   wears the same warning. */
+.orders-paste-dropped,
+.orders-paste-note.is-problem { background: var(--bn-warn-tint); }
+.orders-paste-dropped .bn-icon,
+.orders-paste-note.is-problem .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
 /* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
 .orders-unread ul { display: flex; flex-direction: column; gap: var(--bn-2); list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
-/* A refused press under the Add Orders presses, and the fetch receipt under the sign-in, keep the
-   sheet's gap between groups. */
-.orders-store-sheet .orders-paste + .bn-notice,
+/* A failed press's answer in the Add Orders sheet, under the paste well or where a stand-down panel was, and the fetch
+   receipt under the sign-in keep the sheet's gap between groups. Inside a panel the answer takes the panel's own gap. */
+.orders-store-trouble > .bn-notice,
 .orders-store-sheet .orders-signin + .orders-receipt { margin-top: var(--bn-5); }
+.orders-backlog .orders-store-trouble > .bn-notice,
+.orders-reconcile .orders-store-trouble > .bn-notice { margin-top: 0; }
+
+/* A REFUSED FILL ON A CLOSED LINE stands where its banner and presses were: the two share one cell, and the banner
+   stays laid out unseen so the line keeps its height. The empty live region takes no room. */
+.orders-line-answer { display: grid; }
+.orders-line-answer[data-covered] > * { grid-area: 1 / 1; min-width: 0; }
+.orders-line-answer[data-covered] > .orders-reason { visibility: hidden; }
+.orders-line-said { align-self: start; min-width: 0; }
+.orders-line-answer:not([data-covered]) > .orders-line-said:not(:empty) { margin-top: var(--bn-3); }
+
+/* NO TOAST LIES ON THE CARD SHEET'S PRESSES: its answer says to press again. At 640 and up it is a side sheet (the
+   kit's 420px), and the toasts stand beside it. */
+@media (min-width: 640px) {
+  body:has(.bn-sheet.orders-card-sheet) .bn-toasts { right: auto; left: var(--bn-4); width: min(380px, calc(100vw - 420px - 2 * var(--bn-4))); }
+}
+/* Under 640 it is a bottom sheet: the toasts stand above it, one on top of the other, the newest showing. The one under
+   it is hidden, so nothing unseen takes focus. A toast already leaving does not hide the one below it. */
+@media (max-width: 639px) {
+  .bn-sheet.orders-card-sheet:not(.bn-drawer) { max-height: min(88dvh, calc(100dvh - 2 * var(--bn-10))); }
+  body:has(.bn-sheet.orders-card-sheet) .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); bottom: auto; display: grid; }
+  body:has(.bn-sheet.orders-card-sheet) .bn-toast { grid-area: 1 / 1; }
+  body:has(.bn-sheet.orders-card-sheet) .bn-toast:has(~ .bn-toast:not([data-leaving])) { visibility: hidden; }
+}
 
 /* ---- the empty ledger ----------------------------------------------------------- */
 .orders-empty { display: flex; flex-direction: column; }

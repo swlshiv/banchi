@@ -594,7 +594,7 @@ for (const width of [1440, 820]) {
 
 /* WHAT A FAILED READ KEEPS (D313). Ada is walked, then the read for Ben fails. Each has one line: `onHand` puts a card
    in the plan, and without it the one copy is not in boxes, so the walk draws no card. Every read answers from one world. */
-async function failedWalk(page: Page, width: number, adaOnHand: boolean, benOnHand = false): Promise<{ fail: () => Promise<void> }> {
+async function failedWalk(page: Page, width: number, adaOnHand: boolean, benOnHand = false, adaAlsoMissing = false): Promise<{ fail: () => Promise<void> }> {
   const base = severalOrders()
   const stop = severalOrdersWalkPlan().stops[0]!
   const buyers = [
@@ -605,6 +605,8 @@ async function failedWalk(page: Page, width: number, adaOnHand: boolean, benOnHa
     const number = key.split(':')[1]!
     const have = onHand ? 1 : 0
     const lines = [line({ order: number, order_key: key, reason: onHand ? 'resolved' : 'no_copies_on_hand', wanted: 1, owed: 1, fulfilled: have, outstanding: 1 - have, on_hand: have, ...(onHand ? {} : { picks: [] }) })]
+    /* A second line with no copy in a box, so a walk with a card to pick also draws its "Not in Boxes" group. */
+    if (adaAlsoMissing && key === 'TCGplayer:ORD-A') lines.push(line({ order: number, order_key: key, sku: '9999999', reason: 'no_copies_on_hand', wanted: 1, owed: 1, fulfilled: 0, outstanding: 1, on_hand: 0, picks: [] }))
     return { key, number, complete: false, outstanding: 1 - have, lines }
   })
   const rows = buyers.map(({ key, buyer }) => order({ key, number: key.split(':')[1]!, buyer }))
@@ -680,6 +682,37 @@ test('held frame: the walk column never cuts its failure notice, at 1440 and the
   expect.soft(await cut(), 'pixels of the notice cut off at 1440').toBe(0)
   await setViewport(page, { width: 820, height: 1000 })
   expect(await cut(), 'pixels of the notice cut off at 820').toBe(0)
+})
+
+/** Pixels of the walk's first missing card that its group or the column hides. */
+const firstMissingCut = (page: Page) =>
+  page.evaluate(() => {
+    const column = document.querySelector('.orders-walk')!.getBoundingClientRect()
+    const group = document.querySelector('.orders-walk > .orders-missing')!
+    const card = group.querySelector('.orders-missing-card')!.getBoundingClientRect()
+    return Math.max(0, Math.round(card.bottom - Math.min(column.bottom, group.getBoundingClientRect().bottom)))
+  })
+
+test('held frame: the first missing card is whole after a failed read, at 1440', async ({ page }) => {
+  const { fail } = await failedWalk(page, 1440, false)
+  await fail()
+  await expect(page.locator('.orders-walk > .orders-missing .orders-missing-card').first(), 'control: the walk lists the missing card').toBeVisible()
+  expect(await firstMissingCut(page), 'pixels of the first missing card cut off').toBe(0)
+})
+
+test('held frame: a "Not in Boxes" group folded before a failed read opens with its first card whole', async ({ page }) => {
+  const { fail } = await failedWalk(page, 1440, true, false, true)
+  const head = page.locator('.orders-walk > .orders-missing .orders-missing-grouphead button')
+  const card = page.locator('.orders-walk > .orders-missing .orders-missing-card').first()
+  await expect(card, 'control: the walk draws the group').toBeVisible()
+  await head.click()
+  await expect(card, 'control: the group is folded').toBeHidden()
+  await fail()
+  await head.click()
+  await expect(card, 'control: the group is open again').toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  expect(await firstMissingCut(page), 'pixels of the first missing card cut off').toBe(0)
 })
 
 test('held frame: after a failed read, pressing the same buyer reads the plan again', async ({ page }) => {

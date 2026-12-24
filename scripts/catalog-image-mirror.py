@@ -37,6 +37,7 @@ or disappear", so the downloader is the one piece of this step built to survive 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import sys
@@ -50,6 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import envfile  # noqa: E402
+from store import files  # noqa: E402
 
 VENDOR_DIR = ROOT / "vendor" / "pokemon-tcg-data"
 MANIFEST_PATH = VENDOR_DIR / "image-manifest.json"
@@ -146,10 +148,18 @@ def dry_run(rows: List[Dict[str, str]], sample_cap: int = DRY_RUN_SAMPLE_CAP) ->
 
 
 def fill(rows: List[Dict[str, str]], dest: Path) -> Dict[str, int]:
-    """Actually download. Resumable (skip a non-empty existing file), rate-limited."""
+    """Actually download. Resumable (skip a non-empty existing file), rate-limited.
+
+    EVERY FILE IS WRITTEN WHOLE OR NOT AT ALL, which is what lets "non-empty" mean "downloaded". A
+    slow or cut answer is counted and the rest goes on. A write that fails ends the run: a full
+    disk would fail every picture after it."""
     dest.mkdir(parents=True, exist_ok=True)
     state_path = dest / ".mirror-state.json"
-    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    except ValueError:  # it only records progress, so a damaged one is started again
+        print(f"{state_path} could not be read, so a new record is started")
+        state = {}
 
     skipped = downloaded = failed = 0
     for i, row in enumerate(rows):
@@ -163,13 +173,14 @@ def fill(rows: List[Dict[str, str]], dest: Path) -> Dict[str, int]:
         try:
             with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
                 data = resp.read()
-            out.write_bytes(data)
-            state[row["id"]] = {"status": 200, "bytes": len(data)}
-            downloaded += 1
-        except (urllib.error.URLError, urllib.error.HTTPError) as exc:
+        except (OSError, http.client.HTTPException) as exc:  # a timeout, a drop, a cut answer
             state[row["id"]] = {"status": getattr(exc, "code", None) or -1, "bytes": 0}
             failed += 1
-        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        else:
+            files.write_atomic(out, data)
+            state[row["id"]] = {"status": 200, "bytes": len(data)}
+            downloaded += 1
+        files.write_atomic(state_path, json.dumps(state, indent=2).encode("utf-8"))
 
     return {"skipped": skipped, "downloaded": downloaded, "failed": failed}
 
