@@ -6923,6 +6923,11 @@ for (const taken of [
     await builtOnMoves(page, cards, null)
     const seen = await answerMoves(page, (_path, body) => {
       if (body.undo !== true) return null
+      if (taken.named) {
+        /* Another device moved it on inside box 7, and the read after this refusal shows it there. */
+        delete cards['7/41']
+        cards['7/55'] = inteleon({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, cid: CID_14 })
+      }
       if (taken.key !== '2/6') return BUSY_UNDO
       /* The store put the card back, and the reply was lost. */
       cards['2/6'] = before
@@ -6932,11 +6937,6 @@ for (const taken of [
     const moved = await moveFromSectionTwo(page)
     await moved.getByRole('button', { name: 'Undo' }).click()
     await expect(standingTryAgain(page)).toHaveCount(1)
-    if (taken.named) {
-      /* Another device moved it on inside box 7. */
-      delete cards['7/41']
-      cards['7/55'] = inteleon({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, cid: CID_14 })
-    }
     await answerSheetMove(page, taken.key)
     await sheetMoveBox(page, taken.key === '2/6' ? 2 : 7)
     await expect(standingTryAgain(page), 'a Try Again still stands for a card the sheet moved').toHaveCount(0)
