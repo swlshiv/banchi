@@ -67,7 +67,7 @@ def _age_days(stamp: Optional[str]) -> Optional[int]:
     except ValueError:
         return None
     # Calendar days. A stored stamp may name the next day (a UTC day cut in the evening): no wait, never less.
-    return max(0, (clock.central_day(clock.now()) - seen).days)
+    return max(0, (clock.central_day(clock.now()) - seen).days + 1)
 
 
 # How long a card may wait before it outranks price. Thirty days rather than a tuned
