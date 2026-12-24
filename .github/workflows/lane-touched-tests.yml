@@ -73,6 +73,16 @@ jobs:
           git config --global user.email "check@example.com"
           git config --global user.name "check"
 
+      # THE APP'S OWN COMMANDS NEED THE PACKAGES TOO. The action runs a harness module with a Python of its own, but a module that
+      # starts `./banchi` gets the runner's `python3`, as in `checks.yml`. Without this step such a module is red on a good change.
+      - name: Install the packages for the commands a harness module starts
+        run: |
+          if git diff --name-only HEAD^1 HEAD -- harness/tests | grep -q .; then
+            python3 -m pip install --quiet --disable-pip-version-check -r requirements.txt
+          else
+            echo "no harness module changed, so none is installed"
+          fi
+
       - uses: swlshiv/claude-settings/actions/touched-tests@stable # tracks claude-settings stable
         with:
           profile: banchi
