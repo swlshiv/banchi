@@ -567,7 +567,7 @@ function InventoryWalk({
   }, [])
   const cardsMoved = useCallback((keys: readonly string[], cid = '') => {
     for (const [id, told] of placeToasts) {
-      if (keys.includes(told.key) || (cid !== '' && told.cid === cid)) dismissToast(id)
+      if (told.here && (keys.includes(told.key) || (cid !== '' && told.cid === cid))) dismissToast(id)
     }
   }, [])
 

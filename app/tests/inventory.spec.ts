@@ -7014,7 +7014,7 @@ for (const said of [
     const told = standingToasts(page).filter({ hasText: said.words })
     if (said.away) {
       await expect.poll(() => aimed, { message: 'no move back went out' }).toBe(1)
-      await leaveWalk(page, 'another screen')
+      await leaveWalk(page, 'the Map')
       down = true
       aim.release()
       await expect(told).toHaveCount(1)
@@ -7022,8 +7022,8 @@ for (const said of [
       await expect.soft(told, 'the toast gives no next step').toContainText('Undo could not read your boxes, so nothing moved. Search for the card, then use Move.')
       await expect.soft(standingTryAgain(page), 'a toast with no screen under it offers a press').toHaveCount(0)
       down = false
-      await page.evaluate(() => (window.location.hash = '#/inventory?box=2'))
-      await expect(page.locator('.browse-row').first()).toBeVisible()
+      await page.getByRole('button', { name: 'List', exact: true }).click()
+      await expect(currentIdentity(page)).toBeVisible()
       await expandAll(page)
     }
     await expect(told).toHaveCount(1)
