@@ -976,8 +976,9 @@ test('takes of 2 and 1 filled as 1 and 2 tick the card only when every line of i
   await sellInPane(page, 'f')
 
   await expect(page.locator('.orders-walk-line'), 'control: the card has a line at each stop').toHaveCount(2)
-  const unpicked = await page.locator('.orders-walk-line:not(.is-done)').count()
-  await expect(page.locator(`${STRIP_CARD}.is-done`), 'the strip and its lines count by one rule').toHaveCount(unpicked === 0 ? 1 : 0)
+  /* A sale past the second take's count fills the first take, which is one short. */
+  await expect(page.locator('.orders-walk-line:not(.is-done)'), 'three copies sold of three wanted: no line asks for another').toHaveCount(0)
+  await expect(page.locator(`${STRIP_CARD}.is-done`), 'the strip ticks the card by the same count').toHaveCount(1)
 })
 
 test('the strip rings the card while the walk stands on any of its takes', async ({ page }) => {
