@@ -16,13 +16,21 @@
  * dash stands in for a figure not read yet.
  *
  * THE FOUR PRICES. Market is `market_now` off `getPriceFacts`, the server's newer of the reading
- * and the archive (the figure Sales compares against); where the store holds neither, the history
- * just read answers. The history route carries no listing price, so Lowest, Lowest shipped and
- * Direct Low come off `getPriceFacts` too (the figures the product sheet's "Prices Now" draws). A
- * price neither read carries shows "not carried". The chart draws the last 90 days of the 90-day range.
+ * and the archive (the figure Sales compares against); where the store holds neither, or that read
+ * failed, the history just read answers. The history route carries no listing price, so Lowest,
+ * Lowest shipped and Direct Low come off `getPriceFacts` too (the figures the product sheet's
+ * "Prices Now" draws). A price no reading carries shows "not carried", a card nobody has read shows
+ * "not read yet", and a read that failed shows a dash. The chart draws the last 90 days of the
+ * 90-day range.
+ *
+ * A FAILED READ SAYS SO AND OFFERS IT AGAIN. A failed history read fills the chart box. A failed
+ * price or sales read is one line beside the heading, so the card keeps its height.
+ *
+ * THE HEADING AND LEGEND NAME THE RANGE DRAWN, its span and its bucket width.
  *
  * PLACEMENT. Above the row when the viewport has room there, under any `[data-float-ceiling]` (the
- * page's stuck bar), else on the side with more room, held inside the viewport. Wholly above the row, its right edge sits on the row's
+ * page's stuck bar), else on the side with more room, held inside the viewport. With room on neither
+ * side it takes the larger side's height, and the chart box gives up height first. Wholly above the row, its right edge sits on the row's
  * `[data-float-door]` (the row itself when it has none). Anywhere else it may overlap a price
  * column, its own row's or the next row's, so its right edge sits left of the row's
  * `[data-float-price]`, read off the real row and never a fixed offset.
@@ -31,10 +39,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { titleCase } from './CardHero'
-import { describeFailure, failureTone, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
+import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
-import { Button, CardThumb, Icon, IconButton, Money, Notice, Section, useScreenKeys } from './kit'
-import { ProductChart, rangeSince, type Fill } from './ProductHistory'
+import { describeReadFailure } from './useRead'
+import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
+import { bucketDays, GUTTER_B, historyFailureTitle, ProductChart, rangeSince, type Fill } from './ProductHistory'
 import { localDay } from './dates'
 import './HistoryFloat.css'
 
@@ -69,15 +78,45 @@ function pickRange(payload: ProductHistoryPayload, now: Date = new Date()): Prod
   return rangeSince(range, begins !== null && begins > span ? begins : span)
 }
 
+/** The window each range the history route names asks for. An archive may hold more than its window. */
+const NAMED_SPAN: Record<string, { readonly days: number; readonly words: string }> = {
+  month: { days: 30, words: 'Last 30 days' },
+  quarter: { days: 90, words: 'Last 90 days' },
+  semiannual: { days: 180, words: 'Last 6 months' },
+  annual: { days: 365, words: 'Last year' },
+}
+const DAY_MS = 86_400_000
+
+function spanWords(range: ProductHistoryRange): string {
+  /* `pickRange` cuts to 90 days, so a longer window is never the one drawn. */
+  const own = NAMED_SPAN[range.range]
+  const named = own !== undefined && own.days > 90 ? NAMED_SPAN.quarter! : own
+  if (range.points.length === 0) return NAMED_SPAN.quarter!.words
+  const days = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + (bucketDays(range) ?? 1) : 0
+  if (named !== undefined && days <= named.days * 1.1) return named.words
+  if (days === 0) return 'Price history'
+  return days < 60 ? `Last ${days} days` : `Last ${Math.round(days / 30.4)} months`
+}
+
+function spreadWords(range: ProductHistoryRange | null): string {
+  const width = range === null ? null : bucketDays(range)
+  if (width === null) return 'Low to high'
+  return `Low to high, each ${width === 1 ? 'day' : width === 7 ? 'week' : `${width} days`}`
+}
+
+/** What the gallery draws where its made-up cards have nothing to read. */
+type Sample = { readonly payload: ProductHistoryPayload; readonly prices: PriceFacts['prices'] }
+
 /** How long focus must rest on a row before its card reads (D278: no request per arrow key). Held
  * ArrowDown repeats about every 30 ms, and a quick tapping walk steps every 100 to 150 ms, so 250 ms
  * skips both and still starts the read before the owner has looked at the card. */
 const REST_MS = 250
 
-type Answer = { readonly sku: string; readonly payload: ProductHistoryPayload | null; readonly failure: Failure | null }
+/* `again` is the press each answer is for, so a part reads busy until its own answer to that press lands. */
+type Answer = { readonly sku: string; readonly again: number; readonly payload: ProductHistoryPayload | null; readonly failure: Failure | null }
 
 export function HistoryFloat({
-  sku, anchor, mode, fills, suggestion, row, onClose, restoreFocus,
+  sku, anchor, mode, fills, suggestion, row, onClose, restoreFocus, salesFailed = false, salesBusy = false, onRetrySales, sample,
 }: {
   readonly sku: string
   readonly anchor: HTMLElement
@@ -87,41 +126,72 @@ export function HistoryFloat({
   readonly row?: number | string
   readonly onClose: () => void
   readonly restoreFocus?: HTMLElement | null
+  /** The caller's read of the owner's sales failed, so `fills` is empty for want of an answer. */
+  readonly salesFailed?: boolean
+  readonly salesBusy?: boolean
+  readonly onRetrySales?: () => void
+  readonly sample?: Sample
 }) {
   const wide = useWide()
   const cardRef = useRef<HTMLElement>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const [facts, setFacts] = useState<{ readonly sku: string; readonly marketNow: string | null; readonly prices: PriceFacts['prices'] } | null>(null)
+  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly marketNow: string | null; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
+  /* One press reads every failed part again. A read that answered is kept, so it sends nothing. */
+  const [again, setAgain] = useState(0)
+  const retry = () => {
+    setAgain((n) => n + 1)
+    onRetrySales?.()
+    /* The busy press is disabled, which drops focus, so a card that took focus keeps it. */
+    if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
+  }
   const [place, setPlace] = useState<{ top: number; left: number; side: 'above' | 'below' }>({ top: 0, left: 0, side: 'above' })
+  /* The plot height a capped card left room for, or null where the chart has its full box. */
+  const [plotRoom, setPlotRoom] = useState<number | null>(null)
+  const plot = wide ? PLOT.wide : PLOT.narrow
 
   // Read only this card's history. `ProductHistory.tsx:useProductHistory` also reads every order,
   // and the caller already hands this card its fills. The reads wait for focus to rest (`REST_MS`)
-  // unless both are already held. A failed price read leaves the prices as dashes; the history
-  // read reports its own failure. `server.ts` keeps both answers per SKU until a write.
+  // unless both are already held. Each read reports its own failure. `server.ts` keeps both
+  // answers per SKU until a write, and never a failure.
   useEffect(() => {
     let alive = true
     const timer = window.setTimeout(() => {
       getFloatHistory(sku)
-        .then((payload) => alive && setAnswer({ sku, payload, failure: null }))
-        .catch((error) => alive && setAnswer({ sku, payload: null, failure: describeFailure(error) }))
+        .then((payload) => alive && setAnswer({ sku, again, payload, failure: null }))
+        .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeReadFailure(error) }))
       getFloatPriceFacts(sku)
-        .then((f) => alive && setFacts({ sku, marketNow: f.market_now, prices: f.prices }))
-        .catch(() => alive && setFacts({ sku, marketNow: null, prices: null }))
+        /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
+        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, prices: f.prices ?? sample?.prices ?? null, failed: false }))
+        .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, prices: sample.prices, failed: false } : { sku, again, marketNow: null, prices: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [sku])
+  }, [sku, again, sample])
   const mine = answer?.sku === sku ? answer : null
   const payload = mine?.payload ?? null
   // Held, so the chart does not rebuild its scale on every placement move.
-  const range = useMemo(() => (payload === null ? null : pickRange(payload)), [payload])
+  // The gallery's sample is dated once, so no cut against today may empty it.
+  const range = useMemo(() => (payload === null ? null : payload === sample?.payload ? (payload.ranges[0] ?? null) : pickRange(payload)), [payload, sample])
   const postings = payload?.asking_postings
   const suggested = suggestion === undefined ? null : Number(suggestion)
   const read = mine !== null && facts?.sku === sku
   const prices = read ? facts.prices : null
-  const price = (v: string | null | undefined) => (!read ? '—' : v ? <Money value={Number(v)} /> : <span className="hfloat-quiet">not carried</span>)
+  const pricesFailed = read && facts.failed
+  const historyBusy = mine !== null && mine.again !== again
+  const unreadBusy = (pricesFailed && facts?.again !== again) || (salesFailed && salesBusy)
+  const price = (v: string | null | undefined) =>
+    !read ? '—' : v ? <Money value={Number(v)} /> : pricesFailed ? '—' : <span className="hfloat-quiet">{prices === null ? 'not read yet' : 'not carried'}</span>
+  /* One line beside the heading, so the words for both are the shorter ones that fit it. */
+  const unread = pricesFailed && salesFailed
+    ? 'Couldn’t read prices and sales'
+    : pricesFailed
+      ? 'Listing prices could not be read'
+      : salesFailed
+        ? 'Your sales could not be read'
+        : null
+  const tabStop = mode === 'focus' ? -1 : undefined
 
   const close = () => {
     onClose()
@@ -130,6 +200,7 @@ export function HistoryFloat({
   const closeRef = useRef(close)
   closeRef.current = close
 
+  const historyFailed = Boolean(mine?.failure)
   useLayoutEffect(() => {
     const move = () => {
       const card = cardRef.current
@@ -140,7 +211,10 @@ export function HistoryFloat({
         return
       }
       const r = anchor.getBoundingClientRect()
-      const h = card.offsetHeight
+      // Measured at its natural height, or a card already capped would read as one that fits.
+      card.style.maxHeight = ''
+      delete card.dataset.chart
+      let h = card.offsetHeight
       const w = card.offsetWidth
       // Room above ends under anything the page marks `[data-float-ceiling]` above the row (a stuck bar), read now,
       // since such a bar sticks and remounts.
@@ -149,8 +223,29 @@ export function HistoryFloat({
         const b = el.getBoundingClientRect()
         if (b.top <= r.top) ceiling = Math.max(ceiling, b.bottom)
       }
-      const clear = r.top - GAP - Math.max(EDGE, ceiling) >= h
-      const above = clear || (r.bottom + GAP + h + EDGE > window.innerHeight && r.top - ceiling >= window.innerHeight - r.bottom)
+      const roomAbove = r.top - GAP - Math.max(EDGE, ceiling)
+      const roomBelow = window.innerHeight - r.bottom - GAP - EDGE
+      const clear = roomAbove >= h
+      const tight = !clear && roomBelow < h
+      const above = clear || (tight && roomAbove >= roomBelow)
+      if (tight) {
+        /* The cap takes its height from the chart alone (the CSS). Where even the smallest chart does not fit, the
+           chart and its legend go, so the card still covers neither its row nor a stuck bar. Where the prices do not
+           fit either, there is no cap. The card never draws its own parts over each other or past its edge. */
+        card.style.maxHeight = `${Math.max(0, above ? roomAbove : roomBelow)}px`
+        const foot = card.querySelector<HTMLElement>('.hfloat-foot')
+        const spills = () =>
+          foot !== null && foot.offsetTop + foot.offsetHeight + parseFloat(getComputedStyle(card).paddingBottom) > card.offsetHeight + 1
+        if (spills()) card.dataset.chart = 'off'
+        if (spills()) {
+          card.style.maxHeight = ''
+          delete card.dataset.chart
+        }
+        h = card.offsetHeight
+      }
+      /* The plot is drawn again at a capped box's height. Scaled down to fit, its labels are too small to read. */
+      const box = tight ? card.querySelector<HTMLElement>('.hfloat-chart') : null
+      setPlotRoom(box === null || box.clientHeight === 0 ? null : box.clientHeight - parseFloat(getComputedStyle(box).paddingTop) - GUTTER_B)
       const right = clear
         ? (anchor.querySelector('[data-float-door]') ?? anchor).getBoundingClientRect().right
         : (anchor.querySelector('[data-float-price]') ?? anchor).getBoundingClientRect().left - GAP
@@ -173,7 +268,8 @@ export function HistoryFloat({
       window.removeEventListener('scroll', move, true)
       watch.disconnect()
     }
-  }, [anchor, wide])
+    // A failed history read does not give up height, so its arrival is measured again.
+  }, [anchor, wide, historyFailed])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
@@ -209,21 +305,24 @@ export function HistoryFloat({
         <p className="hfloat-name" title={payload?.name ?? undefined}>{payload?.name ?? 'Price history'}</p>
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
-      <h3 className="hfloat-h">Last 90 days</h3>
+      <div className="hfloat-headline">
+        <h3 className="hfloat-h">{range === null ? null : spanWords(range)}</h3>
+        {unread === null ? null : <UnreadLine words={unread} onRetry={retry} busy={unreadBusy} tabIndex={tabStop} />}
+      </div>
       <p className="hfloat-legend">
         <span><i className="hfloat-sw" />Market</span>
-        <span><i className="hfloat-sw hfloat-sw-spread" />Low to high, each week</span>
+        <span className="hfloat-spread"><i className="hfloat-sw hfloat-sw-spread" />{spreadWords(range)}</span>
         <span><i className="hfloat-sw hfloat-sw-ask" />Your price</span>
         <span><i className="hfloat-sw hfloat-sw-sale" />Your sale</span>
         <span><i className="hfloat-sw hfloat-sw-sug" />Suggested</span>
       </p>
-      <div className="hfloat-chart">
+      <div className="hfloat-chart" data-read={mine?.failure ? 'failed' : undefined}>
         {mine?.failure ? (
-          <Notice tone={failureTone(mine.failure)} code={mine.failure.code}>{mine.failure.message}</Notice>
+          <FailureNotice compact failure={mine.failure} title={historyFailureTitle(mine.failure.code)} onRetry={retry} busy={historyBusy} retryLabel="Try Again" retryTabIndex={tabStop} />
         ) : range === null ? (
-          state === 'ready' ? <p className="hfloat-none">No price history has been read for this card yet.</p> : null
+          state === 'ready' ? <p className="hfloat-none">No sales are on record for this card.</p> : null
         ) : (
-          <ProductChart range={range} fills={fills} {...(wide ? PLOT.wide : PLOT.narrow)} asking={postings} suggestion={suggested} />
+          <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} />
         )}
       </div>
       <footer className="hfloat-foot">
@@ -233,7 +332,7 @@ export function HistoryFloat({
           <div><dt>Lowest, shipped</dt><dd>{price(prices?.low_with_shipping)}</dd></div>
           <div><dt>Direct Low</dt><dd>{price(prices?.direct_low)}</dd></div>
         </dl>
-        <Button icon="external" tabIndex={mode === 'focus' ? -1 : undefined} onClick={() => { window.location.hash = `#/product?sku=${encodeURIComponent(sku)}` }}>Full History</Button>
+        <Button icon="external" tabIndex={tabStop} onClick={() => { window.location.hash = `#/product?sku=${encodeURIComponent(sku)}` }}>Full History</Button>
       </footer>
     </section>,
     document.body,
@@ -247,6 +346,18 @@ const SPECIMEN_ROWS = [
   { sku: 'GALLERY-1', name: 'Gardevoir ex', price: '4.50', suggestion: '4.90' },
   { sku: 'GALLERY-2', name: 'Charizard', price: '12.00' },
 ] as const
+
+/** The specimen's made-up cards are in no store, so this is drawn where their reads are refused. */
+const SPECIMEN_SAMPLE: Sample = {
+  payload: {
+    sku: 'GALLERY', product_id: null, name: 'Sample Card', set_name: null, condition: null, source: 'archive', history_begins: '2026-08-24', never_sold: false,
+    ranges: [{
+      range: 'month', width_days: 1, buckets: 6, from: '2026-08-24', to: '2026-08-29', latest_market: '1.31',
+      points: ['1.18', '1.20', '1.20', '1.22', '1.27', '1.31'].map((market, i) => ({ at: `2026-08-${24 + i}`, market, quantity: 1, low: '1.05', high: '1.45' })),
+    }],
+  },
+  prices: { market: '1.31', low: '1.05', low_with_shipping: '1.99', direct_low: null },
+}
 
 /** One specimen sale, dated inside the demo range so the chart has a mark to draw. */
 const SPECIMEN_FILLS: readonly Fill[] = [{ at: new Date('2026-08-27T12:00:00Z'), orderNumber: 'SPECIMEN', quantity: 1, unitPrice: 1.25 }]
@@ -305,6 +416,7 @@ export function HistoryFloatSpecimen() {
           fills={SPECIMEN_FILLS}
           suggestion={'suggestion' in shown ? shown.suggestion : undefined}
           restoreFocus={open.door}
+          sample={SPECIMEN_SAMPLE}
           onClose={() => setOpen(null)}
         />
       )}

@@ -213,7 +213,9 @@ D173 (a rule that can be enforced is enforced) needs a mechanism, not a sentence
    - a card bound `sku` whose identity differs from its row.
    - a card or `listings` row whose SKU is absent from the table.
    - a product whose SKUs disagree on `rarity`.
-   - a card whose game claim differs from its row's product line.
+   - a card on hand whose game claim differs from its row's product line. The same difference on a card that has
+     left is named and fails nothing. Neither card is compared with its row, because the row is read through the
+     card's game.
 
    It is read-only and never on the commit path, because no commit check reads the owner's store. It names what
    it counts, and its verdict is its exit status (0 pass, 1 fail, 2 not known). Not known means no card bound `sku`
@@ -273,7 +275,7 @@ against the SKU table's row. They use the join's own tests (`pipeline/join.name_
 
 Both halves exclude a card whose `bound_by` is `answer`, `group_answer`, `correction`, `confirm` or `migration`
 (`pipeline/identity_binding.py` `APPROVED_BOUND_BY`). A human chose or approved that SKU, so the question is
-answered. Without the exclusion, the report flags the same card forever, and a guard that cries wolf is spent. The report also carries the residue count and the three audit
+answered. Without the exclusion, the report flags the same card forever, and a guard that cries wolf is spent. The report also carries the residue count and the audit
 failures of 4.3.
 
 `cards sku-names` and `cards contradictions` are retired. Each prints one line that names `cards identity`. A guard
@@ -379,6 +381,8 @@ store: unmeasured here.
      queues, because a person may have cleared the card in either (`held_review_entry`).
    - Each held card that is sold: report only. D252 refuses to correct a departed card (`card_departed`), and the sale
      went out under the SKU.
+   - A held card that has left inventory is never bound, even when its read now agrees
+     (`pipeline/identity_binding.py` `left_while_held`).
    - The press is re-runnable. It keeps a settled card. Any other card bound `sku`, such as one the join bound, is
      classified again (7.2): a T5 or T4s card is held, and the rest stay bound. A bound card that the press does not
      hold, and whose identity differs from its row (4.3), is derived again and keeps `bound_by` and `bound_at`. A card whose game

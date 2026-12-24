@@ -6,13 +6,6 @@
  * both heads keep that control's height. */
 .revenue .bn-page-head { min-height: var(--bn-control-h); }
 
-.revenue-period {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--bn-2);
-}
-
 .revenue-range {
   display: flex;
   align-items: flex-end;

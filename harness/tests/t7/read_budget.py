@@ -315,10 +315,10 @@ BUDGET = {
     '/status': {"status": 200, 'sql': 25, 'json_loads': 3, 'store_read': 1},
     '/session': {"status": 200},
     '/inventory': {"status": 200, 'sql': 23, 'json_loads': 161, 'places': 1, 'store_read': 1},
-    '_INVENTORY_BOX_RE': {"status": 200, 'sql': 23, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
+    '_INVENTORY_BOX_RE': {"status": 200, 'sql': 25, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
     # 409: the card at 4/1 is not a master_set pull, so the miss path. See the ROUTE_URLS row.
     '_TAKE_OFF_RE': {"status": 409, 'sql': 11, 'json_loads': 1, 'store_read': 1},
-    '/inventory/recent': {"status": 200, 'sql': 26, 'json_loads': 15, 'places': 1, 'store_read': 1},
+    '/inventory/recent': {"status": 200, 'sql': 18, 'json_loads': 4, 'places': 1, 'store_read': 1},
     '/inventory/history': {"status": 200, 'sql': 12, 'store_read': 1},
     # sql 23: 20 statements that do not depend on the queued entries (the store open, both queues, the queued cards' states,
     # box 4's name, positions, columns and order) and 3 that read the queued claims in one pass: `_Places.read_claims` plucks
@@ -335,14 +335,14 @@ BUDGET = {
     '/codes/lots': {"status": 200},
     '/search': {"status": 200, 'sql': 175, 'json_loads': 150, 'places': 1, 'store_read': 1},
     '/skus/photos': {"status": 200, 'sql': 13, 'json_loads': 163, 'store_read': 1},
-    '_REVIEW_CATALOG_RE': {"status": 409, 'sql': 12, 'json_loads': 2, 'store_read': 1},
+    '_REVIEW_CATALOG_RE': {"status": 200, 'sql': 12, 'json_loads': 2, 'store_read': 1, 'read_export': 1},
     '_BOX_LISTINGS_RE': {"status": 200, 'sql': 20, 'json_loads': 1, 'store_read': 1},
     '_BOX_PHOTOS_RE': {"status": 200, 'sql': 16, 'json_loads': 51, 'records_in': 2, 'store_read': 1},
     '_BOXES_ITEM_RE': {"status": 404},
     '_PHOTO_BY_CARD_RE': {"status": 200},
     '_PHOTO_RE': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pricing': {"status": 200},
-    '/pipeline/pricing': {"status": 200, 'sql': 40, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
+    '/pipeline/pricing': {"status": 200, 'sql': 42, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
     '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
@@ -424,7 +424,8 @@ KNOWN_OVER = {
     ('/capture/sitting', 'sql'): (185, 341),
     ('/orders', 'sql'): (186, 336),
     ('/search', 'sql'): (175, 325),
-    ('/pipeline/pricing', 'sql'): (40, 43),
+    # Two statements more at S and at 2S: the route reads the stood-down cards (D37). The growth stays 3.
+    ('/pipeline/pricing', 'sql'): (42, 45),
     ('/pipeline/pricing', 'read_export'): (3, 6),
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.

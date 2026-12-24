@@ -134,6 +134,8 @@ def write_shipping_export(home: Path, orders) -> int:
     the ledger: the order's number, date, item count and value are the mirror's own, and the
     person is the buyer's full name. Every address field is blank.
     """
+    from store import clock
+
     header = [
         "Order #", "FirstName", "LastName", "Address1", "Address2", "City", "State",
         "PostalCode", "Country", "Order Date", "Product Weight", "Shipping Method",
@@ -149,9 +151,10 @@ def write_shipping_export(home: Path, orders) -> int:
             (Decimal(str(line.unit_price or 0)) * int(line.quantity) for line in record.lines),
             Decimal("0"),
         )
+        placed = clock.day_of(record.placed_at)
         rows.append([
             record.number, first, last, "", "", "", "", "", "US",
-            (record.placed_at or "")[:10], "0.00", "Standard (7-10 days)",
+            placed.isoformat() if placed else "", "0.00", "Standard (7-10 days)",
             str(count), "%.2f" % value, "0.00", "", "",
         ])
     out = io.StringIO()

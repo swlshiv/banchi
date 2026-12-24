@@ -898,26 +898,41 @@ test('a refused card search hides the Cards group and says so in one line', asyn
   await open(page, RING[0])
   await page.route(/\/search\?/, (route) =>
     route.fulfill({
-      status: 404,
+      status: 503,
       contentType: 'application/json',
-      body: JSON.stringify({ error: { code: 'demo_not_recorded', message: 'Not in this demo.' } }),
+      body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }),
     }),
   )
   await page.keyboard.press('Meta+k')
   const palette = page.getByRole('dialog', { name: 'Go To', exact: true })
   await palette.getByRole('combobox').fill('abra')
-  /* The line is the demo's own sentence in the published build (`__BN_DEMO__`); this dev build
-     says the server did not answer. Either way it is ONE line, and no Cards group. "abra" matches
-     no screen, so the palette's own "Nothing matches" line is the second line this could draw.
-     It is counted too, and it must not show beside the refusal. */
+  /* ONE line, and no Cards group. "abra" matches no screen, so the palette's own "Nothing matches" line is the
+     second line this could draw. It is counted too, and it must not show beside the refusal. */
   await expect(palette.locator('.bn-cmdk-note')).toHaveCount(1)
   await expect(palette.locator('.bn-cmdk-empty')).toHaveCount(0)
   await expect(palette.locator('.bn-cmdk-group', { hasText: 'Cards' })).toHaveCount(0)
+  await expect(palette.locator('.bn-cmdk-note'), 'the server answered, and the line says it did not').not.toContainText(/did not answer/i)
   // and the screens still answer beside it, under the one refusal line and no empty line
   await palette.getByRole('combobox').fill('pricing')
   await expect(palette.getByRole('option').first()).toHaveText(/Pricing/)
   await expect(palette.locator('.bn-cmdk-note')).toHaveCount(1)
   await expect(palette.locator('.bn-cmdk-empty')).toHaveCount(0)
+})
+
+test('a card search that got no answer says so', async ({ page }) => {
+  await open(page, RING[0])
+  let down = true
+  await page.route(/\/search\?/, (route) => (down ? route.abort() : route.fallback()))
+  await page.keyboard.press('Meta+k')
+  const palette = page.getByRole('dialog', { name: 'Go To', exact: true })
+  await palette.getByRole('combobox').fill('abra')
+  await expect(palette.locator('.bn-cmdk-note')).toContainText(/did not answer|no answer|could not (be )?reach/i)
+  /* The dropped request raises the offline banner. Retry clears it, so the case leaves the screen as it found it. */
+  down = false
+  await page.keyboard.press('Escape')
+  const banner = page.locator('.bn-banner')
+  await banner.getByRole('button', { name: 'Retry' }).click({ timeout: 2000 }).catch(() => undefined)
+  await expect(banner).toHaveCount(0)
 })
 
 /* ---- focus: the layers hold it, and a navigation hands it to the screen ------------------------ */
@@ -1146,4 +1161,148 @@ test('ux-wave1: visible page and section headings balance their lines', async ({
   )
   expect(headings.length, 'the screen draws headings to measure').toBeGreaterThan(0)
   expect(headings.filter((h) => !h.includes('balance')).slice(0, 8)).toEqual([])
+})
+
+/* ---- the sheet lists only keys that work, and the shell takes only keys that do something ---------- */
+
+test('R Reload is listed under the screens that bind it, never under Anywhere', async ({ page }) => {
+  await open(page, '#/inventory')
+  await page.keyboard.press('?')
+  const sheet = page.getByRole('dialog', { name: 'Shortcuts' })
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole('searchbox').fill('reload')
+  await expect(sheet.getByRole('heading', { name: 'Pricing' })).toBeVisible()
+  await expect(sheet.getByRole('heading', { name: 'Anywhere' }), 'R is listed for every screen, and most bind no R').toHaveCount(0)
+  for (const name of ['Codes', 'Slabs']) await expect(sheet.getByRole('heading', { name }), `${name} binds R and lists none`).toBeVisible()
+})
+
+for (const [hash, rows] of [['/#/revenue', 1], ['/#/revenue?lens=mix', 0]] as const) {
+  test(`the shortcuts sheet on ${hash} offers the product search key ${rows} times`, async ({ page }) => {
+    await stub(page)
+    /* The Mix view's own read, answered and not the subject. */
+    await page.route(/\/stock\/mix$/, (route) =>
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_in_this_case', message: 'Not stubbed in this case.' } }) }),
+    )
+    await page.goto(hash)
+    await expect(page.locator('main.revenue')).toBeVisible()
+    await page.keyboard.press('?')
+    const sheet = page.getByRole('dialog', { name: 'Shortcuts' })
+    await expect(sheet.getByRole('heading', { name: 'Anywhere' })).toBeVisible()
+    await expect(sheet.getByText('Jump into the product search field')).toHaveCount(rows)
+  })
+}
+
+for (const [width, works] of [[1440, true], [820, false]] as const) {
+  test(`at ${width}, the sidebar key and its palette command ${works ? 'work' : 'are not offered, and store nothing'}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, '#/')
+    const stored = () =>
+      page.evaluate(async () => {
+        const mod = await import(('/src/deviceMemory' + '.ts'))
+        return mod.storedRail() as boolean | null
+      })
+    expect(await stored()).toBeNull()
+
+    await page.keyboard.press('Meta+.')
+    await page.keyboard.press('Meta+k')
+    const palette = page.getByRole('dialog', { name: 'Go To', exact: true })
+    await expect(palette).toBeVisible()
+    if (works) expect(await stored(), 'the key did not store the choice').not.toBeNull()
+    else expect(await stored(), 'a key that changed nothing on screen stored a choice for the wide window').toBeNull()
+    await palette.getByRole('combobox').fill('the sidebar')
+    await expect(palette.getByRole('option', { name: /(Collapse|Expand) the sidebar/ })).toHaveCount(works ? 1 : 0)
+  })
+}
+
+const oneCard = (sku: string, name: string) => ({
+  query: name,
+  groups: [
+    {
+      sku, names: [name], number: '63', printed_total: '102', number_display: '063/102',
+      set_hint: null, set: 'Base Set', rarity: 'Common', condition: 'Near Mint',
+      listed: { pushed: 0, staged: 0, live: 0 }, sold_here: 0, live_as_of: null, on_hand: 1, listable: 1, copies: [],
+    },
+  ],
+})
+
+test('Enter while a new card search is out never opens the previous search\'s card', async ({ page }) => {
+  await open(page, RING[0])
+  let asked = false
+  await page.route(/\/search\?/, (route) => {
+    if (new URL(route.request().url()).searchParams.get('q') !== 'abra') {
+      asked = true
+      return new Promise<void>(() => {}) // the second search never answers
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(oneCard('4242', 'Abra')) })
+  })
+  await page.keyboard.press('Meta+k')
+  const palette = page.getByRole('dialog', { name: 'Go To', exact: true })
+  const input = palette.getByRole('combobox')
+  await input.fill('abra')
+  await expect(palette.getByRole('option', { name: /Abra/ })).toBeVisible()
+  await input.fill('zubat')
+  await expect.poll(() => asked, 'the second search was never sent').toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-bn-sheet-host="product"]'), 'Enter opened the card of the previous query').toHaveCount(0)
+  await expect(palette).toBeVisible()
+})
+
+test('Cmd K over two open layers opens no third one and blanks nothing', async ({ page }) => {
+  await stub(page)
+  await page.goto('/#/gallery')
+  const opener = page.locator('[data-kit-open="layered"]')
+  await opener.scrollIntoViewIfNeeded()
+  await opener.click()
+  const first = page.locator('[data-bn-overlay="modal"]').filter({ hasText: 'The first layer' })
+  await first.locator('[data-kit-open="second"]').click()
+  const second = page.locator('[data-bn-overlay="modal"]').filter({ hasText: 'The second layer' })
+  await expect(second).toBeVisible()
+
+  await page.keyboard.press('Meta+k')
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  await expect(second, 'the screen under the key is gone').toBeVisible()
+  await expect(first).toBeVisible()
+  await expect(page.locator('.bn-cmdk')).toHaveCount(0)
+})
+
+/* ---- a crash never leaves a blank page ------------------------------------------------------------- */
+
+test('a crash in a sheet over a screen leaves words and a way to reload, never a blank page', async ({ page }) => {
+  await open(page, RING[0])
+  await page.evaluate(async () => {
+    const mod = await import(('/src/kit/sheets' + '.ts'))
+    mod.registerSheet('product', () => {
+      throw new Error('a sheet that crashes')
+    })
+    mod.openSheet('product', { sku: '1' })
+  })
+  await expect(page.getByRole('button', { name: /reload/i }), 'the page is blank: no words and no way out').toBeVisible()
+  /* A fresh load, so the case does not end on the crash page the seal refuses. */
+  await page.reload()
+  await expect(page.locator(VIEW[RING[0]])).toBeVisible()
+})
+
+test('"Go home" on a crashed Home opens Home again', async ({ page }) => {
+  await stub(page)
+  /* Crash the first load only: a door that loads the app again must not crash it again. */
+  await page.addInitScript(() => {
+    if (window.name === 'home-crashed') return
+    window.name = 'home-crashed'
+    ;(window as unknown as { __crashHome?: boolean }).__crashHome = true
+  })
+  await page.route(/\/src\/Home\.tsx(\?|$)/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.text()
+    const anchor = 'export function Home() {'
+    expect(body.includes(anchor), 'the served Home.tsx has no `export function Home() {` line').toBe(true)
+    await route.fulfill({ response, body: body.replace(anchor, `${anchor}\nif (window.__crashHome) throw new Error('Home crashed');`) })
+  })
+  await page.goto('/#/')
+  const door = page.getByRole('link', { name: /Go home/ })
+  await expect(door).toBeVisible()
+  await page.evaluate(() => {
+    ;(window as unknown as { __crashHome?: boolean }).__crashHome = false
+  })
+  await door.click()
+  await expect(page.locator('main.home'), '"Go home" did nothing').toBeVisible()
 })

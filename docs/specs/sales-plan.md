@@ -66,7 +66,7 @@ For cards still held, value them at the market and show that value moving (D236)
 Three layers, in order of what they cost to reach.
 
 - **Already on the wire (BUILT, D225).** `closed_reason` rides on every line's progress. Its value
-  `not_shipping` means refunded or cancelled. The screen subtracts it. The screen states the limit:
+  `not_shipping` or `order_not_shipping` means refunded or cancelled. The screen subtracts it. The screen states the limit:
   the operator records the value when closing a line during fulfilment. It is not the marketplace's
   word, so coverage depends on habit, not on a guarantee.
 - **Dropped at the boundary (NOT BUILT).** `refunds` is a field the marketplace sends, and

@@ -45,12 +45,15 @@ test('a canceled order adds nothing, whatever its case or spacing, and is counte
 
 test('a line closed as never shipping is left out of gross', () => {
   const { sales, refundExcluded } = salesOf([
-    order([line({ quantity: 1 }), line({ sku: '9100002', quantity: 1, unit_price: '4.00' })], {
-      progress: [{ sku: '9100002', closed_reason: 'not_shipping' } as OrderRow['progress'][number]],
+    order([line({ quantity: 1 }), line({ sku: '9100002', quantity: 1, unit_price: '4.00' }), line({ sku: '9100003', quantity: 1, unit_price: '8.00' })], {
+      progress: [
+        { sku: '9100002', closed_reason: 'not_shipping' } as OrderRow['progress'][number],
+        { sku: '9100003', closed_reason: 'order_not_shipping' } as OrderRow['progress'][number],
+      ],
     }),
   ])
   expect(sum(sales)).toBe(12.5)
-  expect(refundExcluded).toBe(1)
+  expect(refundExcluded).toBe(2)
 })
 
 test('a line with no readable price is kept and unpriced, never a guessed price', () => {

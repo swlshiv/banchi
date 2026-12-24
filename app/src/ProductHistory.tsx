@@ -46,16 +46,17 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { describeFailure, getOrders, getProductHistory, getProductRealized, search, type Failure, failureTone } from './server'
-import type { AskingPosting, OrderLineWire, OrderRow, ProductHistoryPayload, ProductHistoryRange, RealizedPayload, SearchGroup } from './types'
+import { getOrders, getProductHistory, getProductRealized, search, failureTone } from './server'
+import { useRead } from './useRead'
+import type { AskingPosting, OrderLineWire, OrderRow, ProductHistoryRange, RealizedPayload, SearchGroup } from './types'
 import {
-  Chip, DidYouMean, EmptyState, IconButton, Loading, Money, MONEY_CLASS, Notice, Page, Pill, Sep, Sheet,
+  Chip, DidYouMean, EmptyState, FailureNotice, IconButton, Loading, Money, MONEY_CLASS, Notice, Page, Pill, Sep, Sheet, UnreadLine,
   registerSheet, sheetHref, type SheetHostProps, type SheetProps,
 } from './kit'
 import { SearchField } from './SearchField'
 import { useSearch, type SearchState } from './useSearch'
 import { money } from './money'
-import { dayDate, saleDate } from './dates'
+import { dayDate, saleDate, utcDay } from './dates'
 import { PriceFactsBlock } from './PriceFacts'
 import './ProductHistory.css'
 
@@ -129,7 +130,7 @@ function timeScale(fromMs: number, toMs: number, w: number): (ms: number) => num
 }
 
 const GUTTER_L = 52
-const GUTTER_B = 20
+export const GUTTER_B = 20
 /** Room at the right for the end labels, held only when the chart carries an asking line or a
  *  suggestion, so the page's own chart keeps its viewBox. */
 const GUTTER_R = 52
@@ -176,7 +177,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
   }, [range, fills, w, h, asking, suggestion])
 
   if (parsed === null) {
-    return <div className="producthistory-chart-empty">No priced buckets in this range.</div>
+    return <div className="producthistory-chart-empty">No prices in this period.</div>
   }
   const { x, y, relevant, lo, hi, fromMs, toMs } = parsed
   const priceTicks = [lo, (lo + hi) / 2, hi]
@@ -217,7 +218,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
         <g key={`dt-${i}`}>
           <line className="producthistory-guide" x1={x(ms)} x2={x(ms)} y1={0} y2={h} />
           <text className="producthistory-tick" x={x(ms)} y={h + 14} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>
-            {dayDate(new Date(ms).toISOString().slice(0, 10))}
+            {dayDate(utcDay(ms))}
           </text>
         </g>
       ))}
@@ -286,9 +287,20 @@ function diamond(cx: number, cy: number, r: number): string {
   return `M${cx} ${cy - r} L${cx + r} ${cy} L${cx} ${cy + r} L${cx - r} ${cy} Z`
 }
 
+const DAY_MS = 86_400_000
+
+/** How many days one bucket of this range covers. A live read states no width, so the points' own
+ *  closest spacing answers. Null where neither can. */
+export function bucketDays(range: ProductHistoryRange): number | null {
+  if (range.width_days) return range.width_days
+  const at = range.points.flatMap((p) => (p.at ? [Date.parse(p.at)] : [])).sort((a, b) => a - b)
+  const gaps = at.slice(1).map((ms, i) => Math.round((ms - at[i]!) / DAY_MS)).filter((days) => days > 0)
+  return gaps.length === 0 ? null : Math.min(...gaps)
+}
+
 function RangeSection({ range, fills, live }: { range: ProductHistoryRange; fills: readonly Fill[]; live: boolean }) {
   const label = RANGE_LABEL[range.range] ?? range.range
-  const width = range.width_days
+  const width = bucketDays(range)
   return (
     <section className="producthistory-range">
       <header className="producthistory-range-head">
@@ -313,11 +325,16 @@ function RangeSection({ range, fills, live }: { range: ProductHistoryRange; fill
   )
 }
 
-function Legend() {
+/** `onRetrySales` is set when the sales could not be read: their legend entry then says so. */
+function Legend({ onRetrySales, busy }: { readonly onRetrySales?: () => void; readonly busy: boolean }) {
   return (
     <div className="producthistory-legend">
       <span><span className="producthistory-legend-line" /> Market bucket (aggregate — many transactions this store never saw)</span>
-      <span><span className="producthistory-legend-diamond" aria-hidden="true" /> Your sale (exact — one order, one price)</span>
+      {onRetrySales ? (
+        <UnreadLine words="Your sales could not be read" onRetry={onRetrySales} busy={busy} />
+      ) : (
+        <span><span className="producthistory-legend-diamond" aria-hidden="true" /> Your sale (exact — one order, one price)</span>
+      )}
     </div>
   )
 }
@@ -348,41 +365,27 @@ type Printing = {
  *  field uses (`kit/match.ts` via the server's `/search`) — the primitive `useSearch.ts`
  *  already asks with, never a second endpoint built for this alone. Reads what the store
  *  currently holds a copy of; a printing with none on hand is not offered here, the same
- *  fungible-copies grain D212 already draws everywhere else. */
-function usePrintings(name: string | null): readonly Printing[] {
-  const [printings, setPrintings] = useState<readonly Printing[]>([])
-  useEffect(() => {
-    let alive = true
-    const wanted = name?.trim() ?? ''
-    if (wanted === '') {
-      setPrintings([])
-      return
+ *  fungible-copies grain D212 already draws everywhere else. `failed` is a search that did not
+ *  answer, which is not a card with one printing. */
+function usePrintings(name: string | null): { readonly printings: readonly Printing[]; readonly failed: boolean; readonly busy: boolean; readonly retry: () => void } {
+  const wanted = name?.trim() ?? ''
+  const read = useRead(() => search(wanted), wanted, wanted !== '')
+  const printings = useMemo(() => {
+    const seen = new Set<string>()
+    const list: Printing[] = []
+    for (const group of (read.data?.groups ?? []) as SearchGroup[]) {
+      if (group.sku === null || seen.has(group.sku)) continue
+      // Only an EXACT name match: the matcher is forgiving on purpose (FLT-06/04) and
+      // will also surface near names, which are a different product, not another
+      // printing of this one.
+      if (!group.names.some((n) => n.trim().toLowerCase() === wanted.toLowerCase())) continue
+      seen.add(group.sku)
+      const parts = [group.set, group.condition].filter((v): v is string => v !== null && v !== '')
+      list.push({ sku: group.sku, parts })
     }
-    search(wanted)
-      .then((result) => {
-        if (!alive) return
-        const seen = new Set<string>()
-        const list: Printing[] = []
-        for (const group of result.groups as SearchGroup[]) {
-          if (group.sku === null || seen.has(group.sku)) continue
-          // Only an EXACT name match: the matcher is forgiving on purpose (FLT-06/04) and
-          // will also surface near names, which are a different product, not another
-          // printing of this one.
-          if (!group.names.some((n) => n.trim().toLowerCase() === wanted.toLowerCase())) continue
-          seen.add(group.sku)
-          const parts = [group.set, group.condition].filter((v): v is string => v !== null && v !== '')
-          list.push({ sku: group.sku, parts })
-        }
-        setPrintings(list)
-      })
-      .catch(() => {
-        if (alive) setPrintings([])
-      })
-    return () => {
-      alive = false
-    }
-  }, [name])
-  return printings
+    return list
+  }, [read.data, wanted])
+  return { printings, failed: read.failure !== null && read.failure.code !== 'aborted', busy: read.busy, retry: read.retry }
 }
 
 /** WHICH PRINTING THIS IS, beside the others sharing its name — one press each (owner ruling,
@@ -404,47 +407,12 @@ function PrintingSwitch({ printings, sku, onSwitch }: { printings: readonly Prin
 
 /* ---- the body: one view, drawn by the page and by the sheet ------------------------------- */
 
-function useProductHistory(sku: string): {
-  readonly payload: ProductHistoryPayload | null
-  readonly orders: OrderRow[] | null
-  readonly failure: Failure | null
-  readonly loading: boolean
-} {
-  const [payload, setPayload] = useState<ProductHistoryPayload | null>(null)
-  const [orders, setOrders] = useState<OrderRow[] | null>(null)
-  const [failure, setFailure] = useState<Failure | null>(null)
-  const [loading, setLoading] = useState(false)
-
-  useEffect(() => {
-    let alive = true
-    if (sku.trim() === '') {
-      setPayload(null)
-      setOrders(null)
-      setFailure(null)
-      return
-    }
-    setLoading(true)
-    setFailure(null)
-    Promise.all([getProductHistory(sku.trim()), getOrders()])
-      .then(([history, ordersPayload]) => {
-        if (!alive) return
-        setPayload(history)
-        setOrders(ordersPayload.orders)
-      })
-      .catch((err) => {
-        if (!alive) return
-        setPayload(null)
-        setFailure(describeFailure(err))
-      })
-      .finally(() => {
-        if (alive) setLoading(false)
-      })
-    return () => {
-      alive = false
-    }
-  }, [sku])
-
-  return { payload, orders, failure, loading }
+/** The title of a history that could not be read, by the server's code. */
+export function historyFailureTitle(code: string): string {
+  if (code === 'history_unresolved') return 'Banchi could not match this card to a price listing.'
+  if (code === 'sku_unknown') return 'No card in this store has this SKU.'
+  if (code === 'not_catalogued') return 'This card has no price history.'
+  return 'Price history could not be read.'
 }
 
 /** THE SHARED BODY (`D278`). Everything the page and the sheet both draw:
@@ -464,8 +432,12 @@ export function ProductHistoryView(props: { readonly sku: string; readonly onSwi
 }
 
 function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; readonly onSwitchSku: (sku: string) => void; readonly hasSales: boolean }) {
-  const { payload, orders, failure, loading } = useProductHistory(sku)
-  const printings = usePrintings(payload?.name ?? null)
+  /* TWO READS, EACH WITH ITS OWN FAILURE: the history still draws when only the sales cannot be read. */
+  const history = useRead(() => getProductHistory(sku.trim()), sku.trim())
+  const sales = useRead(async () => (await getOrders()).orders, sku.trim())
+  const payload = history.data
+  const orders = sales.data
+  const { printings, failed: printingsFailed, busy: printingsBusy, retry: retryPrintings } = usePrintings(payload?.name ?? null)
 
   const fills = useMemo(() => (payload && orders ? fillsFor(payload.sku, orders) : []), [payload, orders])
   /* The charts start where the history begins, the same day the older sales are split at below. */
@@ -486,9 +458,20 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
     return { withinHistory: within, beforeHistory: before }
   }, [fills, payload])
 
-  if (loading) return <Loading shape="rows" rows={2} label="Reading the archive" />
-  if (failure !== null) return <Notice tone={failureTone(failure)} code={failure.code}>{failure.message}</Notice>
-  if (payload === null) return null
+  if (history.failure !== null) {
+    return (
+      <div className="producthistory-wait">
+        <FailureNotice failure={history.failure} title={historyFailureTitle(history.failure.code)} onRetry={history.retry} busy={history.busy} retryLabel="Try Again" />
+      </div>
+    )
+  }
+  if (payload === null || sales.loading) {
+    return (
+      <div className="producthistory-wait">
+        <Loading shape="rows" rows={2} label="Reading the archive" />
+      </div>
+    )
+  }
 
   return (
     <div className="producthistory-body">
@@ -501,21 +484,27 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
             {payload.source === 'archive' ? (through === '' ? 'Saved history' : `Saved history, through ${dayDate(through)}`) : 'Read live, just now'}
           </Pill>
         </div>
+        {/* In the gap under the name, so it moves nothing. A card with one printing draws nothing there. */}
+        {printingsFailed ? (
+          <p className="producthistory-gapline">
+            <UnreadLine words="Other printings could not be read" onRetry={retryPrintings} busy={printingsBusy} />
+          </p>
+        ) : null}
       </header>
 
       <PrintingSwitch printings={printings} sku={payload.sku} onSwitch={onSwitchSku} />
 
       {payload.history_begins !== null ? (
-        <p className="producthistory-begins">History on this view begins {payload.history_begins} — nothing older than that is market data.</p>
+        <p className="producthistory-begins">History on this view begins {dayDate(payload.history_begins)} — nothing older than that is market data.</p>
       ) : null}
 
       {payload.never_sold && !hasSales ? (
-        <Notice tone="info">This product has never been recorded to sell over the ranges read here.</Notice>
+        <Notice tone="info">No sales are on record for this card.</Notice>
       ) : null}
 
       {ranges.length > 0 ? (
         <>
-          <Legend />
+          <Legend onRetrySales={sales.failure === null ? undefined : sales.retry} busy={sales.busy} />
           {ranges.map((range) => (
             <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} />
           ))}
@@ -560,21 +549,9 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
 /** What this seller got against the market on each sale date (DEBT70). Its own fetch, so a
  *  missing export never blocks the chart. Read-only. */
 function RealizedSection({ sku }: { readonly sku: string }) {
-  const [payload, setPayload] = useState<RealizedPayload | null>(null)
-  const [failure, setFailure] = useState<Failure | null>(null)
-  useEffect(() => {
-    let alive = true
-    setPayload(null)
-    setFailure(null)
-    getProductRealized(sku)
-      .then((p) => alive && setPayload(p))
-      .catch((err) => alive && setFailure(describeFailure(err)))
-    return () => {
-      alive = false
-    }
-  }, [sku])
+  const { data: payload, failure, busy, retry } = useRead<RealizedPayload>(() => getProductRealized(sku), sku)
 
-  if (failure !== null) return <Notice tone={failureTone(failure)} code={failure.code}>{failure.message}</Notice>
+  if (failure !== null) return <FailureNotice failure={failure} title="Your sales comparison could not be read." onRetry={retry} busy={busy} retryLabel="Try Again" />
   if (payload === null) return <Loading shape="rows" rows={1} label="Reading your sales" />
   if (!payload.configured) {
     return (
@@ -730,7 +707,7 @@ export function ProductHistory() {
           submitLabel="Look Up"
         />
       }
-      empty={showEmpty ? <EmptyState icon="search" title="Enter a SKU to see its history." /> : undefined}
+      empty={showEmpty ? <EmptyState icon="search" title="Search for a card to see its history." /> : undefined}
     >
       {showResults ? (
         <ProductSearchResults state={searchState} onPick={pick} />

@@ -65,6 +65,7 @@ from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from pipeline import tcgcsv
+from store import clock
 from store.master import TERMINAL_STATES, Inventory
 from store.orders import Ledger
 from store.pricearchive import Point, PriceArchive, RANGE_WIDTH_DAYS
@@ -397,7 +398,7 @@ def build_holdings_report(
     width_days = RANGE_WIDTH_DAYS[range_]
     quantities = on_hand_quantities(inventory)
     names = on_hand_names(inventory)
-    cutoff = (date.fromisoformat(now[:10]) - timedelta(days=RANGE_SPAN_DAYS[range_])).isoformat()
+    cutoff = (clock.day_of(now) - timedelta(days=RANGE_SPAN_DAYS[range_])).isoformat()
 
     series: List[SkuSeries] = []
     ever_priced_any_range = 0
