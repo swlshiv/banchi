@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry, ResolvedOrder } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, placesOf, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
 import { heldFocus } from './focusHeld'
@@ -12173,7 +12173,35 @@ test('ux-wave1: the Inventory search query is in the hash and survives a reload'
   await expect(page.getByRole('searchbox').first(), 'the query is restored after a reload').toHaveValue('Thievul')
 })
 
-/* A SHORT DIALOG CENTERED IN A NARROW WINDOW REACHES THE TOAST CORNER TOO: its foot presses sit at the right. */
+/* `TWO_BOXES` with `count` sections in the box a card is moved to, so the Move dialog lists that many rows. */
+function sectionedTarget(count: number) {
+  const sections = Array.from({ length: count }, (_, at) => at + 1)
+  return {
+    boxes: TWO_BOXES.boxes.map((box) =>
+      box.box === 7
+        ? { ...box, sections, sections_detail: sections.map((n) => ({ section: n, start: n, end: n, count: 1 })), layout_token: 'tok-7-a' }
+        : box,
+    ),
+  }
+}
+
+/** Opens the Move or Retire dialog of one card. Move has the box picked, so its section rows are listed. */
+async function openCopyDialog(page: Page, panel: 'Move' | 'Retire', sections: number) {
+  await open(page, sectionedTarget(sections))
+  const row = panel === 'Move' ? page.locator('.card-locations-row.is-current') : copyRow(page, CARD_1)
+  await row.getByRole('button', { name: panel, exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: new RegExp(`^${panel}`) })
+  await expect(dialog).toBeVisible()
+  if (panel === 'Move') {
+    await dialog.locator('.bn-pick').click()
+    await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+    await expect(dialog.locator('.bn-section-pick-item')).toHaveCount(sections)
+  }
+  return dialog
+}
+
+/* A SHORT DIALOG CENTERED IN A NARROW WINDOW REACHES THE TOAST CORNER TOO: its foot presses sit at the right. A toast may
+ * stand over the body, so each press there (a Retire reason, a section row) must scroll clear of it. */
 for (const panel of ['Move', 'Retire'] as const) {
   for (const size of [
     { width: 1180, height: 820 },
@@ -12181,20 +12209,45 @@ for (const panel of ['Move', 'Retire'] as const) {
   ]) {
     test(`refusal toasts that stay neither cover nor move the ${panel} dialog’s title and buttons, at ${size.width}x${size.height}`, async ({ page }) => {
       await setViewport(page, size)
-      await open(page)
-      const row = panel === 'Move' ? page.locator('.card-locations-row.is-current') : copyRow(page, CARD_1)
-      await row.getByRole('button', { name: panel, exact: true }).click()
-      const dialog = page.getByRole('dialog', { name: new RegExp(`^${panel}`) })
-      await expect(dialog).toBeVisible()
+      const dialog = await openCopyDialog(page, panel, 9)
       const buttons = await dialog.locator('.inv-dialog-foot button').all()
       expect(buttons.length, `the ${panel} dialog has no foot button to read`).toBeGreaterThan(0)
       const controls: Control[] = [
         ['the title', dialog.locator('.inv-dialog-title')],
         ...buttons.map((at, i): Control => [`foot button ${i + 1}`, at]),
       ]
+      const presses = await dialog.locator(panel === 'Move' ? '.bn-section-pick-item' : '.inventory-retire-reason').all()
+      expect(presses.length, `the ${panel} dialog has no press in its body to read`).toBeGreaterThanOrEqual(5)
       const before = await toastsComeAndKeepClear(page, controls)
+      for (const [at, press] of presses.entries()) {
+        expect
+          .soft(await canBeScrolledClear(dialog.locator('.inv-dialog-body'), press), `no scroll of the body gets press ${at + 1} of ${presses.length} out from under a toast`)
+          .toBe(true)
+      }
       await dismissToasts(page)
       expect.soft(await placesOf(controls), 'dismissing the toasts moved a control of the dialog').toEqual(before)
     })
   }
+}
+
+for (const size of [
+  { width: 1180, height: 820 },
+  { width: 820, height: 800 },
+]) {
+  test(`a Move dialog taller than the window keeps Cancel and Move out from under standing toasts, at ${size.width}x${size.height}`, async ({ page }) => {
+    await setViewport(page, size)
+    const dialog = await openCopyDialog(page, 'Move', 16)
+    const body = dialog.locator('.inv-dialog-body')
+    await settleAnimations(page)
+    const overflows = (el: Element) => el.scrollHeight > el.clientHeight
+    expect((await dialog.evaluate(overflows)) || (await body.evaluate(overflows)), '16 sections do not make the dialog taller than the window').toBe(true)
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+
+    /* To the end, by whichever of the two scrolls. The stack is placed before this and is not placed again by a scroll. */
+    for (const scroller of [dialog, body]) await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    const foot: Control[] = ['Cancel', 'Move'].map((name): Control => [name, dialog.getByRole('button', { name, exact: true })])
+    for (const [name, at] of foot) await expect.soft(at, `${name} is not in the window`).toBeInViewport({ ratio: 1 })
+    expect.soft(await covered(page, foot), 'standing toasts cover these foot buttons').toEqual([])
+    expect.soft(await canBeScrolledClear(body, dialog.locator('.bn-section-pick-item').last()), 'no scroll of the body gets the last section row out from under a toast').toBe(true)
+  })
 }
