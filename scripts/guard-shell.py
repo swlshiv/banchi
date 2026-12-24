@@ -1008,12 +1008,17 @@ def clause_narrate(reading: "shell_parse.Reading") -> Verdict:
 # `up` and `down` act on the checkout `make` runs in, so they ask only in the primary one: a linked
 # worktree has its own store and ports (D43). `restart-now` reaches the primary checkout's supervisor
 # from every checkout (`scripts/serve.py` `restart_target`), so it asks from a linked worktree too.
+# A folder this parse cannot name asks as well: it may be the primary checkout.
 
 _SERVER_ACTS = {
     "up": "starts the server that the store runs on. With ARGS=--restart it stops the running one first.",
     "down": "stops the server that the store runs on.",
-    "restart-now": "restarts the server that the store runs on, without waiting for it to be idle.",
+    "restart-now": "releases a waiting restart or app build of the server that the store runs on, "
+                   "without waiting for it to be idle. When nothing is waiting, it changes nothing.",
 }
+_UNNAMED = "The guard cannot read which folder this runs in, so it may be the one with the live store."
+_DIR_VERBS = ("cd", "pushd", "popd")
+_PWD = re.compile(r"\$(?:\{PWD\}|PWD(?![A-Za-z0-9_]))")
 # `-C dir`, `-Cdir`, `-sC dir` and `--directory[=dir]`; the group is the directory when it is attached.
 _MAKE_DIR = re.compile(r"^(?:-[A-Za-z]*?C|--directory(?:=|$))(.*)$")
 # The other `make` flags whose value is the next word, so that word is no goal.
@@ -1036,6 +1041,36 @@ def _past_runners(argv: Sequence[str]) -> List[str]:
     return words
 
 
+def _named_dir(word: str, here: str) -> str:
+    """The directory `word` names from `here`, or `""` when this parse cannot name it."""
+    if here:
+        word = _PWD.sub(lambda _: here, word)
+    word = os.path.expandvars(os.path.expanduser(word))
+    if not word or any(mark in word for mark in "$`*?"):
+        return ""
+    if os.path.isabs(word):
+        return word
+    return os.path.join(here, word) if here else ""
+
+
+def _follow(words: Sequence[str], here: str, pushed: List[str]) -> str:
+    """Where the shell stands after a `cd`, `pushd` or `popd`, or `""` when this parse cannot name
+    it. `pushed` is the directory stack, changed in place."""
+    verb = words[0]
+    operands = [word for word in words[1:] if word == "-" or not word.startswith("-")]
+    if verb == "popd":
+        return pushed.pop() if pushed else here
+    if not operands:
+        if verb == "cd":
+            return _named_dir("~", here)
+        if pushed:                              # a bare `pushd` swaps the top two
+            here, pushed[-1] = pushed[-1], here
+        return here
+    if verb == "pushd":
+        pushed.append(here)
+    return "" if operands[0] == "-" else _named_dir(operands[0], here)
+
+
 def _make_call(args: Sequence[str], cwd: str) -> Tuple[List[str], str]:
     """A `make` call's goals, and the directory it runs in (`""` when this parse cannot name it)."""
     goals: List[str] = []
@@ -1044,8 +1079,7 @@ def _make_call(args: Sequence[str], cwd: str) -> Tuple[List[str], str]:
     for word in rest:
         found = _MAKE_DIR.match(word)
         if found:
-            where = _absolute(found.group(1) or next(rest, ""), directory)
-            directory = where if os.path.isabs(where) else ""
+            directory = _named_dir(found.group(1) or next(rest, ""), directory)
         elif word in _MAKE_VALUE_FLAGS:
             next(rest, None)
         elif not word.startswith("-") and not shell_parse.ASSIGNMENT.match(word):
@@ -1058,25 +1092,38 @@ def server_ask(command: str, cwd: str) -> str:
     if shell_parse is None or "make" not in command:
         return ""
     here = cwd
-    for placed in shell_parse.read(command).placed:
-        moved = _cd_operand(placed.stage.argv)
-        if moved is not None:
-            here = _absolute(moved, here) if moved and here else ""
+    pushed: List[str] = []
+    outer: List[Tuple[str, List[str]]] = []      # what each open subshell hands back when it closes
+    for step in shell_parse.steps(command):
+        if step.paren == "(":
+            outer.append((here, list(pushed)))
+        elif step.paren == ")" and outer:
+            here, pushed = outer.pop()
+        if step.stage is None:
             continue
-        words = _past_runners(placed.stage.argv)
+        words = shell_parse.strip_prefixes(step.stage.argv)
+        if words and words[0] in _DIR_VERBS:
+            if not step.apart:
+                here = _follow(words, here, pushed)
+            continue
+        words = _past_runners(step.stage.argv)
         if not words or os.path.basename(words[0]) not in _MAKES:
             continue
         goals, directory = _make_call(words[1:], here)
-        root = checkout_root(directory) if directory else ""
+        asked = [goal for goal in goals if goal in _SERVER_ACTS]
+        if not asked:
+            continue
+        if not directory:
+            return "`make {0}` {1} {2}".format(asked[0], _SERVER_ACTS[asked[0]], _UNNAMED)
+        root = checkout_root(directory)
         if not root:
             continue
         # The question `server/ports.py` `is_primary_checkout` answers, asked without the import:
         # this guard loads from `scripts/` alone (`scripts/mutate-guards.py` copies only that folder).
         dot_git = os.path.join(root, ".git")
         primary = os.path.isdir(dot_git)
-        for goal in goals:
-            if goal in _SERVER_ACTS and (
-                    primary or (goal == "restart-now" and os.path.isfile(dot_git))):
+        for goal in asked:
+            if primary or (goal == "restart-now" and os.path.isfile(dot_git)):
                 return "`make {0}` {1}".format(goal, _SERVER_ACTS[goal])
     return ""
 
