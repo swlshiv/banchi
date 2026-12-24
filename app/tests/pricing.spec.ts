@@ -11482,8 +11482,8 @@ for (const [how, saved, press] of [
     })
     const mew = listGroup(page, 'Suggested Changes').getByRole('textbox', { name: 'Price for Mew', exact: true })
     const fresh = page.getByRole('textbox', { name: /^Price for Articuno/ })
-    const file = sendFigures(page).getByRole('button', { name: 'Write the file' })
-    const offLine = sendFigures(page).getByText('Could not read your new prices, so Send is off.')
+    const file = page.getByRole('button', { name: 'Write the file' })
+    const offLine = page.getByText('Could not read your new prices, so Send is off.')
     await expect(mew, 'before the save, the suggestion at the old rule').toHaveValue('4.00')
     await expect(fresh).toHaveValue('22.03')
 
@@ -11491,6 +11491,7 @@ for (const [how, saved, press] of [
     await press(page.getByRole('dialog', { name: 'Pricing rule' }))
     await expect.poll(() => sentPolicy(wire).rule).toBe(saved)
     await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Download' }).click()
 
     await expect(sendByClass(page), 'Send is off while the new figures are being read').toBeDisabled()
     await expect(file, 'the file is off while the new figures are being read').toBeDisabled()
@@ -11499,7 +11500,7 @@ for (const [how, saved, press] of [
     await expect(sendByClass(page), 'Send stays off after the failed read').toBeDisabled()
     await expect(file, 'the file stays off after the failed read').toBeDisabled()
     broken = false
-    await sendFigures(page).getByRole('button', { name: 'Try Again' }).click()
+    await page.getByRole('button', { name: 'Try Again' }).click()
 
     await expect(fresh, 'the new copy takes the figure at the saved rule').toHaveValue('25.33')
     await expect(mew, 'the live suggestion takes it too, in the same group').toHaveValue('3.80')
