@@ -1637,6 +1637,7 @@ export function CaptureScreen() {
       try {
         const asked = nextAsk()
         const answer = await getBoxes()
+        await new Promise((done) => setTimeout(done, 700))
         if (!wanted()) return
         takeBoxes(answer.boxes, asked, true)
         setBoxesSeen(true)
