@@ -4082,6 +4082,8 @@ def check_review_stand_down(checks: Checks) -> None:
         with Store().write() as snapshot:
             for key in ("3/1", "3/2", "3/3", "3/4"):
                 snapshot.inventory.set_state(key, master.IDENTIFIED)
+            # 3/2 has a stored name and 3/3 has none, so the reply is read both ways.
+            snapshot.inventory.cards["3/2"].name = "Stored Name"
             snapshot.review.upsert(entry(3, 1, market="12.00"))
             # No candidates — the case that CANNOT be answered at all, and the one the owner
             # was looking at: a black frame, a hallucinated read, no catalog row.
@@ -4150,6 +4152,11 @@ def check_review_stand_down(checks: Checks) -> None:
         checks.equal(body["undone"], False, "and which direction it went")
         checks.equal(body["reason"], "wasted_position", "and echoes the reason recorded")
         checks.equal(
+            body.get("name", "no name field"),
+            "Stored Name",
+            "and names the card as Inventory holds it, not as the queue entry read it",
+        )
+        checks.equal(
             body["queue_reason"],
             "no_catalog_row",
             "and the QUEUE's own reason beside the operator's — two different strings that "
@@ -4199,7 +4206,12 @@ def check_review_stand_down(checks: Checks) -> None:
         )
 
         # --- both queues, one press ---------------------------------------------------
-        capture_server.do_review_stand_down(3, 3, {"reason": "cannot_settle", "cid": cid_at(3, 3)})
+        unnamed = capture_server.do_review_stand_down(3, 3, {"reason": "cannot_settle", "cid": cid_at(3, 3)})
+        checks.equal(
+            unnamed.get("name", "no name field"),
+            None,
+            "a card with no stored name is sent as having none",
+        )
         both = Store().read()
         checks.ok(
             both.review.entries["3/3"].cleared_by_human
