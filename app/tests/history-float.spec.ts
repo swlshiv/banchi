@@ -347,6 +347,7 @@ for (const size of SIZES) {
       const t0 = await markNow(page)
       await priceOf(page, 1).click()
       await expect(card(page)).toHaveAttribute('data-state', 'loading')
+      await expect(card(page).locator('.hfloat-h'), 'a range heading is drawn with no range, while loading').toHaveText('')
       const first = await boxOf(card(page))
 
       release()
@@ -1125,6 +1126,7 @@ test.describe('#/pricing card words', () => {
       await expect(card(page)).toHaveAttribute('data-state', 'ready')
       const retry = card(page).getByRole('button', { name: /try again|retry/i })
       await expect(retry, 'the card says Try again and has nothing to press').toBeVisible()
+      await expect(card(page).locator('.hfloat-h'), 'a range heading is drawn with no range, after a failed read').toHaveText('')
       failing = false
       await retry.click()
       await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
