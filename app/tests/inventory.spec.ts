@@ -6896,7 +6896,7 @@ test('UN-14 back — a move’s Undo that could not read the boxes says so in on
 
 /* A toast that goes with nothing in its place speaks for no read, so the screen says the old list itself. */
 for (const lost of [
-  { how: 'closed', act: (page: Page, toast: Locator) => toast.getByRole('button', { name: 'Dismiss', exact: true }).click() },
+  { how: 'closed', act: (_page: Page, toast: Locator) => toast.getByRole('button', { name: 'Dismiss', exact: true }).click() },
   {
     /* The press waits behind a write, and the box sheet takes its card. No read lands or fails after that. */
     how: 'pressed for a Try Again that sends nothing',

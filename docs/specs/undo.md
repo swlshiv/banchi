@@ -253,7 +253,7 @@ It spends every receipt of a card that it takes (`sheetMoved` in `app/src/Invent
 When a delete of a lower card took the card's number down, the move back aims at the new number (`slidTo`). It follows
 only a lower number in the same box. A Try Again, and a toast that says where the card is, go when the screen goes
 and when that card is moved again on this screen, from its row or from the box sheet. One that is posted after the
-screen has gone has no press and says what to do next. It stays until it is dismissed, or until that card is moved on
+screen has gone has no press. It says what to do next, or where the card is now. It stays until it is dismissed, or until that card is moved on
 the screen drawn next. While a move's Undo is out or waiting, the page asks before a reload (`holdUnload`), and a
 reload confirmed there loses the receipt. One failed read of the boxes is said once, in the Undo's toast
 (`SAYS_BOXES_UNREAD`). That toast also says that the box list is old, for as long as it is. Closing it, or an Undo of

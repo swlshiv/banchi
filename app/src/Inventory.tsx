@@ -884,8 +884,9 @@ function InventoryWalk({
       const here = onScreen.current
       const action = here ? { label: 'Try Again', onPress: () => doUndoRef.current(receipt) } : undefined
       const said = here ? body : [body, gone].filter((line) => line !== undefined).join(' ')
-      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body: said, action, ...more })
-      undoFailures.current.set(receipt.key, { id, unread: more !== undefined })
+      /* With no press it cannot speak for a failed read: the next screen's own toast does, with its Try Again. */
+      const id = toast({ kind: 'refusal', tone: failureTone(failure), title, body: said, action, ...(here ? more : undefined) })
+      undoFailures.current.set(receipt.key, { id, unread: here && more !== undefined })
       const at = receipt.move?.current
       placeToasts.set(id, { key: at === undefined ? receipt.key : `${at.box}/${at.index}`, cid: receipt.cid, here })
     },
@@ -902,8 +903,7 @@ function InventoryWalk({
         dropReceipt(receipt.key)
         report(failure)
       } else {
-        const who = receipt.name ?? 'This card'
-        keepUndo(receipt, failure, failure.message, undefined, `This press did not move ${who}. Search for the card to see where it is.`)
+        keepUndo(receipt, failure, failure.message, undefined, `This press did not move ${receipt.name ?? 'the card'}. Search for the card to see where it is.`)
       }
     },
     [keepUndo, dropReceipt],
@@ -1041,7 +1041,7 @@ function InventoryWalk({
               placeToasts.set(told, { key: found.key, cid: current.cid, here: onScreen.current })
               goToCard(found.key, found.box, left)
             } else {
-              tellWhere(found.key, found.box, current.cid, `This press did not move ${who}.`, at === null ? 'The card has moved again.' : `It is at ${at} now.`)
+              tellWhere(found.key, found.box, current.cid, `This press did not move ${receipt.name ?? 'the card'}.`, at === null ? 'The card has moved again.' : `It is at ${at} now.`)
             }
             setBusyKey(null)
             return
@@ -1115,8 +1115,10 @@ function InventoryWalk({
             /* Nothing is sent, so nothing reads the boxes again: a toast that went with this press spoke for no read. */
             if (spokeForRead) SAYS_BOXES_UNREAD.onLost()
             if (sheetTook.current.has(receipt) || receiptsRef.current.some((held) => held.key === receipt.key)) {
-              const changed = `${receipt.name ?? 'This card'} has changed since that ${receipt.kind}.`
-              /* A move's place is the slot the move put the card in, which the card may have left. */
+              /* A move's place is the slot the move put the card in, which the card may have left. So a move of a card
+                 with no name says the box it came from. */
+              const who = receipt.name ?? (receipt.move === undefined ? 'This card' : `The card moved from ${receipt.move.from}`)
+              const changed = `${who} has changed since that ${receipt.kind}.`
               const body = receipt.kind === 'move' ? changed : receiptBody(receipt.place, changed)
               toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body })
             }
