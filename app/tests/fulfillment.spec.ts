@@ -1760,6 +1760,15 @@ async function sellCopy(page: Page, place: string): Promise<void> {
   await card.getByRole('button', { name: 'Mark it sold' }).click()
 }
 
+/** Press with the control in the middle of the window and at rest. A failed sale's words stand beside the control only
+ *  when they are in view as the answer lands. At the window's edge they go to the receipt. */
+async function pressInTheMiddle(page: Page, control: Locator): Promise<void> {
+  await settleLayout(page)
+  await control.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await settleMotion(page)
+  await control.click()
+}
+
 /** Pull, then mark sold, on the card already open. */
 async function sellOpenCard(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Pull' }).click()
@@ -4874,14 +4883,30 @@ test('a refused sale from a search result says so beside the control it names', 
   const mood: Mood = {
     sold: () => refuses('store_busy', 'The staged import is locked; retry after batch.'),
   }
-  await openSearch(page, 'Eiscue', 2, [], mood)
-  await sellCopy(page, EISCUE_FIRST)
+  test.setTimeout(400_000)
+  const cdp = await page.context().newCDPSession(page)
+  const card = copyCard(page, EISCUE_FIRST)
+  const seen: string[] = []
+  for (let i = 0; i < 12; i += 1) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: i < 2 ? 1 : 8 })
+    await openSearch(page, 'Eiscue', 2, [], mood)
+    await card.getByRole('button', { name: 'Pull' }).click()
+    await expect(card).toContainText('Pulled.')
+    const where = () => card.getByRole('button', { name: 'Mark it sold' }).evaluate((el) => `${Math.round(el.getBoundingClientRect().bottom)}/${window.innerHeight}@${Math.round(window.scrollY)}`)
+    const before = await where()
+    await card.getByRole('button', { name: 'Mark it sold' }).click()
+    await expect(view(page)).toContainText('Nothing was saved.')
+    await page.waitForTimeout(1500)
+    const onCard = (await card.locator('.ff-trouble').count()) > 0
+    seen.push(`${before}>${onCard ? 'card' : 'RECEIPT ' + (await where())}`)
+    await page.evaluate(() => sessionStorage.clear())
+  }
+  expect(false, `SEEN ${seen.join(' ')}`).toBe(true)
 
   /* THE SENTENCE IS ON THE COPY HE PRESSED, not at the top of a list he has scrolled past.
    * `trouble` is screen-wide state and the browse list draws it under the heading, which is
    * right there and wrong here — a search can be four copies long, and an instruction to press
    * a button he cannot see is an instruction to press nothing. */
-  const card = copyCard(page, EISCUE_FIRST)
   await expect(card).toContainText('Nothing was saved. Press Mark it sold again.')
   await expect(card.getByRole('button', { name: 'Mark it sold' })).toBeVisible()
 
