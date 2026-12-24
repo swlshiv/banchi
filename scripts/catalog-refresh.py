@@ -107,6 +107,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     before = snapshot_manifest(VENDOR_DIR) if VENDOR_DIR.exists() else {}
+    for left in VENDOR_DIR.parent.glob(f".{VENDOR_DIR.name}-*"):
+        shutil.rmtree(left, ignore_errors=True)
 
     # BESIDE `VENDOR_DIR`, not in the system's temporary folder: the new catalog is renamed into
     # place, and a rename works only on one volume.
