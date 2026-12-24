@@ -5,7 +5,7 @@
 Protects: The holdings reader answers correctly over in-memory inventory, archive and ledger fixtures.
 Governs: D236, D247
 
-NO STORE ON DISK. NO NETWORK. Every fixture below is a plain `Inventory`, `PriceArchive` or
+NO NETWORK, and one case alone (the route's headline) writes a throwaway store. Every other fixture below is a plain `Inventory`, `PriceArchive` or
 `Ledger` built in memory — the same dataclasses `store/session.py:Snapshot` carries, never a
 throwaway sqlite file. `pipeline/holdings.py` takes exactly these three objects and nothing
 else, so a test can build them directly.
@@ -355,6 +355,91 @@ def test_cutoff_ignores_sold_skus() -> None:
        "a SKU with only sold copies is not held and never sets the cutoff")
 
 
+def test_series_cut_to_label_span() -> None:
+    """The series of each range holds nothing older than the span its label names. The offsets
+    sit well inside and well outside each span, so the exact month length does not decide."""
+    from datetime import date, timedelta
+
+    now = date(2026, 12, 23)
+    cases = {  # range -> (bucket width, days back that stay, days back that go)
+        "month": (1, (2, 20), (45, 121)),
+        "quarter": (3, (10, 80), (110, 170)),
+        "semiannual": (7, (10, 170), (200, 300)),
+        "annual": (14, (10, 350), (400, 450)),
+    }
+    for range_, (width, stay, go) in cases.items():
+        inventory = Inventory()
+        inventory.cards[position_key(1, 1)] = _card(1, 1, "SPAN1", "Vilemaw")
+        archive = PriceArchive()
+        entries = {}
+        for back in stay + go:
+            start = (now - timedelta(days=back)).isoformat()
+            entries[f"SPAN1:{range_}:{start}"] = _bucket("SPAN1", range_, width, start, "5.00")
+        archive.upsert(entries)
+        report = holdings.build_holdings_report(inventory, archive, Ledger(), range_,
+                                                now="2026-12-23T12:00:00+00:00")
+        kept = sorted((now - timedelta(days=back)).isoformat() for back in stay)
+        ok([t.start for t in report.totals] == kept,
+           f"{range_}: the drawn line holds only the readings inside the span its label names",
+           str([t.start for t in report.totals]))
+
+
+def test_headline_is_the_whole_shelf_and_no_series_is_sent() -> None:
+    """The route's headline is every held card at its newest price, whatever the range read
+    today, and the reply leaves out the per-SKU series that no screen reads."""
+    import os
+    import shutil
+    import tempfile
+
+    tmp = Path(tempfile.mkdtemp(prefix="holdings-selftest-"))
+    old_home = os.environ.get("BANCHI_HOME")
+    os.environ["BANCHI_HOME"] = str(tmp)
+    (tmp / "inventory").mkdir(parents=True, exist_ok=True)
+    try:
+        from server import pipeline_routes as routes
+        from store.pricearchive import _key
+        from store.session import Store
+
+        with Store().write() as snapshot:
+            for n, sku in enumerate(("A", "A", "B", "C", "D"), start=1):
+                snapshot.inventory.cards[position_key(1, n)] = _card(1, n, sku, "Card " + sku)
+            snapshot.archive.upsert({
+                _key(sku, range_, start): _bucket(sku, range_, width, start, market)
+                for sku, range_, width, start, market in (
+                    ("A", "month", 1, "2026-12-13", "9.00"),
+                    ("A", "month", 1, "2026-12-21", "10.00"),
+                    ("B", "month", 1, "2026-06-01", "5.00"),   # no night has read it since
+                    ("D", "annual", 14, "2026-09-14", "3.00"),  # never read in the month range
+                )
+            })
+        real_now = routes.master.now
+        routes.master.now = lambda: "2026-12-23T12:00:00+00:00"
+        try:
+            replies = {r: routes.do_pipeline_holdings_value(r) for r in ("month", "quarter", "annual")}
+        finally:
+            routes.master.now = real_now
+    finally:
+        if old_home is None:
+            os.environ.pop("BANCHI_HOME", None)
+        else:
+            os.environ["BANCHI_HOME"] = old_home
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    ok(replies["month"]["on_hand_names"] == 4, "four names are on the shelf",
+       str(replies["month"]["on_hand_names"]))
+    for range_, reply in replies.items():
+        headline = reply.get("headline") or {}
+        ok(headline.get("value") == "28.00",
+           f"{range_}: the headline is each held card at its newest price (2x10 + 5 + 3)",
+           str(headline))
+        ok(headline.get("priced_names") == 3,
+           f"{range_}: the headline counts the three names that have a price", str(headline))
+        ok(str(headline.get("oldest", "")).startswith("2026-06-01"),
+           f"{range_}: the headline says the date of the oldest price it used", str(headline))
+        ok("series" not in reply, f"{range_}: the reply sends no per-SKU series",
+           str(sorted(reply)))
+
+
 def mutation_cutoff_counts_unheld() -> None:
     """The guard above goes red if the cutoff ranks every reading rather than the held ones."""
     from decimal import Decimal
@@ -387,6 +472,8 @@ def main() -> int:
     test_cutoff_no_reading_is_left_out()
     test_cutoff_empty_store()
     test_cutoff_ignores_sold_skus()
+    test_series_cut_to_label_span()
+    test_headline_is_the_whole_shelf_and_no_series_is_sent()
     print("mutation arms (each proves the real guard above would have caught it):")
     mutation_gap_interpolates()
     mutation_sealed_exclusion_dropped()

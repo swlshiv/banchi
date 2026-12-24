@@ -6,6 +6,7 @@ import type {
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './Icon'
 import { THEMES, rememberTheme, storedTheme, type Theme } from '../deviceMemory'
+import { storeFaultSentence } from '../server'
 import {
   CARD, DISPLAY_BRACKET, DISPLAY_CAPS, HOLO, HOLO_RECT,
   SHEEN_HEIGHT, SMALL_BRACKET, SMALL_STROKE, TILE,
@@ -983,7 +984,8 @@ export function Retry({
 /** The shape `server.ts:describeFailure` says a failure is: a refusal or a retry. The server's
  *  own text is NEVER the title (D196, D269): the title is a plain sentence, the one
  *  passed, or a default that says only whether trying again can help. The server's words and its
- *  code sit behind "What the server said". */
+ *  code sit behind "What the server said". A full disk and a damaged store are the exception: their
+ *  sentence says what to do, so it stands in sight (`storeFaultSentence`), once. */
 export function FailureNotice({
   failure,
   title,
@@ -1003,12 +1005,16 @@ export function FailureNotice({
   readonly retryTabIndex?: number
   readonly className?: string
 }) {
+  const fault = storeFaultSentence(failure)
+  const said = fault === title ? null : fault
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className} />
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className}>
+        {said}
+      </Retry>
     )
   }
-  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className} />
+  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className}>{said}</Refusal>
 }
 
 /** A part that could not be read, said in one line with its press, where a notice would move what is under it. */
@@ -1128,11 +1134,14 @@ export function SectionPicker({
   value,
   onChange,
   label = 'Section',
+  disabled,
 }: {
   readonly sections: readonly SectionPickerOption[]
   readonly value: string | null
   readonly onChange: (div: string) => void
   readonly label?: string
+  /** No row can be picked: the press this list feeds cannot work. */
+  readonly disabled?: boolean
 }) {
   /* F7 — A REAL RADIO GROUP, THE ARIA ROVING-TABINDEX PATTERN: one Tab stop for the whole
    * group, and the arrow keys both move focus and pick (the native behaviour a real
@@ -1160,6 +1169,7 @@ export function SectionPicker({
           aria-checked={option.div === value}
           tabIndex={i === tabbableIndex ? 0 : -1}
           className="bn-section-pick-item"
+          disabled={disabled}
           onClick={() => onChange(option.div)}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
