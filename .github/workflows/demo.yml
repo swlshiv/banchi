@@ -84,7 +84,7 @@ concurrency:
 # download step.
 defaults:
   run:
-    shell: python3 -I -c "import glob,os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+    shell: python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
 
 jobs:
   # THE HOLD (D295). The committed mirror records the wire digest it was taken against. When this

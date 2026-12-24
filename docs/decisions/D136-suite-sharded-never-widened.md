@@ -102,8 +102,9 @@ Until then, the merge tool refuses such a head, and a hand merge on GitHub does 
 **Amended, on the owner's word: no time cap, one hang stop.** No job and no step in `.github/workflows` sets `timeout-minutes`. A cap cuts a slow, healthy run. In its place, each `run:` step goes through claude-settings' `bin/hang-shell` (claude-settings decision `hang-stop`). It stops a step only on a hang. That means 600 seconds with no output and no processor time, or only repeated lines.
 
 - Each workflow with a `run:` step sets that shell as `defaults.run.shell`. A `shell:` on a step or a job replaces it, so it must name `bin/hang-shell` too.
+- The line names one fixed path, `_actions/swlshiv/claude-settings/stable/bin/hang-shell`, because each claude-settings `uses:` line is at `@stable`, which the `all jobs passed` row already checks.
 - A job with no claude-settings action of its own holds a download step under `if: false`. GitHub downloads the action's repository anyway, and the step never runs. So it carries no `design-check` gate.
-- The `all jobs passed` row of `make docs-audit` refuses a cap, a `run:` step with no hang shell, and a job with a `run:` step and no claude-settings `uses:` line. It reads a `shell:` written on one line only.
+- The `all jobs passed` row of `make docs-audit` refuses a cap, a `run:` step with no hang shell, a `defaults.run.shell` line unlike the one in `checks.yml` (only a `bash` before `{0}` may differ), and a job with a `run:` step and no claude-settings `uses:` line. It reads a `shell:` written on one line only.
 - A third-party `uses:` step has no hang stop. GitHub's own job limit is its only end.
 - The two download tries of 130 seconds in `design-check` stay. They are a retry against a slow server, not a cap.
 
