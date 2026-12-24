@@ -159,7 +159,7 @@ class _Session:
 
     # ponytail: a joined run closes at this many cards, so a chunk re-joins at most this many (one run
     # per worker session would re-join every card the session ever adopted, under the lock). A run
-    # that waits to join is not closed: nothing re-joins it until an export is fresh.
+    # that waits to join is not closed: nothing re-joins it until an export is fresh and the typed prices can be read.
     RUN_CARDS = 64
 
     def __init__(self, game: str = DEFAULT_GAME) -> None:
@@ -179,8 +179,8 @@ class _Session:
         """Pick up this game's newest `match-sweep` run: one whose cards are all of this game. A run
         that waits to join is taken whatever it holds, a joined one while it holds fewer than
         `RUN_CARDS` cards (a worker lives for one queue, so a run per worker would be a run per
-        chunk). A run whose manifest is not `joined` waits: it was named with no fresh export, or cut
-        short between the store write and its record. Its cards that are still identified join with
+        chunk). A run whose manifest is not `joined` waits: it was named with no fresh export or with the
+        typed prices lost, or cut short between the store write and its record. Its cards that are still identified join with
         this game's next chunk (`recover`). Never creates."""
         from cli import runs
 
