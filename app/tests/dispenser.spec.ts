@@ -666,7 +666,7 @@ test('a motion fire swallowed by a save still out leaves a warning that stays af
 })
 
 /* ---- A held photo that Retry saving cannot send: a claim refusal comes back every time ---- */
-test('a held photo refused for its claim names the reload way out, in the halt and after Resume', async ({ page }) => {
+test('a held photo refused for its claim names the reload way out, in the halt and after Close', async ({ page }) => {
   await ready(page, true, true)
   const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
   wire.hold() // S is pressed while this save is out, so S waits on a card that will be refused
@@ -685,8 +685,10 @@ test('a held photo refused for its claim names the reload way out, in the halt a
   await expect(page.getByText('A photo cannot be sent. Read the notice above.').first()).toBeAttached()
   await expect(page.locator('.capture-section-note'), 'the note about the S asks for a send that cannot work').toContainText('cannot be sent')
   await expect(page.getByText(/press Retry saving/i), 'a photo that cannot be sent is told to be sent again').toHaveCount(0)
-  await page.getByRole('button', { name: /^Resume captures/ }).click()
-  await expect(unsaved(page), 'Resume took the way out off the screen').toContainText('Reload the page')
+  await expect(page.getByRole('button', { name: /^Resume captures/ }), 'a resume nothing can honor is offered').toHaveCount(0)
+  await page.locator('.capture-halt').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.locator('.capture-halt'), 'Close left the banner up').toHaveCount(0)
+  await expect(unsaved(page), 'Close took the way out off the screen').toContainText('Reload the page')
   await expect(unsaved(page).getByRole('button', { name: 'Reload Page' })).toBeVisible()
   await expect(page.getByText(/press Retry saving/i)).toHaveCount(0)
   let asked = ''
