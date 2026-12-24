@@ -620,6 +620,20 @@ test('a walk row fills the pane with the hero head, the photo, and every on-hand
 
 /* -------------------------------------------------------------------------------------- 7 */
 
+/* A take lists every copy on hand, so one may stand in a box whose section layout does not read: the server sends
+ * `place: null` for it (`_copy_row`), and the planner never picks it (`here: false`). */
+test('a walk copy with no place is listed in the card pane, and the walk still draws', async ({ page }) => {
+  const lost = { ...walkPlanCopy({ box: 7, index: 1, key: '7/1', here: false, has_photo: false }), place: null } as unknown as WalkPlanCopy
+  const plan = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ copies: [walkPlanCopy(), lost] })] })])
+  await open(page, { plan, orders: oneOpenOrder(0) })
+
+  await expect(page.getByRole('heading', { name: 'Volcanion' }), 'the walk does not draw its card').toBeVisible()
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  await expect(rows, 'the two copies are not both listed').toHaveCount(2)
+  await expect(rows.nth(1), 'the row with no place does not say so').toContainText('Place unknown')
+  await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'control: the placed copy can be sold').toBeVisible()
+})
+
 /* PLAN.md's point 3 test (A4): every walk row carries its own here-copies as `CardLocations`
  * rows — box, section and card, the neighbours, the strip and the ruler — and Mark sold on one
  * of THEM records against THAT row's own take, never the pane's current one.
