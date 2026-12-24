@@ -276,12 +276,18 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
 function openSaid(detail: RunDetail): string | null {
   const { read, out, unsent } = openCounts(detail)
   const unconfirmed = detail.unconfirmed ?? 0
-  /* A card with no confirmed reply has no answer yet either. */
-  const waiting = read > 0 || out > 0 || unsent > 0 ? out + unconfirmed : 0
+  /* A card with no confirmed reply has no answer yet either. Once no claim holds it, it waits again. */
+  const waiting = read > 0 || out > 0 || unsent > 0 ? out + (detail.claim_held === true ? unconfirmed : 0) : 0
+  /* No answer still comes to a run that is past the keeping time, or that recorded no cards to collect. */
+  const stillOut = detail.answers_expired
+    ? 'never collected'
+    : detail.no_card_list
+      ? 'not collected'
+      : 'still out'
   const parts = (
     [
       [read, 'read'],
-      [waiting, 'still out'],
+      [waiting, stillOut],
       [unsent, 'not sent'],
     ] as const
   )
@@ -420,6 +426,60 @@ const NO_REASON = 'The read stopped before anything was sent.'
 
 const theseCards = (n: number) => (n === 1 ? 'this card' : 'these cards')
 
+const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
+
+/* What a run says when its answers can no longer be collected: past their keeping time, or sent with no card
+ * list. An answer already saved stays saved, partly or wholly, so then only the cards with none are named.
+ * `held` is said while a claim holds those cards and `free` once none does. `again` is whether any card is
+ * left to identify. */
+function goneSaid(detail: RunDetail): { held: string; free: string; again: boolean } {
+  const expired = detail.answers_expired === true
+  const saved = detail.saved_answers ?? 0
+  if (detail.answers_pending !== false && saved === 0) {
+    const one = (detail.batched ?? detail.photographed) === 1
+    const why = !expired
+      ? 'This run did not record which cards it sent, so its answers cannot be collected here.'
+      : one
+        ? 'This card was sent more than 29 days ago, and its answer is no longer kept.'
+        : 'These cards were sent more than 29 days ago, and the answers are no longer kept.'
+    const them = one ? 'it' : 'them'
+    return { held: `${why} Release ${them} above, then identify ${them} again.`, free: `${why} Identify ${them} again.`, again: true }
+  }
+  /* In a batch with no answer saved; no reply to the send, held or released since; never sent. */
+  const { out } = openCounts(detail)
+  const unsure = (detail.unconfirmed ?? 0) + (detail.billed_waiting ?? 0)
+  const unsent = detail.unsent ?? 0
+  const left = out + unsure + unsent
+  const sentOn = expired ? ' more than 29 days ago' : ''
+  const lost = expired
+    ? out === 1 ? 'its answer is no longer kept' : 'their answers are no longer kept'
+    : out === 1 ? 'its answer cannot be collected here' : 'their answers cannot be collected here'
+  const said = [
+    saved === 0
+      ? 'The answers that came back are saved.'
+      : saved === 1
+        ? 'The answer for 1 card is saved.'
+        : `The answers for ${cardsOf(saved)} are saved.`,
+    out > 0 ? `${cardsOf(out)} ${out === 1 ? 'was' : 'were'} sent${sentOn}, and ${lost}.` : '',
+    unsure > 0 ? `The send for ${cardsOf(unsure)} was not confirmed.` : '',
+    /* The age is said once. */
+    unsure > 0 && out === 0 && expired
+      ? `Answers are kept for 29 days, so none can be collected for ${unsure === 1 ? 'it' : 'them'} now.`
+      : '',
+    unsent > 0 ? `${cardsOf(unsent)} ${unsent === 1 ? 'was' : 'were'} never sent.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  if (left === 0) return { held: said, free: said, again: false }
+  const those = left === 1 ? 'that card' : `those ${count(left)}`
+  const again = unsent === 0 ? ' again' : ''
+  return {
+    held: `${said} Release ${left === 1 ? 'it' : 'them'} above, then identify ${those}${again}.`,
+    free: `${said} Identify ${those}${again}.`,
+    again: true,
+  }
+}
+
 /* What to do about a send that got no reply, while the run's claim holds its cards and after its release.
  * It does not say "May be billed": the step's own money words say that at every width (`identifyCost`,
  * `moneyLine`). */
@@ -457,30 +517,25 @@ function RunBecame({
   if (savedHere || collecting || cutOff(detail)) {
     /* NOTHING TO COLLECT: the answers are past their keeping time, or the run never recorded its cards. The
      * release is named, and the press waits for it, only while a claim holds them. */
-    const expired = detail.answers_expired === true
-    const gone = expired || detail.no_card_list === true
+    const gone = detail.answers_expired === true || detail.no_card_list === true
     if (!savedHere && !collecting && gone && detail.read_elsewhere !== true) {
-      const one = (detail.batched ?? detail.photographed) === 1
-      const why = !expired
-        ? 'This run did not record which cards it sent, so its answers cannot be collected here.'
-        : one
-          ? 'This card was sent more than 29 days ago, and its answer is no longer kept.'
-          : 'These cards were sent more than 29 days ago, and the answers are no longer kept.'
-      const them = one ? 'it' : 'them'
+      const said = goneSaid(detail)
       const held = detail.claim_held === true
       return (
         <div className="runs-became-block">
           <div className="runs-became" role="status">
             <p className="runs-step-lede" {...off(!held)}>
-              {`${why} Release ${them} above, then identify ${them} again.`}
+              {said.held}
             </p>
             <p className="runs-step-lede" {...off(held)}>
-              {`${why} Identify ${them} again.`}
+              {said.free}
             </p>
           </div>
-          <Button icon="zap" disabled={held} onClick={onIdentify}>
-            Identify Again
-          </Button>
+          {said.again ? (
+            <Button icon="zap" disabled={held} onClick={onIdentify}>
+              Identify Again
+            </Button>
+          ) : null}
         </div>
       )
     }
@@ -491,11 +546,10 @@ function RunBecame({
     const left = detail.left_waiting ?? 0
     const sent = detail.batched ?? (detail.photographed == null ? null : detail.photographed - back - unsure)
     const saved = detail.saved_answers ?? null
-    const cards = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
     /* An unconfirmed card that no claim holds is waiting again: any press may read it, and pay twice. */
     const freed =
       unsure > 0 && detail.claim_held !== true
-        ? ` The send for ${cards(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again and may be billed.`
+        ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again and may be billed.`
         : ''
     const waited = minutesSince(detail.collecting_since)
     const shown = savedHere
@@ -511,22 +565,22 @@ function RunBecame({
               : detail.answers_pending === false ? 'finish' : 'offer'
     const sentences: Record<string, string> = {
       offer:
-        `${sent === null ? 'These cards were' : `${cards(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and their answers are not saved yet. ` +
+        `${sent === null ? 'These cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and their answers are not saved yet. ` +
         (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
         (billed > 0
-          ? `The send for ${cards(billed)} got no reply, so ${billed === 1 ? 'it' : 'they'} may be billed. `
+          ? `The send for ${cardsOf(billed)} got no reply, so ${billed === 1 ? 'it' : 'they'} may be billed. `
           : '') +
         'Collecting sends nothing new and costs nothing more' +
         (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
         (freed ||
-          (unsure > 0 ? ` The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
-      held: `The answers that came back are saved. The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+          (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
+      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
       finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
       waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
       long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
-      saved: `The answers for ${saved === null ? 'these cards' : cards(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
+      saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
     }
     const pressed = collecting || busy
     return (
@@ -1060,7 +1114,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               ? `. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`
               : ''
           if (detail.phase === 'ready' || detail.phase === 'identify') {
-            const said = openSaid(detail) ?? (detail.phase === 'identify' ? 'Submitted, not yet collected' : null)
+            const uncollected = detail.answers_expired
+              ? 'Submitted, never collected'
+              : detail.no_card_list
+                ? 'Submitted, not collected'
+                : 'Submitted, not yet collected'
+            const said = openSaid(detail) ?? (detail.phase === 'identify' ? uncollected : null)
             if (said !== null) return `${said}${more}`
           }
           if (st === 'done') {

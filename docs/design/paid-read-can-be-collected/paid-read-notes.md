@@ -48,8 +48,16 @@ confirm and refuses a second one, and a `current_model` field on the run row. Th
 5. **A stopped wait offers the same press again.** One sentence, and the log below holds the reason.
    Gain: no dead end. Loss: the reason is one glance away, not in the sentence.
    **Builder requirement:** answers are kept for 29 days. After that Collect is not offered, or the press would fail
-   for ever. The block then reads "These cards were sent more than 29 days ago, and the answers are no longer kept.
-   Release them above, then identify them again." Today's claim warning stays.
+   for ever. The block then draws one sentence and `Identify Again`. Today's claim warning stays.
+   - With no answer saved: "These cards were sent more than 29 days ago, and the answers are no longer kept. Release
+     them above, then identify them again." `Identify Again` waits for the release. Once no claim holds the cards,
+     "Release them above" goes and the button is live. One card has its own singular form.
+   - A sent run with no card list draws the same, and starts "This run did not record which cards it sent, so its
+     answers cannot be collected here."
+   - With answers saved, partly or wholly: the sentence says they are saved, and names only the cards with none
+     (sent and not answered, send not confirmed, never sent). With no such card there is no button.
+   - The step line says `never collected` for such a run, not `still out` or `not yet collected`. A sent run with no
+     card list says `not collected`.
 6. **The receipt takes the press's place** (`Answers saved`). The step stays open.
    Departs from: the step follow in `app/src/RunPanel.tsx` `RunPanel`, which opens the next step when a poll moves the
    phase. It does not do that for the run whose answers this Collect brought in.
