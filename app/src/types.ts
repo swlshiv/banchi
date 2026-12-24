@@ -2973,6 +2973,8 @@ export type RunSummary = {
   unconfirmed?: number
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
+  /** Of those, how many have no answer saved, were released by the operator and no resume has taken up. */
+  released?: number
   created_at?: string | null
   updated_at?: string | null
   capture_dir?: string | null
