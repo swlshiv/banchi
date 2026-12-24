@@ -1,9 +1,8 @@
 // Protects: The shared filter bar, hide toggle, sortable table header and match highlight behave the same on every screen that filters a list.
 // Governs: D313, D132, D270, D288
-import { createRequire } from 'node:module'
-
 import { test, expect, type Page } from '@playwright/test'
 
+import { addAxe, runAxe } from './axe'
 import { sealEveryTest } from './shell'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
@@ -516,18 +515,11 @@ test.describe('SortHeader', () => {
   })
 
   test('axe finds nothing on the sort headers, in both themes', async ({ page }) => {
-    const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
     for (const theme of ['light', 'dark'] as const) {
       await open(page, 1440, theme)
-      await page.addScriptTag({ path: axePath })
-      const violations = await page.evaluate(async () => {
-        const w = window as unknown as {
-          axe: { run: (ctx: object, opts: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> }
-        }
-        const r = await w.axe.run({ include: [['[data-specimen="SortHeader"]']] }, { resultTypes: ['violations'] })
-        return r.violations.flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target.join(' ')}`))
-      })
-      expect(violations, theme).toEqual([])
+      await addAxe(page)
+      const { violations } = await runAxe(page, [['[data-specimen="SortHeader"]']], { resultTypes: ['violations'] })
+      expect(violations.map((v) => `${v.rule} ${v.target}`), theme).toEqual([])
     }
   })
 })
