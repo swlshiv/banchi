@@ -88,7 +88,11 @@
   letter-spacing: -0.02em;
   color: var(--bn-ink);
 }
-.inv-dialog-body { padding: var(--bn-4) var(--bn-5); display: flex; flex-direction: column; gap: var(--bn-3); }
+/* The body is what scrolls in a tall dialog, as in the kit's Sheet and Modal. The head and the foot stay in view,
+   and the toast stack has a scroller to make room in (`kit/toast.tsx` `standClear`). */
+.inv-dialog-head, .inv-dialog-foot { flex: none; }
+.inv-dialog-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--bn-4) var(--bn-5); display: flex; flex-direction: column; gap: var(--bn-3); }
+.inv-dialog-body > * { flex-shrink: 0; }
 .inv-dialog-foot {
   display: flex;
   justify-content: flex-end;
