@@ -1659,6 +1659,23 @@ def check_backup_copies_what_cannot_be_made_again(checks: Checks) -> None:
     checks.ok(bool(holding(case, edited)), "the new price is in the copy")
     checks.ok(bool(holding(case, ANSWERS["inventory/prices.json"])), "and the earlier day's answer is still kept")
 
+    # A file the app cannot read is no newer answer: the sound copy is the only one a restore reads.
+    put(case.src, "inventory/prices.json", b'{"torn', mtime=T0 + 200 * SECOND)
+    put(case.src, "inventory/codes.jsonl", b'{"code": "inv', mtime=T0 + 200 * SECOND)
+    later = b'{"sent": 2}'
+    put(case.src, "inventory/sends/2026-01-02.json", later, mtime=T0 + 200 * SECOND)
+    third = run_job(case)
+    for rel, sound in (("inventory/prices.json", edited), ("inventory/codes.jsonl", ANSWERS["inventory/codes.jsonl"])):
+        path = case.dest / rel
+        checks.ok(path.is_file() and path.read_bytes() == sound, f"a damaged {rel} leaves the sound copy where it is")
+    expect_failed(checks, "a night that meets a damaged answer file fails", third, case)
+    raw = (last_run(case) or {}).get("raw") or ""
+    checks.ok(
+        re.search(r"\b2 files? could not be copied", raw) is not None,
+        "the two damaged files are counted as files that could not be copied", repr(raw),
+    )
+    checks.ok(bool(holding(case, later)), "the sound files of that night are still copied")
+
 
 def run_restore(case: Case, snapshot: Path) -> Ran:
     """`make restore` as the owner types it, over the case's own source root."""
@@ -1852,6 +1869,22 @@ def check_restore_brings_back_what_the_backup_holds(checks: Checks) -> None:
         checks.ok(torn in kept, f"the damaged {rel} is kept aside, not deleted")
     checks.ok((case.src / newer[0]).read_bytes() == newer[2], "a sound run file that differs from its copy stays")
     checks.ok((case.src / both[0]).read_bytes() == both[2], "a damaged run file whose copy is damaged too stays")
+
+    # The other way round: the price file here was mended, and the copy in the backup is the damaged one.
+    torn_case = Case("restore-torn-copy")
+    named, _, _ = crashed_store(torn_case)
+    mine = b'{"from": "mended by hand"}'
+    put(torn_case.root / "backup", "inventory/prices.json", damaged)
+    put(torn_case.src, "inventory/prices.json", mine)
+    ran = run_restore(torn_case, named)
+    checks.ok(
+        (torn_case.src / "inventory" / "prices.json").read_bytes() == mine,
+        "a damaged prices.json in the backup never replaces a sound one", ran.out[-600:],
+    )
+    checks.ok(
+        "prices.json is now the backup's" not in ran.out,
+        "the restore does not say a damaged price file was brought back", ran.out[-600:],
+    )
 
 
 CHECKS = (
