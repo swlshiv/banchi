@@ -660,12 +660,12 @@ def _judge(stamp: str, record: dict, reading: Reading) -> Judged:
         snapshot = _sku_snapshot(sku, reading)
         judged = None if snapshot is None else snapshot.by_stamp.get(stamp)
         found = _credited(record, sku, sent) if judged is None else judged[0]
-        waits = judged is not None and snapshot.awaiting_orders and found < sent
+        waits = snapshot is not None and snapshot.awaiting_orders and found < sent
         awaiting = awaiting or waits
         held = held or waits or (judged is None and found < sent)
         if judged is not None and judged[1]:
             offer[sku] = judged[1]
-        for order, copies in () if judged is None else snapshot.shipped.get(stamp, ()):
+        for order, copies in () if snapshot is None else snapshot.shipped.get(stamp, ()):
             line = order.line_for(sku)
             row = orders.setdefault(order.key, {"key": order.key, "buyer": order.buyer, "names": [], "copies": 0})
             row["names"].append((line.name if line else None) or (record.get("names") or {}).get(sku) or sku)

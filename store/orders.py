@@ -1579,7 +1579,7 @@ class Ledger:
         `placed_at` cannot be read counts: it cannot be shown to be older, and a copy wrongly held is
         safer than a sold copy offered back."""
         wanted = str(sku).strip()
-        out = []
+        out: List[Tuple[OrderRecord, int]] = []
         for key, record in self.orders.items():
             if not is_terminal_status(record.status) or is_canceled_status(record.status):
                 continue
