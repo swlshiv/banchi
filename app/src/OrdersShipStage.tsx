@@ -431,31 +431,39 @@ export function ShipStage({
     return out
   }, [payload])
 
-  /* `room` is the other label this place takes, so a change of label moves nothing. */
-  const picker = (label: string, icon: IconName, variant: 'primary' | 'default' = 'default', room?: string) => (
-    <label className={`bn-btn shipping-pick${variant === 'primary' ? ' bn-btn-primary' : ''}`}>
-      <Icon name={icon} size={16} />
-      {room === undefined ? (
-        label
-      ) : (
-        <span className="shipping-swap shipping-swap-btn">
-          <span data-ghost aria-hidden="true">
-            {room}
+  /* `room` is the other label this place takes, so a change of label moves nothing. The icon swaps
+     with its word, so the two center together in that room. */
+  const picker = (label: string, icon: IconName, variant: 'primary' | 'default' = 'default', room?: string) => {
+    const face = (word: string) => (
+      <>
+        <Icon name={icon} size={16} />
+        {word}
+      </>
+    )
+    return (
+      <label className={`bn-btn shipping-pick${variant === 'primary' ? ' bn-btn-primary' : ''}`}>
+        {room === undefined ? (
+          face(label)
+        ) : (
+          <span className="shipping-swap shipping-swap-btn">
+            <span data-ghost aria-hidden="true">
+              {face(room)}
+            </span>
+            <span>{face(label)}</span>
           </span>
-          <span>{label}</span>
-        </span>
-      )}
-      <input
-        aria-label={label}
-        type="file"
-        accept=".csv,text/csv"
-        ref={pick}
-        onChange={onPick}
-        disabled={busy !== null}
-        className="bn-sr"
-      />
-    </label>
-  )
+        )}
+        <input
+          aria-label={label}
+          type="file"
+          accept=".csv,text/csv"
+          ref={pick}
+          onChange={onPick}
+          disabled={busy !== null}
+          className="bn-sr"
+        />
+      </label>
+    )
+  }
 
   const refusal = refused !== null && refused.lost === lost ? refused : null
   /* Both files are named, so a refusal never reads as a fact about the export still held. With
@@ -614,20 +622,23 @@ export function ShipStage({
   const lostSays =
     lost === null ? null : `${LOST_SAYS[lost].why}${going > 0 ? ' Read it again to download.' : ''}`
 
-  /* CANCELED AFTER A DOWNLOAD. The copy already saved still holds the parcel, so he can buy its
-     postage. A new download leaves it out, and is offered only where there is a press for it. */
+  /* CANCELED AFTER A DOWNLOAD. A file saved here still holds the parcel, and may already be in
+     Pirate Ship, so a newer download does not end the warning. A new download is offered only
+     where there is a press for it. */
   const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
   const canceledSince = batch.rows.filter(inSavedFile).length
-  /* Its room is held from the Download press on, so a cancel read in later resizes nothing. */
-  const savedHere = batch.rows.some((row) => row.lane === 'parcel' && hub.savedOrders.has(row.order))
-  const sinceWarning = !savedHere ? null : (
+  /* The card holds this room from the first read, so neither a download nor a later cancel
+     resizes anything. */
+  const sinceWarning = (
     <div className="shipping-card-foot shipping-since">
-      {canceledSince === 0 ? null : (
-        <span className="shipping-file-meta shipping-note-warn" role="status">
-          <Icon name="alert" size={13} />
-          {`${count(canceledSince, 'order')} canceled after your download. Remove ${canceledSince === 1 ? 'it' : 'them'} in Pirate Ship${lost === null && going > 0 ? ', or download again' : ''}.`}
-        </span>
-      )}
+      <div className="shipping-since-room">
+        {canceledSince === 0 ? null : (
+          <span className="shipping-file-meta shipping-note-warn" role="status">
+            <Icon name="alert" size={13} />
+            {`${count(canceledSince, 'order')} canceled after your download. If that file is already in Pirate Ship, remove ${canceledSince === 1 ? 'the order' : 'the orders'} there. If not, ${lost === null && going > 0 ? 'import a new download instead' : 'do not import it'}.`}
+          </span>
+        )}
+      </div>
     </div>
   )
   /* The orders the card only has to count: canceled, and in no file he saved. */
@@ -961,7 +972,7 @@ export function ShipStage({
                             {inSavedFile(row) ? (
                               <span className="shipping-left-out">
                                 <Icon name="alert" size={13} />
-                                Canceled after your download
+                                In a file you saved
                               </span>
                             ) : canceled ? (
                               <span className="shipping-left-out">

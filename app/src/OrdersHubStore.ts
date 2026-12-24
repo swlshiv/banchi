@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
+import { rememberSavedOrders, storedSavedOrders } from './deviceMemory'
 import { onServerBoot } from './server'
 import type { OrdersPayload, PullTarget, ShippingBatch, ShippingLane, ShippingRow } from './types'
 
@@ -11,8 +12,9 @@ import type { OrdersPayload, PullTarget, ShippingBatch, ShippingLane, ShippingRo
  * answer, an unsent paste, and above all the export the capture server is holding — which
  * the server cannot list back, so a client that forgot it would have no way to find it again.
  *
- * Nothing here touches the browser's storage. It lives as long as the tab does, which is the
- * same lifetime as the batch it remembers. */
+ * All of it lives as long as the tab does, which is the same lifetime as the batch it remembers,
+ * save one record: `savedOrders`, which `deviceMemory.ts` keeps because a saved file outlasts the
+ * tab (D27). */
 
 export type Stage = 'pull' | 'ship'
 
@@ -41,7 +43,7 @@ export type HubState = {
   readonly heldUntil: number | null
   /** Why the server no longer holds `batch`, or null while it does. The rows stay on screen. */
   readonly lost: 'expired' | 'gone' | null
-  /** The order numbers in the files saved from here. It outlives `batch`, because a saved copy does. */
+  /** Every order that any file saved from here holds. It outlives `batch` and the tab, because a saved copy does. */
   readonly savedOrders: ReadonlySet<string>
   readonly lanes: ReadonlySet<ShippingLane>
   /** A notice over the Ship stage's drop zone. */
@@ -71,7 +73,7 @@ let state: HubState = {
   batch: null,
   heldUntil: null,
   lost: null,
-  savedOrders: new Set(),
+  savedOrders: storedSavedOrders(),
   lanes: new Set(SHIP_LANES),
   gone: null,
   busy: null,
@@ -126,19 +128,14 @@ export function loseBatch(why: 'expired' | 'gone'): void {
   setHub({ lost: why })
 }
 
-/** Records which of `rows` the file just saved holds. A later cancel cannot take an order out of
- *  that copy, and a later file without it replaces the record. The file's text is not kept. */
+/** Adds the orders of `rows` that the file just saved holds. None is ever taken off for a newer
+ *  file leaving it out: the older copy is still on disk, and may already be in Pirate Ship. The
+ *  file's text is not kept. */
 export function noteSavedFile(rows: readonly ShippingRow[], file: string): void {
-  setHub((was) => {
-    const savedOrders = new Set(was.savedOrders)
-    for (const row of rows) {
-      if (row.lane !== 'parcel') continue
-      /* `pipeline/pirateship.py` `render` quotes every field, so an order in the file is one whole quoted cell. */
-      if (file.includes(`"${row.order}"`)) savedOrders.add(row.order)
-      else savedOrders.delete(row.order)
-    }
-    return { savedOrders }
-  })
+  /* `pipeline/pirateship.py` `render` quotes every field, so an order in the file is one whole quoted cell. */
+  const held = rows.filter((row) => row.lane === 'parcel' && file.includes(`"${row.order}"`)).map((row) => row.order)
+  rememberSavedOrders(held)
+  setHub((was) => ({ savedOrders: new Set([...was.savedOrders, ...held]) }))
 }
 
 /* A sleeping device delays timers, so the deadline is read again when the page is seen. */

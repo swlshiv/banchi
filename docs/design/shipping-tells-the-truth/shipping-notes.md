@@ -10,10 +10,10 @@ The `PROPOSED` block in the mockup's CSS is the only new CSS. Everything above i
 2. **A canceled row is recessed.** Sunken ground and a hairline, full-strength text, no certain/inferred mark (a green check there reads as "go").
    Gain: it reads as not going. Loss: it is quieter than its neighbors, so the pill carries the alarm. Pick: this.
 3. **The foot says what to do with a canceled order.** Where the pick location sits: "Not in the file" in the parcel lane, "Do not pack" in the other two. A canceled order has no pick location.
-   An order in a saved file that was canceled after the download says "Canceled after your download" instead. The import card says what to do.
+   An order that a saved file holds, canceled since, says "In a file you saved" instead. The pill says Canceled, so the foot does not say it again. The import card says what to do.
    Gain: it is true of the copy already saved, and the row keeps one line. Loss: a third wording. Pick: this.
 4. **The file card counts what it left out.** "1 canceled order left out" beside the file size. The lane head still counts every row listed, so 3 listed is 2 on Download plus 1 left out.
-   An order canceled after the download is counted instead on a warning line under the import card's presses: "1 order canceled after your download. Remove it in Pirate Ship, or download again." "or download again" is left out where there is no Download press. The line's room is held from the Download press on.
+   An order canceled after the download is counted instead on a warning line under the import card's presses: "1 order canceled after your download. If that file is already in Pirate Ship, remove the order there. If not, import a new download instead." Where the card has no Download press, the last sentence is "If not, do not import it." A newer file does not end the warning, because the older one may be in Pirate Ship. The line's room is held from the first read of an export: two lines, or three where the card is narrow.
    Gain: the figures add up on screen. Loss: one more figure in the card. Pick: this.
 5. **Every parcel order canceled.** The card is today's "Nothing to download" one, with "All 3 parcel orders are canceled." or "The only parcel order is canceled." Today's "No orders in the parcel lane." would be false.
    Gain: true. Loss: none. Pick: this.
@@ -36,7 +36,7 @@ The mockup agrees with the red cases already on this branch in `app/tests/shippi
 
 - The pill and the count come from the ledger join the row already uses. "Closed" is: not open, not canceled or shipped, and a line short.
 - "Not in the file" must say what the server does. `app/src/types.ts` `ShippingRow` carries what the last reply did, and the download asks the ledger again. A parcel row the ledger now holds as canceled is left out too, so the counts take it off.
-- A saved copy is read for the orders it holds (`app/src/OrdersHubStore.ts` `noteSavedFile`). The record lasts as long as the tab. A press with a modifier key, or a save from the link's menu, is not seen.
+- A saved copy is read for the orders it holds (`app/src/OrdersHubStore.ts` `noteSavedFile`). The record is every order that any file saved here holds (`app/src/deviceMemory.ts` `rememberSavedOrders`). It lasts 30 days in this browser; another browser or device has no record. A press with a modifier key, or a save from the link's menu, is not seen.
 - "Read it again to download." is said only where the card has something to download.
 - Start a timer at each reply from `expires_in`, and check the deadline again when the page becomes visible, because a sleeping device delays timers. The timer gives "Export expired". `no_such_batch` on Locations, or a server restart, gives "Export not held". After expiry, keep "Export expired".
 - A press on "Forget This File" that answers `no_such_batch` clears to the drop zone, with "Banchi was no longer holding this file." The person asked for it to go.
