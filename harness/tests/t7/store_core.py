@@ -38,17 +38,22 @@ from scripts import serve
 from harness.tests.t7.common import (
     _SERVE_ROOT,
     REPO_ROOT,
+    _home_and_server,
     answers,
     capture_payload,
     entry,
+    error_code,
+    error_message,
     events_for,
     fake_cid,
     isolated_home,
     photo_of,
     refusal,
+    request,
     sent_image,
     stored_label,
     stored_payloads, cid_at,
+    tree_digest,
 )
 
 # --------------------------------------------------------------------------- the queue's day
@@ -1606,6 +1611,65 @@ def asdict_entry(entry) -> dict:
 # ------------------------------------------------------------------- the server, in-process
 
 
+def check_capture_same_picture(checks: Checks) -> None:
+    """A camera that stands still hands over the same bytes twice: said in words, nothing written.
+
+    OVER A SOCKET, because the claim is what the caller is answered, whichever layer refuses."""
+    checks.note("")
+    checks.note("THE SAME PICTURE TWICE — POST /capture")
+
+    with _home_and_server() as (home, port):
+        first = capture_payload(3, capture_id="same-a")
+        status, _, _ = request(port, "POST", "/capture", payload=first)
+        checks.equal(status, 201, "the first capture of a picture is saved (control)")
+
+        def refused(box: int, label: str) -> None:
+            before = tree_digest(home)
+            status, body, _ = request(
+                port, "POST", "/capture",
+                payload={**first, "box": box, "capture_id": f"same-{label}"},
+            )
+            said = error_message(body)
+            checks.equal(
+                (status, error_code(body)), (409, "same_picture"),
+                f"{label}: the same picture again is refused as same_picture, never a 500",
+            )
+            place = join.said_place(Store().read().inventory, 3, 1)
+            checks.ok(place in said, f"{label}: the refusal says where that card is", f"{place!r} not in {said!r}")
+            checks.ok(
+                "same picture" in said.lower() or "same photo" in said.lower(),
+                f"{label}: and says the picture is the same", repr(said),
+            )
+            checks.ok(
+                not any(word in said.lower() for word in ("unique", "constraint", "cards.cid", "sqlite")),
+                f"{label}: and no word of the database's reaches the person", repr(said),
+            )
+            checks.ok(tree_digest(home) == before, f"{label}: nothing is written")
+
+        refused(3, "same box")
+        refused(9, "another box")
+
+        status, body, _ = request(port, "POST", "/capture", payload=first)
+        answer = json.loads(body or b"{}")
+        checks.equal(
+            (status, answer.get("key"), answer.get("created")), (200, "3/1", False),
+            "a retry under the same capture_id still answers with the card it made (control)",
+        )
+        status, body, _ = request(port, "POST", "/capture", payload=capture_payload(3))
+        checks.equal(
+            (status, json.loads(body or b"{}").get("key")), (201, "3/2"),
+            "a new picture takes the next position, so a refusal burned none (control)",
+        )
+
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        refused(3, "sold card")
+
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "undo": True})
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        status, _, _ = request(port, "POST", "/capture", payload={**first, "capture_id": "same-back"})
+        checks.equal(status, 201, "once that card is removed, its picture can be captured again (control)")
+
+
 def check_server_routes(checks: Checks) -> None:
     """The route surface and every refusal, called directly rather than over a socket.
 
@@ -2495,6 +2559,7 @@ CHECKS = (
     check_photo_reclaim,
     check_skus_photos_limit,
     check_server_routes,
+    check_capture_same_picture,
     check_drain,
     check_supervisor_recovery,
 )
