@@ -9601,10 +9601,12 @@ def _hold_as(pid: int) -> None:
 
 
 @contextmanager
-def _other_process():
-    """A process that runs until this block ends."""
+def _other_process(run_dir: Path | None = None):
+    """A process that runs until this block ends. With `run_dir`, its command line names that run the way a
+    run's child does (`--run-dir`), so a `running.pid` that holds its pid reads as that run's."""
+    named = [] if run_dir is None else ["--run-dir", str(run_dir)]
     child = subprocess.Popen(
-        [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        [sys.executable, "-c", "import sys; sys.stdin.read()", *named], stdin=subprocess.PIPE, stdout=subprocess.PIPE
     )
     try:
         yield child
@@ -10548,11 +10550,12 @@ def check_paid_killed_during_a_send_asks_first(checks: Checks) -> None:
                 f"{label}: the process stopped inside the create (control)",
             )
             unsure = sorted(_places_of(client.messages.batches.sent[part - 1]))
-            _as_child(run_dir.directory)
-            checks.equal(
-                (summary().get("live"), summary().get("unconfirmed")), (True, 0),
-                f"{label}: while the process runs, the run does not read as unconfirmed (control)",
-            )
+            with _other_process(run_dir.directory) as running:
+                (run_dir.directory / pipeline_routes.PID_FILE).write_text(f"{running.pid}\n")
+                checks.equal(
+                    (summary().get("live"), summary().get("unconfirmed")), (True, 0),
+                    f"{label}: while the process runs, the run does not read as unconfirmed (control)",
+                )
             (run_dir.directory / pipeline_routes.PID_FILE).unlink()
             _hold_as(other.pid)
             _end_uncollected(other)
