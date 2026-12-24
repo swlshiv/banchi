@@ -2826,7 +2826,7 @@ export function BoxBrowse({
                       <ul className="browse-group-rows">
                         {section.rows.map((row) => {
                           const departed = hasDeparted(row.card)
-                          const claim = departed || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
+                          const claim = null as { said: string } | null
                           return (
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}

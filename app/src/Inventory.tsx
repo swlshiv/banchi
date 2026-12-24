@@ -175,8 +175,8 @@ type MoveRefusal = { readonly kind: 'final' | 'pick' | 'wait'; readonly said: st
 const PICK_A_SECTION = 'Choose a section, then press Move.'
 const ALREADY_MOVED = 'This card was already moved. Press Cancel, then pick it where it is now.'
 const FINAL_MOVE: Readonly<Record<string, string>> = {
-  card_sold: 'This card is sold. Press Cancel. Undo the sale only if it was a mistake.',
-  card_retired: 'This card is retired. Press Cancel. Undo that only if it is in the box.',
+  card_sold: 'This card is sold, so it did not move. Press Cancel, then undo the sale.',
+  card_retired: 'This card is retired and did not move. Press Cancel, then undo that.',
   card_moved: ALREADY_MOVED,
   card_departed: ALREADY_MOVED,
   card_changed: 'This place holds a different card now. Press Cancel, then find it again.',

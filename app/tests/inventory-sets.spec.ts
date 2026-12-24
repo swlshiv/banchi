@@ -3,6 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 
 import { sealEveryTest } from './shell'
+import { ordersBody, owedByTwo, TWO_BUYERS_SAID } from './inventoryWire'
 import { setViewport } from './phoneSwitch'
 import { sameBox, settleMotion } from './motionSettled'
 
@@ -250,6 +251,35 @@ test.describe('the set view', () => {
       await expect(page.locator('.sets-picker .bn-pick')).toBeVisible()
     })
   }
+
+  const owedThievul = { status: 200, contentType: 'application/json', body: JSON.stringify(ordersBody(owedByTwo('8937370'))) }
+
+  test('a tile for an owed card says Wanted and names who waits', async ({ page }) => {
+    await page.route(/\/orders$/, (route) => route.fulfill(owedThievul))
+    await page.goto(VIEW_ROUTE)
+    const mark = page.locator('.sets-tile', { hasText: 'Thievul' }).locator('.sets-tile-mark .bn-pill')
+    await expect(mark, 'the owed tile has no Wanted mark').toContainText('Wanted')
+    await expect(mark.locator('.sets-wanted-buyer'), 'the tile does not name the buyer of the oldest order').toHaveText('Older Buyer')
+    await expect(mark.locator('.wanted-more'), 'the tile does not count the second buyer').toHaveText('+1')
+    await expect(mark, 'the title of the tile mark does not name every buyer').toHaveAttribute('title', `Wanted. ${TWO_BUYERS_SAID}`)
+    await expect(page.locator('.sets-tile', { hasText: 'Charmander' }), 'a card no order owes says Wanted').not.toContainText('Wanted')
+  })
+
+  test('a failed orders read says so beside the set picker, and Try Again brings the Wanted mark', async ({ page }) => {
+    let down = true
+    await page.route(/\/orders$/, (route) => route.fulfill(down ? failed : owedThievul))
+    const read = page.waitForResponse(/\/orders$/)
+    await page.goto(VIEW_ROUTE)
+    await read
+    await expect(page.locator('.sets-picker .bn-pick')).toBeVisible()
+    const again = page.getByRole('button', { name: /^try again$/i })
+    await expect(again, 'the sets view does not offer Try Again for unread orders').toHaveCount(1)
+    await expect(page.locator('.bn-notice').filter({ has: again })).toContainText('Could not read your orders.')
+    down = false
+    await again.click()
+    await expect(page.locator('.sets-tile', { hasText: 'Thievul' })).toContainText('Wanted')
+    await expect(again).toHaveCount(0)
+  })
 
   test('a price read that holds no price for a card says no failure', async ({ page }) => {
     const answered = page.waitForResponse(/\/pipeline\/price-now/)

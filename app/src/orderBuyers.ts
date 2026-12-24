@@ -283,7 +283,7 @@ export function claimsBySku(orders: readonly OrderRow[]): ReadonlyMap<string, Co
     return at === Number.NEGATIVE_INFINITY ? Number.MAX_SAFE_INTEGER : at
   }
   const owing = new Map<string, { copies: number; oldest: OrderRow; names: Map<string, string> }>()
-  for (const order of [...orders].sort((a, b) => age(a) - age(b))) {
+  for (const order of [...orders]) {
     if (!order.open) continue
     for (const line of order.progress) {
       if (line.closed_at != null || line.outstanding <= 0) continue

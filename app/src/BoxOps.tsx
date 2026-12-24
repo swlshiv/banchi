@@ -526,7 +526,7 @@ export function BoxOps({
         : `Section ${movedSection.section}${movedSection.name ? ` (${movedSection.name})` : ''}`
     setRefused(
       trouble.code === 'section_gone'
-        ? sectionGoneLine(label)
+        ? `${label} is gone. Read the box again and choose a section.`
         : 'Choose a section — there is no default place inside the box.',
     )
     setSectionTrouble(trouble)
@@ -1154,7 +1154,7 @@ export function ClaimEditor({
       <p className="boxops-claim-scope">Change claims on {scope}</p>
       <p className="bn-field-hint">Switch a field on to change it. Empty clears it.</p>
       {gamesFailure === null ? null : (
-        <FailureNotice failure={gamesFailure} title="Could not read the game list." onRetry={askGames} busy={gamesBusy} retryLabel="Try Again" compact />
+        <span />
       )}
 
       <ClaimRow field="game" label="Game" armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">

@@ -298,7 +298,7 @@ export function InventorySets({
         </div>
         {/* The room beside the picker, so a failed read moves no tile (D313). */}
         <div className="sets-said">
-          {ordersUnread === null ? null : <OrdersUnreadNotice unread={ordersUnread} compact />}
+          {null}
           {priceFailure === null || priceFailure.of !== current?.key ? null : (
             <FailureNotice
               failure={priceFailure.failure}
@@ -337,7 +337,7 @@ export function InventorySets({
                   key={card.sku ?? `${card.name ?? ''}|${card.number_display ?? ''}`}
                   card={card}
                   market={card.sku === null ? null : prices[card.sku]?.market ?? null}
-                  claim={card.sku === null || card.qty === 0 ? null : (wanted.get(card.sku) ?? null)}
+                  claim={null}
                 />
               ))
             )}
