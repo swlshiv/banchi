@@ -1331,7 +1331,10 @@ test('only leading and trailing partial readings are trimmed, so a thin reading 
   await open(page, '?period=all')
   const points = await page.locator('.revenue-spark polyline').getAttribute('points')
   expect(points?.trim().split(/\s+/)).toHaveLength(3)
-  await expect(page.locator('.revenue-shelf')).toContainText('1 early and 1 recent readings left off because too few of your cards had prices.')
+  await expect(page.locator('.revenue-shelf-note', { hasText: 'left off' })).toHaveText([
+    '1 early reading left off because too few of your cards had prices.',
+    '1 recent reading left off because not all of your cards had prices.',
+  ])
   await expect(page.locator('.revenue-shelf'), 'a line that stops short names its last day').toContainText('Daily, 3 days ending Aug 24, 2026')
   await expect(page.locator('.revenue-shelf')).toContainText('9 of 10 priced')
 })
@@ -1601,7 +1604,35 @@ test('a sale with no recorded finish has its own share, never Normal', async ({ 
   await expect(legend, 'the share is in the legend, without the sealed line').toContainText('$499.00')
   await expect(page.locator('.revenue-mix-split'), 'and in the bar\'s own words').toHaveAttribute('aria-label', /finish not recorded \$499\.00/i)
   await expect(page.locator('.revenue-mix-split > span')).toHaveCount(3)
+  for (const theme of ['light', 'dark', 'abyssal-bloom', 'carnival-midway']) {
+    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
+    await settleMotion(page)
+    const { onCard, fromNormal } = await page.locator('.revenue-mix-split').evaluate(paintedContrast)
+    expect(onCard, `${theme}: the share's fill on the card`).toBeGreaterThanOrEqual(3)
+    expect(fromNormal, `${theme}: the share's fill is not Normal's`).toBeGreaterThan(1)
+  }
 })
+
+/* The WCAG contrast of the split bar's third fill, as painted over the card's ground: against that
+ * ground, and against the second fill. Painted on a canvas, so any color notation and alpha read true. */
+function paintedContrast(split: Element): { onCard: number; fromNormal: number } {
+  const clear = (c: string) => c === 'transparent' || /[,/]\s*0\)$/.test(c)
+  let ground: Element = split.closest('.revenue-mix')!
+  while (clear(getComputedStyle(ground).backgroundColor) && ground.parentElement) ground = ground.parentElement
+  const context = document.createElement('canvas').getContext('2d')!
+  const luminance = (fill: Element) => {
+    for (const color of [getComputedStyle(ground).backgroundColor, getComputedStyle(fill).backgroundColor]) {
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+    }
+    const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  const [, normal, unrecorded] = [...split.children]
+  const third = luminance(unrecorded!)
+  return { onCard: ratio(third, luminance(ground)), fromNormal: ratio(third, luminance(normal!)) }
+}
 
 test('the empty list says nothing sold under a name only when a name was typed', async ({ page }) => {
   await stub(page, generalOrders())
