@@ -6661,6 +6661,10 @@ for (const gone of [
       await leaveWalk(page, gone.where)
       held.release()
       await expect(toastSaying(page, 'The store was busy with another write.'), 'the refused undo is not said').toBeVisible()
+      /* With no press on the toast, its words are the only next step. */
+      await expect(toastSaying(page, 'The store was busy with another write.'), 'the toast gives no next step').toContainText(
+        'This press did not move Inteleon. Search for the card to see where it is.',
+      )
     }
     await expect(standingTryAgain(page), 'a Try Again outlived the screen').toHaveCount(0)
   })
@@ -6921,31 +6925,86 @@ for (const lost of [
     await lost.act(page, undoToast, hang)
     await expect(undoToast).toHaveCount(0)
     await expect(oldListToast(page), 'no toast says the box list is old').toContainText('This is the old box list.')
+    /* A toast posted before the closed one has faded stands after it, and the closed one keeps an empty box. */
+    if (lost.how === 'closed') await expect(page.locator('.bn-toast'), 'the closed toast left an empty box').toHaveCount(1)
     set(false)
-    if (!lost.readOut) await oldListToast(page).getByRole('button', { name: 'Try Again', exact: true }).click()
+    if (!('readOut' in lost)) await oldListToast(page).getByRole('button', { name: 'Try Again', exact: true }).click()
     await expect(oldListToast(page), 'a good read left the old-list toast').toHaveCount(0)
   })
 }
+
+test('UN-14 back — an Undo that sends nothing does not bring back the old-list toast he closed', async ({ page }) => {
+  await openAimed(page)
+  let down = false
+  const held = gate()
+  let hung = false
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (hung) await held.promise
+    if (!down) return route.fallback()
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+  })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
+  down = true
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
+  await oldListToast(page).getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await expect(oldListToast(page)).toHaveCount(0)
+
+  /* The Undo waits behind a write, and the box sheet takes its card. No read lands or fails after that. */
+  const write = await holdRefusedRetirement(page, 'Inteleon')
+  await toastSaying(page, 'Marked sold').getByRole('button', { name: 'Undo' }).click()
+  await answerSheetMove(page, '2/1')
+  hung = true
+  await sheetMoveBox(page, 2)
+  write.release()
+  await expect(toastSaying(page, 'This press undid nothing.')).toBeVisible()
+  /* The kit posts after a fade with a timer of its own. A longer timer set after it runs after it. */
+  await page.evaluate(() => new Promise((resolve) => window.setTimeout(resolve, 500)))
+  await afterPaint(page)
+  await expect(oldListToast(page), 'the toast he closed came back').toHaveCount(0)
+  held.release()
+})
 
 /** A move back the server cannot place, for a card whose name the screen holds, so it can follow where the card went. */
 const NO_AIM = { token: 'no token takes it', section: 'none', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6, cid: CID_14 }) }
 
 for (const said of [
-  { what: 'stays in the box', movedOn: false, words: 'Inteleon stays in ME01 spares.', at: '41' },
-  { what: 'is at another place', movedOn: true, words: 'This press did not move Inteleon.', at: '55' },
+  { what: 'stays in the box', movedOn: false, away: false, words: 'Inteleon stays in ME01 spares.', at: '41' },
+  { what: 'is at another place', movedOn: true, away: false, words: 'This press did not move Inteleon.', at: '55' },
+  /* The read of the boxes fails after he left, so the toast is posted with no screen under it. */
+  { what: 'stays, said after he left and came back,', movedOn: false, away: true, words: 'Inteleon stays in ME01 spares.', at: '41' },
 ]) {
   test(`UN-14 back — the toast that says the card ${said.what} goes when he moves that card`, async ({ page }) => {
     const { cards } = await openAimed(page)
-    await builtOnMoves(page, cards, NO_AIM)
+    await builtOnMoves(page, cards, said.away ? { token: 'tok-2-a', section: '6', back: NO_AIM.back } : NO_AIM)
     let manual = false
+    let down = false
+    if (said.away) {
+      await page.route(/\/boxes(\?.*)?$/, async (route) => {
+        if (!down) return route.fallback()
+        await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+      })
+    }
     const seen = await answerMoves(page, (path, body) => {
       if (body.undo === true) return null
       if (manual) {
         const [, , box, index] = path.split('/').map(Number)
         return { status: 200, json: { moved: `${box}/${index}`, to: '2/11', box, index, new_box: 2, new_index: 11, card: { capture_id: 'cap-x' } } }
       }
+      /* The first aim finds its section gone, so the boxes are read before the second. */
+      if (said.away && path === '/inventory/7/41/move') return refusedMove(409, 'section_gone', 'The sections of ME01 commons changed after the screen read them.')
       return said.movedOn && path === '/inventory/7/41/move' ? refusedMove(409, 'card_changed', 'The card at that place is not this one. Nothing was written.') : null
     })
+    const aim = gate()
+    let aimed = 0
+    if (said.away) {
+      await page.route(/\/inventory\/7\/41\/move$/, async (route) => {
+        aimed += 1
+        if (!manual) await aim.promise
+        await route.fallback()
+      })
+    }
     const moved = await moveFromSectionTwo(page)
     if (said.movedOn) {
       cards['7/41'] = { ...inteleon({ ...IN_SPARES, state: 'moved', cid: CID_14 }), moved_to: '7/55' } as Cards[string]
@@ -6953,6 +7012,20 @@ for (const said of [
     }
     await moved.getByRole('button', { name: 'Undo' }).click()
     const told = standingToasts(page).filter({ hasText: said.words })
+    if (said.away) {
+      await expect.poll(() => aimed, { message: 'no move back went out' }).toBe(1)
+      await leaveWalk(page, 'another screen')
+      down = true
+      aim.release()
+      await expect(told).toHaveCount(1)
+      /* Soft, so the case goes on to the toast's end. */
+      await expect.soft(told, 'the toast gives no next step').toContainText('Undo could not read your boxes, so nothing moved. Search for the card, then use Move.')
+      await expect.soft(standingTryAgain(page), 'a toast with no screen under it offers a press').toHaveCount(0)
+      down = false
+      await page.evaluate(() => (window.location.hash = '#/inventory?box=2'))
+      await expect(page.locator('.browse-row').first()).toBeVisible()
+      await expandAll(page)
+    }
     await expect(told).toHaveCount(1)
 
     /* Moving another card leaves it standing. */
@@ -7076,7 +7149,8 @@ test('UN-14 back — Try Again waiting behind another write, when the box sheet 
   await expect(standingToasts(page).filter({ hasText: /This press undid nothing|The store was busy/ })).toBeVisible()
   await afterPaint(page)
   expect(seen, 'the waiting press undid a move of a card the sheet moved').toHaveLength(out)
-  await expect(toastSaying(page, 'This press undid nothing.'), 'the press does not say it undid nothing').toContainText('Inteleon has changed since that move.')
+  /* The whole body: a move's place is the slot the move put the card in, which the card has left. */
+  await expect(toastSaying(page, 'This press undid nothing.').locator('.bn-toast-body'), 'the toast names a place the card has left').toHaveText('Inteleon has changed since that move.')
 })
 
 /* The same wait for a sale and a retirement: the words name the card and the place that the act was on. */
@@ -7118,8 +7192,9 @@ for (const act of [
 }
 
 for (const late of [
-  { what: 'the card stays', movedOn: false, where: 'the Map' },
-  { what: 'the card is at another place', movedOn: true, where: 'another screen' },
+  { what: 'the card stays', movedOn: false, unread: false, where: 'the Map' },
+  { what: 'the card is at another place', movedOn: true, unread: false, where: 'another screen' },
+  { what: 'the card left and cannot be read', movedOn: true, unread: true, where: 'the Map' },
 ] as const) {
   test(`UN-14 back — an answer that ${late.what}, landing after he left for ${late.where}, offers no dead Show Card`, async ({ page }) => {
     const { cards } = await openAimed(page)
@@ -7140,9 +7215,19 @@ for (const late of [
     await moved.getByRole('button', { name: 'Undo' }).click()
     await expect.poll(() => asked, { message: 'no move back went out' }).toBe(1)
     await leaveWalk(page, late.where)
+    if (late.unread) {
+      await page.route(/\/inventory\/7(\?.*)?$/, (route) =>
+        route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+      )
+    }
     held.release()
-    await expect(standingToasts(page).filter({ hasText: /stays in|did not move/i }), 'nothing says the card was not moved back').toBeVisible()
+    const told = standingToasts(page).filter({ hasText: /stays in|did not move|is no longer in/i })
+    await expect(told, 'nothing says the card was not moved back').toBeVisible()
     await afterPaint(page)
+    if (late.unread) {
+      await expect(told, 'the toast gives no next step').toContainText('This press moved nothing. Search for the card to see where it is.')
+      await expect(standingTryAgain(page), 'a toast with no screen under it offers a press').toHaveCount(0)
+    }
 
     const show = standingToasts(page).getByRole('button', { name: 'Show Card' })
     if ((await show.count()) === 0) return
