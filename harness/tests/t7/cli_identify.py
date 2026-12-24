@@ -9272,6 +9272,19 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             (row.get("unconfirmed"), row.get("phase")), (0, "failed"),
             "and a refusal the service answered leaves no card unconfirmed",
         )
+        # An older record of a refused send names no reason: `sending`, `not_sent` and `sent_games` alone.
+        run = runs.latest()
+        run.set(failed_reason=None, failed_sentence=None)
+
+        def reads() -> tuple:
+            said_of = pipeline_routes._summary(Path(run.directory))
+            return said_of.get("unconfirmed"), said_of.get("may_be_billed"), said_of.get("phase")
+
+        checks.equal(reads(), (0, 0, "ready"), "a refused send with no recorded reason reads as not sent, with no bill")
+        run.set(not_sent=["3/1"])
+        checks.equal(reads()[0], 2, "one card the record does not call not sent keeps the send unconfirmed")
+        run.set(not_sent=["3/1", "3/2"], sending=None)
+        checks.equal(reads()[0], 2, "a record that does not say the send ended keeps it unconfirmed")
     with isolated_home():
         _capture_cards(2)
         client = _StubClient(_by_place())
@@ -9639,6 +9652,29 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
         run.set(sent_at=long_ago)
         checks.equal(row()["answers_expired"], True, "a batch sent long ago is expired (control)")
         checks.equal(refusal_of_collect(run.directory.name), ("answers_expired", 0), "and its collect is refused")
+        checks.equal(row().get("claim_held"), True, "an expired run says that a claim still holds its cards")
+        _release_claims()
+        checks.equal(row().get("claim_held"), False, "and says that none does after the release")
+
+    with isolated_home():
+        _cut_off_run()
+        run = runs.latest()
+
+        def listed() -> tuple:
+            said_of = row()
+            return said_of.get("collectable"), said_of.get("no_card_list"), said_of.get("claim_held")
+
+        checks.equal(listed()[:2], (True, False), "a cut-off run that recorded its cards is collectable (control)")
+        submitted = run.manifest.get("submitted")
+        run.set(submitted=None)
+        checks.equal(listed()[:2], (True, False), "`sent_cards` alone names the cards")
+        run.set(submitted=submitted, sent_cards=None)
+        checks.equal(listed()[:2], (True, False), "`submitted` alone names the cards")
+        run.set(submitted=None)
+        checks.equal(listed(), (False, True, True), "with neither, no collect is offered and the claim is named")
+        checks.equal(refusal_of_collect(run.directory.name), ("nothing_to_collect", 0), "and a collect is refused")
+        _release_claims()
+        checks.equal(listed(), (False, True, False), "after the release, no claim is named")
 
     with isolated_home(), _other_process() as other:
         _cut_off_run()
@@ -9667,7 +9703,9 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
             (row()["collectable"], row()["answers_pending"], row()["saved_answers"]), (False, False, 1),
             "answers saved and a claim still holding an unconfirmed card: no collect, one answer saved",
         )
+        checks.equal(row().get("claim_held"), True, "and the cut-off run says that a claim holds the card")
         _release_claims()
+        checks.equal(row().get("claim_held"), False, "the released unconfirmed card is held by no claim")
         checks.equal(
             (row()["collectable"], row()["answers_pending"]), (True, False),
             "after the release, a collect finishes the run",

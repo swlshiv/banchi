@@ -1862,7 +1862,10 @@ test('a box the send could not start is named, not swallowed', async ({ page }) 
 
 const CUT_OFF = { phase: 'identify', collected: false, batch_ids: ['msgbatch_x'], live: false, pid: null, usage: {} }
 
-test('a run sent and not collected offers Collect, which never presses a new read', async ({ page }) => {
+for (const [left, said] of [
+  [1, '1 card of this run was not read and went back to waiting.'],
+  [3, '3 cards of this run were not read and went back to waiting.'],
+] as const) test(`a run sent and not collected offers Collect, which never presses a new read, ${left} left unread`, async ({ page }) => {
   const wire = await open(page, { runs: [runRow(CUT_OFF)], detail: CUT_OFF })
   const asked: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) => {
@@ -1871,9 +1874,9 @@ test('a run sent and not collected offers Collect, which never presses a new rea
     const child = { run, path: `/tmp/runs/${run}`, pid: 999, selection: {}, scope: null, cards: 2, argv: [] }
     return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ started: [child], failed: [] }) })
   })
-  /* The collect saves 1 answer and gives 2 cards back with none. */
+  /* The collect saves 1 answer and gives the other cards back with none. */
   await liveDetail(page, () =>
-    asked.length === 0 ? CUT_OFF : { collected: true, phase: 'join', saved_answers: 1, left_waiting: 2 },
+    asked.length === 0 ? CUT_OFF : { collected: true, phase: 'join', saved_answers: 1, left_waiting: left },
   )
   await openRun(page)
   const panel = page.locator('.runs-detail-panel')
@@ -1882,14 +1885,13 @@ test('a run sent and not collected offers Collect, which never presses a new rea
   await collect.click()
   await expect.poll(() => asked, { message: 'Collect asks for this run to be collected' }).toEqual(['POST'])
   expect(wire.filter((row) => row.path === '/pipeline/identify' && row.method === 'POST')).toEqual([])
-  const left = '2 cards of this run got no answer and went back to waiting.'
   await expect(
-    panel.getByText(`The answers for 1 card are saved. Nothing new was sent. ${left}`).filter({ visible: true }),
+    panel.getByText(`The answers for 1 card are saved. Nothing new was sent. ${said}`).filter({ visible: true }),
   ).toHaveCount(1)
   await page.reload()
   await openRun(page)
   const step = await identifyStep(page)
-  await expect(step.getByText(left, { exact: true }).filter({ visible: true })).toHaveCount(1)
+  await expect(step.getByText(said, { exact: true }).filter({ visible: true })).toHaveCount(1)
 })
 
 for (const [name, state] of [
@@ -1939,12 +1941,71 @@ for (const state of [
     says: /Still waiting after/,
     collect: 'busy',
   },
-  { name: 'expired', over: { answers_expired: true }, says: /These cards were sent more than 29 days ago/, collect: 'hidden' },
   {
-    name: 'expired with one card',
-    over: { answers_expired: true, batched: 1 },
-    says: /This card was sent more than 29 days ago, and its answer is no longer kept\. Release it above, then identify it again\./,
+    name: 'offer with a released unconfirmed card',
+    over: { unconfirmed: 1, claim_held: false },
+    says: /costs nothing more\. The send for 1 card was not confirmed\. It is waiting again and may be billed\./,
+    collect: 'ready',
+  },
+  {
+    name: 'offer with an unconfirmed card still held',
+    over: { unconfirmed: 3, claim_held: true },
+    says: /costs nothing more\. The send for 3 cards was not confirmed, so they may be billed too\./,
+    collect: 'ready',
+  },
+  {
+    name: 'finish with three released cards',
+    over: { answers_pending: false, unconfirmed: 3, claim_held: false },
+    says: /Collect Answers finishes this run\. .*The send for 3 cards was not confirmed\. They are waiting again and may be billed\./,
+    collect: 'ready',
+  },
+  {
+    name: 'stopped with a released card',
+    over: { collect_stopped: true, unconfirmed: 1, claim_held: false },
+    says: /Press Collect Answers again\. The send for 1 card was not confirmed\. It is waiting again and may be billed\./,
+    collect: 'ready',
+  },
+  {
+    name: 'expired with cards held',
+    over: { answers_expired: true, claim_held: true },
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. Release them above, then identify them again\.$/,
     collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with nothing held',
+    over: { answers_expired: true, claim_held: false },
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. Identify them again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'expired with one card held',
+    over: { answers_expired: true, batched: 1, claim_held: true },
+    says: /^This card was sent more than 29 days ago, and its answer is no longer kept\. Release it above, then identify it again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with one card and nothing held',
+    over: { answers_expired: true, batched: 1, claim_held: false },
+    says: /^This card was sent more than 29 days ago, and its answer is no longer kept\. Identify it again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'no card list with cards held',
+    over: { no_card_list: true, claim_held: true, collectable: false },
+    says: /^This run did not record which cards it sent, so its answers cannot be collected here\. Release them above, then identify them again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'no card list with nothing held',
+    over: { no_card_list: true, claim_held: false, collectable: false },
+    says: /^This run did not record which cards it sent, so its answers cannot be collected here\. Identify them again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
   },
   { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
 ] as const) {
@@ -1958,6 +2019,15 @@ for (const state of [
     if (state.collect === 'hidden') await expect(collect).toHaveCount(0)
     else if (state.collect === 'busy') await expect(collect).toBeDisabled()
     else await expect(collect).toBeEnabled()
+    if (!('again' in state)) return
+    const again = panel.getByRole('button', { name: 'Identify Again' })
+    if (state.again === 'disabled') {
+      await expect(again).toBeDisabled()
+    } else {
+      await expect(panel.getByText(/Release (it|them) above/).filter({ visible: true })).toHaveCount(0)
+      await again.click()
+      await expect(page.locator('.runs-composer')).toBeVisible()
+    }
   })
 }
 
@@ -2052,17 +2122,22 @@ test('a send still going on the Mac is not called unconfirmed, and Identify Agai
   await expect.soft(panel.getByRole('button', { name: 'Identify Again' })).toBeDisabled()
 })
 
-test('the Collected row counts the answers saved, not the cards claimed', async ({ page }) => {
-  const claim = { ...claimRow({ run: runRow().run, cards: 8, holder_alive: true }), collecting: true }
+for (const at of [
+  { cards: 1, saved: 1, row: '1 card', during: 'Its card stays', after: 'this card is' },
+  { cards: 3, saved: 2, row: '3 cards', during: 'Its cards stay', after: 'these cards are' },
+]) test(`the Collected row counts the answers saved, not the cards claimed, ${at.row} claimed`, async ({ page }) => {
+  const claim = { ...claimRow({ run: runRow().run, cards: at.cards, holder_alive: true }), collecting: true }
   await open(page, { claims: [claim] })
   let answer = () => {}
   const held = new Promise<void>((resolve) => (answer = resolve))
   await liveDetail(page, async () => {
     await held
-    return { collected: true, phase: 'join', saved_answers: 5 }
+    return { collected: true, phase: 'join', saved_answers: at.saved }
   })
   const row = page.locator('.claims-row')
-  await expect(row).toContainText('8 cards')
+  const notice = page.locator('.claims .bn-notice')
+  await expect(row).toContainText(at.row)
+  await expect.soft(notice).toContainText(`This send is being collected. ${at.during} held until collecting is done.`)
   const places = /3\/[123]\b/
   await expect(row, 'a send that is still held lists its places').toContainText(places)
   await page.route(/\/pipeline\/submissions$/, (route) =>
@@ -2074,11 +2149,12 @@ test('the Collected row counts the answers saved, not the cards claimed', async 
   )
   /* The claims poll is eight seconds apart. */
   await expect(row).toContainText('Collected', { timeout: 20_000 })
+  await expect.soft(notice).toContainText(`Collecting is done, so ${at.after} no longer held.`)
   await expect(row, 'no count is shown before the saved count is read').not.toContainText(/\d+ cards?\b/)
   /* A claim can hold places that got no answer, so a collected row names none. */
   await expect(row).not.toContainText(places)
   answer()
-  await expect(row).toContainText('5 cards')
+  await expect(row).toContainText(`${at.saved} card`)
   await expect(row).not.toContainText(places)
 })
 
