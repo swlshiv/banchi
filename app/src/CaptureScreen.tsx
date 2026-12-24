@@ -359,6 +359,7 @@ function retireLabel(shot: Shot, card: CardSummary, by: 0 | -1): Shot {
  *  takes the new section numbers at the write, so a failed read leaves no old one to draw or to compare. */
 function sectionsMoved(shots: Shot[], box: number, first: number, by: 1 | -1): Shot[] {
   return shots.map((shot) => {
+    if (shot) return shot
     const { section } = shot.card
     if (shot.card.box !== box || section === null || section < first) return shot
     return retireLabel(shot, { ...shot.card, section: section + by }, 0)
@@ -4462,7 +4463,6 @@ export function CaptureScreen() {
           if (updated === undefined || updated.capture_id !== shot.card.capture_id) return shot
           return {
             ...shot,
-            cardNo: null,
             card: {
               ...shot.card,
               label: updated.label,
@@ -4594,7 +4594,6 @@ export function CaptureScreen() {
                 if (shot.card.box !== target.box || shot.card.index <= target.index) return shot
                 const slid = { ...shot.card, index: shot.card.index - 1, key: `${shot.card.box}/${shot.card.index - 1}` }
                 // A card number counts inside its own section, so another section's label still holds.
-                if (shot.card.section !== gone?.card.section) return { ...shot, card: slid }
                 // Its own section: the number drops by one until the read below brings the store's words.
                 return retireLabel(shot, slid, -1)
               })
