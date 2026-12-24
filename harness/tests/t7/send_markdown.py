@@ -8478,9 +8478,18 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             for row in send_routes.do_sends().get("markdown_outcomes") or []
         ]
 
-    def publish_and_check(directory: Path) -> None:
-        """Send, move both clocks past the wait and run the check, with TCGplayer still at the old price."""
+    def named() -> list:
+        return [
+            (row["stamp"], [card["sku"] for card in row["unchanged"]], [card["sku"] for card in row["left_rows"]])
+            for row in send_routes.do_sends().get("markdown_outcomes") or []
+        ]
+
+    def publish_and_check(directory: Path, portal: Optional[dict] = None, then: Optional[bytes] = None) -> None:
+        """Send, move both clocks past the wait and run the check, with TCGplayer still at the old price, or
+        holding `then` from after the send."""
         send_routes.do_markdown_send(directory.name, {"confirm": True})
+        if portal is not None:
+            portal["live"] = then
         record = pipeline_routes._read_push(directory) or {}
         record["published_at"] = "2000-01-01T00:00:00+00:00"
         record["check_after"] = "2000-01-01T00:00:00+00:00"
@@ -8589,6 +8598,44 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
         later = _markdown_dir(home, "20260924-164000", "18.00")
         send_routes.do_markdown_send(later.name, {"confirm": True})
         checks.equal(listed(), [], "A CARD SENT AGAIN SINCE IS DROPPED from the older result")
+
+    # -------------------------- a card a press left out, or left unchanged, then sent by a later press
+    none_of_them = {DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0}
+    with _case(checks, "a left-out card sent by a later press is not named"), send_portal() as portal, synced_home() as home:
+        first = _markdown_dir(home, "20260924-163100", extra={DUNSPARCE_SKU: "3.00", DUNSPARCE_REVERSE_SKU: "3.00"})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, **none_of_them})
+        publish_and_check(first, portal, _live_export_priced({ARTICUNO_SKU: 1, **none_of_them}, {ARTICUNO_SKU: "19.99"}))
+        checks.equal(
+            named(),
+            [(first.name, [], [DUNSPARCE_SKU, DUNSPARCE_REVERSE_SKU])],
+            "the result names both cards the press left out",
+        )
+        for stamp, sku, stays, says in (
+            ("20260924-163200", DUNSPARCE_SKU, [(first.name, [], [DUNSPARCE_REVERSE_SKU])],
+             "A LEFT-OUT CARD SENT SINCE IS NOT NAMED, and the card no later press sent stays named"),
+            ("20260924-163300", DUNSPARCE_REVERSE_SKU, [],
+             "A RESULT WITH NO CARD LEFT TO NAME IS GONE"),
+        ):
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, sku: 1})
+            send_routes.do_markdown_send(_markdown_dir(home, stamp, extra={sku: "3.00"}).name, {"confirm": True})
+            checks.equal(named(), stays, says)
+
+    with _case(checks, "an unchanged price sent again leaves the left-out card named"), send_portal() as portal, synced_home() as home:
+        first = _markdown_dir(home, "20260924-163400", extra={DUNSPARCE_SKU: "3.00"})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0})
+        publish_and_check(first)
+        checks.equal(
+            named(),
+            [(first.name, [ARTICUNO_SKU], [DUNSPARCE_SKU])],
+            "the result names the unchanged price and the left-out card",
+        )
+        later = _markdown_dir(home, "20260924-163500", "18.00")
+        send_routes.do_markdown_send(later.name, {"confirm": True})
+        checks.equal(
+            named(),
+            [(first.name, [], [DUNSPARCE_SKU])],
+            "THE LEFT-OUT CARD IS STILL NAMED once the unchanged price is priced again",
+        )
 
     # ------------------------------------- a refused price change whose rollback fails too
     with _case(checks, "a refused price change whose rollback fails"), send_portal() as portal, synced_home() as home:

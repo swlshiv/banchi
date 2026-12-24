@@ -2557,11 +2557,13 @@ const refreshEnded = (state: string, note: Record<string, unknown>) => ({ state,
 
 for (const run of [
   { what: 'was skipped', status: refreshEnded('failed', { skipped: { at: 1, message: SKIP_SAYS }, steps: OLDER_STEPS }), says: SKIP_SAYS },
-  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The live listings could not be read.' },
+  /* `own`: the app found this itself, so the sentence is in the open and nothing is put down to the server. */
+  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The server restarted during the read.', own: true },
   {
     what: 'is still running when the wait ends',
     status: { state: 'running', step: 'listings', done: 0, total: 1, note: { steps: OLDER_STEPS } },
     says: 'The live listings are still being read. Try again in a minute.',
+    own: true,
   },
 ]) {
   test(`a live read that ${run.what} hands on no file from an earlier run`, async ({ page }) => {
@@ -2575,6 +2577,8 @@ for (const run of [
     const reads = await stubRead(page, run.status)
     await page.getByRole('button', { name: 'Read Again' }).click()
     await expect.poll(() => outsideList(page), { message: 'the screen says why nothing was read', timeout: 90_000 }).toContain(run.says)
+    if (run.own) await expect(page.getByText(run.says).first(), 'the sentence is in the open').toBeVisible()
+    expect((await outsideList(page)).includes('What the server said'), 'whether the words are put down to the server').toBe(!run.own)
     expect(reads, 'no read is made of the older file').toEqual([])
   })
 }
@@ -2869,6 +2873,33 @@ test('check results for two reads count every card not sent once, and list each 
   await expect(zapdos.locator('.send-figure')).toHaveText('priced after this read, $25.00 kept')
   await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })).toBeVisible()
 })
+
+/* ONE RESULT OR TWO, the unchanged price and the left-out card are both counted and both listed. The newer of two names
+   Moltres as left out, so the older one's unchanged row for it is not counted again. */
+const BOTH_ZAPDOS = { sku: '999999', name: 'Zapdos ex - 202/165', live: '11.60', was: '11.60', sent: '12.00' }
+const LEFT_MOLTRES = { sku: '999998', name: 'Moltres ex - 201/165', why: 'not_live' }
+for (const held of [
+  { what: 'one result', outcomes: [{ ...stayedResult(STAMP, [LEFT_MOLTRES]), unchanged: [BOTH_ZAPDOS] }] },
+  {
+    what: 'a newer left-out result beside an older unchanged one',
+    outcomes: [
+      stayedResult(STAMP, [LEFT_MOLTRES]),
+      { ...checked('11.60', '11.60'), stamp: OTHER, unchanged: [BOTH_ZAPDOS, { ...BOTH_ZAPDOS, sku: LEFT_MOLTRES.sku, name: LEFT_MOLTRES.name }] },
+    ],
+  },
+]) {
+  test(`${held.what} counts and lists an unchanged price and a left-out card`, async ({ page }) => {
+    await open(page, { route: '/#/pricing', sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: held.outcomes }) })
+    await expect.poll(() => outsideList(page), { message: 'both cards are counted' }).toContain(
+      'Zapdos ex - 202/165 did not change, still $11.60. 1 card was not sent.',
+    )
+    await page.getByRole('button', { name: 'Show 2 Cards' }).click()
+    await expect(page.locator('.send-names li', { hasText: 'Zapdos ex - 202/165' }).locator('.send-figure')).toHaveText('still $11.60')
+    const moltres = page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })
+    await expect(moltres, 'the card two results name is listed once').toHaveCount(1)
+    await expect(moltres.locator('.send-figure'), 'with the newer reason').toHaveText('no copy is live now')
+  })
+}
 
 test('a read from an earlier day still shows another read\u2019s warning', async ({ page }) => {
   await open(page, {
