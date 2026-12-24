@@ -1085,7 +1085,7 @@ export function useWalkShorts(
       of: shortfall,
       cards: (shortfall ?? []).map((one) => ({
         sku: one.sku,
-        short: Math.max(0, one.short - owedInAll(one.for.filter((ref) => shippedOwing(ordersByKey.get(ref.key))))),
+        short: Math.max(0, one.short - 0),
         orders: counts.get(one.sku)?.notInBoxes ?? 0,
       })),
     }
@@ -1097,7 +1097,7 @@ export function useWalkShorts(
         cards.map(({ sku, short, orders }) => {
           const now = counts.get(sku)
           const most = now === undefined ? 0 : now.notInBoxes < orders ? now.notInBoxes : now.toPick + now.notInBoxes
-          return [sku, Math.min(short, most)] as const
+          return [sku, short] as const
         }),
       ),
     [cards, counts],
