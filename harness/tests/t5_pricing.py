@@ -289,6 +289,16 @@ def _suggest_checks(c: Checks) -> None:
         "a sale stamped with a time counts by its date: 40 days since the sale, unsold fires",
         crash or f"fired: {hit!r}",
     )
+    # 19:30 Central, 14 days before TODAY, is already the next day in UTC (13 days before).
+    evening = _ago(13) + "T00:30:00+00:00"
+    for field_name in ("first_seen_live", "last_sold_at"):
+        over = {"first_seen_live": _ago(60), "asking": Decimal("11.50"), field_name: evening}
+        hit, crash = attempt(lambda over=over: suggest.fired(_listing(**over), TODAY))
+        c.ok(
+            crash == "" and hit == ["unsold"],
+            f"{field_name} at 19:30 Central counts as that Central day: 14 days, unsold fires",
+            crash or f"fired: {hit!r}",
+        )
 
     # --- a live listing with no asking price (sections 3 and 4b) -----------------------------
     # A live listing can carry no asking price. The rule's price must not be compared to None.

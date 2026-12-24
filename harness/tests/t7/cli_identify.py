@@ -20,6 +20,7 @@ import threading
 import time
 
 from contextlib import contextmanager, suppress
+from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 from pathlib import Path
@@ -39,6 +40,8 @@ from server import capture_server, pipeline_routes, ports, send_routes
 from store import db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
+    EVENING,
+    clock_at,
     CANDIDATES,
     FIXTURE_EXPORT,
     card_photo,
@@ -4209,6 +4212,21 @@ def check_run_same_second_as_box(checks: Checks) -> None:
         run_dir.write_identifications(identifications_for(cards))
         export = write_export(run_dir.path("export.csv"))
         command(checks, "join", str(run_dir.directory), "--export", str(export))
+
+
+def check_run_folder_named_by_central_day(checks: Checks) -> None:
+    """A run's folder is named by the US Central day it started on. A folder that exists keeps its name."""
+    with tempfile.TemporaryDirectory() as tmp:
+        kept = Path(tmp) / "2026-10-28-box-01"
+        kept.mkdir()
+        with clock_at(EVENING - timedelta(hours=7), runs):
+            by_day = runs.create("box", root=tmp).directory.name
+        with clock_at(EVENING, runs):
+            by_evening = runs.create("box", root=tmp).directory.name
+        checks.equal(by_day, "2026-10-27-box-01", "a run started at 12:30 Central is named for that day")
+        checks.equal(by_evening, "2026-10-27-box-02",
+                     "a run started at 19:30 Central is named for that day too, never tomorrow")
+        checks.ok(kept.is_dir(), "a folder that was already there keeps its name")
 
 
 def check_box_true_index(checks: Checks) -> None:
@@ -8586,6 +8604,7 @@ CHECKS = (
     check_identify_preflight_stage,
     check_identify_dry_run_is_cheap_and_never_under,
     check_run_and_preview_share_locate_card,
+    check_run_folder_named_by_central_day,
     check_review_stand_down,
     check_review_catalog,
     check_correct_answer,

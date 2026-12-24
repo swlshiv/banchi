@@ -12,13 +12,12 @@ import json
 import hashlib
 import re
 
-from datetime import timedelta
 from typing import Optional
 from harness.tests import Checks
 from cli import requeue, resolve, runs
 from pipeline import corpus, join, tcgcsv
 from server import capture_server
-from store import clock, files, master, photos, queues
+from store import files, master, photos, queues
 # `orders` is already `pipeline.orders` above. The store's ledger is a DIFFERENT module
 # — the resolver computes and stores nothing, this one persists — so it takes an alias
 # rather than shadowing the name half this file's order cases are written against.
@@ -37,6 +36,7 @@ from harness.tests.t7.common import (
     back_of,
     capture_named,
     capture_payload,
+    central_days_ago,
     cid_at,
     command,
     corrupt_history,
@@ -4982,7 +4982,7 @@ def check_reopen_same_session_counts(checks: Checks) -> None:
 def _queued_days_ago(days: int) -> str:
     """The `first_seen` of a card queued `days` ago, by the store's own Central calendar: a UTC day is
     already tomorrow here from 18:00 or 19:00 on, and an age then reads one day short."""
-    return (clock.central_day(clock.now()) - timedelta(days=days)).isoformat()
+    return central_days_ago(days).isoformat()
 
 
 def _queue_counts(text: str) -> dict:

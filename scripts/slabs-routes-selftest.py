@@ -1528,7 +1528,7 @@ ROUTE_CASES = (
     case_money_and_dates, case_sale_merge, case_two_slabs, case_list, case_detail, case_http,
     case_overlap, case_no_sale_ladder, case_latch_restart,
     case_remove, case_remove_one_write, case_remove_undo, case_remove_unknown, case_remove_busy,
-    case_restore, case_added_day_snapshot,
+    case_restore, case_added_day_snapshot, case_today_is_the_central_day,
 )
 
 
@@ -1598,6 +1598,14 @@ def run(case, *args) -> None:
             case(*args)
     except Exception:
         ok(False, f"{case.__name__} ran to the end", traceback.format_exc()[-900:])
+
+
+def case_today_is_the_central_day(routes):
+    """the day a snapshot belongs to is the US Central day, whatever zone this machine is set to"""
+    from harness.tests.t7.common import EVENING, clock_at
+
+    with clock_at(EVENING, routes):
+        same("at 19:30 Central an add still belongs to that day", routes.TODAY(), "2026-10-27")
 
 
 def main() -> int:

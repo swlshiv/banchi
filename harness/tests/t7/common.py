@@ -27,7 +27,9 @@ import urllib.parse
 import urllib.request
 
 from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Dict, Optional, Tuple
 from unittest import mock
 from harness.tests import Checks
@@ -242,6 +244,61 @@ def tree_digest(root) -> Dict[str, str]:
         else:
             digest[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return digest
+
+
+def central_days_ago(days: int) -> date:
+    """The US Central day `days` before today's. A UTC day is already tomorrow there in the evening."""
+    return clock.central_day(clock.now()) - timedelta(days=days)
+
+
+#: 19:30 US Central on 2026-10-27, when the UTC day is already the 28th.
+EVENING = datetime(2026, 10, 28, 0, 30, tzinfo=timezone.utc)
+
+
+@contextmanager
+def clock_at(moment: datetime, *modules):
+    """Hold `store/clock` and each of `modules` at `moment`, on a machine whose own zone is UTC.
+
+    A module's `datetime` (the class or the stdlib module) and `date` are swapped too, so code that
+    reads them straight stands at the same instant as code that reads `store/clock`."""
+    utc = moment.astimezone(timezone.utc)
+
+    class Stopped(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return utc.astimezone(tz) if tz else utc.replace(tzinfo=None)
+
+        @classmethod
+        def utcnow(cls):
+            return utc.replace(tzinfo=None)
+
+        @classmethod
+        def today(cls):
+            return utc.replace(tzinfo=None)
+
+    class StoppedDate(date):
+        @classmethod
+        def today(cls):
+            return utc.date()
+
+    patches = [mock.patch.object(clock, "datetime", Stopped),
+               mock.patch.object(clock, "_current", lambda: utc.replace(microsecond=0))]
+    for module in modules:
+        held = getattr(module, "datetime", None)
+        if isinstance(held, ModuleType):
+            held = SimpleNamespace(datetime=Stopped, date=StoppedDate, timezone=timezone, timedelta=timedelta)
+        else:
+            held = Stopped
+        patches.append(mock.patch.object(module, "datetime", held, create=True))
+        if isinstance(getattr(module, "date", None), type):
+            patches.append(mock.patch.object(module, "date", StoppedDate))
+    for patch in patches:
+        patch.start()
+    try:
+        yield
+    finally:
+        for patch in reversed(patches):
+            patch.stop()
 
 
 @contextmanager
