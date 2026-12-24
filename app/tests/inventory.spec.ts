@@ -2970,9 +2970,9 @@ for (const theme of ['light', 'dark'] as const) {
       expect(last!.width, 'Master set spans the whole row').toBeGreaterThan(first!.width * 1.5)
     })
 
-    for (const [answer, take] of [
-      ['sent', ACCEPTED],
-      ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }],
+    for (const [answer, take, says] of [
+      ['sent', ACCEPTED, 'TCGplayer accepted: 2 copies'],
+      ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }, 'TCGplayer did not take it'],
     ] as const) {
       test(`the receipt's toast and its Undo keep still through offer, a held press, and ${answer}, at ${width} in ${theme}`, async ({
         page,
@@ -3004,9 +3004,8 @@ for (const theme of ['light', 'dark'] as const) {
         const busy = [await toast.boundingBox(), await toast.getByRole('button', { name: 'Undo' }).boundingBox()]
 
         release()
-        await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText(
-          answer === 'sent' ? 'TCGplayer accepted: 2 copies' : 'TCGplayer did not take it',
-        )
+        await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText(says)
+        if (answer === 'failed') await expect(toast.getByRole('button', { name: 'Try again' })).toBeVisible()
         await settleMotion(page)
         const answered = [await toast.boundingBox(), await toast.getByRole('button', { name: 'Undo' }).boundingBox()]
 
@@ -8334,6 +8333,22 @@ test('a SKU the run never priced draws its store reading in the band', async ({ 
   /* SCOPE FIRST: 2/4, Eiscue, SKU 8937371, is a card whose run snapshot is null. */
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937371')
   await expect(bandMarket(page)).toHaveText('$1.10')
+})
+
+test('a card with a SKU and no run draws the store\'s held market price in the band', async ({ page }) => {
+  const noRun: Cards = { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }
+  /* $7.31 is in no run table, so only the store's held price for the SKU can draw it. */
+  await page.route(/\/pipeline\/price-facts/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sku: '8937370', name: null, at: null, through: null, prices: { market: '7.31', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+    }),
+  )
+  await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
+  /* SCOPE FIRST: the card on screen is 2/1, SKU 8937370, and no run has read it. */
+  await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+  await expect(bandMarket(page)).toHaveText('$7.31')
 })
 
 test("the band's figure is labelled Market, and the Details row names its figure At capture", async ({

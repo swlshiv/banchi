@@ -32,10 +32,10 @@ import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, ServerSaid } from './kit'
-import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
+import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, noSavedSignIn, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
+import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
 import { fetchOrderBatch } from './orderBatch'
 import { UnreadOrders } from './Orders'
 import type { Failure } from './server'
@@ -130,6 +130,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
       return 'Not yet. Banchi checks TCGplayer first.'
     case 'write_refused':
       return 'The file could not be written, so nothing was sent.'
+    case PRICES_LOST_CODE:
+      return PRICES_LOST_LINE
     case 'runs_required':
       return 'No cards are picked, so nothing was sent.'
     case 'too_many_runs':
@@ -951,6 +953,12 @@ function WaitLine({ says, unread, failed }: { readonly says: string | null; read
       {says === null ? null : (
         <div className="send-orders send-moves">
           <span>{says}</span>
+          {/* The sign-in press is in the Add Orders sheet, which has no address of its own. */}
+          {failed !== undefined && noSavedSignIn(failed.code) ? (
+            <a className="bn-btn bn-btn-quiet bn-btn-sm" href="#/orders">
+              Open Orders
+            </a>
+          ) : null}
           <ServerSaid code={failed?.code} detail={failed?.message} />
           {unread.length === 0 ? null : (
             <>

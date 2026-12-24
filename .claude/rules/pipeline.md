@@ -9,7 +9,7 @@ paths:
 
 `./banchi <command> --help` prints each command's flags and what it costs. `identify` costs money: run `--dry-run` first.
 The free verbs besides `join` and `emit` are `./banchi scan <capture-dir>` (code cards only), `./banchi rescue <run-dir>`,
-`./banchi prices adopt`, `./banchi readings adopt`, `./banchi archive sweep`, `./banchi queue refresh` and `./banchi reconcile`.
+`./banchi prices adopt`, `./banchi prices defaults`, `./banchi readings adopt`, `./banchi archive sweep`, `./banchi queue refresh` and `./banchi reconcile`.
 Each command's `--help` says what it writes.
 
 - **The join key is per game and normalized on both sides** (`pipeline/games.py`,
@@ -37,6 +37,9 @@ Each command's `--help` says what it writes.
 - **The pricing answer is one file, keyed by SKU** (D86, one file for the store): `pipeline/corpus.py` over
   `inventory/prices.json`. `policy.threshold` is also the floor, and the owner sets it. Its default is $0.49 (`pipeline/corpus.py:DEFAULT_CUTOFF`). `sub_threshold` also defaults to $0.49, a default and not the floor (D9, threshold and floor).
   `banchi prices adopt` migrates legacy run files. `join` and `emit` refuse over an unadopted one.
+  They also refuse over a store that has priced before and has no `prices.json` (`cli/cmd_prices.py` `lost_prices`), and so
+  do `reprice apply`, a send and the pricing screen's read, save, clear and restore. Priced before is a posted price, copies
+  sent or staged, or a card with a SKU. Restore the file, or accept default settings with `banchi prices defaults --write`.
 - **The free reader sets itself up** (D301, stock photos are hotlinked, never mirrored). `match prepare` downloads the pinned model file
   and reads each stock photo once, and `serve` starts it whenever the store holds a card from an unread set (never with the runtime missing). Env `BANCHI_AUTO_SETUP=on`
   forces auto-start. Unset, it is refused when `CI` or `BANCHI_HARNESS` is set (`make harness` sets it) and in a linked worktree.

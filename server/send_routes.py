@@ -83,7 +83,7 @@ from typing import Any, Callable, Dict, Iterator, List, NamedTuple, NoReturn, Op
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cli import cmd_emit, cmd_reprice, resolve, runs  # noqa: E402
+from cli import cmd_emit, cmd_prices, cmd_reprice, resolve, runs  # noqa: E402
 from pipeline import corpus, decisions, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
 from server import tcg_session  # noqa: E402
@@ -515,7 +515,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     and `Snapshot.removed` is the copies held as the owner's hand removal. THE ONE HOME of the
     figure: `_judge` reads it for the screen, and for the Take Back press inside its store write;
     `_hold_removed` writes `removed` to the listing. None when it cannot judge, and the stored
-    figures stand.
+    figures stand. The shipped copies are still named then (`_shipped_unjudged`).
 
     outstanding = min(sent and still on the shelf, shelf unsold) - open-order copies -
     shipped copies with no pull, and gap = max(0, outstanding - live now), per SKU across every
@@ -631,24 +631,30 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     return cache[sku]
 
 
-def _shipped_taken_back(sku: str, reading: Reading) -> Dict[str, List[Tuple[Any, int]]]:
-    """`Snapshot.shipped` for a SKU whose every sent copy was taken back. No receipt counts it out,
-    so there is no snapshot, and an order shipped with no pull is still unmarked: named on the newest
-    of those receipts, from the oldest press of them. Empty while any receipt counts the SKU."""
+def _shipped_unjudged(stamp: str, sku: str, reading: Reading) -> List[Tuple[Any, int]]:
+    """`Snapshot.shipped` for one receipt where there is no snapshot of this SKU: a newer send is
+    still in its wait, no reading is a basis, or every sent copy was taken back. An order shipped
+    with no pull is still unmarked, so one checked receipt names it, picked as `_sku_snapshot`
+    picks, from the oldest press that counts. With no shortfall to judge, every such order is
+    named. Empty for any other receipt, so the ledger is walked once for a SKU."""
     receipts, store, _ = reading
     carriers = [
-        (stamp, record)
-        for stamp, record in receipts
+        (name, record)
+        for name, record in receipts
         if not record.get("failure") and int((record.get("copies") or {}).get(sku, 0)) > 0
     ]
-    if any(_kept(record, sku) > 0 for _, record in carriers):
-        return {}
-    gone = [(stamp, record) for stamp, record in carriers if record.get("check") is not None]
-    if not gone:
-        return {}
-    pressed = _pressed_at(*gone[-1])  # `receipts` is newest press first
-    shipped = store.ledger.shipped_unpulled(sku, pressed, _sold_cards(store.inventory, sku, pressed))
-    return {gone[0][0]: shipped}
+    counting = [(name, record) for name, record in carriers if _kept(record, sku) > 0]
+    checked = [(name, record) for name, record in carriers if record.get("check") is not None and _take_back_ready(record)]
+    if not checked:
+        return []
+    still = [(name, record) for name, record in checked if _kept(record, sku) > 0]
+    namers = [(name, record) for name, record in still if not record.get("taken_back_at")] or still or checked
+    if max(namers, key=lambda item: (_tier(item[1]), _press_order(*item)))[0] != stamp:
+        return []
+    # A TAKE BACK MARKS NO ORDER: where no checked send still counts a copy, the ones taken back are counted from too.
+    since = counting if still else counting + checked
+    pressed = _pressed_at(*min(since, key=lambda item: _press_order(*item)))
+    return store.ledger.shipped_unpulled(sku, pressed, _sold_cards(store.inventory, sku, pressed))
 
 
 def _shipped_rows(stamp: str, record: dict, reading: Reading) -> Tuple[dict, ...]:
@@ -659,8 +665,8 @@ def _shipped_rows(stamp: str, record: dict, reading: Reading) -> Tuple[dict, ...
         if int(count) <= 0:
             continue
         snapshot = _sku_snapshot(sku, reading)
-        named = _shipped_taken_back(sku, reading) if snapshot is None else snapshot.shipped
-        for order, copies in named.get(stamp, ()):
+        named = _shipped_unjudged(stamp, sku, reading) if snapshot is None else snapshot.shipped.get(stamp, ())
+        for order, copies in named:
             line = order.line_for(sku)
             row = orders.setdefault(order.key, {"key": order.key, "buyer": order.buyer, "names": [], "copies": 0})
             row["names"].append((record.get("names") or {}).get(sku) or (line.name if line else None) or sku)
@@ -1820,6 +1826,7 @@ def _write_and_send(
         # directory is its scratch and goes with it; no receipt is left for a press that sent
         # nothing.
         shutil.rmtree(directory, ignore_errors=True)
+        pipeline_routes._refuse_lost_prices()  # by its own name, never "the file was not written"
         # A PRESS WHOSE ONLY PRICES MOVED AT TCGPLAYER COUNTED NOTHING: `emit` left those cards out
         # (`live_moved`), so the refusal names them and carries them as data for the resend offer.
         moved_live = [
@@ -3628,6 +3635,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "A take-off of this card is already on its way to TCGplayer. Nothing was sent again; "
             "the live check says when it landed.",
         )
+    # A LOST prices.json DOES NOT STOP A TAKE-OFF: its price is the live export's and it releases no
+    # hold, while a refusal would leave the card just retired on sale.
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
@@ -3700,6 +3709,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
             writable.postings.record(
                 sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price
             )
+            # A new store gets its file here. A lost one gets none, so it stays refused elsewhere.
+            cmd_prices.start_new_store_prices_file()
     except Exception:
         shutil.rmtree(directory, ignore_errors=True)
         raise

@@ -200,16 +200,15 @@ function sellerKeySays(code: string | undefined, refused: 'check' | 'fetch'): st
   }
 }
 
+/** An orders fetch that found no usable saved sign-in. The press that fixes it is on Orders. */
+export const noSavedSignIn = (code: string): boolean => code === 'order_cookie_missing' || code === 'order_cookie_malformed'
+
 /** Why an orders fetch stopped where another press cannot fix it, and what to fix. Null where a
  *  second press may pass. */
 export function fetchStoppedSays(code: string): string | null {
-  switch (code) {
-    case 'order_cookie_missing':
-    case 'order_cookie_malformed':
-      return `No usable TCGplayer sign-in is saved, so no orders were fetched. Press ${ACT} under Add Orders on Orders.`
-    default:
-      return sellerKeySays(code, 'fetch')
-  }
+  return noSavedSignIn(code)
+    ? `No usable TCGplayer sign-in is saved, so no orders were fetched. Press ${ACT} under Add Orders on Orders.`
+    : sellerKeySays(code, 'fetch')
 }
 
 /* A confirmed save says where it came from. An unconfirmed one says what to fix: the seller key, where
