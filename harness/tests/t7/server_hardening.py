@@ -1401,7 +1401,8 @@ def check_a_full_disk_is_named(checks: Checks) -> None:
 
 
 def check_damaged_file_messages_name_the_restore(checks: Checks) -> None:
-    """Every message that says to restore a damaged file from a backup names `make restore`."""
+    """Every message that says to restore a damaged file from a backup names `make restore` and says
+    what goes back with it. One that offers the default price settings says what they drop."""
     checks.note("")
     checks.note("DAMAGED FILE — the message names the restore command")
 
@@ -1431,6 +1432,15 @@ def check_damaged_file_messages_name_the_restore(checks: Checks) -> None:
             ),
         ):
             checks.ok("make restore" in message, f"{label}: the message names make restore", message)
+            checks.ok(
+                "the whole store goes back to that backup" in message and "newer store is kept aside" in message,
+                f"{label}: the message says the whole store goes back and the newer one is kept", message,
+            )
+            if "prices defaults" in message:
+                checks.ok(
+                    "drops every typed price and releases every card you keep off TCGplayer" in message,
+                    f"{label}: the message says what the defaults drop", message,
+                )
 
 
 CHECKS = (
