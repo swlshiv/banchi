@@ -31,6 +31,7 @@ import {
   neighborWords,
   placeParts,
   photoUrl,
+  type PhotoWidth,
   refreshQueues,
   retireCard,
   reviewCatalog,
@@ -73,6 +74,7 @@ import { LogWell } from './RunsLog'
 import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './Runs'
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
+import { usePhotoWidth } from './cardCrop'
 import { money } from './money'
 import { sinceText } from './dates'
 import { SearchField } from './SearchField'
@@ -1411,15 +1413,20 @@ export function ReviewQueue() {
     [current],
   )
 
+  /* The well's width says which file the card is drawn from, for it and for the look-ahead. */
+  const [well, setWell] = useState<HTMLDivElement | null>(null)
+  const photoWidth = usePhotoWidth(well)
+
   /* The next card's photograph, fetched while this one is judged (D28). One card ahead. */
   const nextPhoto = useMemo(() => {
+    if (photoWidth === null) return null
     const next = worklist[1]
     if (next === undefined) return null
     if (next.entry.box < 1 || next.entry.photo === null) return null
     /* By name when the entry carries one, exactly as `QueuePhoto` renders it, or the prefetch
        warms a URL nothing asks for. */
-    return photoUrl(next.entry.box, next.entry.index, next.entry, null, 960)
-  }, [worklist])
+    return photoUrl(next.entry.box, next.entry.index, next.entry, null, photoWidth)
+  }, [worklist, photoWidth])
 
   useEffect(() => {
     if (nextPhoto === null) return
@@ -1739,6 +1746,8 @@ export function ReviewQueue() {
             activity={activity}
             photoAbsent={photoAbsent === current.key}
             onPhotoAbsent={() => setPhotoAbsent(current.key)}
+            wellRef={setWell}
+            photoWidth={photoWidth}
             onChoose={(candidate) => answer(current, candidate)}
             onSkip={() => skip(current)}
             lookup={lookup}
@@ -2109,6 +2118,8 @@ type CardProps = {
   activity: string | null
   photoAbsent: boolean
   onPhotoAbsent: () => void
+  wellRef: (well: HTMLDivElement | null) => void
+  photoWidth: PhotoWidth | undefined | null
   onChoose: (candidate: CandidateRow) => void
   onSkip: () => void
   lookup: CatalogLookup | null
@@ -2133,6 +2144,8 @@ function Card({
   activity,
   photoAbsent,
   onPhotoAbsent,
+  wellRef,
+  photoWidth,
   onChoose,
   onSkip,
   lookup,
@@ -2169,7 +2182,7 @@ function Card({
   return (
     <section className="review-card">
       <div className="review-stage">
-        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} />
+        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} wellRef={wellRef} width={photoWidth} />
         <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason)}`}>
           {next === null ? (
             <span className="review-next-empty">Last</span>
@@ -2670,15 +2683,17 @@ function Facts({ row }: { row: Row }) {
 
 // ------------------------------------------------------------------------------ the photo
 
+type PhotoProps = { row: Row; absent: boolean; onAbsent: () => void; width: PhotoWidth | undefined | null }
+
 /* D4: the stored capture beside the rows; the card never leaves its box. Four states in one
  * reserved frame (D28) so the rows never move: loaded, loading, failed, never existed. */
-function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
+function Photo({ wellRef, ...props }: PhotoProps & { wellRef: (well: HTMLDivElement | null) => void }) {
   const { entry } = props.row
   /* THE PLACE CHIP IS THE WELL'S SIBLING, NOT ITS CHILD: over the photograph on a desk, under it
      where the column is too narrow to spare the card's lower third (F4, `.review-photoblock`). */
   return (
     <div className="review-photoblock">
-      <div className="review-frame review-well">
+      <div ref={wellRef} className="review-frame review-well">
         <PhotoContent {...props} />
       </div>
       <PositionCaption label={entry.label} box={entry.box} cid={entry.cid} place={entry.place} />
@@ -2686,7 +2701,7 @@ function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
   )
 }
 
-function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; onAbsent: () => void }) {
+function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
   const { entry } = row
   const [aim, setAim] = useState<LoupeAim | null>(null)
   const [full, setFull] = useState<{ src: string; width: number; height: number } | null>(null)
@@ -2695,8 +2710,8 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
      addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
      the slot) keeps the slot route, whose digest ETag stays honest while the box shifts.
      The card is drawn from a file of its size; the glass paints `whole`. */
-  const src = photoUrl(entry.box, entry.index, entry, null, 960)
   const whole = photoUrl(entry.box, entry.index, entry)
+  const src = width === null ? null : photoUrl(entry.box, entry.index, entry, null, width)
 
   /* The glass aims in the whole file's pixels, so it needs that file's natural size. It is read
      once the pointer is on the card, and not before: a card nobody zooms loads no large file. */
@@ -2721,7 +2736,7 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
     return <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={entry} />
   }
 
-  if (src === null) {
+  if (whole === null) {
     return (
       <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={isMovedCid(entry.cid) ? undefined : entry} />
     )
@@ -2734,7 +2749,7 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
       <img
         key={row.key}
         className="review-photo"
-        src={src}
+        src={src ?? undefined}
         alt={`The card photographed at ${entry.label}`}
         onError={onAbsent}
         draggable={false}

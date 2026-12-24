@@ -624,8 +624,8 @@ const PHOTO_CID = /^[0-9a-f]{64}(?:-[1-9][0-9]*)?$/
 export type PhotoRef = { cid?: string | null; capture_id?: string | null }
 
 /** The widths the photo routes answer (`identify/images.py` `PHOTO_WIDTHS`), for a screen of double
- *  density: 480 for a picture drawn up to 240 px wide, 960 up to 480 px. A picture that can be
- *  enlarged or read closely names none, and gets the whole file. */
+ *  density: 480 for a picture drawn up to 240 px wide, 960 up to 480 px. A picture drawn wider, and one
+ *  that can be enlarged or read closely, names none and gets the whole file. */
 export type PhotoWidth = 480 | 960
 
 /* `ref` is any row that carries the card's name and its photograph's version: pass the row.
