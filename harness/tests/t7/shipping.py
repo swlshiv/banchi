@@ -9,15 +9,19 @@ from __future__ import annotations
 import codecs
 import contextlib
 import csv
+import importlib.util
 import io
 import json
 import os
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from decimal import Decimal
 from fractions import Fraction
+from pathlib import Path
+from types import SimpleNamespace
 from harness.tests import Checks
 from cli import resolve
 from pipeline import join, pirateship, shipping
@@ -1436,7 +1440,31 @@ def check_shipping_read_saves_ship_to(checks: Checks) -> None:
         )
 
 
+def check_demo_mirror_order_day(checks: Checks) -> None:
+    """The demo mirror's shipping export writes each order's US Central day, and none where none is known."""
+    spec = importlib.util.spec_from_file_location("demo_mirror_under_test", REPO_ROOT / "scripts" / "demo-mirror.py")
+    mirror = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mirror)
+    orders = [
+        SimpleNamespace(key=number, number=number, status="Ready to Ship", buyer="A Buyer", lines=[], placed_at=at)
+        for number, at in (
+            ("1-day", "2026-10-27T17:30:00+00:00"),
+            ("2-evening", "2026-10-28T00:30:00+00:00"),
+            ("3-unknown", None),
+        )
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        mirror.write_shipping_export(Path(tmp), orders)
+        with open(Path(tmp) / "shipping-export.csv", newline="", encoding="utf-8") as handle:
+            days = {row["Order #"]: row["Order Date"] for row in csv.DictReader(handle)}
+    checks.equal(
+        days, {"1-day": "2026-10-27", "2-evening": "2026-10-27", "3-unknown": ""},
+        "an order placed at 19:30 Central is dated that day in the demo's export",
+    )
+
+
 CHECKS = (
+    check_demo_mirror_order_day,
     check_shipping_lane,
     check_shipping_routes,
     check_shipping_stamps,

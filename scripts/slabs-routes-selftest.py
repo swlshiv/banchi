@@ -24,7 +24,7 @@ never a copy bound at import). The route builds the real `pipeline.cardladder.Cl
 
     TRANSPORT  (method, url, headers, body) -> (status, bytes)     None means the client's own
     CLOCK      () -> float, SLEEP (seconds) -> None                 default time.monotonic, time.sleep
-    TODAY      () -> "YYYY-MM-DD", the day a snapshot belongs to    default: the local date
+    TODAY      () -> "YYYY-MM-DD", the day a snapshot belongs to    default: the US Central day
     the token  `envfile.get_live("CARDLADDER_REFRESH_TOKEN")`, read on every add
 
 ONE Client LIVES FOR THE PROCESS, not one per request: the pacing (8 s between callable sends) and
@@ -806,6 +806,29 @@ def case_money_and_dates(routes):
     same("a value Card Ladder did not give stays None, never 0.00",
          (row.cl_value, row.estimated_value, row.estimated_confidence), (None, None, None))
 
+    timed = new_world(routes)
+    timed.load(card(cert=CERT3, sales=[
+        raw_sale("s-eve", calendar.timegm((2026, 9, 30, 0, 30, 0)), 10),  # 19:30 Central the day before
+        raw_sale("s-bare", calendar.timegm((2026, 9, 28, 0, 0, 0)), 10),
+        raw_sale("s-east-winter", calendar.timegm((2026, 1, 15, 5, 0, 0)), 10),  # midnight Eastern
+        raw_sale("s-east-summer", calendar.timegm((2026, 7, 15, 4, 0, 0)), 10),  # midnight Eastern
+        raw_sale("s-late", calendar.timegm((2026, 1, 16, 4, 0, 0)), 10),  # 23:00 Eastern, no midnight
+        raw_sale("s-iso-eve", "2026-09-30T00:30:00Z", 10),  # the same moment as s-eve, written as text
+        raw_sale("s-iso-bare", "2026-09-30T00:00:00Z", 10),
+        raw_sale("s-iso-nozone", "2026-09-30T00:30:00", 10),
+    ]))
+    add(routes, CERT3)
+    days = {x.id: x.date for x in slabs_now().sales_for(CERT3, "psa")}
+    same("a sale time in the evening counts on its US Central day", days.get("s-eve"), "2026-09-29")
+    same("and exactly midnight UTC keeps its own date, as a bare date arrives", days.get("s-bare"), "2026-09-28")
+    same("exactly midnight US Eastern in winter keeps its own date", days.get("s-east-winter"), "2026-01-15")
+    same("exactly midnight US Eastern in summer keeps its own date", days.get("s-east-summer"), "2026-07-15")
+    same("an hour that is midnight Eastern only in summer counts by its Central day in winter",
+         days.get("s-late"), "2026-01-15")
+    same("ISO sale text with a zone counts on its US Central day, as seconds do", days.get("s-iso-eve"), "2026-09-29")
+    same("ISO text at exactly midnight UTC keeps its own date", days.get("s-iso-bare"), "2026-09-30")
+    same("ISO text with no zone keeps its written day", days.get("s-iso-nozone"), "2026-09-30")
+
 
 def case_sale_merge(routes):
     """8. a re-read sale is merged into the stored one before it is written"""
@@ -1523,12 +1546,21 @@ def case_added_day_snapshot(routes):
     same("control: no slab goes red", added_day_has_snapshot(slabs_now(), "00000000", "psa"), False)
 
 
+def case_today_is_the_central_day(routes):
+    """the day a snapshot belongs to is the US Central day, whatever zone this machine is set to"""
+    from harness.tests.home import central_clock
+
+    importlib.reload(routes)  # an earlier case's world leaves its own `TODAY` on the module
+    with central_clock("2026-10-27T19:30", routes, machine_zone="UTC"):
+        same("at 19:30 Central an add still belongs to that day", routes.TODAY(), "2026-10-27")
+
+
 ROUTE_CASES = (
     case_seams, case_add, case_grader_forms, case_refusals, case_failed_read, case_pacing,
     case_money_and_dates, case_sale_merge, case_two_slabs, case_list, case_detail, case_http,
     case_overlap, case_no_sale_ladder, case_latch_restart,
     case_remove, case_remove_one_write, case_remove_undo, case_remove_unknown, case_remove_busy,
-    case_restore, case_added_day_snapshot,
+    case_restore, case_added_day_snapshot, case_today_is_the_central_day,
 )
 
 
