@@ -4622,9 +4622,11 @@ async function restartable(page: Page) {
   let state = 'up' as Server
   const reads = { list: 0, run: 0 }
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  let listGate: Promise<void> | null = null
   await page.route(/\/status$/, (route) => (state === 'down' ? route.abort('connectionrefused') : route.fallback()))
   await page.route(/\/pipeline\/runs$/, async (route) => {
     reads.list += 1
+    await listGate
     if (state === 'down') return route.abort('connectionrefused')
     if (state === 'ended') return route.fulfill(json({ runs: [runRow()] }))
     return route.fallback()
@@ -4638,6 +4640,14 @@ async function restartable(page: Page) {
   return {
     meanwhile(next: Server) {
       state = next
+    },
+    /** Every list read waits until the answer of this is called. */
+    holdList() {
+      let open = () => {}
+      listGate = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      return () => open()
     },
     /** Both polls fire once more: past the list's cadence and the run's. */
     async nextReads() {
@@ -4685,8 +4695,16 @@ test('a failed read of the open run leaves the list banner: side by side one say
   const runBanner = page.locator('.runs-detail-panel .runs-trouble')
   await expect(page.locator('.run-step-money')).toHaveText('Spending now')
 
+  /* The run's read fails while the list's is still out: one outage draws no banner until both have been
+     asked, so none draws in the run column and then moves. */
   server.meanwhile('down')
-  await server.nextReads()
+  const release = server.holdList()
+  const runFailed = page.waitForEvent('requestfailed', (request) => /\/pipeline\/runs\/[^/]+$/.test(request.url()))
+  await page.clock.fastForward(21_000)
+  await runFailed
+  await afterPaint(page)
+  await expect(page.locator('.runs-trouble'), 'the run\'s banner drew before the list was answered').toHaveCount(0)
+  release()
   await expect(runBanner, 'the run\'s own read failed').toHaveCount(1)
   await expect(listBanner, 'the run\'s failure took the list banner').toBeVisible()
   await expect(runBanner, 'one sentence is on screen twice').toBeHidden()
