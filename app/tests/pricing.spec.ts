@@ -2642,6 +2642,48 @@ test('send card: an older receipt that names unpulled copies is drawn behind thr
   await expect(unpulledLine(page, 2), 'and the older checked receipt is drawn').toHaveCount(1)
 })
 
+test('send card: every receipt that offers Take Back is drawn, not only three', async ({ page }) => {
+  const sends = ['150000', '140000', '130000', '120000'].map((time) => shortReceipt({ stamp: `20260924-${time}` }))
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.locator('.send-short-check').first(), 'the receipts are drawn').toBeVisible()
+  await expect(
+    page.getByRole('button', { name: /^Take 1 copy back$/i }),
+    'each of the four receipts that still offers a copy has its button',
+  ).toHaveCount(4)
+})
+
+/* THE SERVER OFFERS A COPY ON A RECEIPT IT READS AS `checked` TOO: a newer receipt of the same card
+   can absorb a shortfall that its own copies cover. */
+test('send card: a checked receipt that still offers copies has its Take Back button', async ({ page }) => {
+  const sends = [
+    shortReceipt({ stamp: '20260924-150000' }),
+    checkedReceipt({ stamp: '20260924-110000', takeable: 2 }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.getByRole('button', { name: /^Take 1 copy back$/i }), 'the short receipt is drawn').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Take 2 copies back$/i }), 'and the older checked one can be taken back').toBeVisible()
+})
+
+test('send card: after Take Back the card says how many copies moved', async ({ page }) => {
+  const short = shortReceipt({ takeable: 4 })
+  const taken = sendSummary({ ...short, state: 'taken_back', takeable: 0, taken_back_at: '2026-09-24T12:20:00+00:00' })
+  const wire = await open(page, {
+    sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path.endsWith('/take-back')) ? taken : short] }),
+  })
+  /* FEWER THAN THE BUTTON NAMED: the server reads the figure again inside its write. */
+  await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
+    wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ send: taken, moved: 2 }) })
+  })
+  const press = page.getByRole('button', { name: /^Take 4 copies back$/i })
+  await expect(press).toBeVisible()
+  await expect(page.locator('body'), 'no figure of two before the press').not.toContainText(/\b2 copies\b/i)
+  await press.click()
+  await expect.poll(() => wire.filter((r) => r.path.endsWith('/take-back')).length).toBe(1)
+  await expect(page.locator('body'), 'the screen says the number the server moved').toContainText(/\b2 copies\b/i)
+  await expect(page.locator('body')).not.toContainText(/\b4 copies (were |are )?(taken back|back on the list)/i)
+})
+
 test('send card, checked 25 hours ago with unpulled copies: the card stays', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-25T14:00:00Z'))
   const done = checkedReceipt({ checked_at: '2026-09-24T13:00:00+00:00', ...namesUnpulled(2) })
