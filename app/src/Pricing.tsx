@@ -1835,7 +1835,7 @@ export function Pricing() {
          so the row takes the suggestion on that tick. An untick keeps the box, so a second press sends the same price. */
       if (own === '') {
         const pressed = typeof one.ticked === 'boolean' || listedTicks[row.sku] !== undefined
-        return pressed && tickableWith(row, standing) ? one : null
+        return null
       }
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
@@ -4461,7 +4461,7 @@ function ReasonWithFigure({ listing }: { readonly listing: LiveListing }) {
   /* The server's reason may end with or without a full stop, and the figure's sentence follows it. */
   return (
     <>
-      {listing.reason.replace(/\.$/, '')}. Suggested <Money value={Number(listing.price)} />.
+      {listing.reason} Suggested <Money value={Number(listing.price)} />.
     </>
   )
 }
