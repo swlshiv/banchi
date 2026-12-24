@@ -15,10 +15,14 @@
  * size is the same while the history loads: the chart box and the four prices are held, and a
  * dash stands in for a figure not read yet.
  *
- * THE FOUR PRICES. Market comes off the history's 90-day range. The history route carries no
- * listing price, so Lowest, Lowest shipped and Direct Low come off `getPriceFacts` (the figures
- * the product sheet's "Prices Now" draws). A price no reading carries shows "not carried", a card
- * nobody has read shows "not read yet", and a read that failed shows a dash.
+ * THE FOUR PRICES. Market is `market_now` off `getPriceFacts`, the server's newer of the reading
+ * and the archive (the figure Sales compares against); where the store holds neither, or that read
+ * failed, the history just read answers. The history route carries no listing price, so Lowest,
+ * Lowest shipped and Direct Low come off `getPriceFacts` too (the figures the product sheet's
+ * "Prices Now" draws). A Market that is not the saved reading's own figure has its day under it, by
+ * `PriceFacts.tsx:marketDay`; the history's figure is dated by its own point. A price no reading
+ * carries shows "not carried", a card nobody has read shows "not read yet", and a read that failed
+ * shows a dash. The chart draws the last 90 days of the 90-day range.
  *
  * A FAILED READ SAYS SO AND OFFERS IT AGAIN. A failed history read fills the chart box. A failed
  * price or sales read is one line beside the heading, so the card keeps its height.
@@ -33,14 +37,16 @@
  * `[data-float-price]`, read off the real row and never a fixed offset.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { titleCase } from './CardHero'
 import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, type Failure } from './server'
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { bucketDays, GUTTER_B, historyFailureTitle, ProductChart, type Fill } from './ProductHistory'
+import { bucketDays, GUTTER_B, historyFailureTitle, ProductChart, rangeSince, type Fill } from './ProductHistory'
+import { dayDate, localDay } from './dates'
+import { marketDay } from './PriceFacts'
 import './HistoryFloat.css'
 
 export type HistoryFloatMode = 'focus' | 'door'
@@ -65,8 +71,24 @@ function useWide(): boolean {
 }
 
 /** The 90-day range when the payload has it, else the first one. */
-function pickRange(payload: ProductHistoryPayload): ProductHistoryRange | null {
-  return payload.ranges.find((r) => r.range === 'quarter') ?? payload.ranges[0] ?? null
+const sourceRange = (payload: ProductHistoryPayload): ProductHistoryRange | undefined =>
+  payload.ranges.find((r) => r.range === 'quarter') ?? payload.ranges[0]
+
+/** The day of the history's newest Market, read off the uncut range: `latest_market` can be older
+ * than every point the chart draws. */
+function latestMarketDay(payload: ProductHistoryPayload | null): string | null {
+  const at = payload === null ? null : [...(sourceRange(payload)?.points ?? [])].reverse().find((p) => p.market !== null)?.at
+  return at ? dayDate(at) : null
+}
+
+/** `sourceRange`, cut to the last 90 days and to where the history begins. The source's buckets
+ * reach further back than the heading says. */
+function pickRange(payload: ProductHistoryPayload, now: Date = new Date()): ProductHistoryRange | null {
+  const range = sourceRange(payload)
+  if (range === undefined) return null
+  const span = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90))
+  const begins = payload.history_begins
+  return rangeSince(range, begins !== null && begins > span ? begins : span)
 }
 
 /** The window each range the history route names asks for. An archive may hold more than its window. */
@@ -79,7 +101,10 @@ const NAMED_SPAN: Record<string, { readonly days: number; readonly words: string
 const DAY_MS = 86_400_000
 
 function spanWords(range: ProductHistoryRange): string {
-  const named = NAMED_SPAN[range.range]
+  /* `pickRange` cuts to 90 days, so a longer window is never the one drawn. */
+  const own = NAMED_SPAN[range.range]
+  const named = own !== undefined && own.days > 90 ? NAMED_SPAN.quarter! : own
+  if (range.points.length === 0) return NAMED_SPAN.quarter!.words
   const days = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + (bucketDays(range) ?? 1) : 0
   if (named !== undefined && days <= named.days * 1.1) return named.words
   if (days === 0) return 'Price history'
@@ -123,7 +148,7 @@ export function HistoryFloat({
   const wide = useWide()
   const cardRef = useRef<HTMLElement>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
+  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly marketNow: string | null; readonly marketNowDay: string | null; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
   /* One press reads every failed part again. A read that answered is kept, so it sends nothing. */
   const [again, setAgain] = useState(0)
   const retry = () => {
@@ -149,8 +174,8 @@ export function HistoryFloat({
         .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeReadFailure(error) }))
       getFloatPriceFacts(sku)
         /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
-        .then((f) => alive && setFacts({ sku, again, prices: f.prices ?? sample?.prices ?? null, failed: false }))
-        .catch((error) => alive && setFacts(sample ? { sku, again, prices: sample.prices, failed: false } : { sku, again, prices: null, failed: describeFailure(error).code !== 'aborted' }))
+        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: marketDay(f), prices: f.prices ?? sample?.prices ?? null, failed: false }))
+        .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, marketNowDay: null, prices: sample.prices, failed: false } : { sku, again, marketNow: null, marketNowDay: null, prices: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
       alive = false
@@ -159,12 +184,16 @@ export function HistoryFloat({
   }, [sku, again, sample])
   const mine = answer?.sku === sku ? answer : null
   const payload = mine?.payload ?? null
-  const range = payload === null ? null : pickRange(payload)
+  // Held, so the chart does not rebuild its scale on every placement move.
+  // The gallery's sample is dated once, so no cut against today may empty it.
+  const range = useMemo(() => (payload === null ? null : payload === sample?.payload ? (payload.ranges[0] ?? null) : pickRange(payload)), [payload, sample])
   const postings = payload?.asking_postings
   const suggested = suggestion === undefined ? null : Number(suggestion)
   const read = mine !== null && facts?.sku === sku
   const prices = read ? facts.prices : null
   const pricesFailed = read && facts.failed
+  const market = read ? (facts.marketNow ?? range?.latest_market) : null
+  const marketDayShown = !read || !market ? null : facts.marketNow == null ? latestMarketDay(payload) : facts.marketNowDay
   const historyBusy = mine !== null && mine.again !== again
   const unreadBusy = (pricesFailed && facts?.again !== again) || (salesFailed && salesBusy)
   const price = (v: string | null | undefined) =>
@@ -313,7 +342,13 @@ export function HistoryFloat({
       </div>
       <footer className="hfloat-foot">
         <dl className="hfloat-facts">
-          <div><dt>Market</dt><dd>{price(range?.latest_market ?? prices?.market)}</dd></div>
+          <div>
+            <dt>Market</dt>
+            <dd className="hfloat-market">
+              <span>{price(market)}</span>
+              <span className="hfloat-day">{marketDayShown}</span>
+            </dd>
+          </div>
           <div><dt>Lowest</dt><dd>{price(prices?.low)}</dd></div>
           <div><dt>Lowest, shipped</dt><dd>{price(prices?.low_with_shipping)}</dd></div>
           <div><dt>Direct Low</dt><dd>{price(prices?.direct_low)}</dd></div>

@@ -2,7 +2,7 @@
 // Governs: D278, D227
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { seedPopulatedPricing } from './routeFixtures'
+import { marketVertices, priceScale, seedPopulatedPricing } from './routeFixtures'
 
 import type { OrderRow, OrdersPayload, ProductHistoryPayload, ProductHistoryRange, SearchGroup, SearchResult } from '../src/types'
 
@@ -163,9 +163,11 @@ test.describe('#/product — the per-product view', () => {
 
     // THE PRODUCT LOADED, off the archive, with no host reached.
     await expect(view.getByText('Vilemaw', { exact: false })).toBeVisible()
-    // The archive answered first, so no market site was asked: the screen may not say one failed.
-    await expect(view.locator('.producthistory-product-meta')).toContainText(/saved/i)
+    // It says what was read and how far it runs, and claims no read today. The archive answered
+    // first, so no market site was asked: the screen may not say one failed.
+    await expect(view.locator('.producthistory-product-meta'), 'the date the saved archive runs through').toContainText(/saved.*Aug 5/i)
     await expect(view.getByText('could not be reached', { exact: false }), 'a site nobody asked is said to be unreachable').toHaveCount(0)
+    await expect(view).not.toContainText(/as read today/i)
 
     // THE LEGEND NAMES BOTH MARKS — the one place this screen states the distinction in
     // words, beside the shapes.
@@ -544,8 +546,12 @@ test.describe('#/product — the per-product view', () => {
     await seedPopulatedPricing(page)
     /* The rest of what `#/pricing` reads, answered and not the subject. */
     await page.route(/\/pipeline\/(runs|markdowns|crop-preview)$|\/photo\//, (route) => refuse(route, 404, 'not_in_this_case', 'Not stubbed in this case.'))
+    /* A card on the waiting list, the one card a refresh reads, so the block offers the link. */
     await page.route(/\/pipeline\/price-facts/, (route) =>
-      json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, shelf: null, days: [], facts: { sold_30d: 0 } }),
+      json(route, {
+        sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, days: [], facts: { sold_30d: 0 },
+        shelf: { on_hand: 1, can_be_sent: 1, listed_now: null, asking: null },
+      }),
     )
     await page.goto(`/${hash('pricing')}`)
     await expect(page.locator('.pricing-row').first()).toBeVisible()
@@ -588,7 +594,7 @@ test.describe('#/product — the per-product view', () => {
      says where to read them. The case asks the empty note to fill its own reserved minimum height, and
      asks for a link whose target is Pricing. The block is fed an empty facts payload, so it draws the
      empty branch and nothing else. */
-  test('ux-wave1: an empty Sales block holds its reserved height and links to Pricing', async ({ page }) => {
+  test('ux-wave1: an empty Sales block holds its reserved height, and promises no refresh for a card off the list', async ({ page }) => {
     await page.route(/\/pipeline\/price-facts/, (route) =>
       json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, shelf: null, days: [], facts: { sold_30d: 0 } }),
     )
@@ -602,9 +608,65 @@ test.describe('#/product — the per-product view', () => {
     expect(reserved, 'the Sales block reserves a minimum height').toBeGreaterThan(0)
     /* One pixel of slack for sub-pixel layout: a rem minimum reads back as 191.99997px. */
     expect(box?.height ?? 0, 'the empty note fills its reserved height').toBeGreaterThanOrEqual(reserved - 1)
-    const refresh = view.getByRole('link', { name: /Refresh now/i })
-    await expect(refresh, 'Refresh now on Pricing is a link').toHaveCount(1)
-    await expect(refresh).toHaveAttribute('href', '#/pricing')
+    /* `shelf: null` is a card on no waiting list, which a refresh never asks about. */
+    await expect(view.getByRole('link', { name: /Refresh now/i }), 'no refresh reads this card').toHaveCount(0)
+  })
+
+  test('an empty Sales block of a card on the waiting list links to Pricing', async ({ page }) => {
+    await page.route(/\/pipeline\/price-facts/, (route) =>
+      json(route, {
+        sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, days: [], facts: { sold_30d: 0 },
+        shelf: { on_hand: 1, can_be_sent: 1, listed_now: null, asking: null },
+      }),
+    )
+    await page.goto(VIEW_ROUTE)
+    await expect(page.locator('main.producthistory').getByRole('link', { name: /Refresh now/i })).toHaveAttribute('href', '#/pricing')
+  })
+
+  type Pt = ProductHistoryRange['points'][number]
+  const priced = (at: string, market: string | null): Pt =>
+    market === null ? { at, market: null, quantity: 0, low: null, high: null } : { at, market, quantity: 1, low: '1.00', high: '30.00' }
+  async function openRange(page: Page, begins: string, points: Pt[]) {
+    const payload: ProductHistoryPayload = {
+      ...historyPayload(),
+      history_begins: begins,
+      ranges: [{ range: 'month', width_days: 1, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: points[points.length - 1]!.market, points }],
+    }
+    await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) => json(route, payload))
+    await page.goto(VIEW_ROUTE)
+    const chart = page.locator('main.producthistory svg.producthistory-chart')
+    await expect(chart).toBeVisible()
+    return chart
+  }
+
+  test('the market line is drawn on the scale of the price axis', async ({ page }) => {
+    const months = ['2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01']
+    const chart = await openRange(page, months[0]!, months.map((at, i) => priced(at, `${10 + i}.00`)))
+    const y = await priceScale(chart)
+    const drawn = await marketVertices(chart)
+    expect(drawn, 'the product page keeps every saved point, however old').toHaveLength(5)
+    drawn.forEach((point, i) => expect(Math.abs(point.y - y(10 + i)), `the $${10 + i} point sits at its price on the axis`).toBeLessThanOrEqual(1))
+  })
+
+  test('after a lone point the market line keeps each point on its own date', async ({ page }) => {
+    const chart = await openRange(page, '2026-08-01', [
+      priced('2026-08-01', '10.00'), priced('2026-08-02', null), priced('2026-08-03', '11.00'),
+      priced('2026-08-04', null), priced('2026-08-05', '12.00'), priced('2026-08-06', '13.00'),
+    ])
+    // The low-to-high bars stand on their own dates: 1st, 3rd, 5th and 6th.
+    const bars = await chart.locator('line.producthistory-spread').evaluateAll((els) => els.map((el) => Number(el.getAttribute('x1'))))
+    const xs = (await marketVertices(chart)).map((p) => p.x).slice(-2)
+    expect(Math.abs(xs[0]! - bars[2]!), 'the line\'s $12 point stands on August 5').toBeLessThanOrEqual(1)
+    expect(Math.abs(xs[1]! - bars[3]!), 'the line\'s $13 point stands on August 6').toBeLessThanOrEqual(1)
+  })
+
+  test('the chart starts where the history begins, not at the empty days before it', async ({ page }) => {
+    const chart = await openRange(page, '2026-08-04', [
+      priced('2026-08-01', null), priced('2026-08-02', null), priced('2026-08-03', null),
+      priced('2026-08-04', '10.00'), priced('2026-08-05', '11.00'),
+    ])
+    await expect(chart).toContainText('Aug 4, 2026')
+    await expect(chart).not.toContainText('Aug 1, 2026')
   })
 
   /* ux-w2 B7 (sales-plan.md, signed off). Red on main until the build lands. Each range chart takes three price ticks on its
