@@ -1786,6 +1786,19 @@ def check_restore_brings_back_what_the_backup_holds(checks: Checks) -> None:
     reshot = b"\xff\xd8\xff" + b"Z" * 300
     put(case.src, "inventory/prices.json", damaged)
     put(case.src, "photos/a0/a0aa11220002.jpg", reshot)
+    # A DAMAGED run file or receipt gives way to the backup's sound copy. Each other pair stays as it is.
+    mended = {
+        "runs/r2/manifest.json": (b'{"joined": true, "run": "r2"}', b'{"torn'),
+        "runs/r2/responses.jsonl": (b'{"row": 1}\n{"row": 2}\n', b'{"row": 1}\n{"ro'),
+    }
+    newer = ("runs/r3/manifest.json", b'{"at": "backup"}', b'{"at": "here, and newer"}')
+    both = ("runs/r4/manifest.json", b'{"backup is torn too', b'{"torn here')
+    for rel, (sound, torn) in mended.items():
+        put(backup, rel, sound)
+        put(case.src, rel, torn)
+    for rel, there, here in (newer, both):
+        put(backup, rel, there)
+        put(case.src, rel, here)
 
     ran = run_restore(case, named)
     checks.equal(ran.code, 0, "make restore exits 0")
@@ -1796,6 +1809,11 @@ def check_restore_brings_back_what_the_backup_holds(checks: Checks) -> None:
     kept = [p.read_bytes() for p in files_under(case.src)]
     checks.ok(ran.code == 0 and damaged in kept, "the prices.json that was there is kept, not deleted")
     checks.ok(ran.code == 0 and reshot in kept, "a photograph that differs from its backup copy is not lost")
+    for rel, (sound, torn) in mended.items():
+        checks.ok((case.src / rel).read_bytes() == sound, f"a damaged {rel} is the backup's sound copy after the restore")
+        checks.ok(torn in kept, f"the damaged {rel} is kept aside, not deleted")
+    checks.ok((case.src / newer[0]).read_bytes() == newer[2], "a sound run file that differs from its copy stays")
+    checks.ok((case.src / both[0]).read_bytes() == both[2], "a damaged run file whose copy is damaged too stays")
 
 
 CHECKS = (
