@@ -8766,6 +8766,150 @@ def check_pricing_clear(checks: Checks) -> None:
             "user, exactly as the PUT allows",
         )
 
+    _check_clear_on_a_full_disk(checks)
+    _check_clear_cut_short(checks)
+
+
+def _check_clear_cut_short(checks: Checks) -> None:
+    """A kill between a clear's two writes leaves a kept clear whose prices never left the file.
+    It offers no Undo, and the next clear replaces it."""
+    typed = {"2000": "4.50", "2001": "0.29"}
+    with synced_home():
+        book = corpus.Corpus()
+        book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+        book.write()
+        older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+        # THE STATE THE KILL LEAVES: the record is written, and prices.json is as it was.
+        corpus.write_last_clear({sku: {"value": value} for sku, value in typed.items()}, 2000)
+
+        read = pipeline_routes.do_pricing_corpus()
+        checks.equal(
+            [row["id"] for row in read["clears"]],
+            [older],
+            "a kept clear whose prices are all still in the file is not listed",
+        )
+        checks.equal(
+            (read["last_clear"] or {}).get("id"),
+            older,
+            "and is not offered as the last clear",
+        )
+
+        pipeline_routes.do_pricing_clear({})
+        kept = corpus.read_clears()
+        checks.equal(
+            [sorted(row["cleared"]) for row in kept],
+            [["9000"], ["2000", "2001"]],
+            "the next clear replaces it, so one record holds each cleared price",
+        )
+
+    # ---- a cut-short clear whose rows are then changed
+    def cut_short():
+        book = corpus.Corpus()
+        book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+        book.write()
+        older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+        corpus.write_last_clear({sku: {"value": value} for sku, value in typed.items()}, 2000)
+        return older
+
+    def listed():
+        return [row["id"] for row in pipeline_routes.do_pricing_corpus()["clears"]]
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        book.answers = {"2000": corpus.Answer(value="9.00")}  # every row edited, one emptied
+        pipeline_routes.do_pricing_corpus_write({"corpus": book.to_payload()})
+        checks.equal(
+            listed(), [older],
+            "after PUT /pricing edits every row and empties one, a clear that never ran stays unlisted",
+        )
+
+    with synced_home():
+        older = cut_short()
+        made = runs.create("t7-legacy")
+        (made.directory / runs.DECISIONS).write_text(json.dumps({"overrides": {"2000": "9.00"}}), "utf-8")
+        command(checks, "prices", "adopt", "--write", "--force")
+        checks.equal(corpus.Corpus.read().answers["2000"].value, "9.00", "(precondition) adopt changed a row")
+        checks.equal(
+            [row["id"] for row in corpus.read_clears()], [older],
+            "prices adopt forgets a clear that never ran before it changes the clear's rows",
+        )
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        del book.answers["2001"]  # a writer that forgets no record: one row stays as it was kept
+        book.write()
+        checks.equal(listed(), [older], "a clear with a row still in the file as kept is not offered")
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        book.answers = {sku: corpus.Answer(value="9.00") for sku in typed}
+        book.write()
+        checks.equal(listed(), [older], "a clear whose every card has a price again is not offered")
+
+
+def _check_clear_on_a_full_disk(checks: Checks) -> None:
+    """A clear whose write meets a full disk loses no typed price and offers no false Undo.
+
+    THE FAULT IS NAMED BY FILE AND NOT BY CALL ORDER, so it holds whichever of the two files the
+    clear writes first.
+    """
+    real_write = files.write_json
+
+    def full_disk_at(name):
+        def write(path, *args, **kwargs):
+            if Path(path).name == name:
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            return real_write(path, *args, **kwargs)
+
+        return mock.patch.object(files, "write_json", write)
+
+    typed = {"2000": "4.50", "2001": "0.29"}
+    for failing in (corpus.LAST_CLEAR_FILENAME, corpus.FILENAME):
+        with synced_home():
+            book = corpus.Corpus()
+            book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+            book.write()
+            older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+
+            raised = False
+            with full_disk_at(failing):
+                try:
+                    pipeline_routes.do_pricing_clear({})
+                except OSError:
+                    raised = True
+            checks.ok(raised, f"a full disk at {failing}: the clear does not answer ok")
+
+            now = corpus.Corpus.read().answers
+            clears = corpus.read_clears()
+            kept = {
+                sku: row["value"] for clear in clears for sku, row in clear["cleared"].items()
+            }
+            lost = [
+                sku
+                for sku, value in typed.items()
+                if (now[sku].value if sku in now else kept.get(sku)) != value
+            ]
+            checks.equal(
+                lost,
+                [],
+                f"a full disk at {failing}: every typed price is still in prices.json or in a "
+                f"kept clear",
+            )
+            checks.ok(
+                any(clear["id"] == older for clear in clears),
+                f"a full disk at {failing}: the older kept clear is still there",
+            )
+            if failing == corpus.FILENAME:
+                checks.equal(
+                    [clear["id"] for clear in clears],
+                    [older],
+                    "a full disk at prices.json: nothing was cleared, so no Undo is offered "
+                    "for this press",
+                )
+
 
 def check_pricing_labels(checks: Checks) -> None:
     """`pricing.json`'s position labels are re-rendered on every read, and the file never moves.

@@ -15,7 +15,7 @@ import { lifted } from './lifted'
  * or in the other switch. The parser reads past comment openers inside strings, a multi-line
  * template literal and a lone quote in JSX text; the decoy case below pins that. The names it
  * reaches outside itself are lifted by the same parser from the file that declares them, so a case
- * runs the product's own code and words: the save code and its sentence come from server.ts.
+ * runs the product's own code and words: the save and lost-file codes and sentences come from server.ts.
  * `emptySendTitle` is the one name stubbed: no case here passes `data`, so the stub is never
  * called. Any other outside name throws a ReferenceError when a case calls the function. */
 function functionNamed(source: string, name: string, outside: string[] = []): (code: string, data?: unknown) => string {
@@ -28,11 +28,12 @@ const SERVER = readFileSync(new URL('../../src/server.ts', import.meta.url), 'ut
 const SAVE_CODE_JS = lifted(SERVER, 'UNCONFIRMED_SAVE_CODE', 'const')
 const SAVE_SENTENCE_JS = [lifted(SERVER, 'unconfirmedLine', 'function'), lifted(SERVER, 'unconfirmedPriceSaveAtSend', 'function')]
 const SAVE_CODE = runInNewContext(`${SAVE_CODE_JS}\nUNCONFIRMED_SAVE_CODE`) as string
+const LOST_JS = [lifted(SERVER, 'PRICES_LOST_CODE', 'const'), lifted(SERVER, 'PRICES_LOST_LINE', 'const')]
 
 const refusalTitle = functionNamed(
   readFileSync(new URL('../../src/SendCard.tsx', import.meta.url), 'utf8'),
   'refusalTitle',
-  [SAVE_CODE_JS, ...SAVE_SENTENCE_JS],
+  [SAVE_CODE_JS, ...SAVE_SENTENCE_JS, ...LOST_JS],
 )
 
 const TCG_LINE = 'TCGplayer did not take the send'
@@ -116,7 +117,7 @@ test('every refusal the press raises before TCGplayer has its own sentence, and 
     const title = refusalTitle(code)
     expect.soft(title, `${code} reads as the TCGplayer line`).not.toContain(TCG_LINE)
     expect.soft(title, `${code} falls through to the default`).not.toBe(fallback)
-    if (!SAYS_ANOTHER_THING.has(code)) expect.soft(title, `${code} does not say nothing was sent`).toMatch(/nothing was sent/i)
+    if (!SAYS_ANOTHER_THING.has(code)) expect.soft(title, `${code} does not say nothing was sent`).toMatch(/nothing was (priced or )?sent/i)
   }
 })
 
