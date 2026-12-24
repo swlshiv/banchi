@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 from .core import (
     EXIT_USAGE,
@@ -127,6 +128,126 @@ def _shard_step_cases(ok) -> None:
         ok(got == ({"a"}, 1), f"a folded `run: {indicator}` block of the counted-skip step is one problem and no shard", str(got))
 
 
+# The checks that the merge tool reads from named steps of the `checks` job, so no shard runs them too.
+_RUN_ONCE = ("unit", "docs-audit", "screen-freshness", "screen-freshness-selftest", "css-var-check",
+             "token-literal-check", "typecheck")
+
+
+def _check_registry_findings(tmp: Path, entries: List[dict], needs: dict, workflow: str) -> Set[Finding]:
+    """What the `check registry` row says of this registry beside this workflow."""
+    registry, checks_yml = tmp / "checks.py", tmp / "checks.yml"
+    registry.write_text(f"CHECKS = {tuple(entries)!r}\nNEEDS = {needs!r}\n", encoding="utf-8")
+    checks_yml.write_text(workflow, encoding="utf-8")
+    saved = registry_scopes.CHECKS_REGISTRY, registry_scopes.CHECK_WORKFLOW
+    registry_scopes.CHECKS_REGISTRY, registry_scopes.CHECK_WORKFLOW = registry, checks_yml
+    try:
+        report = Report()
+        check_check_registry(report)
+    finally:
+        registry_scopes.CHECKS_REGISTRY, registry_scopes.CHECK_WORKFLOW = saved
+    return {found for row in report.checks if row.check == "check registry" for found in row.findings}
+
+
+def _in_job(workflow: str, job: str, pattern: str, new: str) -> str:
+    """`workflow` with the one match of `pattern` inside job `job` replaced; unchanged when the
+    job does not hold exactly one, so a caller can tell that its edit did not land."""
+    block = re.search(rf"^  {job}:\n(?:(?:    .*)?\n)+", workflow, re.M)
+    if block is None or len(re.findall(pattern, block.group(0), re.M)) != 1:
+        return workflow
+    edited = re.sub(pattern, lambda _: new, block.group(0), flags=re.M)
+    return workflow[:block.start()] + edited + workflow[block.end():]
+
+
+def _mac_step_targets(workflow: str) -> Set[str]:
+    """The `make` targets that the `mac-product` job of `mac.yml` runs through `TARGET:`, each in a
+    step of the counted-skip shape. A commented line is not a run."""
+    block = registry_scopes._yaml_job_block(workflow, "mac-product") or ""
+    targets: Set[str] = set()
+    for step in re.split(r"(?m)^(?=      - )", block):
+        lines = step.split("\n")
+        target = re.search(r"(?m)^          TARGET: (\S+)$", step)
+        for i, line in enumerate(lines):
+            col, key, rest = registry_scopes._key_of(line)
+            if target and key == "run" and not line.lstrip().startswith("#") \
+                    and registry_scopes._run_body(lines, i, col, rest) == _MATRIX_STEP:
+                targets.add(target.group(1))
+    return targets
+
+
+def _run_once_cases(ok) -> None:
+    """A check the `checks` job runs as a named step runs in no shard, and the audit holds the job
+    that stands in for the shard: its step must be there, and the job must not skip."""
+    loaded = registry_scopes._checks_registry()
+    if loaded is None:
+        ok(False, "the live checks registry reads", "")
+        return
+    entries, needs = loaded
+    live = registry_scopes.CHECK_WORKFLOW.read_text(encoding="utf-8")
+    everywhere = [str(e["target"]) for e in entries]
+    ok(set(_RUN_ONCE) <= set(everywhere), "`make ci-check` on the Mac still lists the seven checks",
+       str(sorted(set(_RUN_ONCE) - set(everywhere))))
+    sharded = [str(e["target"]) for e in entries if e["target"] in _RUN_ONCE and e["shard"] is not None]
+    ok(not sharded, "no shard runs a check the `checks` job already runs", f"still in a shard: {sharded}")
+    # The Mac job runs the product shards, so a product check that left them needs its own step there.
+    mac = _mac_step_targets(registry_scopes.CHECK_WORKFLOW.with_name("mac.yml").read_text(encoding="utf-8"))
+    ok("unit" in mac, "the Mac job still runs the unit tier, which no shard holds", str(sorted(mac)))
+
+    once = [dict(e, shard=None) if e["target"] in _RUN_ONCE else e for e in entries]
+    with tempfile.TemporaryDirectory() as tmp:
+        def findings(workflow: str) -> Set[Finding]:
+            return _check_registry_findings(Path(tmp), once, needs, workflow)
+
+        intact = findings(live)
+        ok(not intact, "the seven with no shard are clean while their named steps run them", str(sorted(intact)))
+
+        def adds(label: str, workflow: str, name: str) -> None:
+            """The edit of the live workflow must land, and add a finding that names `name`."""
+            if workflow == live:
+                ok(False, label, "the fixture edit did not land in the live workflow")
+                return
+            added = findings(workflow) - intact
+            ok(any(name in f"{f.where} {f.message}" for f in added), label, str(sorted(added)))
+
+        def step(target: str, new: str) -> str:
+            return _in_job(live, "checks", rf"^        run: make {target}\n", new)
+
+        for target in _RUN_ONCE:
+            adds(f"with no `make {target}` step in the `checks` job it is a finding",
+                 step(target, "        run: echo skipped\n"), target)
+        adds("with no step left in the `revert-guard` job that runs it, `revert-guard` is a finding",
+             _in_job(live, "revert-guard", r"^        run: .*\n", "        run: echo skipped\n"), "revert-guard")
+        for label, new in (
+            ("a commented `run:` line, after a lone quote, is no step",
+             "        # don't run: make unit\n        run: echo skipped\n"),
+            ("an echo that names the make line is no step", '        run: echo "# make unit"\n'),
+            ("a make line inside a multi-line quoted string is no step",
+             '        run: |\n          echo "start\n          make unit\n          end"\n'),
+            ("a step under `if: false` does not run it", "        if: false\n        run: make unit\n"),
+        ):
+            adds(label, step("unit", new), "unit")
+
+        # The self-test's recipe is path gated, so without the shards' scope its step skips where
+        # there is no branch diff: a push to main and a nightly.
+        run_line = "        run: make screen-freshness-selftest\n"
+        gated_step = r"^        env:\n          BANCHI_GUARD_SCOPE: .*\n" + run_line
+        scope = "BANCHI_GUARD_SCOPE: ${{ github.event_name != 'pull_request' && 'all' || '' }}\n"
+        for label, new in (
+            ("a path-gated step with no `env:` is a finding", ""),
+            ("a path-gated step with another scope value is a finding",
+             "        env:\n          BANCHI_GUARD_SCOPE: ''\n"),
+            ("a path-gated step with its scope line commented out is a finding",
+             "        env:\n          # " + scope),
+            ("a scope line under `with:` is no `env:` of the step, and a finding",
+             "        with:\n          " + scope),
+        ):
+            adds(label, _in_job(live, "checks", gated_step, new + run_line), "BANCHI_GUARD_SCOPE")
+
+        # A job that skips where a shard would have run drops the check on that event.
+        for label, form in (("`false`", "false"), ("the heavy form, which skips a queued draft", _HEAVY)):
+            adds(f"the `checks` job under `if:` {label} is a finding",
+                 _in_job(live, "checks", r"^    if: .*\n", f"    if: {form}\n"), "css-var-check")
+
+
 def run(ok) -> None:
     try:
         with contextlib.redirect_stderr(io.StringIO()):
@@ -206,6 +327,8 @@ def run(ok) -> None:
         ok(False, "a missing checks registry is a red row with a summary, not a crash", repr(exc))
     finally:
         registry_scopes.CHECKS_REGISTRY = saved_registry
+
+    _run_once_cases(ok)
 
     # A check that is defined and never dispatched prints nothing at all, so this row is the
     # only one whose failure mode is an ABSENT row. Every case below is a way for the

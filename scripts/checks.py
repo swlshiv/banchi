@@ -13,7 +13,8 @@ So the composition is data. The `check registry` row in `scripts/docs-audit.py` 
 entries' shape, and the `commit path` row reads them against the pre-commit hook.
 
 **THIS FILE DRIVES `make check`, `make ci-check` AND THE CI SHARDS.** Each `shard` field
-names the CI shard that runs the entry (`None`: a standalone CI job runs it, `revert-guard`).
+names the CI shard that runs the entry. `None` means that no shard runs it: a step of a job of
+`checks.yml` does, and `SHARDLESS` in `scripts/docs_audit/registry_scopes.py` names the job.
 `scripts/checks.py --targets [shard]` prints the targets in registry order; the Makefile runs
 them as one `make` call each, so the suite runs in a known order and stops at the first
 failure. Adding a check is one entry here and a Makefile rule. Registry order is the run
@@ -63,7 +64,7 @@ NEEDS = {
 }
 
 
-# One entry per check, in run order. `shard` is the CI shard that runs it.
+# One entry per check, in run order. `shard` is the CI shard that runs it, or None.
 #
 # `writes` IS A SENTENCE AND NOT A FLAG, and that is deliberate: "it writes" is the start of
 # the question D18 asks, never the end of it. An empty string means it writes nothing anywhere.
@@ -119,7 +120,7 @@ CHECKS = (
     },
     {
         "target": "unit",
-        "shard": "product",
+        "shard": None,
         "runs": "npm --prefix app run unit",
         "asserts": "The unit tier: logic and data cases in app/tests/unit/*.unit.ts, run by "
                    "Playwright's runner with no browser and no dev server. Today: the tab "
@@ -133,7 +134,7 @@ CHECKS = (
     },
     {
         "target": "docs-audit",
-        "shard": "static",
+        "shard": None,
         "runs": "python3 scripts/docs-audit.py",
         "asserts": "Every reference in the markdown resolves against the code it names. Exit 1 "
                    "is provably wrong and blocks; exit 2 is the coupling question, printed and "
@@ -258,7 +259,7 @@ CHECKS = (
     },
     {
         "target": "screen-freshness",
-        "shard": "static",
+        "shard": None,
         "runs": "node scripts/screen-freshness.mjs",
         "asserts": "Every server write in app/src has a way back — a re-read, an invalidation "
                    "signal, or a reason in the code why none is owed. It finds NOTHING today: "
@@ -273,7 +274,7 @@ CHECKS = (
     },
     {
         "target": "screen-freshness-selftest",
-        "shard": "guards-2",
+        "shard": None,
         "runs": "node scripts/screen-freshness.mjs --self-test",
         "asserts": "The freshness guard's own classifier, against pinned cases in both "
                    "directions: a write with a re-read after it, the same write with nothing "
@@ -330,7 +331,7 @@ CHECKS = (
     },
     {
         "target": "css-var-check",
-        "shard": "static",
+        "shard": None,
         "runs": "python3 scripts/css-var-check.py",
         "asserts": "A `var(--x)` with no fallback, where `--x` is defined nowhere — the whole "
                    "declaration drops silently, with no console warning. Five of these "
@@ -404,7 +405,7 @@ CHECKS = (
     },
     {
         "target": "token-literal-check",
-        "shard": "static",
+        "shard": None,
         "runs": "python3 scripts/token-literal-check.py",
         "asserts": "A CSS literal exactly equal to a design token's value, in its own "
                    "property family (D256, token literals are pinned): "
@@ -490,7 +491,7 @@ CHECKS = (
     },
     {
         "target": "typecheck",
-        "shard": "static",
+        "shard": None,
         "runs": "npm --prefix app run typecheck",
         "asserts": "tsc --noEmit over app/.",
         "needs": ("node", "app deps"),
@@ -1864,7 +1865,7 @@ def one(name: str) -> str:
         block("", entry["why_off_commit_path"])
     block("gates", "a finding fails `make check`." if entry["gates"]
           else "NO — it reports and `make check` carries on.")
-    block("ci shard", entry["shard"] or "none: a standalone CI job runs it.")
+    block("ci shard", entry["shard"] or "none: a step of a job in checks.yml runs it.")
     block("governed by", ", ".join(entry["governed_by"]) + "  — docs/decisions/")
     return "\n".join(lines)
 
