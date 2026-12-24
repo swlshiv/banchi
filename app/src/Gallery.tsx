@@ -941,6 +941,9 @@ export function Gallery() {
                     <Button variant={v} busy>
                       Busy
                     </Button>
+                    <Button variant={v} icon="refresh" busy="labeled">
+                      Running
+                    </Button>
                   </div>
                 </Spec>
               ))}

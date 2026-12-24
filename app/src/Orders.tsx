@@ -85,6 +85,7 @@ import {
   getOrders,
   ingestOrders,
   nameOrders,
+  ORDER_FETCH_CAP,
   previewOrders,
   pullCopy,
   reconcileBacklog,
@@ -273,7 +274,10 @@ function readLastCheck(): LastCheck | null {
   }
 }
 
-function writeLastCheck(next: LastCheck): void {
+/** Remembers a press as this device's last check only when it read an order, or left none to read. A press that
+ *  read nothing of what it saw is not one: the next would say "nothing new since" about orders never read. */
+function writeLastCheck(next: LastCheck, took: { readonly read: number; readonly remaining: number | null; readonly unread: number }): void {
+  if (took.read === 0 && ((took.remaining ?? 0) > 0 || took.unread > 0)) return
   try {
     /* eslint-disable-next-line no-restricted-syntax -- see `readLastCheck`. */
     window.localStorage.setItem(LAST_CHECK_KEY, JSON.stringify(next))
@@ -322,6 +326,8 @@ type FetchReceiptData = {
   readonly unread: readonly UnreadOrder[]
   /** The window this press asked for, so the next batch asks for the same one. */
   readonly range: string | undefined
+  /** Whether this press read held orders again, so one it did not reach is said to be not read. */
+  readonly rereads: boolean
 }
 
 /** When something happened, in the one relative format (`dates.ts`). */
@@ -443,7 +449,7 @@ function FetchReceipt({
     took.push(<Fig key="detailed" n={receipt.detailed} of="detailed" />)
   }
   if (receipt.skippedKnown !== null && receipt.skippedKnown > 0) {
-    took.push(<Fig key="known" n={receipt.skippedKnown} of="already known" />)
+    took.push(<Fig key="known" n={receipt.skippedKnown} of={receipt.rereads ? 'already held, not read again' : 'already known'} />)
   }
   if (receipt.ingest !== null) {
     took.push(
@@ -466,14 +472,17 @@ function FetchReceipt({
     took.push(<Fig key="remaining" n={receipt.remaining} of="remaining" />)
   }
 
-  /* THE NEXT BATCH IS THE SAME ONE PRESS. The size named is what this call managed, capped by
-     what is actually left; where the wire named no batch size, or an order could not be read so
-     what it managed is no batch size, the button says "the rest" rather than inventing one. */
+  /* THE NEXT BATCH IS THE SAME ONE PRESS. A narrowed press is one call, so with more left than one call takes the
+     button names that figure. Otherwise the size named is what this call managed, capped by what is actually left;
+     where the wire named no batch size, or an order could not be read so what it managed is no batch size, the
+     button says "the rest" rather than inventing one. */
   const next =
     receipt.remaining !== null && receipt.remaining > 0
-      ? receipt.unread.length === 0 && receipt.detailed !== null && receipt.detailed > 0
-        ? Math.min(receipt.detailed, receipt.remaining)
-        : null
+      ? receipt.batches === null && receipt.remaining > ORDER_FETCH_CAP
+        ? ORDER_FETCH_CAP
+        : receipt.unread.length === 0 && receipt.detailed !== null && receipt.detailed > 0
+          ? Math.min(receipt.detailed, receipt.remaining)
+          : null
       : null
 
   return (
@@ -529,7 +538,7 @@ function FetchReceipt({
           </p>
         ) : receipt.remaining !== null && receipt.remaining > 0 ? (
           <div className="orders-receipt-more">
-            <Button icon="refresh" onClick={onFetchMore} busy={busy} disabled={busy}>
+            <Button icon="refresh" onClick={onFetchMore} busy={busy && 'labeled'} disabled={busy}>
               {next === null ? 'Fetch the rest' : `Fetch the next ${next.toLocaleString()}`}
             </Button>
           </div>
@@ -640,7 +649,8 @@ function StatusPicker({
               {/* The two figures are the whole point of the panel: what the press will take, out
                   of what is there. Drawn from the preview, which spent nothing to get them. */}
               Taking <b>{picked.toLocaleString()}</b> of <b>{total.toLocaleString()}</b>{' '}
-              {total === 1 ? 'order' : 'orders'} in this window.
+              {total === 1 ? 'order' : 'orders'} in this window. An order you already hold whose status changed comes in too,
+              whatever is ticked.
             </p>
             <Button
               size="sm"
@@ -1541,6 +1551,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
    *  the next iteration. */
   const stopLoop = useRef(false)
   const [continuingInS, setContinuingInS] = useState<number | null>(null)
+  /** The window the last press asked, kept apart from the receipt: a press refused on its first call draws none. */
+  const pressedRange = useRef<string | undefined>(undefined)
 
   const live = useRef(true)
   const pasteBox = useRef<HTMLTextAreaElement>(null)
@@ -1726,6 +1738,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      as it always has. */
   const runFetch = (range?: string, using: OrderFetchFilter = filter) => {
     stopLoop.current = false
+    pressedRange.current = range
     void (async () => {
       setBusy('fetch')
       setFailure(null)
@@ -1802,6 +1815,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
               continuingInS: null,
               unread: [...unread.values()],
               range,
+              rereads: false,
             })
             if (remaining === null || remaining <= 0 || stopLoop.current) break
             /* NO PROGRESS, NO NEXT BATCH: a batch that read or stored nothing because it could not
@@ -1820,7 +1834,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             await paceWait(Math.max(0, pace))
             if (stopLoop.current || !live.current) break
           }
-          writeLastCheck({ at, matched: null, statuses: null, range })
+          writeLastCheck({ at, matched: null, statuses: null, range }, { read: detailedTotal, remaining, unread: unread.size })
           /* A fetched batch can bring an order naming a SKU never asked about before: both reads run. */
           rereadNow()
           return
@@ -1903,8 +1917,16 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             continuingInS: null,
             unread: [...(found.unread ?? []), ...(written?.unread ?? [])],
             range,
+            rereads: !using.skipKnown,
           })
-          writeLastCheck({ at, matched, statuses: wanted, range })
+          writeLastCheck(
+            { at, matched, statuses: wanted, range },
+            {
+              read: wireCount(counted.detailed) ?? found.orders.length,
+              remaining: wireCount(counted.remaining),
+              unread: (found.unread ?? []).length + (written?.unread ?? []).length,
+            },
+          )
         }
         await runOne()
         if (!live.current) return
@@ -1916,10 +1938,15 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         rereadNow()
         if (!live.current) return
         const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch'))
-        /* The server's remedy stays. Its "Nothing was read" is untrue under a receipt of orders read, so that sentence goes. */
+        /* The server's remedy stays. Its "Nothing was read" is untrue under a receipt of orders read, so that sentence goes.
+           An expired sign-in takes its title from `expiredTitle`. */
         setFailure(
-          askingNext && trouble.title === undefined && !isSignInExpired(trouble.code)
-            ? { ...trouble, title: 'The earlier orders came in', message: trouble.message.replace(NOTHING_WAS_READ, '') }
+          askingNext && trouble.title === undefined
+            ? {
+                ...trouble,
+                ...(isSignInExpired(trouble.code) ? {} : { title: 'The earlier orders came in' }),
+                message: trouble.message.replace(NOTHING_WAS_READ, ''),
+              }
             : trouble,
         )
       } finally {
@@ -1953,7 +1980,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         detail={expired.message}
         compact={false}
         again={
-          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch()}>
+          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch(pressedRange.current)}>
             Fetch from TCGplayer
           </Button>
         }
@@ -2484,7 +2511,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             variant="primary"
             icon="refresh"
             onClick={() => onFetch()}
-            busy={busy === 'fetch'}
+            busy={busy === 'fetch' && 'labeled'}
             disabled={busy !== null}
             title="A repeat skips the orders already here."
           >
@@ -2497,7 +2524,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             nothing: skip-known means a second press after the first has finished re-checks
             everything and details nothing new. */}
         {withFetch ? (
-          <Button icon="clock" onClick={() => onFetch('LastTwoYears')} busy={busy === 'fetch'} disabled={busy !== null}>
+          <Button icon="clock" onClick={() => onFetch('LastTwoYears')} busy={busy === 'fetch' && 'labeled'} disabled={busy !== null}>
             Fetch two years
           </Button>
         ) : null}
@@ -3782,8 +3809,8 @@ function PullStage({
 
   /* `docs/specs/order-walk-plan.md` §13 REPLACES THE WALK'S OWN FETCH AND ITS FREEZE. There is
    *  no more "Start" and no more frozen pass (§8/§12, superseded): selecting an order starts
-   *  its walk at once, the same as clicking a box opens it — `useOrderWalk` below re-fetches
-   *  `POST /orders/walk-plan` whenever the WALKED SET changes, and that is the whole of it.
+   *  its walk at once, the same as clicking a box opens it — `useOrderWalk` below asks
+   *  `POST /orders/walk-plan` for the WALKED SET, again when the set changes and on its own retry and re-reads.
    *  Nothing "ends" a walk any more than clicking away from a box "ends" looking at it; the
    *  hook's own state resets itself the moment the set changes, and unmounting `#/orders`
    *  unmounts it same as everything else on the screen. */
@@ -3960,7 +3987,7 @@ function PullStage({
             body="Fetch orders from TCGplayer, or paste one in."
             actions={
               <>
-                <Button variant="primary" size="lg" icon="refresh" onClick={() => onFetch()} busy={busy === 'fetch'} disabled={busy !== null}>
+                <Button variant="primary" size="lg" icon="refresh" onClick={() => onFetch()} busy={busy === 'fetch' && 'labeled'} disabled={busy !== null}>
                   Fetch from TCGplayer
                 </Button>
                 {statusControl}

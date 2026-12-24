@@ -43,7 +43,8 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   readonly icon?: IconName
   readonly iconRight?: IconName
   readonly kbd?: string
-  readonly busy?: Busy
+  /** `'labeled'` is running with the words kept: the ring takes the icon's place. For a press that runs long. */
+  readonly busy?: Busy | 'labeled'
   readonly block?: boolean
   readonly pill?: boolean
   readonly iconOnly?: boolean
@@ -71,6 +72,8 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const queued = busy === 'queued'
+  const labeled = busy === 'labeled'
+  const iconSize = size === 'sm' ? 14 : size === 'xl' ? 20 : 16
   const classes = [
     'bn-btn',
     variant !== 'default' ? `bn-btn-${variant}` : '',
@@ -86,9 +89,10 @@ export function Button({
     <button
       type={type}
       className={classes}
-      data-busy={queued ? 'queued' : busy ? 'true' : undefined}
+      data-busy={queued ? 'queued' : labeled ? 'labeled' : busy ? 'true' : undefined}
       {...rest}
       {...(queued ? { 'aria-busy': 'true', 'aria-disabled': 'true' } : null)}
+      {...(labeled ? { 'aria-busy': 'true' } : null)}
       disabled={queued ? undefined : disabled}
       /* A queued press is refused here, so Enter and Space on the focused button queue nothing either. `preventDefault`
          keeps a submit button from submitting the form it sits in. */
@@ -96,7 +100,7 @@ export function Button({
     >
       {/* First, so the label stays the last child. Inline, not a shared part: the unit tier lifts `Button` alone, with only `Icon` and `Kbd` in reach. */}
       {queued ? <span className="bn-queued-mark" aria-hidden="true"><Icon name="queued" size={12} /></span> : null}
-      {icon ? <Icon name={icon} size={size === 'sm' ? 14 : size === 'xl' ? 20 : 16} /> : null}
+      {labeled ? <span className="bn-btn-ring" style={{ width: iconSize, height: iconSize }} aria-hidden="true" /> : icon ? <Icon name={icon} size={iconSize} /> : null}
       {iconOnly ? <span className="bn-sr">{children}</span> : children}
       {iconRight ? <Icon name={iconRight} size={size === 'sm' ? 14 : 16} /> : null}
       {kbd ? <Kbd>{kbd}</Kbd> : null}
