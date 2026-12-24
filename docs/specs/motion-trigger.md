@@ -136,7 +136,8 @@ trigger. In-flight, halt, no-box and camera-not-ready belong to the screen. Moti
 obligation that manual mode never needed. A declined fire is counted by reason, in state. The HUD
 shows the aggregate as `dropped`. The one reason that carries its own instruction is a halt with the
 feeder possibly still delivering. The halt banner renders it as the sentence it means: "that many
-cards may have passed the lens unrecorded — set them aside and re-feed". Counters are per accounting
+cards may have passed the lens unrecorded — set them aside and re-feed". A section stop counts the
+refused card too, so it says they were not saved. Counters are per accounting
 period. Arming resets all of them, and a resume clears the halted count the banner just spent.
 
 The operator can tell it is on in three ways, all on the capture screen. The pressed chip shows `key` or `motion`. The machine string under the capture button changes from `manual:C` to `motion`. The HUD is the third.

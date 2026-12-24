@@ -1791,8 +1791,9 @@ export function CaptureScreen() {
   /* Set while the cards counted on screen include some an S has since caught up with: they are fed again, and only
    * `Set aside` is left to press. */
   const [caughtUp, setCaughtUp] = useState(false)
-  /* How many of the cards on screen passed before the S now owed was pressed, stalls among them. */
-  const [beforeSAt, setBeforeSAt] = useState(0)
+  /* What had passed when the S now owed was pressed, so is in front of its divider: `all` the cards on screen or
+   * held by a stop, the `stalls` among them, and the `stop`'s own. */
+  const [atS, setAtS] = useState({ all: 0, stalls: 0, stop: 0 })
   /* A new object for each press that changed the section, so an S still out can tell that one came after it. */
   const pickedRef = useRef<{ box: number; div: string | null } | null>(null)
   const [sectionBusy, setSectionBusy] = useState(false)
@@ -1904,6 +1905,9 @@ export function CaptureScreen() {
   declinedRef.current = declined
   /* The stalls on screen now, for the mode switch to carry. Written by the render that draws them. */
   const stallsOpen = useRef(0)
+  /* Those of them behind an owed S, and the cards a stop now holds. Written by the render too. */
+  const stallsBehindOpen = useRef(0)
+  const passedOpen = useRef(0)
   /* Fires the SCREEN declined, by reason. The trigger's own suppressions (same card, empty
    * stand) live in the machine's counters; these are the seam's other half — the trigger
    * fired and the screen's guards ate it. Under a key that silence is fine, because the
@@ -1936,6 +1940,11 @@ export function CaptureScreen() {
       stallsOpen.current = 0
       setDeclined((n) => n + stalls)
       setStallsSpent(0)
+      // A stall behind an owed S stays behind it once it is carried.
+      const behindStalls = stallsBehindOpen.current
+      stallsBehindOpen.current = 0
+      setBehindS((n) => n + behindStalls)
+      setAtS((prev) => ({ ...prev, stalls: 0 }))
       // A stop that is still up keeps its count: the cards it counted are unrecorded until it is answered.
       const stopped = halt !== null || sectionStopRef.current
       setSwallowed((prev) => ({ busy: 0, halted: stopped ? prev.halted : 0, noBox: 0, notReady: 0, held: 0, blocked: 0 }))
@@ -4046,8 +4055,9 @@ export function CaptureScreen() {
           if (owed.ahead) owed.ahead = false
           else {
             owedSRef.current = null
+            // With no card counted behind that S, its note stays: nothing else says that no section was started.
+            if (behindSRef.current > 0) setSectionNote((note) => (note?.done === false ? null : note))
             setBehindS(0)
-            setSectionNote((note) => (note?.done === false ? null : note))
           }
         }
         // UN-15: a card behind the divider is "built on" (undo.md 11.1) — this capture is in
@@ -4535,8 +4545,12 @@ export function CaptureScreen() {
     sectionBusyRef.current = true
     setSectionBusy(true)
     setSectionNote(null)
-    // With no S owed yet, every card already counted passed in front of this one's divider.
-    if (behindSRef.current === 0) setBeforeSAt(declinedRef.current + stallsOpen.current)
+    // With no S owed yet, every card already counted, or held by a stop, passed in front of this one's divider.
+    if (!sOwedIn(box)) {
+      const stalls = stallsOpen.current
+      const stop = passedOpen.current
+      setAtS({ all: declinedRef.current + stalls + stop, stalls, stop })
+    }
     // READ BEFORE THE AWAIT: the section the pick names and the box's own last section, as
     // this render already has them — a `boxRecords` update from the response below must
     // never move which section this S was ASKED to go after.
@@ -4720,7 +4734,7 @@ export function CaptureScreen() {
     })()
     sectionInFlightRef.current = run
     await run
-  }, [aimNow, box, boxBid, halt, haltIfPickExpired, lastSection, nextAsk, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sectionPickKey, setPendingDivider, takeBoxes])
+  }, [aimNow, box, boxBid, halt, haltIfPickExpired, lastSection, nextAsk, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sOwedIn, sectionPickKey, setPendingDivider, takeBoxes])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —
@@ -4900,12 +4914,13 @@ export function CaptureScreen() {
   /* A refused card that motion was to take again is one of the stop's cards once it cannot be taken again. */
   const passedCount = () =>
     swallowed.halted + (halt !== null && halt.where === 'section' && halt.retake === true && !willRetake() ? 1 : 0)
-  /* The stop's cards that passed behind an owed S. A refused card still owed in front of that S is not one of them. */
+  /* The stop's cards that passed behind an owed S. Those it held at the press are in front of that S, and so is a
+   * refused card still owed there. */
   const passedBehindS = () => {
     const owed = owedSRef.current
     const owedAhead =
       halt?.where === 'section' && halt.retake === true && !willRetake() && owed?.ahead === true && owed.box === halt.box
-    return passedCount() - (owedAhead ? 1 : 0)
+    return passedCount() - atS.stop - (owedAhead ? 1 : 0)
   }
   /* The banner's cards go to the viewfinder's count when the banner goes, behind the S where one is owed. */
   const carryPassed = () => {
@@ -4914,6 +4929,7 @@ export function CaptureScreen() {
     setDeclined((n) => n + carried)
     if (sOwedIn(box)) setBehindS((n) => n + behind)
     setSwallowed((prev) => ({ ...prev, halted: 0 }))
+    setAtS((prev) => ({ ...prev, stop: 0 }))
   }
   serverStopClearedRef.current = () => {
     if (halt?.where === 'server') carryPassed()
@@ -5304,6 +5320,11 @@ export function CaptureScreen() {
     game: 'Waiting for a game',
     unverified: 'Pick another game first',
   }
+  /* No capture runs while a photo is held, so the motion machine's phase gives way to what captures wait for. */
+  const modeSaid: typeof mode =
+    held && triggerMode !== 'manual' && motionDiag?.hasBaseline === true
+      ? { tone: 'warn', icon: 'alert', text: blockerWord.unsaved }
+      : mode
   const dealerReason = !dealerSupported()
     ? 'Needs Chrome on the Mac'
     : triggerMode !== 'motion'
@@ -5321,17 +5342,20 @@ export function CaptureScreen() {
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
-  // This panel names a full disk itself wherever no banner does: with the dispenser, and after Resume.
+  // A full disk's banner says the press itself. Where no banner does, with the dispenser and after Resume, this
+  // panel names the full disk.
   const unsavedNext =
-    heldView[0]?.code === 'disk_full' && !(haltShown && halt?.code === 'disk_full')
-      ? 'The disk on the Mac is full. Free some space, then press Retry saving.'
-      : 'Press Retry saving.'
+    haltShown && halt?.code === 'disk_full'
+      ? ''
+      : heldView[0]?.code === 'disk_full'
+        ? ' The disk on the Mac is full. Free some space, then press Retry saving.'
+        : ' Press Retry saving.'
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
             {heldView.length === 1 ? null : `${heldView.length} photos were not saved in all. `}
             {stuckLine === null
-              ? `Nothing after it was sent. ${unsavedNext}`
+              ? `Nothing after it was sent.${unsavedNext}`
               : haltShown && halt?.where === 'server' // that halt says the way out itself
                 ? 'Nothing after it was sent.'
                 : `Nothing after it was sent. ${stuckLine}`}
@@ -5393,20 +5417,33 @@ export function CaptureScreen() {
       ((motionDiag?.noCardRun ?? 0) >= 1 && noCardDealt && dealer.said === SAID_NO_PHOTO))
   const stalledNow = triggerMode === 'manual' ? 0 : Math.max(0, (motionDiag?.stalled ?? 0) - stallsSpent)
   stallsOpen.current = stalledNow
-  const missedNow = stalledNow + declined
+  passedOpen.current = passed
+  /* A server stop over a held photo draws no banner in motion mode, so its cards are in the viewfinder's count. */
+  const undrawn = halt !== null && !haltShown ? passed : 0
+  const missedNow = stalledNow + declined + undrawn
   const them = missedNow === 1 ? 'it' : 'them'
+  /* HOW MANY CARDS WAIT ON THAT S. Only those that passed behind it: the note asks for them after the S. A reload
+     drops the count, so the note says the number before it asks for one. A stop holds its cards until it goes,
+     drawn as a banner or not, so the note counts those behind the S too. */
+  const countedBehind = sOwedIn(box) ? behindS + (halt !== null ? passedBehindS() : 0) : 0
+  /* A stall is in no count behind an S, so it is worked out here: the stalls since the press. */
+  const stallsBehind = sOwedIn(box) ? Math.max(0, stalledNow - atS.stalls) : 0
+  stallsBehindOpen.current = stallsBehind
+  const behindOwed = countedBehind > 0 || stallsBehind > 0
+  /* The note asks for the cards it counts, so a line that sends the person there ends with that. It counts no stall. */
+  const noteAsks = countedBehind > 0 && stallsBehind === 0
   /* A card pressed behind an S that started no section goes after the S, so the line says that order. An S that
      got no answer may have started it, a stopped one needs a section chosen, and a card ahead of the S has a step
      of its own first: those lines send the person to the note. A card declined before the S goes in front of it. */
   const toNote =
     sectionNote !== null &&
     (sectionNote.cardAhead !== undefined || sectionNote.failed === 'unanswered' || sectionNote.failed === 'stopped')
-  const beforeS = behindS === 0 ? 0 : beforeSAt
+  const beforeS = behindOwed ? atS.all : 0
   /* Once an S has caught up with counted cards, some may be fed and saved already, and the count does not drop
      for them: the line asks only for the ones not fed. */
   const unfed = caughtUp ? ' if you have not' : ''
   const feedAgain =
-    behindS === 0
+    !behindOwed
       ? caughtUp
         ? `Feed ${them} again${unfed}, then press Set aside.`
         : `Set ${them} aside and feed ${them} again.`
@@ -5416,42 +5453,49 @@ export function CaptureScreen() {
           ? `Set ${them} aside. ${beforeS} of them passed before S. Feed ${beforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
             `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
           : toNote
-            ? `Set ${them} aside. Do what the note under Section says, then feed ${them} again.`
+            ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${them} again.`}`
             : `Set ${them} aside. Press S again first, then feed ${them} again.`
   /* ONE TOTAL UNDER A BANNER. The banner covers the viewfinder's warning, so it counts those cards with its own,
      gives their order, and the warning is not drawn. */
   const oneTotal = haltShown && !emptyStand && missedNow > 0
   const inBanner = passed + (oneTotal ? missedNow : 0)
   const passedThem = inBanner === 1 ? 'it' : 'them'
-  // A stop with a photo that cannot be sent has no Resume to name.
-  const noResume = way !== null && halt?.where !== 'section'
-  const onceRunning = noResume ? 'Once captures run again' : 'After you resume'
+  // A section stop has no Resume to name, and neither has a stop with a photo that cannot be sent.
+  const sectionStopped = halt?.where === 'section'
+  const once = sectionStopped
+    ? 'after you choose a section'
+    : way !== null
+      ? 'once captures run again'
+      : 'after you resume'
+  const onceFirst = `${once.charAt(0).toUpperCase()}${once.slice(1)}`
+  // An S is owed and every card here passed in front of it: they are fed before that S, not by the note.
+  const allAhead = sOwedIn(box) && !behindOwed
+  // With no card of the viewfinder's in the total, only the stop's own can have passed before the S.
+  const bannerBeforeS = oneTotal ? beforeS : behindOwed ? atS.stop : 0
   const passedSteps =
     oneTotal && behindS > 0 && sectionBusy
       ? `Set ${passedThem} aside and wait for the new section to save.`
-      : oneTotal && beforeS > 0
-        ? `Set ${passedThem} aside. ${beforeS} of them passed before S. ${onceRunning}, feed ` +
-          `${beforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
+      : bannerBeforeS > 0
+        ? `Set ${passedThem} aside. ${bannerBeforeS} of them passed before S. ${onceFirst}, feed ` +
+          `${bannerBeforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
           `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
-        : sOwed
-          ? `Set ${passedThem} aside. ${onceRunning}, do what the note under Section says, then feed ${passedThem} again.`
+        : sOwed && !allAhead
+          ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${passedThem} again.`}`
           : oneTotal && caughtUp && behindS === 0
-            ? `Set ${passedThem} aside. ${onceRunning}, feed ${passedThem} again if you have not.`
-            : `Set ${passedThem} aside and re-feed ${passedThem} ${noResume ? 'once captures run again' : 'after you resume'}.`
+            ? `Set ${passedThem} aside. ${onceFirst}, feed ${passedThem} again if you have not.`
+            : `Set ${passedThem} aside and re-feed ${passedThem} ${once}.`
   const passedLine =
     inBanner > 0 ? (
       <p className="capture-halt-message capture-halt-count">
         <span className="capture-inline-count">{count(inBanner, 'card')}</span>{' '}
         {oneTotal
           ? `passed and ${inBanner === 1 ? 'was' : 'were'} not saved.`
-          : 'may have passed the lens unrecorded while captures were stopped.'}{' '}
+          : sectionStopped // the card that raised the stop is among them, and it passed before the stop
+            ? `${inBanner === 1 ? 'was' : 'were'} not saved.`
+            : 'may have passed the lens unrecorded while captures were stopped.'}{' '}
         {passedSteps}
       </p>
     ) : null
-  /* HOW MANY CARDS WAIT ON THAT S. Only those that passed behind it: the note asks for them after the S. A reload
-     drops the count, so the note says the number before it asks for one. A stop holds its cards until it goes,
-     drawn as a banner or not, so the note counts those behind the S too. */
-  const countedBehind = sOwedIn(box) ? behindS + (halt !== null ? passedBehindS() : 0) : 0
   const waitingCards = countedBehind > 0 ? countedBehind : sectionNote?.cardBehind === true ? 1 : 0
   const waitingNotSaved = waitingCards === 1 ? 'the next card was not saved' : `${waitingCards} cards were not saved`
   const waitingSaid = `${waitingNotSaved.charAt(0).toUpperCase()}${waitingNotSaved.slice(1)}.`
@@ -5867,10 +5911,10 @@ export function CaptureScreen() {
               </h2>
               <p className="capture-halt-message">
                 {halt.expired === true
-                  ? 'No photo was taken. Choose where the next capture goes, then resume.'
+                  ? 'No photo was taken. Choose where the next capture goes.'
                   : retakes
                     ? 'Nothing was written. Choose where the next capture goes. The card at the lens is then photographed again.'
-                    : 'Nothing was written. Choose where the next capture goes, then resume.'}
+                    : 'Nothing was written. Choose where the next capture goes.'}
               </p>
               {passedLine}
             </div>
@@ -6096,8 +6140,8 @@ export function CaptureScreen() {
               <Pill tone={lamp.tone} icon={lamp.icon} className={lamp.tone === 'live' ? 'capture-lamp is-live' : 'capture-lamp'}>
                 {lamp.text}
               </Pill>
-              <Pill tone={mode.tone} icon={mode.icon} className="capture-lamp capture-lamp-mode">
-                {mode.text}
+              <Pill tone={modeSaid.tone} icon={modeSaid.icon} className="capture-lamp capture-lamp-mode">
+                {modeSaid.text}
               </Pill>
             </div>
             {presence === null ? null : (
@@ -6264,7 +6308,7 @@ export function CaptureScreen() {
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
-                  {declined === 0
+                  {missedNow === stalledNow
                     ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed. ${feedAgain}`
                     // A declined card may be a photo that was taken and then dropped, so the words are about saving.
                     : `${count(missedNow, 'card')} passed and ${missedNow === 1 ? 'was' : 'were'} not saved. ${feedAgain}`}
@@ -6273,10 +6317,12 @@ export function CaptureScreen() {
                   size="sm"
                   icon="check"
                   onClick={() => {
+                    // An undrawn stop's cards are in this count, so they leave the stop with it.
+                    if (halt !== null) carryPassed()
                     setStallsSpent(motionDiag?.stalled ?? 0)
                     setDeclined(0)
                     setCaughtUp(false)
-                    setBeforeSAt(0)
+                    setAtS({ all: 0, stalls: 0, stop: 0 })
                   }}
                 >
                   Set aside

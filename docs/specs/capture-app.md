@@ -199,7 +199,8 @@ A card that passes is recorded, or the screen says why not:
   sending video, or with the section pick gone, says so under the dispenser button. A held
   photo, a halt and a missing box or game already stand on screen in their own words.
 - A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
-  fire under a halt is counted on the halt instead. A fire the dispenser refuses is neither:
+  fire under a halt is counted on the halt instead, or on that warning where the halt draws no
+  banner. While a photo is held, the motion chip names what captures wait for. A fire the dispenser refuses is neither:
   before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
   already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
