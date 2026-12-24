@@ -158,7 +158,7 @@ concurrency:
 # lines. No job and no step has a time cap, so a slow and healthy run is never cut. GitHub downloads the repository
 # of every `uses:` line of a job before its first step, an `if: false` step included, so a job with no
 # claude-settings action of its own holds a download step. The `all jobs passed` row of `make docs-audit` refuses a
-# time cap and a `run:` step with no hang shell.
+# time cap, a `run:` step with no hang shell, and a job with a `run:` step and no such `uses:` line.
 defaults:
   run:
     shell: python3 -I -c "import glob,os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
@@ -216,9 +216,9 @@ jobs:
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
-      # The self-tests build throwaway clones and read `git worktree list`, and `revert-selftest`
-      # walks main against a fixture origin. Full history is not needed for any of that, but a
-      # detached single commit is: `renumbered ids` compares this branch against main.
+      # On a pull request the path gates of this job's targets read the merge base with `origin/main`
+      # (`guard-scope.py classify`, and `serve-scope.py classify` for `serve-selftest`). A one-commit
+      # checkout has none, so every gated target would run.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -304,9 +304,9 @@ jobs:
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     steps:
-      # The self-tests build throwaway clones and read `git worktree list`, and `revert-selftest`
-      # walks main against a fixture origin. Full history is not needed for any of that, but a
-      # detached single commit is: `renumbered ids` compares this branch against main.
+      # `kit-adoption`, in `make ci-check-static`, reads the merge base with `origin/main` to refuse an
+      # allow list that grew (`scripts/only_shrinks.py`). A one-commit checkout has none, and that read
+      # would then pass.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -775,7 +775,7 @@ jobs:
     # releases the matrix instead of skipping it: a broken stage read, lookup or classifier is not a reason
     # to test less (the browser-scope entry in docs/decisions/). Never `always()`: a draft cancelled while
     # `scope` runs would still start every shard. TWO GATES, EACH SKIPPING ONLY ON ITS OWN EXPLICIT ANSWER, computed once
-    # by the `gate` step; every later step carries it. The same answer shrinks the matrix to one
+    # by the `gate` step; every later step that can run carries it. The same answer shrinks the matrix to one
     # shard when it is "skip", so a skip starts one runner and not twelve. The matrix below spells
     # the gate out again, because a step's output cannot reach it.
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}

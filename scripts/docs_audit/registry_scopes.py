@@ -1271,7 +1271,7 @@ def _never_runs(step: str) -> bool:
 
 
 def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tuple[str, str]]:
-    """The pass recorder read off its own steps: a gate first, every later step gated on it."""
+    """The pass recorder read off its own steps: a gate first, every later step that can run gated on it."""
     out: List[Tuple[str, str]] = []
     # Comment lines never count: a comment that quotes the gate is not the gate.
     body = "\n".join(ln for ln in passed.split("\n") if not ln.lstrip().startswith("#"))
@@ -1422,7 +1422,7 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
                 "  would earn D136's pass record and skip the matrix on main too.")))
         # The recorder is a NEEDED job, so it decides the rest in its steps. `design-check` ends green when
         # its gate skipped every step, so its result alone is not proof the matrix ran: the gate step
-        # reads the six conditions, and every later step reads the gate's `record` answer.
+        # reads the six conditions, and every later step that can run reads the gate's `record` answer.
         out.extend(_recorder_findings(where, passed, job))
     return out
 
@@ -1766,14 +1766,20 @@ def _yaml_keys(text: str) -> List[Tuple[int, Tuple[object, ...], str, str]]:
 
 
 # NO TIME CAP, AND THE HANG STOP ON EVERY `run:` STEP (claude-settings decision hang-stop). A cap stops
-# a slow, healthy run. A step's shell is its own, else its job's default, else the workflow's.
+# a slow, healthy run. A step's shell is its own, else its job's default, else the workflow's. The
+# shell line finds hang-shell only in a job that downloads claude-settings through a `uses:` step.
 HANG_SHELL = "bin/hang-shell"
 
 
 def _hang_findings(where: str, text: str) -> List[Tuple[str, str]]:
-    """One workflow's `timeout-minutes` keys, and its `run:` steps whose shell has no hang stop."""
+    """One workflow's `timeout-minutes` keys, its `run:` steps whose shell has no hang stop, and its
+    jobs that have a `run:` step and no claude-settings `uses:` step."""
     keys = _yaml_keys(text)
     shells = {path: value for _, path, key, value in keys if key == "shell"}
+    downloads = {path[1] for _, path, key, value in keys
+                 if key == "uses" and len(path) == 4 and path[0] == "jobs" and path[2] == "steps"
+                 and _CLAUDE_SETTINGS_USES_RE.match(value)}
+    named: Set[object] = set()  # a job with no download is one finding, not one a step
     out: List[Tuple[str, str]] = []
     for line, path, key, _ in keys:
         if key == "timeout-minutes":
@@ -1782,9 +1788,19 @@ def _hang_findings(where: str, text: str) -> List[Tuple[str, str]]:
                 "  step, so no job and no step has a cap.")))
         if key != "run" or len(path) != 4 or path[0] != "jobs" or path[2] != "steps":
             continue
+        if path[1] not in downloads and path[1] not in named:
+            named.add(path[1])
+            out.append((f"{where}:{line}", (
+                f"the job `{path[1]}` has a `run:` step and no `uses: swlshiv/claude-settings/...` step, so the\n"
+                f"  runner never downloads `{HANG_SHELL}` and nothing stops a hung step there. Add the download\n"
+                "  step that other jobs hold under `if: false`.")))
         shell = next((shells[at] for at in (path, ("jobs", path[1], "defaults", "run"), ("defaults", "run"))
                       if at in shells), "")
-        if HANG_SHELL not in shell:
+        if _BLOCK_HEADER_RE.match(shell):
+            out.append((f"{where}:{line}", (
+                f"a `run:` step of `{path[1]}` whose `shell:` is written as a `{shell}` block. This row reads a\n"
+                f"  `shell:` written on one line only. Write it on one line, through `{HANG_SHELL}`.")))
+        elif HANG_SHELL not in shell:
             out.append((f"{where}:{line}", (
                 f"a `run:` step of `{path[1]}` whose shell does not go through `{HANG_SHELL}`, so nothing stops\n"
                 "  it when it hangs. Give the workflow the `defaults.run.shell` line the other workflows have; a\n"
@@ -2049,9 +2065,9 @@ def check_all_jobs_passed(report: Report) -> None:
     decision same-check-kinds), and every workflow against the hang stop (decision hang-stop).
 
     MECHANICAL: a job missing from `needs`, a needed job or the marker with another `if:`, a second
-    ref, a time cap and a `run:` step with no hang shell are each present or absent in the text. The
-    row cannot read what branch protection names on GitHub; it reads the repo's own half of that
-    answer. It cannot read whether a job downloads claude-settings; such a step warns as it runs.
+    ref, a time cap, a `run:` step with no hang shell and a job with a `run:` step and no
+    claude-settings `uses:` are each present or absent in the text. The row cannot read what branch
+    protection names on GitHub; it reads the repo's own half of that answer.
     """
     files: Dict[str, str] = {}
     for pattern in ("*.yml", "*.yaml"):
