@@ -824,18 +824,8 @@ def _receipts() -> List[Tuple[str, dict]]:
         for entry in root.iterdir()
         if _STAMP.match(entry.name) and (entry / RECEIPT).is_file()
     ]
-    for stamp, record in out:
-        # A PRESS THAT DIED AFTER `emit` WROTE ITS FILE never named what the file takes off.
-        if record.get("phase") == PHASE_DECIDING and "taken_off" not in record and not _press_running(record):
-            record["taken_off"] = _takes_written(root / stamp)
     out.sort(key=lambda item: _press_order(*item), reverse=True)
     return out
-
-
-def _takes_written(directory: Path) -> Dict[str, int]:
-    """SKU -> the copies this press's file takes off, as `emit` left them beside it, for a press
-    that stopped before its receipt named them."""
-    return {sku: int(n) for sku, n in (files.read_json(directory / cmd_emit.SEND_TAKES, {}) or {}).items()}
 
 
 # EACH RECEIPT, PARSED ONCE PER VERSION OF ITS FILE (`files.FileMemo`, ~0.8 MB across the owner's sends).
@@ -994,12 +984,10 @@ def _sold_by_sku(skus) -> Dict[str, int]:
     }
 
 
-def _open_by_sku(skus, at: str) -> Dict[str, int]:
-    """Copies open orders owe at a press made `at`, per named SKU, of orders that carry no date to
-    place them by. A dated order needs no figure here: `_sold_after_press` reads its date."""
+def _open_by_sku(skus) -> Dict[str, int]:
+    """Copies open orders still owe, per named SKU, now. TCGplayer has already taken these off its live figure."""
     ledger = Store().read().ledger
-    pressed = store_clock.parse(at)
-    return {sku: ledger.open_quantity(sku, placed_after=pressed) for sku in skus}
+    return {sku: ledger.open_quantity(sku) for sku in skus}
 
 
 def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:
@@ -1872,7 +1860,7 @@ def _write_and_send(
             "names": names,
             "live_before": {sku: live_before.get(sku, 0) for sku in copies},
             "sold_before": _sold_by_sku(copies),
-            "open_before": _open_by_sku(taken_off, record["at"]),
+            "open_before": _open_by_sku(taken_off),
             "guard": guard,
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
@@ -1953,8 +1941,6 @@ def _settle(directory: Path, caught: BaseException) -> None:
         on_disk["copies_total"] = sum(on_disk["copies"].values())
     if not on_disk.get("files"):
         on_disk["files"] = [path.name for path in sorted(directory.glob("import*.csv"))]
-    if "taken_off" not in on_disk:
-        on_disk["taken_off"] = _takes_written(directory)
     pushed = on_disk.get("pushed") or {}
     stage = {PHASE_DECIDING: "deciding", PHASE_SENDING: "push"}.get(phase, "publish")
     cause = caught.code if isinstance(caught, PipelineRefusal) else type(caught).__name__
@@ -2013,7 +1999,7 @@ def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
     stamp = record["stamp"]
     if len(record["files"]) != 1:
         _fail(directory, record, "write_split", "A send is one file, and this press wrote "
-              f"{len(record['files'])}. Nothing was sent; {_back(record)}.",
+              f"{len(record['files'])}. Nothing was sent; the copies are back on the list.",
               HTTPStatus.CONFLICT)
     pushed_file = directory / record["files"][0]
     record["digest"] = _digest(pushed_file)
@@ -2025,7 +2011,7 @@ def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
             "already_sent",
             f"These exact rows went to TCGplayer in the send of {earlier}, and TCGplayer cannot "
             f"show them yet. Sending them again would "
-            + ("take the copies off twice" if _take_only(record) else "double every copy")
+            + ("take the copies off twice" if record.get("take_off_for") else "double every copy")
             + f", so nothing was sent; {_back(record)}.",
             HTTPStatus.CONFLICT,
         )
@@ -2081,15 +2067,12 @@ def _push_and_publish(directory: Path, record: dict, console: str) -> dict:
 
 def _back(record: dict) -> str:
     """What a refusal that left nothing at TCGplayer says stands: a take-off has no copies to put
-    back. A master-set pull's retirement stands, and a held card's copies are still listed. Every
-    failure message takes its wording from here."""
-    if record.get("take_off_for"):
-        return "the retirement stands"
-    return "the copies are still for sale" if _take_only(record) else "the copies are back on the list"
+    back, so its retirement stands. Every failure message takes its wording from here."""
+    return "the retirement stands" if record.get("take_off_for") else "the copies are back on the list"
 
 
 def _nothing_left(record: dict) -> str:
-    if _take_only(record):
+    if record.get("take_off_for"):
         return f"Nothing came off TCGplayer; {_back(record)}."
     return f"Nothing is live; {_back(record)}."
 
@@ -2147,8 +2130,7 @@ def _fail(
     record["taken_back_at"] = store_clock.iso(store_clock.now())
     record["phase"] = PHASE_DONE
     _write(directory, record)
-    # THE SCREEN WORDS ITS OWN TITLE FROM THE CODE, so it is told that no copy was going on the list.
-    raise PipelineRefusal(status, code, message, data={"take_off_only": True} if _take_only(record) else None)
+    raise PipelineRefusal(status, code, message)
 
 
 def _unknown(
@@ -2197,7 +2179,7 @@ def _unknown(
             else "TCGplayer did not say whether these copies went live."
         )
     elif stage == "deciding":
-        first = f"Banchi stopped partway through this {'take-off' if take else 'send'}, after it counted the copies."
+        first = "Banchi stopped partway through this send, after it counted the copies."
     else:
         first = f"TCGplayer did not finish this {'take-off' if take else 'send'}."
     again = "Do not press it again" if take else "Do not send them again"
@@ -2826,26 +2808,11 @@ def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) ->
 
 def _sold_after_press(record: dict, sku: str, inventory, ledger) -> int:
     """Copies of `sku` TCGplayer sold that the press's live figure still counted: sales recorded
-    since, and copies open orders owe.
-
-    AN ORDER PLACED BEFORE THE PRESS COUNTS AS NEITHER, however late it was synced or pulled:
-    TCGplayer had taken it off that figure already. An order with no date counts for what it owes
-    beyond what such orders owed at the press (`open_before`)."""
-    pressed = store_clock.parse(record.get("at"))
-    cards = inventory.positions_for_sku(sku)
-    sold_now = sum(1 for card in cards if card.state == master.SOLD)
+    since, and copies open orders owe, less those already owed at the press (`open_before`)."""
+    sold_now = sum(1 for card in inventory.positions_for_sku(sku) if card.state == master.SOLD)
     sold = _sold_since(record, sku, {sku: sold_now}, lambda: inventory)
-    if pressed is not None:
-        earlier = ledger.pulled_for_orders_by(sku, pressed)
-        sold -= sum(
-            1
-            for card in cards
-            if card.state == master.SOLD
-            and card.capture_id in earlier
-            and (store_clock.parse(card.state_at) or pressed) >= pressed
-        )
-    owed = int((record.get("open_before") or {}).get(sku, 0))
-    opened = ledger.open_quantity(sku, placed_after=pressed) - owed
+    owed = (record.get("open_before") or {}).get(sku)
+    opened = ledger.open_quantity(sku) - int(owed) if owed is not None else 0
     return max(0, sold + opened)
 
 
@@ -3762,7 +3729,6 @@ def _master_take_off(box: int, index: int, card) -> dict:
     stamp = _new_stamp()
     _RUNNING["stamp"] = stamp
     directory = sends_dir() / stamp
-    at = store_clock.iso(store_clock.now())
     try:
         written = tcgcsv.set_writable(row, add_to_quantity=-size, marketplace_price=price)
         written_price = written[tcgcsv.PRICE_COLUMN]
@@ -3770,7 +3736,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
         record = {
             "stamp": stamp,
             "kind": KIND_SEND,
-            "at": at,
+            "at": store_clock.iso(store_clock.now()),
             "pressed_ns": time.time_ns(),
             "phase": PHASE_SENDING,
             "holder": _holder(),
@@ -3786,7 +3752,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "names": {sku: card_name},
             "live_before": {},
             "sold_before": {},
-            "open_before": _open_by_sku([sku], at),
+            "open_before": _open_by_sku([sku]),
             "guard": {},
             "gone": [],
             "pushed": None,

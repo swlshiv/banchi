@@ -154,9 +154,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
     default:
       /* The tcg_* codes come from the far side; any other unknown code does not blame it. */
       return code.startsWith('tcg_')
-        ? (data as { take_off_only?: boolean } | undefined)?.take_off_only
-          ? 'TCGplayer did not take the take-off. Nothing came off, and the copies are still for sale.'
-          : 'TCGplayer did not take the send. Nothing is live, and the copies are back on the list.'
+        ? 'TCGplayer did not take the send. Nothing is live, and the copies are back on the list.'
         : noAnswer
           ? /* A 5xx or a lost connection may still have sent: the title does not say it did not. */
             'The store did not confirm this send. Press Refresh to see what is live before you send again.'
@@ -1002,38 +1000,17 @@ function TakeOffStanding({ send }: { readonly send: SendSummary }) {
         </Notice>
       )
     case 'waiting':
-      if (send.checked_at !== null) {
-        return (
-          <Notice tone="warn" compact className="send-standing" title={`${copies} may still be for sale at TCGplayer.`}>
-            Banchi cannot tell yet whether the take-off landed. Sync your orders, then press Refresh.
-            <StagedWarning send={send} />
-          </Notice>
-        )
-      }
-      /* A ROW TCGPLAYER TURNED AWAY takes nothing off, so the whole take-off is never called accepted. */
-      if (send.turned_away > 0 && send.accepted !== null) {
-        return (
-          <Notice tone="warn" compact className="send-standing send-turned-away" title={`TCGplayer took off ${send.accepted} of ${count(send.rows, 'card', 'cards')}.`}>
-            The rest may still be for sale. Banchi checks TCGplayer again after {clockTime(send.check_after)}.{stillHeld(send)}
-          </Notice>
-        )
-      }
-      return (
+      return send.checked_at === null ? (
         <Notice tone="ok" compact className="send-standing" title={`TCGplayer accepted taking ${copies} off at ${clockTime(send.published_at)}.`}>
           Banchi checks TCGplayer again after {clockTime(send.check_after)}.{stillHeld(send)}
         </Notice>
+      ) : (
+        <Notice tone="warn" compact className="send-standing" title={`${copies} may still be for sale at TCGplayer.`}>
+          Banchi cannot tell yet whether the take-off landed. Sync your orders, then press Refresh.
+        </Notice>
       )
     case 'checked':
-      if (send.check === null) return null
-      if (takeMissed(send)) {
-        /* `StillForSale` says it, its Staged warning with it, while copies are listed. With none listed
-           the old upload may still wait, so the warning stays here. */
-        return send.staged && (send.take_lapsed ?? 0) === 0 ? (
-          <Notice tone="warn" compact className="send-standing" title="The take-off did not land.">
-            <StagedWarning send={send} />
-          </Notice>
-        ) : null
-      }
+      if (send.check === null || takeMissed(send)) return null
       return (
         <Notice tone="ok" compact className="send-standing" title={`${copies} came off TCGplayer.`}>
           Checked {atClockTime(send.checked_at)}.
@@ -1064,7 +1041,6 @@ function StillForSale({ sends }: { readonly sends: readonly SendSummary[] }) {
           {send.take_master
             ? 'Take it off from the master set list above, or lower the quantity at TCGplayer.'
             : 'Your next send takes it off again, or lower the quantity at TCGplayer.'}
-          <StagedWarning send={send} />
         </Notice>
       )
     })
