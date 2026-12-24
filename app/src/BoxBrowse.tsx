@@ -2605,7 +2605,7 @@ export function BoxBrowse({
                       : matches !== undefined
                       ? `${count(matches, 'match', 'matches')}`
                       : record && sort.key === 'value' && typeof cell === 'number'
-                        ? valueByBox?.has(cell) ? <Money value={valueByBox.get(cell)} /> : 'no reading'
+                        ? valueByBox?.has(cell) ? <Money value={valueByBox.get(cell)} /> : 'none'
                         : record
                           ? <span data-value>{(onHand ?? 0).toLocaleString()} on hand</span>
                           : cell === 'pooled'
@@ -3557,7 +3557,7 @@ function CardOps({
                 </>
               )}
               <p className="browse-menu-note">
-                This card has left inventory, so it cannot be removed from its box.
+                Gone, so it cannot be removed from its box.
               </p>
               {trouble === null ? null : (
                 <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />

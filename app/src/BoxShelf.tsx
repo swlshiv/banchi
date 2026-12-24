@@ -597,7 +597,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
          never squeezed in beside the h1 (D275, R2). */
       actions={editing ? null : <ShelfSwitch view="shelf" onView={onView} />}
       loading={records === null && readFailure === null}
-      empty={readFailure === null ? null : <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Try Again" onRetry={load} />}
+      empty={readFailure === null ? null : <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Again" onRetry={load} />}
     >
       <div className="shelf-mode-bar">
         {editing ? (

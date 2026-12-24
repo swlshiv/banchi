@@ -1367,7 +1367,7 @@ function CopiesPanel({
 
   /* THE UNANSWERED SEARCH'S WARNING GOES TO THE FIGURES SLOT, which is reserved for it (D313). The copies
      slot keeps the card's own copy, which is still true. */
-  const unanswered = group === null && gaveUp
+  const unanswered = false
   useLayoutEffect(() => {
     onNote(
       unanswered ? (
