@@ -1122,10 +1122,14 @@ function TakenBackWarning({
       : send.warning === 'rolled_back'
         ? 'Check the Staged list.'
         : 'Do not upload the old file.'
+  /* NO TIME WHILE THE RECEIPT STILL HOLDS SOME COPIES: only those taken back are on the list. */
+  const partly = send.taken_back_at === null
   const head =
     send.warning === 'rolled_back'
       ? `Upload rolled back at ${clockTime(send.taken_back_at)}.`
-      : `Copies taken back at ${clockTime(send.taken_back_at)}.`
+      : partly
+        ? 'Some copies taken back.'
+        : `Copies taken back at ${clockTime(send.taken_back_at)}.`
   return (
     <Notice
       tone="warn"
@@ -1150,7 +1154,7 @@ function TakenBackWarning({
           ? /* A ROLLBACK'S ANSWER IS NOT PROOF (round 6, S4): TCGplayer said the upload is gone,
                and nothing here has seen that proved, so the upload MAY still wait there. */
             STAGED_WARNING
-          : `Do not upload the file written at ${clockTime(send.at)}. Its copies are back on the list.`}
+          : `Do not upload the file written at ${clockTime(send.at)}. ${partly ? 'Some of its' : 'Its'} copies are back on the list.`}
     </Notice>
   )
 }
@@ -1245,22 +1249,29 @@ function SendStanding({
       if (send.check === null) return null
       return (
         <Notice
-          tone="ok"
+          /* A CHECKED RECEIPT CAN STILL OFFER COPIES: it takes a shortfall of the same card that
+             its own copies cover. */
+          tone={send.takeable > 0 ? 'warn' : 'ok'}
           compact
           className="send-standing"
           title={older ? 'An earlier send is live.' : 'Your last send is live.'}
           code={failed?.code}
           detail={failed?.message}
           action={
-            fetched === undefined ? undefined : (
+            fetched === undefined ? (
+              action
+            ) : (
               <>
-                <OrdersPress send={send} fetched={fetched} fetching={fetching} fetchOrders={() => fetchOrders(send)} take={undefined} />
+                <OrdersPress send={send} fetched={fetched} fetching={fetching} fetchOrders={() => fetchOrders(send)} take={action} />
                 {older ? null : <Held words="Send Anyway" className="bn-btn bn-btn-quiet bn-btn-sm" />}
               </>
             )
           }
         >
           {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+          {send.takeable > 0 && fetched === undefined
+            ? ` ${count(send.takeable, 'copy', 'copies')} of these cards ${send.takeable === 1 ? 'is' : 'are'} not at TCGplayer.`
+            : null}
           <StagedWarning send={send} />
           {fetched === undefined ? null : (
             <>
@@ -1312,18 +1323,20 @@ function SendStanding({
 
 /** Receipts the owner still has to know about: a press running, one not confirmed, a file not
  *  found, copies a check says can come back, or a shortfall that waits on the orders. One this
- *  visit fetched orders for (`fetched`) stays until the screen is left. Newest first, at most three. */
+ *  visit fetched orders for (`fetched`) stays until the screen is left. Newest first: at most
+ *  three, and past them every one that still offers copies, so no Take Back is out of reach. */
 function openReceipts(sends: readonly SendSummary[], fetched: Readonly<Record<string, OrderFetch>>): SendSummary[] {
   return sends
     .filter(
       (send) =>
+        send.takeable > 0 ||
         send.state === 'sending' ||
         send.state === 'unknown' ||
         send.state === 'written' ||
-        (send.state === 'short' && (send.takeable > 0 || send.awaiting_order_read === true)) ||
+        (send.state === 'short' && send.awaiting_order_read === true) ||
         fetched[send.stamp] !== undefined,
     )
-    .slice(0, 3)
+    .filter((send, index) => index < 3 || send.takeable > 0)
 }
 
 export function SendCard({
@@ -1421,6 +1434,8 @@ export function SendCard({
   const [moreOpen, setMoreOpen] = useState(false)
   const [split, setSplit] = useState(false)
   const [takingBack, setTakingBack] = useState(false)
+  /* WHAT THE LAST TAKE BACK MOVED, by the server's own count, and the cards it could not move yet. */
+  const [tookBack, setTookBack] = useState<{ readonly moved: number; readonly left: readonly string[] } | null>(null)
   const [dismissing, setDismissing] = useState(false)
   /* A RECORD THE SERVER CANNOT READ (DEBT59): the first press arms it, the second releases it,
      and the release stays undoable until the card is left. */
@@ -1511,6 +1526,7 @@ export function SendCard({
     setOnly(rows)
     setIntent(next)
     setFailure(null)
+    setTookBack(null)
     setPhase('waiting')
   }
 
@@ -1575,11 +1591,9 @@ export function SendCard({
   const latest = newest !== null && caughtUp ? newest : sent
   const settledAt = Date.parse(latest?.checked_at ?? latest?.published_at ?? '')
   const open = openReceipts(live.status?.sends ?? [], fetches)
-  /* A TAKEN-BACK RECEIPT, OR A FAILED ONE WHOSE UPLOAD WAS ROLLED BACK (round 6, S4), keeps its
-     warning until the owner dismisses it. */
-  const warned = (live.status?.sends ?? []).filter(
-    (send) => (send.state === 'taken_back' || send.state === 'failed') && send.warning !== null,
-  )
+  /* A RECEIPT WITH COPIES TAKEN BACK, OR A FAILED ONE WHOSE UPLOAD WAS ROLLED BACK, keeps its
+     warning until the owner dismisses it. The server says which (`warning`). */
+  const warned = (live.status?.sends ?? []).filter((send) => send.warning !== null)
   const standing =
     latest === null || open.some((send) => send.stamp === latest.stamp)
       ? null
@@ -1646,7 +1660,9 @@ export function SendCard({
     setTakingBack(true)
     setUndoFailure(null)
     try {
-      await takeBackSend(stamp)
+      const { send, moved } = await takeBackSend(stamp)
+      const left = send.taken_back_at === null ? (send.check?.missing ?? []).map((row) => row.name || row.sku) : []
+      setTookBack({ moved, left })
       onSent()
     } catch (err) {
       const failed = describeFailure(err)
@@ -1902,6 +1918,20 @@ export function SendCard({
 
       {undoFailure === null ? null : (
         <Refusal compact className="send-failure send-undo-failure" title={undoFailure.title} code={undoFailure.failure.code} detail={undoFailure.failure.message} />
+      )}
+
+      {tookBack === null ? null : (
+        <Notice
+          tone="ok"
+          compact
+          className="send-standing send-took-back"
+          title={`${count(tookBack.moved, 'copy', 'copies')} back on the list`}
+          action={<IconButton icon="x" label="Close" onClick={() => setTookBack(null)} />}
+        >
+          {tookBack.left.length === 0
+            ? `The next send offers ${tookBack.moved === 1 ? 'it' : 'them'}.`
+            : `Not taken back yet: ${tookBack.left.join(', ')}. Banchi offers Take Back again once it can tell.`}
+        </Notice>
       )}
 
       {fetchExpired === undefined ? null : (
