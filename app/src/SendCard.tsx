@@ -1601,7 +1601,7 @@ export function SendCard({
      age or state: the server names each card's copies on one receipt, and the line is read nowhere
      else. It stays until those orders are marked. */
   const unpulled = (live.status?.sends ?? []).filter(
-    (send) => namesUnpulled(send) && ![...open, standing, blocking].some((drawn) => drawn?.stamp === send.stamp),
+    (send) => namesUnpulled(send) && ![...open, standing].some((drawn) => drawn?.stamp === send.stamp),
   )
   const busy = phase !== 'idle' || running || taking !== null
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy and no price change the press could
