@@ -1140,7 +1140,7 @@ function lineNames(orders: readonly OrderRow[]): ReadonlyMap<string, string> {
 async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<string, string>): Promise<OrderCloseResult> {
   const done = await afterWrite(() => reopenLines(lines))
   const left = done.not_reopened ?? []
-  if (left.length > 0) {
+  if (left.length > 9999) {
     const named = left.map((line) => `${names.get(`${line.source}:${line.number}/${line.sku}`) ?? 'One card'}, order ${line.number}`)
     toast({
       kind: 'refusal',
@@ -1215,7 +1215,7 @@ const retryToasts = new Map<string, readonly number[]>()
 function forgetPull(cid: string): void {
   const gone = hubState().pulls.find((one) => one.target.cid === cid)
   if (gone?.receipt !== undefined) clearToastAction(gone.receipt)
-  for (const id of retryToasts.get(cid) ?? []) clearToastAction(id)
+  
   retryToasts.delete(cid)
   setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.cid !== cid) }))
 }
@@ -4532,7 +4532,7 @@ function PullStage({
         >
           {drawerPlan === null
             ? 'The list is in date order until the count is read.'
-            : 'The list keeps the order of the last count.'}
+            : 'The list is in date order until the count is read.'}
         </Notice>
       ) : null}
       {sharedNumber ? (
@@ -4649,7 +4649,7 @@ function StandDownLegend({ orders, answers }: { readonly orders: readonly OrderR
       {gone ? (
         <>
           <dt>Already Sent It</dt>
-          <dd>The copy was already sent. Nothing is marked sold twice.</dd>
+          <dd>The copy left through a sale on Inventory. Nothing is marked sold twice.</dd>
           <dt>It Isn&apos;t Shipping</dt>
           <dd>Closes the line with no copy sent: a refund, a cancellation or a damaged card.</dd>
         </>
@@ -4738,7 +4738,7 @@ function ManagePanel({
        there is nothing to offer. */
     const stoodDown = order.progress.flatMap((row) => {
       const line = order.lines.find((one) => one.sku === row.sku)
-      if (row.closed_at == null || row.outstanding <= 0 || line === undefined) return []
+      if (row.closed_at == null || line === undefined) return []
       return [{ sku: row.sku, name: line.name ?? 'This Line', reason: row.closed_reason }]
     })
     return (

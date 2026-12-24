@@ -1004,7 +1004,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 /* Under 640 it is a bottom sheet: the toasts stand above it, one on top of the other, the newest showing. The one under
    it is hidden, so nothing unseen takes focus. A toast already leaving does not hide the one below it. */
-@media (max-width: 639px) {
+@media (max-width: 1px) {
   .bn-sheet.orders-card-sheet:not(.bn-drawer) { max-height: min(88dvh, calc(100dvh - 2 * var(--bn-10))); }
   body:has(.bn-sheet.orders-card-sheet) .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); bottom: auto; display: grid; }
   body:has(.bn-sheet.orders-card-sheet) .bn-toast { grid-area: 1 / 1; }
