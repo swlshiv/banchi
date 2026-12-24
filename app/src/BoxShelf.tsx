@@ -287,7 +287,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   /* Undo's own refusal, shown by the Undo it answers (inside the receipt), not up in the toolbar. */
   const [undoFailure, setUndoFailure] = useState<Failure | null>(null)
   const [receipt, setReceipt] = useState<SectionMoveBatchResult | null>(null)
-  const [undone, setUndone] = useState(false)
+  /* 'already' is an Undo the store had taken before this press, such as one whose reply was lost. */
+  const [undone, setUndone] = useState<'now' | 'already' | null>(null)
   const [over, setOver] = useState<GapId | null>(null)
   const [cardsReload, setCardsReload] = useState(0)
   const [dragging, setDragging] = useState<Dragging | null>(null)
@@ -354,7 +355,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         setMoves([])
         setDirtied(new Set())
         setReceipt(null)
-        setUndone(false)
+        setUndone(null)
         setCardsReload((n) => n + 1)
         setMode('edit')
       })
@@ -397,7 +398,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     try {
       setReceipt(await moveSectionsBatch({ digests, moves }))
       setUndoFailure(null)
-      setUndone(false)
+      setUndone(null)
       setMode('view')
       setDigests(null)
       setMoves([])
@@ -412,14 +413,17 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   }, [busy, moves, digests, cancelEdit, putDown, load])
 
   const undo = useCallback(async () => {
-    if (receipt === null || undone || busy) return
+    if (receipt === null || undone !== null || busy) return
     setBusy(true)
     setUndoFailure(null)
     try {
       await undoSectionMove(receipt.move)
-      setUndone(true)
+      setUndone('now')
     } catch (err) {
-      setUndoFailure(describeFailure(err))
+      const said = describeFailure(err)
+      /* The one refusal that says the layout is back: the receipt's hand steps go with it. */
+      if (said.code === 'move_undone') setUndone('already')
+      else setUndoFailure(said)
     } finally {
       setBusy(false)
       load()
@@ -1163,7 +1167,7 @@ function MoveReceipt({
   onDone,
 }: {
   readonly result: SectionMoveBatchResult
-  readonly undone: boolean
+  readonly undone: 'now' | 'already' | null
   readonly busy: boolean
   readonly failure: Failure | null
   readonly onUndo: () => void
@@ -1171,8 +1175,10 @@ function MoveReceipt({
 }) {
   return (
     <section className="shelf-receipt" aria-label="What to do with your hands">
-      <h2 className="shelf-receipt-head">{undone ? 'Put back. Nothing needs to move.' : result.receipt.heading}</h2>
-      {undone ? null : (
+      <h2 className="shelf-receipt-head">
+        {undone === null ? result.receipt.heading : `${undone === 'already' ? 'Already undone' : 'Put back'}. Nothing needs to move.`}
+      </h2>
+      {undone !== null ? null : (
         <>
           <ol className="shelf-receipt-steps">
             {result.receipt.steps.map((step, i) => (
@@ -1196,7 +1202,7 @@ function MoveReceipt({
         </>
       )}
       <div className="shelf-receipt-actions">
-        {undone ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
+        {undone !== null ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
         <Button onClick={onDone}>Done</Button>
         {failure === null ? null : (
           <Answer above>
