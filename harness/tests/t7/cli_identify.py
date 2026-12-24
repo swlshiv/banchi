@@ -34,7 +34,7 @@ from harness.tests import Checks
 from cli import __main__ as cli_entry
 from cli import cmd_reconcile, resolve, runs
 from identify import batch, prompt, sidecar
-from pipeline import corpus, games, join, livecheck, routing, tcgcsv, variant
+from pipeline import corpus, games, join, livecheck, routing, setnames, tcgcsv, variant
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
 # `store.skus`'s `Skus`/`SkuRow` classes imported right below, and both are used by
 # `_seed_sku_table` (identity-follows-sku.md §4.2's review round: a review answer now
@@ -11420,6 +11420,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         ("the product's own rarity", {"rarity_claim": ["Common"]}),
         ("finishes that hold the product's own", {"variant": ["normal", "reverse_holo"]}),
         ("the product's own set, spelled in full", {"set_hint": "SV09: Journey Together"}),
+        ("a colon side of its set that no other set holds", {"set_hint": "Journey Together"}),
     ):
         with isolated_home():
             join(waiting_run())
@@ -11429,16 +11430,39 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 [_held_card(f"3/{i}").sku for i in (1, 2)], [normal, normal],
                 f"Set claims with {label}: no card loses its product",
             )
-    for label, claim in (
-        ("another rarity", {"rarity_claim": ["Rare"]}),
-        ("another set", {"set_hint": "SV08"}),
+    # ANOTHER SET DROPS IT, also where the hint is part of the product's set name. `held` is a second set the
+    # store knows for the game, in the SKU table or in a saved export alone.
+    for label, claim, held in (
+        ("another rarity", {"rarity_claim": ["Rare"]}, None),
+        ("another set", {"set_hint": "SV08"}, None),
+        ("a bare prefix of its set", {"set_hint": "Journey"}, None),
+        ("a colon side the SKU table holds as its own set", {"set_hint": "Journey Together"}, ("table", "Journey Together")),
+        ("a colon side a saved export holds as its own set", {"set_hint": "SV09"}, ("export", "SV09")),
     ):
         with isolated_home():
-            join(waiting_run())
+            run_dir = waiting_run()
+            if held is not None and held[0] == "export":
+                # The cards are hinted elsewhere first, so that the claim below changes them.
+                for i in (1, 2):
+                    capture_server.do_put_card(3, i, {"set_hint": "Journey Together", "cid": cid_at(3, i)})
+            join(run_dir)
+            checks.equal(
+                [_held_card(f"3/{i}").sku for i in (1, 2)], [normal, normal],
+                f"Set claims with {label}: each card is bound before the claim (control)",
+            )
+            if held is not None and held[0] == "table":
+                with Store().write() as snapshot:
+                    snapshot.skus.entries["1"] = snapshot.skus.entries[normal]._replace(set_name=held[1])
+            elif held is not None:
+                saved = setnames._export_dir("pokemon")
+                saved.mkdir(parents=True, exist_ok=True)
+                source = tcgcsv.read_export(FIXTURE_EXPORT)
+                row = {**source.by_sku()[normal], "Set Name": held[1]}
+                tcgcsv.write_csv(saved / "other.csv", source.header, [row])
             capture_server.do_put_box_claims(3, claim)
             checks.equal(
                 [_held_card(f"3/{i}").sku for i in (1, 2)], [None, None],
-                f"Set claims with {label}: each card loses its product (control)",
+                f"Set claims with {label}: each card loses its product",
             )
 
     # A CARD THAT LOSES ITS PRODUCT STANDS ON A LIST, in Review or on its run, until the press that ends it.

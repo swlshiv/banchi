@@ -6245,11 +6245,18 @@ def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> Non
         capture_server.do_put_card(3, 2, {"game": "riftbound", "cid": cid_at(3, 2)})
         try:
             send_routes.do_send({"runs": [run_dir.name], "confirm": True})
-            said = ""
+            said, code, data = "", None, None
         except pipeline_routes.PipelineRefusal as refused:
-            said = str(refused)
+            said, code, data = str(refused), refused.code, refused.data
         checks.ok(bool(said) and not portal["rows"], "the send is refused and nothing reaches TCGplayer (control)", said)
         place = join.said_place(Store().read().inventory, 3, 2)
+        checks.equal(code, "join_first", "the refusal's code says that a join ends it")
+        owed = (data or {}).get("join") or {}
+        checks.equal(
+            (owed.get("run"), owed.get("places"), owed.get("more"), owed.get("created_at")),
+            (run_dir.name, [place], 0, run_dir.manifest.get("created_at")),
+            "and it carries the run, the card's place and when the run was made, for the screen's press",
+        )
         checks.ok(place in said, "the refusal names the card", said)
         checks.ok(run_dir.name in said, "it names the run", said)
         checks.ok("join again" in said.lower(), "it names Join again", said)
