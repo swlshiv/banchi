@@ -50,6 +50,11 @@ import { addStatusToast } from './statusToast'
 const VIEW_ROUTE = '/#/inventory'
 const VIEW = 'main.inventory'
 
+/* A queued card's `first_seen` as the server writes it: the US Central day. This runs in Node, whose own
+ * zone is not the browser's. `en-CA` prints a day as YYYY-MM-DD. */
+const CENTRAL_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' })
+const centralDaysAgo = (days: number): string => CENTRAL_DAY.format(Date.now() - days * 86400000)
+
 /** A 1x1 SVG, so the photograph resolves without a fixture file on disk. The Fulfillment spec
  *  makes the same choice and gives the reason: a PNG has to be handed to `route.fulfill` as a
  *  Buffer, and this only has to load. */
@@ -1222,7 +1227,7 @@ async function open(
             confidence: null,
             reason: 'no_catalog_row',
             candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+            first_seen: centralDaysAgo(2),
             market: null,
             cleared_by_human: false,
           },
@@ -11962,7 +11967,7 @@ test('a sold card loses its review badge and its pane question without a reload'
             position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
             read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
             confidence: null, reason: 'no_catalog_row', candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), market: null, cleared_by_human: false,
+            first_seen: centralDaysAgo(2), market: null, cleared_by_human: false,
           },
         ]
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review, parked: [] }) })

@@ -531,7 +531,8 @@ def check_one_run_across_restarts(checks: Checks) -> None:
 
     def sweep_runs() -> list:
         found = sorted(files.runs_dir().glob("*-match-sweep-*")) if files.runs_dir().exists() else []
-        return [len((runs.open_run(d).manifest.get("selection") or {}).get("keys") or []) for d in found]
+        return [len((runs.open_run(d).manifest.get("selection") or {}).get("keys") or [])
+                for d in found if (d / runs.MANIFEST).is_file()]
 
     with isolated_home():
         _seed_export()
@@ -542,6 +543,17 @@ def check_one_run_across_restarts(checks: Checks) -> None:
         checks.equal(sweep_runs(), [64], "4. a third worker fills the same run to 64 cards")
         sweep_new(2)
         checks.equal(sweep_runs(), [64, 2], "4. the next worker opens a new run: the full one is left alone")
+        # A folder's name holds a day, not a moment: the full run, made first, is named for a later day.
+        full = _sweep_runs()[0]
+        full.rename(full.with_name("2099-01-01-match-sweep-01"))
+        sweep_new(3)
+        resumed = sweep_runs()
+        checks.equal(resumed, [5, 64], "4. the next worker resumes the run made last, not the one named last")
+        if resumed != [5, 64]:
+            return  # the step below counts from that run
+        (files.runs_dir() / "2099-12-31-match-sweep-01").mkdir()
+        sweep_new(1)
+        checks.equal(sweep_runs(), [6, 64], "4. and passes over a folder that holds no manifest")
 
 
 def check_join_record_recovery(checks: Checks) -> None:
