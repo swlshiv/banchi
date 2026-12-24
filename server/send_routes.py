@@ -92,7 +92,7 @@ from server import tcg_import  # noqa: E402
 from server.pipeline_routes import PipelineRefusal  # noqa: E402
 from store import Store, files, master, postings, sendclaims  # noqa: E402
 from store import clock as store_clock  # noqa: E402
-from store.submissions import proc_start  # noqa: E402
+from store.submissions import proc_start, process_alive  # noqa: E402
 
 #: Where every send's receipt lives. Named once, in `cli/cmd_reprice.py`, because the lag guard
 #: there reads it too and a second spelling would be a second directory.
@@ -217,9 +217,7 @@ def _holder_alive(holder: Optional[dict]) -> bool:
     pid = holder.get("pid")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
-    try:
-        os.kill(pid, 0)
-    except OSError:
+    if not process_alive(pid):
         return False
     recorded = holder.get("proc_start")
     if not recorded:

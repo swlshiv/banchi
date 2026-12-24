@@ -5823,8 +5823,30 @@ test('D271 — a search that finds nothing offers the near name, and pressing it
   await expect(page.getByText(/^Nothing matches/)).toHaveCount(0)
 })
 
-test('UX-244 — one copy moves to another box from its own row, and the receipt names the section (D300)', async ({ page }) => {
-  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+/* A CARD THE PIPELINE HAS NOT READ has no search answer, so its page builds the copy itself. That copy
+   must carry the `cid` as well: the server refuses a move that names no card (D172). */
+const UNREAD: Cards = {
+  ...CARDS,
+  '2/2': card({ index: 2, state: 'captured', name: null, sku: null, section: 1, sectionStart: 1, sectionEnd: 3, cid: 'unread-cid' }),
+}
+
+for (const move244 of [
+  {
+    title: 'UX-244 — one copy moves to another box from its own row, and the receipt names the section (D300)',
+    store: ACROSS,
+    route: '/#/inventory?box=2',
+    path: '/inventory/2/1/move',
+    body: { to_box: 7, section: '1' },
+  },
+  {
+    title: 'UX-244 — an unread card moves from its card page, and the request carries its cid (D172)',
+    store: { cards: UNREAD, search: (query: string) => searchAnswer(query, UNREAD) },
+    route: '/#/inventory?box=2&card=unread-cid',
+    path: '/inventory/2/2/move',
+    body: { to_box: 7, section: '1', cid: 'unread-cid' },
+  },
+]) test(move244.title, async ({ page }) => {
+  await open(page, TWO_BOXES, move244.store, () => PRICING, SALE, { route: move244.route })
   const sent: { path: string; body: unknown }[] = []
   await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
     const url = new URL(route.request().url())
@@ -5868,8 +5890,8 @@ test('UX-244 — one copy moves to another box from its own row, and the receipt
 
   await expect(page.locator('.bn-toast')).toContainText('ME01 spares, Section 1')
   expect(sent).toHaveLength(1)
-  expect(sent[0]?.path).toBe('/inventory/2/1/move')
-  expect(sent[0]?.body).toMatchObject({ to_box: 7, section: '1' })
+  expect(sent[0]?.path).toBe(move244.path)
+  expect(sent[0]?.body).toMatchObject(move244.body)
 })
 
 test('UX-244 — a stale section on Move re-opens the pick with one plain sentence (D300)', async ({

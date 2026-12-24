@@ -71,7 +71,7 @@ the live ones, at the foot of the drawer.
 - Sold is one state. A pull marks the card sold. There is no second state called pulled.
 - The retirement's reversal takes `{"undo": true}` on the retire route. `_state_before_retirement`
   computes what it goes back to.
-- A move is undoable while it is the newest write in either box (UN-14).
+- A move is undoable while it is the newest write in either box (UN-14). It is refused while a paid read holds the card (D262, D174).
 
 **What it writes.** It resurrects the card at its own index. Nothing renumbers. The stored index never
 moves (D58). A departure leaves a gap, and the returning card closes it. D10's permanence rule covers
