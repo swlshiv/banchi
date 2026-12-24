@@ -1557,8 +1557,9 @@ class Ledger:
     def open_quantity(self, sku: Any) -> int:
         """Copies of this SKU that open orders still owe: the sale TCGplayer has made that a
         card in a box does not yet show (`server/send_routes._sku_snapshot` subtracts it from the
-        shelf). A terminal status owes nothing, a stood-down line owes nothing, and a pulled
-        copy is already sold (`outstanding` counts it off), so no copy is counted twice."""
+        shelf). A terminal status owes nothing here (`shipped_unpulled` reads the shipped ones), a
+        stood-down line owes nothing, and a pulled copy is already sold (`outstanding` counts it
+        off), so no copy is counted twice."""
         wanted = str(sku).strip()
         return sum(
             self.outstanding(key, wanted)
@@ -1568,11 +1569,32 @@ class Ledger:
             and not self.recorded(key, wanted).closed
         )
 
+    def shipped_unpulled(self, sku: Any, since: datetime) -> List[Tuple[OrderRecord, int]]:
+        """Each shipped order placed at or after `since` that still owes copies of this SKU, with how
+        many, oldest first. Those copies left with no pull recorded, so a card in a box does not show
+        the sale.
+
+        SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantity` leaves out, so no
+        order is in both. A stood-down line and a pulled copy owe nothing. An order whose
+        `placed_at` cannot be read counts: it cannot be shown to be older, and a copy wrongly held is
+        safer than a sold copy offered back."""
+        wanted = str(sku).strip()
+        out = []
+        for key, record in self.orders.items():
+            if not is_terminal_status(record.status) or is_canceled_status(record.status):
+                continue
+            if record.line_for(wanted) is None or self.recorded(key, wanted).closed:
+                continue
+            placed = clock.parse(record.placed_at)
+            owed = self.outstanding(key, wanted)
+            if owed > 0 and (placed is None or placed >= since):
+                out.append((record, owed))
+        return sorted(out, key=lambda item: (item[0].placed_at or "", item[0].key))
+
     def latest_ingest(self) -> Optional[str]:
         """When the newest order the feed taught this ledger was added or changed, or None for
         an empty ledger. Only an order read moves it. A sync that learns nothing stamps nothing,
-        so this can read older than `last_sync`: a reader that holds copies out until it moves
-        errs on the safe side."""
+        so this can read older than `last_sync`."""
         return max((record.changed_at for record in self.orders.values() if record.changed_at), default=None)
 
     def last_sync(self) -> Optional[str]:
