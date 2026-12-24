@@ -60,6 +60,7 @@ import {
   Pill,
   QueuedNote,
   ReloadButton,
+  Retry,
   Sheet,
   Skeleton,
   Slot,
@@ -76,6 +77,7 @@ import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './R
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { money } from './money'
+import { count as plural } from './kit/dataRules'
 import { sinceText } from './dates'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
@@ -1670,7 +1672,7 @@ export function ReviewQueue() {
                  `everyone.length`, the same number the Queue button's own badge shows
                  (D164's counter), so the two never disagree again. */
               <>
-                Progress <strong>{done}</strong> of <strong>{everyone.length}</strong>
+                Progress <strong>{done}</strong> of <strong>{total}</strong>
               </>
             )}
             {counts !== null && counts.parked > 0 ? <span className="review-progress-parked">{counts.parked} parked</span> : null}
@@ -1736,6 +1738,7 @@ export function ReviewQueue() {
         busy={spendBusy}
         carried={carried === null ? null : carried.keys}
         onRead={identifyNow}
+        onSetup={() => openRuns(true)}
       />
 
       {!lens ? null : (
@@ -1752,7 +1755,8 @@ export function ReviewQueue() {
 
       {current === null && refusal !== null ? (
         <EmptyFrame className="review-lone">
-          <RefusalNotice refusal={refusal} onReload={reload} onDismiss={() => setRefusal(null)} disabled={disabled} />
+          {/* With no queue read there is nothing to go back to, so the notice asks again and cannot be put away. */}
+          <RefusalNotice refusal={refusal} onReload={reload} onDismiss={rows === null ? undefined : () => setRefusal(null)} disabled={disabled} />
         </EmptyFrame>
       ) : null}
 
@@ -1911,19 +1915,19 @@ function Tray({
   )
 }
 
-function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss: () => void; disabled: boolean }) {
+function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss?: () => void; disabled: boolean }) {
   const stale = refusal.stale ?? STALE_CODES.has(refusal.failure.code)
   return (
     <Notice tone={failureTone(refusal.failure)} title={refusal.failure.message} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
       <span className="review-refusal-actions">
         {/* ICON-MAP (review): words, not an icon — this is the notice's own recovery, the
             one primary action beside Dismiss. words="only-primary" (rule 4). */}
-        {stale ? (
+        {stale || onDismiss === undefined ? (
           <Button size="sm" icon="refresh" kbd={RELOAD_KEY_LABEL} onClick={onReload} disabled={disabled} words="only-primary">
-            Reload the Queue
+            {onDismiss === undefined ? 'Try Again' : 'Reload the Queue'}
           </Button>
         ) : null}
-        <IconButton icon="x" label="Dismiss" size="sm" onClick={onDismiss} />
+        {onDismiss === undefined ? null : <IconButton icon="x" label="Dismiss" size="sm" onClick={onDismiss} />}
       </span>
     </Notice>
   )
@@ -2609,7 +2613,7 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
       </div>
 
       {failed !== null ? (
-        <Notice tone="danger">{failed}</Notice>
+        <Retry title="The export rows did not load." detail={failed} onRetry={onSearch} busy={busy} />
       ) : lookup === null ? (
         /* AS MANY BARS AS THE LIST SHOWS BEFORE "Show more" (`MAX_KEYED_CANDIDATES`, the same
            constant `revealed` starts at), so the rows' first frame is the frame a full list
@@ -3091,6 +3095,10 @@ function QueueRefresh({
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
   const [wrote, setWrote] = useState(false)
+  /** An Apply was answered without a refusal. It may have found nothing to write. */
+  const [applied, setApplied] = useState(false)
+  /** What the preview would change, as the command counted it. */
+  const [counts, setCounts] = useState<{ readonly touched: number; readonly refreshed: number; readonly resolved: number } | null>(null)
   /** The command's own exit code when it refused; null while it has not. */
   const [refused, setRefused] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -3103,6 +3111,8 @@ function QueueRefresh({
         const answer = await refreshQueues({ write })
         setReport(answer.console)
         setWrote(answer.ok && answer.wrote)
+        setApplied(write && answer.ok)
+        setCounts(answer.counts ?? null)
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
           toast({
@@ -3135,15 +3145,17 @@ function QueueRefresh({
     asked.current = true
     setReport(null)
     setWrote(false)
+    setApplied(false)
+    setCounts(null)
     setRefused(null)
     setFailure(null)
     void send(false)
   }, [open, send])
 
-  /* The press that writes exists only while there is a preview to have read and nothing has
-     been written yet. A refusal takes it away too: the write would refuse identically, and
-     the remedy is in the console rather than in a second press. */
-  const applyable = report !== null && !wrote && refused === null
+  /* The press that writes exists only while there is a preview to have read, it would change
+     something, and it has not been pressed. A refusal takes it away too: the write would refuse
+     identically, and the remedy is in the console rather than in a second press. */
+  const applyable = report !== null && !wrote && !applied && refused === null && counts?.touched !== 0
 
   /* R2-dialog/R2-class (2026-09-27): this was a hand-rolled `<aside role="dialog">`, its own
      scrim and `useOverlayFocus`, duplicating the kit's own `Sheet` -- already imported in this
@@ -3174,7 +3186,7 @@ function QueueRefresh({
       }
     >
       <div className="review-recheck-body">
-        <span className="bn-eyebrow review-fact-multi">
+        <span className="bn-eyebrow">
           <span>Store-wide</span>
           <span>free</span>
         </span>
@@ -3229,15 +3241,23 @@ function QueueRefresh({
           <>
             {refused !== null ? (
               <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
-                Stopped on its own. Output is below.
+                It stopped on its own. What the server said holds the reason.
               </Notice>
             ) : wrote ? (
               <Notice tone="ok" title="Re-checked">
                 Queues written and re-read. Your answers are untouched.
               </Notice>
+            ) : applied ? (
+              <Notice tone="ok" title="Nothing to change">
+                Every waiting card already reads this way, so nothing was written.
+              </Notice>
             ) : (
               <Notice tone="info" title="Preview — nothing written yet">
-                Read what would move, then apply it below.
+                {counts === null
+                  ? 'What the server said lists what would move. Apply it below.'
+                  : counts.touched === 0
+                    ? 'Nothing would change.'
+                    : `${plural(counts.refreshed, 'card')} would get a fresh question and ${plural(counts.resolved, 'card')} would leave the queue. Apply it below.`}
               </Notice>
             )}
             <LogWell

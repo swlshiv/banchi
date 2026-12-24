@@ -134,6 +134,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # already supplies `Market` a cache directory it cannot discover for itself.
 import envfile  # noqa: E402
 from cli import cmd_prices  # noqa: E402
+from cli import cmd_queue  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
@@ -845,6 +846,11 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         return None
     if not claims.process_alive(pid):
         return None
+    # A PID IS REUSED, so signal 0 alone takes another program for this run. A run's child names its own
+    # directory on its command line (`--run-dir`). A `ps` that says nothing reads as this run's.
+    command = claims.command_line(pid)
+    if command and not re.search(re.escape(str(run_dir)) + r"(?=\s|$)", command):
+        return None
     return None if _record_written(run_dir) else pid
 
 
@@ -894,6 +900,8 @@ class BoxFacts:
     bid: Optional[int]
     created_at: Optional[str]
     runs: FrozenSet[str]
+    #: The cards standing in the box, by their own name. They place a run that names no scope box.
+    cids: FrozenSet[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -1010,18 +1018,17 @@ def _box_names() -> Dict[int, "BoxFacts"]:
     try:
         inventory = Store().read().inventory
         present: Dict[int, set] = {}
+        cids: Dict[int, set] = {}
         for key in inventory.boxes:
             try:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            runs_here = {
-                run
-                for _key, (run,) in inventory.cards.select(("run",), box=box)
-                if isinstance(run, str) and run.strip()
-            }
+            stamps = [values for _key, values in inventory.cards.select(("run", "cid"), box=box)]
+            runs_here = {run for run, _cid in stamps if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
+            cids[box] = {cid for _run, cid in stamps if cid}
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
     names: Dict[int, BoxFacts] = {}
@@ -1045,6 +1052,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             bid=entry.bid,
             created_at=entry.created_at,
             runs=frozenset(present.get(box, ())),
+            cids=frozenset(cids.get(box, ())),
         )
     return names
 
@@ -1245,7 +1253,8 @@ def _claim_rows() -> List[dict]:
     """
     held = Store().read().submissions
     rows = []
-    for sub in held.live():
+    # A row that will not parse is left out here and named by `_unreadable_claim_rows`, so the list still draws.
+    for sub in held.live(strict=False):
         rows.append(
             {
                 "receipt": sub.receipt,
@@ -1704,6 +1713,7 @@ def do_pipeline_submissions() -> dict:
     """`GET /pipeline/submissions` — what is claimed right now, and what it cost to know."""
     rows = _claim_rows()
     return {
+        "unreadable": _unreadable_claim_rows(),
         "claims": rows,
         # THE WORK, ON THE WIRE. Rows, cards locked, and how many are held by a process that
         # is gone — the three figures that say whether this guard is doing anything, published
@@ -1767,6 +1777,50 @@ def do_pipeline_submission_release(receipt: str, payload: dict) -> dict:
     }
 
 
+def _unreadable_claim_rows() -> List[dict]:
+    """The live claims that will not parse, as their key, run and start. Each still blocks every press."""
+    held = Store().read().submissions
+    held.live(strict=False)
+    return held.unreadable_rows()
+
+
+def do_release_unreadable_submission(key: str, payload: dict) -> dict:
+    """`POST /pipeline/submissions/unreadable/<key>/release` — free a live claim the store cannot read.
+
+    Which cards it holds is unknown, so a release can buy a card twice and takes a `confirm`. The row stays as
+    a tombstone and `do_restore_unreadable_submission` puts it back.
+    """
+    if payload.get("confirm") is not True:
+        raise PipelineRefusal(
+            HTTPStatus.BAD_REQUEST,
+            "confirm_required",
+            "Releasing this record lets the next send buy its cards again. Check that its send has stopped, "
+            "then confirm it.",
+        )
+    with Store().write() as writable:
+        writable.submissions.live(strict=False)
+        row = next((r for r in writable.submissions.unreadable_rows() if r["key"] == key), None)
+        if row is None or not writable.submissions.release_unreadable(key, claims.BY_OPERATOR):
+            raise PipelineRefusal(
+                HTTPStatus.NOT_FOUND,
+                "no_such_unreadable_claim",
+                "That record is not waiting any more. It may have been released already. Nothing changed.",
+            )
+    return do_pipeline_submissions()
+
+
+def do_restore_unreadable_submission(key: str, payload: dict) -> dict:
+    """`POST /pipeline/submissions/unreadable/<key>/restore` — the way back from the release above."""
+    with Store().write() as writable:
+        if not writable.submissions.restore_unreadable(key):
+            raise PipelineRefusal(
+                HTTPStatus.NOT_FOUND,
+                "nothing_to_restore",
+                "That record was not released from here, or is already back. Nothing changed.",
+            )
+    return do_pipeline_submissions()
+
+
 # ------------------------------------------------------------------------- the preflight
 
 
@@ -1787,8 +1841,8 @@ def _max_edge(payload: dict) -> Optional[int]:
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
             "max_edge_invalid",
-            "`max_edge` must be an integer between 256 and 4096. D32's measured "
-            "frontier for this rig runs 900 to 1400.",
+            # D32's measured frontier for this rig runs 900 to 1400.
+            "Use a whole number from 256 to 4096 pixels for the longest side.",
         )
     return max_edge
 
@@ -2793,6 +2847,38 @@ def _unsure_sends(directory: Path, manifest: dict, live: bool) -> Tuple[set, set
     return unsure - released, billed | released | answered, released
 
 
+#: Each run's card names, kept until its manifest or its answers change: the run list is polled.
+_RUN_CARDS: Dict[str, Tuple[tuple, FrozenSet[str]]] = {}
+
+
+def _run_card_ids(directory: Path, manifest: dict) -> FrozenSet[str]:
+    """The names of the cards a run holds: what it sent or recorded, and the photographs its answers name (a
+    card's name is its photograph's digest, D172). Empty where neither can be read."""
+    stamp = []
+    for name in (run_files.MANIFEST, run_files.IDENTIFICATIONS):
+        try:
+            found = (directory / name).stat()
+        except OSError:
+            stamp.append(None)
+        else:
+            stamp.append((found.st_mtime_ns, found.st_size))
+    kept = _RUN_CARDS.get(str(directory))
+    if kept is not None and kept[0] == tuple(stamp):
+        return kept[1]
+    ids = {
+        str(record["cid"])
+        for field_name in ("sent_cards", "cards")
+        for record in (manifest.get(field_name) or {}).values()
+        if isinstance(record, dict) and record.get("cid")
+    }
+    try:
+        ids |= run_files.open_run(directory).photograph_digests() or set()
+    except Exception as exc:  # noqa: BLE001 — a box label is never worth an unanswered poll
+        files.log_cause("run cards", exc)
+    _RUN_CARDS[str(directory)] = (tuple(stamp), frozenset(ids))
+    return frozenset(ids)
+
+
 def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     """One run, as every route that mentions one answers with it.
 
@@ -2815,6 +2901,14 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     if names is None:
         names = _box_names()
     drawer = _run_drawer(box, bid, directory.name, manifest.get("created_at"), names)
+    # WHERE A RUN WITH NO SCOPE BOX STANDS NOW, off its own cards: one box names it, several are counted.
+    box_name, standing = drawer.name, []
+    if box is None:
+        ids = _run_card_ids(directory, manifest)
+        standing = sorted(number for number, facts in names.items() if facts.cids & ids)
+        if len(standing) == 1:
+            box, box_name = standing[0], names[standing[0]].name
+    retired = manifest.get("retired_empty") or {}
     phase = _phase(manifest, pid is not None)
     cut_off = pid is None and _cut_off(manifest)
     unsure, billed, released = _unsure_sends(directory, manifest, pid is not None)
@@ -2841,7 +2935,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # holds; `box_name` is a join against the registry as it stands right now, so a
         # rename shows up on the next poll rather than on the next run.
         "box": box,
-        "box_name": drawer.name,
+        "box_name": box_name,
+        "boxes": len(standing) if len(standing) > 1 else None,
         # THE TRUE INDEX OF THE DRAWER THIS RUN WAS OVER, and the only field here a run
         # directory stores for itself (D145). `null` for every run written
         # before the field existed, which `_run_drawer` reads as "decide by the older rule"
@@ -2898,6 +2993,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "released": len(released),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
+        # THE CARDS THIS RUN'S READ RETIRED AS EMPTY SLOTS (`identify` records them), each by its place.
+        "retired_empty": sorted(retired, key=claims.by_position),
+        "retired_cids": retired,
         "counts": manifest.get("counts") or {},
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
@@ -5662,16 +5760,47 @@ def do_reconcile_live(payload: dict) -> dict:
     # server already holds, so an operator who marks down and then reconciles is acting on ONE
     # reading rather than two downloads taken minutes apart.
     path = _live_export_from(payload)
-    argv = [str(BANCHI), "reconcile", "--live", str(path)]
+    argv = [str(BANCHI), "reconcile", "--live", str(path), "--json"]
     if payload.get("write"):
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
+    console, counts = _split_counts(console)
     return {
         "ok": code == 0,
         "exit_code": code,
         "wrote": bool(payload.get("write")) and code == 0,
         "console": console,
+        "counts": counts,
+        "live_read_at": _live_read_at(),
     }
+
+
+def _split_counts(console: str) -> Tuple[str, Optional[dict]]:
+    """A command's `--json` counts line, taken out of its stdout. None where it printed none."""
+    lines = console.split("\n")
+    for at in range(len(lines) - 1, -1, -1):
+        if not lines[at].startswith('{"counts"'):
+            continue
+        try:
+            counts = json.loads(lines[at])["counts"]
+        except (ValueError, KeyError):
+            break
+        return "\n".join(lines[:at] + lines[at + 1:]), counts
+    return console, None
+
+
+def _live_read_at() -> Optional[str]:
+    """When the store last read what is live: the last live check that wrote. A store checked before that was
+    recorded answers with the newest reading of a listing a live export has sighted. None where neither is."""
+    conn = store_db.connect(files.inventory_dir())
+    try:
+        checked = store_db.live_checked_at(conn)
+    finally:
+        conn.close()
+    if checked is not None:
+        return checked
+    listings = Store().read().inventory.listings.values()
+    return max((row.live_as_of for row in listings if row.first_seen_live and row.live_as_of), default=None)
 
 
 # --------------------------------------------------------- the standing queues, refreshed
@@ -5698,19 +5827,21 @@ def do_queue_refresh(payload: dict) -> dict:
     against. A route that took a path would be `_store_upload`'s file-read primitive behind
     an origin header for no gain.
 
-    STDOUT VERBATIM, like every other command on this server (D33). The command's own report
-    names what it would change, what it refuses and why, and a structured summary here would
-    be a second description of it to keep in step.
+    STDOUT VERBATIM, which the screen keeps behind "What the server said" (D210), beside the
+    command's own counts for the sentence above it.
     """
-    argv = [str(BANCHI), "queue", "refresh"]
+    argv = [str(BANCHI), "queue", "refresh", "--json"]
     if payload.get("write"):
         argv.append("--write")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
+    console, counts = _split_counts(console)
     return {
         "ok": code == 0,
         "exit_code": code,
-        "wrote": bool(payload.get("write")) and code == 0,
+        # A write with nothing to change wrote nothing: the command says so in its own constant line.
+        "wrote": bool(payload.get("write")) and code == 0 and cmd_queue.NOTHING_TO_WRITE not in console,
         "console": console,
+        "counts": counts,
     }
 
 

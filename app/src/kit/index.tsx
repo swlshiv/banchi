@@ -840,6 +840,28 @@ export function EmptyState({
 }
 
 /* ---- Notice ---------------------------------------------------------------------------- */
+/** THE ONE CLOSED "What the server said" (D269): the only place raw machine text may stand. `Notice` draws its own
+ *  through this, and a command's log or a receipt id outside a notice does too, with `className="bn-said-alone"`. */
+export function ServerSaid({
+  children,
+  className,
+  onToggle,
+}: {
+  readonly children: ReactNode
+  readonly className?: string
+  readonly onToggle?: (open: boolean) => void
+}) {
+  return (
+    <details
+      className={['bn-notice-said', className ?? ''].filter(Boolean).join(' ')}
+      onToggle={onToggle === undefined ? undefined : (event) => onToggle(event.currentTarget.open)}
+    >
+      <summary>What the server said</summary>
+      {children}
+    </details>
+  )
+}
+
 /** A refusal, a warning, a standing condition. The sentence is the person's; the machine's own
  *  words — the `code`, and any server text with a path or a command in it (`detail`) — sit
  *  behind "What the server said", closed by default (D269, amends D196). They are
@@ -882,13 +904,12 @@ export function Notice({
         {children ? <div className="bn-notice-body">{children}</div> : null}
       </div>
       {said ? (
-        <details className="bn-notice-said">
-          <summary>What the server said</summary>
+        <ServerSaid>
           <div className="bn-notice-said-body">
             {detail ? <div>{detail}</div> : null}
             {code ? <code className="bn-notice-code">{code}</code> : null}
           </div>
-        </details>
+        </ServerSaid>
       ) : null}
       {action ? <div className="bn-notice-action">{action}</div> : null}
     </div>

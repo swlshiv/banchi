@@ -120,6 +120,11 @@ export function runBoxLabel(row: RunSummary): string | null {
   return row.box_former === true ? `${title} (deleted)` : title
 }
 
+/** What stands for where a run was: its box, or how many boxes its cards stand in now. Null where neither is known. */
+export function runPlaceLabel(row: RunSummary): string | null {
+  return runBoxLabel(row) ?? ((row.boxes ?? 0) > 1 ? `${row.boxes} boxes` : null)
+}
+
 /** What the capture screen calls the drawer in front of the operator: its NAME, and its number
  *  only where the owner has not given it one (D142).
  *

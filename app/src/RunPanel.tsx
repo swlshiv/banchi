@@ -18,9 +18,9 @@ import type { ExportAsked, ExportFetched, ExportScope, RunDetail, RunSummary } f
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { readUpload } from './csvUpload'
-import { Button, EmptyState, Icon, IconButton, Loading, Money, Notice, Pill, Segmented, Select, Stat } from './kit'
+import { Button, EmptyState, Icon, IconButton, Loading, Money, Notice, Pill, Retry, Segmented, Select, ServerSaid, Stat } from './kit'
 import { toast } from './kit/toast'
-import { RunFiles } from './RunFiles'
+import { RunFiles, shownRunFiles } from './RunFiles'
 import { RunRescue } from './RunRescue'
 import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
@@ -39,9 +39,10 @@ import {
   type Command,
 } from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
-import { boxOf, runBoxLabel } from './runScope'
+import { boxOf, runPlaceLabel } from './runScope'
+import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
-import { matchWaiting, whileMatching } from './autoMatch'
+import { clearMatchFailure, matchFailure, matchesOut, matchWaiting, onMatches, whileMatching } from './autoMatch'
 import { relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -170,13 +171,44 @@ const NO_BOX_SAID = 'This run has no box on record.'
 
 /** What a run was over, in the fewest words that are true. */
 function scopeOf(row: RunSummary): string {
-  const label = runBoxLabel(row)
+  const label = runPlaceLabel(row)
   if (label === null) return NO_BOX_SAID
-  if (row.scope != null && !row.scope.whole_box) return `${label} (${row.scope.cards ?? '?'} cards)`
-  return label
+  if (row.scope != null) return row.scope.whole_box ? label : `${label} (${row.scope.cards ?? '?'} cards)`
+  /* With no scope box the run is named by where its cards stand now, and by how many it was sent over. */
+  return row.photographed == null ? label : `${label} (${cardsOf(row.photographed)})`
 }
 
-type BusyKey = 'join' | 'fetch' | 'exports' | 'staged' | 'collect'
+/** The head's first words: the ticked cards, the whole box, or for a run over no single box its card count.
+ *  Never "Whole box" for a run that names no scope. */
+function reachSaid(detail: RunDetail): string | null {
+  if (detail.scope != null) return detail.scope.whole_box ? 'Whole box' : `${count(detail.scope.cards)} ticked cards`
+  return detail.photographed == null ? null : cardsOf(detail.photographed)
+}
+
+/** The cards this run's read retired as empty slots, each a link to it on Inventory, where Put Back is. */
+function RetiredCards({ detail }: { readonly detail: RunDetail }) {
+  const keys = detail.retired_empty ?? []
+  if (keys.length === 0) return null
+  const one = keys.length === 1
+  return (
+    <Notice tone="warn" title={`${cardsOf(keys.length)} ${one ? 'was' : 'were'} retired as ${one ? 'an empty slot' : 'empty slots'}`}>
+      {one ? 'It has' : 'They have'} left stock. Open {one ? 'it' : 'each one'} on Inventory to put it back.
+      <span className="run-retired">
+        {keys.map((key) => {
+          const [box = '', index = ''] = key.split('/')
+          const cid = detail.retired_cids?.[key]
+          return (
+            <a key={key} href={`#/inventory?box=${box}${cid === undefined ? '' : `&card=${encodeURIComponent(cid)}`}`}>
+              {storeKeyText(Number(box), Number(index))}
+            </a>
+          )
+        })}
+      </span>
+    </Notice>
+  )
+}
+
+type BusyKey = 'join' | 'preview' | 'match' | 'fetch' | 'exports' | 'staged' | 'collect'
 type Trouble = { readonly key: BusyKey | 'poll' | 'detail'; readonly failure: Failure }
 
 type StepState = 'done' | 'current' | 'live' | 'todo'
@@ -308,6 +340,17 @@ function openSaid(detail: RunDetail): string | null {
   /* A batch of an open run can be uncollected with every card answered. */
   if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
   return counted || null
+}
+
+/** What a step's answer means, above the command's own words. */
+function stepSaid(step: Command, ok: boolean, preview: boolean): string {
+  if (preview) {
+    return ok ? 'This was a preview, so nothing changed.' : 'The preview did not run. What the server said holds the reason.'
+  }
+  if (!ok) return `${TITLES[step]} did not finish. What the server said holds the reason. Then press it again.`
+  if (step === 'join') return 'The cards are matched to their products.'
+  if (step === 'reconcile') return 'The comparison with TCGplayer is done.'
+  return 'The file is written.'
 }
 
 /** What the Identify step's heading says about money.
@@ -693,9 +736,11 @@ type RunPanelProps = {
   /** The page's own read failure (the box registry). Drawn here, once, in the list's column,
    *  so an unreachable server is said one time on the screen rather than by every column. */
   readonly pageFailure: Failure | null
+  /** Closes the sheet this panel stands in, so a link to the queue under it shows the queue. */
+  readonly onQueue?: () => void
 }
 
-export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure }: RunPanelProps) {
+export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure, onQueue }: RunPanelProps) {
   const [runs, setRuns] = useState<readonly RunSummary[]>([])
   const [loaded, setLoaded] = useState(false)
   const [answered, setAnswered] = useState<RunDetail | null>(null)
@@ -704,6 +749,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      not replace the open run's own. */
   const openRunNow = useRef(openRun)
   openRunNow.current = openRun
+  const runsNow = useRef(runs)
+  runsNow.current = runs
   const setDetail = useCallback((next: RunDetail | null) => {
     if (next === null || next.run === openRunNow.current) setAnswered(next)
   }, [])
@@ -728,6 +775,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* D76: the fetch's scope, as a lever. Read from the server, never recomputed. */
   const [scopeInfo, setScopeInfo] = useState<ExportScope | null>(null)
+  const [scopeFailed, setScopeFailed] = useState<Failure | null>(null)
+  const [scopeTry, setScopeTry] = useState(0)
   const [scopeGame, setScopeGame] = useState<string | null>(null)
   const [scopeChoice, setScopeChoice] = useState<ScopeChoice>('rule')
   const [scopeTicked, setScopeTicked] = useState<number[]>([])
@@ -735,7 +784,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const [fetched, setFetched] = useState<ExportFetched | null>(null)
   const [fetchRefusal, setFetchRefusal] = useState<Failure | null>(null)
-  const [stepOut, setStepOut] = useState<{ step: Command; ok: boolean; console: string } | null>(null)
+  const [stepOut, setStepOut] = useState<{ step: Command; ok: boolean; console: string; preview: boolean } | null>(null)
   const stepOutRef = useRef(stepOut)
   stepOutRef.current = stepOut
 
@@ -808,14 +857,22 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     })()
   }, [runs, loadRuns, openRun, setDetail])
 
+  /* A match that starts or ends moves what a row says (`autoMatch.ts`), so the list is drawn again. */
+  const [, setMatchesOut] = useState(matchesOut)
+  useEffect(() => onMatches(setMatchesOut), [])
+
   const retryMatch = () =>
-    guard('join', async () => {
+    guard('match', async () => {
       if (openRun === null) return
       signIn.reset()
       setAnsweredMatch(null)
+      clearMatchFailure(openRun)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
       const answer = await afterWrite(() => whileMatching(() => matchRun(openRun, true)))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
+      else if (answer.reason === 'running') {
+        toast({ kind: 'status', title: 'This run is already being matched', body: 'The run updates when that match ends.' })
+      }
     })
 
   const firstReload = useRef(true)
@@ -833,6 +890,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setFetched(null)
     setFetchRefusal(null)
     setOptionsOpen(false)
+    setScopeFailed(null)
     setTrouble((held) => (held !== null && held.key === 'poll' ? held : null))
   }, [openRun])
 
@@ -899,15 +957,18 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         const answer = await getExportScope(openRun, scopeGame === null ? {} : { game: scopeGame })
         if (!live) return
         setScopeInfo(answer)
+        setScopeFailed(null)
         if (scopeGame === null && answer.asked !== null) setScopeGame(answer.asked.game)
-      } catch {
-        if (live) setScopeInfo(null)
+      } catch (err) {
+        if (!live) return
+        setScopeInfo(null)
+        setScopeFailed(describeFailure(err))
       }
     })()
     return () => {
       live = false
     }
-  }, [openRun, scopeGame])
+  }, [openRun, scopeGame, scopeTry])
 
   useEffect(() => {
     const game = scopeGame ?? scopeInfo?.asked?.game ?? scopeInfo?.games[0]?.game ?? null
@@ -958,10 +1019,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const guard = useCallback(async (key: BusyKey, work: () => Promise<void>) => {
     setBusy(key)
     setTrouble(null)
+    const run = openRunNow.current
     try {
       await work()
     } catch (err) {
-      setTrouble({ key, failure: describeFailure(err) })
+      /* A failure answered after the person moved on is not said on the run now open. */
+      if (openRunNow.current === run) setTrouble({ key, failure: describeFailure(err) })
     } finally {
       setBusy(null)
     }
@@ -978,18 +1041,23 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   })
 
   const settle = useCallback(
-    (step: Command, result: { ok: boolean; console: string }) => {
-      if (openRun === null) return
-      setStepOut({ step, ok: result.ok, console: result.console })
-      setOpenStep(step)
+    (step: Command, run: string, result: { ok: boolean; console: string; dry_run?: boolean }) => {
+      /* A STEP ANSWERED AFTER THE PERSON MOVED ON DRAWS NOTHING ON THE RUN NOW OPEN. The toast names its run. */
+      const here = openRunNow.current === run
+      if (here) {
+        setStepOut({ step, ok: result.ok, console: result.console, preview: result.dry_run === true })
+        setOpenStep(step)
+      }
+      const row = runsNow.current.find((other) => other.run === run)
+      const elsewhere = `It ran on ${(row && runPlaceLabel(row)) ?? 'another run'}, which is not open now.`
       toast({
         kind: result.ok ? 'ok' : 'refusal',
         title: `${TITLES[step]} ${result.ok ? 'finished' : 'refused'}`,
-        body: result.ok ? 'The answer is in the step below.' : 'The command said why — read it in the step.',
+        body: !here ? elsewhere : result.ok ? 'The answer is in the step below.' : 'The step below says what to do.',
         ttlMs: result.ok ? 4000 : 8000,
       })
     },
-    [openRun],
+    [],
   )
 
   const doCollect = () =>
@@ -1000,10 +1068,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     })
 
   const doStep = (step: 'join' | 'emit' | 'reconcile', extra: Parameters<typeof runStep>[2] = {}) =>
-    guard(step === 'join' ? 'join' : 'staged', async () => {
+    guard(step !== 'join' ? 'staged' : extra.dryRun === true ? 'preview' : 'join', async () => {
       if (openRun === null) return
       const result = await afterWrite(() => runStep(openRun, step, extra))
-      settle(step, result)
+      settle(step, openRun, result)
     })
 
   /* One press, two calls: fetch the export, then join against it — only if it landed. */
@@ -1018,13 +1086,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         /* Caught here rather than left to `guard`, because the refusal is drawn beside the
            control that earned it. A panel-wide banner would put the sentence a long way from
            the button. An expired sign-in alone carries a press. */
+        if (openRunNow.current !== openRun) return
         setFetched(null)
         setFetchRefusal(describeFailure(err))
         return
       }
-      setFetched(answer)
+      if (openRunNow.current === openRun) setFetched(answer)
       const result = await afterWrite(() => runStep(openRun, 'join', { fetched: [answer.file], reviewBelowConfidence: reviewBelow }))
-      settle('join', result)
+      settle('join', openRun, result)
     })
 
   const joinWithExports = (files: File[]) =>
@@ -1032,7 +1101,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       if (files.length === 0 || openRun === null) return
       const uploads = await Promise.all(files.map(readUpload))
       const result = await afterWrite(() => runStep(openRun, 'join', { exports: uploads, reviewBelowConfidence: reviewBelow }))
-      settle('join', result)
+      settle('join', openRun, result)
     })
 
   const compareStaged = (files: File[]) =>
@@ -1041,7 +1110,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       if (chosen === undefined || openRun === null) return
       const stagedExport = await readUpload(chosen)
       const result = await afterWrite(() => runStep(openRun, 'reconcile', { stagedExport }))
-      settle('reconcile', result)
+      settle('reconcile', openRun, result)
     })
 
   /* --------------------------------------------------------------------------- render */
@@ -1181,6 +1250,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           </Pill>
           <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setStepOut(null)} />
         </div>
+        <p className="runs-step-lede">{stepSaid(cmd, stepOut.ok, stepOut.preview)}</p>
         <LogWell text={stepOut.console} label={`What ${TITLES[cmd]} printed`} />
       </div>
     )
@@ -1292,11 +1362,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               </Button>
               <div className="runs-detail-title">
                 <span className="bn-eyebrow">
-                  <span>
-                    {detail.scope != null && !detail.scope.whole_box
-                      ? `${count(detail.scope.cards)} ticked cards`
-                      : 'Whole box'}
-                  </span>
+                  {reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
                   <span>{whenLabel(detail.created_at ?? detail.updated_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
@@ -1307,8 +1373,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     title falls back to the raw id — the one case nothing better exists to
                     say — with the id still on the title attribute for a reader who needs
                     it. */}
-                <h2 className="runs-detail-h" title={runBoxLabel(detail) === null ? undefined : detail.run}>
-                  {runBoxLabel(detail) ?? NO_BOX_SAID}
+                <h2 className="runs-detail-h" title={runPlaceLabel(detail) === null ? undefined : detail.run}>
+                  {runPlaceLabel(detail) ?? NO_BOX_SAID}
                 </h2>
               </div>
               <div className="runs-detail-side">
@@ -1329,6 +1395,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
             {/* Inert while the row stands in, but the notice above is not: a failed read stays live. */}
             <div className="runs-detail-body" inert={loading}>
+            {loading ? null : <RetiredCards detail={detail} />}
             {!detail.joined ? null : (
               <div className="runs-figures">
                 <Stat value={count(detail.counts.cards_in)} label="Cards in" />
@@ -1338,6 +1405,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     <a
                       className="run-figure-link"
                       href="#/review"
+                      onClick={onQueue}
                       aria-label={`Answer ${count(detail.counts.queued_main)} in the review queue`}
                     >
                       {count(detail.counts.queued_main)}
@@ -1350,6 +1418,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     <a
                       className="run-figure-link"
                       href="#/review"
+                      onClick={onQueue}
                       aria-label={`See ${count(detail.counts.queued_parked)} parked in the review queue`}
                     >
                       {count(detail.counts.queued_parked)}
@@ -1491,6 +1560,16 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </Notice>
                 ) : null}
 
+                {scopeFailed === null ? null : (
+                  <Retry
+                    compact
+                    title="Banchi could not read what this fetch will ask for."
+                    code={scopeFailed.code}
+                    detail={scopeFailed.message}
+                    onRetry={() => setScopeTry((n) => n + 1)}
+                  />
+                )}
+
                 {/* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the
                     server's own words behind the disclosure, and one door. */}
                 {detail.phase === 'join' && detail.match_problem != null ? (
@@ -1503,12 +1582,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       code={detail.match_problem.code}
                       detail={detail.match_problem.message}
                       beside={
-                        <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
+                        <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
                           Try again
                         </Button>
                       }
                       again={
-                        <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
+                        <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
                           Try again
                         </Button>
                       }
@@ -1521,13 +1600,29 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     code={detail.match_problem.code}
                     detail={detail.match_problem.message}
                     action={
-                      <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
+                      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
                         Try again
                       </Button>
                     }
                   />
                   )
                 ) : null}
+
+                {/* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). */}
+                {detail.phase !== 'join' || detail.match_problem != null || matchFailure(detail.run) === null ? null : (
+                  <Notice
+                    tone="warn"
+                    className="run-match-problem"
+                    title="The cards were not matched yet."
+                    code={matchFailure(detail.run)?.code}
+                    detail={matchFailure(detail.run)?.message}
+                    action={
+                      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
+                        Try again
+                      </Button>
+                    }
+                  />
+                )}
 
                 <div className="run-actions">
                   <Button
@@ -1541,7 +1636,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </Button>
                   <Button
                     icon="eye"
-                    busy={busy === 'join'}
+                    busy={busy === 'preview'}
                     disabled={busy !== null}
                     onClick={() => void doStep('join', { dryRun: true, reviewBelowConfidence: reviewBelow })}
                   >
@@ -1549,6 +1644,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </Button>
                   <Button
                     icon="refresh"
+                    busy={busy === 'join'}
                     disabled={busy !== null}
                     onClick={() => void doStep('join', { reviewBelowConfidence: reviewBelow })}
                   >
@@ -1671,7 +1767,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </div>
                 ) : null}
 
-                {troubleFor(['join', 'fetch', 'exports'])}
+                {troubleFor(['join', 'preview', 'match', 'fetch', 'exports'])}
 
                 {fetched === null ? null : (
                   /* THE RECEIPT. Reassurance, refusing nothing: what came down, how big it was,
@@ -1723,7 +1819,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                           covered by the wider ask.
                         </p>
                       )}
-                      <p className="run-receipt-file bn-mono">{fetched.file}</p>
+                      {/* A file name is machine text (D210). */}
+                      <ServerSaid className="bn-said-alone">
+                        <p className="run-receipt-file bn-mono">{fetched.file}</p>
+                      </ServerSaid>
                     </div>
                   </div>
                 )}
@@ -1800,10 +1899,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
             {/* THE RUN'S OWN FILES, CLOSED (UX-020). They are the record, not the job: the owner
                 opens them to check a run, never to do the next step. */}
+            {/* A run with no files draws no disclosure: it would open to nothing. While the row stands in, the files
+                are not known yet, so the line is held. */}
+            {!loading && shownRunFiles(detail.files, 'run').length === 0 ? null : (
             <details className="runs-detail-files">
               <summary>Files</summary>
               <RunFiles run={detail.run} files={detail.files} only="run" />
             </details>
+            )}
             </div>
           </div>
         )}

@@ -3029,6 +3029,12 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
+   *  than one. */
+  boxes?: number
+  /** The places of the cards this run's read retired as empty slots, and their names by place. */
+  retired_empty?: string[]
+  retired_cids?: Record<string, string>
   /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
    *  sentence the screen says for it. */
   failed_reason?: string | null
@@ -3269,7 +3275,12 @@ export type SubmissionClaim = {
 export type SubmissionClaims = {
   claims: SubmissionClaim[]
   counts: { claims: number; keys: number; stale: number }
+  /** Live claims the server cannot read. Each blocks every press until released. Absent from an older server. */
+  unreadable?: UnreadableSubmission[]
 }
+
+/** A live claim the server cannot read. Only its indexed facts survive. */
+export type UnreadableSubmission = { key: string; run: string | null; started_at: string }
 
 /** What a release did. `released: false` is an ordinary answer and not a failure — the claim
  *  was already released, which is what a replayed request and a stale screen both land on. */

@@ -124,7 +124,7 @@ const CAPTURE_KEYS: ScreenKeys = {
 const REVIEW_KEYS: ScreenKeys = {
   rows: [
     { keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], seq: true, does: 'Answer with that candidate, or that row of the lookup' },
-    { keys: ['G'], does: 'Answer the whole group at once', when: 'when every card left asks the same question' },
+    { keys: ['G'], does: 'Answer the whole group at once', when: 'when another waiting card asks the same question as this one' },
     { keys: ['↵'], does: 'Confirm the group', when: 'while the group offer is up' },
     { keys: ['Esc'], does: 'Go back to one card at a time', when: 'while the group offer is up' },
     { keys: ['S'], does: 'Skip this card and come back to it' },

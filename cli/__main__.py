@@ -627,6 +627,7 @@ def build_parser() -> argparse.ArgumentParser:
         "(ghost cards of a buried box). Read-only.",
     )
     reconcile.add_argument("--out", help="with --phantoms: write the worklist CSV here")
+    reconcile.add_argument("--json", action="store_true", help="with --live: also print one line of JSON counts")
 
     # --------------------------------------------------------------------------- queue
     #
@@ -654,6 +655,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="apply the refresh. Previews without it.",
     )
+    refreshing.add_argument("--json", action="store_true", help="also print one line of JSON counts")
 
     # -------------------------------------------------------------------------- prices
     #

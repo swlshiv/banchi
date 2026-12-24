@@ -3095,6 +3095,14 @@ def _run(args, say) -> int:
             if clash:
                 disagreements.append(clash)
 
+        # THE RUN NAMES WHAT ITS READ RETIRED, by place and card, so its screen can say so and link each one. A
+        # resume adds to what an earlier pass of the run recorded.
+        if retired_empty:
+            named = dict(run_dir.manifest.get("retired_empty") or {})
+            for item in retired_empty:
+                named[item.key] = writable.inventory.cards.get(item.key).cid
+            run_dir.set(retired_empty=named)
+
         # C8's ledger, in the same locked session that recorded the cards it indexes.
         # TWO COPIES WITH TWO JOBS: `inventory/codes.jsonl` is the standing index the
         # dispute lookup reads — upserted by position, so "one line per code card" stays

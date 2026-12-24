@@ -1257,6 +1257,9 @@ span.bn-slot { display: inline-block; }
 }
 .bn-notice-said[open] > summary::before { transform: rotate(90deg); }
 .bn-notice-said > summary:hover { color: var(--bn-ink); }
+/* Outside a notice there is no icon column to indent past. */
+.bn-notice-said.bn-said-alone { flex: none; order: 0; align-self: stretch; min-width: 0; padding-left: 0; }
+.bn-said-alone > :not(summary) { margin-top: var(--bn-2); }
 .bn-notice-said-body {
   display: flex;
   flex-direction: column;

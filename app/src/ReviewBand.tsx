@@ -36,6 +36,7 @@ export function ReviewBand({
   rate,
   busy,
   onRead,
+  onSetup,
 }: {
   /** The cards a paid press would buy: captured, photographed, no identification, unclaimed. */
   readonly waiting: readonly string[]
@@ -48,6 +49,8 @@ export function ReviewBand({
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
+  /** Opens the place that holds Prepare, for the health line's "Needs setup". */
+  readonly onSetup: () => void
 }) {
   /* undefined until the sitting answers: the band reads no scope before it knows which one it is. */
   const [sitting, setSitting] = useState<readonly string[] | null | undefined>(undefined)
@@ -154,8 +157,9 @@ export function ReviewBand({
   const left = figures.paid
   const about = rate === null ? null : rate * left
   const parts: string[] = []
+  const setup = loaded && (sweep.blocked != null || needsSetup)
   if (loaded) {
-    if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
+    if (setup) parts.push('Needs setup')
     else if (sweep.running) parts.push('Matching now')
     if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
   }
@@ -234,6 +238,14 @@ export function ReviewBand({
                 onClick={() => void openSheet('unhinted')}
               >
                 {sheetHeading('unhinted', unhinted)}
+              </button>
+            </>
+          )}
+          {!setup ? null : (
+            <>
+              {', '}
+              <button type="button" className="review-band-named" onClick={onSetup}>
+                Set Up Matching
               </button>
             </>
           )}

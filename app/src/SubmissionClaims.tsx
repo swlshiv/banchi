@@ -8,13 +8,15 @@ import {
   noAnswerToast,
   refusalToast,
   releaseSubmission,
+  releaseUnreadableSubmission,
+  restoreUnreadableSubmission,
   unconfirmedWrite,
   type Failure,
 } from './server'
-import type { SubmissionClaim } from './types'
+import type { SubmissionClaim, SubmissionClaims as ClaimsAnswer, UnreadableSubmission } from './types'
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
-import { Button, ConfirmSheet, Notice, Pill } from './kit'
+import { Button, ConfirmSheet, Notice, Pill, ServerSaid } from './kit'
 import { toast } from './kit/toast'
 import { clockTime } from './dates'
 import './SubmissionClaims.css'
@@ -82,8 +84,60 @@ function freeSentence(cards: number, mixed: boolean): string {
     : `Nothing was bought for ${them}, so a release is safe.`
 }
 
+/** The claims the server cannot read, each with its release, and the undo of the release just made. */
+function UnreadableClaims({
+  rows,
+  freed,
+  busy,
+  onRelease,
+  onUndo,
+}: {
+  readonly rows: readonly UnreadableSubmission[]
+  readonly freed: UnreadableSubmission | null
+  readonly busy: boolean
+  readonly onRelease: (row: UnreadableSubmission) => void
+  readonly onUndo: (row: UnreadableSubmission) => void
+}) {
+  return (
+    <>
+      {rows.map((row) => (
+        <Notice
+          key={row.key}
+          tone="warn"
+          title="Sending stopped"
+          action={
+            <Button size="sm" icon="unlock" busy={busy} disabled={busy} onClick={() => onRelease(row)}>
+              Release this record
+            </Button>
+          }
+        >
+          {`A send started ${started(row.started_at)} cannot be read, so its cards are unknown and no other send can start. Release it once you know that send has stopped.`}
+        </Notice>
+      ))}
+      {freed === null ? null : (
+        <Notice
+          tone="ok"
+          title="Record released"
+          action={
+            <Button size="sm" icon="undo" busy={busy} disabled={busy} onClick={() => onUndo(freed)}>
+              Undo
+            </Button>
+          }
+        >
+          Sending is open again. Undo puts the record back and stops sending.
+        </Notice>
+      )}
+    </>
+  )
+}
+
 export function SubmissionClaims() {
   const [claims, setClaims] = useState<readonly SubmissionClaim[] | null>(null)
+  const [unreadable, setUnreadable] = useState<readonly UnreadableSubmission[]>([])
+  /** The unreadable record released here, while its Undo is offered. */
+  const [freed, setFreed] = useState<UnreadableSubmission | null>(null)
+  const [askingRecord, setAskingRecord] = useState<{ readonly row: UnreadableSubmission; readonly open: boolean } | null>(null)
+  const [writingRecord, setWritingRecord] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [releasing, setReleasing] = useState<string | null>(null)
   /** The claim the release question is about. It stays set while the closed question leaves. */
@@ -120,7 +174,9 @@ export function SubmissionClaims() {
 
   /* Every answer lands here, so a claim a Collect ended is seen to leave. `polled` is the poll's own answer:
      it alone drops the row of a release pressed here. */
-  const take = useCallback((next: readonly SubmissionClaim[], polled: boolean) => {
+  const take = useCallback((answer: ClaimsAnswer, polled: boolean) => {
+    const next = answer.claims
+    setUnreadable(answer.unreadable ?? [])
     const seen = collectingRuns.current
     for (const claim of next) {
       if (claim.run === null) continue
@@ -162,7 +218,7 @@ export function SubmissionClaims() {
   const read = useCallback(async () => {
     try {
       const answer = await getSubmissions()
-      take(answer.claims, false)
+      take(answer, false)
     } catch (err) {
       /* A claims read that fails is NOT drawn as a page failure. The run list next to this
          says the server is unreachable once, and a second statement of it here would be the
@@ -183,13 +239,13 @@ export function SubmissionClaims() {
      more requests at all once the answer holds no claims. A timer running forever against a
      route that answers an empty list on a healthy store is the kind of cost nobody notices
      and nobody needs, which is the same argument this poll always made for itself. */
-  usePoll<{ claims: readonly SubmissionClaim[] }>({
+  usePoll<ClaimsAnswer>({
     fn: getSubmissions,
-    onData: (answer) => take(answer.claims, true),
+    onData: (answer) => take(answer, true),
     onError: (err) => {
       if (!everLoaded.current) setFailure(describeFailure(err))
     },
-    isLive: (answer) => answer.claims.length > 0,
+    isLive: (answer) => answer.claims.length > 0 || (answer.unreadable?.length ?? 0) > 0,
     stopWhenNotLive: true,
     liveMs: POLL_MS,
     idleMs: POLL_MS,
@@ -260,8 +316,66 @@ export function SubmissionClaims() {
     [],
   )
 
+  /* A record the server cannot read is released by its key, and the release is undone the same way. A press
+     with no answer may have landed: `afterWrite` reads the list again, which says which. */
+  const writeRecord = async (row: UnreadableSubmission, undo: boolean) => {
+    setWritingRecord(true)
+    try {
+      const answer = await afterWrite(() => (undo ? restoreUnreadableSubmission : releaseUnreadableSubmission)(row.key))
+      setFreed(undo ? null : row)
+      take(answer, false)
+    } catch (err) {
+      const failed = undo ? 'That record was not put back' : 'That record was not released'
+      toast(
+        gotNoAnswer(err)
+          ? noAnswerToast(err, () => unconfirmedWrite(undo ? 'undo' : 'release', 'Look at this list before you press again.'))
+          : refusalToast(err, failed),
+      )
+    } finally {
+      setWritingRecord(false)
+    }
+  }
+
   if (failure !== null && claims === null) return null
-  if (claims === null || (claims.length === 0 && collected.length === 0)) return null
+  const recordsDrawn = unreadable.length > 0 || freed !== null
+  if (claims === null || (claims.length === 0 && collected.length === 0 && !recordsDrawn)) return null
+
+  const records = (
+    <>
+      <UnreadableClaims
+        rows={unreadable.filter((row) => row.key !== freed?.key)}
+        freed={freed}
+        busy={writingRecord}
+        onRelease={(row) => setAskingRecord({ row, open: true })}
+        onUndo={(row) => void writeRecord(row, true)}
+      />
+      <ConfirmSheet
+        open={askingRecord?.open === true}
+        onClose={() => setAskingRecord((held) => (held === null ? null : { ...held, open: false }))}
+        onConfirm={() => {
+          if (askingRecord === null || !askingRecord.open) return
+          setAskingRecord({ ...askingRecord, open: false })
+          void writeRecord(askingRecord.row, false)
+        }}
+        title="Release this record?"
+        confirmLabel="Release the Record"
+      >
+        <p>If that send is still running, or it already sent its cards, another send may buy them again. Look in the Anthropic console first.</p>
+      </ConfirmSheet>
+    </>
+  )
+
+  /* Only unreadable records: there is no card count to head the panel with. */
+  if (claims.length === 0 && collected.length === 0) {
+    return (
+      <section className="claims bn-panel" aria-labelledby="claims-heading">
+        <h2 className="claims-title" id="claims-heading">
+          A send is stuck
+        </h2>
+        {records}
+      </section>
+    )
+  }
 
   /* THE FIGURES COUNT WHAT IS STILL HELD, never the rows on screen. A row kept for its
      receipt is not holding anything any more, and a headline that counted it would overstate
@@ -392,11 +506,12 @@ export function SubmissionClaims() {
           </li>
         ))}
       </ul>
-      <p className="claims-receipt">
-        {/* THE RECEIPT, ON SCREEN. It is what the release takes and what both refusals name,
-            so it is the one string that joins this panel to the sentence an operator met. */}
-        Receipts: {rows.map((claim) => claim.receipt).join(', ')}
-      </p>
+      {records}
+      {/* The receipts are what the release takes and what both refusals name. They are machine ids, so
+          they stand behind the closed disclosure (D269). */}
+      <ServerSaid className="bn-said-alone">
+        <p className="claims-receipt">Receipts: {rows.map((claim) => claim.receipt).join(', ')}</p>
+      </ServerSaid>
       <ConfirmSheet
         open={asking?.open === true}
         onClose={closeQuestion}

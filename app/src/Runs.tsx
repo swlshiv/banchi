@@ -313,6 +313,7 @@ export function RunsContent({
         onOpenRun={setOpenRun}
         reloadTick={reloads}
         onIdentify={() => setComposerOpen(true)}
+        onQueue={onLeave}
       />
 
       <RunsComposer

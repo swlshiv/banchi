@@ -55,6 +55,7 @@ import primary_sync  # noqa: E402
 import reap_mark  # noqa: E402 — `do_up` marks its detached child directly, see that file's header
 from server import ports  # noqa: E402
 from store import files as store_files  # noqa: E402
+from store import submissions as claims  # noqa: E402
 
 # The name the owner's own DNS answers with — `banchi.lan` on their UniFi. Documented in
 # docs/specs/capture-server.md beside the allowlist variable it feeds.
@@ -244,6 +245,7 @@ SELF_FILES = (
     "envfile.py",
     "server/ports.py",
     "store/files.py",
+    "store/submissions.py",
 )
 SKIP_DIRS = {"__pycache__", ".git", "node_modules", ".venv"}
 
@@ -357,15 +359,7 @@ def clear_pidfile(child: Child, root: Path = REPO_ROOT) -> None:
         _pid_path(child, root).unlink()
 
 
-def _command_of(pid: int) -> str:
-    try:
-        out = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "command="],
-            capture_output=True, text=True, timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return out.stdout.strip()
+_command_of = claims.command_line
 
 
 def _needle(argv: List[str]) -> str:

@@ -517,6 +517,7 @@
 .run-receipt-fine { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); max-width: 68ch; }
 .run-receipt-file { margin: 0; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 
+.run-retired { display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-3); margin-top: var(--bn-1); font-family: var(--bn-font-mono); }
 .run-note { display: flex; flex-direction: column; gap: var(--bn-2); }
 .run-result {
   display: flex;
