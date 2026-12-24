@@ -984,10 +984,12 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
 /* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
 .orders-unread ul { display: flex; flex-direction: column; gap: var(--bn-2); list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
-/* A refused press at the foot of the Add Orders sheet, and the fetch receipt under the sign-in, keep the
-   sheet's gap between groups. */
+/* A failed press's answer in the Add Orders sheet, under the paste well or where a stand-down panel was, and the fetch
+   receipt under the sign-in keep the sheet's gap between groups. Inside a panel the answer takes the panel's own gap. */
 .orders-store-trouble > .bn-notice,
 .orders-store-sheet .orders-signin + .orders-receipt { margin-top: var(--bn-5); }
+.orders-backlog .orders-store-trouble > .bn-notice,
+.orders-reconcile .orders-store-trouble > .bn-notice { margin-top: 0; }
 
 /* A REFUSED FILL ON A CLOSED LINE stands where its banner and presses were: the two share one cell, and the banner
    stays laid out unseen so the line keeps its height. The empty live region takes no room. */

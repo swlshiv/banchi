@@ -131,6 +131,7 @@ import type {
   OrderFillReason,
   OrderLineProgress,
   OrderLineReason,
+  OrderLineWire,
   OrderPicksPayload,
   OrderRow,
   OrdersFetched,
@@ -1165,10 +1166,15 @@ type Trouble = Failure & {
   readonly closedLine?: string
 }
 
+/** A line's card by name: the feed's, else the store's name for a card of that SKU, since a pasted line may carry none. */
+function cardName(line: OrderLineWire, cards: ReadonlyMap<string, InventoryCard>): string | null {
+  return line.name ?? [...cards.values()].find((card) => card.sku === line.sku && card.name !== null)?.name ?? null
+}
+
 /** The names of the lines on these orders, by the address the close route answers with. Taken at the press, because a line
  *  that leaves its order is no longer there to name. */
-function lineNames(orders: readonly OrderRow[]): ReadonlyMap<string, string> {
-  return new Map(orders.flatMap((order) => order.lines.map((line) => [`${order.source}:${order.number}/${line.sku}`, line.name ?? 'One card'] as const)))
+function lineNames(orders: readonly OrderRow[], cards: ReadonlyMap<string, InventoryCard>): ReadonlyMap<string, string> {
+  return new Map(orders.flatMap((order) => order.lines.map((line) => [`${order.source}:${order.number}/${line.sku}`, cardName(line, cards) ?? 'One card'] as const)))
 }
 
 /** Every Undo of a stand-down: reopen the lines, and name any that left its order since the press. */
@@ -1683,6 +1689,20 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
   const signIn = useSignIn(failure, expired !== null || storeOpen)
 
+  /* The Add Orders sheet is the person's own scroll. A stand-down's answer pushes its button down, so where either leaves
+     the window the sheet moves only as far as shows them, the answer first. Once for each failure: opening the sheet
+     again moves nothing. */
+  const shownAnswer = useRef<Trouble | null>(null)
+  const showAnswer = useCallback(
+    (answer: HTMLDivElement | null) => {
+      if (answer === null || shownAnswer.current === failure) return
+      shownAnswer.current = failure
+      answer.parentElement?.querySelector(':scope > .orders-standdown-row')?.scrollIntoView({ block: 'nearest' })
+      answer.scrollIntoView({ block: 'nearest' })
+    },
+    [failure],
+  )
+
   /* ---------------------------------------------------------- the fetch filter (D91) ---- */
 
   /** What this device narrows the fetch to. Read from `localStorage` ONCE, on mount: it is a
@@ -1757,7 +1777,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       if (!live.current) return
       const trouble: Trouble = { ...describeFailure(err), from: 'read' }
       readFailure.current = trouble
-      setFailure(trouble)
+      setFailure((was) => {
+        if (was === null || was.from === 'read') return trouble
+        /* A press's answer stays in its place: the read that follows a lost press fails too, and must not take it off. A
+           lost paste or fetch says the list shows what the store holds, which a failed read makes untrue. */
+        return was.message === unconfirmedListRead('paste').body ? { ...was, message: 'The list could not be read again. Reload the page to see what the store holds.' } : was
+      })
     }
   }, [])
 
@@ -1838,6 +1863,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const onRead = () => {
     const reading = readPaste(hub.paste)
     if (!reading.ok) {
+      /* The older press's answer goes, so one answer stands. A read of the list that still fails answers no press, and
+         is said. */
+      setFailure(readFailure.current)
       setPasteNote({ said: reading.problem, problem: true })
       setPasteUnread([])
       setDropped([])
@@ -1845,7 +1873,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     }
     /* Every order refused: nothing is sent, so nothing is said of what did not leave the browser. */
     if (reading.orders.length === 0) {
-      setFailure(null)
+      setFailure(readFailure.current)
       setPasteNote('No order added.')
       setPasteUnread(reading.refused)
       setDropped([])
@@ -2466,7 +2494,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setBusy('close')
       setFailure(null)
       const label = standDownLabel(rows.length, 'shipped order')
-      const names = lineNames(rows)
+      const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
         const done = await afterWrite(() => closeOrders(aim, reason))
@@ -2547,7 +2575,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const aim = order.progress
           .filter((row) => row.closed_at == null && (reason === 'order_not_shipping' || row.outstanding > 0))
           .map((row) => ({ source: order.source, number: order.number, sku: row.sku }))
-        const names = lineNames([order])
+        const names = lineNames([order], rawCards)
         const done = aim.length === 0 ? null : await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
         if (done === null || done.moved === 0) {
@@ -2595,7 +2623,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setBusy('reconcile')
       setFailure(null)
       const label = standDownLabel(candidates, 'order')
-      const names = lineNames(payload?.orders ?? [])
+      const names = lineNames(payload?.orders ?? [], rawCards)
       try {
         const done = await afterWrite(() => reconcileBacklog(cutoff))
         if (!live.current) return
@@ -2642,7 +2670,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setBusy(`close/${line.order_key}/${line.sku}`)
       setFailure(null)
       const name = line.line.name ?? line.sku
-      const names = lineNames([order])
+      const names = lineNames([order], rawCards)
       try {
         const aim = [{ source: order.source, number: order.number, sku: line.sku }]
         await afterWrite(() => closeLines(aim, reason))
@@ -2685,7 +2713,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const aim = [{ source: order.source, number: order.number, sku }]
       const label = reopenLabel(name)
       try {
-        const done = await reopenAndSay(aim, lineNames([order]))
+        const done = await reopenAndSay(aim, lineNames([order], rawCards))
         if (!live.current) return
         /* A press that moved nothing gets no receipt and no Undo: a line that left its order is named above, and one
            already open was reopened by another press. */
@@ -2808,10 +2836,13 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   )
 
   /* The page behind the Add Orders sheet is out of sight, so the sheet says a failure itself, beside the press: under
-     the well's buttons, or under the stand-down panel that was pressed. A Manage press is said in its own sheet. */
+     the well's buttons, or inside the stand-down panel that was pressed, between its words and its button. A Manage press
+     is said in its own sheet. */
   const sheetTrouble = (panel?: Trouble['panel']) =>
     expired === null && failure !== null && failure.from !== 'manage' && failure.panel === panel ? (
-      <div className="orders-store-trouble">{fetchTrouble}</div>
+      <div className="orders-store-trouble" ref={panel === undefined ? undefined : showAnswer}>
+        {fetchTrouble}
+      </div>
     ) : null
 
   /* ORDERS AND SHIPPING ARE TWO SIDEBAR ROWS, AND NO TAB STRIP JOINS THEM (UX-233,
@@ -2821,8 +2852,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     return (
       <Page icon="truck" className="orders-hub shipping">
         {/* The order read feeds this stage's order links and pulled counts, so its failure is said here too. */}
-        {fetchTrouble}
-        <ShipStage payload={payload} onReread={() => void reread()} />
+        <ShipStage payload={payload} onReread={() => void reread()} trouble={fetchTrouble} />
       </Page>
     )
   }
@@ -2878,7 +2908,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             />
           )
         }
-        onManageClosed={() => setFailure((was) => (was?.from === 'manage' ? null : was))}
+        onManageClosed={() => setFailure((was) => (was?.from === 'manage' ? readFailure.current : was))}
         busy={busy}
         emptyWell={wellOf(false)}
         /* The empty state draws its own primary Fetch, so it needs the narrowing beside it —
@@ -2946,10 +2976,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onStop={continuingInS === null ? undefined : onStopFetch}
           />
         )}
-        <BacklogPrompt open={open} busy={busy} onStandDown={onStandDown} />
-        {sheetTrouble('backlog')}
-        <ReconcileBacklogPanel orders={open} busy={busy} onPress={onReconcileBacklog} />
-        {sheetTrouble('reconcile')}
+        <BacklogPrompt open={open} busy={busy} onStandDown={onStandDown} answer={sheetTrouble('backlog')} />
+        <ReconcileBacklogPanel orders={open} busy={busy} onPress={onReconcileBacklog} answer={sheetTrouble('reconcile')} />
       </Sheet>
     </Page>
   )
@@ -2985,10 +3013,13 @@ function BacklogPrompt({
   open,
   busy,
   onStandDown,
+  answer,
 }: {
   readonly open: readonly OrderRow[]
   readonly busy: string | null
   readonly onStandDown: StandDownHandler
+  /** A failed press of this panel, said above its button, and in the panel's place once the panel is gone. */
+  readonly answer: ReactNode
 }) {
   /* IT MATCHES THE POSITIVE AND FAILS CLOSED, AND THE FIRST BUILD DID THE OPPOSITE.
      `status !== 'Ready to Ship'` is the open-ended negative D113 argues against for the SERVER,
@@ -3015,7 +3046,7 @@ function BacklogPrompt({
     () => [...new Set(candidates.map((row) => row.status))].sort(),
     [candidates],
   )
-  if (candidates.length === 0) return null
+  if (candidates.length === 0) return answer
   const busyHere = busy === 'close'
 
   return (
@@ -3027,6 +3058,7 @@ function BacklogPrompt({
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
         marks nothing sold.
       </p>
+      {answer}
       <div className="orders-standdown-row">
         <Button busy={busyHere} disabled={busy !== null} onClick={() => onStandDown(candidates, 'shipped_elsewhere')}>
           {standDownLabel(candidates.length, 'shipped order')}
@@ -3053,10 +3085,13 @@ function ReconcileBacklogPanel({
   orders,
   busy,
   onPress,
+  answer,
 }: {
   readonly orders: readonly OrderRow[]
   readonly busy: string | null
   readonly onPress: (cutoff: string, candidates: number) => void
+  /** As `BacklogPrompt`'s. */
+  readonly answer: ReactNode
 }) {
   const today = useMemo(() => localDay(), [])
   /* EVERY ORDER THE RULE COULD REACH AT ANY CUTOFF: open, nothing recorded, a placed date. There
@@ -3090,7 +3125,7 @@ function ReconcileBacklogPanel({
   }, [candidates])
 
   /* Drawn only while there is a backlog at today's cutoff: an order placed before today. */
-  if (!pool.some((row) => dayOf(row) < today)) return null
+  if (!pool.some((row) => dayOf(row) < today)) return answer
   const busyHere = busy === 'reconcile'
   const oldest = candidates[0]
   const newest = candidates[candidates.length - 1]
@@ -3144,6 +3179,7 @@ function ReconcileBacklogPanel({
           )}
         </>
       )}
+      {answer}
       <div className="orders-standdown-row">
         <Button
           variant={live.length > 0 ? 'danger' : 'default'}
@@ -4885,7 +4921,7 @@ function ManagePanel({
     const stoodDown = order.progress.flatMap((row) => {
       const line = order.lines.find((one) => one.sku === row.sku)
       if (row.closed_at == null || row.outstanding <= 0 || line === undefined) return []
-      return [{ sku: row.sku, name: line.name ?? 'This Line', reason: row.closed_reason }]
+      return [{ sku: row.sku, name: cardName(line, rawCards) ?? 'This Line', reason: row.closed_reason }]
     })
     return (
       <div className="orders-manage-orders">

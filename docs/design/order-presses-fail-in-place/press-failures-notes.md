@@ -42,11 +42,16 @@ sheet.
 Each frame prints what it measured: the parts that moved, and the controls a toast covers.
 
 1. **Add Orders: the failure is beside the press that failed.** A fetch or a paste is answered
-   directly under the paste well, one `--bn-5` gap down, as today. A stand-down is answered directly
-   under its own panel (`app/src/Orders.tsx` `BacklogPrompt` or `ReconcileBacklogPanel`).
+   directly under the paste well, one `--bn-5` gap down, as today. A stand-down is answered inside
+   its own panel, between the panel's words and its button (`app/src/Orders.tsx` `BacklogPrompt`
+   or `ReconcileBacklogPanel`). Where the panel has left the sheet, the answer stands in its place.
    - Gain: a failed press is answered where it was pressed, in one place for fetch and paste.
-   - Loss: what is below the notice moves down when it appears.
-   - No scroll is added. A scroll would move the sheet under the person's hand.
+   - Loss: what is below the notice moves down when it appears, the pressed button too.
+   - Where the answer or the button leaves the window, the sheet scrolls only as far as shows them,
+     once for each failure. It scrolls at no other time.
+   - A failed read of the list does not take a press's answer off.
+   - Departs from: main answers every press under the paste well (`app/src/Orders.tsx`, the `Sheet`
+     titled "Add Orders"); each stand-down now answers in its own panel.
    - Rejected: the last place in the sheet, which the mockup still draws. A short window hides it,
      and then a failed press looks silent.
 
