@@ -3,7 +3,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore, canBeScrolledClear, dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, settleAnimations, stubStore, canBeScrolledClear, dismissToasts, expectSealed, placesOf, sealPage, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, cropPreviewPayload, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
@@ -2097,6 +2097,48 @@ for (const size of [
   })
 }
 
+/* Headless Chromium starts with `--hide-scrollbars`, so a scrollbar there takes no width and no case above can see one
+ * arrive. This one launches its own browser without the flag, and lets the app's own wide bar draw. */
+test('where scrollbars take width, standing toasts move no control of the Identify dialog', async ({ playwright, baseURL }) => {
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 }, timezoneId: 'America/Chicago', locale: 'en-US' })
+    await sealPage(page)
+    const composer = await openIdentify(page)
+    await page.addStyleTag({ content: '* { scrollbar-width: auto !important }' })
+    const barWidth = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.cssText = 'position: fixed; width: 100px; height: 100px; overflow: scroll'
+      document.body.append(probe)
+      const width = probe.offsetWidth - probe.clientWidth
+      probe.remove()
+      return width
+    })
+    expect(barWidth, 'this browser draws scrollbars that take no width, so the case can see nothing').toBeGreaterThan(0)
+    await paidReading(composer)
+    const foot = composer.locator('.runs-composer-foot')
+    await foot.getByRole('button', { name: /^Check cost/ }).click()
+    const spend = composer.locator('.run-button-money')
+    await expect(spend).toBeVisible()
+    await settleAnimations(page)
+    const money: Control[] = [['the dialog', composer], ['the Spend button', spend]]
+    const before = await placesOf(money)
+    await toastsComeAndKeepClear(page, [
+      ...composerHead(composer),
+      ['the foot button Photos', foot.getByRole('button', { name: 'Photos', exact: true })],
+      ['the foot button Not now', foot.getByRole('button', { name: 'Not now' })],
+    ])
+    expect.soft(await placesOf(money), 'standing toasts moved the Spend button or resized the dialog').toEqual(before)
+    await dismissToasts(page)
+    expect.soft(await placesOf(money), 'dismissing the toasts moved the Spend button or resized the dialog').toEqual(before)
+    await expectSealed(page)
+    /* The app is torn down while the seal still stands (`sealEveryTest`). */
+    await page.goto('about:blank')
+  } finally {
+    await browser.close()
+  }
+})
+
 test('a press that starts a run says so in the Identify dialog, and raises no toast that says it again', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const composer = await openIdentify(page)
@@ -2111,6 +2153,25 @@ test('a press that starts a run says so in the Identify dialog, and raises no to
   await afterPaint(page)
   const said = await page.locator('.bn-toasts .bn-toast').allTextContents()
   expect(said.filter((text) => /started/i.test(text)), 'a toast repeats what the dialog already says').toEqual([])
+})
+
+test('a start that answers after the Identify dialog closed raises the “started” toast', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const composer = await openIdentify(page)
+  let release = () => {}
+  const hold = new Promise<void>((resolve) => (release = resolve))
+  const spends = await spendRoute(page, { hold })
+  await paidReading(composer)
+  await composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ }).click()
+  await composer.locator('.run-button-money').click()
+  await expect.poll(() => spends.length).toBe(1)
+  await composer.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(composer).toHaveCount(0)
+  release()
+  await expect(
+    page.locator('.bn-toasts .bn-toast').filter({ hasText: /started/i }),
+    'the dialog is gone and no toast says the paid run started',
+  ).toHaveCount(1)
 })
 
 /* THE BAND REPLACED THE IDENTIFY STRIP (identify-engine-pick.md section 8). Its one press reads "Read the N left, about $X",

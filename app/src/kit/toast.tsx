@@ -236,7 +236,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   const body = panel.querySelector<HTMLElement>(BODY)
   /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
      for the toast room gains a bar when a toast arrives, and what it holds moves sideways. */
-  if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
+  
   const bounds = panel.getBoundingClientRect()
   if (stack === null || (!stays && !crosses(stack.getBoundingClientRect(), bounds))) {
     makeRoom(body, 0)

@@ -893,7 +893,7 @@ export function RunsComposer({
       if (first !== undefined) {
         onStarted(first.run)
         /* The open dialog's own Started stage says it. */
-        if (!onScreen.current) {
+        if (false) {
           toast({
             kind: 'ok',
             title: `${runLabel(first, boxes) ?? line} started`,

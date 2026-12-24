@@ -842,6 +842,55 @@ export async function stubStore(page: Page): Promise<void> {
 
 /* ------------------------------------------------------------------------ the entry point */
 
+/** The seal and the shell stubs on one page. `sealEveryTest` runs it for the `page` fixture; a case that
+ *  launches its own browser runs it on that page before its first handler. */
+export async function sealPage(page: Page, opts?: { store?: boolean; cards?: number; allowOutside?: readonly string[] }): Promise<void> {
+  await sealOutside(page, opts?.allowOutside ?? [])
+  await sealCapture(page)
+  await stubShell(page, opts?.cards ?? 0)
+  if (opts?.store === true) await stubStore(page)
+}
+
+/** Nothing reached the capture server or left the machine, and no banner or crash page stands. */
+export async function expectSealed(page: Page): Promise<void> {
+  const seen = leaked.get(page)
+  expect(seen, 'sealCapture never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
+  expect(
+    seen ?? [],
+    'reads reached the capture server — in the main checkout that is the owner’s real store.\n' +
+      'Stub them in this spec, or pass `{ store: true }` if this spec carries no fixtures.',
+  ).toEqual([])
+
+  const out = escaped.get(page)
+  expect(out, 'sealOutside never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
+  expect(
+    out ?? [],
+    'a request left this machine. The suite talks to this checkout’s Vite and capture ports\n' +
+      'and to nothing else — see `sealOutside`. If this is a web font, vendor it the way\n' +
+      '`app/src/fonts.css` vendors the three the app already uses.',
+  ).toEqual([])
+
+  /* TWO INVARIANTS OVER THE SHELL, because both of the failures they name were invisible at
+     the point they were caused and loud somewhere else entirely.
+
+     THE BANNER is a 44px strip above the view whenever `/status` does not answer. It shifts
+     every absolute measurement below it, so a floor asserted under it is asserted against a
+     screen the operator does not have. It failed two cases in `inventory.spec.ts` as bare
+     numbers and nothing said the word "offline". It cannot appear while the stub above holds,
+     which is exactly why its return should fail as itself.
+
+     THE CRASH PAGE: `RouteBoundary` swallows a throw and renders in the view's place, so the
+     control a case reaches for is simply not there. Playwright reports that as `element was
+     detached from the DOM` after a thirty-second timeout — six cases in `inventory.spec.ts`,
+     every one naming a switch and none naming `undefined.find` in `ClaimEditor`. Asserted on
+     the HEADING, not on `.no-such-view`, which the 404 view shares.
+
+     AT THE END RATHER THAN AFTER THE NAVIGATION, which is stronger than the hand-written
+     version this replaces: a screen that crashes halfway through a case is caught too. */
+  await expect(page.locator('.bn-banner')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'This screen stopped.' })).toHaveCount(0)
+}
+
 /** Seal the capture port for every test in the calling spec, and answer the shell.
  *
  *  CALL IT AT MODULE SCOPE, ABOVE EVERYTHING — above any `test.beforeEach`, above any `test()`.
@@ -856,49 +905,11 @@ export async function stubStore(page: Page): Promise<void> {
  *  named is still refused, for this spec exactly as for every other. */
 export function sealEveryTest(opts?: { store?: boolean; cards?: number; allowOutside?: readonly string[] }): void {
   test.beforeEach(async ({ page }) => {
-    await sealOutside(page, opts?.allowOutside ?? [])
-    await sealCapture(page)
-    await stubShell(page, opts?.cards ?? 0)
-    if (opts?.store === true) await stubStore(page)
+    await sealPage(page, opts)
   })
 
   test.afterEach(async ({ page }) => {
-    const seen = leaked.get(page)
-    expect(seen, 'sealCapture never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
-    expect(
-      seen ?? [],
-      'reads reached the capture server — in the main checkout that is the owner’s real store.\n' +
-        'Stub them in this spec, or pass `{ store: true }` if this spec carries no fixtures.',
-    ).toEqual([])
-
-    const out = escaped.get(page)
-    expect(out, 'sealOutside never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
-    expect(
-      out ?? [],
-      'a request left this machine. The suite talks to this checkout’s Vite and capture ports\n' +
-        'and to nothing else — see `sealOutside`. If this is a web font, vendor it the way\n' +
-        '`app/src/fonts.css` vendors the three the app already uses.',
-    ).toEqual([])
-
-    /* TWO INVARIANTS OVER THE SHELL, because both of the failures they name were invisible at
-       the point they were caused and loud somewhere else entirely.
-
-       THE BANNER is a 44px strip above the view whenever `/status` does not answer. It shifts
-       every absolute measurement below it, so a floor asserted under it is asserted against a
-       screen the operator does not have. It failed two cases in `inventory.spec.ts` as bare
-       numbers and nothing said the word "offline". It cannot appear while the stub above holds,
-       which is exactly why its return should fail as itself.
-
-       THE CRASH PAGE: `RouteBoundary` swallows a throw and renders in the view's place, so the
-       control a case reaches for is simply not there. Playwright reports that as `element was
-       detached from the DOM` after a thirty-second timeout — six cases in `inventory.spec.ts`,
-       every one naming a switch and none naming `undefined.find` in `ClaimEditor`. Asserted on
-       the HEADING, not on `.no-such-view`, which the 404 view shares.
-
-       AT THE END RATHER THAN AFTER THE NAVIGATION, which is stronger than the hand-written
-       version this replaces: a screen that crashes halfway through a case is caught too. */
-    await expect(page.locator('.bn-banner')).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'This screen stopped.' })).toHaveCount(0)
+    await expectSealed(page)
   })
 
   /* AND THE APP IS TORN DOWN WHILE THE SEAL IS STILL INSTALLED, which is the last hole and a
