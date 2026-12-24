@@ -984,7 +984,6 @@ def check_clear_unexplained_once(checks: Checks) -> None:
         sweep.remember_tried({old: cid(old), kept: cid(kept)})
         # the record as it was before the change: marks, and no `why` field at all
         sweep._write_json(sweep.tried_path(), {k: v for k, v in _record().items() if k != "why"})
-        sweep._write_json(sweep.crash_path(), {"model": matchconst.MODEL_SHA256, "aside": {aside: cid(aside)}})
         _switch(False)  # no chunk runs: the clearing alone is under test
         reads = []
         with mock.patch.object(match, "status", lambda: {"ready": True}), mock.patch.object(match, "Index", _FakeIndex), mock.patch.object(
@@ -993,6 +992,11 @@ def check_clear_unexplained_once(checks: Checks) -> None:
             cmd_match.sweep_worker(lambda _line: None)
         checks.ok("why" in _record(), "22. the first run writes the why field, even when empty")
         checks.ok(old not in (_record().get("keys") or {}) and kept not in (_record().get("keys") or {}), "22. the first run drops every tried mark that has no why entry")
+        # clearing tried marks never touches a set-aside mark. The call is made directly: a worker start may release the marks
+        # the two-game crash made (`free_adopt.py` `_one_run_per_game`).
+        sweep._write_json(sweep.tried_path(), {k: v for k, v in _record().items() if k != "why"})
+        sweep._write_json(sweep.crash_path(), {"model": matchconst.MODEL_SHA256, "aside": {aside: cid(aside)}})
+        sweep.clear_unexplained()
         checks.equal(sweep.aside().get(aside), cid(aside), "22. a set-aside mark stays")
         checks.equal(reads, [], "22. the first run reads nothing and so spends nothing")
         # a record that already carries `why` is never cleared: a mark with a why entry stays, and a second run drops nothing

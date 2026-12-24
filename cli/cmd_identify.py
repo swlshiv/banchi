@@ -917,7 +917,7 @@ def _queue_held(store, held, say) -> None:
                 unplaced.append(item.capture.photo.name)
                 continue
             said = entry.identification if isinstance(entry.identification, dict) else {}
-            standing = writable.review.entries.get(item.key)
+            closed = writable.review.closed(item.key)
             writable.review.upsert(
                 queues.QueueEntry(
                     position=item.key,
@@ -932,7 +932,7 @@ def _queue_held(store, held, say) -> None:
                     reason=routing.CLEARED_ANSWER_UNREADABLE,
                 )
             )
-            if standing is not None and standing.cleared_by_human:
+            if closed:
                 already += 1  # `upsert` left the owner's answer alone
             else:
                 queued += 1

@@ -45,7 +45,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from cli import runs
+from cli import cmd_prices, runs
 from pipeline import corpus, decisions, pricing, reprice, tcgcsv
 from store import files, master
 from store.session import Store
@@ -720,6 +720,10 @@ def _apply(args, say) -> int:
     except (OSError, ValueError, KeyError) as exc:
         say(f"{manifest_path} is unusable: {exc}")
         return 1
+    # A LOST prices.json READS AS NO ANSWERS, and the write below would make a new one.
+    if lost := cmd_prices.lost_prices():
+        say(lost)
+        return 1
 
     # THE SURVEY WIDENS WHAT MAY BE PRICED; THE MANIFEST STILL SAYS WHAT WAS OFFERED. A row the
     # rule declined to propose — `near_market`, `too_young`, `priced_recently` — is a row the
@@ -1005,6 +1009,7 @@ def _apply(args, say) -> int:
             for edit in application.edits:
                 book.answers[edit.sku] = corpus.Answer(value=str(edit.now))
             corpus.stamp_answers(before, book, stamp)
+            corpus.drop_unrun_clears(before)  # while the file still shows which clears never ran
             book.write()
         except Exception as exc:
             # NOTHING LANDED YET: the corpus write either never ran or never completed
