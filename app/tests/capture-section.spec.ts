@@ -591,7 +591,7 @@ test('leaving a box keeps the section when the server answers 409, and shows no 
   await expect(page.locator('.capture-opt').filter({ hasText: /Section 3 of 3/ })).toBeVisible()
 })
 
-test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change after Undo does', async ({ page }) => {
+test('sim anchor', async ({ page }) => {
   const wire = await open(page, { six: 'undeclared' })
   const clear = page.getByRole('button', { name: 'Clear' })
   await expect(clear).toBeEnabled()
@@ -599,10 +599,18 @@ test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
   const receipt = page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })
   await expect(receipt).toBeVisible()
-  await receipt.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
-  await pickBox(page, 6)
-  await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await settleMotion(page)
+  const seen = await receipt.getByRole('button', { name: 'Undo' }).evaluate(async (el) => {
+    const read = () => `${Math.round(el.getBoundingClientRect().y)}@${Math.round(window.scrollY)}`
+    const before = read()
+    el.scrollIntoView({ block: 'center' })
+    const atOnce = read()
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+    return `before ${before} atOnce ${atOnce} hitAtOnce ${el.contains(hit)} later ${read()}`
+  })
+  expect(false, `ANCHOR ${seen}`).toBe(true)
 })
 
 test('leaving a box after S on an undeclared box takes the S divider back, and the box holds no declared section', async ({ page }) => {
