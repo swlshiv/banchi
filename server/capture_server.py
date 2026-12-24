@@ -7759,7 +7759,7 @@ def _answer_target(
             HTTPStatus.CONFLICT,
             "not_in_queue",
             f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is nothing to answer. "
-            "Reload the list.",
+            "Reload the queue.",
         )
 
     # ONE ENTRY GOVERNS THE OFFER, and it is the main-queue one whenever the position is
@@ -9250,7 +9250,7 @@ def _reverse_stand_down(box: int, index: int, cid) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "not_stood_down",
-                f"{where} is already waiting in its queue — nothing is standing to reverse.",
+                f"{where} is already waiting in its queue. Nothing was changed.",
             )
 
         # THE MARK ON THE ENTRY IS THE FACT, where there is one: every act that settles the card
@@ -9409,7 +9409,7 @@ def _reverse_answer(box: int, index: int, cid) -> dict:
                 HTTPStatus.CONFLICT,
                 "not_in_queue",
                 f"{join.said_place(snapshot.inventory, box, index)} has no question waiting in the review list, so there is no answer to take back. "
-                "A later run may have released it. Reload the list.",
+                "A later run may have released it. Reload the queue.",
             )
 
         if not cleared:
