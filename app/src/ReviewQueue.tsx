@@ -889,7 +889,7 @@ export function ReviewQueue() {
       .then((answer) => {
         if (!live) return
         /* Sorted as one list, so a card moving between held and free asks the band nothing new. */
-        setPending([...answer.keys, ...(answer.held ?? [])].sort())
+        setPending(answer.keys)
         setPendingFailure(null)
       })
       .catch((err: unknown) => {

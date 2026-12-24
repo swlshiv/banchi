@@ -1044,6 +1044,21 @@ for (const at of [
   })
 }
 
+/* The line stands beside the run's cost, so a card answered before the run is never counted as one it read. */
+for (const run of [
+  { name: 'some cards were answered before it', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered' },
+  { name: 'every card was answered before it', sent: 0, before: 5, said: '5 cards already answered' },
+  { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read' },
+]) {
+  test(`a finished read where ${run.name} counts what it sent`, async ({ page }) => {
+    const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent }
+    await open(page, { runs: [runRow(done)], detail: { ...done, already_answered: run.before } })
+    await openRun(page)
+    const step = await identifyStep(page)
+    await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
+  })
+}
+
 test('an open run with one answer saved says how many cards are read and how many are out', async ({ page }) => {
   const partly = {
     collected: false,
@@ -1818,11 +1833,13 @@ test('several drawers are one selection, one estimate and one confirm', async ({
 /* The reason on screen is the refusal line, without its prefix. A line that names a path or a flag stays behind
  * "What the server said". */
 const NO_REASON = 'The check stopped before it counted the cards.'
-for (const [name, reason, said] of [
-  ['says why', 'Nothing to identify: box 9 names no photograph, out of 40 scanned', 'Nothing to identify'],
-  ['drops the refusal prefix', 'refused: another send holds 3 of these cards', 'Another send holds 3 of these cards.'],
-  ['keeps a path off the screen', 'refused: cannot read /tmp/box9/manifest', NO_REASON],
-  ['keeps a flag off the screen', 'stopped: pass --reidentify-stale to read them again', NO_REASON],
+/* The held box keeps an empty line for saved answers, except over what still needs reading, which commonly holds none. */
+for (const [name, reason, said, selection, cacheLines] of [
+  ['says why', 'Nothing to identify: box 9 names no photograph, out of 40 scanned', 'Nothing to identify', { box: [9] }, 1],
+  ['drops the refusal prefix', 'refused: another send holds 3 of these cards', 'Another send holds 3 of these cards.', { box: [9] }, 1],
+  ['keeps a path off the screen', 'refused: cannot read /tmp/box9/manifest', NO_REASON, { box: [9] }, 1],
+  ['keeps a flag off the screen', 'stopped: pass --reidentify-stale to read them again', NO_REASON, { box: [9] }, 1],
+  ['over what still needs reading keeps no empty saved-answers line', 'refused: another send holds 3 of these cards', 'Another send holds 3 of these cards.', { state: 'captured' }, 0],
 ] as const) test(`a failed cost check ${name}, and offers no figure and no spend`, async ({ page }) => {
   await open(page)
   await atReading(page)
@@ -1833,7 +1850,7 @@ for (const [name, reason, said] of [
       body: JSON.stringify({
         ok: false,
         exit_code: 1,
-        selection: { box: [9] },
+        selection,
         keys: ['9/1'],
         sentence: 'box 9',
         scope: null,
@@ -1859,6 +1876,7 @@ for (const [name, reason, said] of [
   await expect.soft(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0, brief)
   await expect.soft(composer).not.toContainText(/\b0 cards to (send|match)/, brief)
   await expect.soft(composer, 'no claim of a quote').not.toContainText('quoted for exactly these cards', brief)
+  await expect.soft(composer.locator('.runs-quote-sizer .runs-quote-cache'), 'the lines held for saved answers').toHaveCount(cacheLines, brief)
 })
 
 /* TWO RUNS OF ONE BOX ON ONE DAY CAN BE TOLD APART: each row carries its card count and its clock time. */
@@ -3327,7 +3345,8 @@ test('a live send says what it is holding, and is NOT offered a release', async 
   await expect(panel).toBeVisible()
   /* THE FIGURE IS THE CARDS, NOT THE ROWS. One claim over fourteen cards and fourteen claims
      over one card each are the same row count and completely different situations. */
-  await expect(panel).toContainText('14 cards held by 1 send')
+  await expect(panel).toContainText('14 cards locked by 1 send')
+  await expect(panel).toContainText('Cards locked by a running send')
   await expect(panel).toContainText('2026-09-12-box3-01')
   await expect(panel.getByText('Running')).toBeVisible()
   /* THE SAFETY PROPERTY, AND THE REASON THIS CASE EXISTS. Releasing a claim whose run is
@@ -3341,7 +3360,7 @@ test('a live send says what it is holding, and is NOT offered a release', async 
 test('a send whose holder is gone keeps its cards, says so, and offers the way out', async ({ page }) => {
   await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
   const panel = page.locator('.claims')
-  await expect(panel).toContainText('3 cards held by 1 send')
+  await expect(panel).toContainText('3 cards locked by 1 send')
   await expect(panel.getByText('Holder gone')).toBeVisible()
   /* THE SENTENCE HAS TO SAY WHY THE CARDS ARE STILL HELD, because a dead holder looks like a
      bug until you know a killed send has already been billed. */
@@ -3350,7 +3369,7 @@ test('a send whose holder is gone keeps its cards, says so, and offers the way o
   await expect(panel.locator('.bn-notice')).toContainText('Look in the Anthropic console before a release')
   await expect(panel.getByRole('button', { name: /^Release 3 cards/ })).toBeVisible()
   /* A send that the card calls ended is not a live one, and it has no finish to wait for. */
-  await expect.soft(panel).not.toContainText(/live send/i)
+  await expect.soft(panel).not.toContainText(/running send/i)
   await expect.soft(panel).not.toContainText('Clears when the run finishes')
 })
 
@@ -3365,7 +3384,7 @@ test('a claim with no send says a release is safe, in singular words for one car
   })
   const panel = page.locator('.claims')
   const notice = panel.locator('.bn-notice')
-  await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
+  await expect.soft(notice).toContainText('its card stays locked. Nothing was bought for it, so a release is safe.')
   await expect.soft(notice).not.toContainText('billed')
   await panel.getByRole('button', { name: /^Release 1 card/ }).click()
   const ask = page.getByRole('alertdialog')
@@ -3373,7 +3392,7 @@ test('a claim with no send says a release is safe, in singular words for one car
   /* Nothing was bought for this claim, so the question names no bill. */
   await expect.soft(ask).not.toContainText(/billed/i)
   await ask.getByRole('button', { name: /^Release/ }).click()
-  await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
+  await expect.soft(page.getByText('no longer locks it. Another send may buy it now.')).toBeVisible()
 })
 
 test('with both kinds of claim stuck, the notice and the row say which one is safe', async ({ page }) => {
@@ -3493,7 +3512,7 @@ test('the release names its receipt and confirms, and the page does not move und
   /* THE HEADLINE COUNTS WHAT IS STILL HELD, never the rows on screen — a row kept for its
      receipt is holding nothing, and counting it would overstate the lock at the one moment
      the operator is watching it fall. */
-  await expect(panel).toContainText('14 cards held by 1 send')
+  await expect(panel).toContainText('14 cards locked by 1 send')
 
   const release = wire.filter((call) => call.path.endsWith('/release'))
   expect(release).toHaveLength(1)
@@ -3681,7 +3700,7 @@ for (const failed of [
 
     const said = page.locator('.bn-toast')
     if (!failed.mayHaveReleased) {
-      await expect(said, 'a refused release is not said to be refused').toContainText('That claim was not released')
+      await expect(said, 'a refused release is not said to be refused').toContainText('That lock was not released')
       return
     }
     await expect(said).toBeVisible()

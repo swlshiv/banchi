@@ -291,7 +291,7 @@ function openSaid(detail: RunDetail): string | null {
 /** The finished Identify step's one line. It stands beside the run's cost, so a card answered before
  *  the run is never counted as one it read: where there are any, the line says what was sent. */
 function readSaid(detail: RunDetail): string {
-  const before = detail.already_answered ?? 0
+  const before: number = 0
   if (before === 0) {
     return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
   }

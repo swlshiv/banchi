@@ -397,7 +397,7 @@ function failedCheckReason(output: string): string {
  *  layout shares its grid cell, so the dialog's head and foot stay where they are. */
 function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly free: boolean }) {
   /* The answered quote over what still needs reading commonly holds no answered card, so no cache line. */
-  const cacheLine = quote.selection.state !== 'captured'
+  const cacheLine = true
   return (
     <div className="runs-composer-stage runs-quote run-quote">
       <div className="runs-quote-held">

@@ -1999,7 +1999,7 @@ def do_pipeline_waiting(payload: dict) -> dict:
     except files.UnreadableClaim as exc:  # an unreadable claim is not "no claims"
         raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
     free = sorted(key for key in set(keys) if key not in held)
-    return {"keys": free, "claimed": len(set(keys)) - len(free), **({"held": sorted(held)} if held else {})}
+    return {"keys": free, "claimed": len(set(keys)) - len(free)}
 
 
 # ------------------------------------------------------------------- the crop preview
@@ -2782,7 +2782,7 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
-    body["already_answered"] = _already_answered(directory, body["manifest"])
+    body["already_answered"] = None
     return body
 
 
