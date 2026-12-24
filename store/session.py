@@ -295,6 +295,15 @@ class Store:
         finally:
             conn.close()
 
+    def postings_count(self) -> int:
+        """How many prices this store has ever posted (`price_postings`). A read snapshot's
+        `postings` is the write accumulator and is always empty, so the count is read here."""
+        conn = db.connect(self.directory)
+        try:
+            return db.postings_count(conn)
+        finally:
+            conn.close()
+
     def history_at(self, key: str, exact: bool = False):
         """The events that could bear on one position, oldest first. `history()`'s scoped
         sibling (D191): the reversal readers each want one card's own

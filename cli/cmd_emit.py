@@ -72,7 +72,7 @@ from collections import OrderedDict
 from datetime import datetime
 from typing import Dict, List, Sequence, Tuple
 
-from cli import resolve, runs
+from cli import cmd_prices, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from pathlib import Path
@@ -1461,6 +1461,7 @@ def run_prices_only(args, say) -> int:
     target = _out(None, runs.import_merged_name(None), args)
     tcgcsv.write_csv(target, tcgcsv.CANONICAL_HEADER, rows)
     say(f"import           {len(rows)} row(s), 0 card(s) -> {target}")
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with Store().write() as writable:
             _claim_or_refuse(writable, {}, {}, args, sorted(change.sku for change in changes))
@@ -1486,6 +1487,10 @@ def run(args, say) -> int:
         _quantities_for(args)
     except decisions.MalformedDecisions as refusal:
         say(str(refusal))
+        return 1
+    # BEFORE THE FRESHNESS GATE, which fetches and joins: every send path stops here.
+    if lost := cmd_prices.lost_prices():
+        say(lost)
         return 1
 
     # ONE RUN OR SEVERAL, AND THE SINGLE-RUN PATH IS UNTOUCHED. A send of one still writes the
@@ -1950,6 +1955,7 @@ def run(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, [c.sku for c in changes], list(takes))
@@ -2710,6 +2716,7 @@ def _run_merged(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, sorted(changed), list(takes))

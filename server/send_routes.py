@@ -83,7 +83,7 @@ from typing import Any, Callable, Dict, Iterator, List, NamedTuple, NoReturn, Op
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cli import cmd_emit, cmd_reprice, resolve, runs  # noqa: E402
+from cli import cmd_emit, cmd_prices, cmd_reprice, resolve, runs  # noqa: E402
 from pipeline import corpus, decisions, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
 from server import tcg_session  # noqa: E402
@@ -1738,6 +1738,7 @@ def _write_and_send(
         # directory is its scratch and goes with it; no receipt is left for a press that sent
         # nothing.
         shutil.rmtree(directory, ignore_errors=True)
+        pipeline_routes._refuse_lost_prices()  # by its own name, never "the file was not written"
         # A PRESS WHOSE ONLY PRICES MOVED AT TCGPLAYER COUNTED NOTHING: `emit` left those cards out
         # (`live_moved`), so the refusal names them and carries them as data for the resend offer.
         moved_live = [
@@ -3526,6 +3527,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "A take-off of this card is already on its way to TCGplayer. Nothing was sent again; "
             "the live check says when it landed.",
         )
+    # A LOST prices.json DOES NOT STOP A TAKE-OFF: its price is the live export's and it releases no
+    # hold, while a refusal would leave the card just retired on sale.
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
@@ -3598,6 +3601,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
             writable.postings.record(
                 sku=sku, price=written_price, source=postings.TAKE_OFF, run=stamp, replaced=written_price
             )
+            # A new store gets its file here. A lost one gets none, so it stays refused elsewhere.
+            cmd_prices.start_new_store_prices_file()
     except Exception:
         shutil.rmtree(directory, ignore_errors=True)
         raise
