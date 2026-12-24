@@ -1994,6 +1994,9 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             f"A SEND WITH NO RUN TAKES THE HELD CARD OFF. Press: {answer.get('refused', 'sent')}",
         )
         checks.equal(taken(answer), 3, "and its receipt counts the take-off")
+        checks.equal(
+            (answer.get("send") or {}).get("master_set_pull"), False, "and a held card's take-off is no master-set pull's"
+        )
 
     with _case(checks, "no run, Download"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
@@ -2022,6 +2025,75 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         checks.equal(rows.get(DUNSPARCE_SKU), "-1", "AND THE HELD CARD COMES OFF IN THE SAME FILE")
         claim = Store().read().send_claims.get((answer.get("send") or {}).get("stamp"))
         checks.ok(claim is not None and DUNSPARCE_SKU in claim.skus, "and the press claimed the card it takes off")
+
+    # ------------------------------------------------ a press that stops after `emit` counted it
+    def stopped(name, **extra):
+        """A no-run press that dies where `send_routes.<name>` is called: `(code, sentence)`."""
+
+        def broke(_arg):
+            raise RuntimeError("the read broke")
+
+        with _patched(send_routes, name, broke):
+            return _refusal_text_route(lambda: send_routes.do_send({"runs": [], "confirm": True, **extra})) or (None, "")
+
+    def newest():
+        return send_routes.do_sends()["sends"][0]
+
+    with _case(checks, "a take-off press that dies after emit"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        hold(ARTICUNO_SKU, "keeping")
+        code, said = stopped("_sold_by_sku")
+        checks.equal(code, "send_unknown", "a take-off press that dies after the count ends unknown")
+        checks.ok(
+            "wrote the take-off" in said and not re.search(r"\bcop(y|ies)\b", said),
+            f"THE SENTENCE NAMES THE TAKE-OFF, NEVER COPIES. Said: {said}",
+        )
+        sent = newest()
+        checks.equal(
+            (sent["state"], sent["copies"], sent["taken_off"]),
+            ("unknown", 0, 3),
+            "AND THE RECEIPT NAMES THE TAKE-OFF, read off the written file",
+        )
+        # Nothing was pushed, so a live count that falls to 0 is not this press's doing.
+        _age_receipt(sent["stamp"])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        send_routes.do_live_check({})
+        checks.equal(_listing_counts()[0], 3, "A TAKE-OFF NEVER PUSHED LOWERS NOTHING AT THE CHECK")
+        checks.equal(newest().get("take_lapsed"), True, "and it lapses")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
+        portal["rows"].clear()
+        answer = send([run_dir.name])
+        checks.equal(
+            _portal_rows(portal),
+            {ARTICUNO_SKU: "-3"},
+            f"so the next press takes the held card off again. Press: {answer.get('refused', 'sent')}",
+        )
+
+    with _case(checks, "a price change and a take-off that die after emit"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        portal["live"] = _live_export_priced(
+            {ARTICUNO_SKU: 3, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "9.99"}
+        )
+        hold(DUNSPARCE_SKU, "keeping")
+        code, said = stopped("_sold_by_sku", prices=[{"sku": ARTICUNO_SKU, "price": "25.00", "was": "22.03"}])
+        sent = newest()
+        checks.equal(
+            (code, sent["copies"], sent["prices"], sent["taken_off"]),
+            ("send_unknown", 0, 1, 1),
+            f"THE RECEIPT NAMES THE PRICE CHANGE AND THE TAKE-OFF. Said: {said}",
+        )
+
+    with _case(checks, "a take-off press whose file cannot be read"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        hold(ARTICUNO_SKU, "keeping")
+        code, said = stopped("_copies")
+        checks.equal(code, "send_unknown", "a press whose file cannot be read still ends unknown")
+        checks.ok(
+            said.startswith("Banchi stopped partway through this send.") and not re.search(r"\bcop(y|ies)\b", said),
+            f"AND IT SAYS NOTHING OF WHAT IT HELD. Said: {said}",
+        )
+        sent = newest()
+        checks.equal((sent["state"], sent["held"]), ("unknown", True), "and its receipt is settled and held")
 
 
 def check_master_take_off(checks: Checks) -> None:
@@ -2240,11 +2312,22 @@ def check_master_take_off(checks: Checks) -> None:
         retire(3)
         start = _listing_counts()
         portal["published_then_5xx"] = True
-        unknown = press(3)
+        code, said = _refusal_text_route(
+            lambda: send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        ) or (None, "")
         checks.equal(
-            unknown.get("refused"),
+            code,
             "send_unknown",
             "TCGPLAYER ANSWERED 500 AFTER IT PUBLISHED: the press ends unknown",
+        )
+        checks.ok(
+            "the copy came off" in said and "held" not in said.lower(),
+            f"A MASTER-SET TAKE-OFF SPEAKS OF ITS OWN COPY, never of a held card. Said: {said}",
+        )
+        checks.equal(
+            [sent.get("master_set_pull") for sent in send_routes.do_sends()["sends"] if sent.get("taken_off")],
+            [True],
+            "and its receipt says it is a master-set pull's",
         )
         card = Store().read().inventory.cards[master.position_key(3, 3)]
         checks.equal(

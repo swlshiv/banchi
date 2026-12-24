@@ -2500,6 +2500,7 @@ for (const [code, status] of [
   ['tcg_write_refused', 502],
   ['send_unknown', 409],
   ['already_sent', 409],
+  ['tcg_unreachable', 502],
 ] as const) {
   test(`a price-only send refused as ${code} speaks of the price, never of copies`, async ({ page }) => {
     const wire = await open(page, { skus: [liveSku('8608459', 'Dunsparce')], send: () => ({ status, code }) })
@@ -2516,6 +2517,76 @@ for (const [code, status] of [
 
 const priceOnly = { copies: 0, prices: 1, rows: 1, published_at: null, take_back_after: '2026-09-24T12:17:00+00:00', check_after: '2026-09-24T12:17:00+00:00' }
 const unclearUpload = { stage: 'publish', upload_id: 'u-1', staged: false, file: 'import.csv', at: '2026-09-24T12:00:05+00:00' }
+
+/* A PRESS THAT TOOK A HELD CARD OFF AND NEVER REACHED TCGPLAYER says what still stands. */
+const unreachedTakes: [string, string[], RegExp][] = [
+  ['a take-off alone', [], /could not reach TCGplayer, so 3 copies are still for sale/i],
+  ['a price change and a take-off', ['30.00'], /could not reach TCGplayer\. The held cards are still for sale, and the old prices stand/i],
+]
+for (const [what, typed, says] of unreachedTakes) {
+  test(`${what} that cannot reach TCGplayer is titled by what still stands`, async ({ page }) => {
+    const wire = await open(page, {
+      skus: [liveSku('8608459', 'Dunsparce')],
+      heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies: 3 }],
+      send: () => ({ status: 502, code: 'tcg_unreachable' }),
+    })
+    for (const value of typed) {
+      const price = page.getByLabel('Price for Dunsparce')
+      await price.fill(value)
+      await price.press('Tab')
+    }
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const refusal = page.locator('.send-failure')
+    await expect(refusal).toContainText(says)
+    await expect(refusal).not.toContainText(/back on the list/i)
+  })
+}
+
+/* A MASTER-SET PULL'S CARD WAS RETIRED, so its take-off receipt never calls it held. */
+for (const [whose, master] of [
+  ['a held card', false],
+  ['a master-set pull', true],
+] as const) {
+  test(`the take-off receipt of ${whose} words where the card stays`, async ({ page }) => {
+    const sent = sendSummary({ copies: 0, rows: 1, taken_off: 1, master_set_pull: master })
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sent] }) })
+    const card = page.locator('.send-standing')
+    await expect(card).toContainText('1 copy came off TCGplayer')
+    await (master ? expect(card).not : expect(card)).toContainText(/stay in their box, held/i)
+  })
+}
+
+/* A RECEIPT THAT NAMES NOTHING, from a press that stopped early, never counts 0 copies. */
+const namesNothing = { copies: 0, rows: 0, taken_off: 0, published_at: null }
+for (const [when, unknown, says] of [
+  ['stopped while deciding', { ...unclearUpload, stage: 'deciding' }, 'Banchi stopped partway through this send.'],
+  ['whose server died', null, 'It may have gone through.'],
+] as const) {
+  test(`an unconfirmed receipt ${when} that names nothing counts nothing`, async ({ page }) => {
+    const sent = sendSummary({ ...namesNothing, state: 'unknown', held: true, unknown })
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sent] }) })
+    const card = page.locator('.send-unknown')
+    await expect(card).toContainText('TCGplayer has not confirmed this send.')
+    await expect(card).toContainText(says)
+    await expect(card).not.toContainText(/\b0 cop/i)
+  })
+}
+
+test('a checked receipt that names nothing draws no card of its own', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-24T14:00:00Z'))
+  const empty = sendSummary({
+    ...namesNothing,
+    state: 'checked',
+    checked_at: '2026-09-24T13:00:00+00:00',
+    check: { export: 'live.csv', found: 0, expected: 0, missing: [] },
+  })
+  /* An older written file is drawn beside it, so the receipts are on screen before the count is read. */
+  const older = sendSummary({ stamp: '20260924-110000', kind: 'download', state: 'written', published_at: null })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [empty, older] }) })
+  await expect(page.locator('.send-unconfirmed')).toBeVisible()
+  await expect(page.locator('.send-standing:not(.send-unconfirmed)')).toHaveCount(0)
+})
 
 test('an unconfirmed price-only send promises no copy back', async ({ page }) => {
   await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ ...priceOnly, state: 'unknown', held: true, unknown: unclearUpload })] }) })
