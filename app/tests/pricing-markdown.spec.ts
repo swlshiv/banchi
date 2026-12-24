@@ -2719,12 +2719,23 @@ const refreshEnded = (state: string, note: Record<string, unknown>) => ({ state,
 for (const run of [
   { what: 'was skipped', status: refreshEnded('failed', { skipped: { at: 1, message: SKIP_SAYS }, steps: OLDER_STEPS }), says: SKIP_SAYS },
   { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The live listings could not be read.' },
+  {
+    what: 'is still running when the wait ends',
+    status: { state: 'running', step: 'listings', done: 0, total: 1, note: { steps: OLDER_STEPS } },
+    says: 'The live listings are still being read. Try again in a minute.',
+  },
 ]) {
   test(`a live read that ${run.what} hands on no file from an earlier run`, async ({ page }) => {
+    test.setTimeout(120_000)
+    /* THE WAIT IS 600 ASKS A SECOND APART. Each one-second timer of the page fires at once, so every ask still happens. */
+    await page.addInitScript(() => {
+      const later = window.setTimeout.bind(window)
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => later(run, ms === 1000 ? 0 : ms, ...rest)) as typeof window.setTimeout
+    })
     await open(page)
     const reads = await stubRead(page, run.status)
     await page.getByRole('button', { name: 'Read Again' }).click()
-    await expect.poll(() => outsideList(page), { message: 'the screen says why nothing was read' }).toContain(run.says)
+    await expect.poll(() => outsideList(page), { message: 'the screen says why nothing was read', timeout: 90_000 }).toContain(run.says)
     expect(reads, 'no read is made of the older file').toEqual([])
   })
 }
@@ -2809,11 +2820,11 @@ const SENT_FIRST = '2026-09-24T19:25:00+00:00'
 const SENT_LATER = '2026-09-24T19:28:00+00:00'
 
 for (const unread of [
-  { what: 'one price change', second: {}, says: 'Banchi could not read the price change at 2:25 PM. Check its prices on TCGplayer.' },
+  { what: 'one price change', second: {}, says: 'Banchi could not read the price change sent at 2:25 PM. Check its prices on TCGplayer.' },
   {
     what: 'two price changes',
     second: { unread: true },
-    says: 'Banchi could not read 2 price changes, the first at 2:25 PM. Check their prices on TCGplayer.',
+    says: 'Banchi could not read 2 price changes, the first sent at 2:25 PM. Check their prices on TCGplayer.',
   },
 ]) {
   test(`a check that could not read what ${unread.what} sent says when, beside a read that took every price`, async ({ page }) => {
@@ -2980,7 +2991,7 @@ test('a picked file that cannot be read says so, and not that the app has a prob
 
 /* THE CHECK'S RESULT NAMES EVERY CARD THAT NEVER WENT, after a reload too: the status is all this page has. */
 const stayedResult = (stamp: string, left: Record<string, unknown>[]) => ({ stamp, state: 'live', at: WENT, unchanged: [], staged: false, left: left.length, left_rows: left })
-const pricedAfter = (name: string, kept: string | null) => ({ sku: '999999', name, why: 'priced_after', kept })
+const pricedAfter = (name: string, kept: string | null, sku = '999999') => ({ sku, name, why: 'priced_after', kept })
 
 /* A CARD LEFT OUT IS A WARNING: the sentence counts it, and its reason is in the list, one card too. */
 for (const card of [
@@ -2998,19 +3009,25 @@ for (const card of [
   })
 }
 
-test('check results for two reads count every card not sent, and list each by name', async ({ page }) => {
+/* THE LIST IS NEWEST FIRST: the card both reads left out is one card, with the newer read's figures. */
+test('check results for two reads count every card not sent once, and list each by name', async ({ page }) => {
   await open(page, {
     route: '/#/pricing',
     sends: () => ({
       ...SENDS_CLEAN,
-      markdown_outcomes: [stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', null)]), stayedResult(OTHER, [pricedAfter('Moltres ex - 201/165', null)])],
+      markdown_outcomes: [
+        stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', '25.00', '999999')]),
+        stayedResult(OTHER, [pricedAfter('Zapdos ex - 202/165', '19.00', '999999'), pricedAfter('Moltres ex - 201/165', null, '999998')]),
+      ],
     }),
   })
   await expect.poll(() => outsideList(page)).toContain('Every price sent is live. 2 cards were not sent.')
   const show = page.getByRole('button', { name: 'Show 2 Cards' })
   await expect(show, 'the cards of both reads are listed').toBeVisible()
   await show.click()
-  await expect(page.locator('.send-names li', { hasText: 'Zapdos ex - 202/165' })).toBeVisible()
+  const zapdos = page.locator('.send-names li', { hasText: 'Zapdos ex - 202/165' })
+  await expect(zapdos, 'the card both reads left out is listed once').toHaveCount(1)
+  await expect(zapdos.locator('.send-figure')).toHaveText('priced after this read, $25.00 kept')
   await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })).toBeVisible()
 })
 

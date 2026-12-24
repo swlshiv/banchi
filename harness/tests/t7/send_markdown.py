@@ -8597,6 +8597,30 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
                 f"AND IT IS NOT DROPPED WITH AGE as an all-live result is ({label})",
             )
 
+    for label, extra, kept in (("no card left out", None, 0), ("a card left out", {DUNSPARCE_SKU: "3.00"}, 1)):
+        with _case(checks, f"an all-live result a day old, {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-162800", extra=extra)
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "22.03"})
+            send_routes.do_markdown_send(directory.name, {"confirm": True})
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "19.99"})
+            record = pipeline_routes._read_push(directory) or {}
+            record["published_at"] = record["check_after"] = "2000-01-01T00:00:00+00:00"
+            pipeline_routes._write_push(directory, record)
+            send_routes.do_live_check({})
+            checks.equal(
+                [(row["state"], row["unchanged"], row["left"]) for row in send_routes.do_sends().get("markdown_outcomes") or []],
+                [("live", [], kept)],
+                f"the check finds every price sent live, {label}",
+            )
+            record = pipeline_routes._read_push(directory) or {}
+            record.setdefault("outcome", {})["at"] = "2000-01-01T00:00:00+00:00"
+            pipeline_routes._write_push(directory, record)
+            checks.equal(
+                len(send_routes.do_sends().get("markdown_outcomes") or []),
+                kept,
+                f"A DAY LATER AN ALL-LIVE RESULT IS LISTED ONLY WHERE A CARD WAS LEFT OUT ({label})",
+            )
+
     with _case(checks, "a card priced again since is not named"), send_portal() as portal, synced_home() as home:
         first = _markdown_dir(home, "20260924-163000")
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})

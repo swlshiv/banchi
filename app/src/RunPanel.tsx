@@ -221,9 +221,12 @@ function Spent({ usd }: { readonly usd: number }) {
 }
 
 /** Whether the service may bill more than the run counted: a send got no usable reply, or the service took a batch
- *  whose answers this run does not hold yet (the server calls that phase `identify`). */
+ *  whose answers this run does not hold yet. The server calls an unfinished run `identify`, and that alone does not
+ *  say a batch is out: cards never sent and none still out means every batch taken is in. */
 function maybeBilled(detail: RunDetail): boolean {
-  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || detail.phase === 'identify'
+  const { out, unsent } = openCounts(detail)
+  const batchOut = detail.phase === 'identify' && (out > 0 || unsent === 0)
+  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
@@ -275,6 +278,11 @@ function openSaid(detail: RunDetail): string | null {
     .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
   const counted = parts.join(', ')
   if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
+  const released = detail.released ?? 0
+  if (released > 0) {
+    const freed = `${released} card${released === 1 ? '' : 's'} released with no answer`
+    return counted ? `${counted}. ${freed}` : freed
+  }
   /* A batch of an open run can be uncollected with every card answered. */
   if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
   return counted || null
@@ -357,7 +365,8 @@ function freeRun(detail: RunDetail): boolean {
  *  went is said only from the run's own join record (`counts.second_look_*`, written by `cli/cmd_join.py`'s
  *  `record_join`). Before the join they wait to be matched. After it, "to review" is held and main together, the queue
  *  the "To review" figure counts, and the low-value queue takes Review's own words for it. A run joined before the
- *  record carried these counts says nothing about where. A clause at 0 is left out. Settled is the rest. */
+ *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
+ *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest. */
 function matchReceipt(detail: RunDetail): string {
   const matched = typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
   const second = Array.isArray(detail.manifest.second_look) ? detail.manifest.second_look.length : 0
@@ -365,14 +374,15 @@ function matchReceipt(detail: RunDetail): string {
   if (second === 0) return `Matched ${cards(matched)}.`
   const base = `Matched ${cards(matched)} free. ${cards(second)} got a second look from the paid read`
   if (!detail.joined) return `${base}, waiting to be matched.`
-  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0 } = detail.counts
+  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: out = 0 } = detail.counts
   if (held === undefined || main === undefined) return `${base}.`
   const review = held + main
   const said = (
     [
       [review, 'to review'],
       [under, 'under the threshold'],
-      [Math.max(0, second - review - under), 'settled'],
+      [Math.max(0, second - review - under - out), 'settled'],
+      [out, 'with no answer yet'],
     ] as const
   )
     .filter(([n]) => n > 0)
