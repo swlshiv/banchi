@@ -890,7 +890,12 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     })
     let down = false
     let asked = 0
-    await page.route(/\/status$/, (route) => (down ? route.abort() : route.fallback()))
+    let slow = false
+    await page.route(/\/status$/, async (route) => {
+      if (down) return route.abort()
+      if (slow) await new Promise((done) => setTimeout(done, 1500))
+      return route.fallback()
+    })
     await page.route(/\/boxes$/, (route) => {
       asked += 1
       return then === 'is answered' ? route.fallback() : route.abort()
@@ -898,6 +903,7 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
     const status = page.waitForRequest(/\/status$/)
     await page.goto('/#/', { waitUntil: 'networkidle' })
+    slow = true
     await page.clock.pauseAt(new Date('2026-09-10T12:01:00Z'))
     down = true
     await page.clock.runFor(16_000)
