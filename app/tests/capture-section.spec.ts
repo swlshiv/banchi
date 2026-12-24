@@ -185,6 +185,12 @@ async function open(
   /** With `holdGrab`: whether the held grab has begun, and the release that lets it go on. */
   grabHeld: () => Promise<boolean>
   releaseGrab: () => Promise<void>
+  /** The next capture re-spaces the box, as the store does when a section is full: every divider key and
+   *  the token move, and the answer names the card's section under them. */
+  respaceOnCapture: () => void
+  /** From here every `GET /boxes` waits. Each one carries the box as it was when it was ASKED, so a read
+   *  released late is an old list. The returned releases are in the order asked: `true` answers a 500. */
+  holdReads: () => ((fail?: boolean) => Promise<void>)[]
 }> {
   let releaseSweep: () => void = () => undefined
   const sweepGate = options.holdSweep === true ? new Promise<void>((resolve) => (releaseSweep = resolve)) : null
@@ -197,7 +203,13 @@ async function open(
     bumpToken: () => void
     grabHeld: () => Promise<boolean>
     releaseGrab: () => Promise<void>
+    respaceOnCapture: () => void
+    holdReads: () => ((fail?: boolean) => Promise<void>)[]
   } = {
+    respaceOnCapture: () => {
+      respace = true
+    },
+    holdReads: () => (heldReads = []),
     opens: [],
     closes: [],
     sweepPuts: [],
@@ -215,6 +227,9 @@ async function open(
   const held = spans.reduce((n, s) => n + s.count, 0)
   let tokenGen = 1
   let token = 'tok1'
+  let respace = false
+  let respaced = false
+  let heldReads: ((fail?: boolean) => Promise<void>)[] | null = null
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
   await page.addInitScript(() => {
@@ -239,8 +254,9 @@ async function open(
 
   // THE FIRST FRAME GRAB, HELD ON REQUEST. `doCapture` awaits `camera.grabFrameJpeg()` before it
   // counts a save out, and the grab's first await is `createImageBitmap(video)` (useCamera.ts).
-  // Wrapping it here holds that await without touching the camera: the first call waits for
-  // `releaseGrab`, and every later call passes straight through.
+  // Wrapping it here holds that await without touching the camera: the first capture waits for
+  // `releaseGrab`, and every later one passes straight through. Only a call whose source is the video
+  // counts, so a capture is counted once however many bitmaps its encode makes.
   const holdAt = options.holdGrabAt ?? (options.holdGrab === true ? 1 : 0)
   if (holdAt > 0) {
     await page.addInitScript((nth: number) => {
@@ -249,8 +265,8 @@ async function open(
       ;(window as unknown as { __grab: typeof grab }).__grab = grab
       let calls = 0
       window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
-        calls += 1
-        if (calls === nth) {
+        if (args[0] instanceof HTMLVideoElement) calls += 1
+        if (args[0] instanceof HTMLVideoElement && calls === nth) {
           grab.held = true
           await new Promise<void>((resolve) => {
             grab.release = resolve
@@ -280,13 +296,26 @@ async function open(
     sections_detail: spans,
     layout_token: token,
   })
-  await page.route(/\/boxes$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] }),
-    }),
-  )
+  await page.route(/\/boxes$/, async (route) => {
+    const body = JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] })
+    let fail = false
+    if (heldReads !== null && route.request().method() === 'GET') {
+      let go!: (failed: boolean) => void
+      const gate = new Promise<boolean>((resolve) => (go = resolve))
+      heldReads.push(async (failed = false) => {
+        const done = page.waitForEvent('requestfinished', (r) => r === route.request())
+        go(failed)
+        await done
+        await afterPaint(page)
+      })
+      fail = await gate
+    }
+    return route.fulfill(
+      fail
+        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }) }
+        : { status: 200, contentType: 'application/json', body },
+    )
+  })
   await page.route(/\/pipeline\/match\/sweep$/, async (route) => {
     const request = route.request()
     if (request.method() === 'PUT') {
@@ -335,6 +364,16 @@ async function open(
     const index = nextIndex
     nextIndex += 1
     spans = spans.map((s) => (s.section === target.section ? { ...s, count: s.count + 1 } : s))
+    let spaced: { layout_token: string; section_div: string } | null = null
+    if (respace) {
+      respace = false
+      respaced = true
+      spans = spans.map((s) => ({ ...s, div: `${s.div}r` }))
+      token = `tok${++tokenGen}`
+      spaced = { layout_token: token, section_div: `${target.div}r` }
+    }
+    // Once the box is spaced anew, each answer says where its card is, as the store's `place` does.
+    const where = respaced ? { section: target.section, section_name: target.name, slot: target.start + target.count } : {}
     return route.fulfill({
       status: 201,
       contentType: 'application/json',
@@ -345,12 +384,13 @@ async function open(
         label: `Box 5, Section ${target.section}, Card ${target.start + target.count}`,
         section: target.section,
         card: target.start + target.count,
-        section_div: target.div,
+        section_div: spaced?.section_div ?? target.div,
+        ...(spaced === null ? {} : { layout_token: spaced.layout_token }),
         new_box: false,
         created: true,
         photo: `/tmp/5-${index}.jpg`,
         capture_id: null,
-        place: { box_total: 11, located: true, label: `Box 5, Section ${target.section}, Card ${target.start + target.count}` },
+        place: { box_total: 11, located: true, label: `Box 5, Section ${target.section}, Card ${target.start + target.count}`, ...where },
       }),
     })
   })
@@ -2497,6 +2537,7 @@ test('a refusal that lands after a box change leaves that box\'s pick, counts th
   await expect(sectionRow(page)).toContainText('Section 1 of 2')
   release()
   await expect(halted(page)).toContainText('Nothing was written')
+  await expect(halted(page), 'the stop is for a box that is not on screen, and does not name it').toContainText(/of Sub-box test/)
   await expect(sectionRow(page), "box 5's refusal cleared box 6's pick").toContainText('Section 1 of 2')
   expect((await storedPick(page, 'bid:16'))?.div).toBe('1')
   await expect(passedLine(page), 'the refused card is not counted').toContainText('1 card')
@@ -2585,4 +2626,195 @@ test('leaving the page while an S is still out asks first', async ({ page }) => 
   await expect.poll(asks, { message: 'a reload during S loses the divider it cannot undo' }).toBe(true)
   release()
   await expect.poll(asks).toBe(false)
+})
+
+/* ---- a box spaced anew, with the box list behind the answer that says so ---- */
+
+/** One press, awaited to the card it lands as. */
+async function captureLands(page: Page, posts: unknown[]): Promise<void> {
+  const before = posts.length
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+  await page.keyboard.press('c')
+  await answered
+  await expect.poll(() => posts.length).toBe(before + 1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await afterPaint(page)
+}
+
+test('two spacings with the older box list landing last keep the pick, and the next card goes to it', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  const posts = capturePosts(page) as Posted[]
+  const reads = wire.holdReads()
+  wire.respaceOnCapture()
+  await captureLands(page, posts)
+  await expect.poll(() => reads.length).toBe(1)
+  wire.respaceOnCapture()
+  await captureLands(page, posts)
+  await expect.poll(() => reads.length).toBe(2)
+  await reads[1]!()
+  await reads[0]!()
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length, { message: 'the older list made the press take no photo' }).toBe(3)
+  expect(posts[2], 'the older list made the pick read as gone').toMatchObject({ section: '6rr', layout_token: 'tok3' })
+  await expect(sectionRow(page)).toContainText('Rares')
+  await expect(sectionRow(page)).not.toContainText('Your pick is gone')
+})
+
+test('a spacing then a failed box read: the Section row names the picked section, and the next card goes there', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  const posts = capturePosts(page) as Posted[]
+  const reads = wire.holdReads()
+  wire.respaceOnCapture()
+  await captureLands(page, posts)
+  await expect.poll(() => reads.length).toBe(1)
+  await reads[0]!(true)
+  await expect(sectionRow(page), 'the row names a section the card will not go to').not.toContainText('Section 3')
+  await expect(sectionRow(page)).toContainText('Section 2')
+  await expect(sectionRow(page)).toContainText('Rares')
+  await expect(sectionRow(page)).toContainText('next card 12')
+  await captureLands(page, posts)
+  expect(posts[1]).toMatchObject({ section: '6r', layout_token: 'tok2' })
+  await expect(sectionRow(page)).toContainText('next card 13')
+})
+
+for (const [press, move] of [
+  ['[', async (page: Page) => page.keyboard.press('[')],
+  [
+    'a pick off the Section list',
+    async (page: Page) => {
+      await sectionRow(page).click()
+      await page.locator('.capture-opt').filter({ hasText: /Section 1 of 3/ }).click()
+      await page.keyboard.press('Escape')
+    },
+  ],
+] as const) {
+  for (const lands of [true, false]) {
+    test(`${press} while the box list lags the pick moves nothing and says why, the read ${lands ? 'landing' : 'failing'}`, async ({ page }) => {
+      const wire = await open(page)
+      await pickRares(page)
+      const posts = capturePosts(page) as Posted[]
+      const reads = wire.holdReads()
+      wire.respaceOnCapture()
+      await captureLands(page, posts)
+      await expect.poll(() => reads.length).toBe(1)
+      await move(page)
+      await expect(sectionRow(page), 'the press got no answer').toContainText('Box not read yet. Pick again.')
+      await expect(sectionRow(page)).toContainText('Section 2')
+      await expect(sectionRow(page)).toContainText('Rares')
+      // Every read asked so far, and each one the list's closing asks, gets the same end.
+      for (let i = 0; i < reads.length; i += 1) await reads[i]!(!lands)
+      if (lands) await expect(sectionRow(page), 'the line stays once the box is read').not.toContainText('Box not read yet')
+      else await expect(sectionRow(page)).toContainText('Box not read yet')
+      await captureLands(page, posts)
+      expect(posts[1], 'the card left the picked section').toMatchObject({ section: '6r', layout_token: 'tok2' })
+    })
+  }
+}
+
+/* ---- a card pressed behind an S that started no section ---- */
+
+/** Keeps the S out until the returned release, then ends it: refused with `code`, or with no answer. */
+async function failS(page: Page, how: 'refused' | 'unanswered'): Promise<() => Promise<void>> {
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let out = false
+  await page.route(/\/boxes\/5\/sections/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    out = true
+    await gate
+    await page.unroute(/\/boxes\/5\/sections/)
+    if (how === 'unanswered') return route.abort('connectionreset')
+    return route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'store_busy', message: 'The store is busy. Try again.' } }),
+    })
+  })
+  await page.keyboard.press('s')
+  await expect.poll(() => out).toBe(true)
+  return async () => release()
+}
+
+const stageWarn = (page: Page) => page.locator('.capture-stage-warn')
+const sectionNoteLine = (page: Page) => page.locator('.capture-section-note')
+
+test('an S with no answer and a card behind it, in a section of twelve cards: the note stays in view over the question', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { spans: sectionsHolding([5, 5, 11]) })
+  const posts = capturePosts(page)
+  await captureLands(page, posts)
+  const release = await failS(page, 'unanswered')
+  await page.keyboard.press('c')
+  await release()
+  await page.clock.runFor(10_000)
+  await afterPaint(page) // the question the pause brings is drawn by now
+  await expect(page.getByText('Start a new section?'), 'the question covers the note about the S').toBeHidden()
+  await expect(sectionNoteLine(page)).toBeVisible()
+  await expect(sectionNoteLine(page)).toContainText('The store did not confirm the new section')
+  await expect(stageWarn(page)).toContainText('Do what the note under Section says')
+  await expect(stageWarn(page), 'an S that may have written is asked for again').not.toContainText('Press S again first')
+  expect(posts, 'the card behind the S was sent').toHaveLength(1)
+})
+
+test('a card behind a refused S is told to wait for S, and lands in the new section after it', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([5, 5, 3]) })
+  const posts = capturePosts(page) as Posted[]
+  const release = await failS(page, 'refused')
+  await page.keyboard.press('c')
+  await release()
+  await expect(stageWarn(page), 'the card can be fed before the S').toContainText('Press S again first')
+  expect(posts).toEqual([])
+  await page.keyboard.press('s')
+  await expect.poll(() => wire.opens.length).toBe(1)
+  await expect(sectionNoteLine(page)).toContainText('from card 14')
+  await captureLands(page, posts)
+  expect(posts[0]?.section, 'the card went in front of the divider').toBe('14')
+})
+
+test('a motion card behind the dropped-S note is photographed once, and the note then asks for S alone', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const release = await holdRoute(page, /\/capture$/)
+  const posts = capturePosts(page) as Posted[]
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await page.keyboard.press('s')
+  wire.bumpToken()
+  release()
+  await expect(halted(page)).toContainText('Nothing was written')
+  await expect(sectionNoteLine(page)).toContainText('It is photographed again after you choose a section')
+  await useLast(page).click()
+  await expect.poll(() => posts.length).toBe(2)
+  await expect(sectionNoteLine(page), 'the note asks for a second photo of that card').toContainText('not recorded at first. Press S again.')
+  await expect(sectionNoteLine(page)).not.toContainText('Capture that card')
+  await page.keyboard.press('s')
+  await expect.poll(() => wire.opens.length).toBe(1)
+  await afterPaint(page)
+  expect(posts, 'the card was saved twice').toHaveLength(2)
+})
+
+/* ---- the server went down before the first capture ---- */
+
+test('a server that drops the first capture and its encoder is named at the save, not the camera', async ({ page }) => {
+  const wire = await open(page, { holdGrab: true })
+  let workerLost = false
+  page.on('requestfailed', (r) => {
+    if (/encode-worker/.test(r.url())) workerLost = true
+  })
+  await page.route(/encode-worker/, (route) => route.abort('connectionrefused'))
+  // `/status` still answers: with it down too the shell's own offline banner goes up, which every case refuses.
+  await page.route(/\/capture$/, (route) => route.abort('connectionrefused'))
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => wire.grabHeld()).toBe(true)
+  // The worker's failure is in before the frame is: the order that loses an error no one listens for.
+  await expect.poll(() => workerLost, { message: 'the encode worker was never refused, so this case proves nothing' }).toBe(true)
+  await afterPaint(page)
+  await wire.releaseGrab()
+  await expect.poll(() => posts.length, { message: 'the capture never ended, or blamed the encode' }).toBe(1)
+  await expect(page.locator('.capture-unsaved')).toContainText('was not saved')
+  await expect(halted(page)).not.toContainText(/camera|frame/i)
 })
