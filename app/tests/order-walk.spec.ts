@@ -3595,6 +3595,38 @@ test('a Mark sold refused as already sold leaves focus where the person moved it
   await expect(moved, 'focus stays on the control the person moved to, not taken back by the refused sale').toBeFocused()
 })
 
+test('an undo of a sale the walk still holds, answered pull_not_recorded, reads the walk again and offers what the store owes', async ({ page }) => {
+  /* Another screen has put the copy back, and this walk has read nothing since: its own figure is one short of what the
+     store owes. The sale leaves the walk, and the read brings the store's figure. */
+  const wire = await open(page, {
+    plan: () => sectionPlan(3, new Set(), 2),
+    orders: sectionOrders(3),
+    refuse: (body) => (body.undo === true ? { status: 409, code: 'pull_not_recorded', message: 'That pull is no longer recorded.' } : null),
+  })
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  await expect(rows, 'before any sale the pane holds three copies').toHaveCount(3)
+  await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(rows.nth(0).getByRole('button', { name: /^Undo/ }), 'control: the sale has landed and the walk holds it').toBeEnabled()
+
+  const reread = page.waitForRequest(/\/orders\/walk-plan$/, { timeout: 5000 }).then(
+    (request) => request.response(),
+    () => null,
+  )
+  await rows.nth(0).getByRole('button', { name: /^Undo/ }).click()
+  await expect.poll(() => pullsOf(wire).length, 'the undo reaches the server').toBe(2)
+  await expect(page.locator('.bn-toast', { hasText: 'Already undone' }), 'the undo is answered as already undone').toBeVisible()
+  expect(await reread, 'the walk reads the store again: the copy went back without it').not.toBeNull()
+  await afterPaint(page)
+
+  await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'the copy that went back is offered again').toHaveCount(1)
+  for (const [at, sent] of [[0, 3], [1, 4]] as const) {
+    await rows.nth(at).getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect.poll(() => pullsOf(wire).length, `sale ${at + 1} after the undo reaches the server`).toBe(sent)
+    await expect(rows.nth(at).getByRole('button', { name: /^Undo/ }), `control: sale ${at + 1} has landed`).toBeEnabled()
+  }
+  await expect(rows.nth(2).getByRole('button', { name: /^Mark Sold/ }), 'the store owed two, so no third copy is offered').toHaveCount(0)
+})
+
 test('an undo the server answers pull_not_recorded leaves the walk at the store’s owed count, so a copy past it is not offered', async ({ page }) => {
   /* A reply with no `owed` moves the figure by the one copy the press moved (`OrdersWalkPane.tsx`'s `owedNoteOf`). An undo
      answered `pull_not_recorded` means the ledger no longer holds that pull, so it moved nothing: the store owes what it
