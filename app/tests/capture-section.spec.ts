@@ -191,6 +191,8 @@ async function open(
   /** From here every `GET /boxes` waits. Each one carries the box as it was when it was ASKED, so a read
    *  released late is an old list. The returned releases are in the order asked: `true` answers a 500. */
   holdReads: () => ((fail?: boolean) => Promise<void>)[]
+  /** Another device takes the divider keyed `div` out: every later `GET /boxes` is without that section. */
+  removeSection: (div: string) => void
 }> {
   let releaseSweep: () => void = () => undefined
   const sweepGate = options.holdSweep === true ? new Promise<void>((resolve) => (releaseSweep = resolve)) : null
@@ -205,7 +207,11 @@ async function open(
     releaseGrab: () => Promise<void>
     respaceOnCapture: () => void
     holdReads: () => ((fail?: boolean) => Promise<void>)[]
+    removeSection: (div: string) => void
   } = {
+    removeSection: (div) => {
+      spans = spans.filter((s) => s.div !== div)
+    },
     respaceOnCapture: () => {
       respace = true
     },
@@ -2492,10 +2498,13 @@ test('a fire declined while the refused card was saving means that card is count
   release()
   await expect(halted(page)).toContainText('Nothing was written')
   await expect(halted(page), 'another card is at the lens').not.toContainText('photographed again')
-  await expect(passedLine(page), 'two cards read as one card said twice').toContainText('1 more card')
-  await expect(passedLine(page)).toContainText('Set it aside too, and re-feed it after you resume.')
+  await expect(passedLine(page), 'the stop does not state the one total').toContainText(
+    '2 cards passed and were not saved. Set them aside and re-feed them after you resume.',
+  )
+  await expect(stageWarn(page), 'a second warning is drawn under the stop').toHaveCount(0)
   await useLast(page).click()
   await expect(halted(page)).toHaveCount(0)
+  await expect(stageWarn(page), "the answered stop dropped its own card from the count").toContainText('2 cards passed and were not saved')
   await afterPaint(page)
   expect(posts).toHaveLength(1)
 })
@@ -2524,6 +2533,7 @@ test('a lost camera over a photo that cannot be sent offers Close and names no r
     stream.getVideoTracks()[0]!.dispatchEvent(new Event('ended'))
   })
   await expect(halted(page)).toContainText('the camera stopped sending video')
+  await expect.soft(halted(page).getByRole('button', { name: 'Close', exact: true }), 'Close waits for a camera it does not need').toBeEnabled()
   await halted(page).getByRole('button', { name: 'Reopen the camera' }).click()
   await expect(halted(page).locator('.capture-resume-go')).toBeEnabled()
   await injectScene(page)
@@ -2729,6 +2739,12 @@ test('a spacing then a failed box read: the Section row names the picked section
   const unread = await place(page, '.capture-section-slot')
   await again.click()
   await expect.poll(() => reads.length, { message: 'Ask Again read nothing' }).toBe(2)
+  await afterPaint(page)
+  await expect.soft(again, 'Ask Again leaves the row while its read is out').toBeVisible()
+  if ((await again.count()) === 1) {
+    await expect.soft(again, 'Ask Again does not say it is busy').toHaveAttribute('aria-busy', 'true')
+    await expect.soft(again, 'the focus dropped off Ask Again').toBeFocused()
+  }
   await reads[1]!()
   await expect(again).toHaveCount(0)
   await expect(sectionRow(page)).not.toContainText('Box not read yet')
@@ -2757,13 +2773,28 @@ for (const [press, move] of [
       await expect.poll(() => reads.length).toBe(1)
       await move(page)
       const word = sectionRow(page).locator('.capture-refused')
-      await expect.soft(sectionRow(page), 'the press is not told the section stayed').toContainText('Section not changed')
+      await expect.soft(sectionRow(page), 'the press is not told the section stayed').toContainText('Not changed')
       await expect(sectionRow(page)).toContainText('Section 2')
       await expect(sectionRow(page)).toContainText('Rares')
       // Every read asked so far, and each one the list's closing asks, gets the same end.
       for (let i = 0; i < reads.length; i += 1) await reads[i]!(!lands)
       await expect(word, `the word left the row when the read ${lands ? 'landed' : 'failed'}`).toHaveCount(1)
-      await expect.soft(sectionRow(page)).toContainText('Section not changed')
+      await expect.soft(sectionRow(page)).toContainText('Not changed')
+      if (!lands) {
+        // At 820 Ask Again narrows the row, and this is the one sentence that says the press did nothing.
+        await setViewport(page, { width: 820, height: 1180 })
+        await expect(page.getByRole('button', { name: 'Ask Again' })).toBeVisible()
+        await settleFonts(page)
+        const cut = await word.evaluate((el) => {
+          const out: string[] = []
+          for (let at: Element | null = el; at !== null && at.closest('.capture-section-slot') !== null; at = at.parentElement) {
+            if (getComputedStyle(at).overflowX !== 'visible' && at.scrollWidth > at.clientWidth)
+              out.push(`${at.className}: ${at.scrollWidth} wide in ${at.clientWidth}`)
+          }
+          return out
+        })
+        expect.soft(cut, 'the word is cut at 820 beside Ask Again').toEqual([])
+      }
       await captureLands(page, posts)
       expect(posts[1], 'the card left the picked section').toMatchObject({ section: '6r', layout_token: 'tok2' })
       await expect(word, 'the word outlived the next capture').toHaveCount(0)
@@ -2779,7 +2810,7 @@ test('[ on an older row that shows one section says the section stayed', async (
   await captureLands(page, posts)
   await expect.poll(() => reads.length).toBe(1)
   await page.keyboard.press('[')
-  await expect(sectionRow(page).locator('.capture-refused'), 'the press returned with no word').toHaveText('Section not changed')
+  await expect(sectionRow(page).locator('.capture-refused'), 'the press returned with no word').toHaveText('Not changed')
 })
 
 test('the word about a pick pressed while a card is saving stays after that save answers', async ({ page }) => {
@@ -3036,9 +3067,14 @@ test('a second S refused because the section moved stops for the card behind the
   // A card that passes during the stop goes behind the S too, so the stop does not say to feed it on resume.
   await feed(page, CARD - 40)
   await expect(passedLine(page), 'the stop and the note ask for two orders').toContainText(
-    'Set it aside too. After you resume, do what the note under Section says, then feed it again.',
+    '2 cards passed and were not saved. Set them aside. After you resume, do what the note under Section says, then feed them again.',
   )
-  await expect(passedLine(page), 'two cards read as one card said twice').toContainText('1 more card')
+  // At 820 the banner lies over the viewfinder's warning, so it is the only count he can read.
+  await setViewport(page, { width: 820, height: 1180 })
+  await expect.soft(stageWarn(page), 'a second warning is drawn under the stop').toHaveCount(0)
+  await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(stageWarn(page), "the answered stop dropped its own card from the count").toContainText('2 cards passed and were not saved')
 })
 
 test('a card of another box, pressed while an S is still out, is saved there when the S fails', async ({ page }) => {
@@ -3118,22 +3154,23 @@ test('a card that stalled before the S is counted in front of its divider', asyn
   await open(page)
   await pickRares(page)
   await motionOn(page)
-  // A scene that never comes still, then the empty stand again: one stall, and no photo.
-  await page.evaluate(() => {
-    const w = window as unknown as { __scene: { base: number }; __churn: number }
-    let step = 0
-    w.__churn = window.setInterval(() => {
-      step += 1
-      w.__scene.base = 40 + ((step * 3) % 7) * 30
-    }, 20)
-  })
-  await expect(stageWarn(page)).toContainText('1 card never settled')
+  /* A scene that never comes still, then the empty stand again: one stall, and no photo. One level per drawn
+   * frame (`scene.path`): a timer can leave two frames alike, and one still frame late in the episode takes a
+   * photo. The page ends the churn itself as the stall is said, so no second stall starts behind a round trip. */
   await page.evaluate((gap) => {
-    const w = window as unknown as { __scene: { base: number }; __churn: number }
-    window.clearInterval(w.__churn)
-    w.__scene.base = gap
+    const scene = (window as unknown as { __scene: { base: number; path: number[] } }).__scene
+    scene.path = Array.from({ length: 3000 }, (_, i) => 40 + ((i * 3) % 7) * 30)
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('.capture-stage-warn')?.textContent?.includes('never settled')) return
+      seen.disconnect()
+      scene.path = []
+      scene.base = gap
+    })
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true })
   }, GAP_LUMA)
+  await expect(stageWarn(page)).toContainText('1 card never settled')
   await expect(page.locator('.capture-motion-hud')).toContainText('watching')
+  await expect(page.locator('.capture-motion-hud'), 'the churn took a photo').toContainText('fires 0')
   const release = await failS(page, 'refused')
   await feed(page, CARD)
   await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
@@ -3141,6 +3178,134 @@ test('a card that stalled before the S is counted in front of its divider', asyn
   await expect(stageWarn(page), 'the stalled card is asked for behind the divider').toContainText(
     '1 of them passed before S. Feed that one first, then press S again and feed the rest.',
   )
+})
+
+/* ---- the row says what is true of a box it could not read ---- */
+
+test('a read that shows the pick is gone takes the unread word down', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  const posts = capturePosts(page)
+  const reads = wire.holdReads()
+  wire.respaceOnCapture()
+  await captureLands(page, posts)
+  await expect.poll(() => reads.length).toBe(1)
+  await page.keyboard.press('[')
+  await reads[0]!(true)
+  await expect(sectionRow(page)).toContainText('Not changed')
+  wire.removeSection('6r')
+  await page.getByRole('button', { name: 'Ask Again' }).click()
+  await expect.poll(() => reads.length).toBe(2)
+  await reads[1]!()
+  await expect(sectionRow(page)).toContainText('Your pick is gone')
+  await expect.soft(sectionRow(page), 'the unread word stands over a box that was read').not.toContainText('Not changed')
+  await expect(sectionRow(page), 'the row does not say what to do').toContainText('Choose a section')
+})
+
+test('the last section picked while the box is unread shows no next card number', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  const posts = capturePosts(page) as Posted[]
+  const reads = wire.holdReads()
+  wire.respaceOnCapture()
+  await captureLands(page, posts)
+  await expect.poll(() => reads.length).toBe(1)
+  await reads[0]!(true)
+  await expect(sectionRow(page)).toContainText('Box not read yet')
+  await sectionRow(page).click()
+  // The list's opening may ask for the box again; that read fails too.
+  await page.locator('.capture-opt').filter({ hasText: /Section 3 of 3/ }).click()
+  for (let i = 1; i < reads.length; i += 1) await reads[i]!(true)
+  await expect.soft(page.locator('.capture-box-slot'), 'the Box row states a number the list cannot know').toContainText('next card ?')
+  await expect.soft(page.locator('.capture-foot-next'), 'the foot states a number the list cannot know').toHaveText('next card ?')
+  await expect.soft(sectionRow(page), 'the row no longer says the box is unread').toContainText('Box not read yet')
+  await expect.soft(page.getByRole('button', { name: 'Ask Again' }), 'the way to ask again is gone').toBeVisible()
+  await captureLands(page, posts)
+  expect(posts[1]?.section, 'the card did not go to the last section').toBeUndefined()
+})
+
+test('a saved card takes down the word that a section is still empty', async ({ page }) => {
+  await open(page)
+  await page.route(/\/boxes\/5\/sections/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'section_empty', message: 'That section holds nothing yet.' } }),
+    }),
+  )
+  const posts = capturePosts(page)
+  await page.keyboard.press('s')
+  const empty = page.locator('.capture-section').getByText('is still empty')
+  await expect(empty).toBeVisible()
+  await captureLands(page, posts)
+  await expect(empty, 'the section holds a card and is still called empty').toHaveCount(0)
+})
+
+/* ---- Space presses what the person moved to, and is the pause key everywhere else ---- */
+
+test('Space on the focused Reload Page presses it, and turns no motion on', async ({ page }) => {
+  await open(page)
+  await refuseClaim(page)
+  await page.keyboard.press('c')
+  await halted(page).locator('.capture-resume').click()
+  await expect(halted(page)).toHaveCount(0)
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.evaluate(() => {
+    ;(window as unknown as { __old: boolean }).__old = true
+  })
+  await page.getByRole('button', { name: 'Reload Page' }).focus()
+  await page.keyboard.press(' ')
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __old?: boolean }).__old === true).catch(() => true), {
+      message: 'Space did not press Reload Page',
+    })
+    .toBe(false)
+})
+
+/** A section stop raised by a motion card, with the screen's own focus on Keep. */
+async function stopWithKeepFocused(page: Page): Promise<Posted[]> {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  wire.bumpToken()
+  const posts = capturePosts(page) as Posted[]
+  await feed(page, CARD)
+  await expect(page.getByRole('button', { name: 'Keep Rares' })).toBeFocused()
+  return posts
+}
+
+test('Space does not answer a stop the screen raised, and presses a button reached with Tab', async ({ page }) => {
+  const posts = await stopWithKeepFocused(page)
+  await page.keyboard.press(' ')
+  await afterPaint(page)
+  await expect(halted(page), 'Space answered a stop nobody read').toBeVisible()
+  await expect(page.locator('.capture-trigger'), 'Space paused motion under the stop').toHaveAttribute('data-trigger', 'motion')
+  expect(posts).toHaveLength(1)
+  await page.keyboard.press('Tab')
+  await expect(useLast(page)).toBeFocused()
+  await page.keyboard.press(' ')
+  await expect(halted(page), 'Space did not press the button reached with Tab').toHaveCount(0)
+  await expect.poll(() => posts.length).toBe(2)
+  expect(posts[1]?.section).toBeUndefined()
+})
+
+test('Enter on the focused Keep still answers the stop', async ({ page }) => {
+  const posts = await stopWithKeepFocused(page)
+  await page.keyboard.press('Enter')
+  await expect(halted(page)).toHaveCount(0)
+  await expect.poll(() => posts.length).toBe(2)
+  expect(posts[1]?.section).toBe('6')
+})
+
+test('a mouse click on Capture and then Space still pauses motion', async ({ page }) => {
+  await open(page)
+  await motionOn(page)
+  const posts = capturePosts(page)
+  await page.getByRole('button', { name: 'Capture', exact: true }).click()
+  await expect.poll(() => posts.length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await page.keyboard.press(' ')
+  await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
 })
 
 /* ---- the server went down before the first capture ---- */

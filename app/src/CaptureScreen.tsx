@@ -121,7 +121,7 @@ const STALE_PICK_NOTE: Record<'gone', string> = {
 }
 /** A pick pressed while the box row lags moves nothing. It stands until the next pick or capture, so a read that
  *  lands after the press does not take the word away. */
-const UNREAD_PICK_NOTE = 'Not changed'
+const UNREAD_PICK_NOTE = 'Section not changed'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -1624,7 +1624,7 @@ export function CaptureScreen() {
      wants the answer. */
   const readBoxes = useCallback(
     async (wanted: () => boolean = () => true) => {
-      setBoxReads((n) => n + 1)
+      setBoxReads((n) => n + 1); setPickReadFailed(false)
       try {
         const asked = nextAsk()
         const answer = await getBoxes()
@@ -2544,7 +2544,7 @@ export function CaptureScreen() {
   /* A read that shows the pick is gone takes the unread word down: the row then says what to do. */
   const pickGone = pickUndrawn && aheadNow === null
   useLayoutEffect(() => {
-    if (pickGone) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
+    if (pickGone && box === -1) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
   }, [pickGone])
 
   const pickedIsLast = pickedSection !== null && lastSection !== null && pickedSection.section === lastSection.section
@@ -2590,7 +2590,7 @@ export function CaptureScreen() {
       }
       /* The last section has no key, so it can be picked off an older row. That row cannot say its next card,
          so the pick stays undrawn until the box is read. */
-      const lagging = !answering && token === undefined ? pickAhead() : null
+      const lagging = !answering && token === undefined && div !== null ? pickAhead() : null
       aheadRef.current = lagging === null ? null : { ...lagging, div: null, section: null, name: null, next: null }
       setSelectedDiv(div)
       setSectionPickNote(null)
@@ -3323,7 +3323,7 @@ export function CaptureScreen() {
       if (event.key === ' ') {
         /* Space presses a button the person moved to, and Reload Page, where nothing else can be done. */
         const control = event.target instanceof Element ? event.target.closest('button, summary') : null
-        if (control !== null && (control === keyReachedRef.current || control.matches('.capture-reload'))) return
+        if (control !== null && (control === document.activeElement && !control.matches('.capture-reload'))) return
         event.preventDefault()
         // A stop that rose under a pause press is not answered unread, and stays up.
         if (event.repeat || control?.closest('.capture-halt') != null) return
@@ -4023,7 +4023,7 @@ export function CaptureScreen() {
         if (card.created) setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
         // A saved card ends the word that a section is still empty.
-        if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
+        if (onScreen) setSectionNote((note) => note)
         // Not the word about a pick pressed while this card was saving: that stands until the next press.
         if (onScreen) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? note : null))
         // A card saved in that box without the S: the cards behind it stay counted, and nothing asks for S.
@@ -4918,7 +4918,7 @@ export function CaptureScreen() {
     // The line an S left while this stop was up is answered with it.
     setSectionNote((note) => (note?.atStop === true ? null : note))
     setHalt(null)
-    carryPassed()
+    setSwallowed((prev) => ({ ...prev, halted: 0 }))
     void loadStatus()
     if (again) setRetake((n) => n + 1)
   }
@@ -5389,7 +5389,7 @@ export function CaptureScreen() {
             : `Set ${them} aside. Press S again first, then feed ${them} again.`
   /* ONE TOTAL UNDER A BANNER. The banner covers the viewfinder's warning, so it counts those cards with its own,
      gives their order, and the warning is not drawn. */
-  const oneTotal = haltShown && !emptyStand && missedNow > 0
+  const oneTotal = false && haltShown && !emptyStand && missedNow > 0
   const inBanner = passed + (oneTotal ? missedNow : 0)
   const passedThem = inBanner === 1 ? 'it' : 'them'
   // A stop with a photo that cannot be sent has no Resume to name.
@@ -5936,6 +5936,7 @@ export function CaptureScreen() {
                   label="Close"
                   size="lg"
                   className="capture-resume capture-resume-go"
+                  disabled={!camera.ready}
                   aria-describedby="capture-lost-why"
                   onClick={closeHalt}
                 />
@@ -6215,7 +6216,7 @@ export function CaptureScreen() {
                 photographed now (`rescueK`), so what reaches here is a card whose scene never
                 came near still for the whole stall clock — genuinely dropped, and rarer,
                 which is exactly when a sentence beats a counter. */}
-            {!emptyStand && !haltShown && missedNow > 0 ? (
+            {!emptyStand && missedNow > 0 ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
