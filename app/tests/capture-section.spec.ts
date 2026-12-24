@@ -3165,3 +3165,42 @@ test('a server that drops the first capture and its encoder is named at the save
   await expect(page.locator('.capture-unsaved')).toContainText('was not saved')
   await expect(halted(page)).not.toContainText(/camera|frame/i)
 })
+
+const probeChurn = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __scene: { base: number }; __churn: number; __step: number }
+    w.__step = 0
+    w.__churn = window.setInterval(() => {
+      w.__step += 1
+      w.__scene.base = 40 + ((w.__step * 3) % 7) * 30
+    }, 20)
+  })
+for (const mode of ['one still gap', ...Array.from({ length: 14 }, (_, i) => `natural ${i}`)]) {
+  test(`probe stall ${mode}`, async ({ page }) => {
+    await open(page)
+    await pickRares(page)
+    await motionOn(page)
+    const posts = capturePosts(page)
+    await probeChurn(page)
+    await expect(stageWarn(page)).toContainText('1 card never settled')
+    if (mode === 'one still gap') {
+      await page.evaluate(() => window.clearInterval((window as unknown as { __churn: number }).__churn))
+      await page.waitForTimeout(400)
+      await probeChurn(page)
+      await page.waitForTimeout(2500)
+    }
+    await page.evaluate((gap) => {
+      const w = window as unknown as { __scene: { base: number }; __churn: number }
+      window.clearInterval(w.__churn)
+      w.__scene.base = gap
+    }, GAP_LUMA)
+    await expect(page.locator('.capture-motion-hud')).toContainText('watching')
+    const hud = await page.locator('.capture-motion-hud').innerText()
+    expect.soft(`posts ${posts.length} | ${await stageWarn(page).innerText()} | ${hud.replace(/\s+/g, ' ')}`, 'PROBE state before S').toContain('posts 0 | 1 card never')
+    const release = await failS(page, 'refused')
+    await feed(page, CARD)
+    await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
+    await release()
+    await expect(stageWarn(page)).toContainText('1 of them passed before S. Feed that one first, then press S again and feed the rest.')
+  })
+}
