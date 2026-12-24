@@ -654,8 +654,31 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
         listable: Math.min(4, on_hand),
         copies,
       }
-    }),
+    }).concat(movedRecords(reached, cards)),
   }
+}
+
+/** The group `do_search` gives the matched records with no SKU, last. Only a move's own record is drawn here: it has
+ *  left, so the group holds nothing on hand. */
+function movedRecords(reached: ReadonlySet<string>, cards: Cards) {
+  const copies = Object.entries(cards)
+    .filter(([key, held]) => reached.has(key) && held.state === 'moved' && held.sku === null)
+    .map(([key, held]) => ({ key, state: held.state, state_at: held.state_at, has_photo: false, place: held.place, cid: held.cid }))
+  if (copies.length === 0) return []
+  return [{
+    sku: null as unknown as string,
+    names: [...new Set(copies.map((copy) => cards[copy.key]!.name as string))],
+    number: '090',
+    printed_total: '132',
+    set_hint: 'ME01',
+    condition: null as unknown as string,
+    listed: { pushed: 0, staged: 0, live: 0 },
+    sold_here: 0,
+    live_as_of: null,
+    on_hand: 0,
+    listable: 0,
+    copies,
+  }]
 }
 
 /** Stub the whole server and open the screen. Every route the view calls is intercepted; a
@@ -758,6 +781,8 @@ type OpenOptions = {
   /** Holds `GET /inventory/<box>` for this one box back `ms` before it answers. That read draws the walk's own rows (`getInventoryBox`
    *  in `BoxBrowse.tsx`), so a case that needs the walk still on its old rows while the search has already moved it sets it. */
   boxDelay?: { box: number; ms: number }
+  /** The listing records `GET /inventory/<box>` answers beside the cards, keyed by SKU. */
+  listings?: Record<string, unknown>
   settle?: string
   hideSold?: boolean | null
   /** Holds every `GET /search` answer until this settles — the pending state, made certain. */
@@ -1148,7 +1173,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards, listings: {} }),
+      body: JSON.stringify({ version: 2, cards, listings: options.listings ?? {} }),
     })
   })
 
@@ -3905,6 +3930,20 @@ test('the box panel draws its census as bn-stat figures, not the old dotted line
   expect(new Set(tops.map((t) => Math.round(t))).size).toBe(1)
 })
 
+for (const reading of [
+  { at: '2026-05-28T12:00:00Z', age: 'far past recent', said: /^115 days( ago)?$/ },
+  { at: '2026-09-20T07:00:00Z', age: 'five hours old', said: /^Recent, 5 hours$/ },
+]) {
+  test(`the box sheet says a listing reading that is ${reading.age} by its age`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-09-20T12:00:00Z'))
+    await open(page, { boxes: [{ ...BOXES.boxes[0]!, listed: 3 }] }, STORE, () => PRICING, SALE, {
+      listings: { '8937370': { sku: '8937370', condition: 'Near Mint', pushed: 0, staged: 0, live: 3, at: reading.at, staged_at: null, live_as_of: reading.at, sold_here: 0, sold_here_at: null } },
+    })
+    await openBoxOps(page)
+    await expect(page.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('.bn-set-census-note')).toHaveText(reading.said)
+  })
+}
+
 // ------------------------------------------------------- the box's operations, as rows (D20)
 
 test('a box has no lid: Manage box offers no seal and no re-open (D299)', async ({
@@ -5173,21 +5212,55 @@ test('a card that never had a photograph asks for none and says so, not that a f
   expect(asked, 'no photo request for a card with no photograph').toEqual([])
 })
 
-test('a moved card names the box it went to, by name', async ({ page }) => {
+/** A store where Eiscue left box 2 for box 7. The record it left is the one `store/master.py:move_card` writes: no
+ *  SKU, condition, capture id or photo, and a `moved:` name. So the search answers it apart from the card itself. */
+async function openOnMovedRecord(page: Page) {
+  const cid = 'ab'.repeat(32)
+  const eiscue = { name: 'Eiscue', sectionStart: 1, section: 1 }
   const cards = {
     ...CARDS,
+    '2/3': { ...CARDS['2/3']!, photo: null },
     '2/4': {
-      ...card({
-        index: 4, state: 'identified', name: 'Eiscue', sku: '8937371', section: 1, sectionStart: 1,
-        sectionEnd: 3, cid: `moved:${'ab'.repeat(32)}`,
-      }),
-      moved_to: '2/6',
+      ...card({ ...eiscue, index: 4, state: 'moved', sku: null, sectionEnd: 3, captureId: null, cid: `moved:${cid}@2/4` }),
+      photo: null,
+      moved_to: '7/41',
     },
-  } as Cards
-  await open(page, BOXES, { ...STORE, cards })
+    '7/41': card({ ...eiscue, index: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41, state: 'identified', sku: '8937371', sectionEnd: 41, cid }),
+  } as unknown as Cards
+  await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2' })
   await expandAll(page)
+}
+
+/** The press on a moved record that leads to the card, inside `area`. */
+const wayThere = (area: Locator) => {
+  const named = { name: /spares|show|go to|open|find|see|view|there|new place/i }
+  return area.getByRole('link', named).or(area.getByRole('button', named))
+}
+
+test('a moved card names the box it went to, by name', async ({ page }) => {
+  await openOnMovedRecord(page)
+  const pane = page.locator('.browse-absent')
+  /* A card that has no stored photo and did not move still offers to add one. */
+  await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
+  await expect(pane.getByRole('button', { name: /add a photo/i }).or(pane.getByRole('link', { name: /add a photo/i }))).toBeVisible()
+
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
-  await expect(page.locator('.browse-absent')).toContainText('This card moved to ME01 commons.')
+  await expect(pane, 'the pane does not say the card moved to its box').toContainText(/moved.*ME01 spares|ME01 spares.*moved/i)
+  await expect(pane, 'the pane does not say the photo went with the card').toContainText(/photo/i)
+  await expect(pane, 'the pane says no photo was stored for a card that has one').not.toContainText(/no photo was stored|never photographed/i)
+  await expect(pane.getByText(/add a photo/i), 'the moved record offers to add a photo').toHaveCount(0)
+  await wayThere(pane).first().click()
+  await expect(currentIdentity(page), 'the press in the pane did not lead to the card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
+})
+
+test('a moved record’s row says where the card went and leads there', async ({ page }) => {
+  await openOnMovedRecord(page)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  const row = page.locator('.card-locations-row.is-current')
+  await expect(currentIdentity(page)).toHaveAttribute('data-departed', 'true')
+  await expect(row, 'the row does not say where the card went').toContainText('ME01 spares')
+  await wayThere(row).first().click()
+  await expect(currentIdentity(page), 'the press on the row did not lead to the card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
 })
 
 test('a listing hold is named on the delete panel rather than discovered by pressing it', async ({
@@ -6502,6 +6575,119 @@ test('UN-14 back — the row of a record that moved offers no Mark Sold, Retire 
   await expect(page.locator('.card-locations-row.is-current').getByRole('button', { name: writes }), 'the moved record offers a write').toHaveCount(0)
 })
 
+/** `do_move_card`'s refusal of a sold card, in its own words. */
+const soldMove = (place: string) =>
+  refusedMove(409, 'card_sold', `${place} is sold, so it cannot be changed here. If the sale was a mistake, undo it first, then try again.`)
+
+test('a Move refused for a sale made elsewhere names no Undo the screen does not have', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await answerMoves(page, () => {
+    cards['2/6'] = card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
+    return soldMove('ME01 commons, Section 2, Card 1')
+  })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Inteleon' }).click()
+  await moveToSpares(page)
+
+  const told = standingToasts(page).filter({ hasText: /\bsold\b/i })
+  await expect(told, 'nothing says the card is sold').toBeVisible()
+  await expect(currentIdentity(page)).toHaveAttribute('data-departed', 'true')
+  await afterPaint(page)
+  if ((await page.getByRole('button', { name: /^Undo/ }).count()) === 0) {
+    await expect(told, 'the refusal says to undo a sale, and nothing on screen undoes it').not.toContainText(/\bundo\b/i)
+  }
+})
+
+test('UN-14 back — a move’s Undo refused for a sale made elsewhere leads to the sold card', async ({ page }) => {
+  const { cards, moved } = await movedWithNamedCard(page)
+  await answerMoves(page, (path, body) => {
+    if (body.undo === true || path !== '/inventory/7/41/move') return null
+    cards['7/41'] = card({ ...IN_SPARES, state: 'sold', name: 'Inteleon', sku: '8937373', cid: CID_14 })
+    return soldMove('ME01 spares, Section 1, Card 41')
+  })
+  await moved.getByRole('button', { name: 'Undo' }).click()
+
+  const told = standingToasts(page).filter({ hasText: /\bis sold\b|\bwas sold\b|\bsold\b.*\bmove/i })
+  await expect(told, 'nothing says the card is sold').toBeVisible()
+  await expect(told.getByRole('button', { name: 'Show Card' }), 'the refusal offers no way to the sold card').toBeVisible()
+  await afterPaint(page)
+  if ((await page.getByRole('button', { name: /^Undo (the )?sale/i }).count()) === 0) {
+    await expect(told, 'the refusal says to undo a sale, and nothing on screen undoes it').not.toContainText(/\bundo (it|the sale)\b/i)
+  }
+  await told.getByRole('button', { name: 'Show Card' }).click()
+  await expect(currentIdentity(page), 'Show Card did not land on the sold card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
+})
+
+test('UN-14 back — a card that slid, with its box unread, is not said to have left the box', async ({ page }) => {
+  const { cards, moved } = await movedWithNamedCard(page)
+  /* A lower card of box 7 is deleted, so the card is one number down, and box 7 cannot be read. */
+  delete cards['7/41']
+  cards['7/40'] = inteleon({ ...IN_SPARES, index: 40, boxTotal: 40, sectionEnd: 40, cid: CID_14 })
+  cards['2/6'] = { ...cards['2/6']!, moved_to: '7/40' } as Cards[string]
+  let down = true
+  await page.route(/\/inventory\/7(\?.*)?$/, (route) =>
+    down ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }) : route.fallback(),
+  )
+  await answerMoves(page, (path, body) => {
+    if (body.undo === true) return null
+    if (path === '/inventory/7/41/move') return refusedMove(404, 'card_not_found', 'No card stands there.')
+    if (path !== '/inventory/7/40/move') return null
+    return { status: 200, json: { moved: '7/40', to: '2/9', box: 7, index: 40, new_box: 2, new_index: 9, card: { capture_id: 'cap-6', label: 'Box 2, Section 2, Card 3' } } }
+  })
+  await moved.getByRole('button', { name: 'Undo' }).click()
+
+  const told = standingToasts(page).filter({ has: page.getByRole('button', { name: 'Try Again', exact: true }) })
+  await expect(told, 'the unread box leaves no Try Again').toBeVisible()
+  await expect(told, 'a card that only slid is said to have left its box').not.toContainText(/no longer in|has left|is gone/i)
+  down = false
+  await tryAgain(page).click()
+  await expect(toastSaying(page, 'Move undone'), 'Try Again did not move the card back').toContainText('Section 2, Card 3')
+})
+
+test('UN-14 back — a card that was moved again and then sold is said to be sold', async ({ page }) => {
+  const { cards, moved } = await movedWithNamedCard(page)
+  cards['7/41'] = { ...inteleon({ ...IN_SPARES, state: 'moved', cid: CID_14 }), moved_to: '7/55' } as Cards[string]
+  cards['7/55'] = card({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, state: 'sold', name: 'Inteleon', sku: '8937373', cid: CID_14 })
+  await answerMoves(page, (path, body) =>
+    body.undo !== true && path === '/inventory/7/41/move' ? refusedMove(409, 'card_changed', 'The card at that place is not this one. Nothing was written.') : null,
+  )
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(standingToasts(page).filter({ hasText: /\bsold\b/i }), 'nothing says the card was sold').toBeVisible()
+})
+
+test('UN-14 back — a queued Undo of a move already taken back does not name the place the move put the card', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  const before = cards['2/6']!
+  await builtOnMoves(page, cards, null)
+  await answerMoves(page, (_path, body) => {
+    if (body.undo === true) {
+      /* The store takes the move back, and the reply never arrives. */
+      cards['2/6'] = before
+      delete cards['7/41']
+      return 'lost'
+    }
+    cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 2, sectionStart: 4, sectionEnd: 5 })
+    cards['7/41'] = inteleon(IN_SPARES)
+    /* `do_move_card` answers the card's row, with the place it landed. */
+    return { status: 200, json: { moved: '2/6', to: '7/41', box: 2, index: 6, new_box: 7, new_index: 41, card: { capture_id: 'cap-6', place: cards['7/41']!.place } } }
+  })
+  const write = await holdWrite(page, /\/inventory\/2\/6\/sold$/, (body) => body.undo !== true)
+  const moved = await moveFromSectionTwo(page)
+  await expect(moved).toContainText('Box 7, Section 1, Card 41')
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(toastSaying(page, 'The store did not confirm the undo')).toBeVisible()
+
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 2, Card 1')
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => write.sent.length).toBe(1)
+  await tryAgain(page).click()
+
+  const queued = toastSaying(page, 'Waits for the sale to save.')
+  await expect(queued).toBeVisible()
+  await expect(queued, 'the queued press names the place the card has already left').not.toContainText(/Card 41/)
+  write.release()
+})
+
 /** A move back the server cannot place, on a card with thirty copies ahead of the one that moved, so its row is far
  *  down the list. The toast it leaves carries Show Card. The window is short, so the page itself can scroll. */
 async function strandedAmongMany(page: Page, size = { width: 1440, height: 600 }) {
@@ -6758,6 +6944,7 @@ for (const records of ['two records', 'one record with a higher number'] as cons
     await afterPaint(page)
     expect(seen.map((s) => s.path), 'the old Undo moved a card that had moved on').toEqual(['/inventory/2/6/move', '/inventory/7/41/move'])
     await expect(toastSaying(page, 'This press did not move Inteleon.')).toContainText('Section 1, Card 55')
+    await expect(toastSaying(page, 'This press did not move Inteleon.'), 'a card that only moved is said to be sold').not.toContainText(/\bsold\b/i)
   })
 }
 
@@ -6963,6 +7150,30 @@ test('UN-14 back — an Undo that sends nothing does not bring back the old-list
   await afterPaint(page)
   await expect(oldListToast(page), 'the toast he closed came back').toHaveCount(0)
   held.release()
+})
+
+test('a return read that finds nothing changed takes the old box list down', async ({ page }) => {
+  let down = false
+  let reads = 0
+  await open(page, BOXES, STORE, () => PRICING, () => ({ status: 409, body: { error: { code: 'already_sold', message: 'This copy is already sold.' } } }))
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    reads += 1
+    if (!down) return route.fallback()
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+  })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  /* A refused sale writes nothing, and the read after it fails: the store is as the screen drew it. */
+  down = true
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(oldListToast(page)).toContainText('This is the old box list.')
+
+  down = false
+  const before = reads
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect.poll(() => reads, { message: 'the return read did not read the boxes' }).toBeGreaterThan(before)
+  await expect(oldListToast(page), 'a good read that found nothing changed leaves the list said to be old').toHaveCount(0)
+  await expect(toastSaying(page, 'This changed in another window.')).toHaveCount(0)
 })
 
 /** A move back the server cannot place, for a card whose name the screen holds, so it can follow where the card went. */
