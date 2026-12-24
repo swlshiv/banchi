@@ -88,8 +88,16 @@ The press follows D100's phantom take-off exactly:
   press cannot go below zero.
 - **One outstanding per SKU**, as the hold take-off has it: until a live check settles it, the
   press is absent and the receipt says the take-off is on its way.
+- **It is refused under a price change.** While a send or a price change of the card is claimed,
+  or a new price of it was published inside TCGplayer's export lag, the row could put the old price
+  back. The press is refused before any receipt and the card stays owed.
 - **It writes a receipt** naming the card, the copies taken off and whether TCGplayer accepted
-  them. A failed push leaves the retirement standing and says nothing went live.
+  them. A refused push leaves the retirement standing and says nothing went live. A push TCGplayer
+  did not confirm says the copy may be off, and offers no second press.
+- **The check counts what happened since the press** (`server/send_routes.py` `_settle_takes`):
+  copies later sends put up, sales, and open orders. While it cannot tell, and while a sale may not
+  be synced yet, the take-off stays on its way. One that did not land says the copy is still for sale
+  until it is gone from the listing or taken off again.
 - **Undoing the retirement does not put the listing back.** The copy is on hand again and goes
   out on the next ordinary send after the take-off settles. No gate holds it back: until the live
   check settles, the copy still counts as sent, so a send in between adds nothing for it.

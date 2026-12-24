@@ -186,6 +186,8 @@ The check is a snapshot, not a stored answer. Four rulings govern it (`send_rout
 
 The stored `check` stays the double-send ledger (`send_routes._credits`).
 
+A take-off is judged by what happened since its press (`send_routes._settle_takes`, D100). It reads the order sync as the newer of `Ledger.latest_ingest` and `Ledger.last_sync`. A take-off row carries the price the export shows, so the master-set press is refused before its receipt while a send or a price change of the card is claimed, or a price of it was published inside the lag (`cmd_reprice.published_recently`). The hold take-off is not refused: it takes every live copy off.
+
 ### The other decisions this touches
 
 - **D33 (the pipeline is reachable from a screen, and one route can spend).** Kept. The cost
