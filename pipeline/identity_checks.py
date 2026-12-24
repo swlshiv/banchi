@@ -184,9 +184,14 @@ def flag_digit_count_outliers(cards: Iterable[CardRecord]) -> List[Flag]:
     return out
 
 
+def _uncased(name: str) -> str:
+    """A name without its case or accents, the form class 4 scores."""
+    return fold_name_typography(name).casefold()
+
+
 def _letters(name: str) -> str:
-    """A name without its case, punctuation, spacing or accents, for class 4."""
-    return "".join(c for c in fold_name_typography(name).casefold() if c.isalnum())
+    """`_uncased` without punctuation or spacing, to tell which pairs class 4 leaves out."""
+    return "".join(c for c in _uncased(name) if c.isalnum())
 
 
 def flag_near_duplicate_names(
@@ -198,8 +203,10 @@ def flag_near_duplicate_names(
     human rather than substituted: a set can legitimately hold two names one letter apart
     (an errata, a champion's short title beside its own full name).
 
-    Names are compared as `_letters`. A name that is the start of the other is not counted,
-    which covers two spellings of one name and a card beside its longer variant.
+    Two names are not counted when the `_letters` of one start those of the other, which
+    covers two spellings of one name and a card beside its longer variant. The rest are
+    scored as `_uncased`, punctuation and spacing kept: a score without them lifts two
+    different names, such as a short title and a full one, over the cutoff.
     """
     out: List[Flag] = []
     by_set: Dict[str, List[CardRecord]] = {}
@@ -216,10 +223,10 @@ def flag_near_duplicate_names(
             name = card.name.strip()
             mine = letters[name]
             others = {
-                theirs: other for other, theirs in letters.items()
+                _uncased(other): other for other, theirs in letters.items()
                 if not (theirs.startswith(mine) or mine.startswith(theirs))
             }
-            matches = difflib.get_close_matches(mine, list(others), n=1, cutoff=cutoff)
+            matches = difflib.get_close_matches(_uncased(name), list(others), n=1, cutoff=cutoff)
             if matches:
                 out.append(
                     Flag(
