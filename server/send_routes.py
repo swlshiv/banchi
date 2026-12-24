@@ -2182,7 +2182,7 @@ def do_sends() -> dict:
     # off the list. Only a receipt that carries a SKU a shipped order owes is judged for names.
     # THE LEDGER IS WALKED ONLY WHERE SUCH A RECEIPT CAN EXIST: past the newest `SENDS_SHOWN`.
     older = receipts[SENDS_SHOWN:]
-    owing = store.ledger.shipped_owing_skus() if older else set()
+    owing = store.ledger.shipped_owing_skus()
     listed = receipts[:SENDS_SHOWN] + [
         (stamp, record)
         for stamp, record in older

@@ -1618,7 +1618,6 @@ class Ledger:
     def shipped_owing_skus(self) -> Set[str]:
         """Every SKU a shipped order still owes copies of: the only SKUs `shipped_unpulled` can name."""
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each shipped order costs a statement.
-        list(self.fulfilment)
         return {
             str(line.sku).strip()
             for key, record in self.orders.items()
