@@ -4,6 +4,7 @@ import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTE
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { settleMotion } from './motionSettled'
+import { settleFonts } from './fontsReady'
 import { sendSummary, stubHistoryCard } from './routeFixtures'
 import { readAfterWrite, recordSent } from './wireOrder'
 
@@ -2564,6 +2565,13 @@ for (const run of [
     says: 'The live listings are still being read. Try again in a minute.',
     ownWords: true,
   },
+  /* The server gave no words, so none is put under its name. */
+  {
+    what: 'fails with no words from the server',
+    status: refreshEnded('failed', { steps: { listings: { ok: false, code: 'live_read_failed' } } }),
+    says: 'Could not read what is live.',
+    ownWords: true,
+  },
 ]) {
   test(`a live read that ${run.what} hands on no file from an earlier run`, async ({ page }) => {
     test.setTimeout(120_000)
@@ -2690,7 +2698,7 @@ for (const unread of [
       }),
     })
     await expect.poll(() => outsideList(page)).toContain(unread.says)
-    expect(await outsideList(page), 'no price is claimed live').not.toMatch(/every price sent is live/i)
+    expect(await outsideList(page), 'no price is claimed live').not.toMatch(/(is|are) live/i)
   })
 }
 
@@ -2741,25 +2749,32 @@ test('a press that TCGplayer took in part gives way to the check once the check 
   await expect(sendCard(page), 'the press result no longer stands over it').not.toContainText('TCGplayer took 1 of')
 })
 
+/* The good result under a warning goes with it, or it comes up once the warning is gone. */
 for (const dismissed of [
-  { what: 'takes the result away', status: 200 },
-  { what: 'that fails keeps the result and says so', status: 503 },
+  { what: 'takes the result away', status: 200, under: [{ stamp: OTHER, state: 'live', at: WENT, unchanged: [], staged: false }] },
+  { what: 'that fails keeps the result and says so', status: 503, under: [] },
 ]) {
   test(`Dismiss on a check's result ${dismissed.what}`, async ({ page }) => {
-    let gone = false
+    const posted: string[] = []
+    const listed = [...dismissed.under, checked('11.60', '11.60')]
     const wire = await open(page, {
-      sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: gone ? [] : [checked('11.60', '11.60')] }),
-      dismiss: () => {
-        gone = dismissed.status === 200
-        return dismissed.status
-      },
+      route: '/#/pricing',
+      sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: listed.filter((one) => !posted.includes(one.stamp)) }),
+      dismiss: () => dismissed.status,
     })
-    const line = sendCard(page).getByText('did not change')
+    page.on('response', (answer) => {
+      const stamp = /\/markdowns\/([^/]+)\/dismiss$/.exec(answer.url())?.[1]
+      if (stamp !== undefined && answer.ok()) posted.push(stamp)
+    })
+    const end = page.locator('.send-unread')
+    const line = end.getByText('did not change')
     await expect(line).toBeVisible()
-    await sendCard(page).getByRole('button', { name: 'Dismiss' }).click()
+    await end.getByRole('button', { name: 'Dismiss' }).click()
     await expect.poll(() => wire.filter((row) => row.path === `/pipeline/markdowns/${STAMP}/dismiss`).length, { message: 'the dismiss is posted' }).toBe(1)
     if (dismissed.status === 200) {
+      await expect.poll(() => wire.filter((row) => row.path === `/pipeline/markdowns/${OTHER}/dismiss`).length, { message: 'the dismiss of the good result is posted too' }).toBe(1)
       await expect(line, 'the result is gone').toHaveCount(0)
+      await expect(page.locator('body'), 'the good result does not come up in its place').not.toContainText(/(is|are) live/)
       return
     }
     await expect(toastSaying(page, 'Banchi could not dismiss this result. It stays here.')).toBeVisible()
@@ -2843,12 +2858,16 @@ const pricedAfter = (name: string, kept: string | null, sku = '999999') => ({ sk
 
 /* A CARD LEFT OUT IS A WARNING: the sentence counts it, and its reason is in the list, one card too. */
 for (const card of [
-  { what: 'with the price it keeps', kept: '25.00', why: 'priced after this read, $25.00 kept' },
-  { what: 'with no kept price', kept: null, why: 'priced after this read' },
+  { what: 'with the price it keeps', kept: '25.00', why: 'priced after this read, $25.00 kept', over: { sent_at: SENT_FIRST }, says: 'The price change sent at 2:25 PM is live. 1 card was not sent.' },
+  { what: 'with no kept price', kept: null, why: 'priced after this read', over: {}, says: 'The price change is live. 1 card was not sent.' },
+  { what: 'of a price change that did not go live', kept: null, why: 'priced after this read', over: { state: 'not_live', sent_at: SENT_FIRST }, says: '1 card was not sent.' },
 ]) {
   test(`a check result names a card priced after the read ${card.what}`, async ({ page }) => {
-    await open(page, { sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', card.kept)])] }) })
-    await expect.poll(() => outsideList(page)).toContain('Every price sent is live. 1 card was not sent.')
+    await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
+    const result = { ...stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', card.kept)]), ...card.over }
+    await open(page, { at: '2026-09-24T19:29:00+00:00', sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [result] }) })
+    await expect.poll(() => outsideList(page)).toContain(card.says)
+    if (result.state !== 'live') expect(await outsideList(page), 'no price is claimed live').not.toMatch(/(is|are) live/)
     await expect(sendCard(page).locator('.bn-notice', { hasText: 'was not sent' }), 'the result is a warning').toHaveClass(/bn-notice-warn/)
     await sendCard(page).getByRole('button', { name: 'Show 1 Card' }).click()
     const row = sendCard(page).locator('.send-names li', { hasText: 'Zapdos ex - 202/165' })
@@ -2859,17 +2878,19 @@ for (const card of [
 
 /* THE LIST IS NEWEST FIRST: the card both reads left out is one card, with the newer read's figures. */
 test('check results for two reads count every card not sent once, and list each by name', async ({ page }) => {
+  await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
   await open(page, {
+    at: '2026-09-24T19:29:00+00:00',
     route: '/#/pricing',
     sends: () => ({
       ...SENDS_CLEAN,
       markdown_outcomes: [
-        stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', '25.00', '999999')]),
-        stayedResult(OTHER, [pricedAfter('Zapdos ex - 202/165', '19.00', '999999'), pricedAfter('Moltres ex - 201/165', null, '999998')]),
+        { ...stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', '25.00', '999999')]), sent_at: SENT_LATER },
+        { ...stayedResult(OTHER, [pricedAfter('Zapdos ex - 202/165', '19.00', '999999'), pricedAfter('Moltres ex - 201/165', null, '999998')]), sent_at: SENT_FIRST },
       ],
     }),
   })
-  await expect.poll(() => outsideList(page)).toContain('Every price sent is live. 2 cards were not sent.')
+  await expect.poll(() => outsideList(page)).toContain('2 price changes, the first sent at 2:25 PM, are live. 2 cards were not sent.')
   const show = page.getByRole('button', { name: 'Show 2 Cards' })
   await expect(show, 'the cards of both reads are listed').toBeVisible()
   await show.click()
@@ -2879,19 +2900,102 @@ test('check results for two reads count every card not sent once, and list each 
   await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })).toBeVisible()
 })
 
-/* ONE UNCHANGED PRICE AND ONE LEFT-OUT CARD, from two reads: the newer one, with only a card left out, is not hidden. */
-test('a left-out card beside an unchanged price is counted and listed with its reason', async ({ page }) => {
+/* ONE UNCHANGED PRICE AND ONE LEFT-OUT CARD, from two reads: the newer one, with only a card left out, is not hidden. Where
+   both name one card, it did not take its earlier price: it is listed once, as unchanged, and not counted as not sent. */
+for (const beside of [
+  {
+    what: 'a left-out card beside an unchanged price is counted and listed with its reason',
+    leftOut: pricedAfter('Moltres ex - 201/165', null, '999998'),
+    says: 'Zapdos ex - 202/165 did not change, still $11.60. 1 card was not sent.',
+    cards: 'Show 2 Cards',
+    figures: [['Zapdos ex - 202/165', 'still $11.60'], ['Moltres ex - 201/165', 'priced after this read']],
+  },
+  {
+    what: 'a card a newer press left out stays listed as unchanged, once, with that reason',
+    leftOut: pricedAfter('Zapdos ex - 202/165', null),
+    says: 'Zapdos ex - 202/165 did not change, still $11.60.',
+    cards: 'Show 1 Card',
+    figures: [['Zapdos ex - 202/165', 'still $11.60, priced after this read']],
+  },
+]) {
+  test(beside.what, async ({ page }) => {
+    await open(page, {
+      route: '/#/pricing',
+      sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [stayedResult(OTHER, [beside.leftOut]), checked('11.60', '11.60')] }),
+    })
+    await expect.poll(() => outsideList(page)).toContain(beside.says)
+    await page.getByRole('button', { name: beside.cards }).click()
+    for (const [name, figure] of beside.figures) {
+      await expect(page.locator('.send-names li', { hasText: name }).locator('.send-figure')).toHaveText(figure!)
+    }
+    if (beside.figures.length === 1) expect(await outsideList(page), 'the card is not counted again').not.toMatch(/not sent/)
+  })
+}
+
+/* A REASON THAT WRAPS sits right under its own card's name, with a rule before the next card. */
+test('a long reason in a check result reads as its own card\u2019s', async ({ page }) => {
+  const long = (name: string, sku: string) => ({ sku, name: `${name} Special Illustration Rare`, why: 'live_moved', live: '1234.56', shown: '1200.00' })
   await open(page, {
     route: '/#/pricing',
+    sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [stayedResult(STAMP, [long('Zapdos ex - 202/165', '999999'), long('Moltres ex - 201/165', '999998')])] }),
+  })
+  await page.getByRole('button', { name: 'Show 2 Cards' }).click()
+  const rows = page.locator('.send-names li', { hasText: 'Special Illustration Rare' })
+  await expect(rows).toHaveCount(2)
+  const name = (await rows.first().locator('.send-name').boundingBox())!
+  const reason = (await rows.first().locator('.send-figure').boundingBox())!
+  expect(reason.y, 'PRECONDITION: the reason wraps under the name').toBeGreaterThanOrEqual(name.y + name.height - 1)
+  expect.soft(reason.y - (name.y + name.height), 'pixels between the name and its wrapped reason').toBeLessThanOrEqual(0.5)
+  await expect.soft(rows.nth(1), 'a rule before the next card').toHaveCSS('border-top-width', '1px')
+})
+
+/* D313: a timer draws the result, so the press row holds its three lines before there is one. */
+test('a three-line check result does not grow the press row', async ({ page }) => {
+  await setViewport(page, { width: 1280, height: 900 })
+  await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
+  let found = false
+  const unread = { ...stayedResult(STAMP, [pricedAfter('Moltres ex - 201/165', null)]), unread: true, sent_at: SENT_FIRST }
+  await open(page, {
+    route: '/#/pricing',
+    at: '2026-09-24T19:29:00+00:00',
     sends: () => ({
       ...SENDS_CLEAN,
-      markdown_outcomes: [stayedResult(OTHER, [pricedAfter('Moltres ex - 201/165', null, '999998')]), checked('11.60', '11.60')],
+      markdown_outcomes: found ? [unread] : [],
     }),
   })
-  await expect.poll(() => outsideList(page)).toContain('Zapdos ex - 202/165 did not change, still $11.60. 1 card was not sent.')
-  await page.getByRole('button', { name: 'Show 2 Cards' }).click()
-  await expect(page.locator('.send-names li', { hasText: 'Zapdos ex - 202/165' }).locator('.send-figure')).toHaveText('still $11.60')
-  await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' }).locator('.send-figure')).toHaveText('priced after this read')
+  const row = page.locator('.send-act')
+  await expect(row.getByRole('button', { name: 'Refresh' }), 'PRECONDITION: the send card is drawn').toBeVisible()
+  await settleFonts(page)
+  const before = (await row.boundingBox())!.height
+  found = true
+  await page.reload()
+  const said = row.locator('.send-why', { hasText: 'Banchi could not read the price change' })
+  await expect(said, 'PRECONDITION: the result is in the press row').toBeVisible()
+  await settleFonts(page)
+  const lines = await said.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
+  expect(Math.round(lines), `PRECONDITION: the result runs to three lines, and ran to ${lines}`).toBe(3)
+  expect(Math.abs((await row.boundingBox())!.height - before), 'pixels the press row grew').toBeLessThanOrEqual(0.5)
+})
+
+/* A FAILURE LONGER THAN THE READ'S WORDS wraps inside its cell, never over the presses beside it. */
+test('a long failed read stays inside its cell', async ({ page }) => {
+  await open(page, { listFails: true })
+  await stubRead(page, refreshEnded('failed', { code: 'join_failed', message: 'One batch could not be joined.', steps: {} }))
+  await page.getByRole('button', { name: 'Read Again' }).click()
+  const trouble = page.locator('.pricing-line-trouble')
+  await expect(trouble).toContainText('What the server said')
+  await settleFonts(page)
+  const wider = await trouble.evaluate((el) => {
+    const line = el as HTMLElement
+    line.style.whiteSpace = 'nowrap'
+    const over = line.scrollWidth > line.clientWidth
+    line.style.whiteSpace = ''
+    return over
+  })
+  expect(wider, 'PRECONDITION: on one line the failure is wider than its cell').toBe(true)
+  const cell = (await page.locator('.pricing-line-cell').boundingBox())!
+  const disclosure = (await trouble.locator('summary').boundingBox())!
+  expect(disclosure.x + disclosure.width - (cell.x + cell.width), 'pixels the failure runs past its cell').toBeLessThanOrEqual(0.5)
 })
 
 test('a read from an earlier day still shows another read\u2019s warning', async ({ page }) => {
