@@ -2968,6 +2968,7 @@ for (const theme of ['light', 'dark'] as const) {
     for (const [answer, take] of [
       ['sent', ACCEPTED],
       ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }],
+      ['unconfirmed', { status: 409, body: { error: { code: 'send_unknown', message: 'TCGplayer did not answer.' } } }],
     ] as const) {
       test(`the receipt's toast and its Undo keep still through offer, a held press, and ${answer}, at ${width} in ${theme}`, async ({
         page,
@@ -3000,7 +3001,11 @@ for (const theme of ['light', 'dark'] as const) {
 
         release()
         await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText(
-          answer === 'sent' ? 'TCGplayer accepted: 2 copies' : 'TCGplayer did not take it',
+          {
+            sent: 'TCGplayer accepted: 2 copies',
+            failed: 'TCGplayer did not take it',
+            unconfirmed: 'TCGplayer did not confirm the take-off, so it may have gone.',
+          }[answer],
         )
         await settleMotion(page)
         const answered = [await toast.boundingBox(), await toast.getByRole('button', { name: 'Undo' }).boundingBox()]

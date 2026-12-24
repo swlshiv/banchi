@@ -2579,6 +2579,21 @@ def check_take_off_failure_words(checks: Checks) -> None:
                 f"{label.upper()}: the message says nothing came off and the retirement stands. Got: {message}",
             )
 
+    with _case(checks, "TCGplayer showing no price"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3}, {ARTICUNO_SKU: ""})
+        capture_server.do_retire(3, 3, {"reason": "master_set", "cid": cid_at(3, 3)})
+        got = None
+        try:
+            send_routes.do_master_take_off(3, 3, {"confirm": True, "cid": cid_at(3, 3)})
+        except pipeline_routes.PipelineRefusal as caught:
+            got = (caught.status, caught.code)
+        checks.equal(
+            got,
+            (HTTPStatus.CONFLICT, "take_off_no_price"),
+            "NO PRICE TO KEEP IS A REFUSAL, NEVER A 5xx: the screen reads a 5xx as maybe gone",
+        )
+
 
 def check_send_take_outstanding(checks: Checks) -> None:
     """At most ONE outstanding take-off per SKU (the re-review of PR #768).
@@ -8158,9 +8173,11 @@ def _refused_rows(answer: dict) -> List[Tuple[str, str]]:
     return [(str(row.get("sku")), str(row.get("why"))) for row in answer.get("refused") or []]
 
 
-def _readable_markdown(home: Path, stamp: str, *, at: Optional[str] = None) -> Path:
+def _readable_markdown(
+    home: Path, stamp: str, *, at: Optional[str] = None, extra: Optional[Dict[str, str]] = None
+) -> Path:
     """`_markdown_dir` as `reprice apply` reads it: a manifest beside the survey, and no import file yet."""
-    directory = _markdown_dir(home, stamp, at=at)
+    directory = _markdown_dir(home, stamp, at=at, extra=extra)
     (directory / cmd_reprice.IMPORT).unlink()
     files.write_json(directory / cmd_reprice.MANIFEST, {"at": at or master.now(), "asked": {}, "skus": {}})
     return directory
@@ -8448,6 +8465,43 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
         later = _markdown_dir(home, "20260924-164000", "18.00")
         send_routes.do_markdown_send(later.name, {"confirm": True})
         checks.equal(listed(), [], "A CARD SENT AGAIN SINCE IS DROPPED from the older result")
+
+    # ------------------------------------- a refused price change whose rollback fails too
+    with _case(checks, "a refused price change whose rollback fails"), send_portal() as portal, synced_home() as home:
+        directory = _markdown_dir(home, "20260924-164500")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        portal["publish_says_no"] = True
+        portal["fail"] = {"rollbackexportcsv"}
+        code, text = _refusal_text_route(
+            lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True})
+        ) or ("answered", "")
+        checks.equal(
+            (code, text.startswith("TCGplayer did not finish this send.")),
+            ("send_unknown", True),
+            f"A REFUSAL THE ROLLBACK COULD NOT UNDO SAYS THE SEND DID NOT FINISH. Got: {text}",
+        )
+
+    # ---------------------------------- the result names every card that never went, and its price
+    with _case(checks, "the result names the refused card and the left-out card"), send_portal() as portal, synced_home() as home:
+        read_at = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
+        directory = _readable_markdown(
+            home, "20260924-166000", at=read_at, extra={DUNSPARCE_SKU: "3.00", DUNSPARCE_REVERSE_SKU: "3.00"}
+        )
+        book = corpus.Corpus.read()
+        book.answers[DUNSPARCE_SKU] = corpus.Answer(value="3.25", at=master.now())
+        book.write()
+        _apply_outcome(
+            directory,
+            [*edit, {"sku": DUNSPARCE_SKU, "price": "2.50"}, {"sku": DUNSPARCE_REVERSE_SKU, "price": "2.75"}],
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0})
+        publish_and_check(directory)
+        outcome = (send_routes.do_sends().get("markdown_outcomes") or [{}])[0]
+        checks.equal(
+            (outcome.get("left"), [(row["sku"], row["why"], row.get("kept")) for row in outcome.get("left_rows") or []]),
+            (2, [(DUNSPARCE_SKU, reprice.PRICED_AFTER, "3.25"), (DUNSPARCE_REVERSE_SKU, "not_live", None)]),
+            "THE RESULT NAMES THE CARD THE FILE REFUSED, with the price it keeps, and then the card the send left out",
+        )
 
     # ------------------------------------------------------- the file moved under the press
     with _case(checks, "the price file moved under the press"), synced_home() as home:

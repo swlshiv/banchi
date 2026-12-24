@@ -2726,6 +2726,44 @@ test('a downloaded file that takes held cards off says it takes them off, never 
   await expect(page.locator('.send-card')).not.toContainText('came off')
 })
 
+/* A RECEIPT THAT ONLY TAKES HELD CARDS OFF carries no copy and no price, so it counts the copies coming off. */
+const TAKE_OFF_ONLY: { over: NonNullable<Parameters<typeof sendSummary>[0]>; says: string[] }[] = [
+  {
+    over: { state: 'unknown', published_at: null, held: true, check_after: '2026-09-24T12:17:00+00:00' },
+    says: ['TCGplayer has not confirmed the take-off of 1 copy.', 'It may have gone.'],
+  },
+  { over: { state: 'written', kind: 'download', published_at: null }, says: ['A file that takes 1 copy off is written, not confirmed at TCGplayer'] },
+  { over: { state: 'waiting' }, says: ['TCGplayer accepted: 1 copy is off.'] },
+  { over: { state: 'checked', check: { export: 'live.csv', found: 0, expected: 0, missing: [] } }, says: ['Banchi checked TCGplayer after your last take-off.'] },
+]
+for (const only of TAKE_OFF_ONLY) {
+  test(`a take-off alone, ${only.over.state}, counts the copies coming off and never says 0 copies`, async ({ page }) => {
+    const sent = sendSummary({ copies: 0, prices: 0, taken_off: 1, checked_at: new Date().toISOString(), ...only.over })
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sent] }) })
+    const card = page.locator('.send-standing')
+    for (const sentence of only.says) await expect(card).toContainText(sentence)
+    await expect(card).not.toContainText(/\b0 copies\b|\b0 of 0\b/)
+  })
+}
+
+/* WHAT ONE OWED TAKE-OFF'S LINE SAYS OF AN ANSWER: a press TCGplayer did not answer may have gone; a refusal took nothing off. */
+for (const answered of [
+  { status: 409, code: 'send_unknown', says: 'TCGplayer did not confirm the take-off of Thievul, so it may have gone.' },
+  { status: 502, code: 'tcg_unreachable', says: 'TCGplayer did not take Thievul off, so nothing went live.' },
+  { status: 502, code: 'live_check_failed', says: 'TCGplayer did not take Thievul off, so nothing went live.' },
+  { status: 409, code: 'take_off_no_price', says: 'TCGplayer did not take Thievul off, so nothing went live.' },
+]) {
+  test(`an owed take-off answered ${answered.status} ${answered.code} is read as the server means it`, async ({ page }) => {
+    const wire = await open(page, {
+      takeOffsOwed: [THIEVUL],
+      takeOff: () => ({ status: answered.status, body: { error: { code: answered.code, message: 'The server said no.' } } }),
+    })
+    await page.locator('.send-owed').getByRole('button', { name: 'Take It Off TCGplayer' }).click()
+    await expect(page.locator(OWED_SHOWN).first()).toContainText(answered.says)
+    expect(wire.filter((call) => call.method === 'POST' && call.path === '/inventory/2/1/take-off')).toHaveLength(1)
+  })
+}
+
 test('a send that skipped cards no longer in the store says so in one sentence, and says nothing when none', async ({ page }) => {
   for (const [gone, sentence] of [
     [['Articuno'], 'Not sent: Articuno. It is no longer in the store.'],

@@ -147,6 +147,10 @@ async function open(
     pushed?: () => Record<string, unknown> | null
     /** The batches the worklist could not read, as `do_pipeline_worklist` answers them. */
     skipped?: { run: string; code: string; message: string }[]
+    /** What `GET /pipeline/runs` lists. Default: none. */
+    runs?: Record<string, unknown>[]
+    /** The answers `prices.json` holds once an apply is in the wire, as another tab left them. Default: `answers`. */
+    answersAfterApply?: Record<string, { value: string; at?: string }>
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
@@ -313,7 +317,7 @@ async function open(
         corpus: {
           version: 1,
           policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' }, threshold: '0.49' },
-          skus: options.answers ?? {},
+          skus: (wire.some((row) => row.path.includes('/apply')) ? options.answersAfterApply : undefined) ?? options.answers ?? {},
         },
         path: '/tmp/prices.json',
         revision: options.corpusRevisionAfterApply !== undefined && wire.some((row) => row.path.includes('/apply')) ? options.corpusRevisionAfterApply : 'rev-1',
@@ -360,7 +364,7 @@ async function open(
   )
 
   await page.route(/\/pipeline\/runs$/, async (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: options.runs ?? [] }) }),
   )
 
   /* THE PRICE-HISTORY CARD'S TWO READS: a price field in focus opens the card, which reads them. Not recorded in `wire`. */
@@ -892,6 +896,12 @@ for (const settled of [
     let pressed = false
     let publishedAt: string | undefined
     const wire = await open(page, {
+      /* THE LIST OF READS HOLDS THE SEND TOO, as the server's does, until the check settles it. The `live` row leaves it out: a
+         read listed as published starts a new read at the next price, which the reload case below covers. */
+      pushed: () =>
+        pressed && settled.word === 'not_live'
+          ? { upload_id: 'u-1', published_at: null, unknown: { stage: 'publish', at: WENT, resolved: word === 'unknown' ? undefined : word } }
+          : null,
       send: () => {
         pressed = true
         sends += 1
@@ -925,6 +935,7 @@ for (const settled of [
       expect(count(wire, '/send'), 'one send for a read found live').toBe(1)
       return
     }
+    await expect(send, 'Send is on again after the release').toBeEnabled()
     await send.click()
     await expect.poll(() => count(wire, '/send'), { message: 'Send sends again after the release' }).toBe(2)
   })
@@ -987,6 +998,55 @@ for (const route of [
     await expect(sendCard(page).locator('.pricing-bar-says')).toHaveText('Sent 1 price to TCGplayer')
   })
 }
+
+/* THE SAME HELD READ OPENED AFRESH. No press is left on the page, so the check that is due runs by itself; the case holds it
+   until the held read is drawn. */
+for (const found of [
+  { word: 'not_live', says: '1 new price ready', sends: 'on' },
+  { word: 'live', says: 'These prices are live. Your next price starts a new read.', sends: 'off' },
+]) {
+  test(`after a reload, a check that finds the held read ${found.word} ${found.sends === 'on' ? 'opens it again' : 'reads it as sent'}`, async ({ page }) => {
+    let word = 'unknown'
+    const check = gate()
+    await open(page, {
+      answers: RIDES,
+      pushed: () => ({
+        upload_id: 'u-1',
+        published_at: word === 'live' ? WENT : null,
+        unknown: { stage: 'publish', at: WENT, resolved: word === 'unknown' ? undefined : word },
+      }),
+      sends: () => ({ ...sendsSaying(word), due: word === 'unknown' }),
+      liveCheck: async () => {
+        await check.wait
+        word = found.word
+        return { status: 200 }
+      },
+    })
+    const says = sendCard(page).locator('.pricing-bar-says')
+    const send = sendCard(page).locator('.send-press')
+    await expect(says, 'the read is held before the check answers').toContainText('TCGplayer did not confirm these prices.')
+    await expect(send).toBeDisabled()
+    check.end()
+    await expect(says).toHaveText(found.says)
+    if (found.sends === 'on') await expect(send, 'Send is on again').toBeEnabled()
+    else await expect(send, 'what went is not offered again').toBeDisabled()
+  })
+}
+
+test('a send another page started says it is being sent, and is followed to its end', async ({ page }) => {
+  let word = 'sending'
+  await open(page, {
+    answers: RIDES,
+    pushed: () => (word === 'live' ? { upload_id: 'u-1', rows: 1, accepted: 1, published_at: WENT } : null),
+    sends: () => sendsSaying(word),
+  })
+  const says = sendCard(page).locator('.pricing-bar-says')
+  await expect(says).toHaveText('These prices are being sent to TCGplayer.')
+  await expect(sendCard(page).locator('.send-press')).toBeDisabled()
+  word = 'live'
+  /* The status is read again every few seconds while a send runs. */
+  await expect(says, 'the page follows the send it did not start').toContainText('These prices went live at', { timeout: 15_000 })
+})
 
 /* A ROW THE FILE LEFT OUT (under the floor) DOES NOT GO ON THIS READ: a read is sent once, so a new price for it starts
    the next read. Both prices are stored from an earlier visit, so both still ride after the send's re-read. */
@@ -2450,6 +2510,10 @@ test('a read that fails says so and why', async ({ page }) => {
   await expect.poll(() => reads.length).toBe(1)
   await expect.poll(() => outsideList(page), { message: 'the screen says the read failed' }).toMatch(/could not (be )?read|did not (work|read)|read failed|was not read/i)
   expect(await outsideList(page), 'and why').toContain('live export not found')
+  await goToRead(page, OTHER)
+  expect(await outsideList(page), 'another read does not say it').not.toContain('live export not found')
+  await goToRead(page, STAMP)
+  await expect.poll(() => outsideList(page), { message: 'the read it was pressed on still says it' }).toContain('live export not found')
 })
 
 test('a live read that worked is used even when a later step of the refresh failed', async ({ page }) => {
@@ -2477,8 +2541,9 @@ test('a batch left out of the list says why', async ({ page }) => {
   await open(page, {
     route: '/#/pricing',
     skipped: [{ run: 'run-20260901-a', code: 'box_reallocated', message: 'Its box number was deleted and used again, so its cards are another box.' }],
+    runs: [{ run: 'run-20260901-a', box: 3, box_name: '', skus: 1 }],
   })
-  await expect.poll(() => outsideList(page)).toContain('could not be read')
+  await expect.poll(() => outsideList(page)).toContain('Box 3 could not be read')
   expect(await outsideList(page), 'the reason is there to read').toContain('deleted and used again')
 })
 
@@ -2586,9 +2651,11 @@ test('a price file that moved under the press sends nothing, says so, and takes 
   const wire = await open(page, {
     apply: () => ({ ok: true, exit_code: 0, wrote: false, moved: true, console: 'REFUSED', stamp: STAMP, revision: 'rev-moved' }),
     corpusRevisionAfterApply: 'rev-moved',
+    answersAfterApply: { '8608859': { value: '25.00' } },
   })
   await pressOnePrice(page)
   await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent.')
+  await expect(sendCard(page), 'the card another tab repriced is named').toContainText('Articuno - 161/159 was left out: priced after this read, $25.00 kept.')
   expect(count(wire, '/send'), 'nothing is sent').toBe(0)
 
   const puts = () => wire.filter((row) => row.method === 'PUT')
@@ -2627,4 +2694,59 @@ test('a picked file that cannot be read says so, and not that the app has a prob
   const said = page.locator('.pricing-sheet-trouble')
   await expect(said).toContainText('That file could not be read.')
   await expect(said).not.toContainText('The app hit a problem')
+})
+
+/* THE CHECK'S RESULT NAMES EVERY CARD THAT NEVER WENT, after a reload too: the status is all this page has. */
+const stayedResult = (stamp: string, left: Record<string, unknown>[]) => ({ stamp, state: 'live', at: WENT, unchanged: [], staged: false, left: left.length, left_rows: left })
+const pricedAfter = (name: string, kept: string | null) => ({ sku: '999999', name, why: 'priced_after', kept })
+
+for (const card of [
+  { what: 'with the price it keeps', kept: '25.00', says: 'Every price sent is live. Zapdos ex - 202/165 was not sent: priced after this read, $25.00 kept.' },
+  { what: 'with no kept price', kept: null, says: 'Every price sent is live. Zapdos ex - 202/165 was not sent: priced after this read.' },
+]) {
+  test(`a check result names a card priced after the read ${card.what}`, async ({ page }) => {
+    await open(page, { sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', card.kept)])] }) })
+    await expect.poll(() => outsideList(page)).toContain(card.says)
+  })
+}
+
+test('check results for two reads count every card not sent, and list each by name', async ({ page }) => {
+  await open(page, {
+    route: '/#/pricing',
+    sends: () => ({
+      ...SENDS_CLEAN,
+      markdown_outcomes: [stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', null)]), stayedResult(OTHER, [pricedAfter('Moltres ex - 201/165', null)])],
+    }),
+  })
+  await expect.poll(() => outsideList(page)).toContain('Every price sent is live. 2 cards were not sent.')
+  const show = page.getByRole('button', { name: 'Show 2 Cards' })
+  await expect(show, 'the cards of both reads are listed').toBeVisible()
+  await show.click()
+  await expect(page.locator('.send-names li', { hasText: 'Zapdos ex - 202/165' })).toBeVisible()
+  await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })).toBeVisible()
+})
+
+test('a read from an earlier day still shows another read\u2019s warning', async ({ page }) => {
+  await open(page, {
+    at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+    sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [{ ...checked('11.60', '11.60'), stamp: OTHER }] }),
+  })
+  await expect(sendCard(page).getByRole('button', { name: 'Read Again' }), 'the stale bar is drawn').toBeVisible()
+  await expect(sendCard(page)).toContainText('Zapdos ex - 202/165 did not change')
+})
+
+test('Read Again after TCGplayer moved a price carries the typed price to the new read', async ({ page }) => {
+  const answers: Record<string, { value: string }> = {}
+  await open(page, {
+    answers,
+    send: () => ({ status: 409, code: 'price_refused', data: { refused: [{ sku: '8608859', name: 'Articuno - 161/159', why: 'live_moved', live: '30.00', shown: '20.00' }] } }),
+  })
+  await stubRead(page, READ_DONE)
+  await typePrice(page, '17.50')
+  answers['8608859'] = { value: '17.50' }
+  await page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }).click()
+  await expect(sendCard(page)).toContainText('TCGplayer shows $30.00 now, not $20.00.')
+  await sendCard(page).getByRole('button', { name: 'Read Again' }).click()
+  await expect(page, 'the new read is opened').toHaveURL(new RegExp(NEW_STAMP))
+  await expect(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'the typed price rides on the new read').toBeEnabled()
 })
