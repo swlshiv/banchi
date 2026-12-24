@@ -3145,13 +3145,27 @@ for (const remaining of [150, 40]) {
   })
 }
 
-test('the status picker says a held order whose status changed comes in whatever is ticked', async ({ page }) => {
+test('the status picker says a changed held order comes in while a status is ticked, and that nothing is fetched with none', async ({ page }) => {
   await remember(page, ['Ready to Ship', 'Cancelled'])
-  await open(page)
+  const wire = await open(page)
   await openStore(page)
   await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
-  await expect(page.locator('.orders-statuses-head'), 'control: the picker counted the window').toContainText('of 370')
-  await expect(page.locator('.orders-statuses'), 'the taking figure does not pass for the whole press').toContainText(/changed|moved/i)
+  const head = page.locator('.orders-statuses-head')
+  await expect(head, 'control: the picker counted the window').toContainText('of 370')
+  await expect(head, 'the taking figure does not pass for the whole press').toContainText('comes in too, whatever is ticked')
+
+  const ticked = page.locator('.orders-statuses-list .orders-status input[type=checkbox]:checked')
+  await expect(ticked, 'control: two statuses are ticked').toHaveCount(2)
+  await ticked.first().uncheck()
+  await ticked.first().uncheck()
+  await expect(head, 'control: nothing is ticked').toContainText('Taking 0 of 370')
+  await expect(head, 'with nothing ticked no held order is claimed to come in').not.toContainText('comes in too')
+  await expect(head, 'it says what the press will do').toContainText(/nothing is fetched/i)
+
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  await expect(page.getByText('Nothing to fetch').first(), 'control: the press is answered').toBeVisible()
+  const sent = wire.filter((one) => one.path.endsWith('/orders/fetch') && (one.body as { preview?: boolean }).preview !== true)
+  expect(sent, 'and the press fetches nothing').toEqual([])
 })
 
 /** Whether `label` is drawn in ink on `button`: present, sized, and in a color that is not clear. */
