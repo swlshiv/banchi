@@ -302,6 +302,7 @@ test('under a stop with no banner the viewfinder counts the card that passed, an
   await expect(page.locator('.capture-halt')).toHaveCount(0)
   const warn = page.locator('.capture-stage-warn')
   await expect(warn, 'the card passed with no word').toContainText('1 card passed and was not saved.')
+  await expect(warn, 'the line asks for a card that cannot be taken yet').toContainText('Set it aside and feed it again after they are saved.')
   await warn.getByRole('button', { name: 'Set aside' }).click()
   await expect(warn, 'Set aside left the card on the stop').toHaveCount(0)
   await page.getByRole('button', { name: 'Retry saving' }).click()

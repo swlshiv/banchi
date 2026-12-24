@@ -2442,6 +2442,10 @@ test('the motion fire that trips the expired-pick stop is counted at the stop', 
   await feed(page, CARD)
   await expect(halted(page)).toContainText('your section pick expired')
   await expect(passedLine(page), 'the card that tripped the stop is not counted').toContainText('1 card')
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page), 'S is asked for in front of the card set aside').toContainText(
+    'No section was started. Choose a section above, capture the card set aside, then press S.',
+  )
 })
 
 test('a motion card refused section_gone is photographed again, under a new id, once the section is chosen', async ({ page }) => {
@@ -2510,47 +2514,57 @@ test('a fire declined while the refused card was saving means that card is count
 })
 
 /** The next photo is refused for its Finish claim, which no second send can mend. */
-const refuseClaim = (page: Page) =>
+const refuseClaim = (page: Page, code = 'variant_invalid') =>
   page.route(/\/capture$/, (route) =>
     route.fulfill({
       status: 409,
       contentType: 'application/json',
-      body: JSON.stringify({ error: { code: 'variant_invalid', message: 'That finish is not one of this game.' } }),
+      body: JSON.stringify({ error: { code, message: 'The photo was refused.' } }),
     }),
   )
 
-test('a lost camera over a photo that cannot be sent offers Close and names no resume', async ({ page }) => {
-  await open(page)
-  await refuseClaim(page)
-  await page.keyboard.press('c')
-  await expect(halted(page)).toContainText('Reload the page')
-  // Takes the server's banner down, so the lost camera can raise its own.
-  await halted(page).locator('.capture-resume').click()
-  await expect(halted(page)).toHaveCount(0)
-  await motionOn(page)
-  await page.evaluate(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true })
-    stream.getVideoTracks()[0]!.dispatchEvent(new Event('ended'))
+for (const [name, code, way, when] of [
+  ['offers Close and names no resume', 'variant_invalid', 'Reload the page', 'after you reload'],
+  [
+    'on the wrong address names the address, not a reload',
+    'origin_not_allowed',
+    'Open the page at the address the server expects',
+    'after you open the page at the address the server expects',
+  ],
+] as const) {
+  test(`a lost camera over a photo that cannot be sent ${name}`, async ({ page }) => {
+    await open(page)
+    await refuseClaim(page, code)
+    await page.keyboard.press('c')
+    await expect(halted(page)).toContainText(way)
+    // Takes the server's banner down, so the lost camera can raise its own.
+    await halted(page).locator('.capture-resume').click()
+    await expect(halted(page)).toHaveCount(0)
+    await motionOn(page)
+    await page.evaluate(async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+      stream.getVideoTracks()[0]!.dispatchEvent(new Event('ended'))
+    })
+    await expect(halted(page)).toContainText('the camera stopped sending video')
+    await expect.soft(halted(page).getByRole('button', { name: 'Close', exact: true }), 'Close waits for a camera it does not need').toBeEnabled()
+    const middle = async (name: string) => {
+      const box = (await halted(page).getByRole('button', { name, exact: true }).boundingBox())!
+      return box.x + box.width / 2
+    }
+    expect.soft(Math.abs((await middle('Close')) - (await middle('Reopen the camera'))), 'Close is off center under Reopen').toBeLessThan(1)
+    await halted(page).getByRole('button', { name: 'Reopen the camera' }).click()
+    await expect(halted(page).locator('.capture-resume-go')).toBeEnabled()
+    await injectScene(page)
+    await expect(page.locator('.capture-motion-hud')).not.toContainText('baseline pending')
+    await feed(page, CARD)
+    await expect.soft(passedLine(page).filter({ hasText: 'may have passed' }), 'the count line names a resume there is none of').toContainText(
+      `Set it aside and re-feed it ${when}.`,
+    )
+    await expect.soft(halted(page).getByRole('button', { name: /^Resume captures/ }), 'a Resume that resumes nothing').toHaveCount(0)
+    await halted(page).getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(halted(page)).toHaveCount(0)
   })
-  await expect(halted(page)).toContainText('the camera stopped sending video')
-  await expect.soft(halted(page).getByRole('button', { name: 'Close', exact: true }), 'Close waits for a camera it does not need').toBeEnabled()
-  const middle = async (name: string) => {
-    const box = (await halted(page).getByRole('button', { name, exact: true }).boundingBox())!
-    return box.x + box.width / 2
-  }
-  expect.soft(Math.abs((await middle('Close')) - (await middle('Reopen the camera'))), 'Close is off center under Reopen').toBeLessThan(1)
-  await halted(page).getByRole('button', { name: 'Reopen the camera' }).click()
-  await expect(halted(page).locator('.capture-resume-go')).toBeEnabled()
-  await injectScene(page)
-  await expect(page.locator('.capture-motion-hud')).not.toContainText('baseline pending')
-  await feed(page, CARD)
-  await expect.soft(passedLine(page).filter({ hasText: 'may have passed' }), 'the count line names a resume there is none of').toContainText(
-    'Set it aside and re-feed it once captures run again.',
-  )
-  await expect.soft(halted(page).getByRole('button', { name: /^Resume captures/ }), 'a Resume that resumes nothing').toHaveCount(0)
-  await halted(page).getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(halted(page)).toHaveCount(0)
-})
+}
 
 test('a change of trigger with the section stop up keeps the count of cards that passed', async ({ page }) => {
   const wire = await open(page)
@@ -2559,10 +2573,17 @@ test('a change of trigger with the section stop up keeps the count of cards that
   wire.bumpToken()
   await feed(page, CARD)
   await expect(halted(page)).toContainText('Nothing was written')
+  // The card at the lens is taken again by the answer, so nothing is set aside yet.
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('No section was started. Choose a section above, then press S.')
   await feed(page, CARD - 40)
   // No card stands on the viewfinder, and the refused card passed before the stop: neither is "while stopped".
   await expect(passedLine(page), 'the stop names a resume it does not have').toContainText(
     '2 cards were not saved. Set them aside and re-feed them after you choose a section.',
+  )
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page), 'S is asked for in front of the cards set aside').toContainText(
+    'No section was started. Choose a section above, capture the cards set aside, then press S.',
   )
   await page.getByRole('button', { name: /Trigger/ }).click()
   await page.getByRole('button', { name: 'key', exact: true }).click()
@@ -2642,10 +2663,11 @@ test('an S behind a card that was not recorded says that no section was started'
   await expect(halted(page)).toHaveCount(0)
   const posts = capturePosts(page)
   await captureLands(page, posts)
-  await expect(sectionNoteLine(page), 'the card the note asks for ended the ask').toContainText('Capture that card, then press S again.')
+  await expect(sectionNoteLine(page), 'the card the note asks for ended the ask').toContainText('No section was started. Press S again.')
+  await expect.soft(sectionNoteLine(page), 'the note asks for the card that was just captured').not.toContainText('Capture that card')
   await captureLands(page, posts)
   // With no card counted behind that S, the note is all that says no section was started.
-  await expect(sectionNoteLine(page), 'the word about the S went with a saved card').toContainText('No section was started')
+  await expect(sectionNoteLine(page), 'the word about the S went with a saved card').toContainText(SINCE_REFUSED)
 })
 
 test('a U pressed while such an S waits deletes nothing', async ({ page }) => {
@@ -2875,6 +2897,12 @@ test('[ with the Section list open while the box list lags the pick asks for the
 })
 
 /* ---- a card pressed behind an S that started no section ---- */
+
+/** The note once a card has saved without the S that started no section. */
+const SINCE_REFUSED = 'No section was started. Cards saved since are in an old section. Press S before you feed cards for the new one.'
+const SINCE_UNANSWERED =
+  'Cards saved since may be in the old section. Reload the page. Pick the new section if it is there. ' +
+  'If it is not, press S before you feed cards for the new one.'
 
 /** Keeps the S out until the returned release, then ends it: refused with `code`, or with no answer. */
 async function failS(page: Page, how: 'refused' | 'unanswered'): Promise<() => Promise<void>> {
@@ -3151,26 +3179,36 @@ for (const ends of ['fails', 'lands'] as const) {
   })
 }
 
-test('a card saved after a failed S, with no new S, ends the ask for S', async ({ page }) => {
-  await open(page)
-  await pickRares(page)
-  await motionOn(page)
-  const posts = capturePosts(page)
-  const release = await failS(page, 'refused')
-  await feed(page, CARD)
-  await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
-  await release()
-  await expect(stageWarn(page)).toContainText('Press S again first')
-  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
-  await feed(page, CARD - 40)
-  await expect.poll(() => posts.length, { message: 'the next card was not saved' }).toBe(1)
-  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
-  // A fire the screen declines: the stored pick names a layout that is gone.
-  await storePick(page, { token: 'tok-old' })
-  await feed(page, CARD - 80)
-  await expect(stageWarn(page)).toContainText('2 cards passed')
-  await expect(stageWarn(page), 'S is still asked for after he went on without it').not.toContainText('Press S again first')
-})
+for (const [how, order, since] of [
+  ['refused', 'Press S again first', SINCE_REFUSED],
+  ['unanswered', 'Do what the note under Section says', SINCE_UNANSWERED],
+] as const) {
+  test(`a card saved after a ${how} S, with no new S, ends the wait on S and keeps the word about it`, async ({ page }) => {
+    await open(page)
+    await pickRares(page)
+    await motionOn(page)
+    const posts = capturePosts(page)
+    const release = await failS(page, how)
+    await feed(page, CARD)
+    await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
+    await release()
+    await expect(stageWarn(page)).toContainText(order)
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+    await feed(page, CARD - 40)
+    await expect.poll(() => posts.length, { message: 'the next card was not saved' }).toBe(1)
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+    await expect(sectionNoteLine(page), 'a saved card took the word about the S down').toContainText(since)
+    // A fire the screen declines: the stored pick names a layout that is gone.
+    await storePick(page, { token: 'tok-old' })
+    await feed(page, CARD - 80)
+    await expect(stageWarn(page)).toContainText('2 cards passed')
+    await expect(stageWarn(page), 'S is still asked for after he went on without it').not.toContainText(order)
+    await storePick(page, { token: 'tok1' })
+    await page.keyboard.press('s')
+    await expect(sectionNoteLine(page)).toContainText('from card')
+    await expect(sectionNoteLine(page), 'an S that worked left the old note up').not.toContainText('Cards saved since')
+  })
+}
 
 /** A scene that never comes still, then the empty stand again: one stall, and no photo. One level per drawn
  * frame (`scene.path`): a timer can leave two frames alike, and one still frame late in the episode takes a
@@ -3361,16 +3399,19 @@ test('an S that started no section, with no card behind it, keeps its note after
   await open(page)
   await pickRares(page)
   const posts = capturePosts(page)
-  for (const [how, said] of [
-    ['refused', 'The store is busy'],
-    ['unanswered', 'The store did not confirm the new section'],
+  for (const [how, said, since] of [
+    ['refused', 'The store is busy', SINCE_REFUSED],
+    ['unanswered', 'The store did not confirm the new section', SINCE_UNANSWERED],
   ] as const) {
     const release = await failS(page, how)
     await release()
     await expect(sectionNoteLine(page)).toContainText(said)
     await captureLands(page, posts)
-    await expect.soft(sectionNoteLine(page), `the word about the ${how} S went with a saved card`).toContainText(said)
+    await expect.soft(sectionNoteLine(page), `after a saved card the ${how} S note does not say where the cards are`).toContainText(since)
   }
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await expect(sectionNoteLine(page), 'an S that worked left the old note up').not.toContainText('Cards saved since')
 })
 
 test('a held card ahead of an S keeps the word that no section was started after the next card is saved', async ({ page }) => {
@@ -3398,8 +3439,45 @@ test('a held card ahead of an S keeps the word that no section was started after
   await page.getByRole('button', { name: 'Retry saving' }).click()
   await expect(page.locator('.capture-unsaved')).toHaveCount(0)
   await expect(halted(page)).toHaveCount(0)
+  await expect.soft(sectionNoteLine(page), 'the saved card leaves the note with no reason').toContainText(
+    'No section was started, because a card before it was still unsaved when you pressed S. Press S again.',
+  )
   await captureLands(page, posts)
-  await expect(sectionNoteLine(page), 'the word about the S went with a saved card').toContainText('No section was started')
+  await expect(sectionNoteLine(page), 'the word about the S went with a saved card').toContainText(SINCE_REFUSED)
+})
+
+test('cards passed on both sides of an S wait for the held photo to be saved, under the viewfinder and under a stop', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }),
+    })
+  })
+  const posts = capturePosts(page)
+  const hud = page.locator('.capture-motion-hud')
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await feed(page, CARD - 40)
+  await expect(hud).toContainText('dropped 1')
+  await page.keyboard.press('s')
+  await feed(page, CARD - 80)
+  await expect(hud).toContainText('dropped 2')
+  release()
+  await expect(page.getByRole('button', { name: 'Retry saving' })).toBeVisible()
+  const lines =
+    'Set them aside. 1 of them passed before S. After it is saved, feed that one first, then do what the note under Section says for the rest.'
+  await expect(stageWarn(page), 'the line asks for a card that cannot be taken yet').toContainText(lines)
+  // In Motion the server's stop draws no banner over a held photo. By key it does, over the same cards.
+  await page.getByRole('button', { name: /Trigger/ }).click()
+  await page.getByRole('button', { name: 'key', exact: true }).click()
+  await expect(passedLine(page), 'the stop asks for a card that cannot be taken yet').toContainText(lines)
 })
 
 test('an S pressed under a camera stop does not put the cards that stop holds after it', async ({ page }) => {
