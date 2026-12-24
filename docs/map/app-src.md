@@ -66,7 +66,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D293`, `D313`
 - `app/src/InventorySets.tsx` — THE OWNER'S "BY SET" VIEW (D293), a second view inside #/inventory (D264's own precedent: a view switch lives inside Inventory rather than as a fourth screen, D31).
   - Decisions: `D293`, `D264`, `D31`, `D285`, `D201`, `D301`, `D313`, `D196`, `D221`, `D67`, `D172`, `D258`
-- `app/src/LiveReconcile.css` — The store-wide reconcile panel's own styles — quieter than the run panel above it on purpose, and the stdout block is `white-space: pre` with its own overflow because the report draws fixed-width columns a wrap would break.
+- `app/src/LiveReconcile.css` — The store-wide reconcile panel's own styles — quieter than the run panel above it on purpose, and the stdout block wraps a long line so a warning is read whole; the report's figure columns sit left of the card name, so only a name wraps.
   - Decisions: `D87`, `D275`, `D50`, `D117`
 - `app/src/LiveReconcile.tsx` — The store-wide reconcile panel on #/runs (D87) — upload one live export, preview, settle.
   - Decisions: `D87`, `D104`, `D275`, `D313`, `D7`, `D13`, `D33`
@@ -164,7 +164,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D33`, `D56`, `D32`, `D145`, `D174`, `D291`, `D180`, `D313`, `D275`, `D207`, `D39`, `D196`, `D183`, `D58`, `D172`, `D269`, `D13`, `D27`, `D65`, `D76`, `D277`, `D94`, `D91`, `D2`, `D73`
 - `app/src/RunsDrop.tsx` — The file controls, as controls that look like the product: a native file input cannot be styled to sit beside a kit button, so the input is visually hidden and its own <label> is the control — a label IS the accessible name of the input it wraps, so this costs nothing in reachability.
   - Decisions: `D5`, `D33`, `D94`
-- `app/src/RunsLog.tsx` — A command's stdout, verbatim, in a well that follows its tail, counts its lines, folds and copies.
+- `app/src/RunsLog.tsx` — A command's stdout, verbatim, in a well that follows its tail (or opens at the top for a report read first), counts its lines, folds and copies.
   - Decisions: `D33`, `D39`, `D94`
 - `app/src/RunsStage.tsx` — WHERE A RUN IS, in one vocabulary for the list, the run panel and Home.
   - Decisions: `D284`, `D33`, `D39`, `D180`, `D56`, `D94`

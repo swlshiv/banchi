@@ -210,6 +210,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 label={refused !== null ? 'What the check printed' : wrote ? 'What changed' : 'What would change'}
                 className="livecheck-console"
                 maxHeight={420}
+                fromTop
               />
             </>
           )}
