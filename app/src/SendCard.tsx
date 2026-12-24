@@ -873,8 +873,8 @@ function MissingList({ send, kept = [] }: { readonly send: SendSummary; readonly
 /* ------------------------------------------------- the orders: copies sold, and copies that wait */
 
 /** What one Fetch Orders press on a receipt came to, kept until the screen is left. `rows` is the
- *  missing cards as they stood at the press. */
-type OrderFetch = { readonly rows: MissingRows } & (
+ *  missing cards as they stood at the press, and `locked` says Send was held beside it then. */
+type OrderFetch = { readonly rows: MissingRows; readonly locked: boolean } & (
   | { readonly phase: 'busy' }
   | { readonly phase: 'done'; readonly at: string; readonly unread: readonly UnreadOrder[]; readonly more: boolean }
   | { readonly phase: 'failed'; readonly failure: Failure }
@@ -969,12 +969,25 @@ function WaitLine({ says, unread }: { readonly says: string | null; readonly unr
 
 const orderHref = (key: string): string => `#/orders?order=${encodeURIComponent(key)}`
 
+type UnpulledOrder = NonNullable<SendSummary['sold_unpulled_orders']>[number]
+
+/** The orders these receipts name, one row each: an order with cards on two sends is one row. */
+function unpulledOrders(sends: readonly SendSummary[]): UnpulledOrder[] {
+  const rows = new Map<string, UnpulledOrder>()
+  for (const order of sends.flatMap((send) => send.sold_unpulled_orders ?? [])) {
+    const row = rows.get(order.key)
+    rows.set(order.key, row === undefined ? order : { ...row, names: [...row.names, ...order.names], copies: row.copies + order.copies })
+  }
+  return [...rows.values()]
+}
+
 /** COPIES SOLD AND SHIPPED WITH NO PULL HERE, and the way to their orders. The check counts them as
- *  sold. The line keeps its box when there is nothing to say (D313). */
-function ShippedLine({ send }: { readonly send: SendSummary }) {
+ *  sold. A drawn receipt says its own; one line says those of every receipt that is not drawn. The
+ *  line keeps its box when there is nothing to say (D313). */
+function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
   const [open, setOpen] = useState(false)
-  const copies = send.sold_unpulled ?? 0
-  const orders = send.sold_unpulled_orders ?? []
+  const copies = sends.reduce((sum, send) => sum + (send.sold_unpulled ?? 0), 0)
+  const orders = unpulledOrders(sends)
   const one = orders.length === 1 ? orders[0] : undefined
   const many = count(orders.length, 'Order')
   return (
@@ -1231,14 +1244,14 @@ function SendStanding({
         return (
           <Notice tone="warn" compact className="send-standing send-turned-away" title={`TCGplayer took ${send.accepted} of ${count(send.rows, 'card', 'cards')}.`}>
             Banchi names the rest after {clockTime(send.check_after)}, and they can come back to the list then.
-            <ShippedLine send={send} />
+            <ShippedLine sends={[send]} />
           </Notice>
         )
       }
       return (
         <Notice tone="ok" compact className="send-standing" title={`${copies} went live at ${clockTime(send.published_at)}.`}>
           Banchi checks TCGplayer again after {clockTime(send.check_after)}.
-          <ShippedLine send={send} />
+          <ShippedLine sends={[send]} />
         </Notice>
       )
     case 'checked':
@@ -1268,7 +1281,7 @@ function SendStanding({
               <WaitLine says={says} unread={unread} />
             </>
           )}
-          <ShippedLine send={send} />
+          <ShippedLine sends={[send]} />
         </Notice>
       )
     case 'short':
@@ -1302,7 +1315,7 @@ function SendStanding({
           <MissingList send={send} kept={fetched?.rows} />
           <PriceMisses send={send} />
           <WaitLine says={says} unread={unread} />
-          <ShippedLine send={send} />
+          <ShippedLine sends={[send]} />
         </Notice>
       )
     default:
@@ -1597,11 +1610,13 @@ export function SendCard({
   const lastSend = (live.status?.sends ?? []).find((send) => send.kind === 'send') ?? null
   const blocking = lastSend !== null && lastSend.state === 'short' && !passed.includes(lastSend.stamp) ? lastSend : null
   const incomplete = blocking !== null
-  /* EVERY OTHER RECEIPT THAT NAMES COPIES SOLD AND SHIPPED WITH NO PULL is drawn too, whatever its
-     age or state: the server names each card's copies on one receipt, and the line is read nowhere
-     else. It stays until those orders are marked. */
-  const unpulled = (live.status?.sends ?? []).filter(
-    (send) => namesUnpulled(send) && ![...open, standing, blocking].some((drawn) => drawn?.stamp === send.stamp),
+  /* EVERY OTHER RECEIPT THAT NAMES COPIES SOLD AND SHIPPED WITH NO PULL, whatever its age or state.
+     The server names each card's copies on one receipt, so one line under the card says all of
+     these together and the bar stays compact. It stays until those orders are marked. A taken-back
+     receipt draws no line of its own, so it is one of them wherever it sits. */
+  const undrawn = (live.status?.sends ?? []).filter(
+    (send) =>
+      namesUnpulled(send) && (send.state === 'taken_back' || ![...open, standing, blocking].some((drawn) => drawn?.stamp === send.stamp)),
   )
   const busy = phase !== 'idle' || running || taking !== null
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy and no price change the press could
@@ -1662,8 +1677,9 @@ export function SendCard({
   const fetchOrdersFor = async (send: SendSummary) => {
     const stamp = send.stamp
     const rows = fetches[stamp]?.rows ?? send.check?.missing ?? []
+    const locked = (fetches[stamp]?.locked ?? false) || incomplete
     const set = (next: OrderFetch) => setFetches((was) => ({ ...was, [stamp]: next }))
-    set({ phase: 'busy', rows })
+    set({ phase: 'busy', rows, locked })
     try {
       const batch = await afterWrite(() => fetchOrderBatch({ storeOrders: (orders) => ingestOrders(orders), nameBuyers: (names) => nameOrders(names) }))
       await refreshLive()
@@ -1671,10 +1687,10 @@ export function SendCard({
       /* ONE ROW PER ORDER, the fetch's and the store's refusals together, as Orders lists them. */
       const refused = [...(batch.found.unread ?? []), ...(batch.written?.unread ?? [])]
       const unread = [...new Map(refused.map((one) => [one.number || one.reason, one])).values()]
-      set({ phase: 'done', rows, at: new Date().toISOString(), unread, more: batch.found.remaining > 0 })
+      set({ phase: 'done', rows, locked, at: new Date().toISOString(), unread, more: batch.found.remaining > 0 })
     } catch (err) {
       await refreshLive()
-      set({ phase: 'failed', rows, failure: describeFailure(err) })
+      set({ phase: 'failed', rows, locked, failure: describeFailure(err) })
     }
   }
   const fetching = Object.values(fetches).some((one) => one.phase === 'busy')
@@ -1778,8 +1794,9 @@ export function SendCard({
           <span id={whyId} className="send-why">
             Deal with your last send first.
           </span>
-        ) : Object.keys(fetches).length > 0 ? (
-          /* A fetch that lifted the lock keeps the line's box, so the doors do not move. */
+        ) : Object.values(fetches).some((one) => one.locked) ? (
+          /* A fetch that lifted the lock keeps the line's box, so the doors do not move. One pressed
+             with no lock holds no box, since adding it would move them. */
           <Held words="Deal with your last send first." className="send-why" />
         ) : null}
         <span className="bn-sr" role="status">
@@ -1928,10 +1945,6 @@ export function SendCard({
           <PricesRefreshed send={blocking} />
         </>
       )}
-      {unpulled.map((send) => (
-        <Fragment key={send.stamp}>{receipt(send)}</Fragment>
-      ))}
-
       {(live.status?.unreadable ?? []).map((row) => (
         <Notice
           key={row.key}
@@ -1991,6 +2004,8 @@ export function SendCard({
           <PricesRefreshed send={standing} />
         </>
       )}
+
+      {undrawn.length === 0 ? null : <ShippedLine sends={undrawn} />}
 
       {live.failure === null || liveAnswered ? null : liveExpired !== null ? (
         <SignInNotice
