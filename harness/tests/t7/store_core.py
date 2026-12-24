@@ -1614,13 +1614,15 @@ def asdict_entry(entry) -> dict:
 def check_full_or_damaged_store_says_which(checks: Checks) -> None:
     """A read over a full disk or a damaged store names that cause. "Restart the app" helps neither, and copying
     the store file back over the live one damages it again, so neither is said."""
+    import errno
     import shutil
     from collections import namedtuple
-    from types import SimpleNamespace
 
     checks.note("")
     checks.note("BAD STORE — the answer names a full disk or a damaged store")
     usage = namedtuple("usage", "total used free")
+    # A full APFS volume still reports some megabytes free.
+    kept_back, roomy = 15 * 1024 * 1024, 200 * 1024 * 1024
 
     def answer(error):
         def broken():
@@ -1637,14 +1639,24 @@ def check_full_or_damaged_store_says_which(checks: Checks) -> None:
                 thread.join(timeout=5)
         return int(status), error_message(body).lower()
 
-    none_free = SimpleNamespace(f_bavail=0, f_bfree=0, f_frsize=4096, f_bsize=4096, f_blocks=1000)
-    with mock.patch.object(shutil, "disk_usage", lambda _path: usage(10**9, 10**9, 0)), \
-            mock.patch.object(os, "statvfs", lambda _path: none_free):
+    with mock.patch.object(shutil, "disk_usage", lambda _path: usage(10**9, 10**9, kept_back)):
         status, said = answer(sqlite3.OperationalError("unable to open database file"))
     checks.ok(
-        status >= 500 and "disk" in said and ("full" in said or "space" in said),
-        "a full disk is named", f"{status}: {said}")
+        status == HTTPStatus.INSUFFICIENT_STORAGE and "disk" in said and ("full" in said or "space" in said),
+        "a full disk that still reports 15 MB free is named", f"{status}: {said}")
     checks.ok("restart the app" not in said, "and a restart is not offered as the cure", said)
+
+    unopened = sqlite3.OperationalError("unable to open database file")
+    for label, error, free, full in (
+        ("the file system's ENOSPC", OSError(errno.ENOSPC, "No space left on device"), roomy, True),
+        ("SQLite's own `disk is full`", sqlite3.OperationalError("database or disk is full"), roomy, True),
+        ("another SQLite failure with 15 MB free", unopened, kept_back, True),
+        ("the same failure with 200 MB free", unopened, roomy, False),
+        ("a held lock with 15 MB free", sqlite3.OperationalError("database is locked"), kept_back, False),
+    ):
+        with isolated_home(), mock.patch.object(
+                shutil, "disk_usage", lambda _path, left=free: usage(10**9, 10**9 - left, left)):
+            checks.equal(capture_server._disk_is_full(error), full, f"full disk or not: {label}")
 
     for error in ("database disk image is malformed", "file is not a database"):
         status, said = answer(sqlite3.DatabaseError(error))

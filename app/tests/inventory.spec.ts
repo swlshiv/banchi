@@ -754,6 +754,8 @@ type OpenOptions = {
   hideSold?: boolean | null
   /** Holds every `GET /search` answer until this settles — the pending state, made certain. */
   searchGate?: Promise<void>
+  /** Fails every `GET /search` with this answer. */
+  searchFault?: { status: number; code: string; message: string }
   /** Overrides `GET /orders`'s `resolution.orders` — the default fixture answers "no orders"
    *  (see the comment beside the route below), which is honest but means no case here ever
    *  drew the Wanted pill against a real claim. Passing this is how a test does. */
@@ -1040,10 +1042,11 @@ async function open(
   await page.route(/\/search\?/, async (route) => {
     const asked = new URL(route.request().url()).searchParams.get('q') ?? ''
     await options.searchGate
+    const fault = options.searchFault
     await route.fulfill({
-      status: 200,
+      status: fault?.status ?? 200,
       contentType: 'application/json',
-      body: JSON.stringify(store.search(asked)),
+      body: JSON.stringify(fault === undefined ? store.search(asked) : { error: { code: fault.code, message: fault.message } }),
     })
   })
 
@@ -1671,6 +1674,25 @@ test('a card with no name and no SKU is a one-copy list, not a special case', as
      while the others do — needs a group with more than one copy in it, and it is asserted where
      such a group exists: `a copy in another box is reached by pressing its position, and the walk goes there` below. */
 })
+
+/* A SEARCH A FULL DISK OR A DAMAGED STORE FAILED IS NAMED BY ITS FAILURE NOTICE, so the warning below is not drawn
+ * beside it. Any other failed search keeps the warning. */
+for (const fault of [
+  { code: 'server_error', status: 500, message: 'Something went wrong inside the server.', warned: 1 },
+  { ...BOX_READ_FAULTS[1]!, warned: 0 },
+  { ...BOX_READ_FAULTS[2]!, warned: 0 },
+]) {
+  test(`a card search that fails says why, and draws the did-not-return warning only when it must: ${fault.code}`, async ({ page }) => {
+    await open(page, BOXES, STORE, () => PRICING, SALE, { searchFault: fault })
+
+    await expect(page.locator('.bn-notice', { hasText: fault.message }), 'the failed search says nothing').toBeVisible()
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+    await expect(
+      page.locator('.bn-notice', { hasText: 'did not return' }),
+      `the did-not-return warning beside a ${fault.code} search`,
+    ).toHaveCount(fault.warned)
+  })
+}
 
 test('a search that never returns this card gives a sentence, not an endless loader (B1)', async ({
   page,
@@ -6327,6 +6349,20 @@ test('UN-14 back — a lost reply to a move back says so, and Try Again finds th
   await expect(tryAgain(page), 'a Try Again is still offered for a move that is undone').toHaveCount(0)
 })
 
+test('UN-14 back — a move back the full disk fails names the disk, and keeps Try Again', async ({ page }) => {
+  const message = "The Mac's disk is full. Free some space, then check what was saved and try again."
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, null)
+  await answerMoves(page, (_path, body) => (body.undo === true ? refusedMove(507, 'disk_full', message) : null))
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+
+  const body = toastSaying(page, 'The store did not confirm the undo').locator('.bn-toast-body')
+  await expect(body).toHaveText(/^Inteleon, .+\. The change may or may not be saved\. The Mac's disk is full\./)
+  await expect(body, 'a press is offered as the cure in the words').not.toContainText('Press Try Again')
+  await expect(tryAgain(page), 'the receipt lost its Try Again').toBeVisible()
+})
+
 test('UN-14 back — a refused move back keeps Try Again, and a card that left says it is no longer there', async ({ page }) => {
   const { cards } = await openAimed(page)
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
@@ -10076,30 +10112,67 @@ test('a Mark sold the server fails with a 5xx is followed by a store re-read', a
   await expectReadAfter(wire, (entry) => entry.path.endsWith('/sold'), 'the 5xx sale')
 })
 
-test('a Mark sold the server fails with a 5xx says the sale is unconfirmed, with no Try again and no raw server text', async ({ page }) => {
-  /* THE WORDS AFTER A SALE THAT MAY HAVE COMMITTED. `Inventory.tsx`'s `report` shows the server's own sentence, and that
-     sentence is the store's ("Try again"), not the one this screen owes the person (D196). The screen says the sale is not
-     confirmed and tells the person what to press next. */
-  const { store, sell } = sellableStore()
-  await open(
-    page,
-    BOXES,
-    store,
-    () => PRICING,
-    movesOnSale(
-      (undo, key) => {
-        if (!undo) sell(key)
-      },
-      () => didNotAnswer(),
-    ),
-  )
+/** A FULL DISK AND A DAMAGED STORE (`BOX_READ_FAULTS`), as a write's answer. A second press cures neither. */
+const DISK_FULL = BOX_READ_FAULTS[1]!
+const STORE_DAMAGED = BOX_READ_FAULTS[2]!
+type Fault = { status: number; code: string; message: string }
+const fails = (fault: Fault) => () => ({ status: fault.status, body: { error: { code: fault.code, message: fault.message } } })
+
+/** The body that names a cause: the card and its place (a pattern), that the write may have saved, and the server's sentence. */
+function causeNamed(whose: string, fault: Fault): RegExp {
+  return new RegExp(`^${whose}\\. The change may or may not be saved\\. ${fault.message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+}
+
+const SALE_TODAY =
+  /^.+, Box 2, Section 1, Card 1\. If the \$ button is still on its row, press it again\. If the sale went through, the second press says so\.$/
+
+for (const failed of [
+  { how: 'the store does not answer (503)', answer: didNotAnswer, body: SALE_TODAY },
+  {
+    how: 'the server breaks on (500)',
+    answer: fails({ status: 500, code: 'server_error', message: 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.' }),
+    body: SALE_TODAY,
+  },
+  { how: 'gets no reply', answer: null, body: SALE_TODAY },
+  { how: 'a full disk fails', answer: fails(DISK_FULL), body: causeNamed('.+, Box 2, Section 1, Card 1', DISK_FULL) },
+  { how: 'a damaged store fails', answer: fails(STORE_DAMAGED), body: causeNamed('.+, Box 2, Section 1, Card 1', STORE_DAMAGED) },
+]) {
+  test(`a Mark sold ${failed.how} says the sale is unconfirmed, with no Try again and no raw server text`, async ({ page }) => {
+    /* THE WORDS AFTER A SALE THAT MAY HAVE COMMITTED. `Inventory.tsx`'s `report` shows the server's own sentence, and that
+       sentence is the store's ("Try again"), not the one this screen owes the person (D196). The screen says the sale is not
+       confirmed and tells the person what to press next, except where a press cures nothing: then it names the cause. */
+    const { store, sell } = sellableStore()
+    await open(
+      page,
+      BOXES,
+      store,
+      () => PRICING,
+      movesOnSale(
+        (undo, key) => {
+          if (!undo) sell(key)
+        },
+        failed.answer ?? didNotAnswer,
+      ),
+    )
+    if (failed.answer === null) await page.route(/\/inventory\/\d+\/\d+\/sold$/, (route) => route.abort('failed'))
+
+    await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+    await expectUnconfirmedToast(page, 'The store did not confirm the sale', failed.body)
+  })
+}
+
+test('after a Mark sold on a full disk, the notice of the failed re-read offers Try Again', async ({ page }) => {
+  const { store } = sellableStore()
+  await open(page, BOXES, store, () => PRICING, movesOnSale(() => {}, fails(DISK_FULL)))
+  await page.route(/\/inventory\/\d+(\?.*)?$/, (route) => {
+    const { status, body } = fails(DISK_FULL)()
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  })
 
   await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
-  await expectUnconfirmedToast(
-    page,
-    'The store did not confirm the sale',
-    /^.+, Box 2, Section 1, Card 1\. If the \$ button is still on its row, press it again\. If the sale went through, the second press says so\.$/,
-  )
+  const notice = page.locator('.browse > .bn-notice', { hasText: DISK_FULL.message })
+  await expect(notice, 'the failed re-read draws no notice').toBeVisible()
+  await expect(notice.getByRole('button', { name: 'Try Again', exact: true })).toBeVisible()
 })
 
 test('a 5xx sale that committed keeps its row in place under a search', async ({ page }) => {
@@ -10278,14 +10351,14 @@ async function expectHeldUnderSearch(page: Page, before: string[], place: string
 
 /** THE RETIRE THE STACKED 5XX CASES START FROM: Box 7's copy is retired and the server fails after the commit. Returns the wire
  *  and the order the search took before the press. */
-async function openStackedRetire(page: Page): Promise<{ wire: Wire[]; before: string[] }> {
+async function openStackedRetire(page: Page, failure = didNotAnswer): Promise<{ wire: Wire[]; before: string[] }> {
   const { store, retire } = stackedStore()
   const wire = await open(page, STACKED_BOXES, store, () => PRICING, SALE, {
     route: '/#/inventory?box=2',
     hideSold: true,
     retire: (box, index) => {
       retire(`${box}/${index}`)
-      return didNotAnswer()
+      return failure()
     },
   })
   const before = await searchStacked(page)
@@ -10321,6 +10394,13 @@ test('a retire the server fails with a 5xx says the retirement is unconfirmed, w
   )
 })
 
+test('a retire a damaged store fails names the store, says it may have saved, and offers no second press', async ({ page }) => {
+  await openStackedRetire(page, fails(STORE_DAMAGED))
+  await pressStackedRetire(page)
+
+  await expectUnconfirmedToast(page, 'The store did not confirm the retirement', causeNamed('.+, Box 7, Section 1, Card 39', STORE_DAMAGED))
+})
+
 /** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, worded as the aim refusal words its `card_changed` answer. The place
  *  is a sample: the real one is `pipeline/join.py`'s `said_place`, and `harness/tests/t7/undo_built_on.py` pins the whole sentence. */
 const MOVED_AIM_REFUSAL =
@@ -10330,7 +10410,7 @@ const STACKED_39_CID = 'e7'.repeat(32)
 
 /** THE MOVE THE STACKED 5XX CASES START FROM: a copy leaves Box 7 for Box 2, and the server fails after the commit. Returns the
  *  wire and the order the search took before the press. */
-async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: string[] }> {
+async function openStackedMove(page: Page, failure = didNotAnswer): Promise<{ wire: Wire[]; before: string[] }> {
   const { store, moveOut } = stackedStore()
   const copy39 = store.cards['7/39']
   if (copy39 !== undefined) store.cards['7/39'] = { ...copy39, cid: STACKED_39_CID }
@@ -10362,7 +10442,7 @@ async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: stri
         index: 41, at: 41, state: 'identified', name: 'Thievul', sku: '8937370',
         section: 1, sectionStart: 1, sectionEnd: 60, box: 2, boxName: 'ME01 commons', boxTotal: 60,
       })
-      return didNotAnswer()
+      return failure()
     },
   })
   const before = await searchStacked(page)
@@ -10426,6 +10506,13 @@ test('a move the server fails with a 5xx says the move is unconfirmed, with no T
     'The store did not confirm the move',
     /^.+, Box 7, Section 1, Card 39\. If the Move dialog is still open, press Move again\. If the move already went through, that press is refused and the card stays where it moved\.$/,
   )
+})
+
+test('a move the full disk fails names the disk, says it may have saved, and offers no second press', async ({ page }) => {
+  await openStackedMove(page, fails(DISK_FULL))
+  await pressStackedMove(page)
+
+  await expectUnconfirmedToast(page, 'The store did not confirm the move', causeNamed('.+, Box 7, Section 1, Card 39', DISK_FULL))
 })
 
 
