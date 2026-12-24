@@ -1471,7 +1471,7 @@ def run_prices_only(args, say) -> int:
         for change in changes
         if change.sku in takes
     ]
-    changes = [change for change in changes if change.sku not in takes]
+    changes = list(changes)
     _say_prices(changes, left, moves, args, say)
     if not changes and not takes:
         say(merge.NOTHING_NEW)
