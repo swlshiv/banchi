@@ -350,8 +350,9 @@ const isRefusalStatus = (status: number | undefined): boolean => status !== unde
 
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
- *  write that may already be done, and its raw text stays off the screen. Every pair below is built here, and a screen only places it. */
-export type Unconfirmed = { readonly title: string; readonly body: string }
+ *  write that may already be done, and its raw text stays off the screen, save for a full disk or a damaged store (`unconfirmedSaid`).
+ *  Every pair below is built here, and a screen only places it. */
+export type Unconfirmed = { readonly title: string; readonly body: string; readonly whose?: string }
 
 /** "The store did not confirm the <thing>", and then what to do about it. */
 export function unconfirmedWrite(thing: string, body: string): Unconfirmed {
@@ -370,7 +371,7 @@ export function unconfirmedLine(said: Unconfirmed): string {
  *  the row draws an icon, so the label words are not on the screen to look for. */
 export function unconfirmedCopyWrite(what: string, name: string, place: string | null, control: string): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
-  return unconfirmedWrite(what, `${whose}. If the ${control} button is still on its row, press it again. If the ${what} went through, the second press says so.`)
+  return { ...unconfirmedWrite(what, `${whose}. If the ${control} button is still on its row, press it again. If the ${what} went through, the second press says so.`), whose }
 }
 
 /** WHAT EACH ICON-ONLY COPY CONTROL LOOKS LIKE ON ITS ROW, as a reader would say it: the seal's $ for Mark Sold, the hooked arrow for
@@ -382,13 +383,14 @@ export const ROW_CONTROL_SEEN = { sale: '$', undo: 'hooked arrow', retire: 'lidd
  *  control. A second press after a committed move is refused by the server, and the body says the card stays where it moved. */
 export function unconfirmedCopyMove(name: string, place: string | null): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
-  return unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`)
+  return { ...unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`), whose }
 }
 
 /** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
  *  press, so a touch screen has one. `place` is where the move put the card. */
 export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
-  return unconfirmedWrite('undo', `${name}, ${place}. Press Try Again. A card that already went back is not moved twice.`)
+  const whose = `${name}, ${place}`
+  return { ...unconfirmedWrite('undo', `${whose}. Press Try Again. A card that already went back is not moved twice.`), whose }
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -468,20 +470,33 @@ export function unconfirmedRestore(count: number): Unconfirmed {
   return unconfirmedWrite('restore', `If Restore ${count} cleared is still on the page, press it again. If it is gone, reload the page to see the prices.`)
 }
 
+/** WHAT A WRITE THAT GOT NO ANSWER SAYS OF THIS FAILURE: the pair it already carries (`noAnswerFailure`), else the pair `said`
+ *  builds. A full disk and a damaged store name their cause, and a second press cures neither: the server's sentence stands where
+ *  the pair says what to press. The write may still have committed, so the body says that too, after the card the pair names. */
+export function unconfirmedSaid(failure: Failure, said: () => Unconfirmed): Unconfirmed {
+  if (failure.title !== undefined) return { title: failure.title, body: failure.message }
+  const pair = said()
+  const fault = storeFaultSentence(failure)
+  if (fault === null) return pair
+  const whose = pair.whose === undefined ? '' : `${pair.whose}. `
+  return { title: pair.title, body: `${whose}The change may or may not be saved. ${fault}` }
+}
+
 /** A failure a screen holds, with the pair of a write that got no answer in place of the server's own. `said` is a function so a
  *  refusal builds nothing. The pair travels as `title` and `message` (`failureParts` reads it). */
 export function noAnswerFailure(err: unknown, said: () => Unconfirmed): Failure {
   const trouble = describeFailure(err)
   if (!gotNoAnswer(err)) return trouble
-  const pair = said()
+  const pair = unconfirmedSaid(trouble, said)
   return { ...trouble, title: pair.title, message: pair.body }
 }
 
 /** A toast for a write that failed: the pair when no answer came back, the server's own (`refusalToast`) otherwise. */
 export function noAnswerToast(err: unknown, said: () => Unconfirmed) {
   if (!gotNoAnswer(err)) return refusalToast(err)
-  const pair = said()
-  return { kind: 'refusal' as const, tone: failureTone(describeFailure(err)), title: pair.title, body: pair.body }
+  const trouble = describeFailure(err)
+  const pair = unconfirmedSaid(trouble, said)
+  return { kind: 'refusal' as const, tone: failureTone(trouble), title: pair.title, body: pair.body }
 }
 
 /** What a screen draws of a failure it holds: a failure that carries a `title` (a write that got no answer) has a title and a body;

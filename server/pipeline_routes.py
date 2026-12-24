@@ -8334,13 +8334,13 @@ def _prices_refresh_steps(
         if answer.get("ran") and answer.get("ok"):
             joined += 1
         elif answer.get("reason") == "cut_off":
-            trouble.append(f"{name}: its join was stopped before it finished.")
+            trouble.append("A match was stopped before it finished. Banchi tries it again.")
         elif answer.get("ran"):
             trouble.append(f"{name}: {answer['problem']['message']}")
         elif answer.get("reason") == "running":
-            trouble.append(f"{name}: another join of this run is running.")
+            trouble.append(f"{name}: another match of this run is running.")
         elif answer.get("reason") == "problem_stands":
-            said = ((_read_match(_open_run(name)) or {}).get("problem") or {}).get("message") or "its last join left a problem."
+            said = ((_read_match(_open_run(name)) or {}).get("problem") or {}).get("message") or "its last match left a problem."
             held.append(f"{name} waits on its own problem until it is retried: {said}")
     pricerefresh.note_step(
         "join", not trouble, runs=len(fetched) + len(waiting), joined=joined, message=(trouble + held)[0] if trouble or held else ""

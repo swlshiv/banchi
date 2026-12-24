@@ -26,7 +26,7 @@ import { orderBuyerLabel } from './orderView'
 import { SectionTitle } from './SectionTitle'
 import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
-import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSale, walkPlan } from './server'
+import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
 import type { Failure } from './server'
 import type {
   InventoryCard,
@@ -549,7 +549,7 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
 function saleNotMarkedToast(name: string, place: string | null, failure: Failure) {
   const tone = failureTone(failure)
   if (failureGotNoAnswer(failure)) {
-    const said = unconfirmedSale(name, place === null ? null : sayPlace(place))
+    const said = unconfirmedSaid(failure, () => unconfirmedSale(name, place === null ? null : sayPlace(place)))
     return { kind: 'refusal' as const, tone, title: said.title, body: said.body }
   }
   return { kind: 'refusal' as const, tone, title: `Not marked sold: ${name}`, body: failure.message }

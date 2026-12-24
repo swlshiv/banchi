@@ -18447,7 +18447,7 @@ def _install_failures() -> List[str]:
     except OSError:
         pass
     if found:
-        found.append("Restart the app on the Mac once the network is back.")
+        found.append("Restart the app on the Mac to try again.")
     return found
 
 
