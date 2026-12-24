@@ -457,6 +457,12 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-pick-reserve { visibility: hidden; pointer-events: none; }
 .orders-pick-reserve > .bn-pill::before { content: attr(data-text); }
 .orders-walk-for { grid-area: for; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Which condition, where the walk holds two of one card: under the name. */
+.orders-walk-condition { grid-column: 2 / -1; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+/* The share of the pick that is for shipped orders, last in the row, under the pick figure. A row with none keeps the
+   line unseen, so a share that comes or goes moves nothing (D313). */
+.orders-walk-shipped { grid-column: 1 / -1; justify-self: end; font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-walk-shipped.is-held { visibility: hidden; }
 .orders-walk-line.is-done .orders-walk-name,
 .orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); text-decoration: line-through; }
 .orders-walk-line.is-done .orders-walk-pick { color: var(--bn-ok); }
@@ -1290,6 +1296,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
     padding: var(--bn-1) var(--bn-2);
   }
   .orders-walk-name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .orders-walk-condition { grid-column: 1 / -1; }
   .orders-walk-slot { font-size: var(--bn-fs-sm); }
   /* CENTERED, NOT BASELINE: a Picked line's check icon would otherwise move the pick's baseline and grow the row (D313). */
   .orders-walk-pick { align-self: center; flex-wrap: nowrap; white-space: nowrap; min-width: 14ch; justify-content: flex-end; }

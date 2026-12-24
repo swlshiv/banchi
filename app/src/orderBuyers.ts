@@ -263,6 +263,80 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
 }
 
+/** An order's answered lines, less the stood-down ones: a line with `closed_at` owes nothing
+ *  (`pipeline/walkplan.py:demand`'s own filter). `!= null` (loose): a wire that omits the key reads as open. */
+export function liveLinesOf(order: OrderRow, answers: ReadonlyMap<string, ResolvedOrder>): readonly ResolvedLine[] {
+  const closed = new Set(order.progress.filter((row) => row.closed_at != null).map((row) => row.sku))
+  return (answers.get(order.key)?.lines ?? []).filter((line) => !closed.has(line.sku))
+}
+
+export type CopyCounts = {
+  /** What the open orders owe and a copy on hand can fill. */
+  readonly toPick: number
+  /** What the open orders owe and no copy on hand can fill. */
+  readonly notInBoxes: number
+  /** The part of `notInBoxes` that no line's own `outstanding` says: each line can be filled alone, not all together. */
+  readonly shared: number
+  /** What shipped orders can still have, from the copies the open orders leave (D63). */
+  readonly shipped: number
+}
+
+/** The copies shipped orders can still have of one SKU: the open orders take theirs first (D63). The head, the panel
+ *  and the walk rows all take the share from here. */
+export function shippedShareOf(shippedOwed: number, onHand: number, openOwed: number): number {
+  return Math.min(shippedOwed, Math.max(0, onHand - openOwed))
+}
+
+/** THE ONE RULE FOR WHAT IS LEFT TO PICK, per SKU over `orders`. Every order that wants a card is offered every copy of
+ *  it (D212), so a shortage belongs to the SKU and never to one line: what the open orders owe past the copies on hand.
+ *  `toPick` plus `notInBoxes` is what they owe. The headline, a buyer's figures, the walk and Home all count from this. */
+export function copiesBySku(orders: readonly OrderRow[], answers: ReadonlyMap<string, ResolvedOrder>): ReadonlyMap<string, CopyCounts> {
+  const sums = new Map<string, { owed: number; unfilled: number; onHand: number; shipped: number }>()
+  for (const order of orders) {
+    for (const line of liveLinesOf(order, answers)) {
+      const sum = sums.get(line.sku) ?? { owed: 0, unfilled: 0, onHand: 0, shipped: 0 }
+      sum.onHand = Math.max(sum.onHand, line.on_hand)
+      if (order.open) {
+        sum.owed += line.owed
+        sum.unfilled += line.outstanding
+      } else sum.shipped += Math.max(0, line.owed - line.outstanding)
+      sums.set(line.sku, sum)
+    }
+  }
+  return new Map(
+    [...sums].map(([sku, { owed, unfilled, onHand, shipped }]) => {
+      const notInBoxes = Math.min(owed, Math.max(unfilled, owed - onHand))
+      const shared = notInBoxes - Math.min(owed, unfilled)
+      return [sku, { toPick: owed - notInBoxes, notInBoxes, shared, shipped: shippedShareOf(shipped, onHand, owed) }]
+    }),
+  )
+}
+
+export function totalCopies(bySku: ReadonlyMap<string, CopyCounts>): CopyCounts {
+  let toPick = 0
+  let notInBoxes = 0
+  let shared = 0
+  let shipped = 0
+  for (const one of bySku.values()) {
+    toPick += one.toPick
+    notInBoxes += one.notInBoxes
+    shared += one.shared
+    shipped += one.shipped
+  }
+  return { toPick, notInBoxes, shared, shipped }
+}
+
+/** The open orders that want a card whose `figure` is above 0. A shortage belongs to every order that wants the card. */
+export function openOrdersWanting(
+  orders: readonly OrderRow[],
+  answers: ReadonlyMap<string, ResolvedOrder>,
+  bySku: ReadonlyMap<string, CopyCounts>,
+  figure: 'notInBoxes' | 'shared',
+): string[] {
+  const wants = (order: OrderRow) => liveLinesOf(order, answers).some((line) => line.owed > 0 && (bySku.get(line.sku)?.[figure] ?? 0) > 0)
+  return orders.filter((order) => order.open && wants(order)).map((order) => order.key)
+}
+
 /** A buyer's orders that still own a walkable body: what the walk is over. */
 export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
@@ -300,27 +374,9 @@ export function worstStatus(group: BuyerGroup, answers: ReadonlyMap<string, Reso
     const status = statusOf(order, answers.get(order.key) ?? null)
     if (STATUS_RANK[status] < STATUS_RANK[worst]) worst = status
   }
+  /* Ready means every copy the buyer is owed is in the boxes (D296), which each line alone cannot say. */
+  if (worst === 'ready' && totalCopies(copiesBySku(group.open, answers)).shared > 0) return 'short'
   return worst
-}
-
-/** THE ONE RULE FOR "MISSING A COPY" (UX-077, the owner's option c at the PR 2 integration): a
- *  buyer's missing copies are the `outstanding` copies on its OPEN orders (D121), and its missing
- *  orders are the open orders with any. Home's "Cannot be filled" sentence and the Orders "Show"
- *  Flagged, Short and Partly picked facets read the same rule through `groupFacetCopies`, so the sentence and the list it opens count the same thing. */
-export function groupMissing(
-  group: BuyerGroup,
-  answers: ReadonlyMap<string, ResolvedOrder>,
-): { readonly copies: number; readonly orders: number } {
-  let copies = 0
-  let orders = 0
-  for (const order of group.open) {
-    const out = answers.get(order.key)?.outstanding ?? 0
-    if (out > 0) {
-      copies += out
-      orders += 1
-    }
-  }
-  return { copies, orders }
 }
 
 /** The "Show" facet values for a buyer with a copy the store cannot give, said one way each (D304,
@@ -340,7 +396,8 @@ const FACET_REASONS: Record<UnfillableFacet, readonly OrderLineReason[]> = {
 }
 
 /** The copies a buyer's open orders still owe for the reasons one facet names, and the open orders
- *  that owe them. The count under the facet's own value, and the figure on a row. */
+ *  that owe them. The count under the facet's own value, and the figure on a row. A shortage the buyer's
+ *  own orders share is counted under `short` alone. */
 export function groupFacetCopies(
   group: BuyerGroup,
   answers: ReadonlyMap<string, ResolvedOrder>,
@@ -350,7 +407,7 @@ export function groupFacetCopies(
   const keys: string[] = []
   for (const order of group.open) {
     let here = 0
-    for (const line of answers.get(order.key)?.lines ?? []) {
+    for (const line of liveLinesOf(order, answers)) {
       if (FACET_REASONS[facet].includes(lineReason(order, line))) here += line.outstanding
     }
     if (here > 0) {
@@ -358,29 +415,23 @@ export function groupFacetCopies(
       keys.push(order.key)
     }
   }
+  if (facet === 'short') {
+    const bySku = copiesBySku(group.open, answers)
+    copies += totalCopies(bySku).shared
+    for (const key of openOrdersWanting(group.open, answers, bySku, 'shared')) if (!keys.includes(key)) keys.push(key)
+  }
   return { copies, orders: keys.length, keys }
 }
 
-/** WHAT HOME'S "Cannot be filled" LINE SAYS: every missing copy, and only the open orders that
- *  miss one, summed over `groupMissing`. The press opens `#/orders?show=missing`, which lists
- *  exactly the buyers counted here.
- *
- *  History (D287): the first build mapped a line reason to a facet, and the second
- *  opened the `worstStatus` facet holding the most copies. On the owner's store that still split
- *  135 copies across two facets (125 and 10), so no single status list matched the sentence. */
+/** WHAT HOME SAYS IS UNFILLED (D287): the copies the open orders owe that no box holds (`copiesBySku`, over all
+ *  of them at once), and the open orders that want one. The press opens the Orders "Show" facets of
+ *  `UNFILLABLE_FACETS`, which list the buyers of those orders. */
 export function missingCopies(
   orders: readonly OrderRow[],
   resolution: readonly ResolvedOrder[],
-  now: number,
 ): { readonly copies: number; readonly orders: number } {
   const answers = new Map(resolution.map((one) => [one.key, one] as const))
-  const { recent, earlier } = groupBuyers(orders, now)
-  let copies = 0
-  let missingOrders = 0
-  for (const group of [...recent, ...earlier]) {
-    const missing = groupMissing(group, answers)
-    copies += missing.copies
-    missingOrders += missing.orders
-  }
-  return { copies, orders: missingOrders }
+  const open = orders.filter((order) => order.open)
+  const bySku = copiesBySku(open, answers)
+  return { copies: totalCopies(bySku).notInBoxes, orders: openOrdersWanting(open, answers, bySku, 'notInBoxes').length }
 }

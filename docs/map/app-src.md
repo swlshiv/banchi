@@ -80,8 +80,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D69`, `D274`, `D10`, `D58`, `D13`, `D27`, `D91`, `D193`, `D24`, `D296`, `D313`, `D171`, `D113`, `D218`, `D196`, `D203`, `D271`, `D304`, `D212`, `D123`, `D285`, `D132`, `D181`, `D270`, `D93`, `D97`, `D51`, `D259`, `D7`, `D28`, `D36`, `D39`, `D57`, `D61`, `D63`, `D103`, `D192`, `D195`, `D220`, `D221`, `D277`, `D284`, `D037`, `D73`
 - `app/src/OrdersHubStore.ts` — THE HUB'S MEMORY ACROSS A STAGE SWITCH.
   - Decisions: `D28`, `D57`, `D73`, `D97`, `D27`, `D61`, `D63`, `D69`, `D94`
-- `app/src/OrdersMissing.tsx` — The walked orders' cards that no box holds, one row per order line with its stock picture, count and reason: the rows, the line-title parse and the region that draws them.
-  - Decisions: `D301`, `D313`
+- `app/src/OrdersMissing.tsx` — The walked orders' cards that no box holds, one row per SKU with its stock picture, count, reason and who wants it: the rows, the line-title parse and the region that draws them.
+  - Decisions: `D301`, `D313`, `D63`
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
   - Decisions: `D61`, `D73`, `D221`, `D218`, `D5`, `D69`, `D94`
 - `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy). While the same buyers are walked, a re-read keeps the stops and copies and takes only their places and figures (`holdWalk`).
@@ -308,7 +308,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/motion.ts` — Gate C's auto-capture: a pure MotionMachine (settle, novelty, card presence, deferring refractory) under a thin DOM sampler that feeds it one `64x36` luma grid per decoded frame.
   - Decisions: `D81`, `D131`, `D84`, `D144`, `D13`, `D19`
 - `app/src/orderBuyers.ts` — GROUPS `GET /orders`' flat rows BY PERSON, pure and no wire call of its own (`D193`).
-  - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`
+  - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`, `D212`, `D296`
 - `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`). It reads a paste in this repo's field names or TCGplayer's.
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.

@@ -355,6 +355,12 @@ write refuses a full line.
 - The row's figure is **Pick N of M** (D279, D212). `M` is capped at what is on hand
   (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
   beside `7 short`. `M` must never count a copy that the store does not have.
+- A row whose pick holds copies for shipped orders also says "N on shipped orders", last in the row. The open
+  orders take the copies first, in walk order, so a card's last rows carry the share. It is worked out when a plan
+  is read, and again when an order in that plan ships while the walk is up: a row then takes the line at once and
+  grows by it. A picked row keeps its words. Every row of a card that a shipped order wants holds the line, unseen
+  where the share is none, until the person changes who is walked (D313). A card in two conditions says the
+  condition on its rows.
 - **Undo is per copy and has no clock** (`docs/specs/undo.md` §2-3, D164). A copy's `Undo` stays until
   a newer pull takes the "newest" rank from it, or the walk resets. `UNDO_WINDOW_MS` is only the
   toast's own lifetime.
@@ -526,33 +532,42 @@ order today, because `orderBuyers.ts` keys a nameless order on itself. The full 
 
 ## 14. The screen's own arithmetic, one formula, one unit
 
-**Every count `#/orders` draws over one open order's lines reconciles in one unit: copies.** Sum this formula line
-by line, over any set of open orders:
+**Every count `#/orders` draws over a set of open orders reconciles in one unit: copies.** Work this formula SKU
+by SKU, over the lines of the set, then add the SKUs up:
 
 ```
-owed = pick + short + elsewhere
+owed = pick + not_in_boxes
+not_in_boxes = max(sum of line.outstanding, owed - on_hand), never above owed
 ```
 
-- `owed` is `line.owed`. What the order still wants.
-- `pick` is `line.owed - line.outstanding`, summed only where positive. What the resolver can offer now.
-  `cardsToPull` sums this the same way over whichever set is walked.
-- `short` is `line.outstanding` where the line's reason is `no_copies_on_hand` or `short`. Both reasons name one
-  fact: nothing is left on hand for this SKU. The split exists only so `statusOf` can rank a buyer who got some
-  above one who got none. A screen states both as one bucket, "short".
-- `elsewhere` is `line.outstanding` where the reason is `sku_unseen`, `sku_unknown` or `not_a_single`. This store
-  has never carried the SKU, or the line is sealed product. A compact chip states only their sum.
+- `owed` is the sum of `line.owed`. What the orders still want. A stood-down line adds nothing.
+- `not_in_boxes` is one figure for the SKU. Every order that wants a card is offered every copy of it (D212), so two
+  orders over one copy both answer `outstanding: 0`. The shortage is theirs together, and no line's.
+- `pick` is the rest: `owed - not_in_boxes`.
+
+The headline, a buyer's figures, and the walk's head, chip, strip and missing list all work it in one place
+(`app/src/orderBuyers.ts` `copiesBySku`), each over its own set. A line's reason still says why that line came up
+short: `no_copies_on_hand` or `short` (nothing left on hand), or `sku_unseen`, `sku_unknown` or `not_a_single`
+(never carried, or sealed product). `statusOf` ranks a buyer by the reasons.
+
+A shipped order's share of the same SKU is `min(its owed, on_hand - the open orders' owed)`, never below zero (D63).
+It is said as "on shipped orders", in the head and on the walk row, and never added to `pick`. The open orders take
+the copies first.
 
 The header and the walk's count answer two different questions. One counts the whole store. The other counts only
 the walked subset. Neither said which question it answered, so together they read as one contradicted claim. The
 header states its own breakdown once (`verdictOf`). It is a stat row like Inventory's box panel: copies owed,
-buyers, to pick, and not in boxes (`short + elsewhere`), all over the open orders (D063): a shipped order that still owes copies stays walkable and is counted in none of them. Each label names its unit, so a copy count never reads as
+buyers, to pick, and not in boxes, all over the open orders (D063): a shipped order that still owes copies stays walkable and is counted in none of them. Each label names its unit, so a copy count never reads as
 buyers. A reader can see the identity holds without the walk's number matching. A buyer row draws its owed copies as
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
 boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
 
 A buyer chip must not disagree with that buyer's own figures. `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two
-or more reasons together read "N review".
+or more reasons together read "N review". A shortage the buyer's own orders share is no line's `outstanding`. It
+counts as "short": the chip adds it, and a buyer whose lines can each be filled alone, but not all together, is not
+ready. A shortage two buyers share leaves each buyer's own figures and chip as they are. The "Partly picked" filter
+lists both, because Home counts their orders.
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).
 
@@ -684,9 +699,9 @@ Inventory never has to: what does this buyer get.
   are sold, and ends with "N not in boxes". A press shows the card's first section that still has a copy to pick. A one-card
   order with nothing missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
   sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
-- **The missing cards** are `OrdersMissing.tsx`: one row per order line with `outstanding > 0`, so the rows add up to "N
-  not in boxes". Both count open orders only (D063). A row has the line's stock picture, name, set, number, condition, the count and a short reason, and the
-  buyer where the walk holds more than one. The walk's sections pick the place, never the copies left to pick. With no
+- **The missing cards** are `OrdersMissing.tsx`: one row per SKU that is not in boxes (section 14), so the rows add up
+  to "N not in boxes". Both count open orders only (D063). A row has the line's stock picture, name, set, number, condition, the count and a short reason, and who
+  wants it where the walk holds more than one buyer. The walk's sections pick the place, never the copies left to pick. With no
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
   last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. The walk
   column then keeps its height and scrolls in place, so the buyer list under it holds still (`HoldWalkHeight`, D313).

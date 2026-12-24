@@ -62,7 +62,7 @@ function placedAtMs(placedAt: string | null): number {
  * `placed` is the original D296 sort. The other four are the owner's own four picks, verbatim:
  * "Dollar value, Card count, Buyer name, Fewest drawers to open". Each ranks BUYERS — the group,
  * never one order — by an aggregate over the group's OPEN orders (D193), matching every other
- * figure this screen already counts per buyer (`groupMissing`, `verdictOf`).
+ * figure this screen already counts per buyer (`figuresOf`, `verdictOf`).
  *
  * THE READY LEAD IS A GROUPING, NOT A SORT, AND IS KEPT ACROSS EVERY KEY (D296). A buyer whose
  * every owed copy is in the boxes is a bucket the comparator checks BEFORE its own key, so a

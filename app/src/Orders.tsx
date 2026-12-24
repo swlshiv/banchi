@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace, placeWithoutCardOf } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, liveLinesOf, openOrdersWanting, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -1018,17 +1018,15 @@ function joinPhrases(parts: string[]): string {
  *  long history never reaches it. Each label names its unit: a bare "233" beside "238 buyers"
  *  read as buyers when it was copies.
  *
- *  `owed` splits two ways over the SAME open set, in the SAME unit (copies): `pick` (owed minus
- *  outstanding, the walk's own arithmetic — `cardsToPull` runs the identical sum over the
- *  walked subset) and `unfilled` (no copies left, a SKU this store has never seen, or sealed
- *  product). `pick + unfilled === owed`, always, because every line's `outstanding` is either
- *  `resolved` (counted in `pick`) or not. `docs/specs/order-walk-plan.md` states this identity.
+ *  `owed` splits two ways over the SAME open set, in the SAME unit (copies): to pick, and not in
+ *  boxes (`copiesBySku`, the walk's own arithmetic over the walked subset).
+ *  `docs/specs/order-walk-plan.md` states this identity.
  *
  *  ALL FOUR ARE ALWAYS DRAWN, a zero included, and each figure is a live count (D313): a pull
- *  that takes `unfilled` to zero, or a figure that loses a digit, moves nothing beside it. */
+ *  that takes "not in boxes" to zero, or a figure that loses a digit, moves nothing beside it. */
 /** The cards of one line that are on hand to pull: what it still owes, less what the resolver
- *  could not offer. The one home of this arithmetic (the headline, the walk's count and the
- *  landing view's "pullable" all read it). */
+ *  could not offer. It says whether a line has a copy to offer, never how many are left to pick:
+ *  several lines are offered the same copies (`copiesBySku`). */
 const pickOf = (line: ResolvedLine): number => Math.max(0, line.owed - line.outstanding)
 
 const HEADLINE_LABELS = ['copies owed', 'buyers', 'to pick', 'not in boxes'] as const
@@ -1053,15 +1051,8 @@ function verdictOf(open: readonly OrderRow[], resolved: readonly ResolvedOrder[]
   const owed = openCopiesOwed(open)
   const buyers = new Set(open.map(buyerKeyOf)).size
   const byKey = new Map(resolved.map((order) => [order.key, order]))
-  let pick = 0
-  let unfilled = 0
-  for (const order of open) {
-    for (const line of byKey.get(order.key)?.lines ?? []) {
-      pick += pickOf(line)
-      if (lineReason(order, line) !== 'resolved') unfilled += line.outstanding
-    }
-  }
-  return <HeadlineStats values={[owed, buyers, pick, unfilled]} />
+  const { toPick, notInBoxes } = totalCopies(copiesBySku(open, byKey))
+  return <HeadlineStats values={[owed, buyers, toPick, notInBoxes]} />
 }
 
 /** The ledger has no record of this pull — it was already reversed some other way, never a
@@ -3524,6 +3515,12 @@ function PullStage({
   const kept = (group: BuyerGroup) => groupPullable(group) || pinned.has(group.key)
   const passesPullable = (group: BuyerGroup) => !hideUnpullable || kept(group)
   const passesHide = (group: BuyerGroup) => passesHideUnknown(group, hideUnknown, answers) && passesPullable(group)
+  /* A shortage two buyers share is neither buyer's own, so their pills stay as they are. "Partly picked" still lists
+     them: Home counts their orders (`missingCopies`), and its press opens this list. */
+  const sharedShort = useMemo(() => {
+    const open = allGroups.flatMap((group) => group.open)
+    return new Set(openOrdersWanting(open, answers, copiesBySku(open, answers), 'shared'))
+  }, [allGroups, answers])
   /* SEVERAL PICKS, ONE FACET (owner's ruling 2026-09-28, D270): a group passes when it matches ANY
      picked value. "Done" is read against the closed groups, every other value against the open
      ones, so Done plus another pick is the union of both sets. */
@@ -3535,7 +3532,7 @@ function PullStage({
         : inOpenBase(group) &&
         (value === FLAGGED_FACET || value === NONE_LEFT_FACET
           ? groupFacetCopies(group, answers, value).copies > 0
-          : statusByGroup.get(group.key) === value)
+          : statusByGroup.get(group.key) === value || (value === 'short' && group.open.some((order) => sharedShort.has(order.key))))
   const passesShow = (group: BuyerGroup) => shows.length === 0 || shows.some((value) => matchesShow(group, value))
 
   /* THE DRAWERS SORT REUSES THE WALK PLANNER'S OWN SOLVE (`D296`), never a second
@@ -3861,20 +3858,12 @@ function PullStage({
     const out = new Map<string, number>()
     const shipped = new Map<string, number>()
     for (const key of shownKeys) {
-      // A stood-down line owes zero on the walk (`pipeline/walkplan.py:demand`'s own filter,
-      // D037) — `ResolvedLine.owed` does not know this, so it is read here off the same
-      // `OrderLineProgress.closed_at` the ledger stores. `!= null` (loose) rather than
-      // `!== null`: `undefined !== null` reads true for a wire that omitted the key, so every
-      // line would look stood down. The server always sends it
-      // (`server/capture_server.py:_order_progress`); the loose compare is a second, cheaper
-      // line of defence should that regress.
-      const closedSkus = new Set(
-        (ordersByKey.get(key)?.progress ?? []).filter((row) => row.closed_at != null).map((row) => row.sku),
-      )
-      for (const line of answers.get(key)?.lines ?? []) {
-        if (closedSkus.has(line.sku)) continue
+      const order = ordersByKey.get(key)
+      if (order === undefined) continue
+      // A stood-down line owes zero on the walk (D037), which `ResolvedLine.owed` does not know.
+      for (const line of liveLinesOf(order, answers)) {
         out.set(line.sku, (out.get(line.sku) ?? 0) + line.owed)
-        if (ordersByKey.get(key)?.open === false) shipped.set(line.sku, (shipped.get(line.sku) ?? 0) + line.owed)
+        if (!order.open) shipped.set(line.sku, (shipped.get(line.sku) ?? 0) + line.owed)
       }
     }
     return [out, shipped] as const
@@ -3886,10 +3875,12 @@ function PullStage({
   const walkedGroups = allGroups.filter(
     (group) => group.key === shownKey || shownTicked.has(group.key),
   )
-  /* "Not in boxes" is said of open orders alone (D63): a shipped order's unmarked cards are walked
-     where they are in boxes, and are never called missing. */
+  /* WHAT THE WALK STILL WANTS, per SKU over the walked orders. "To pick" and "not in boxes" are said of open
+     orders alone (D63): a shipped order's unmarked cards are walked where they are in boxes, said apart and never
+     called missing. The head, the chip, the strip and the missing list all count from this one answer. */
+  const walkedCounts = copiesBySku([...shownKeys].flatMap((key) => ordersByKey.get(key) ?? []), answers)
   const openShownKeys = new Set([...shownKeys].filter((key) => ordersByKey.get(key)?.open === true))
-  const missing = missingCards(openShownKeys, walkedGroups, answers, walkedGroups.length > 1)
+  const missing = missingCards(walkedCounts, shownKeys, walkedGroups, answers, walkedGroups.length > 1)
   const latePictures = useLatePictures(missing)
 
   /* THE SKIP LINK'S LANDING SPOT (interaction review, "32 tab stops"). A Tab-only pass has to
@@ -4199,17 +4190,7 @@ function PullStage({
 
   /* ---------------------------------------------------------------------- the walk */
 
-  /* WHAT THE WALK STILL WANTS. `owedBySku` is the "of N" on every walk row. The count in the head
-     is over the open orders only (D63): a shipped order is walked and never added to it. */
-  const cardsToPull = [...shownKeys].reduce(
-    (sum, key) =>
-      ordersByKey.get(key)?.open !== true ? sum : sum + (answers.get(key)?.lines ?? []).reduce((s, line) => s + pickOf(line), 0),
-    0,
-  )
-
-  /* The strip's closing count: the copies the walked orders want that no box holds. */
-  let notInBoxes = 0
-  for (const key of openShownKeys) for (const line of answers.get(key)?.lines ?? []) notInBoxes += Math.max(0, line.outstanding)
+  const { toPick: cardsToPull, notInBoxes, shipped: onShipped } = totalCopies(walkedCounts)
 
   /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
      moves nothing. No sections: large in the card pane (in the walk column where the pane is hidden).
@@ -4226,15 +4207,14 @@ function PullStage({
   /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue.
      Read off the walked orders, never the walked buyers: the buyer on show may walk none. */
   const saysToPick = shownKeys.size === 0 || openShownKeys.size > 0
-  const onShipped = shippedToPick(
-    [...shownKeys].flatMap((key) => ordersByKey.get(key) ?? []),
-    answers,
-  )
+  /* THE PLAN IS OUT AND NO ORDER IS HELD (an undo reopens a finished walk): there is nothing to count yet, and
+     "0 buyers" or "0 cards" would be untrue. */
+  const unread = walk.pending && shownKeys.size === 0
 
   /* A finished walk of several buyers has no one buyer to head it, and no count worth saying. */
   const walkHead =
     walkedGroups.length > 1 ? (
-      walkDone ? null : (
+      walkDone || unread ? null : (
         <div className="orders-walk-crowd">
           <h2 className="orders-walk-title">{countOf(openBuyers, 'buyer')}</h2>
           {saysToPick ? (
@@ -4304,6 +4284,7 @@ function PullStage({
             owedBySku={owedBySku}
             shippedBySku={shippedBySku}
             showBuyers={walkedGroups.length > 1}
+            chosen={[String(shownKey), ...shownTicked].join(' ')}
             onPick={openCardSheet}
             folded={foldedSections}
             onToggleSection={toggleSection}
@@ -4320,13 +4301,21 @@ function PullStage({
      a width read here. */
   const nextRow = walk.rows.find((row) => row.take.wanted > 0 && !walk.soldKeys.has(row.copy.key)) ?? null
 
+  const chipWho = shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup)
+  const severalWho = unread ? 'Reading the walk' : countOf(openBuyers, 'buyer')
+  /* A finished walk says how it finished, and counts nothing. No next place beside nothing to pick: a row can still
+     hold a spare copy of a card whose picks are done. */
   const chipWords =
-    walkedGroups.length > 1 && doneSay !== null
-      ? [doneSay]
+    doneSay !== null
+      ? walkedGroups.length > 1
+        ? [doneSay]
+        : [chipWho, doneSay]
       : [
-          walkedGroups.length > 1 ? countOf(openBuyers, 'buyer') : shownGroup === null ? 'Choose a buyer' : buyerLabel(shownGroup),
-          ...(saysToPick ? [`${countOf(cardsToPull, 'card')} to pick`] : []),
-          ...(nextRow === null || nextRow.copy.place.label === null ? [] : [`next: ${sayPlace(nextRow.copy.place.label)}`]),
+          walkedGroups.length > 1 ? severalWho : chipWho,
+          ...(saysToPick && !unread ? [`${countOf(cardsToPull, 'card')} to pick`] : []),
+          ...(nextRow === null || nextRow.copy.place.label === null || (saysToPick && cardsToPull === 0)
+            ? []
+            : [`next: ${sayPlace(nextRow.copy.place.label)}`]),
         ]
 
   return (
@@ -4620,35 +4609,19 @@ function buyerDoneSay(orders: BuyerGroup['orders']): string {
 }
 
 /** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the open orders
- *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled: per line, what it owes less what is
- *  on hand (`outstanding`), so owed less short is the cards in the walk. `sold` counts every
- *  order the buyer has, open or done. */
+ *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled (`copiesBySku`), so owed
+ *  less short is the cards in the walk. `sold` counts every order the buyer has, open or done. */
 function figuresOf(
   group: BuyerGroup,
   answers: ReadonlyMap<string, ResolvedOrder>,
 ): { owed: number; sold: number; short: number; shipped: number | null } {
   const owed = openCopiesOwed(group.orders)
-  let short = 0
-  for (const order of group.open) {
-    for (const line of answers.get(order.key)?.lines ?? []) short += line.outstanding
-  }
   const sold = group.orders.reduce((sum, order) => sum + order.recorded, 0)
-  /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
   const walkable = walkableOf(group)
+  const counts = totalCopies(copiesBySku([...group.open, ...walkable.filter((order) => !order.open)], answers))
+  /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
   const mixed = group.open.length > 0 && walkable.some((order) => !order.open)
-  return { owed, sold, short: Math.min(short, owed), shipped: mixed ? shippedToPick(walkable, answers) : null }
-}
-
-/** The cards in boxes that shipped orders have not marked sold. The walk lists them beside the open
- *  orders' picks, so they are said apart and never added to "to pick" (D63, D212). */
-function shippedToPick(orders: readonly OrderRow[], answers: ReadonlyMap<string, ResolvedOrder>): number {
-  let count = 0
-  for (const order of orders) {
-    if (order.open) continue
-    const closed = new Set(order.progress.filter((row) => row.closed_at != null).map((row) => row.sku))
-    for (const line of answers.get(order.key)?.lines ?? []) if (!closed.has(line.sku)) count += pickOf(line)
-  }
-  return count
+  return { owed, sold, short: Math.min(counts.notInBoxes, owed), shipped: mixed ? counts.shipped : null }
 }
 
 /** What "Needs a look" is about, in words (UX-200, review finding 1 and 5). "1 card not in
@@ -4659,8 +4632,8 @@ function shippedToPick(orders: readonly OrderRow[], answers: ReadonlyMap<string,
  *
  *  COUNTED IN `outstanding`, NEVER `owed` (the fix): `owed` is what the ORDER still wants,
  *  which overstates a `short` line by the copies already recorded against it. `outstanding`
- *  is what the resolver could not offer, the same unit `verdictOf`'s breakdown and
- *  `figuresOf`'s `short` both use, so this chip's own number never disagrees with either.
+ *  is what the resolver could not offer that line. What only the lines together are short of is added from
+ *  `copiesBySku`, the rule `figuresOf`'s `short` counts by.
  *
  *  THE PRINTED NUMBER IS THE FULL TOTAL, NEVER ONLY THE LOUDEST REASON. The old version
  *  picked the top reason and reported ONLY its count, so a buyer short on 7 "none left" and
@@ -4677,7 +4650,8 @@ function lookWords(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder
     short: 'short',
     not_a_single: 'flagged',
   }
-  const tally = new Map<string, number>()
+  /* What the buyer's orders are short of only together is `short`, as the line reason of that name. */
+  const tally = new Map<string, number>([['short', totalCopies(copiesBySku(group.open, answers)).shared]])
   for (const order of statusOrdersOf(group)) {
     for (const line of answers.get(order.key)?.lines ?? []) {
       const said = words[lineReason(order, line)]

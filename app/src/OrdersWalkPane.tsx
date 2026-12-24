@@ -28,6 +28,7 @@ import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, Queued
 import { dismissToast, toast } from './kit/toast'
 import { placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel } from './orderView'
+import { ownsAWalkableBody, shippedShareOf } from './orderBuyers'
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
@@ -984,8 +985,70 @@ const drawnAs = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.
 
 /* ------------------------------------------------------------------------ the walk, as a hook */
 
-/** A plan and the key set it was read for, held as one value so neither can move without the other. */
-type ReadPlan = HeldPlan & { readonly sig: string }
+/** The plan's orders that shipped and still owe copies. `open` alone is false too for an order a sale has just filled. */
+function shippedIn(plan: WalkPlan, ordersByKey: ReadonlyMap<string, OrderRow>): string[] {
+  const keys = plan.stops.flatMap((stop) => stop.takes.flatMap((take) => take.for.map((ref) => ref.key)))
+  return [...new Set(keys)].filter((key) => {
+    const order = ordersByKey.get(key)
+    return order !== undefined && !order.open && ownsAWalkableBody(order)
+  })
+}
+
+/** The copies of each walk row that are for orders already shipped (D63), by take, for every take of a card a shipped
+ *  order wants, 0 included. Open orders take the copies first, in walk order, so a card's last rows carry the share.
+ *  Copies are interchangeable (D212): which row carries it is for display, and says nothing of where a sale is recorded.
+ *  `receipts` are this walk's sales, taken off what is on hand and still owed; a copy gone elsewhere is off what is on
+ *  hand too. A row already picked keeps its figure from `drawn`. */
+function shippedSharesOf(
+  { plan, gone, waived }: HeldPlan,
+  shipped: ReadonlySet<string>,
+  receipts: ReadonlyMap<string, Receipt>,
+  drawn: ReadonlyMap<string, number>,
+): ReadonlyMap<string, number> {
+  const sold = new Set(receipts.keys())
+  const homed = new Set(rowsOf(plan).map((row) => row.copy.key))
+  const bySku = new Map<string, { takes: { takeKey: string; take: WalkPlanTake }[]; owed: Map<string, number> }>()
+  for (const stop of plan.stops) {
+    for (const take of stop.takes) {
+      const held = bySku.get(take.sku) ?? { takes: [], owed: new Map<string, number>() }
+      held.takes.push({ takeKey: rowKeyOf(stop.key, take.sku), take })
+      for (const ref of take.for) held.owed.set(ref.key, ref.owed)
+      bySku.set(take.sku, held)
+    }
+  }
+  const out = new Map<string, number>()
+  for (const [sku, { takes, owed }] of bySku) {
+    const waiting = unansweredOf(receipts, sku)
+    let openOwed = 0
+    let shippedOwed = 0
+    for (const [key, count] of owed) {
+      const still = Math.max(0, count - (waiting.get(key) ?? 0))
+      if (shipped.has(key)) shippedOwed += still
+      else openOwed += still
+    }
+    if (shippedOwed === 0 && !takes.some(({ takeKey }) => drawn.has(takeKey))) continue
+    const onHand = takes[0]!.take.copies.filter((copy) => !sold.has(copy.key) && !gone.has(copy.key)).length
+    let left = shippedShareOf(shippedOwed, onHand, openOwed)
+    for (const { takeKey, take } of takes.reverse()) {
+      const room = Math.max(0, take.wanted - soldAgainstOf(take, sold, homed) - (waived.get(takeKey) ?? 0))
+      const share = Math.min(left, room)
+      out.set(takeKey, room === 0 && take.wanted > 0 ? (drawn.get(takeKey) ?? 0) : share)
+      left -= share
+    }
+  }
+  return out
+}
+
+const NO_SHARES: ReadonlyMap<string, number> = new Map()
+
+/** A plan and the key set it was read for, held as one value so neither can move without the other. `shares` is
+ *  `shippedSharesOf` the plan with the orders in `shipped`: it is worked when a plan is read and when an order in it
+ *  ships. A sale's answer patches the plan and leaves the rows' words as drawn. */
+type ReadPlan = HeldPlan & {
+  readonly sig: string
+  readonly shipped: ReadonlySet<string>
+  readonly shares: ReadonlyMap<string, number>
+}
 
 /** THE WALK, OVER THE UNION `#/orders`' rail hands it — the selected order plus every ticked
  *  one, re-solved every time that set changes (§13: "each tick re-plans"). There is no frozen
@@ -1022,6 +1085,8 @@ export function useOrderWalk({
      last set each order's owed figure, so a plan read issued before that answer never overwrites it. */
   const planNow = useRef<ReadPlan | null>(read)
   planNow.current = read
+  const ordersNow = useRef(ordersByKey)
+  ordersNow.current = ordersByKey
   const writes = useRef(0)
   const answeredAt = useRef(new Map<string, number>())
   const [loading, setLoading] = useState(false)
@@ -1100,7 +1165,10 @@ export function useOrderWalk({
       if (back.length > 0) commitReceipts(standing)
       /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
       if (!same || drawnAs(next) !== drawnAs(held)) {
-        planNow.current = { sig, ...next }
+        const shipped = new Set(shippedIn(next.plan, ordersNow.current))
+        /* The same key set keeps its rows, so a picked one keeps its words. */
+        const drawn = same ? held.shares : NO_SHARES
+        planNow.current = { sig, ...next, shipped, shares: shippedSharesOf(next, shipped, receiptsRef.current, drawn) }
         setRead(planNow.current)
       }
     }
@@ -1260,6 +1328,14 @@ export function useOrderWalk({
   const soldKeys = useMemo(() => new Set([...pickedKeys, ...gone]), [pickedKeys, gone])
   const sections = useMemo(() => sectionsOf(plan, rows, soldKeys), [plan, rows, soldKeys])
   const homedKeys = useMemo(() => new Set(rows.map((row) => row.copy.key)), [rows])
+
+  /* AN ORDER THAT SHIPS WHILE ITS WALK IS UP changes no key and no plan, so the rows' shares are worked again here:
+     no card goes into its parcel unsaid (D63). Only a newly shipped order does it. */
+  const newlyShipped = read === null ? [] : shippedIn(read.plan, ordersByKey).filter((key) => !read.shipped.has(key))
+  if (read !== null && newlyShipped.length > 0) {
+    const shipped = new Set([...read.shipped, ...newlyShipped])
+    setRead({ ...read, shipped, shares: shippedSharesOf(read, shipped, receipts, read.shares) })
+  }
 
   /* A COPY SOLD THIS WALK KEEPS ITS REAL CARD. `Orders.tsx` refills `readCards` after every
      write from a route that leaves sold cards out (so they stay unpickable), which would drop
@@ -1566,6 +1642,7 @@ export function useOrderWalk({
     retry: () => setAttempt((n) => n + 1),
     retrying: loading && failure !== null && keysSig === settledSig,
     plan,
+    shippedShares: read?.shares ?? NO_SHARES,
     rows,
     sections,
     current,
@@ -1731,6 +1808,11 @@ export function takeBuyers(take: WalkPlanTake): string {
   return names.join(', ')
 }
 
+/** The printed card a take is one condition of, or null for a card with no name to match it by. */
+function cardOf(take: WalkPlanTake): string | null {
+  return take.name === null ? null : JSON.stringify([take.name, take.set, take.number_display])
+}
+
 /** The head of one group in the walk list: it folds the group and says how many it holds. */
 export function WalkGroupHead({
   parts,
@@ -1828,8 +1910,11 @@ export function WalkList({
   folded,
   onToggleSection,
   emptySays,
+  chosen,
 }: {
   readonly walk: OrderWalk
+  /** Who the person chose to walk. A row keeps the lines it has drawn until this changes: a sale is not a choice. */
+  readonly chosen: string
   /** The one sentence for a walk with no section, where the caller has a truer one. */
   readonly emptySays?: string | undefined
   /** Section keys folded to their header (the owner's fold press, held by `Orders.tsx`). */
@@ -1874,6 +1959,20 @@ export function WalkList({
     wasHiding.current = hideSold
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `walk` is a new object each render; these are what it reads here.
   }, [hideSold, walk.keysSig, walk.sections, walk.pickedKeys, walk.homedKeys, walk.waived])
+
+  /* THE ROOM IS HELD BY CARD (D313). A card a shipped order wants keeps the share line on every row, unseen where the
+     share is 0, and a card in two conditions keeps saying which, though a new plan has sold one of them out. */
+  const heldLines = useRef({ chosen, shipped: new Set<string>(), twoConditions: new Set<string>() })
+  if (heldLines.current.chosen !== chosen) heldLines.current = { chosen, shipped: new Set(), twoConditions: new Set() }
+  const conditions = new Map<string, Set<string>>()
+  for (const line of allTakeLinesOf(walk.sections)) {
+    if (walk.shippedShares.has(line.takeKey)) heldLines.current.shipped.add(line.take.sku)
+    const card = cardOf(line.take)
+    if (card === null || line.take.condition === null) continue
+    const seen = conditions.get(card) ?? new Set<string>()
+    conditions.set(card, seen.add(line.take.condition))
+  }
+  for (const [card, seen] of conditions) if (seen.size > 1) heldLines.current.twoConditions.add(card)
 
   if (walk.loading && walk.plan === null && walk.failure === null) {
     return (
@@ -1931,6 +2030,9 @@ export function WalkList({
                   slotRoom.current.set(roomKey, room)
                 }
                 const next = line.rows.find((row) => !walk.soldKeys.has(row.copy.key)) ?? line.rows[0]
+                const card = cardOf(line.take)
+                const sayCondition = card !== null && heldLines.current.twoConditions.has(card)
+                const shipped = walk.shippedShares.get(line.takeKey) ?? 0
                 return (
                   <li className={done ? 'orders-walk-line is-done' : 'orders-walk-line'} key={line.takeKey} data-take-key={line.takeKey}>
                     <button
@@ -1980,6 +2082,10 @@ export function WalkList({
                         )}
                       </span>
                       {showBuyers ? <span className="orders-walk-for">{takeBuyers(line.take)}</span> : null}
+                      {sayCondition ? <span className="orders-walk-condition">{line.take.condition}</span> : null}
+                      {heldLines.current.shipped.has(line.take.sku) ? (
+                        <span className={shipped > 0 ? 'orders-walk-shipped' : 'orders-walk-shipped is-held'}>{shipped || 1} on shipped orders</span>
+                      ) : null}
                     </button>
                   </li>
                 )
