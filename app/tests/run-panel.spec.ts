@@ -1,8 +1,8 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
+import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
 import { expectOneStagger } from './staggerCheck'
@@ -10,6 +10,7 @@ import { afterPaint, settleMotion } from './motionSettled'
 import { boxTitle } from '../src/kit/dataRules'
 import { readAfterPost, recordSent } from './wireOrder'
 import { setViewport } from './phoneSwitch'
+import { expectPressesReach } from './noticePresses'
 
 /* THE PIPELINE IS REACHABLE FROM A SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -123,6 +124,49 @@ function inventoryPayload() {
         retire_reason: null,
         run: null,
       },
+    },
+  }
+}
+
+/** A 1x1 GIF, standing in for the sent bytes. The assertions here are about GEOMETRY and
+ *  about which reading was asked for, never about what a photograph looks like — so the
+ *  smallest decodable image is the honest fixture, and a real JPEG would be a large constant
+ *  nothing reads. It differs per reading so a case can assert the picture CHANGED. */
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+
+/** What `POST /pipeline/crop-preview` answers, in the shape the route really returns.
+ *
+ *  ONE CARD, WALKED BY `offset`. `rect` is in the ORIGINAL frame's pixels and the screen turns
+ *  it into percentages, so the numbers here are chosen to divide cleanly: 216/2160 is 10%, and
+ *  1728/2160 is 80%. An assertion that reads the rendered `left` back out is then checking the
+ *  mapping rather than restating a magic string.
+ *
+ *  `band_absent` is the registry's refusal, and it has a fixture because it is a real state
+ *  this route shipped without: `pipeline/games.py` holds which bands a game claims and only
+ *  `pokemon` claims a number band, so a Riftbound card gets a cut and no strip. */
+function cropPreviewPayload(crop: boolean, maxEdge: number, offset: number, game = 'pokemon') {
+  const claimsBand = game === 'pokemon'
+  return {
+    scope: { box: 9, whole_box: true, cards: null },
+    capture_dir: '/tmp/captures/cards/box9',
+    crop,
+    max_edge: maxEdge,
+    total: 543,
+    offset,
+    sample: {
+      box: 9,
+      index: offset + 1,
+      game,
+      frame: [2160, 3840],
+      sent: crop ? [859, maxEdge] : [882, maxEdge],
+      rect: crop ? [216, 384, 1944, 3456] : null,
+      method: 'edges',
+      sent_image: `${PIXEL}#${crop ? 'crop' : 'whole'}-${maxEdge}`,
+      band_rect: claimsBand ? [59, 931, 800, 1117] : null,
+      band_px: claimsBand ? (crop ? [741, 186] : [704, 177]) : null,
+      band_absent: claimsBand
+        ? null
+        : `\`${game}\` claims no number band. \`geometry/crop.py\`'s bands are fractions measured on a Pokemon card.`,
     },
   }
 }
@@ -2249,6 +2293,40 @@ for (const refusal of [
     /* An expired sign-in draws Use Chrome's Sign-in beside the refusal (`app/src/SignIn.tsx`); no other refusal does. */
     await expect(page.locator('.run-result-refused button')).toHaveCount(refusal.code === 'tcg_session_expired' ? 1 : 0)
     await expect(page.getByRole('button', { name: /Fetch anyway/ })).toHaveCount(0)
+
+    if (refusal.code !== 'tcg_session_expired') return
+    /* Outside the Add Orders sheet the notice holds the only press, so a profile choice keeps it. The choice also wraps
+       inside its notice at 820, so no press is cut. */
+    await setViewport(page, { width: 820, height: 1180 })
+    const notice = page.locator('.run-result-refused')
+    for (const [what, profiles] of [
+      ['one profile', [{ label: 'Personal (Profile 2)', folder: 'Profile 2' }]],
+      [
+        'two profiles of one name',
+        [
+          { label: 'Work (Profile 4)', folder: 'Profile 4' },
+          { label: 'Work (Profile 5)', folder: 'Profile 5' },
+        ],
+      ],
+    ] as const) {
+      await page.route(/\/session\/save$/, (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'needs_profile', message: 'Choose the Chrome profile of the store.', data: { state: 'profiles', profiles } } }),
+        }),
+      )
+      await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+      await expect(notice.getByRole('button', { name: profiles[0].label, exact: true }), `${what}: the choice is offered`).toBeVisible()
+      await expect.soft(notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }), 'the choice keeps Use Chrome’s Sign-in').toBeVisible()
+      await expect.soft(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
+      await expectPressesReach(
+        page,
+        notice.locator('.bn-notice'),
+        [...profiles.map((one) => one.label), /Use Chrome.s Sign-in/i, 'Use a Copied Header'],
+        `${what} at 820`,
+      )
+    }
   })
 }
 
@@ -3219,6 +3297,18 @@ test('a failed poll elsewhere flips the offline banner before the next status ch
  * asserted by its OWN words, never by a substring of a stub's `log`/`reason` value.
  */
 
+/** A request that fails: `lost` is a reply that never arrives, a number is the server's error status. */
+type Fault = { readonly fault: 'lost' | number }
+
+async function answerFault(route: Route, { fault }: Fault): Promise<void> {
+  if (fault === 'lost') return route.abort('connectionreset')
+  await route.fulfill({
+    status: fault,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: { code: fault < 500 ? 'run_busy' : 'internal', message: 'The server said no.' } }),
+  })
+}
+
 async function rescueStub(page: Page, wire: Wire[], answers: unknown[], holdWrite?: Promise<void>): Promise<void> {
   let call = 0
   await page.route(/\/pipeline\/runs\/[^/]+\/rescue$/, async (route) => {
@@ -3227,7 +3317,93 @@ async function rescueStub(page: Page, wire: Wire[], answers: unknown[], holdWrit
     const answer = answers[Math.min(call, answers.length - 1)]
     call += 1
     if (holdWrite !== undefined && (body as { write?: boolean }).write === true) await holdWrite
+    if (typeof answer === 'object' && answer !== null && 'fault' in answer) return answerFault(route, answer as Fault)
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
+  })
+}
+
+/** What a free check of the deleted drawer's run answers when two of its cards are in Box 3. */
+const RESCUE_CHECK = {
+  ok: true,
+  exit_code: 0,
+  wrote: false,
+  run: '2026-08-24-box9-01',
+  reason: null,
+  counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+  destination: { box: 3, box_name: 'RB Epics' },
+  already_rescued: null,
+  new_run: null,
+  log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+}
+
+/* WHAT THE SHEET SAYS AFTER A WRITE THAT FAILED. A refusal wrote nothing. A lost reply or a 500 may have
+   written, so the sheet does not say that nothing was, and a second press finds the run. */
+for (const failed of [
+  { how: 'a lost reply', fault: 'lost' as const, mayHaveWritten: true },
+  { how: 'a 500', fault: 500, mayHaveWritten: true },
+  { how: 'a 409', fault: 409, mayHaveWritten: false },
+]) {
+  test(`rebind: after ${failed.how}, the notice says only what is known about the write`, async ({ page }) => {
+    const wire: Wire[] = []
+    await open(page, { detail: { box_former: true, box_bid: 1 } })
+    await rescueStub(page, wire, [RESCUE_CHECK, { fault: failed.fault }, { ...RESCUE_CHECK, already_rescued: 'box3-rescue-01' }])
+    await openRun(page)
+    await page.getByRole('button', { name: 'Rebind' }).click()
+
+    const sheet = page.locator('.rescue-sheet')
+    const rebind = sheet.getByRole('button', { name: 'Rebind these cards' })
+    await rebind.click()
+    const notice = sheet.locator('.bn-notice')
+    if (!failed.mayHaveWritten) {
+      await expect(notice, 'a refused write is not said to have written nothing').toContainText(
+        'The rebind did not run, and nothing was written',
+      )
+      return
+    }
+    await expect(notice).toBeVisible()
+    await expect.soft(notice, 'a write with no answer is said to have written nothing').not.toContainText('nothing was written')
+    await expect.soft(notice).toContainText('The store did not confirm the rebind')
+    await rebind.click()
+    await expect(sheet.getByText(/Already rebound —/), 'the second press does not find the run that was written').toBeVisible()
+  })
+}
+
+/* The free check writes nothing and knows nothing of an earlier rebind, which may have landed. */
+test('rebind: a check that fails says the check did not run, and nothing about a rebind', async ({ page }) => {
+  const wire: Wire[] = []
+  await open(page, { detail: { box_former: true, box_bid: 1 } })
+  await rescueStub(page, wire, [{ fault: 500 }])
+  await openRun(page)
+  await page.getByRole('button', { name: 'Rebind' }).click()
+
+  const notice = page.locator('.rescue-sheet .bn-notice')
+  await expect(notice).toBeVisible()
+  await expect.soft(notice, 'a failed check speaks of a rebind that did not run').not.toContainText(/rebind did not run|nothing was written/)
+  await expect(notice).toContainText('The check did not run')
+})
+
+/* THE SAME FOR A RELEASE: only a refusal says that the claim was not released. */
+for (const failed of [
+  { how: 'a lost reply', fault: 'lost' as const, mayHaveReleased: true },
+  { how: 'a 500', fault: 500, mayHaveReleased: true },
+  { how: 'a 409', fault: 409, mayHaveReleased: false },
+]) {
+  test(`release: after ${failed.how}, the toast says only what is known about the claim`, async ({ page }) => {
+    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
+    await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => answerFault(route, { fault: failed.fault }))
+    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+
+    const said = page.locator('.bn-toast')
+    if (!failed.mayHaveReleased) {
+      await expect(said, 'a refused release is not said to be refused').toContainText('That claim was not released')
+      return
+    }
+    await expect(said).toBeVisible()
+    await expect.soft(said, 'a release with no answer is said not to have happened').not.toContainText(
+      /was not released|nothing was written/,
+    )
+    await expect(said).toContainText('The store did not confirm the release')
   })
 }
 
