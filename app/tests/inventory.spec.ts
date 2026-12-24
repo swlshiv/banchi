@@ -1219,7 +1219,7 @@ async function open(
             confidence: null,
             reason: 'no_catalog_row',
             candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString(),
+            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
             market: null,
             cleared_by_human: false,
           },
@@ -5806,8 +5806,30 @@ test('D271 — a search that finds nothing offers the near name, and pressing it
   await expect(page.getByText(/^Nothing matches/)).toHaveCount(0)
 })
 
-test('UX-244 — one copy moves to another box from its own row, and the receipt names the section (D300)', async ({ page }) => {
-  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+/* A CARD THE PIPELINE HAS NOT READ has no search answer, so its page builds the copy itself. That copy
+   must carry the `cid` as well: the server refuses a move that names no card (D172). */
+const UNREAD: Cards = {
+  ...CARDS,
+  '2/2': card({ index: 2, state: 'captured', name: null, sku: null, section: 1, sectionStart: 1, sectionEnd: 3, cid: 'unread-cid' }),
+}
+
+for (const move244 of [
+  {
+    title: 'UX-244 — one copy moves to another box from its own row, and the receipt names the section (D300)',
+    store: ACROSS,
+    route: '/#/inventory?box=2',
+    path: '/inventory/2/1/move',
+    body: { to_box: 7, section: '1' },
+  },
+  {
+    title: 'UX-244 — an unread card moves from its card page, and the request carries its cid (D172)',
+    store: { cards: UNREAD, search: (query: string) => searchAnswer(query, UNREAD) },
+    route: '/#/inventory?box=2&card=unread-cid',
+    path: '/inventory/2/2/move',
+    body: { to_box: 7, section: '1', cid: 'unread-cid' },
+  },
+]) test(move244.title, async ({ page }) => {
+  await open(page, TWO_BOXES, move244.store, () => PRICING, SALE, { route: move244.route })
   const sent: { path: string; body: unknown }[] = []
   await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
     const url = new URL(route.request().url())
@@ -5851,8 +5873,8 @@ test('UX-244 — one copy moves to another box from its own row, and the receipt
 
   await expect(page.locator('.bn-toast')).toContainText('ME01 spares, Section 1')
   expect(sent).toHaveLength(1)
-  expect(sent[0]?.path).toBe('/inventory/2/1/move')
-  expect(sent[0]?.body).toMatchObject({ to_box: 7, section: '1' })
+  expect(sent[0]?.path).toBe(move244.path)
+  expect(sent[0]?.body).toMatchObject(move244.body)
 })
 
 test('UX-244 — a stale section on Move re-opens the pick with one plain sentence (D300)', async ({
@@ -10877,6 +10899,44 @@ test('selling the claimed copy moves the held-for-order mark to its replacement 
   await expect(copyRow(page, CARD_1).locator('.card-locations-claim'), 'the sold copy is still held for the order').toHaveCount(0)
 })
 
+/* HOW LONG A CARD HAS WAITED, IN CALENDAR DAYS. The server sends `first_seen` as a bare US Central day, so the pane says
+   that day, the one Review says, and never counts hours from it. */
+for (const [when, at, queuedOn, says, never] of [
+  ['8 PM on the day it was queued, winter', '2026-12-22T20:00:00-06:00', '2026-12-22', /today|Dec 22/i, /hour|minute|just now|yesterday|Dec 21|Dec 23/i],
+  ['8 PM on the day it was queued, summer', '2026-06-23T20:00:00-05:00', '2026-06-23', /today|Jun 23/i, /hour|minute|just now|yesterday|Jun 22|Jun 24/i],
+  ['12:01 AM the next day, winter', '2026-12-23T00:01:00-06:00', '2026-12-22', /yesterday|\b1 day\b|Dec 22/i, /hour|minute|just now|today|Dec 21|Dec 23/i],
+  ['12:01 AM the next day, summer', '2026-06-24T00:01:00-05:00', '2026-06-23', /yesterday|\b1 day\b|Jun 23/i, /hour|minute|just now|today|Jun 22|Jun 24/i],
+  ['a week later', '2026-12-09T09:00:00-06:00', '2026-12-01', /Dec 1\b/, /hour|minute|Nov 30/i],
+] as const) {
+  test(`a queued card says the day it has waited since, at ${when}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(at))
+    await open(page)
+    await page.route(/\/queues$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          review: [
+            {
+              position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
+              read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
+              confidence: null, reason: 'no_catalog_row', candidates: [],
+              first_seen: queuedOn, market: null, cleared_by_human: false,
+            },
+          ],
+          parked: [],
+        }),
+      }),
+    )
+    await page.reload()
+    await expandAll(page)
+    const pane = page.locator('.browse-queued')
+    await expect(pane).toContainText('Waiting in the review queue')
+    await expect(pane, `queued ${queuedOn}, read at ${at}`).toContainText(says)
+    await expect(pane, `queued ${queuedOn}, read at ${at}`).not.toContainText(never)
+  })
+}
+
 test('a sold card loses its review badge and its pane question without a reload', async ({ page }) => {
   /* A SALE NO LONGER RE-READS `/queues`, and the server's `owed_entries` drops a sold card from it. So the screen must
      stop drawing the badge (`queuedKeys`) and the pane's question (`openQuestion`) for the copy it just sold. This
@@ -10892,7 +10952,7 @@ test('a sold card loses its review badge and its pane question without a reload'
             position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
             read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
             confidence: null, reason: 'no_catalog_row', candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString(), market: null, cleared_by_human: false,
+            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), market: null, cleared_by_human: false,
           },
         ]
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review, parked: [] }) })

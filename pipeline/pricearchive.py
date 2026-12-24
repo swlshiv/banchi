@@ -59,7 +59,8 @@ D222):
      not `pipeline/pricehistory.py:Blocked`'s authorization message, which this pass has
      already disproved by the time it fires. `measured_pace` turns a real, measured count
      of requests-before-block into the next pace, never a guessed number; `load_pace` and
-     `save_pace` carry that measurement from one press to the next.
+     `save_pace` carry that measurement from one press to the next, and `eased_pace` brings
+     it back down after a clean pass.
 """
 
 from __future__ import annotations
@@ -83,12 +84,23 @@ from store.session import Store
 # below is what answers "how fast", this only answers "how much unwritten work at once".
 CHUNK_SKUS = 20
 
+# A failed batch (the text of `cli/cmd_pricearchive.py` says what one is) with no lost call stops
+# the pass only when this many come in a row. One or two can be products that fail every night,
+# sorted to the front as owed, with SKUs behind them that still answer. A failed batch with a lost
+# call stops the pass at once.
+REFUSED_BATCHES_TO_STOP = 3
+
 # At most this many catalog-only SKUs (`rows_from_store(include_catalog=True)`) join one pass.
 # The whole Riftbound catalog is thousands of SKUs and each costs a request per range, so
 # an unbounded tail would let one nightly refresh run for hours while it holds the refresh
 # lock. The tail is ordered stalest first, so the cap rotates through the whole catalog
 # across nights: never-asked SKUs first, then the longest unasked or unread.
 CATALOG_SKUS_PER_PASS = 600
+
+# The attempt stamp of a SKU whose answer is still owed: its call was lost, or its batch was
+# answered nothing. It sorts with the never-asked SKUs, even when a range read before the loss left
+# a new bucket.
+OWED = 0
 
 # How long a SKU's own buckets are trusted fresh enough that a RESUMED SWEEP skips it
 # (D224), NEVER `pipeline/pricehistory.py:HISTORY_TTL_SECONDS` — that
@@ -118,13 +130,22 @@ DEFAULT_COURTESY_DELAY_SECONDS = 0.15
 # never going to get from a constant somebody typed.
 THROTTLE_BACKOFF_FACTOR = 2.0
 
+# The longest the saved delay may grow. `measured_pace` doubles an interval that already holds the
+# last delay, so throttled nights compound. This is over twice the 0.82s that read 4,000 requests
+# with no throttle (D222), and a pass that long still ends in hours, not in a day.
+PACE_CEILING_SECONDS = 2.0
+
+# How a saved delay comes back down (`eased_pace`): after a clean pass that sent this many
+# requests, by this factor. A small step, because the host throttled the naive 0.15s (D222).
+PACE_EASE_AFTER_REQUESTS = 300
+PACE_EASE_FACTOR = 0.9
+
 # What `classify_refusals` writes in place of a 403 that came after a success. A reader of the
 # rewritten text (`cli/archive_review.py:_NETWORK_SIGNATURES`) points at this constant.
 THROTTLE_REWRITE = (
-    "the host answered HTTP 403 after this pass had already read other "
-    "SKUs successfully — a throttle, not an authorization problem. Re-run "
-    "`archive sweep --write` later; it will not re-read what this pass "
-    "already archived."
+    "the host answered HTTP 403 after it had already answered this pass — a "
+    "throttle, not an authorization problem. Re-run `archive sweep --write` "
+    "later; it skips each SKU that has a recent bucket in every range."
 )
 
 
@@ -312,6 +333,11 @@ class UnresolvedLedgerName(ValueError):
     ledger-only subject exactly as it does to a live fetch."""
 
 
+class UnknownLedgerGroup(UnresolvedLedgerName):
+    """No set in the list handed over prefixes the name. It is the one refusal of a name that a
+    saved list, standing in for a list the catalog did not send, can cause."""
+
+
 def _longest_group_prefix(remainder: str, groups: Dict[str, dict]) -> Optional[Tuple[str, str]]:
     """The longest prefix of `remainder` that, followed by `": "`, names a real group in
     `groups` (`pipeline/pricehistory.py:Market.groups`'s own return shape — keyed by
@@ -404,7 +430,7 @@ def parse_ledger_name(name: str, groups: Dict[str, dict]) -> dict:
     line = line.strip()
     match = _longest_group_prefix(remainder, groups)
     if match is None:
-        raise UnresolvedLedgerName(
+        raise UnknownLedgerGroup(
             f"No group tcgcsv lists for {line!r} prefixes {remainder!r} — either the "
             "mirror does not carry that set or this name is not shaped like a real export"
         )
@@ -436,7 +462,9 @@ def _ledger_export_rows(
     BOTH DIRECTIONS, PER `CLAUDE.md`. `refusals` names, by SKU, every one of `skus` that
     could not be resolved and why — no name, a name that does not fit the grammar, or a
     product line/group the catalog mirror does not carry. Never dropped, never resolved on
-    a partial match.
+    a partial match. A set that only a saved list lacks, served because the refresh failed, is
+    not "not carried": the refusal says so and holds that failure's own text, so a lost call
+    there reads as one (`pipeline/pricehistory.py` `lost_call`).
 
     ONE `Market.groups` CALL PER DISTINCT PRODUCT LINE SEEN, NEVER PER SKU — `Market.groups`
     is already a cached, whole-category read; asking it once per line and reusing the
@@ -455,6 +483,8 @@ def _ledger_export_rows(
     rows: Dict[str, dict] = {}
     refusals: Dict[str, str] = {}
     groups_by_line: Dict[str, Optional[Dict[str, dict]]] = {}
+    unanswered: Dict[str, str] = {}  # product line -> the network text its lookup failed with
+    stale: Dict[str, str] = {}  # product line -> why its set list is the saved one
 
     for sku, name in candidates.items():
         if not name:
@@ -474,17 +504,27 @@ def _ledger_export_rows(
                 # the header — this module reads no exception type of
                 # `pipeline/pricehistory.py`, only its message constants)
                 groups_by_line[product_line] = None
-                _ = exc
+                if any(signature in str(exc) for signature in pricehistory.NETWORK_SIGNATURES):
+                    unanswered[product_line] = str(exc)
+            else:
+                stale_why = getattr(market, "groups_stale_why", None)  # a stand-in may have none
+                stale[product_line] = stale_why(category_id) if stale_why else ""
         groups = groups_by_line[product_line]
         if groups is None:
+            why = unanswered.get(product_line)
             refusals[sku] = (
-                f"{product_line!r} could not be resolved against the tcgcsv category list"
+                f"{product_line!r} was not looked up in the tcgcsv category list: {why}" if why
+                else f"{product_line!r} could not be resolved against the tcgcsv category list"
             )
             continue
         try:
             row = parse_ledger_name(name, groups)
         except UnresolvedLedgerName as exc:
-            refusals[sku] = str(exc)
+            why = stale.get(product_line) if isinstance(exc, UnknownLedgerGroup) else ""
+            refusals[sku] = (
+                f"the catalog did not answer with a new set list, and the saved {product_line!r} "
+                f"list does not hold the set of {name!r}: {why}" if why else str(exc)
+            )
             continue
         row[tcgcsv.SKU_COLUMN] = sku
         rows[sku] = row
@@ -630,13 +670,14 @@ def rows_from_store(
     SKU in the store's `skus` table (`merged_export_rows_by_sku`, or `export_rows` when the
     caller has already read it) in a Near Mint string or `Unopened`, so the sweep builds a
     whole-set sold-price history and not only the owner's own names. A `cards` or ledger row
-    always wins over a catalog row. A ledger refusal whose SKU has an included catalog row is
-    no longer a refusal: it is a sold subject built from that row, and ranks by revenue in the
-    head with the other sold SKUs. The head is never capped. Every other catalog SKU forms the
+    always wins over a catalog row. A SOLD SKU whose order line name does not parse is not a
+    refusal when its `skus` row (`export_rows`, read here when the caller passes none) or an
+    archived productId identifies it: it is a subject that ranks by revenue in the head with the
+    other sold SKUs. The head is never capped. Every other catalog SKU forms the
     tail, appended after the head (merging it before `rank_by_revenue` would let a catalog
-    SKU outrank a card the owner holds), STALEST FIRST: a SKU never asked about and with no
-    archived bucket, then by the newest of its bucket `at` across every range and its last
-    attempt in `load_attempts`, SKU as the tiebreak. NEWEST, NOT OLDEST: the archive never
+    SKU outrank a card the owner holds), STALEST FIRST: a SKU whose answer is `OWED`, or never
+    asked about and with no archived bucket, then by the newest of its bucket `at` across every
+    range and its last attempt in `load_attempts`, SKU as the tiebreak. NEWEST, NOT OLDEST: the archive never
     deletes, so a range that stopped answering keeps its old `at` for good and would pin the
     SKU to the front every night. The attempt stamp covers a SKU that answered no bucket or
     was refused: it leaves no `at`, so by buckets alone it would look never-read every night
@@ -664,6 +705,19 @@ def rows_from_store(
         )
         for sku, row in ledger_rows.items():
             unranked.setdefault(sku, row)
+        # A SOLD SKU THE STORE ALREADY IDENTIFIES NEEDS NO NAME PARSE. These are `resolve_by_sku`'s
+        # two trusted tiers: the SKU's own `skus` row, any game and any condition, else an archived
+        # productId, for which a row holding the SKU alone is enough.
+        if ledger_refusals:
+            if export_rows is None:
+                export_rows = merged_export_rows_by_sku(snapshot)
+            for sku in list(ledger_refusals):
+                row = export_rows.get(sku)
+                if row is None and any(b.product_id for b in snapshot.archive.for_sku(sku)):
+                    row = {tcgcsv.SKU_COLUMN: sku}
+                if row is not None:
+                    unranked[sku] = row
+                    del ledger_refusals[sku]
         if refusals is not None:
             refusals.update(ledger_refusals)
         if fallback_rows is not None and card_skus:
@@ -685,11 +739,6 @@ def rows_from_store(
                 == "riftbound"
             ):
                 tail[sku] = row
-        for sku in [sku for sku in ledger_refusals if sku in tail]:
-            unranked[sku] = tail.pop(sku)
-            del ledger_refusals[sku]
-            if refusals is not None:
-                refusals.pop(sku, None)
 
     revenue = revenue_by_sku(snapshot.ledger)
     ranked = {sku: unranked[sku] for sku in rank_by_revenue(unranked.keys(), revenue)}
@@ -699,8 +748,9 @@ def rows_from_store(
             attempts = load_attempts(attempts_file())
 
         def staleness(sku: str) -> Tuple[int, int, str]:
-            newest = max(max(index.get(sku, {}).values(), default=0), attempts.get(sku, 0))
-            return (1, newest, sku) if newest else (0, 0, sku)
+            asked = attempts.get(sku)
+            newest = max(max(index.get(sku, {}).values(), default=0), asked or 0)
+            return (1, newest, sku) if newest and asked != OWED else (0, 0, sku)
 
         for sku in sorted(tail, key=staleness)[:catalog_limit]:
             ranked[sku] = tail[sku]
@@ -736,8 +786,10 @@ def sweep(
     (`D231`, `rows_from_store`'s `fallback_rows` out-parameter).
     `cards` stays the PREFERRED source — this only fires for a SKU `readings_for_rows`
     could not resolve on its first attempt, and only when `fallback_rows` names a
-    different, ledger-derived row for that same SKU to try instead. A SKU with no fallback
-    row, or one whose fallback row ALSO fails to resolve, is still a refusal, named exactly
+    different, ledger-derived row for that same SKU to try instead. A refusal that is about
+    the call (`pricehistory.NETWORK_SIGNATURES`) is not the row's fault, so it is not retried
+    and stays. A retry that reads in part keeps its own refusal beside the reading.
+    A SKU with no fallback row, or one whose fallback row ALSO fails to resolve, is still a refusal, named exactly
     as it would be with no fallback at all — the retry's own reason replaces the first
     attempt's, since it is the one that actually decided the SKU's fate.
     `resolved_via_fallback` names every SKU the retry rescued, sorted, so a caller can
@@ -760,7 +812,10 @@ def sweep(
     resolved_via_fallback: List[str] = []
     if fallback_rows:
         retry_rows = {
-            sku: fallback_rows[sku] for sku in refusals if sku in fallback_rows
+            sku: fallback_rows[sku]
+            for sku, message in refusals.items()
+            if sku in fallback_rows
+            and not any(signature in message for signature in pricehistory.NETWORK_SIGNATURES)
         }
         if retry_rows:
             retry_resolved, retry_verified, _retry_tiers = resolve_by_sku(
@@ -774,7 +829,7 @@ def sweep(
                     readings[sku] = retry_readings[sku]
                     refusals.pop(sku, None)
                     resolved_via_fallback.append(sku)
-                elif sku in retry_refusals:
+                if sku in retry_refusals:
                     # The retry's own reason replaces the card row's — it is the one that
                     # decided this SKU never resolved this pass, and printing the FIRST
                     # attempt's reason once a second, different attempt has also been made
@@ -951,7 +1006,8 @@ def classify_refusals(
         if pricehistory.BLOCKED_MESSAGE in message:
             blocked += 1
             if had_earlier_success:
-                rewritten[sku] = THROTTLE_REWRITE
+                # Only the 403's own text: another fault beside it, a lost call too, stays.
+                rewritten[sku] = message.replace(pricehistory.BLOCKED_MESSAGE, THROTTLE_REWRITE)
                 continue
         rewritten[sku] = message
     return rewritten, blocked
@@ -967,31 +1023,44 @@ def measured_pace(
     moment a throttle was first seen, so `elapsed_seconds / requests_made` is the average
     interval a real run of THIS session survived. `THROTTLE_BACKOFF_FACTOR` doubles it: the
     rate that was just measured is the rate that got this session blocked, not a rate proven
-    safe, so the next attempt goes slower than what merely worked "so far".
+    safe, so the next attempt goes slower than what merely worked "so far". Never more than
+    `PACE_CEILING_SECONDS`.
     """
     if requests_made <= 0 or elapsed_seconds <= 0:
         return floor
     observed = elapsed_seconds / requests_made
-    return max(observed * THROTTLE_BACKOFF_FACTOR, floor)
+    return min(max(observed * THROTTLE_BACKOFF_FACTOR, floor), PACE_CEILING_SECONDS)
+
+
+def eased_pace(
+    delay: float, requests_made: int, floor: float = DEFAULT_COURTESY_DELAY_SECONDS
+) -> float:
+    """The delay the next pass starts at, after a pass at `delay` that met no throttle and no
+    outage (the caller decides that). `requests_made` under `PACE_EASE_AFTER_REQUESTS` is too
+    little evidence and changes nothing. Never below `floor`."""
+    if requests_made < PACE_EASE_AFTER_REQUESTS:
+        return delay
+    return min(delay, max(delay * PACE_EASE_FACTOR, floor))
 
 
 def load_pace(path: Path, default: float = DEFAULT_COURTESY_DELAY_SECONDS) -> float:
     """The courtesy delay a PAST throttle measured, or `default` if this checkout has never
     hit one. Read once at the start of a sweep so even the FIRST request of a new press
-    paces itself on real evidence rather than the naive constant, once any exists.
+    paces itself on real evidence rather than the naive constant, once any exists. A file that
+    holds more than `PACE_CEILING_SECONDS` reads as the ceiling.
     """
     try:
         payload = json.loads(path.read_text("utf-8"))
         value = float(payload.get("courtesy_delay_seconds"))
     except (OSError, ValueError, TypeError, KeyError):
         return default
-    return value if value > 0 else default
+    return min(value, PACE_CEILING_SECONDS) if value > 0 else default
 
 
 def save_pace(
     path: Path, courtesy_delay: float, *, requests_made: int, elapsed_seconds: float, at: int
 ) -> None:
-    """Persist a throttle measurement so the NEXT press — this one resumed, or a wholly new
+    """Persist a measured delay, from a throttle or an eased one, so the NEXT press — this one resumed, or a wholly new
     one — starts paced on it. Same-directory temp-then-`replace` (`Market._store`'s own
     pattern, not reused by import because this module may not depend on
     `pipeline/pricehistory.py`'s internals): a reader must never see a half-written file,
@@ -1020,7 +1089,7 @@ def attempts_file() -> Path:
 
 
 def load_attempts(path: Path) -> Dict[str, int]:
-    """`sku -> the time a pass last sent a request for it`, answered or not. A missing or
+    """`sku -> the time a pass last sent a request for it`, or `OWED`. A missing or
     unreadable file is an empty table, never an error: the worst case is a SKU asked twice."""
     try:
         asked = json.loads(path.read_text("utf-8"))["asked"]

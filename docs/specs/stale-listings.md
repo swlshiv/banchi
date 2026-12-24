@@ -559,7 +559,7 @@ button asks for that, and for everything else.
 - **Route.** New: `POST /pipeline/prices/refresh` starts the work and answers 202.
   `GET /pipeline/prices/refresh` answers `{state, step, done, total, note}`. The work runs in a
   worker thread, as the match setup does. Steps 2 and 3 can outlast the 120 s that a request slot
-  may hold (DEBT11, a parked writer still holds a request slot). `server/capture_server.py`
+  may hold (DEBT11, a long write keeps its slot). `server/capture_server.py`
   dispatches both. `app/src/server.ts` is the only client.
 - **Guard (D104).** The press is free. It fetches the owner's listings and the catalog and writes
   nothing at TCGplayer. It reads the stored session secret, so the route follows
@@ -722,10 +722,10 @@ lowest first, then the default order.
 |---|---|
 | decision | `pipeline/reprice.py`: pure, no I/O, no `store` import, no network |
 | command | `cli/cmd_reprice.py`, wired in `cli/__main__.py` |
-| routes | `GET` and `POST /pipeline/markdowns`. `POST /pipeline/markdowns/<stamp>/apply` takes a `worklist` upload or `edits`, and an optional `revision`. Also `.../push`, `.../rollback`, `.../publish`, `.../send`, `GET .../file`, and D103's `GET .../table`, `GET .../history?sku=` and `GET .../trends?sku=`. |
+| routes | `GET` and `POST /pipeline/markdowns`. `POST /pipeline/markdowns/<stamp>/apply` takes a `worklist` upload or `edits`, and an optional `revision`. It answers the SKUs `import.csv` carries, `published_at` once this mark-down is published, and `unconfirmed` while nobody has confirmed a send of it. Also `.../push`, `.../rollback`, `.../publish`, `.../send`, `GET .../file`, and D103's `GET .../table` (which names the SKUs `sent.csv` holds once published), `GET .../history?sku=` and `GET .../trends?sku=`. |
 | refresh (7b) | `pipeline_routes.do_prices_refresh`, `POST` and `GET /pipeline/prices/refresh`, `GET /pipeline/price-facts?sku=`, `pipeline/readings.py`, `pipeline/pricerefresh.py`, `scripts/price-refresh-daily.py` |
 | lens | `app/src/pricingSource.ts`, the source seam and the adapter. The screen is `app/src/Pricing.tsx`, opened at `#/pricing?markdown=<stamp>`. |
-| output | `inventory/markdowns/<stamp>/`: `worklist.csv`, `report.txt`, `manifest.json`, `survey.json`, then `import.csv` and `receipt.txt` |
+| output | `inventory/markdowns/<stamp>/`: `worklist.csv`, `report.txt`, `manifest.json`, `survey.json`, then `import.csv` and `receipt.txt`. A send keeps the rows it pushed in `sent.csv`, which a later apply leaves alone |
 | answers | `inventory/prices.json`, through `pipeline/corpus.py` |
 | harness | `check_markdown` and `check_markdown_lens` in `harness/tests/t7/send_markdown.py`, and the markdown arms of `check_history_route` and `check_corpus_revision` |
 | screen tests | `app/tests/pricing-markdown.spec.ts`, run by `make design-check` |

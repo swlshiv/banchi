@@ -41,7 +41,8 @@ jobs:
           while IFS=$'\t' read -r number sha updated ref; do
             age=$(( now - $(date -u -d "${updated}" +%s) ))
             [ "${age}" -gt 300 ] || continue
-            # A real run is one that did not skip: a draft's run skips this job.
+            # A real run is one where `all-jobs-passed` did not skip. It skips on a push, and on a draft whose
+            # base has no merge queue; a draft's run on a queued base counts.
             real=$(gh api "repos/${REPO}/commits/${sha}/check-runs?check_name=all-jobs-passed" \
               --jq '[.check_runs[] | select(.conclusion != "skipped")] | length')
             [ "${real}" = "0" ] || continue

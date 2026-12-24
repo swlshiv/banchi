@@ -356,6 +356,17 @@ def quiet():
         yield buffer
 
 
+def sdk_http():
+    """The HTTP library the installed `anthropic` SDK raises and sends with, or None. It has changed its
+    import name before (`httpx`, now `httpx2`), so it is found by what it offers and not by name."""
+    from anthropic import _base_client
+
+    return next(
+        (m for name, m in vars(_base_client).items() if name.startswith("httpx") and hasattr(m, "MockTransport")),
+        None,
+    )
+
+
 def card_photo(color, size=(64, 89)):
     """A flat card-colored photograph with a bright band across its top.
 
@@ -599,7 +610,7 @@ ARTICUNO_SKU = "8608859"  # 161/159 Near Mint Holofoil, market 22.03 — one row
 SEAM_SKUS = (DUNSPARCE_SKU, DUNSPARCE_REVERSE_SKU, ARTICUNO_SKU)
 
 
-def write_export(path, *, live=None, market=None):
+def write_export(path, *, live=None, market=None, low=None):
     """A Filtered Export holding the three seam rows. `live` overrides `Total Quantity`.
 
     That column is the one D8 and D11 make authoritative and the one `./banchi join` reads
@@ -619,6 +630,8 @@ def write_export(path, *, live=None, market=None):
             row[tcgcsv.LIVE_QUANTITY_COLUMN] = str(live[sku])
         if market is not None and sku in market:
             row[tcgcsv.MARKET_PRICE_COLUMN] = str(market[sku])
+        if low is not None and sku in low:
+            row[tcgcsv.LOW_PRICE_COLUMN] = str(low[sku])
         rows.append(row)
     tcgcsv.write_csv(path, source.header, rows)
     return Path(path)
@@ -656,7 +669,7 @@ def identifications_for(cards) -> dict:
     }
 
 
-def seam_run(checks: Checks, cards, *, live=None, market=None, join=True, sections=None):
+def seam_run(checks: Checks, cards, *, live=None, market=None, low=None, join=True, sections=None):
     """A joined run over `cards`, in whatever isolated home is current. Returns the run.
 
     Captures a photo per card through the real route first, so the store holds the same
@@ -676,7 +689,7 @@ def seam_run(checks: Checks, cards, *, live=None, market=None, join=True, sectio
         capture_server.do_put_box(box, {"sections": layout})
     run_dir = runs.create("t7-seam")
     run_dir.write_identifications(identifications_for(cards))
-    export = write_export(run_dir.path("export.csv"), live=live, market=market)
+    export = write_export(run_dir.path("export.csv"), live=live, market=market, low=low)
     if not join:
         return runs.open_run(run_dir.directory), ""
     said = command(checks, "join", str(run_dir.directory), "--export", str(export))

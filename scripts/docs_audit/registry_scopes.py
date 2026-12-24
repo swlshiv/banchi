@@ -109,8 +109,41 @@ SKIP_COUNT_STEP = (
     'exit "$rc"',
 )
 MATRIX_TARGET = '"$TARGET"'
-# The only `if:` such a job may carry, and the step and job keys that could end a red run green.
-SHARD_JOB_GUARD = "${{ !github.event.pull_request.draft }}"
+
+# The job-level `if:` of each job the rollup of `checks.yml` needs, by name, of the `queue-deferred`
+# marker, and of the rollup itself (claude-settings decision child-ci-split). The shared wiring rule
+# passes any of these forms on any job, so this table is what holds each job to its own.
+# A lint job runs on a draft, and skips the ready run of a head the draft run already passed.
+LINT_IF = "${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}"
+# A heavy job waits for the merge queue's run where the base has one. A failed `scope` runs it.
+HEAVY_IF = "${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}"
+# The pass recorder takes no status function, so a failed or skipped need writes no record.
+RECORDER_IF = "${{ needs.scope.outputs.pr_full != 'false' }}"
+# The marker runs on a pull request run that leaves the full run to the merge queue. The merge tool reads
+# its passing row: a marker that never runs would let a head with only that run merge with the queue off.
+MARKER_IF = ("${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' "
+             "&& needs.scope.outputs.draft_unqueued == 'false' }}")
+# The rollup never runs on a push. It does run on a by-hand run: that run is the remedy for a run
+# GitHub never started, and GitHub reads a skipped required check as passing.
+ROLLUP_IF = ("${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' "
+             "|| !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}")
+#: None: the job carries no `if:`. Every stage answer comes from `scope`, so it runs on every event.
+JOB_IFS: Dict[str, Optional[str]] = {
+    "scope": None,
+    "ci-static": LINT_IF,
+    "revert-guard": LINT_IF,
+    "records": LINT_IF,
+    "checks": LINT_IF,
+    "zizmor": LINT_IF,
+    "ci-check": HEAVY_IF,
+    "mutation-report": HEAVY_IF,
+    "already-passed": HEAVY_IF,
+    "browser-scope": HEAVY_IF,
+    "design-check": HEAVY_IF,
+    "design-check-passed": RECORDER_IF,
+    "queue-deferred": MARKER_IF,
+}
+# The step and job keys that could end a red run green.
 _STEP_BAD_KEYS = ("if", "continue-on-error", "shell")
 _JOB_BAD_KEYS = ("continue-on-error", "defaults")
 
@@ -165,6 +198,16 @@ def _step_start(lines: List[str], i: int, col: int) -> Optional[int]:
     return None
 
 
+def _wanted_if(name: str) -> str:
+    """What a finding says about the job-level `if:` the job `name` must carry."""
+    want = JOB_IFS.get(name)
+    if want:
+        return "it must be exactly `{0}`.".format(want)
+    if name in JOB_IFS:
+        return "it must carry no `if:`."
+    return "no form is pinned for it in JOB_IFS: name the one it takes."
+
+
 def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[str]:
     """What in the step and job around the `run:` at line i could end a red run green."""
     start = _step_start(lines, i, col)
@@ -185,6 +228,7 @@ def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[st
                  if not _is_skippable(lines[j]) and _indent(lines[j]) < scol), None)
     if head is None:
         return found + ["{0} is not inside a job.".format(where)]
+    name = lines[head].strip().split(":", 1)[0]
     for j in range(head + 1, len(lines)):
         if _is_skippable(lines[j]):
             continue
@@ -193,9 +237,12 @@ def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[st
         kcol, key, value = _key_of(lines[j])
         if kcol != scol:
             continue
-        if key == "if" and value != SHARD_JOB_GUARD:
-            found.append("{0}: its job's `if:` is `{1}`; only `{2}` may stand there.".format(
-                where, value, SHARD_JOB_GUARD))
+        if key == "if" and name in EXCLUDED:
+            found.append("{0}: its job `{1}` is not in `{2}`'s needs, so a red step there fails nothing.".format(
+                where, name, ROLLUP_JOB))
+        elif key == "if" and value != JOB_IFS.get(name):
+            found.append("{0}: its job `{1}` has the job-level `if: {2}`, and {3}".format(
+                where, name, value, _wanted_if(name)))
         elif key in _JOB_BAD_KEYS:
             found.append("{0}: its job sets `{1}:`, which can end a red run green.".format(where, key))
     return found
@@ -204,8 +251,8 @@ def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[st
 def _scan_shard_steps(workflow: str) -> Tuple[Set[str], List[str]]:
     """(shards run as a job of their own, problems). A `run:` whose command names a
     `make ci-check-*` target, or MATRIX_TARGET, must be exactly SKIP_COUNT_STEP, in a step with
-    no `if:`, `continue-on-error` or `shell:`, in a job whose only `if:` is SHARD_JOB_GUARD and
-    with no `continue-on-error`. Anything else is a problem and the target is no shard."""
+    no `if:`, `continue-on-error` or `shell:`, in a job outside EXCLUDED whose only `if:` is its own
+    form in JOB_IFS and with no `continue-on-error`. Anything else is a problem and the target is no shard."""
     lines = workflow.splitlines()
     shards: Set[str] = set()
     problems: List[str] = []
@@ -1135,12 +1182,12 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
     # Comment lines never count: a comment that quotes the gate is not the gate.
     body = "\n".join(ln for ln in passed.split("\n") if not ln.lstrip().startswith("#"))
     needs = re.search(r"^\s*needs:\s*(.+)$", body, re.M)
-    wanted_jobs = ["design-check", "already-passed", "ci-static"] + ([job] if job else [])
+    wanted_jobs = ["design-check", "already-passed", "ci-static", "scope"] + ([job] if job else [])
     missing_needs = [n for n in wanted_jobs if needs is None or not re.search(rf"[\[\s,]{re.escape(n)}[\],\s]", needs.group(1))]
     if missing_needs:
         out.append((where, (
-            f"`design-check-passed` does not `need` `{missing_needs[0]}`, so the gate would read an\n"
-            "  empty answer from it and could never say the matrix ran.")))
+            f"`design-check-passed` does not `need` `{missing_needs[0]}`, so its gate or its `if:` would\n"
+            "  read an empty answer from it.")))
     steps = re.split(r"^      - ", body.split("\n    steps:\n", 1)[-1], flags=re.M)[1:]
     gate = next((s for s in steps if re.search(r"^\s*id:\s*gate\s*$", s, re.M)), None)
     if gate is None:
@@ -1158,13 +1205,13 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
     ]
     if job:
         conditions.insert(1, f"needs.{job}.outputs.run != 'false'")
-    # The job-level `if:` is the draft guard and nothing else: the recorder is a needed job, so a
-    # skip there reads as a failed need and turns the rollup red.
+    # The job-level `if:` is the `pr_full` clause and nothing else. It takes no status function: with
+    # one, a failed or skipped need would no longer stop the job that writes the record.
     job_if = re.search(r"^    if:\s*(.+?)\s*$", body, re.M)
-    if job_if is None or " ".join(job_if.group(1).split()) != _DRAFT_GUARD:
+    if job_if is None or " ".join(job_if.group(1).split()) != RECORDER_IF:
         out.append((where, (
-            f"`design-check-passed` has no job-level `if:` that is exactly the draft guard `{_DRAFT_GUARD}`.\n"
-            "  A needed job decides in its steps, and a skipped need fails the rollup.")))
+            f"`design-check-passed` has no job-level `if:` that is exactly `{RECORDER_IF}`.\n"
+            "  It skips with the matrix and takes no status function; the other conditions sit in its gate step.")))
     # RECORD is the six conditions joined by top-level `&&`, matched as whole atoms: a substring
     # test would pass `... || true` or a seventh atom, which change what earns a record.
     record = re.search(r"^\s*RECORD:\s*\$\{\{\s*(.+?)\s*\}\}\s*$", gate, re.M)
@@ -1239,8 +1286,8 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
         cond = re.search(r"^\s*if:\s*(.+)$", design, re.M)
         if cond is None or not re.search(r"always\(\)|!cancelled\(\)", cond.group(1)):
             out.append((where, (
-                "`design-check`'s job-level `if:` has no `always()`, so GitHub prepends `success()`\n"
-                "  and a FAILED gate job skips the matrix instead of releasing it.")))
+                "`design-check`'s job-level `if:` calls no status function, so GitHub prepends `success()`\n"
+                "  and a FAILED gate job skips the matrix instead of releasing it, so " + _wanted_if("design-check"))))
         # The gate is the job's first step, and the one place the three answers are read.
         answer = f"needs.{job}.outputs.run"
         steps = re.split(r"^      - ", design.split("\n    steps:\n", 1)[-1], flags=re.M)[1:]
@@ -1278,7 +1325,7 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
             out.append((where, (
                 "`design-check-passed` runs on a skipped matrix, so a tree no browser saw\n"
                 "  would earn D136's pass record and skip the matrix on main too.")))
-        # The recorder is a NEEDED job, so it decides in its steps. `design-check` ends green when
+        # The recorder is a NEEDED job, so it decides the rest in its steps. `design-check` ends green when
         # its gate skipped every step, so its result alone is not proof the matrix ran: the gate step
         # reads the six conditions, and every later step reads the gate's `record` answer.
         out.extend(_recorder_findings(where, passed, job))
@@ -1433,9 +1480,10 @@ def check_browser_scope(report: Report) -> None:
 #
 # Protection requires ONE check, `all-jobs-passed`, built on claude-settings' shared action
 # (claude-settings decision same-check-kinds). The action fails a needed job that failed, was
-# cancelled or was SKIPPED, so the only way to make it lie is to wire it wrong: leave a job out of
-# `needs`, give a needed job a job-level `if:` that skips it, drop `always()` so a red need skips
-# the rollup itself, or call any claude-settings action or workflow at a ref other than `stable`. Each of those reads green on the day it lands and wrong on the day it matters.
+# cancelled or was skipped with no reason it accepts, so the ways to make it lie are in the wiring: leave
+# a job out of `needs`, give a needed job another job's `if:`, drop `always()` so a red need skips
+# the rollup itself, drop `workflow:` so the shared wiring rule never runs, or call any claude-settings
+# action or workflow at a ref other than `stable`. Each of those reads green on the day it lands and wrong on the day it matters.
 #
 # The reader is `all_jobs_passed_findings`, pure over the workflow texts and the stamp, so the
 # self-test mutates one defect at a time. It reads a workflow the way the rest of this file does,
@@ -1456,16 +1504,12 @@ _FLOW_USES_RE = re.compile(r"(?:^|[{,])\s*uses:\s*")
 CLAUDE_SETTINGS_REF = "stable"
 STAMP_FILE = ROOT / ".github" / "stamp.json"
 
-#: The one job-level `if:` a needed job may carry besides none at all: the draft guard, with or
-#: without `always()`. Anything else can skip the job, and a skipped need fails the rollup.
-_DRAFT_GUARD = "${{ !github.event.pull_request.draft }}"
-_ALWAYS_DRAFT_GUARD = "${{ always() && !github.event.pull_request.draft }}"
-
 #: Jobs the rollup does not need, each with its reason. A job missing here AND from the rollup's
 #: `needs` is a finding, so a new job cannot quietly sit outside the required check.
 EXCLUDED = {
     "nightly-alarm": "a reporter: it skips unless a nightly run failed, and a skip is its normal answer",
     "ci-done": "the last job: it reads every other job's result and comments on a red pull request run; it needs the rollup, so the rollup cannot need it",
+    "queue-deferred": "the marker: it runs only on a head that leaves the full run to the merge queue, and a skip is its normal answer",
 }
 
 _BLOCK_HEADER_RE = re.compile(r"^[|>][+-]?[0-9]?[+-]?$")
@@ -1702,31 +1746,36 @@ def _rollup_findings(where: str, text: str, files: Dict[str, str],
         out.append((where, (
             f"`{ROLLUP_JOB}` has no job-level `if:`. Without `always()` GitHub skips it when a\n"
             "  needed job fails, and a skipped required check reads as green.")))
-    elif " ".join(cond.split()) != _ALWAYS_DRAFT_GUARD:
+    elif " ".join(cond.split()) != ROLLUP_IF:
         out.append((where, (
             f"`{ROLLUP_JOB}` has the job-level `if: {cond}`, and it must be exactly\n"
-            f"  `{_ALWAYS_DRAFT_GUARD}`: `always()` so a red need cannot skip it, the draft guard\n"
-            "  so a draft starts no runner.")))
+            f"  `{ROLLUP_IF}`: `always()` so a red need cannot skip it, no run on a push, and a\n"
+            "  by-hand run kept, since it is the remedy for a run GitHub never started.")))
 
-    # Each step that runs the shared action is handed `toJSON(needs)`. The ref of every call, this
-    # one too, is read once below.
+    # Each step that runs the shared action is handed `toJSON(needs)`, and this file's own path, which
+    # is what makes the action run the shared wiring rule. The ref of every call, this one too, is read
+    # once below.
     steps = _rollup_steps(rollup)
     if not steps:
         out.append((where, (
             f"`{ROLLUP_JOB}` does not run `{ROLLUP_ACTION}`. A rollup that runs something\n"
             "  else is not the contract the shared action tests.")))
     for _, step in steps:
-        with_needs = None
+        given: Dict[str, str] = {}
         in_with = False
         for line in step:
             if re.match(r"^\s+with:\s*$", line):
                 in_with = True
                 continue
             if in_with:
-                match = re.match(r"^\s+needs:(?:\s+(.*))?$", line)
+                match = re.match(r"^\s+(needs|workflow):(?:\s+(.*))?$", line)
                 if match:
-                    with_needs = _yaml_value(match.group(1) or "")
-                    break
+                    given[match.group(1)] = _yaml_value(match.group(2) or "")
+        with_needs = given.get("needs")
+        if given.get("workflow") != where:
+            out.append((where, (
+                f"`{ROLLUP_JOB}` does not pass `workflow: {where}` to the action, so the shared wiring\n"
+                "  rule never runs on this file.")))
         if with_needs is None:
             out.append((where, (
                 f"`{ROLLUP_JOB}` passes no `needs:` to the action, so it has nothing to check\n"
@@ -1761,17 +1810,15 @@ def _rollup_findings(where: str, text: str, files: Dict[str, str],
         elif name not in names:
             out.append((where, f"`{ROLLUP_JOB}` needs `{name}`, which is not a job here."))
 
-    # A needed job that can skip itself fails the rollup on the days it skips. It runs on every
-    # non-draft event and says "nothing to do" from inside its steps.
-    for name in needed_jobs:
-        job = _job_lines(jobs, name) or []
-        value = _job_field(job, "if")
-        if value is None:
+    # Each needed job takes its own form of `if:` (JOB_IFS), and so does an excluded job the table names.
+    # The shared rule passes a lint job under the heavy form, a heavy job under the lint form, and a lint
+    # job that runs on every event.
+    for name in needed_jobs + [n for n in names if n in excluded and n in JOB_IFS]:
+        value = _job_field(_job_lines(jobs, name) or [], "if")
+        if name in JOB_IFS and (None if value is None else " ".join(value.split())) == JOB_IFS[name]:
             continue
-        if " ".join(value.split()) not in (_DRAFT_GUARD, _ALWAYS_DRAFT_GUARD):
-            out.append((where, (
-                f"`{name}` has the job-level `if: {value}`. A needed job that skips fails\n"
-                f"  `{ROLLUP_JOB}`: keep only the draft guard here and gate the steps instead.")))
+        said = "has no job-level `if:`" if value is None else f"has the job-level `if: {value}`"
+        out.append((where, f"`{name}` {said}, and {_wanted_if(name)}"))
 
     # `continue-on-error` turns a failed job or step into a success, so the rollup would read green
     # over it. Only a literal `false` is allowed: an expression or `true` can hide a failure.
@@ -1814,8 +1861,8 @@ def check_all_jobs_passed(report: Report) -> None:
     """`checks.yml`'s rollup against its jobs, its ref and the stamp config (claude-settings
     decision same-check-kinds).
 
-    MECHANICAL: a job missing from `needs`, a needed job with a skipping `if:` and a second ref are
-    each present or absent in the text. The row cannot read what branch protection names on
+    MECHANICAL: a job missing from `needs`, a needed job or the marker with another `if:` and a second
+    ref are each present or absent in the text. The row cannot read what branch protection names on
     GitHub; it reads the repo's own half of that answer.
     """
     files: Dict[str, str] = {}
