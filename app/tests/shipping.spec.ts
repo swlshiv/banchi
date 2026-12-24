@@ -1288,8 +1288,8 @@ async function download(page: Page, asked: string[]): Promise<void> {
   await expect(page.locator('a.shipping-download[data-busy="true"]')).toHaveCount(0)
 }
 
-const ONE_SINCE = '1 order canceled after your download. If that file is already in Pirate Ship, remove the order there.'
-const NEW_FILE = `${ONE_SINCE} If not, import a new download instead.`
+const ONE_SINCE = '1 canceled order is in an earlier file. Do not import that file. If you did, remove the order in Pirate Ship.'
+const NEW_FILE = `${ONE_SINCE} A new download leaves it out.`
 
 test('an order canceled after the download is still warned on after a file without it is saved', async ({ page }) => {
   const held = threeKinds()
@@ -1315,7 +1315,7 @@ test('an order canceled after the download is still warned on after a file witho
 
   await expect.soft(row, 'the row').toContainText('In a file you saved')
   await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
-  await expect.soft(ship).not.toContainText('left out')
+  await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
 
   await page.getByRole('button', { name: 'Locations', exact: true }).click()
   await expect(ship).toContainText('1 of 1 carry a pick location')
@@ -1337,7 +1337,7 @@ test('an order canceled after the download is still warned on after a file witho
 
   await expect.soft(row, 'the row, once a file without the order is saved').toContainText('In a file you saved')
   await expect.soft(ship, 'the import card, once a file without the order is saved').toContainText(ONE_SINCE)
-  await expect.soft(ship, 'the order is counted a second time').not.toContainText('left out')
+  await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
 })
 
 test('a cancel the screen has not read when the next file is saved is warned on after the re-read', async ({ page }) => {
@@ -1346,7 +1346,7 @@ test('a cancel the screen has not read when the next file is saved is warned on 
   await readExport(page)
   await download(page, asked)
   const ship = page.locator('.shipping-ship')
-  await expect(ship, 'warned before any cancel').not.toContainText('canceled after your download')
+  await expect(ship, 'warned before any cancel').not.toContainText('in an earlier file')
 
   cancel(VALUE_ORDER)
   await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
@@ -1380,11 +1380,12 @@ test('after a reload, the same export read again still warns, and counts the ord
   await expect(ship.locator('.shipping-download-count')).toHaveText('1 order')
   await expect.soft(ship, 'the import card').toContainText(NEW_FILE)
   await expect.soft(page.locator('.shipping-row').filter({ hasText: VALUE_ORDER }), 'the row').toContainText('In a file you saved')
-  await expect.soft(ship, 'the order is counted a second time').not.toContainText('left out')
+  await expect.soft(ship.locator('.shipping-left-out'), 'the count left out').toHaveText('1 canceled order left out')
 })
 
 test('with a browser storage that throws, the screen works and only the warning is lost on a reload', async ({ page }) => {
   await page.addInitScript(() => {
+    // eslint-disable-next-line no-restricted-syntax -- BREAKING THE STORE UNDER TEST, so every read of it throws.
     Object.defineProperty(window, 'localStorage', {
       get() {
         throw new DOMException('denied', 'SecurityError')
@@ -1408,7 +1409,7 @@ test('with a browser storage that throws, the screen works and only the warning 
 
   await expect(ship.locator('.shipping-download-count')).toHaveText('1 order')
   await expect(ship.locator('.shipping-left-out')).toContainText('1 canceled order left out')
-  await expect(ship).not.toContainText('canceled after your download')
+  await expect(ship).not.toContainText('in an earlier file')
   expect(faults, 'the screen threw').toEqual([])
 })
 
@@ -1419,6 +1420,7 @@ test('a download keeps a saved order for 30 days and drops an older one', async 
   await page.clock.install({ time: now })
   await page.addInitScript(
     ([at, value]) => {
+      // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
       if (localStorage.getItem(at as string) === null) localStorage.setItem(at as string, value as string)
     },
     [key, JSON.stringify({ 'OLD-31-DAYS': now - 31 * day, 'KEPT-29-DAYS': now - 29 * day })],
@@ -1428,6 +1430,7 @@ test('a download keeps a saved order for 30 days and drops an older one', async 
   await readExport(page)
   await download(page, asked)
 
+  // eslint-disable-next-line no-restricted-syntax -- READING THE KEY UNDER TEST.
   const held = await page.evaluate((at) => Object.keys(JSON.parse(localStorage.getItem(at) ?? '{}')).sort(), key)
   expect(held).toEqual([VALUE_ORDER, WEIGHT_ORDER, 'KEPT-29-DAYS'].sort())
 })
@@ -1442,9 +1445,9 @@ test('with every parcel order canceled after the download, the warning offers no
 
   const ship = page.locator('.shipping-ship')
   await expect(ship).toContainText(
-    '2 orders canceled after your download. If that file is already in Pirate Ship, remove the orders there. If not, do not import it.',
+    '2 canceled orders are in an earlier file. Do not import that file. If you did, remove the orders in Pirate Ship.',
   )
-  await expect.soft(ship).not.toContainText('import a new download')
+  await expect.soft(ship).not.toContainText('A new download leaves')
 })
 
 test('once the export expires, the warning offers no new download', async ({ page }) => {
@@ -1461,11 +1464,11 @@ test('once the export expires, the warning offers no new download', async ({ pag
   await page.clock.runFor(120_000)
 
   await expect(ship).toContainText('Nothing to download')
-  await expect.soft(ship).toContainText(`${ONE_SINCE} If not, do not import it.`)
-  await expect.soft(ship).not.toContainText('import a new download')
+  await expect.soft(ship).toContainText(ONE_SINCE)
+  await expect.soft(ship).not.toContainText('A new download leaves')
 })
 
-for (const width of [1440, 820]) {
+for (const width of [1440, 1024, 820]) {
   test(`a download, and a cancel read in after it, move no card, press or lane at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const plain = threeKinds()
@@ -1514,7 +1517,7 @@ for (const width of [1440, 820]) {
 
     await page.getByRole('button', { name: 'Refill', exact: true }).click()
     await expect(page.locator('.shipping-ship')).toContainText('1 of 1 carry a pick location')
-    await expect(page.locator('.shipping-ship')).toContainText(ONE_SINCE)
+    await expect.soft(page.locator('.shipping-ship')).toContainText(ONE_SINCE)
 
     expect(moved(atRead, await boxes()), 'moved by the cancel read in').toEqual([])
   })
