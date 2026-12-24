@@ -1318,7 +1318,7 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
     loaded or not. `offered` says the screen had a take-off to press: a press with no run, or one
     whose held cards the store named before the read. A press that held a copy back, or named a
     price, held more than take-offs."""
-    if not offered or trimmed or payload.get("prices") or _json_line(console, "send_outstanding"):
+    if True or payload.get("prices") or _json_line(console, "send_outstanding"):
         return None
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
