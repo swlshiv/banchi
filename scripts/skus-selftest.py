@@ -567,6 +567,23 @@ def cli_adopt_lock_arms() -> None:
            "a SKU whose facts changed takes the new ones and records the change once",
            f"{entries['222'].product_name} {changes}")
 
+    with isolated_home() as home:
+        inv = home / "inventory"
+        inv.mkdir(parents=True, exist_ok=True)
+        stamps = ("20260101-000000", "20260201-000000", "20260301-000000")
+        for stamp, name in zip(stamps, ("First Name", "Second Name", "First Name")):
+            newest = write_export(inv, "Pokemon", stamp,
+                                  [export_row("555", product_name=name)])
+        _adopt_run(write=True)
+        row = Store().read().skus.entries["555"]
+        changes = [e for e in Store().history() if e.get("event") == "sku_facts_changed"]
+        ok((row.product_name, row.first_seen, row.last_seen, row.source, len(changes))
+           == ("First Name", skus_walk.stamp_of(stamps[0]), skus_walk.stamp_of(stamps[-1]),
+               newest.name, 2),
+           "one `--write` over a SKU renamed and renamed back keeps the oldest first date and "
+           "the newest file's last one, and records both changes",
+           f"{row.product_name} {row.first_seen} {row.last_seen} {row.source} {len(changes)}")
+
 
 def _table_counts(path: Path) -> Dict[str, int]:
     """Every table's row count, `skus` excluded (it is the thing being upgraded, and it does
