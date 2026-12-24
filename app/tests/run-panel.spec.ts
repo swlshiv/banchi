@@ -2292,6 +2292,25 @@ for (const refusal of [
     /* An expired sign-in draws Use Chrome's Sign-in beside the refusal (`app/src/SignIn.tsx`); no other refusal does. */
     await expect(page.locator('.run-result-refused button')).toHaveCount(refusal.code === 'tcg_session_expired' ? 1 : 0)
     await expect(page.getByRole('button', { name: /Fetch anyway/ })).toHaveCount(0)
+
+    if (refusal.code !== 'tcg_session_expired') return
+    /* Outside the Add Orders sheet the notice holds the only press, so a profile choice keeps it. */
+    const profiles = [
+      { label: 'Shop', folder: 'Profile 2' },
+      { label: 'Work', folder: 'Profile 4' },
+    ]
+    await page.route(/\/session\/save$/, (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'needs_profile', message: 'Choose the Chrome profile of the store.', data: { state: 'profiles', profiles } } }),
+      }),
+    )
+    const notice = page.locator('.run-result-refused')
+    await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+    await expect(notice.getByRole('button', { name: 'Shop', exact: true }), 'the profiles are offered').toBeVisible()
+    await expect(notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }), 'the choice keeps Use Chrome’s Sign-in').toBeVisible()
+    await expect(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
   })
 }
 
