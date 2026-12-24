@@ -283,6 +283,8 @@ def run(ok) -> None:
         str(by_label["import layering"]),
     )
 
+    _calendar_day(ok)
+
     report = Report()
     check_dispatch(report)
     by_label = {row.check: row.findings for row in report.checks}
@@ -447,3 +449,120 @@ def run(ok) -> None:
             ok("CliInvocation.tsx" in hit_files,
                "a backticked `banchi …` invocation is caught — `Pricing.tsx:4468`'s own "
                "defect before D210, and the row had no key for it")
+
+
+# BUILDER CONTRACT of the `calendar day` cases: a row of that name in `rows.ROWS`, MECHANICAL, whose
+# check takes the report alone and reads store/, server/, pipeline/, identify/, cli/, harness/ and
+# scripts/ under ROOT. A finding's `where` starts with the file's path and a colon.
+_DAY_HEAD = (
+    "import datetime as dt\nimport time\nfrom datetime import date, datetime, timezone\nfrom store import clock\n\n\n"
+)
+
+_DAY_MADE_WRONG = {
+    "store/a.py": ("date.today()", "def f():\n    return date.today().isoformat()\n"),
+    "server/a.py": (".date() on a UTC clock", "def f():\n    return datetime.now(timezone.utc).date().isoformat()\n"),
+    "pipeline/a.py": ("strftime of a day on a zone-less clock", "def f():\n    return datetime.now().strftime('%Y-%m-%d')\n"),
+    "identify/a.py": ("datetime.date.today()", "def f():\n    return dt.date.today()\n"),
+    "cli/a.py": ("strftime of a day on a UTC clock",
+                 "def f():\n    return datetime.now(timezone.utc).strftime('%Y-%m-%d')\n"),
+    "harness/a.py": ("time.strftime of a day", "def f():\n    return time.strftime('%Y-%m-%d')\n"),
+    "scripts/a.py": ("a [:10] cut of a stamp", "def f(record):\n    return (record.placed_at or '')[:10]\n"),
+    "pipeline/b.py": ("a [:10] cut of a stamp held in a name", "def f(stamp):\n    return stamp[:10]\n"),
+    "server/b.py": (".date() on a parsed stamp", "def f(stamp):\n    return clock.parse(stamp).date()\n"),
+    "store/c.py": ("a [:10] cut of a key that says a time", "def f(row):\n    return row['created_at'][:10]\n"),
+    "store/d.py": ("a [:10] cut of a key that says a day", "def f(record):\n    return record['date'][:10]\n"),
+    "store/e.py": ("a [:10] cut of a .get of a time", "def f(record):\n    return record.get('sold_at')[:10]\n"),
+    "store/f.py": ("a [:10] cut of isoformat()", "def f(moment):\n    return moment.isoformat()[:10]\n"),
+    "store/g.py": ("a [:10] cut of now(), a stamp string", "def f(master):\n    return master.now()[:10]\n"),
+    "pipeline/c.py": ("a [:10] cut of when a listing was first seen",
+                      "def f(entry):\n    return entry.first_seen_live[:10]\n"),
+    "store/h.py": ("a [:10] cut of when a listing was first seen, with no live",
+                   "def f(row):\n    return row.first_seen[:10]\n"),
+    "store/i.py": ("a [:10] cut of a key for when it was last seen", "def f(row):\n    return row['last_seen'][:10]\n"),
+    "store/j.py": ("a [:10] cut of the moment a price is as of", "def f(listing):\n    return listing.live_as_of[:10]\n"),
+}
+
+_DAY_MADE_RIGHT = {
+    "server/ok_central.py": ("a day through central_day",
+                             "def f(moment):\n    return clock.central_day(moment).isoformat()\n"),
+    "server/ok_format.py": ("strftime of a central_day",
+                            "def f(moment):\n    return clock.central_day(moment).strftime('%Y-%m-%d')\n"),
+    "server/ok_read.py": ("a day string read back", "def f(day):\n    return datetime.strptime(day, '%Y-%m-%d').date()\n"),
+    "server/ok_stamp.py": ("full stamps, not days",
+                           "def f():\n    time.strftime('%Y%m%d-%H%M%S', time.gmtime())\n"
+                           "    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')\n"),
+    "server/ok_list.py": ("the first ten of a list or of a hash",
+                          "def f(missing, rows, sha):\n"
+                          "    head = rows[:10]\n"
+                          "    for at, row in enumerate(rows[:10]):\n"
+                          "        print(at, row, map(str, rows[:10]))\n"
+                          "    return head, sorted(rows)[:10], sha[:10], ', '.join(missing[:10])\n"),
+    "server/ok_words.py": ("the first ten of a name whose last letters only spell date",
+                           "def f(candidate, update, validate):\n"
+                           "    return candidate[:10], update[:10], validate[:10]\n"),
+    "server/ok_text.py": ("the forms inside a string, a multi-line string and a comment with a lone quote",
+                          'TEXT = "date.today() /* // #"\n'
+                          'BLOCK = """\nstamp[:10]  # datetime.now().date() /*\n"""\n'
+                          "# don't: date.today()\n"),
+}
+
+# The two days that are not Central on purpose, each a named function on the allow list.
+_DAY_ALLOWED = {
+    "pipeline/dailyprices.py": ("_day_of", "def _day_of(stamp):\n"
+                                "    return clock.parse(stamp).astimezone(timezone.utc).date().isoformat()\n"),
+    "scripts/backup-daily.py": ("snapshot", "def snapshot():\n    return time.strftime('%Y-%m-%d')\n"),
+}
+
+
+def _calendar_day(ok) -> None:
+    from .rows import ROWS
+
+    print("\ncalendar day: a Python file makes a day from the US Central clock, or is named with a reason")
+    row = next((each for each in ROWS if each.name == "calendar day"), None)
+    if row is None:
+        ok(False, "rows.ROWS holds a `calendar day` row: no check stops a day made from a UTC or zone-less clock")
+        return
+
+    def judged(files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name, body in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(_DAY_HEAD + body, encoding="utf-8")
+            saved = module_globals()["ROOT"]
+            try:
+                module_globals()["ROOT"] = root
+                report = Report()
+                row.check(report)
+            finally:
+                module_globals()["ROOT"] = saved
+        return [(each.severity, finding) for each in report.checks for finding in each.findings]
+
+    allowed = {name: body for name, (_func, body) in _DAY_ALLOWED.items()}
+    found = judged({**{name: body for name, (_what, body) in {**_DAY_MADE_WRONG, **_DAY_MADE_RIGHT}.items()},
+                    **allowed})
+    for name, (what, _body) in _DAY_MADE_WRONG.items():
+        ok(any(severity == MECHANICAL and finding.where.startswith(name + ":") for severity, finding in found),
+           f"calendar day: {what} fails in {name}", str(found))
+    for name, (what, _body) in _DAY_MADE_RIGHT.items():
+        ok(not any(finding.where.startswith(name + ":") for _s, finding in found),
+           f"calendar day: {what} passes", str(found))
+    for name, (func, _body) in _DAY_ALLOWED.items():
+        ok(not any(finding.where.startswith(name + ":") for _s, finding in found),
+           f"calendar day: {func} in {name} is allowed", str(found))
+
+    second = judged({"pipeline/dailyprices.py": allowed["pipeline/dailyprices.py"]
+                     + "\n\ndef other():\n    return date.today()\n"})
+    ok(any(finding.where.startswith("pipeline/dailyprices.py:") for _s, finding in second),
+       "calendar day: the allow list names one function, so another in the same file still fails", str(second))
+
+    bare = judged({"store/a.py": "X = 1\n"})
+    for name, (func, _body) in _DAY_ALLOWED.items():
+        ok(any(func in finding.message + finding.where and name in finding.message + finding.where
+               for _s, finding in bare),
+           f"calendar day: an allow-list entry for {func} in {name} that matches nothing fails", str(bare))
+
+    report = Report()
+    row.check(report)
+    real = [finding for each in report.checks for finding in each.findings]
+    ok(not real, "calendar day: the real tree makes no day from a UTC or zone-less clock", str(real))

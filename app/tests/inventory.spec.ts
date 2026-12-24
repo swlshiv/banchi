@@ -49,6 +49,11 @@ import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layou
 const VIEW_ROUTE = '/#/inventory'
 const VIEW = 'main.inventory'
 
+/* A queued card's `first_seen` as the server writes it: the US Central day. This runs in Node, whose own
+ * zone is not the browser's. `en-CA` prints a day as YYYY-MM-DD. */
+const CENTRAL_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' })
+const centralDaysAgo = (days: number): string => CENTRAL_DAY.format(Date.now() - days * 86400000)
+
 /** A 1x1 SVG, so the photograph resolves without a fixture file on disk. The Fulfillment spec
  *  makes the same choice and gives the reason: a PNG has to be handed to `route.fulfill` as a
  *  Buffer, and this only has to load. */
@@ -1222,7 +1227,7 @@ async function open(
             confidence: null,
             reason: 'no_catalog_row',
             candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+            first_seen: centralDaysAgo(2),
             market: null,
             cleared_by_human: false,
           },
@@ -3003,9 +3008,9 @@ for (const theme of ['light', 'dark'] as const) {
       expect(last!.width, 'Master set spans the whole row').toBeGreaterThan(first!.width * 1.5)
     })
 
-    for (const [answer, take] of [
-      ['sent', ACCEPTED],
-      ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }],
+    for (const [answer, take, says] of [
+      ['sent', ACCEPTED, 'TCGplayer accepted: 2 copies'],
+      ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }, 'TCGplayer did not take it'],
     ] as const) {
       test(`the receipt's toast and its Undo keep still through offer, a held press, and ${answer}, at ${width} in ${theme}`, async ({
         page,
@@ -3037,9 +3042,8 @@ for (const theme of ['light', 'dark'] as const) {
         const busy = [await toast.boundingBox(), await toast.getByRole('button', { name: 'Undo' }).boundingBox()]
 
         release()
-        await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText(
-          answer === 'sent' ? 'TCGplayer accepted: 2 copies' : 'TCGplayer did not take it',
-        )
+        await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText(says)
+        if (answer === 'failed') await expect(toast.getByRole('button', { name: 'Try again' })).toBeVisible()
         await settleMotion(page)
         const answered = [await toast.boundingBox(), await toast.getByRole('button', { name: 'Undo' }).boundingBox()]
 
@@ -8364,6 +8368,22 @@ test('a SKU the run never priced draws its store reading in the band', async ({ 
   await expect(bandMarket(page)).toHaveText('$1.10')
 })
 
+test('a card with a SKU and no run draws the store\'s held market price in the band', async ({ page }) => {
+  const noRun: Cards = { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }
+  /* $7.31 is in no run table, so only the store's held price for the SKU can draw it. */
+  await page.route(/\/pipeline\/price-facts/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sku: '8937370', name: null, at: null, through: null, prices: { market: '7.31', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+    }),
+  )
+  await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
+  /* SCOPE FIRST: the card on screen is 2/1, SKU 8937370, and no run has read it. */
+  await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+  await expect(bandMarket(page)).toHaveText('$7.31')
+})
+
 test("the band's figure is labelled Market, and the Details row names its figure At capture", async ({
   page,
 }) => {
@@ -11568,7 +11588,7 @@ test('a sold card loses its review badge and its pane question without a reload'
             position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
             read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
             confidence: null, reason: 'no_catalog_row', candidates: [],
-            first_seen: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), market: null, cleared_by_human: false,
+            first_seen: centralDaysAgo(2), market: null, cleared_by_human: false,
           },
         ]
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review, parked: [] }) })

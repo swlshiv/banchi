@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""One-time copy of what cannot be made again to iCloud Drive (DEBT67): the photographs, a store snapshot,
-the typed prices, the send receipts and the runs. Owner's Mac, main tree only.
+"""One-time copy of what cannot be made again to iCloud Drive (DEBT67), and the restore from it: the photographs, a store
+snapshot, the typed prices, the send receipts and the runs. Owner's Mac, main tree only.
 
 The owner runs this by hand, once or when wanted. The launchd agent (`--agent`) is not installed. The card
 photographs cannot be re-shot, so they exist in one place without this. One run copies, from the source root
@@ -53,13 +53,26 @@ on failure. FIRST COPY ONLY: the second copy on the Home Assistant drive is stil
                                       destination on purpose (it downloads evicted iCloud files). Prints
                                       matches, mismatches and missing; exits non-zero on any mismatch or missing.
   backup-daily.py --agent [--remove]  install / remove the nightly launchd job (kept; not installed)
+  backup-daily.py --restore <snapshot>  `make restore`: put a store snapshot back (below)
+
+THE RESTORE is the owner's press and the app never runs it. It restores into `store.files.home()` and refuses,
+moving nothing, while this checkout's app is listening, while a writer holds the store lock or any connection
+has the store open, or when the named file is not a sound store. It copies the named snapshot first, then moves
+`store.sqlite` with its `-wal` and `-shm` together into `inventory/before-restore-<time>/` and puts the copy in
+their place. A snapshot copied over the store by hand is wrong: SQLite applies the old `-wal` to it. When the
+snapshot sits in a folder named `inventory`, what else the backup holds beside it comes back too: a missing
+file is copied, a `prices.json` that differs is replaced (the old one goes beside the old store), a damaged
+`.json` or `.jsonl` file is replaced by a sound copy the same way, and every other file that differs is left
+as it is. Nothing is deleted.
 """
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import sys
 import tempfile
@@ -85,6 +98,12 @@ WEEK_NS = 7 * 86400 * 10**9
 SLACK_NS = 2 * 10**9  # a synced folder rounds mtimes
 SIDECAR = "backup-last-counts.json"  # `cards` and `boxes` row counts of the last good run, beside the last-run file
 COUNTED = ("cards", "boxes")
+SIDE_SUFFIXES = ("", "-wal", "-shm")  # a store is its file and these two, moved together or not at all
+RESTORE_TREES = TREES + ("runs", "inventory")  # what a backup folder may hold beside the snapshot
+# SQLite's own lock bytes: PENDING, RESERVED and the 510-byte shared range. Every connection that has read a
+# WAL store holds a shared lock there for as long as it is open.
+SQLITE_LOCK_AT = 0x40000000
+SQLITE_LOCK_LEN = 512
 
 
 def last_run_file():
@@ -126,23 +145,26 @@ def require_photos(source_root):
         raise RuntimeError("the source has no photos/ folder (wrong BANCHI_HOME?): %s" % source_root)
 
 
-def copy_tree(source_root, dest_root):
+def copy_tree(source_root, dest_root, trees=TREES, need_photos=True, leave=lambda rel: False):
     """(copied, skipped, differs, bad). `os.stat` on the destination only. A destination file is never
     replaced: one whose size or mtime differs from the source's is left as it is and its path goes in
     `differs`. A missing one is copied (`move_in` keeps the mtime and renames last, so a killed run leaves
     no half file for the next run to read as a differing copy). A file that cannot be read or written
-    is counted in `bad` and the walk goes on."""
-    require_photos(source_root)
+    is counted in `bad` and the walk goes on. `leave(rel)` names a file that is not copied at all."""
+    if need_photos:
+        require_photos(source_root)
     copied = skipped = 0
     differs = []
     bad = []  # os.walk skips a folder it cannot list unless asked: each one counts as a bad file
-    for top in TREES:
+    for top in trees:
         if not (source_root / top).is_dir():  # a missing captures/ is not bad
             continue
         for folder, _, names in os.walk(source_root / top, onerror=bad.append):
             for name in names:
                 src = Path(folder) / name
                 dst = dest_root / src.relative_to(source_root)
+                if leave(src.relative_to(source_root)):
+                    continue
                 try:
                     s = src.stat()
                     try:
@@ -175,7 +197,9 @@ def answer_files(source_root, bad):
 
 def keep_earlier(dst, dest_root):
     """Move the copy at `dst` under `EARLIER/<today>/`, never over one kept before."""
-    kept = dest_root / EARLIER / time.strftime("%Y-%m-%d") / dst.relative_to(dest_root)
+    from store import clock
+
+    kept = dest_root / EARLIER / str(clock.central_day(clock.now())) / dst.relative_to(dest_root)
     target, n = kept, 1
     while target.exists():
         n += 1
@@ -395,14 +419,228 @@ def run():
     return ok
 
 
+class Refused(RuntimeError):
+    """The restore will not run. Nothing was moved."""
+
+
+def app_is_listening(home):
+    """True when `home` is this checkout's own store and something answers its capture port. An idle
+    server holds no connection, so the store's locks alone do not show it."""
+    from server import ports
+    from store import files
+
+    if home.resolve() != files.REPO_ROOT.resolve():
+        return False
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex(("127.0.0.1", ports.capture_port(ROOT))) == 0
+
+
+@contextlib.contextmanager
+def store_to_ourselves(inventory):
+    """The store lock, and SQLite's own lock bytes on the live file. Neither wait: a restore runs with
+    the app down or not at all. The probe takes file locks only and opens no database, so it changes
+    nothing and works on a damaged store."""
+    from store import files
+
+    try:
+        with files.exclusive(inventory, timeout=0):
+            live = inventory / SNAPSHOT.name
+            if not live.is_file():
+                yield
+                return
+            with open(live, "rb+") as handle:
+                try:
+                    fcntl.lockf(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB, SQLITE_LOCK_LEN, SQLITE_LOCK_AT)
+                except OSError:
+                    raise Refused("the server or a job has the store open. Stop the app and every job first.") from None
+                yield
+    except files.LockTimeout:
+        raise Refused("the server or a job is writing the store. Stop the app and every job first.") from None
+
+
+def stage_snapshot(named, staged):
+    """Copy the named snapshot to `staged`, check it, and return its row counts. SQLite's own backup
+    and not a file copy, so a store kept aside with a `-wal` comes back whole."""
+    from store import db
+
+    try:
+        src = db.open_read_only(named)
+        try:
+            out = sqlite3.connect(staged)
+            try:
+                src.backup(out)
+            finally:
+                out.close()
+        finally:
+            src.close()
+        conn = sqlite3.connect(staged)
+        try:
+            verdict = conn.execute("PRAGMA integrity_check").fetchall()
+            if verdict != [("ok",)]:
+                raise Refused("%s fails its integrity check: %s" % (named, str(verdict[0][0])[:120]))
+            counts = {t: conn.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0] for t in COUNTED}
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        raise Refused("%s could not be copied and checked: %s." % (named, exc)) from None
+    with open(staged, "rb+") as handle:
+        os.fsync(handle.fileno())
+    return counts
+
+
+def new_aside(inventory):
+    """A new folder for what a restore replaces. Never one that exists."""
+    stamp, n = time.strftime("before-restore-%Y-%m-%d-%H%M%S"), 1
+    while True:
+        aside = inventory / (stamp if n == 1 else "%s-%d" % (stamp, n))
+        try:
+            aside.mkdir()
+            return aside
+        except FileExistsError:
+            n += 1
+
+
+def swap_in(staged, live, aside):
+    """Move the live store and its side files into `aside`, then rename `staged` into place. A failure
+    moves them back."""
+    moved = []
+    try:
+        for suffix in SIDE_SUFFIXES:
+            old = live.with_name(live.name + suffix)
+            if old.exists():
+                os.replace(old, aside / old.name)
+                moved.append(old)
+        os.replace(staged, live)
+    except BaseException:
+        for old in moved:
+            os.replace(aside / old.name, old)
+        raise
+
+
+def damaged(path):
+    """Whether the app refuses to read this file. Only the two kinds it parses are judged."""
+    from store import files
+
+    read = {".json": files.read_json, ".jsonl": files.read_jsonl}.get(path.suffix)
+    try:
+        if read:
+            read(path)
+    except (files.StoreError, ValueError):
+        return True
+    return False
+
+
+def replace_damaged(backup, home, differs, aside):
+    """(replaced, bad). A file that differs is left as it is, but a damaged one holds nothing to keep
+    over the backup's sound copy: it goes into `aside` and the copy takes its place."""
+    replaced = bad = 0
+    for rel in differs:
+        held, here = backup / rel, home / rel
+        try:
+            if not damaged(here) or damaged(held):
+                continue
+            (aside / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(here, aside / rel)
+            move_in(held, here)
+            replaced += 1
+        except OSError:
+            bad += 1
+    return replaced, bad
+
+
+def left_out_of_a_restore(rel):
+    """The store snapshots are not files to bring back, and `prices.json` has its own rule."""
+    name = rel.name
+    if name.startswith(".") or name.endswith(".tmp"):
+        return True
+    return rel.parts[0] == "inventory" and (
+        (name.startswith("store") and ".sqlite" in name) or name == "prices.json"
+    )
+
+
+def restore(named, home):
+    """Put `named` back as the store under `home`, then what else its backup folder holds. Returns the
+    exit code. Raises `Refused` before anything is moved."""
+    if not named.is_file():
+        raise Refused("there is no file %s." % named)
+    inventory = home / SNAPSHOT.parent
+    live = home / SNAPSHOT
+    if live.exists() and os.path.samefile(named, live):
+        raise Refused("%s is the live store itself. Name a snapshot in the backup folder." % named)
+    if app_is_listening(home):
+        raise Refused("the app is running. Stop it with `make down`, then run the restore again.")
+    inventory.mkdir(parents=True, exist_ok=True)
+    with store_to_ourselves(inventory):
+        with tempfile.TemporaryDirectory(dir=inventory, prefix=".restore-") as folder:
+            staged = Path(folder) / SNAPSHOT.name
+            counts = stage_snapshot(named, staged)
+            aside = new_aside(inventory)
+            swap_in(staged, live, aside)
+        print("restored         %s from %s: %s" % (live, named, ", ".join("%d %s" % (counts[t], t) for t in COUNTED)))
+        # SAID NOW, so where the old files went is on screen even if a later copy fails.
+        if any(aside.iterdir()) or (inventory / "prices.json").is_file():
+            print("kept             anything replaced is in %s" % aside)
+        backup = named.parent.parent if named.parent.name == SNAPSHOT.parent.name else None
+        bad = 0
+        if backup is not None:
+            held, prices = backup / SNAPSHOT.parent / "prices.json", inventory / "prices.json"
+            if not held.is_file():
+                print("prices           the backup holds no prices.json; %s" % (
+                    "the one here is as it was" if prices.is_file() else
+                    "none is here either, so join and emit refuse until it is restored or "
+                    "`./banchi prices defaults --write` accepts defaults"))
+            elif not prices.is_file() or prices.read_bytes() != held.read_bytes():
+                if prices.is_file():
+                    shutil.copy2(prices, aside / prices.name)
+                move_in(held, prices)
+                print("prices           prices.json is now the backup's")
+            copied, _, differs, bad = copy_tree(
+                backup, home, trees=RESTORE_TREES, need_photos=False, leave=left_out_of_a_restore
+            )
+            replaced, failed = replace_damaged(backup, home, differs, aside)
+            bad += failed
+            if replaced:
+                print("damaged          %d damaged file(s) are now the backup's; the damaged ones are in %s, and newer "
+                      "lines may be only there" % (replaced, aside))
+            print("files            %d missing file(s) copied back, %d that differ left as they are"
+                  % (copied, len(differs) - replaced))
+            if bad:
+                print("failed           %d file(s) in the backup could not be copied; run the restore again" % bad)
+        if not any(aside.iterdir()):
+            aside.rmdir()
+    return 1 if bad else 0
+
+
+def run_restore(named):
+    sys.path.insert(0, str(ROOT))
+    from store import files
+
+    if not named:
+        print('restore: name the snapshot: make restore ARGS="<a store snapshot file in %s>"'
+              % (destination() / SNAPSHOT.parent))
+        return 1
+    try:
+        return restore(Path(named).expanduser().resolve(), files.home())
+    except Refused as exc:
+        print("restore refused: %s Nothing was moved." % exc)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - a sentence and a non-zero exit, never a traceback
+        print("restore failed: %s: %s" % (type(exc).__name__, " ".join(str(exc).split())))
+        return 1
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--agent", action="store_true")
     ap.add_argument("--remove", action="store_true")
     ap.add_argument("--verify", action="store_true")
+    ap.add_argument("--restore", metavar="SNAPSHOT")
     a = ap.parse_args()
     if a.agent:
         sys.exit(agent(a.remove))
+    if a.restore is not None:  # into this checkout's own store, so it needs no main tree and no backup lock
+        sys.exit(run_restore(a.restore))
     if (ROOT / ".git").is_file() and not os.environ.get(DEST_ENV):
         # A linked worktree shares ~/.banchi, so even the last-run line stays unwritten.
         sys.exit("refused: this is a linked worktree; the backup runs from the main tree (or set %s)" % DEST_ENV)

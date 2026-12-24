@@ -100,10 +100,17 @@ Sample: 331 orders, 234 weight-bearing. Log-spaced bins:
 
 Empty band **(0.0700, 1.2850)** — an **18.4x** separation with nothing whatsoever inside it.
 
-**Cut: 0.30 oz/item**, the geometric midpoint of the empty band (√(0.07 × 1.285) = 0.2999).
-Derived from where the distribution is actually empty, rather than picked. That follows D19's
-rule: the motion trigger was tuned from a real trace, not from a plausible number. At that cut,
-47 of 234 weight-bearing orders flag. The rule abstains on the 97 with no weight data.
+**Cut: more than 0.07 oz times `Item Count`.** A single weighs 0.07 oz in the catalog, so an
+order that weighs more than that many singles holds something that is not a single. A cut on
+the average, placed inside the empty band, passes one sealed product among ten singles
+(0.29 oz/item) as cards. On this sample 47 of 234 weight-bearing orders flag. The rule
+abstains on the 97 with no weight data.
+
+**Two more cells are read.** A `Country` other than `US` or blank, under $50, is left
+unjudged: the envelope lane is a US envelope. A `Shipping Method` that does not start with
+`Standard` moves no lane, and the screen names it on the row. This sample holds only `US` and
+`Standard (7-10 days)`, so what TCGplayer writes for a US territory or a faster method is
+unmeasured.
 
 **The signal is "heavier than cards alone — check contents". It must never say "contains a
 playmat".** Even at 18x separation that is an inference, and this repo prefers refusal over
@@ -159,9 +166,8 @@ and one is not:**
   sample. It is now a third answer rather than a silent `cards_only`: a ratio below the
   singles constant abstains as `sub_single_weight`, on the grounds this document gives — no
   combination of catalog weights can produce one, so the proxy does not apply.
-- **The cut itself is untouched and unre-fitted.** 0.30, the geometric midpoint of the empty
-  band, exactly as derived above. D61 re-derives nothing here and cites this document for
-  every number it uses.
+- **The cut is the singles weight times the item count.** No point inside the empty band is
+  fitted. D61 re-derives nothing here and cites this document for every number it uses.
 
 **The retirement condition is unchanged and is now written into the code that depends on it:**
 this is a pre-line-data stopgap, and the cut is to be **deleted rather than tuned** the day a

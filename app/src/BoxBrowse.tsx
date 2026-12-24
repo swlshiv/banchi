@@ -38,6 +38,7 @@ import {
   updateCard,
   newCaptureId,
   saleStillHere,
+  stillHereOrderNote,
   undoRetire,
   undoSale,
   failureTone,
@@ -58,6 +59,7 @@ import {
   marketTable,
   nameOf,
   photoSrc,
+  useStandDown,
   type MarketRead,
   type Row,
 } from './CardHero'
@@ -2089,6 +2091,7 @@ export function BoxBrowse({
   const dimPanel = held.current !== null && ((awaitingRows && selectedRow === null) || detailLag)
   const panelRow = dimPanel ? held.current : selectedRow
   const panelDetail = dimPanel ? heldDetail.current : detail
+  const standDown = useStandDown(panelRow?.card ?? null)
   /* THE HERO'S FIGURES STAND WITH THE ROW. They come from the screen above, which knows only the
    * selected card's search group, so they go null the instant the press lands and the hero would
    * lose its figures column (28px) while the dimmed row above them stands. `useHeld` keeps the
@@ -3192,6 +3195,7 @@ export function BoxBrowse({
                       ),
                     }}
                     detail={panelDetail}
+                    standDown={standDown}
                     figures={panelFigures}
                     figuresPending={panelFiguresPending}
                     figuresEmpty={panelFiguresEmpty}
@@ -3208,6 +3212,7 @@ export function BoxBrowse({
                     // defaults false — an allow-list of one screen — so this is the one call
                     // site that opts in. The smallest edit that ruling reaches into this file for.
                     correctable
+                    standDown={standDown}
                   />
                 </>
               )}
@@ -3464,17 +3469,11 @@ function CardOps({
       // same reason (D92) — this card is not in a slot to count, same as that one.
       const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
       const result = await afterWrite(() => saleStillHere(cardAim(row.card)))
-      const orderNote =
-        result.order_effect === 'filled_by_hand'
-          ? ' The order it was pulled for is now marked filled by hand.'
-          : result.order_effect === 'released'
-            ? ' The order it was pulled for no longer counts it.'
-            : ''
       toast({
         kind: 'ok',
         icon: 'undo',
         title: 'Card undone',
-        body: `${label} is back in stock.${orderNote}`,
+        body: `${label} is back in stock.${stillHereOrderNote(result.order_effect)}`,
         ttlMs: 12000,
       })
       setMenu(false)

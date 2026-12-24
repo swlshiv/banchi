@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 
-import { describeFailure, fetchLiveExport, reconcileLive, type Failure, failureTone } from './server'
+import { describeFailure, fetchLiveExport, reconcileLive, type Failure, failureTone, unconfirmedWrite } from './server'
 import { readUpload } from './csvUpload'
 import { Button, Icon, Notice, Sheet } from './kit'
 import { toast } from './kit/toast'
@@ -8,6 +8,12 @@ import { DropZone } from './RunsDrop'
 import { whenLabel } from './RunsStage'
 import { LogWell } from './RunsLog'
 import './LiveReconcile.css'
+
+/* A MATCH THE COMMAND STOPPED MAY HAVE WRITTEN before it stopped, so the screen never says it did not. */
+const MATCH_UNCONFIRMED = unconfirmedWrite(
+  'match',
+  'Fetch your live listings again, and read the preview before you match the store.',
+)
 
 /* THE FOURTH COMMAND, OVER THE WHOLE STORE (D87), as a sheet off the Runs header.
  *
@@ -20,6 +26,8 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
   const [wrote, setWrote] = useState(false)
+  /** Set when the command stopped with an error (`ok` false): its report is a refusal, not a preview. */
+  const [refused, setRefused] = useState<{ readonly exit: number; readonly write: boolean } | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [fileName, setFileName] = useState<string | null>(null)
 
@@ -51,6 +59,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
       })
       setReport(answer.console)
       setWrote(answer.wrote)
+      setRefused(answer.ok ? null : { exit: answer.exit_code, write })
       if (answer.wrote) {
         setReadAt(new Date().toISOString())
         toast({ kind: 'ok', title: 'Store reconciled', body: 'Live quantities written for every SKU in the store.' })
@@ -93,9 +102,9 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
       icon="refresh"
       className="livecheck"
       footer={
-        report === null || wrote ? null : (
+        report === null || wrote || refused !== null ? null : (
           /* Absent until the preview has answered: the control that settles does not exist
-             before there is anything to read. */
+             before there is anything to read, or after a refusal. */
           <>
             <Button variant="ghost" onClick={onClose} disabled={busy}>
               Not now
@@ -177,7 +186,17 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
 
           {report === null ? null : (
             <>
-              {wrote ? (
+              {refused !== null ? (
+                <Notice
+                  tone="danger"
+                  title={refused.write ? MATCH_UNCONFIRMED.title : 'The check stopped, and nothing was written'}
+                  code={`exit ${refused.exit}`}
+                >
+                  {refused.write
+                    ? MATCH_UNCONFIRMED.body
+                    : 'Read why below. Then fetch your live listings again, or drop a new export.'}
+                </Notice>
+              ) : wrote ? (
                 <Notice tone="ok" title="The store now matches TCGplayer">
                   Nothing was marked sold.
                 </Notice>
@@ -188,9 +207,11 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
               )}
               <LogWell
                 text={report}
-                label={wrote ? 'What changed' : 'What would change'}
+                label={refused !== null ? 'What the check printed' : wrote ? 'What changed' : 'What would change'}
                 className="livecheck-console"
                 maxHeight={420}
+                /* A command that stopped prints its reason last, so that log opens at its end. */
+                fromTop={refused === null}
               />
             </>
           )}

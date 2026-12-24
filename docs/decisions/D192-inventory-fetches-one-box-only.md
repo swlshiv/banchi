@@ -23,7 +23,7 @@ The first fix tracked `_touched`, the keys this session wrote through `Rows.__se
 
 - `#/inventory` (`BoxBrowse.tsx`) calls `getInventoryBox` for the box on screen. It re-fetches on every shelf switch and every reload trigger: a sale, a retirement, a re-shoot, or a box operation.
 - The cross-box search ranking (`order`, `shelves`, `matchesByShelf`) moved off the box's own `rows`. Those rows no longer hold every box's cards. The ranking now reads the search's own `SearchCopy` result, which already carries `place.box` and `place.section`.
-- **Home's hero deck** uses a lean route, not a narrower DTO. A narrower `GET /inventory/recent` would return `{key, box, index, cid, name}`. `Home.tsx:deckFromCards` also reads `name`, `number_display`, `number` and the finish claim (`metadata_finish`). A smaller second renderer of the same object is the mistake the goal text warns against. So `do_inventory_recent` reuses `do_inventory` and `do_inventory_box`'s decoration over the few candidates that survive the filter. It reads from `Inventory.newest_captured`, `Rows.top` and `SqliteSource.top`.
+- **Home's hero deck** uses a lean route, not a narrower DTO. A narrower `GET /inventory/recent` would return `{key, box, index, cid, name}`. `Home.tsx:deckFromCards` also reads `name`, `number_display`, `number` and the finish claim (`metadata_finish`). A smaller second renderer of the same object is the mistake the goal text warns against. So `do_inventory_recent` reuses `do_inventory` and `do_inventory_box`'s decoration over the few candidates that survive the filter. It reads from `Inventory.newest_captured`, `Rows.descending` and `SqliteSource.descending`.
 
 ### The recent query needed a schema bump
 

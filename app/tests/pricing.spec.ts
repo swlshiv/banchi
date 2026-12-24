@@ -1152,12 +1152,11 @@ test('the run picker leads with the box, and the directory is what tells two run
      already applies to its reason codes, pointed at a picker. */
   await open(page, {
     runs: [
-      /* ONE SITTING OVER TWO DRAWERS, WHICH IS D180's CART AS IT ACTUALLY LANDS — the owner's
-         2026-09-01 send joined three boxes in the same SECOND, so `created_at` cannot separate
-         them and the box number is what orders them. Given here out of order deliberately: the
-         server answers in directory order and the strip is what puts them on a shelf. */
-      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-30T07:37:30+00:00' },
-      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T07:37:30+00:00' },
+      /* ONE DAY OVER TWO DRAWERS, AT 19:30 AND 17:00 CENTRAL: the later stamp is already the next day in
+         UTC, and both chips say Aug 30, so the box number orders them. Given here out of order
+         deliberately: the server answers in directory order and the strip puts them on a shelf. */
+      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-31T00:30:00+00:00' },
+      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T22:00:00+00:00' },
       { run: '2026-08-29-box1-01', box: 1, box_name: 'UNL Rares', skus: 50, created_at: '2026-08-29T22:37:47+00:00' },
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
@@ -1173,7 +1172,7 @@ test('the run picker leads with the box, and the directory is what tells two run
   const chips = page.locator('.pricing-run')
   await expect(chips).toHaveCount(4)
 
-  /* NEWEST SITTING FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
+  /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
      against the rule `Runs.tsx` states for the same choice: *"Boxes ascending, which is the
      order they sit on a shelf and the order the strip on `#/inventory` already draws."* Two
@@ -1185,6 +1184,8 @@ test('the run picker leads with the box, and the directory is what tells two run
   await expect(chips.nth(1).locator('.pricing-run-name')).toContainText('RB Epics')
   await expect(chips.nth(2).locator('.pricing-run-name')).toContainText('UNL Rares')
   await expect(chips.nth(3).locator('.pricing-run-name')).toContainText('Box 2')
+  /* The order agrees with the day each chip shows. */
+  await expect(chips.locator('.pricing-run-day')).toHaveText(['Aug 30, 2026', 'Aug 30, 2026', 'Aug 29, 2026', 'Aug 23, 2026'])
 
   /* THE DIRECTORY IS STILL DRAWN, and on the two chips whose headline is identical it is the
      whole of the difference. An assertion on the headline alone would go green against a chip
@@ -10837,4 +10838,88 @@ test('a failed read of the worklist offers Try Again, and the press reads it aga
   await again.click()
   await expect(page.locator('.bn-retry')).toHaveCount(0)
   await expect(page.locator('.pricing-row').first()).toBeVisible()
+})
+
+/* A LOST OR DAMAGED PRICES FILE, or a setting that cannot be used, is said in the screen's own words. The server's sentence
+   names a file, a command or the setting's key, so it waits behind "What the server said". */
+const LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const DAMAGED_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SETTING_LINE =
+  'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.'
+const SERVER_SAID = 'prices.json is missing. The server says so.'
+const SERVER_SAID_KEY = 'The setting "sub_threshold" cannot be used. The server says so.'
+
+for (const [code, line, said] of [
+  ['prices_lost', LOST_LINE, SERVER_SAID],
+  ['corpus_unreadable', DAMAGED_LINE, SERVER_SAID],
+  ['setting_unusable', SETTING_LINE, SERVER_SAID_KEY],
+] as const) {
+  test(`a price read refused as ${code} is titled in the screen's own words`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pricing$/, (route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: said } }) }),
+    )
+    await page.reload()
+    await expect(page.getByText(line, { exact: true })).toBeVisible()
+    await expect(page.getByText(said), 'the server\'s sentence is closed away').toBeHidden()
+    await page.getByText('What the server said', { exact: true }).click()
+    await expect(page.getByText(said), 'the server\'s sentence is one press away').toBeVisible()
+  })
+}
+
+test('a Clear refused over a lost prices file says so in the sheet, in the screen\'s own words', async ({ page }) => {
+  await open(page, { skus: CLEAR_ROWS, clearable: CLEARABLE })
+  await page.route(/\/pricing\/clear$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'prices_lost', message: SERVER_SAID } }) }),
+  )
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+  await sheet.getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ }).click()
+  await expect(sheet.getByText(LOST_LINE, { exact: true })).toBeVisible()
+})
+
+test('a restore refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    lastClear: { count: 49, at: CLEAR_AT },
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.locator('.pricing-restore-clear').getByRole('button').first().click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-body')).toHaveText(LOST_LINE)
+})
+
+test('a Clear whose Undo is refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    skus: CLEAR_ROWS,
+    clearable: CLEARABLE,
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+    .getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ })
+    .click()
+  await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-title')).toHaveText(LOST_LINE)
+})
+
+test('a second press on Restore while the first is in flight sends no second restore', async ({ page }) => {
+  const wire = await open(page, { lastClear: { count: 49, at: CLEAR_AT } })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let posts = 0
+  await page.route(/\/pricing\/restore$/, async (route) => {
+    posts += 1
+    await held
+    await route.fallback()
+  })
+  const restore = page.locator('.pricing-restore-clear').getByRole('button').first()
+  await restore.click()
+  await expect.poll(() => posts, { message: 'the restore reached the server' }).toBe(1)
+  await expect(restore, 'Restore is off while its restore is in flight').toBeDisabled()
+  await restore.click({ force: true })
+  release()
+  await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
+  expect(posts, 'one restore, not two').toBe(1)
 })

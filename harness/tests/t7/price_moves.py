@@ -24,6 +24,7 @@ from unittest import mock
 
 from cli import cmd_pricearchive
 from harness.tests import Checks, price_refusals
+from harness.tests.home import central_clock
 from harness.tests.t7.common import isolated_home
 from pipeline import movers, pricearchive as archive_walk, pricehistory, pricerefresh
 from pipeline.pricehistory import Bucket as HistoryBucket, Reading as HistoryReading, Series
@@ -79,20 +80,26 @@ def check_price_movers(checks: Checks) -> None:
         with Store().write() as writable:
             entry = writable.inventory.listing("501")
             entry.first_seen_live = "2026-09-10T08:00:00+00:00"
+            # 504 was first seen at 19:30 Central on the 10th, which is the 11th in UTC.
+            writable.inventory.listing("504").first_seen_live = "2026-09-11T00:30:00+00:00"
             writable.archive.upsert({
                 "501:month:2026-09-10": _bucket("501", "2026-09-10", "10.00", 1),
                 "502:month:2026-09-10": _bucket("502", "2026-09-10", "10.00", 1),
+                "504:month:2026-09-10": _bucket("504", "2026-09-10", "10.00", 1),
+                "504:month:2026-09-11": _bucket("504", "2026-09-11", "20.00", 1),
             })
             reading = lambda sku, price: Reading(price, 1, "live-x.csv", KIND_LIVE, "Card " + sku)  # noqa: E731
             writable.readings.replace_source(
-                KIND_LIVE, "live-x.csv", {"501": reading("501", "12.00"), "502": reading("502", "20.00")},
+                KIND_LIVE, "live-x.csv",
+                {"501": reading("501", "12.00"), "502": reading("502", "20.00"), "504": reading("504", "12.00")},
                 Source(KIND_LIVE, "live-x.csv", 1, 2),
             )
-        # 501 has a first-seen date; 503 is NEW in the export and has none (the daily read writes no
-        # `Listing`); 502 has no copy live. Only 501 and 503 are subjects.
+        # 501 and 504 have a first-seen date; 503 is NEW in the export and has none (the daily read
+        # writes no `Listing`); 502 has no copy live. So 501, 503 and 504 are subjects.
         real = pipeline_routes._newest_live_listing
         pipeline_routes._newest_live_listing = lambda: (
-            "live-x.csv", {"501": ("12.00", 2), "502": ("20.00", 0), "503": ("5.00", 1)},
+            "live-x.csv",
+            {"501": ("12.00", 2), "502": ("20.00", 0), "503": ("5.00", 1), "504": ("12.00", 1)},
         )
         try:
             before = files.home() / "inventory" / "store.sqlite"
@@ -100,14 +107,19 @@ def check_price_movers(checks: Checks) -> None:
             answer = pipeline_routes.do_pipeline_movers()
         finally:
             pipeline_routes._newest_live_listing = real
-        checks.equal([r["sku"] for r in answer["movers"]], ["501"], "the route names the live SKU with a baseline")
+        moved = {r["sku"]: r for r in answer["movers"]}
+        checks.equal(sorted(moved), ["501", "504"], "the route names the live SKUs with a baseline")
+        said = {sku: (r["first_seen"], r["direction"], r["then"], r["now"]) for sku, r in moved.items()}
         checks.equal(
-            (answer["movers"][0]["direction"], answer["movers"][0]["then"], answer["movers"][0]["now"]),
-            ("up", "10.00", "12.00"),
-            "the route carries direction, then and now",
+            said.get("501"), ("2026-09-10", "up", "10.00", "12.00"),
+            "a card first seen by day is measured from that day, with direction, then and now",
         )
         checks.equal(
-            (answer["listed"], answer["unmeasured"]), (2, 1),
+            said.get("504"), ("2026-09-10", "up", "10.00", "12.00"),
+            "a card first seen at 19:30 Central is measured from that day, never the next day's price",
+        )
+        checks.equal(
+            (answer["listed"], answer["unmeasured"]), (3, 1),
             "a newly live SKU with no first-seen date is counted unchecked, and one with no copy live is no subject",
         )
         checks.equal(answer["refresh"], None, "no scheduled read has run, so there is no note")
@@ -115,6 +127,17 @@ def check_price_movers(checks: Checks) -> None:
             before.stat().st_mtime_ns if before.exists() else None, stamp,
             "reading the movers wrote nothing to the store",
         )
+
+
+def check_stale_history_counts_central_days(checks: Checks) -> None:
+    """At 19:30 Central the newest finished day is still yesterday in Central, whatever zone this
+    machine is set to. History saved through that day is current, and an older one is not."""
+    saved = {"current": {"through": "2026-10-26"}, "old": {"through": "2026-10-25"}}
+    work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}]}
+    with mock.patch.object(pipeline_routes.pricerefresh, "read_trends", lambda: saved), \
+            central_clock("2026-10-27T19:30", pipeline_routes, machine_zone="UTC"):
+        stale = pipeline_routes._stale_history(work)
+    checks.equal(stale, {"old", "none"}, "history saved through yesterday, Central, is not read again in the evening")
 
 
 def check_price_refresh_note(checks: Checks) -> None:
@@ -1200,6 +1223,7 @@ def check_older_rejoin_keeps_newer_rows(checks: Checks) -> None:
 
 CHECKS = (
     check_price_movers,
+    check_stale_history_counts_central_days,
     check_price_refresh_note,
     check_daily_job_sweeps_after_refresh,
     check_daily_job_failed_refresh_skips_sweep,
