@@ -39,7 +39,7 @@ import {
   type SortOption,
   type SortValue,
 } from './kit'
-import { absoluteDate, localDay, relativeDate, toDate } from './dates'
+import { absoluteDate, localDay, relativeDate, stampDay, toDate } from './dates'
 import { count as countOf } from './kit/dataRules'
 import { clearToastAction, toast } from './kit/toast'
 import { boxTitle } from './kit/data'
@@ -3199,8 +3199,7 @@ function ReconcileBacklogPanel({
 /** The local day an order was placed, the day its row shows, or '' for no readable stamp. The server
  *  cuts by the same day (`server/capture_server.py` `_reconcile_candidates`). */
 function dayOf(row: OrderRow): string {
-  const at = toDate(row.placed_at)
-  return at === null ? '' : localDay(at)
+  return stampDay(row.placed_at)
 }
 
 /** A `YYYY-MM-DD` day in the one absolute format. Noon, so no zone moves it a day. */
