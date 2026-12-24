@@ -653,6 +653,8 @@ export type Listing = {
   at: string | null
   staged_at: string | null
   live_as_of: string | null
+  /** When a box release last lowered `live` after that reading. `cardState.ts` `figureWrittenAt`. */
+  released_at?: string | null
   /** Copies sold HERE since `live_as_of`. A delta this store made, never a reading — see the
    *  block above. `reconcile --live` clears it when it adopts a reading taken after them. */
   sold_here: number
@@ -4971,6 +4973,12 @@ export type SendSummary = {
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */
   takeable: number
+  /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
+   *  and those orders: `names` is the cards on each. Absent where none. */
+  sold_unpulled?: number
+  sold_unpulled_orders?: { key: string; buyer: string | null; names: string[]; copies: number }[]
+  /** A missing copy waits on an order fetch, so none of it is offered back yet. */
+  awaiting_order_read?: boolean
   /** When taking these back becomes possible, while a check past the wait has not run yet. */
   take_back_after: string | null
   files: string[]

@@ -9711,18 +9711,15 @@ def _give_back_listing(
     `Listing.release` (D34) is the primitive `do_correct_answer` spends when it gives up the
     old SKU's copy; this is that spend running backwards, through the SAME record's own
     public writers rather than a second direct-`setattr` path — `bump` for `pushed`/`staged`,
-    `set` for `live`. `bump` REFUSES `live` on purpose (D115): a reclaimed live copy is an
-    observation made now, not a delta on an old reading, which is the exact posture D34's own
-    `release` takes when it is the one reaching `live`.
+    `set` for `live`, since `bump` REFUSES `live` on purpose (D115). Only an older line holds a
+    released live copy: `_sent_copy_listing` refuses one now.
 
-    `stamps` PUTS `staged_at`/`live_as_of` BACK TOO, AFTER THE COUNTS, so the round trip is
-    exact and not merely equal in number. `release()` restamps both on its way out — `staged_at`
-    when `staged` reaches zero, `live_as_of` whenever it reaches `live` — and `bump`/`set` above
-    restamp them AGAIN on the way back, to now, which is wrong twice over: it is not when the
-    stage was really touched, and a correction-then-undo would otherwise read as fresher than
-    the record ever was — hiding exactly the staleness `staged_stale` and `reprice` exist to
-    catch. Restored VERBATIM, including a `None` either one held before the release, which is
-    what "back to exactly what it was" means for a stamp that was never set.
+    `stamps` PUTS `staged_at` BACK TOO, AFTER THE COUNTS, so the round trip is exact and not
+    merely equal in number: `release()` clears it when `staged` reaches zero and `bump` stamps it
+    again on the way back, which would hide the staleness `staged_stale` exists to catch.
+    Restored VERBATIM, including a `None`. `live_as_of` is put back only where `live` was given
+    back, because `set` dates it now. Nothing else moves it, so a reading taken after the
+    correction keeps its time.
     """
     if not released:
         return
@@ -9737,7 +9734,8 @@ def _give_back_listing(
             entry.bump(stage, count)
     if stamps is not None:
         entry.staged_at = stamps.get("staged_at")
-        entry.live_as_of = stamps.get("live_as_of")
+        if released.get(master.LIVE):
+            entry.live_as_of = stamps.get("live_as_of")
 
 
 def _give_back_unsold(
@@ -10973,8 +10971,13 @@ def _order_built_on(snapshot, held_key: str, position_key: Optional[str] = None)
     )
 
 
-def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) -> dict:
+def _sell(
+    snapshot, box: int, index: int, undo: bool, still_here: bool = False, sold_at: Optional[str] = None
+) -> dict:
     """`do_mark_sold`'s whole body against an ALREADY-OPEN snapshot.
+
+    `sold_at` is when the sale happened, the order's `placed_at`, for a copy an order holds. With
+    none, a sale is this press and an undo reads the time the card was marked (`Listing.sale`).
 
     Writes nothing to disk: the caller's `Store.write()` commits, so a refusal raised here
     discards every earlier card's state change AND its queued history lines. That is what
@@ -11063,6 +11066,7 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
     # found above inside this same lock. Checked anyway rather than assumed: a silent
     # no-op reported as a success is v1 bug 5's exact shape, which is the reason that
     # return value exists at all.
+    marked_at = card.state_at
     if not snapshot.inventory.set_state(key, restored):
         raise BadRequest(
             HTTPStatus.CONFLICT,
@@ -11105,9 +11109,12 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
     #
     # ONLY AN EXISTING LISTING IS TOUCHED — see the paragraph above, unchanged: `.get` rather
     # than `Inventory.listing()`, so a sale of a never-emitted SKU cannot invent a record.
+    #
+    # THE SALE CARRIES ITS OWN TIME. A reading taken after a buyer bought the copy already holds
+    # the sale, however much later the pull is recorded, so it is not taken off again.
     listing = snapshot.inventory.listings.get(card.sku) if card.sku else None
     if listing is not None:
-        listing.sale(undone=undo)
+        listing.sale(undone=undo, at=sold_at or (marked_at if undo else snapshot.inventory.cards[key].state_at))
 
     body = {
         "position": key,
@@ -11247,7 +11254,9 @@ def do_mark_sold(box: int, index: int, payload: dict) -> dict:
         if built_on is not None and not still_here:
             raise BadRequest(HTTPStatus.CONFLICT, "sale_built_on", built_on)
 
-        body = _sell(snapshot, box, index, undo, still_here)
+        # A COPY AN ORDER HOLDS SOLD WHEN THE ORDER WAS PLACED, so its undo names that time.
+        order = snapshot.ledger.get(holder[0]) if holder is not None else None
+        body = _sell(snapshot, box, index, undo, still_here, order.placed_at if order is not None else None)
 
         released = None
         # THE OPUS REVIEW ROUND, FINDING #4: `order_released` alone answers `null` for TWO
@@ -12342,7 +12351,8 @@ def _listing_reading(listing: Optional[master.Listing]) -> dict:
     say". `sold_here` is BESIDE `listed` and not inside it (D115): `listed` is a walk over
     `LISTING_STAGES` and the counter is deliberately not a stage. The estimate a screen draws
     is `listed.live - sold_here`, floored, and the client subtracts because a derived value
-    never rides `asdict`.
+    never rides `asdict`. `live_as_of` here is when the figure was last written, a box release
+    included (`Listing.live_observed_at`): the screens draw it as the figure's age.
     """
     return {
         "listed": {
@@ -12350,7 +12360,7 @@ def _listing_reading(listing: Optional[master.Listing]) -> dict:
             for stage in master.LISTING_STAGES
         },
         "sold_here": int(getattr(listing, "sold_here", 0) or 0) if listing is not None else 0,
-        "live_as_of": getattr(listing, "live_as_of", None) if listing is not None else None,
+        "live_as_of": listing.live_observed_at if listing is not None else None,
     }
 
 
@@ -15911,8 +15921,10 @@ def do_order_pull(payload: dict) -> dict:
         # `_sell`'s five refusals reach the dispatcher unchanged and unsoftened. A raise
         # here discards the ledger write above with everything else — `Store.write()`
         # commits only on a clean exit.
+        order = snapshot.ledger.get(key)
+        sold_at = order.placed_at if order is not None else None
         sales = [
-            _sell(snapshot, entry["box"], entry["index"], undo) for entry in prepared
+            _sell(snapshot, entry["box"], entry["index"], undo, sold_at=sold_at) for entry in prepared
         ]
 
         # ------------------------------------------------------------- phase three
