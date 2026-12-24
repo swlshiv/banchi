@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 
 import { sealEveryTest } from './shell'
-import { ordersBody, owedByTwo, TWO_BUYERS_SAID } from './inventoryWire'
+import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords } from './inventoryWire'
 import { setViewport } from './phoneSwitch'
 import { sameBox, settleMotion } from './motionSettled'
 
@@ -282,6 +282,54 @@ test.describe('the set view', () => {
     await expect(mark, 'the title of the tile mark does not name every buyer').toHaveAttribute('title', `Wanted. ${TWO_BUYERS_SAID}`)
     await expect(page.locator('.sets-tile', { hasText: 'Charmander' }), 'a card no order owes says Wanted').not.toContainText('Wanted')
   })
+
+  /* A BUYER WAITS, AND HE MAY STILL NEED TO KNOW WHAT ELSE THE COPY IS before he sells it. */
+  for (const width of [1440, 820]) {
+    test(`a wanted tile still says Last copy and In master set at ${width}`, async ({ page }) => {
+      await page.route(/\/orders$/, (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ordersBody([{ number: '90201', buyer: 'Older Buyer', lines: [{ sku: '8937370', outstanding: 1 }, { sku: '8937200', outstanding: 1 }] }])) }),
+      )
+      await openSetsAt(page, MASTER_PAYLOAD, width, 'light')
+      for (const [name, mark] of [['Thievul', 'Last copy'], ['Pikachu', 'In master set']] as const) {
+        const tile = page.locator('.sets-tile', { hasText: name })
+        await expect(tile, `${name} is owed and its tile does not say Wanted`).toContainText('Wanted')
+        await expect.poll(() => unreadableWords(tile, mark), { message: `the wanted tile of ${name} does not say ${mark}` }).toBe('')
+        expect(await unreadableWords(tile, 'Wanted'), `the tile of ${name} cuts the word Wanted`).toBe('')
+      }
+    })
+  }
+
+  /* THE ROOM BESIDE THE PICKER HAS A FIXED SIZE, and the sentence of a full disk or a damaged store is long. It stays
+     inside the bar, over no tile, and can be read whole. */
+  for (const width of [1440, 1024, 820]) {
+    for (const [what, paths] of [
+      ['orders', [/\/orders$/]],
+      ['price', [/\/pipeline\/price-now/]],
+      ['orders and price', [/\/orders$/, /\/pipeline\/price-now/]],
+    ] as const) {
+      for (const [code, status, message] of [
+        ['disk_full', 507, "The Mac's disk is full. Free some space, then check what was saved and try again."],
+        ['store_damaged', 500, "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."],
+      ] as const) {
+        test(`the notice of a failed ${what} read, ${code}, stays in the bar at ${width}`, async ({ page }) => {
+          await setViewport(page, { width, height: 900 })
+          for (const path of paths) {
+            await page.route(path, (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }))
+          }
+          await page.goto(VIEW_ROUTE)
+          const notice = page.locator('.sets-said .bn-notice')
+          await expect(notice).toHaveCount(1)
+          await expect(page.locator('.sets-tile').first()).toBeVisible()
+          await settleMotion(page)
+          const bar = await page.locator('.sets-bar').boundingBox()
+          const said = await notice.boundingBox()
+          if (bar === null || said === null) throw new Error('the bar or the notice is not drawn')
+          expect(said.y + said.height, 'the notice spills past the foot of its bar').toBeLessThanOrEqual(bar.y + bar.height + 0.5)
+          expect(await unreadableWords(notice, message), 'the sentence that says what to do cannot be read').toBe('')
+        })
+      }
+    }
+  }
 
   test('a failed orders read says so beside the set picker, and Try Again brings the Wanted mark', async ({ page }) => {
     let down = true
