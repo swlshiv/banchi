@@ -979,7 +979,12 @@ def check_waiting_run_is_never_left_behind(checks: Checks) -> None:
 
         read = _results((new,), {new: ARTICUNO})
         with mock.patch.object(resolve, "load_from_store", once):
-            _sweep(read, expect_code=1)
+            try:
+                _sweep(read, expect_code=1)
+                carried_on = None
+            except AssertionError as exc:  # `_sweep` asserts the worker's exit code
+                carried_on = str(exc)
+            checks.equal(carried_on, None, "2. a passing error stops the pass")
             checks.equal(sweep.aside(), {}, "2. a passing error sets nothing aside")
             checks.ok("the disk was busy" in str(sweep.fault()), "2. the reader pauses with the cause",
                       f"fault: {sweep.fault()!r}")
