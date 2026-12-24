@@ -6262,15 +6262,16 @@ for (const [what, profiles] of SIGN_IN_CHOICES) {
 
     /* The store's profile may not be among the choices, so the choice says and offers the other ways to its sign-in. */
     await page.getByRole('dialog').getByRole('button', { name: /Use Chrome.s Sign-in/i }).first().click()
-    await expect(notice, 'the body says when to press a profile').toContainText(
+    await expect.soft(notice, 'the body says when to press a profile').toContainText(
       profiles.length === 1 ? 'Press the profile only if it is. If it is not, sign in' : 'Press a profile only if it is the store’s. If none is, sign in',
     )
-    await expect(notice, 'the body says to sign in to Chrome as the store').toContainText(
+    await expect.soft(notice, 'the body says to sign in to Chrome as the store').toContainText(
       'sign in to TCGplayer in Chrome as the store, then press Use Chrome’s Sign-in.',
     )
-    await expect(notice, 'the body says what to do when the store is already signed in there').toContainText(
+    await expect.soft(notice, 'the body says what to do when the store is already signed in there').toContainText(
       'If the store is already signed in there, copy its header and press Use a Copied Header.',
     )
+    await expect(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
     await notice.getByRole('button', { name: 'Use a Copied Header' }).click()
     await expect.poll(() => sent[3], 'Use a Copied Header takes the clipboard').toEqual({ source: 'clipboard' })
   })

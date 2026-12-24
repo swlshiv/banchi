@@ -2309,8 +2309,8 @@ for (const refusal of [
     const notice = page.locator('.run-result-refused')
     await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
     await expect(notice.getByRole('button', { name: 'Shop', exact: true }), 'the profiles are offered').toBeVisible()
-    await expect(notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }), 'the choice keeps Use Chrome’s Sign-in').toBeVisible()
-    await expect(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
+    await expect.soft(notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }), 'the choice keeps Use Chrome’s Sign-in').toBeVisible()
+    await expect.soft(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
   })
 }
 
