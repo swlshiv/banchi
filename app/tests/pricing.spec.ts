@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, expectSizedPhoto } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -1365,6 +1365,7 @@ test('a join miss falls back to the owner\'s own photograph, never a broken-imag
   // `PricingThumb`'s existing `.bn-crop` <img>, not the icon (that draws only with no
   // position at all).
   await expect(page.locator('.pricing-thumb img.bn-crop')).toHaveCount(1)
+  await expectSizedPhoto(page.locator('.pricing-thumb img.bn-crop'), 'a Pricing row with no stock picture')
 })
 
 test('a suggested row carries the rule price and writes no key at all', async ({ page }) => {

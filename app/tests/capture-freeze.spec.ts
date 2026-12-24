@@ -1,7 +1,7 @@
 // Protects: The Capture screen stays responsive as a sitting grows: while the dispenser deals, the Recent rail pauses and the Last capture panel stays live, and a hand-fed sitting never stalls.
 // Governs: D10, D164, D313, D316
 import { expect, test } from '@playwright/test'
-import { sealEveryTest, settleAnimations } from './shell'
+import { sealEveryTest, settleAnimations, expectSizedPhoto } from './shell'
 import { CARD, GAP_LUMA, armMotion, cardLanded, control, fakeBluetooth, injectScene, writes } from './dispenserRig'
 import type { CDPSession, Page } from '@playwright/test'
 import { setViewport } from './phoneSwitch'
@@ -792,6 +792,7 @@ test('a capture answered created:false shows the server photo, not the frame jus
   const thumb = tiles(page).first().locator('img.capture-undo-thumb')
   await expect(thumb).toHaveAttribute('src', /\/photo\//)
   expect(await thumb.getAttribute('src'), 'the tile does not draw the unsaved frame').not.toMatch(/^blob:/)
+  await expectSizedPhoto(thumb, 'a tile of the capture rail')
   expect(photoGets.length, 'the tile asked the server for its photo').toBeGreaterThan(0)
 })
 

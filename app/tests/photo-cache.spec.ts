@@ -1,7 +1,7 @@
 // Protects: Home, Review and Pricing ask for each photograph by card name and version, never by box slot.
 // Governs: D26, D172
 import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest, card } from './shell'
+import { sealEveryTest, card, expectSizedPhoto } from './shell'
 import { seedPopulatedPricing } from './routeFixtures'
 import { afterPaint } from './motionSettled'
 
@@ -20,7 +20,7 @@ import { afterPaint } from './motionSettled'
  * `shell.ts`'s queue entry, cards and positions carry `cid` and `capture_id`, as the wire does. */
 sealEveryTest({ store: true, cards: 4 })
 
-const PHOTO = /\/photo\/by-card\/[0-9a-f]{64}\?v=[^&]+$/
+const PHOTO = /\/photo\/by-card\/[0-9a-f]{64}\?v=[^&]+(&|$)/
 
 async function photosOn(page: Page, hash: string): Promise<string[]> {
   await page.evaluate((h) => (window.location.hash = h), hash)
@@ -91,6 +91,9 @@ for (const [name, path] of [
     await page.goto('/#/shipping')
     for (const visit of [1, 2]) {
       for (const src of await photosOn(page, `#${path}`)) expect(src, `${name}, visit ${visit}`).toMatch(PHOTO)
+      if (path === '/') {
+        for (const img of await page.locator('img[src*="/photo/"]').all()) await expectSizedPhoto(img, 'a card of the Home deck')
+      }
       await page.evaluate(() => (window.location.hash = '#/shipping'))
     }
   })
