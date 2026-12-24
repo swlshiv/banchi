@@ -3,7 +3,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore, expectSizedPhoto } from './shell'
+import { sealEveryTest, settleAnimations, stubStore, expectSizedPhoto, expectWidePhoto } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
@@ -523,6 +523,31 @@ test('the sheen loupe is absent until the pointer is on the photograph', async (
   /* HIDDEN AT REST is the fix for what the owner reported, so it is asserted before anything
      else: an unexplained crop sitting on the card at all times is the confusion itself. */
   await expect(page.locator('.review-inset')).toHaveCount(0)
+})
+
+const TALL = { width: 2560, height: 1440 }
+
+test('the Review card in a tall window keeps the whole file', async ({ page }) => {
+  await open(page)
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card at the desk')
+  await setViewport(page, TALL)
+  await expectWidePhoto(photo, 'the Review card in a tall window')
+})
+
+test('the next card is fetched ahead at the size the tall window draws', async ({ page }) => {
+  const asked: URL[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/photo/')) asked.push(url)
+  })
+  const paths = (width: string | null) =>
+    [...new Set(asked.filter((url) => url.searchParams.get('width') === width).map((url) => url.pathname))].sort()
+  await open(page)
+  await expect.poll(() => paths('960').length, { message: 'at the desk the card and the next one are fetched' }).toBe(2)
+  const both = paths('960')
+  await setViewport(page, TALL)
+  await expect.poll(() => paths(null), { message: 'in a tall window both are fetched whole' }).toEqual(both)
 })
 
 test('the sheen loupe paints native pixels, not a downscale', async ({ page }) => {
