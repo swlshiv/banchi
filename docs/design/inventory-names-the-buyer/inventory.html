@@ -8126,6 +8126,11 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 /* app/src/Inventory.css: the buyer's name shows at every width, in the UI face, and ends in an ellipsis. */
 .inventory-copies .card-locations-owner .card-locations-claim-id.is-buyer { display: inline; font-family: var(--bn-font-ui); font-weight: 600; opacity: 1; }
 
+/* app/src/Inventory.css: the orders sentence is the kit's compact Notice, one line, no taller than the line kept for it. */
+.inventory-copies .card-locations-state > .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--bn-2); flex: 1 1 auto; min-width: 0; padding: 0 0 0 var(--bn-2); }
+.inventory-copies .card-locations-state > .bn-notice-compact .bn-notice-text { grid-column: 2; grid-row: 1; min-height: 0; padding-block: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inventory-copies .card-locations-state > .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+
 /* app/src/BoxBrowse.css: the walk row's mark is a small pill in the badge track. */
 .browse-row-wanted { max-width: 128px; min-width: 0; }
 @media (max-width: 1279px) { .browse-row-wanted { max-width: 84px; } }
@@ -8271,8 +8276,9 @@ function stateLine(mode, current, busy) {
   if (mode === 'wanted') return claimPill(ORDERS['Hollow Heron'], current ? ' id="new-wanted"' : '')
   if (mode === 'unread') {
     if (!current) return `<span class="bn-pill bn-pill-warn" title="Could not read your orders.">${icon('alert', 12)}<span class="bn-sr">Could not read your orders.</span></span>`
-    return `<span class="bn-pill bn-pill-warn" id="new-unread" role="status"${zone('Orders sentence')}>${icon('alert', 12)}Could not read your orders.</span>
-      <button type="button" class="bn-btn bn-btn-sm"${zone('Try Again')}${busy ? ' data-busy="true" aria-busy="true" disabled' : ''}>${icon('refresh', 14)}Try Again</button>`
+    return `<div class="bn-notice bn-notice-warn bn-notice-compact" id="new-unread" role="status"${zone('Orders sentence')}>${icon('alert', 16)}
+      <div class="bn-notice-text"><div class="bn-notice-title">Could not read your orders.</div></div>
+      <div class="bn-notice-action"><button type="button" class="bn-btn bn-btn-sm"${busy ? ' data-busy="true" aria-busy="true" disabled' : ''}>${icon('refresh', 14)}Try Again</button></div></div>`
   }
   return ''
 }
@@ -8332,7 +8338,7 @@ function setsScreen(mode, busy = false) {
 }
 
 /* ---- the Move dialog, over the List view ---- */
-const PICK = (num, count, tag, on) => `<button type="button" role="radio" aria-checked="${on}" class="bn-section-pick-item"><span class="bn-section-pick-main"><span class="bn-section-pick-num">Section ${num}</span></span><span class="bn-section-pick-meta">${tag ? `<span class="bn-section-pick-tag">${tag}</span>` : ''}<span class="bn-section-pick-count">${count} cards</span></span>${on ? icon('check', 16) : '<span class="bn-section-pick-spacer"></span>'}</button>`
+const PICK = (num, count, tag, on, off = false) => `<button type="button" role="radio" aria-checked="${on}" class="bn-section-pick-item"${off ? ' disabled' : ''}><span class="bn-section-pick-main"><span class="bn-section-pick-num">Section ${num}</span></span><span class="bn-section-pick-meta">${tag ? `<span class="bn-section-pick-tag">${tag}</span>` : ''}<span class="bn-section-pick-count">${count} cards</span></span>${on ? icon('check', 16) : '<span class="bn-section-pick-spacer"></span>'}</button>`
 const MOVED_SERVER = 'Drawer A, Section 2, Card 17 was already moved to 11/690. Use the card at 11/690 instead.'
 const GONE_SERVER = 'The sections of Spares changed since they were read.'
 const said = (text, code) => `<details class="bn-notice-said"><summary>What the server said</summary><div class="bn-notice-said-body"><div>${text}</div><code class="bn-notice-code">${code}</code></div></details>`
@@ -8344,7 +8350,7 @@ function dialog(phase) {
   const final = phase === 'final', pick = phase === 'pick', gone = pick || phase === 'todayPick'
   const rows = gone
     ? PICK(1, 70, 'back', false) + PICK(2, 69, 'front', false)
-    : PICK(1, 71, 'back', false) + PICK(2, 70, '', true) + PICK(3, 69, 'front', false)
+    : PICK(1, 71, 'back', false, final) + PICK(2, 70, '', true, final) + PICK(3, 69, 'front', false, final)
   /* The picker keeps the height it had, so a shorter list after the re-read does not shrink the dialog. */
   const holder = phase === 'pick' ? `<div style="visibility:hidden" aria-hidden="true">${PICK(3, 69, '', false)}</div>` : ''
   const notice = final ? refusal('This card was already moved. Press Cancel, then pick it where it is now.', MOVED_SERVER, 'card_moved', ' id="new-refused"')

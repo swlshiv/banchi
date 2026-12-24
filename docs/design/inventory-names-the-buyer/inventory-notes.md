@@ -65,8 +65,8 @@ No item needs the owner.
 
 ## The orders could not be read
 
-6. **List view.** On the walked copy's line: "Could not read your orders." and "Try Again". Each other copy still in a
-   box wears the warn triangle alone. If the walked copy has left the box, the first copy still in a box takes the
+6. **List view.** On the walked copy's line: the kit's compact `Notice`, in warn, "Could not read your orders." and
+   "Try Again", one line, no taller than the line. Each other copy still in a box wears the warn triangle alone. If the walked copy has left the box, the first copy still in a box takes the
    sentence. The walk list draws no mark.
    Gain: the sentence sits where the mark would, once, and no copy reads as free.
    Loss: the walk list says nothing by itself. The server's own words are not shown, for lack of room.
@@ -86,7 +86,8 @@ No item needs the owner.
 ## A Move that was refused
 
 9. **A refusal this dialog cannot clear.** The notice takes the place of the intro line and the Box press. Both keep
-   their room, unseen, the stack `.browse-unread` uses. The section rows stay, dimmed and inert. Move is off. Cancel
+   their room, unseen, the stack `.browse-unread` uses. The section rows stay, dimmed and
+   disabled (`SectionPicker` needs that prop). Move is off. Cancel
    stays. No toast (`app/src/Inventory.tsx`, `moveNow`).
 
    | Code | Sentence |
@@ -94,7 +95,8 @@ No item needs the owner.
    | `card_sold` | This card is sold, so it did not move. Press Cancel, then undo the sale. |
    | `card_retired` | This card is retired and did not move. Press Cancel, then undo that. |
    | `card_moved`, `card_departed` | This card was already moved. Press Cancel, then pick it where it is now. |
-   | `card_not_found`, `card_changed` | That card is not here anymore. Press Cancel, then find it again. |
+   | `card_changed` | This place holds a different card now. Press Cancel, then find it again. |
+   | `card_not_found` | That card is gone from this place. Press Cancel, then find it again. |
    | `box_not_found` | That box is gone. Press Cancel, then press Move again. |
    | any other 4xx | The store did not move this card. Press Cancel, then try again. |
 
@@ -109,7 +111,7 @@ No item needs the owner.
     |---|---|---|
     | `section_gone` | That section is gone. Choose another, then press Move. | Off until a section is picked |
     | `section_required`, `section_invalid`, `layout_token_required` | Choose a section, then press Move. | Off until a section is picked |
-    | `card_being_read` | A run is reading this card. Press Move again after it ends. | On |
+    | `card_being_read` | This card is being read by a paid run. Press Move when that ends. | On |
 
     A section pick clears the notice, and the Box press shows again. The list of sections keeps its height when the
     fresh read has fewer of them, so the dialog does not shrink.
@@ -131,5 +133,8 @@ No item needs the owner.
 
 ## For the builder
 
-13. The cases in `app/tests/inventory.spec.ts` that feed the mark through `ordersResolution` picks must feed
-    `orders[].progress` instead, red then green. `CopyClaim` needs the buyer.
+13. `CopyClaim` needs the buyer. `CardLocations` needs a way to draw the unread state and its press.
+    `SectionPicker` needs a way to be disabled. The red cases for these states are on this branch in
+    `app/tests/inventory.spec.ts`, and the sentences above use the words they look for.
+    If a price read and the orders read both fail in Sets, stack both notices in the room beside the picker and check
+    the grid does not move. This mockup does not draw that case.
