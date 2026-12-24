@@ -47,6 +47,7 @@ import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './Card
 import { CardLocations, layoutsOf } from './CardLocations'
 import { Dialog as Overlay } from './kit/overlay'
 import { readPaste, DEFAULT_ORDER_SOURCE } from './orderPaste'
+import { fetchOrderBatch } from './orderBatch'
 import { ORDER_FILL_RECEIPT, orderReasonLabel, orderReasonRemedy } from './orderReasons'
 import { rememberHideSold, rememberOrderFilter, storedHideSold, storedOrderFilter, type OrderFetchFilter } from './deviceMemory'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
@@ -122,7 +123,6 @@ import type {
   IngestResult,
   Inventory,
   InventoryCard,
-  NamesResult,
   OrderCloseReason,
   OrderFillReason,
   OrderLineProgress,
@@ -1753,30 +1753,29 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           const unread = new Map<string, UnreadOrder>()
           for (;;) {
             askingNext = batches > 0
-            const found = await fetchOrders({
-              all_statuses: true,
-              skip_known: true,
-              ...(range === undefined ? {} : { range }),
+            const batch = await fetchOrderBatch({
+              range,
+              storeOrders: (orders) => ingestOrders(orders),
+              nameBuyers: (names) => nameOrders(names),
+              /* Asked after each call, so only the fetch itself counts as asking for a next batch. */
+              going: () => {
+                askingNext = false
+                return live.current
+              },
             })
-            askingNext = false
-            if (!live.current) return
+            if (batch === null) return
+            const { found, written, named } = batch
             batches += 1
             at = Date.now()
             const counted = found as OrdersFetched & FetchCounts
             const detailed = wireCount(counted.detailed) ?? found.orders.length
             detailedTotal += detailed
             if (batches === 1) skippedKnown = wireCount(counted.skipped_known) ?? 0
-            const written = found.orders.length === 0 ? null : await ingestOrders(found.orders)
-            if (!live.current) return
             if (written !== null) ingestTotal += written.added + written.changed
             /* A later batch that reads an order takes it off the list. */
             for (const one of found.orders) unread.delete(one.number)
             for (const one of [...(found.unread ?? []), ...(written?.unread ?? [])]) unread.set(one.number, one)
-            if (found.names.length > 0) {
-              const named = await nameOrders(found.names)
-              if (!live.current) return
-              namedTotal += (named as NamesResult).named
-            }
+            namedTotal += named?.named ?? 0
             remaining = wireCount(counted.remaining)
             /* A LIVE RECEIPT, DRAWN AFTER EVERY BATCH — not only at the end. The loop can run for
                several minutes on a real backfill and a receipt that appeared only on completion

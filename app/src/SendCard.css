@@ -249,6 +249,23 @@
 .send-toggle > * { grid-area: 1 / 1; }
 .send-toggle > [data-hidden] { visibility: hidden; }
 
+/* A RECEIPT'S LINE ABOUT ITS ORDERS, every state of it in one cell (the `.send-owed-cell`
+   pattern): the held words keep the line's box, so a line that appears, changes or clears moves
+   nothing (D313). CSS draws the held words, so the page's text holds only what is shown. */
+.send-words::before { content: attr(data-words); }
+.send-words[data-off] { visibility: hidden; }
+.send-line { display: grid; margin: var(--bn-1) 0 0; }
+.send-line > * { grid-area: 1 / 1; min-width: 0; }
+.send-line > [data-off] { visibility: hidden; }
+.send-orders { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
+/* The open orders list floats over the worklist (`.send-moves`), one row per order. */
+.send-orders.send-moves .send-names { right: auto; width: min(36rem, 100%); }
+.send-orders .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
+.send-orders .send-figure { text-align: end; }
+/* "Fetch Orders" and "Take N Copies Back" share one cell. */
+.send-press-cell { display: grid; }
+.send-press-cell > * { grid-area: 1 / 1; }
+
 /* THE TAKE-OFFS STILL OWED (a master-set pull TCGplayer still lists). The line is a compact notice.
    Its sentence and its press hold every state of one entry in one grid cell, only the current one
    visible, so the line keeps the box of its tallest state from the first paint (D313). */
