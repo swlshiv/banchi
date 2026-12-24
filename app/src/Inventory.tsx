@@ -183,6 +183,9 @@ const FINAL_MOVE: Readonly<Record<string, string>> = {
   card_changed: 'This place holds a different card now. Press Cancel, then find it again.',
   card_not_found: 'That card is gone from this place. Press Cancel, then find it again.',
   box_not_found: 'That box is gone. Press Cancel, then press Move again.',
+  /* The command that moves the photos is in the server's own sentence, so this one points to it and names none (D196). */
+  photos_not_moved:
+    'No card can move until the photos are moved once on the Mac. The command is under What the server said. Run it in Terminal on the Mac, then press Cancel and try again.',
 }
 
 /** `section` is the section the owner saw, so the sentence names it and never a divider key (D196). */
