@@ -4221,7 +4221,8 @@ def check_run_same_second_as_box(checks: Checks) -> None:
 
 
 def check_run_folder_named_by_central_day(checks: Checks) -> None:
-    """A run's folder is named by the US Central day it started on. A folder that exists keeps its name."""
+    """A run's folder is named by the US Central day it started on. A folder that exists keeps its name,
+    and the run list goes by when a run was made, not by that name."""
     with tempfile.TemporaryDirectory() as tmp:
         kept = Path(tmp) / "2026-10-28-box-01"
         kept.mkdir()
@@ -4233,6 +4234,16 @@ def check_run_folder_named_by_central_day(checks: Checks) -> None:
         checks.equal(by_evening, "2026-10-27-box-02",
                      "a run started at 19:30 Central is named for that day too, never tomorrow")
         checks.ok(kept.is_dir(), "a folder that was already there keeps its name")
+    with isolated_home():
+        # An evening run whose folder is named for the next day, then a run made later that evening.
+        with central_clock("2026-10-27T19:30", runs):
+            first = runs.create("box").directory
+        first.rename(first.with_name("2026-10-28-box-01"))
+        with central_clock("2026-10-27T20:00", runs):
+            later = runs.create("box").directory.name
+        checks.equal([row["run"] for row in pipeline_routes.do_pipeline_runs()["runs"]],
+                     [later, "2026-10-28-box-01"],
+                     "the run list puts the run made last first, not the folder named for a later day")
 
 
 def check_box_true_index(checks: Checks) -> None:
