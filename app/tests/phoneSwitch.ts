@@ -9,7 +9,7 @@ import { settleMotion } from './motionSettled'
  * through `setViewport` instead of `page.setViewportSize`: a phone width skips the case
  * (`test.skip`) while the switch is off, any other width resizes as before. `phone.spec.ts`
  * and gallery's touch-screen block read `PHONE_SPECS_ON` directly. */
-export const PHONE_SPECS_ON = false
+export const PHONE_SPECS_ON = true
 export const PHONE_BELOW = 768
 export const PHONE_OFF_REASON = 'phone-width specs are off by the owner (PHONE_SPECS_ON in phoneSwitch.ts)'
 
