@@ -3971,9 +3971,12 @@ test('two sales that both fail: the first card\'s words move to the receipt', as
     return pulls === 1 ? first.promise : second.promise
   }
   mood.pull = () => NO_ANSWER
+  // Tall enough to read both copies at once: words he cannot read go to the receipt on their own.
+  await setViewport(page, { width: 1440, height: 2000 })
   await openList(page, wire, mood)
   await sellCopy(page, PAIR_FIRST)
   await sellCopy(page, PAIR_SECOND)
+  await settleLayout(page)
   first.release()
   await expect(copyCard(page, PAIR_FIRST), 'the first failure is not said on its copy').toContainText(NOT_CONFIRMED)
 
