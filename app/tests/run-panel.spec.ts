@@ -1064,6 +1064,36 @@ for (const left of [
   })
 }
 
+/* Every batch this run took is in, so the counted cost is the whole bill. A run with no counts cannot say. */
+for (const at of [
+  { what: 'one card read and one never sent', counts: { cards_read: 1, cards_unsent: 1 }, more: false },
+  { what: 'no counts of its own', counts: {}, more: true },
+]) {
+  test(`an open run with ${at.what} ${at.more ? 'says' : 'does not say'} that more may be billed`, async ({ page }) => {
+    const partly = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], counts: at.counts, usage: { cost_usd: 0.15 } }
+    await open(page, { runs: [runRow(partly)], detail: partly })
+    await openRun(page)
+    await expect.soft(page.locator('.run-step-money')).toContainText(at.more ? 'More may be billed' : 'Cost')
+    await setViewport(page, { width: 820, height: 1180 })
+    const step = await identifyStep(page)
+    await expect.soft(step.locator('.runs-kv-row').getByText(/Cost/).filter({ visible: true })).toHaveCount(1)
+    await expect.soft(step.getByText(/ore may be billed/).filter({ visible: true })).toHaveCount(at.more ? 1 : 0)
+  })
+}
+
+/* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
+test('the list counts a card whose read failed among the cards to read', async ({ page }) => {
+  const partly = {
+    collected: false,
+    phase: 'identify',
+    batch_ids: ['msgbatch_a', 'msgbatch_b', 'msgbatch_c'],
+    photographed: 3,
+    counts: { cards_read: 1, cards_out: 1 },
+  }
+  await open(page, { runs: [runRow(partly)], detail: partly })
+  await expect(page.locator('.run-row')).toContainText('1 of 3 read')
+})
+
 test('a refused send says the cards were not sent', async ({ page }) => {
   /* A refused create takes no batch, so the run reads ready. */
   const refused = { collected: false, phase: 'ready', batch_ids: [], counts: { cards_unsent: 2 }, usage: {} }
@@ -3032,6 +3062,9 @@ test('a send whose holder is gone keeps its cards, says so, and offers the way o
   /* A send with no confirmed reply is settled in the console, not here. */
   await expect(panel.locator('.bn-notice')).toContainText('Look in the Anthropic console before a release')
   await expect(panel.getByRole('button', { name: /^Release 3 cards/ })).toBeVisible()
+  /* A send that the card calls ended is not a live one, and it has no finish to wait for. */
+  await expect.soft(panel).not.toContainText(/live send/i)
+  await expect.soft(panel).not.toContainText('Clears when the run finishes')
 })
 
 test('a claim with no send says a release is safe, in singular words for one card', async ({ page }) => {
