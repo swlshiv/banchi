@@ -29,7 +29,7 @@
 import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } from './kit'
+import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, ServerSaid } from './kit'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
@@ -481,12 +481,7 @@ function OwedTakeOffsLine({
                   {stillOwed.has(entryKey(entry)) ? press(entry, 'Try again', true) : null}
                 </>
               ) : null}
-              {view === 'failed' && (answer?.failure?.message || entry.failure) ? (
-                <details className="send-owed-why">
-                  <summary>What the server said</summary>
-                  {answer?.failure?.message || entry.failure}
-                </details>
-              ) : null}
+              {view === 'failed' ? <ServerSaid detail={answer?.failure?.message || entry.failure} /> : null}
             </li>
           )
         })}
