@@ -159,10 +159,10 @@ an ingest route that no human can reach, whose Done is satisfiable without a scr
 the failure this repo keeps recording.
 
 **What the paste takes.** TCGplayer's own field names read as other names for this repo's
-(`app/src/orderPaste.ts`), and only the listed facts cross. A date is stored as a UTC stamp: one
-already in UTC is kept as written, a bare date or a time with no zone is read as US Central, and
-any other shape refuses that order (`store/clock.py` `utc_stamp`). An order number on two entries
-of one post stores neither.
+(`app/src/orderPaste.ts`), and only the listed facts cross. A date is stored as a UTC stamp. A
+stamp that ends in `Z` or `+00:00` is kept as written. A stamp with another offset is converted to
+UTC. A bare date or a time with no zone is read as US Central. Any other shape refuses that order
+(`store/clock.py` `utc_stamp`). An order number on two entries of one post stores neither.
 
 **Unmeasured:** whether a real marketplace's pasted JSON survives the projection.
 `app/tests/orders.spec.ts` drives the paste against a stubbed `POST /orders/ingest`, which

@@ -14678,16 +14678,25 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
     )
 
 
+def _posted_name(order_at: int, entry) -> str:
+    """What a refusal calls one posted order: its number, or its place where it has none. A screen
+    leaves refused entries out of its post, so a place alone can point at another order."""
+    number = entry.get("number") if isinstance(entry, dict) else None
+    if isinstance(number, str) and number.strip():
+        return f"order {number.strip()}"
+    return f"order {order_at}"
+
+
 def _ingest_record(order_at: int, raw, named: Optional[str] = None) -> order_store.OrderRecord:
     """One pasted or fetched order. `_reject_unknown` FIRST — that call is the PII backstop.
 
-    A refusal names the order by its place in the post and says nothing was written. `named` is
-    what to call it instead, with nothing about the rest of the post: "this order" beside a number
-    the screen already says, or its number in a list of refused orders.
+    A refusal names the order (`_posted_name`) and says nothing was written. `named` is what to
+    call it instead, with nothing about the rest of the post: "this order" beside a number the
+    screen already says, or its name in a list of refused orders.
 
     `placed_at` comes out as a UTC stamp (`clock.utc_stamp`), because it is sorted and compared
     as text."""
-    name, unwritten = f"order {order_at}", " Nothing was written."
+    name, unwritten = _posted_name(order_at, raw), " Nothing was written."
     if named is not None:
         name, unwritten = named, ""
     opens = name[0].upper() + name[1:]  # never `capitalize()`: it lowers the number
@@ -14792,9 +14801,8 @@ def _refused_post(
     words: List[str] = []
     codes: Set[str] = set()
     for at, entry, refused in bad:
-        number = str(entry.get("number") or "").strip() if isinstance(entry, dict) else ""
         try:
-            _ingest_record(at, entry, f"order {number or at}")
+            _ingest_record(at, entry, _posted_name(at, entry))
         except BadRequest as exc:
             refused = exc
         words.append(str(refused))
