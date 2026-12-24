@@ -1325,7 +1325,7 @@ def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_rea
         with isolated_home(), \
                 mock.patch.object(pipeline_routes, "do_pipeline_worklist", lambda _wanted: {"skus": rows}), \
                 mock.patch.object(pipeline_routes, "do_pipeline_trends", trends), \
-                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda _taken: live), \
+                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: live), \
                 mock.patch.object(pipeline_routes, "_history_market", Market), \
                 mock.patch.object(pricehistory, "catalogued_row", lambda _row: True):
             answer = pipeline_routes.do_price_trends_preload()
