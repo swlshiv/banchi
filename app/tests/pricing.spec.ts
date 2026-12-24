@@ -2586,7 +2586,7 @@ for (const [state, takeable, orders] of [
       const rows = line.getByRole('listitem')
       await expect(rows, 'the list has one row for each order').toHaveCount(3)
       for (const [index, buyer, names, figure, number] of [
-        [0, 'Ada Birch', 'Dunsparce, Articuno', '2 copies', 'ORDER-1'],
+        [0, 'Ada Birch', 'Dunsparce; Articuno', '2 copies', 'ORDER-1'],
         [1, 'Order ORDER-2', LONG_CARD_TITLE, '1 copy', 'ORDER-2'],
         [2, 'Cy Dale', 'Eevee', '1 copy', 'ORDER-3'],
       ] as const) {
@@ -2634,19 +2634,21 @@ const checkedReceipt = (over: Record<string, unknown> = {}) =>
     ...over,
   })
 
-test('send card: the receipts it does not draw share one line of unpulled copies, one row for each order', async ({ page }) => {
+test('send card: every receipt’s unpulled copies share one line, one row for each order and each name once', async ({ page }) => {
   const names = (...orders: ReturnType<typeof unpulledOrder>[]) => ({
     sold_unpulled: orders.reduce((sum, one) => sum + one.copies, 0),
     sold_unpulled_orders: orders,
   })
   const sends = [
-    shortReceipt({ stamp: '20260924-150000' }),
+    /* A drawn receipt with unpulled copies of its own: they join the one line. */
+    shortReceipt({ stamp: '20260924-150000', ...names(unpulledOrder('ORDER-3', 'Eve Fox', ['Wattrel'], 1)) }),
     shortReceipt({ stamp: '20260924-140000' }),
     shortReceipt({ stamp: '20260924-130000' }),
     shortReceipt({ stamp: '20260924-120000', ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 4)) }),
     checkedReceipt({
       stamp: '20260924-110000',
-      ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 1), unpulledOrder('ORDER-2', 'Cy Dale', ['Pikachu'], 1)),
+      /* Dunsparce again, as a second printing of one name reads. */
+      ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno', 'Dunsparce'], 1), unpulledOrder('ORDER-2', 'Cy Dale', ['Pikachu'], 1)),
     }),
     checkedReceipt({
       stamp: '20260924-100000',
@@ -2657,16 +2659,23 @@ test('send card: the receipts it does not draw share one line of unpulled copies
   ]
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.locator('.send-short-check').first(), 'the open receipts are drawn').toBeVisible()
-  const line = unpulledLine(page, 7)
-  await expect(line, 'one line says the copies of every receipt that is not drawn, a taken-back one included').toHaveCount(1)
   await expect(page.locator('.send-standing'), 'only the three receipts with a press are drawn').toHaveCount(3)
-  await line.getByRole('button', { name: 'Show 2 Orders', exact: true }).click()
+  const line = unpulledLine(page, 8)
+  await expect(line, 'one line says the copies of every receipt, drawn, not drawn and taken back').toHaveCount(1)
+  await expect(
+    page.locator('.send-orders.send-moves').filter({ hasText: 'sold and shipped, and' }),
+    'no receipt says a part figure of its own',
+  ).toHaveCount(1)
+  await line.getByRole('button', { name: 'Show 3 Orders', exact: true }).click()
   const rows = line.getByRole('listitem')
-  await expect(rows, 'an order named on two receipts has one row').toHaveCount(2)
-  await expect(rows.nth(0), 'the first order has the cards of both receipts').toContainText('Dunsparce, Articuno')
-  await expect(rows.nth(0), 'and their copies summed').toContainText('5 copies')
-  await expect(rows.nth(1), 'the second order too').toContainText('Pikachu, Eevee')
-  await expect(rows.nth(1), 'with its copies summed').toContainText('2 copies')
+  await expect(rows, 'an order named on several receipts has one row').toHaveCount(3)
+  const ada = rows.filter({ hasText: 'Ada Birch' })
+  await expect(ada.locator('.send-owed-set'), 'each name once, joined with a semicolon').toHaveText('Dunsparce; Articuno')
+  await expect(ada, 'and the copies of both receipts summed').toContainText('5 copies')
+  const cy = rows.filter({ hasText: 'Cy Dale' })
+  await expect(cy.locator('.send-owed-set'), 'the second order too').toHaveText('Pikachu; Eevee')
+  await expect(cy, 'with its copies summed').toContainText('2 copies')
+  await expect(rows.filter({ hasText: 'Eve Fox' }), 'the drawn receipt’s order has its row').toContainText('1 copy')
 })
 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
@@ -2802,6 +2811,34 @@ for (const [label, before, after] of [
     await expect(card.getByText('What the server said'), 'with what the server said').toBeVisible()
     await press.click()
     await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length, { message: 'the second press fetches again' }).toBe(2)
+  })
+}
+
+/* A FETCH STOPPED BY THE SELLER KEY OR THE SAVED SIGN-IN stops the same way on a second press, so the
+   card says what to fix. */
+const SIGN_IN_FIX = 'No usable TCGplayer sign-in is saved, so no orders were fetched. Press Use Chrome’s Sign-in under Add Orders on Orders.'
+for (const [code, fix] of [
+  [
+    'order_seller_key_missing',
+    'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.',
+  ],
+  [
+    'order_seller_key_rejected',
+    'The order service refused the fetch, usually because of the seller key. Check the seller key in the Mac’s settings file.',
+  ],
+  ['order_cookie_missing', SIGN_IN_FIX],
+  ['order_cookie_malformed', SIGN_IN_FIX],
+] as const) {
+  test(`send card, a Fetch Orders press stopped by ${code}: says what to fix, not to press again`, async ({ page }) => {
+    await openForFetch(page, heldForOrders(), heldForOrders(), {
+      status: 400,
+      body: { error: { code, message: 'The server said no.' } },
+    })
+    const card = page.locator('.send-standing')
+    await card.getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+    await expect(card.getByText(fix, { exact: true }), 'the card says what to fix').toBeVisible()
+    await expect(card, 'and does not say to press again').not.toContainText('Press Fetch Orders again')
+    await expect(card.getByText('What the server said'), 'with what the server said').toBeVisible()
   })
 }
 
