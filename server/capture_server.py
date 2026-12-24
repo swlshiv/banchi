@@ -315,6 +315,8 @@ import hashlib
 import json
 import os
 import re
+import resource
+import shutil
 import signal
 import selectors
 import socketserver
@@ -349,6 +351,7 @@ from pipeline import orders as order_engine  # noqa: E402
 from pipeline import routing  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import walkplan  # noqa: E402
+from cli import cmd_prices  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from server import match  # noqa: E402
 from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
@@ -3461,6 +3464,7 @@ def do_status() -> dict:
     # is rare, and a second key invites a screen that shows one of them. With one finding
     # the string is byte-identical to what this route has always answered, which is the
     # property that made joining the cheap option.
+    problems.extend(_install_failures())
     if problems:
         body["problem"] = " ".join(problems)
 
@@ -5232,9 +5236,13 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
         why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
     else:
         claim = "claim" if len(held) == 1 else "claims"
+        # A release opens the card to another paid read, so the console is looked at first where
+        # this one may be billed.
+        billed = any(not pipeline_routes._nothing_bought(sub) for sub, _ in held)
+        console = "That read may be billed, so look in the Anthropic console first. " if billed else ""
         why = (
             f"{subject} is held by a paid run ({runs_named}) whose read stopped before it finished. "
-            f"To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
+            f"{console}To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
         )
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
@@ -9125,6 +9133,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
             "parked_cleared": cleared[queues.PARKED],
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     return body
 
@@ -10703,6 +10712,7 @@ def do_review_group_answer(payload: dict) -> dict:
             "grade": grades[0],
             "results": results,
         }
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     return body
 
@@ -16091,7 +16101,8 @@ def do_order_close(payload: dict) -> dict:
 
     AN ORDER-SHAPED CLOSE LEAVES A CLOSED LINE AS IT WAS, and every close answers `closed`, the
     `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
-    ceiling of its own, because it must take back whatever one press closed.
+    ceiling of its own, because it must take back whatever one press closed. A line that has left
+    its order since is named in `not_reopened`, and the others are reopened.
     """
     undo = _optional_flag(payload, "undo", "undo_invalid")
 
@@ -16209,11 +16220,19 @@ def do_order_close(payload: dict) -> dict:
         # A SKU THE BUYER DID NOT ORDER IS REFUSED BEFORE ANY LINE MOVES, not skipped: a
         # stand-down aimed at a line that is not there means the screen and the store disagree,
         # and standing the others down would leave the operator believing all of them went.
-        astray = [
-            f"{key} SKU {sku}"
+        gone = [
+            (key, sku)
             for key, sku in aimed
             if sku is not None and ledger.orders[key].line_for(sku) is None
         ]
+        # AN UNDO IS THE EXCEPTION: a line can leave its order between the press and the Undo (a later
+        # fetch no longer carries it). The lines still there are reopened, and the answer names the rest
+        # in `not_reopened`. Refusing whole would leave every other line stood down with no way back.
+        not_reopened: List[dict] = []
+        if undo and gone:
+            not_reopened = [_closed_line(ledger.orders[key], sku) for key, sku in gone]
+            aimed = [one for one in aimed if one not in gone]
+        astray = [f"{key} SKU {sku}" for key, sku in gone] if not undo else []
         if astray:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -16251,10 +16270,11 @@ def do_order_close(payload: dict) -> dict:
         return {
             "undone": bool(undo),
             "scope": "lines" if by_line else "orders",
-            "orders": len(aimed),
+            "orders": len(raw),
             "moved": int(moved),
             "lines": int(lines),
             "closed": closed,
+            "not_reopened": not_reopened,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.
             "still_open": len(_open_order_keys(ledger.unfulfilled())),
@@ -16696,7 +16716,23 @@ class CaptureHandler(BaseHTTPRequestHandler):
         """
         self.send_header("Connection", "close")
         self._replied = True
-        super().end_headers()
+        try:
+            super().end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            self._client_left()
+
+    #: Set once a write of the answer finds the client gone.
+    _gone = False
+
+    def _client_left(self) -> None:
+        """A screen that stopped waiting is no server error: one line, and nothing more is written.
+
+        Caught at the answer's own writes and nowhere else, so a broken pipe in a handler's own
+        work is still reported.
+        """
+        self._gone = True
+        self.close_connection = True
+        self.log_message("the client left before the answer was sent")
 
     def _send(
         self,
@@ -16737,10 +16773,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # THE SLOT IS FREED FIRST: the answer is whole, and a client that takes it slowly keeps no
         # other request waiting for a turn.
         self._free_slot()
-        if not self._head:
+        if not self._head and not self._gone:
             view = memoryview(body)
-            for at in range(0, len(view), SEND_PIECE_BYTES):
-                self.wfile.write(view[at : at + SEND_PIECE_BYTES])
+            try:
+                for at in range(0, len(view), SEND_PIECE_BYTES):
+                    self.wfile.write(view[at : at + SEND_PIECE_BYTES])
+            except (BrokenPipeError, ConnectionResetError):
+                self._client_left()
 
     def _photo(self, box: int, index: int) -> None:
         """`GET /photo/<box>/<index>`, as a conditional request. See `do_photo`.
@@ -16918,6 +16957,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # THE WAIT IS COUNTED FROM WHEN THE REQUEST REACHED THE POOL (`_IN_LINE`): its time in line for
         # a worker, then for a slot, is one limit, and what it spends comes off the store lock's.
         began = time.monotonic()
+        spent = _spent()
         queued = getattr(_IN_LINE, "seconds", 0.0)
         waited = queued
         busy_before = _supervisor_busy()
@@ -17081,6 +17121,23 @@ class CaptureHandler(BaseHTTPRequestHandler):
             self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc))
         except Exception as exc:  # noqa: BLE001 — 500 is reserved for bugs, and this is one
             self.log_error("unhandled %s: %s", type(exc).__name__, exc)
+            # A FULL DISK AND A DAMAGED STORE ARE NOT BUGS AND A RESTART CURES NEITHER, so each is
+            # named. Neither says that nothing was saved: an act that writes several files can be
+            # half done.
+            if _disk_is_full(exc):
+                self._fail(
+                    HTTPStatus.INSUFFICIENT_STORAGE,
+                    "disk_full",
+                    "The Mac's disk is full. Free some space, then check what was saved and try again.",
+                )
+                return
+            if _store_is_damaged(exc):
+                self._fail(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    "store_damaged",
+                    "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.",
+                )
+                return
             self._fail(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 "server_error",
@@ -17090,19 +17147,21 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if taken:
                 _inflight_leave()
                 self._free_slot()
-            self._note_slow(began - queued, waited, pool, busy_before, refused)
+            self._note_slow(began - queued, waited, pool, busy_before, spent, refused)
             # The pool reuses this thread: a save's marks must not reach the next request's line.
             _PHASES.marks = None
 
-    def _note_slow(self, began, slot_wait, pool, busy_before, refused=False) -> None:
+    def _note_slow(self, began, slot_wait, pool, busy_before, spent, refused=False) -> None:
         """ONE LINE TO THE SERVER LOG when a request outlasts `SLOW_REQUEST_SECONDS`, naming why.
 
         The owner sees stalls and the log said nothing. The line splits the total into the two
         waits this server knows about, the slot and the store lock, and says whether the supervisor
         was rebuilding, syncing or restarting (`_supervisor_busy`). `began` is when the request
         reached the pool and `slot_wait` is all its time in line, for a worker and then for a slot.
-        What is left of the total is the upload, the work and the send. Route only, no query string, no
-        body: nothing about a card.
+        What is left of the total is the upload, the work and the send, OR the machine: `cpu` is
+        this request's own processor time, and beside a small one the load and the major page faults
+        (a swapping Mac) say why the total is large. All three are read in this process, with no
+        process start. Route only, no query string, no body: nothing about a card.
         `make status` prints the last few.
         """
         try:  # runs in `_dispatch`'s `finally`: a logging fault must never replace the answer
@@ -17111,10 +17170,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return
             busy = "+".join(dict.fromkeys(b for b in (busy_before, _supervisor_busy()) if b)) or "no"
             route = urlparse(self.path).path[:80]
+            cpu, faults = _spent()
             files.log_note(
                 f"{SLOW_LINE_PREFIX} {self.command} {route} total={total:.2f}s "
                 f"slot_wait={slot_wait:.2f}s ({pool} slots) lock_wait={files.lock_wait_seconds():.2f}s "
-                f"supervisor_busy={busy}" + (" refused" if refused else "")
+                f"supervisor_busy={busy} cpu={cpu - spent[0]:.2f}s load={os.getloadavg()[0]:.1f} "
+                f"major_faults={faults - spent[1]}" + (" refused" if refused else "")
                 + (_phase_line() if route == "/capture" else "")
             )
         except Exception:  # noqa: BLE001, S110
@@ -18328,7 +18389,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self._dispatch(run)
 
     def log_message(self, fmt: str, *args) -> None:
-        print(f"  {self.command:6} {fmt % args}")
+        # `command` is unset until a request line arrives (an idle connection timing out) and None
+        # for one that does not parse. A full disk holds this log too, and the answer must still go.
+        command = getattr(self, "command", None) or "-"
+        with contextlib.suppress(OSError):
+            print(f"  {command:6} {fmt % args}")
 
 
 # --------------------------------------------------------------------------- graceful drain
@@ -18437,6 +18502,67 @@ def _supervisor_busy() -> str:
         return SUPERVISOR_BUSY_FILE.read_text("utf-8").strip()[:40]
     except (OSError, ValueError):
         return ""
+
+
+def _spent() -> Tuple[float, int]:
+    """This thread's processor seconds, and the process's major page faults, so far."""
+    return time.thread_time(), resource.getrusage(resource.RUSAGE_SELF).ru_majflt
+
+
+#: Under this much free space a failed SQLite read is the disk's fault: it cannot make its
+#: `-shm` file, and says only that it cannot open the database. APFS keeps some room back, so
+#: the figure stands well above nothing: a 720 MB test image that could create no file still
+#: reported 15 MB free.
+LOW_DISK_BYTES = 64 * 1024 * 1024
+
+
+def _disk_is_full(exc: BaseException) -> bool:
+    """A step the disk had no room for: the file system's `ENOSPC`, SQLite's own words for it, or
+    any other SQLite failure but a held lock on a volume with less than `LOW_DISK_BYTES` free."""
+    if isinstance(exc, OSError):
+        return exc.errno == errno.ENOSPC
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    said = str(exc)
+    if "disk is full" in said:
+        return True
+    if "locked" in said or "busy" in said:
+        return False
+    try:
+        return shutil.disk_usage(files.home()).free < LOW_DISK_BYTES
+    except OSError:
+        return False
+
+
+def _store_is_damaged(exc: BaseException) -> bool:
+    """SQLite's two answers for bytes it cannot read. Matched by words: a held lock is a
+    `DatabaseError` too."""
+    said = str(exc)
+    return isinstance(exc, sqlite3.DatabaseError) and ("malformed" in said or "not a database" in said)
+
+
+def _install_failures() -> List[str]:
+    """What the supervisor could not install, as sentences for `GET /status`.
+
+    Only when this server serves its own checkout's store: `.serve/` belongs to that checkout.
+    """
+    if files.home() != files.REPO_ROOT.resolve():
+        return []
+    found: List[str] = []
+    try:
+        build = json.loads(files.REPO_ROOT.joinpath(*files.APP_BUILD_PATH).read_text("utf-8"))
+        if build.get("verdict") == "install-failed":
+            found.append("The screens are old: installing what the app needs failed.")
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        if files.REPO_ROOT.joinpath(*files.PIP_OWED_PATH).read_text("utf-8").startswith("failed"):
+            found.append("A newer part of the server could not be installed, so it runs on the older one.")
+    except OSError:
+        pass
+    if found:
+        found.append("Restart the app on the Mac to try again.")
+    return found
 
 
 def _route_of(target: str) -> str:

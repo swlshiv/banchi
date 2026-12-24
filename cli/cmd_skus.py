@@ -5,9 +5,10 @@ Modelled on `banchi readings adopt` (`cli/cmd_readings.py`): a re-runnable press
 files already fetched and folds them into a store table, previewing by default. THE FOLD IS
 NOT A FULL REPLACE, unlike `readings adopt` — `store/skus.py`'s whole argument is that this
 table never deletes, so `adopt` is a fold onto whatever the table already holds, never a
-clear-then-reinsert. A preview folds onto an IN-MEMORY COPY of the table as it stands; nothing
-here is written until `--write`, and the same walk runs once, for real, inside the store lock
-on that press — never twice, and never outside it.
+clear-then-reinsert. The walk folds onto an IN-MEMORY COPY of the table as it stands, outside
+the store lock, because reading every saved file takes long and every save would wait on it.
+`--write` then folds under the lock only the rows that change a SKU's facts and each SKU's
+last row (`pipeline/skus.py:apply_replay`). Nothing is written without it.
 
 The spec names one subcommand, `adopt`. This module builds only that one; a `skus show`
 sibling, the shape every other table-backed command here carries (`prices show`, `readings
@@ -37,14 +38,14 @@ def _adopt(args, say) -> int:
     before_count = len(before)
 
     started = time.time()
+    preview = Skus(entries=Rows(Skus.ENTRIES, objects=dict(before)))
+    replay: skus_walk.Replay = {}
+    report = skus_walk.fill(preview, [], replay=replay)
     if write:
         with Store().write() as snapshot:
-            report = skus_walk.fill(snapshot.skus, snapshot.inventory.events)
+            skus_walk.apply_replay(replay, skus=snapshot.skus, events=snapshot.inventory.events)
             after_count = len(snapshot.skus.entries)
     else:
-        preview = Skus(entries=Rows(Skus.ENTRIES, objects=dict(before)))
-        events: list = []
-        report = skus_walk.fill(preview, events)
         after_count = len(preview.entries)
     elapsed = time.time() - started
 

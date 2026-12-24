@@ -143,6 +143,53 @@ def check_product_list_is_not_cached_forever(checks: Checks) -> None:
         checks.equal(read(start + stockimages.TCGCSV_TTL_SECONDS + 60), 5, "past the hour the list is read again and shows 5")
 
 
+def check_a_set_the_price_service_dropped_is_left_alone(checks: Checks) -> None:
+    checks.note("")
+    checks.note("NEW PRINTINGS — a set answering 404 is left for a day and its saved list is used")
+    start = 1_000_000.0
+    for status, label in ((404, "gone"), (503, "outage")):
+        clock, down, asked = [start], [False], []
+
+        def mirror(url, down=down, asked=asked, status=status):
+            if url.endswith("/categories"):
+                return {"results": [{"categoryId": 89, "name": games.get(GAME)["product_line"]}]}
+            if url.endswith("/89/groups"):
+                return {"results": [{"groupId": 7, "name": SET}]}
+            asked.append(url)
+            if down[0]:
+                error = pricehistory.Unreachable(f"the host answered {status}")
+                error.__cause__ = pricehistory.net.NetError("refused", status=status)
+                raise error
+            return {"results": [{"productId": i, "name": f"Card {i}", "imageUrl": f"u{i}",
+                                 "extendedData": [{"name": "Number", "value": f"{i:03d}"}]} for i in (1, 2, 3)]}
+
+        with isolated_home(), mock.patch("time.time", lambda clock=clock: clock[0]), \
+                mock.patch("time.monotonic", lambda clock=clock: clock[0]):
+            market = pricehistory.Market(cache_dir=match.index_path().parent / "market", fetcher=mirror,
+                                         courtesy_delay=0, now=lambda clock=clock: clock[0])
+            stock = stockimages.StockImages(market=market)
+
+            def look(after, stock=stock, clock=clock):
+                clock[0] = start + after
+                found = stock.catalog_products(GAME, SET)
+                return None if found is None else len(found[0])
+
+            look(0)
+            down[0] = True
+            past = stockimages.TCGCSV_TTL_SECONDS + 60
+            asked.clear()
+            answers = [look(past + 61 * i) for i in range(5)]
+            within = len(asked)
+            look(past + 25 * 3600)
+            again = len(asked) - within
+        if label == "gone":
+            checks.equal(within, 1, "a set that answers 404 is asked once, not on every look")
+            checks.equal(answers, [3] * 5, "and its saved list is used meanwhile")
+            checks.equal(again, 1, "after a day it is asked again")
+        else:
+            checks.equal(within, 5, "control: an outage is asked again on each look")
+
+
 def _spawned(stock) -> int:
     """How many Prepares one background look starts, with the model present and Popen faked."""
     _Popen.calls = []
@@ -203,6 +250,7 @@ def check_one_unreadable_list_does_not_hide_the_rest(checks: Checks) -> None:
 CHECKS = (
     check_build_reads_only_the_new_printings,
     check_product_list_is_not_cached_forever,
+    check_a_set_the_price_service_dropped_is_left_alone,
     check_auto_start_counts_new_printings_as_work,
     check_new_printing_with_no_photo_is_work_once,
     check_one_unreadable_list_does_not_hide_the_rest,

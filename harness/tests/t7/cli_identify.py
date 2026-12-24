@@ -33,7 +33,7 @@ from harness.tests import Checks
 from cli import __main__ as cli_entry
 from cli import cmd_reconcile, resolve, runs
 from identify import batch, prompt, sidecar
-from pipeline import games, join, livecheck, routing, tcgcsv, variant
+from pipeline import corpus, games, join, livecheck, routing, tcgcsv, variant
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
 # `store.skus`'s `Skus`/`SkuRow` classes imported right below, and both are used by
 # `_seed_sku_table` (identity-follows-sku.md §4.2's review round: a review answer now
@@ -1795,6 +1795,8 @@ def _sent_wrong_card(
         listing = snapshot.inventory.listing(old_sku, condition="Near Mint")
         for stage, count in counts.items():
             listing.set(stage, count)
+    if counts.get("pushed"):
+        corpus.Corpus().write()  # a store with a sent copy has its price file
     return keys[0]
 
 
@@ -5350,6 +5352,11 @@ def check_rescue_stranded_run(checks: Checks) -> None:
         )
         run.write_identifications(stranded_payload(moved))
         export = write_export(run.path("export.csv"))
+        export_sha = hashlib.sha256(export.read_bytes()).hexdigest()
+        # THE PATH THE MANIFEST STORED IS GONE, as it is after the checkout moved: the file of
+        # that name still sits in the run's own folder, with the recorded digest.
+        gone = home / "old-checkout" / "runs" / run.name / "export.csv"
+        run.set(exports={"pokemon": {"path": str(gone), "sha256": export_sha}})
 
         with Store().write() as snapshot:
             snapshot.inventory.ensure_box(3, name="RB Epics")
@@ -5461,6 +5468,14 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             "record of what was read",
         )
 
+        carried = (rescued.manifest.get("exports") or {}).get("pokemon") or {}
+        checks.equal(
+            [carried.get("path"), carried.get("sha256")],
+            [str(rescued.path("export.csv")), export_sha],
+            "A NEW RESCUE CARRIES THE SOURCE'S EXPORT when the stored path is gone: the file of "
+            "that name in the source run's folder, matched by its sha256",
+        )
+
         # (c) THE RESCUE RUN JOINS, WHICH IS THE POINT.
         plan = resolve.exports_for(rescued, [str(export)])
         checks.equal(
@@ -5484,6 +5499,35 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             "and says so by name rather than silently doing nothing",
             said.getvalue(),
         )
+
+        # AND THE SAME CARDS ARE STILL THE SAME RESCUE AFTER THE STORE MOVED. `photo` is the
+        # full path of a file, derived from where the store sat when the first rescue ran.
+        first = rescued.read_identifications()
+        elsewhere = json.loads(json.dumps(first))
+        for record in elsewhere["cards"].values():
+            record["photo"] = "/old-checkout/captures/cards/" + record["photo"].rsplit("/", 1)[-1]
+        rescued.write_identifications(elsewhere)
+        dirs = {d.name for d in files.runs_dir().iterdir() if d.is_dir()}
+        with quiet() as said:
+            code = cmd_rescue.run(Args(run.directory, write=True), print)
+        extra = sorted({d.name for d in files.runs_dir().iterdir() if d.is_dir()} - dirs)
+        checks.equal(
+            extra,
+            [],
+            "A RUN ALREADY REBOUND IS NOT WRITTEN A SECOND TIME because the first rescue's "
+            "photo path differs",
+        )
+        checks.ok(
+            f"already rescued: {rescued.name}" in said.getvalue(),
+            "and the answer names the rescue that already holds these cards",
+            said.getvalue(),
+        )
+        # Put back, so the cases below start from one rescue.
+        for name in extra:
+            for child in (files.runs_dir() / name).iterdir():
+                child.unlink()
+            (files.runs_dir() / name).rmdir()
+        rescued.write_identifications(first)
 
         # (e) A HEALTHY RUN IS REFUSED. Rescuing one would put a second run over the same
         # positions in runs/, which is the shape D86 measured a capped send over.
@@ -5538,6 +5582,26 @@ def check_rescue_stranded_run(checks: Checks) -> None:
             [rescued.name, 2, box3_bid + 50],
             "naming the run it came from, counting its own cards, and taking the drawer's NEW "
             "id — not the one it was derived from",
+        )
+
+        # A FILE OF THE SAME NAME IS NOT THE SAME EXPORT. The stored path is gone and the file in
+        # the source's folder has another digest, so nothing is carried.
+        changed = runs.create("box1")
+        changed.set(created_at="2026-08-29T22:37:47+00:00")
+        changed.write_identifications(stranded_payload(moved))
+        write_export(changed.path("export.csv"))
+        changed.set(
+            exports={"pokemon": {"path": str(home / "old-checkout" / "export.csv"), "sha256": "0" * 64}}
+        )
+        dirs = {d.name for d in files.runs_dir().iterdir() if d.is_dir()}
+        with quiet():
+            code = cmd_rescue.run(Args(changed.directory, write=True), print)
+        new = sorted({d.name for d in files.runs_dir().iterdir() if d.is_dir()} - dirs)
+        checks.equal([code, len(new)], [0, 1], "a run whose export file changed is still rescued")
+        checks.equal(
+            [runs.open_run(files.runs_dir() / name).manifest.get("exports") for name in new],
+            [None],
+            "and an export whose sha256 does not match the recorded one is NOT carried",
         )
 
     # ------------------------------------------------------------------ the refusals
@@ -8606,6 +8670,44 @@ def check_join_lock_held_answers_running(checks: Checks) -> None:
         checks.ok(manifest.get("joined") is not True, "and the locked press joins nothing", text)
 
 
+def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
+    """A join killed by a signal (a restart stops the server's process group) leaves no standing problem."""
+    checks.note("")
+    checks.note("MATCH CUT OFF — a killed join is asked again by itself; a refusing join still stands")
+    not_waiting = {"ran": False, "reason": "not_waiting", "summary": {}}
+    for box, name, exit_code in ((5, "t7-killed", -15), (6, "t7-refused", 1)):
+        with isolated_home() as home, _stand_in_portal():
+            caps = Path(home) / f"{name}-caps"
+            _paid_caps(caps, [(box, 1)])
+            run = runs.create(name)
+            _as_child(run.directory)
+            with mock.patch.object(pipeline_routes, "do_run_match", return_value=not_waiting):
+                _run_press_with_log(run, caps, {f"{box}/1": DUNSPARCE_PAYLOAD})
+            step = {"ok": False, "exit_code": exit_code, "console": ""}
+            with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                    mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step) as joined:
+                first = pipeline_routes.do_run_match(run.directory.name, {})
+                second = pipeline_routes.do_run_match(run.directory.name, {})
+            standing = (pipeline_routes._read_match(run.directory) or {}).get("problem")
+            checks.equal(first.get("ran"), True, f"exit {exit_code}: the fixture's run is waiting to match")
+            if exit_code < 0:
+                checks.ok(not standing, "a join a restart killed leaves no problem on the run", repr(standing))
+                checks.equal(
+                    (second.get("ran"), joined.call_count), (True, 2),
+                    "and the next automatic match joins it again")
+                with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                        mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step):
+                    refreshed = pipeline_routes.do_prices_refresh(history=None)
+                checks.equal(
+                    ((refreshed.get("steps") or {}).get("join") or {}).get("message"),
+                    "A match was stopped before it finished. Banchi tries it again.",
+                    "the refresh says a stopped match is tried again")
+            else:
+                checks.equal(
+                    (second.get("reason"), joined.call_count), ("problem_stands", 1),
+                    "control: a join that refused still stands until the owner retries")
+
+
 def check_join_refusals_say_their_reason(checks: Checks) -> None:
     """Each refusal the join can give has its own sentence. An unexpected error is logged, not only said."""
     import subprocess
@@ -9816,6 +9918,24 @@ def check_paid_resume_sends_what_was_never_sent(checks: Checks) -> None:
             checks.equal(_claimed_keys(), ["3/2"], f"{label} on a resume holds only the card with no answer")
             checks.ok(not runs.latest().collected, f"{label} on a resume leaves the run open")
 
+    # A RESUME'S SEND THAT WAS TAKEN IS OUT, though an earlier resume counted its card as not sent.
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = refused
+        _press_box(client)
+        client.messages.batches.create_raises[3] = refused
+        _resume(client)
+        checks.equal(_open_counts_now(), (1, 0, 1), "a refused resume leaves one card read and one not sent (control)")
+        client.messages.batches.during[4] = _stop_the_process
+        with suppress(_Killed):
+            _resume(client)
+        checks.equal(len(client.messages.batches.sent), 4, "the next resume's send was taken (control)")
+        checks.equal(
+            _open_counts_now(), (1, 1, 0),
+            "a process stopped in the wait of a resume's send counts that card as out, not as never sent",
+        )
+
 
 def check_paid_refused_resume_changes_nothing(checks: Checks) -> None:
     """A resume refused because another press holds one of its selection's cards keeps its own claim."""
@@ -9902,6 +10022,122 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
             checks.equal(outcome, 0, f"{label}: the resume exits 0")
             checks.equal(len(client.messages.batches.sent), 2, f"{label}: and collects the retry, buying nothing")
             checks.equal(_name_at("3/2"), "Charizard", f"{label}: and the retried card is named")
+
+    # A PROCESS STOPPED WHILE THE RETRY IS OUT leaves a run that says what was read.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(answer)
+        client.messages.batches.during[2] = _stop_the_process
+        with suppress(_Killed):
+            _press_box(client)
+        checks.equal(len(client.messages.batches.sent), 2, "stopped in the retry wait: the retry was sent (control)")
+        checks.equal(
+            (_open_counts_now(), runs.latest().manifest.get("read_open")), ((1, 1, 0), True),
+            "stopped in the retry wait: the run records one card read and one out, and is open",
+        )
+
+    # THE FIRST ANSWER OF A WEAK CARD IS PAID FOR AND KNOWN while its second read is still out.
+    weak = cmd_identify._custom_id("3/1")
+
+    def weak_then_better(cid, _params, round_no):
+        if round_no > 1:
+            return _succeeded(_message(text=json.dumps(DUNSPARCE_PAYLOAD)))  # in the export: it matches
+        return _named("Pikachu", confidence="low" if cid == weak else "high")  # in no SV09 export: queued
+
+    def joined_as() -> tuple:
+        counts = runs.latest().manifest.get("counts") or {}
+        return counts.get("skus"), counts.get("queued_main")
+
+    with isolated_home(), _stand_in_portal():
+        _capture_cards(2, set_hint="SV09")
+        client = _StubClient(weak_then_better)
+        while_out: list = []
+
+        def timed_out():
+            while_out.append((_name_at("3/1"), _name_at("3/2")))
+            raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+        client.messages.batches.during[2] = timed_out
+        _press_box(client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")])
+        label = "a weak card's second read is still out"
+        checks.equal(
+            [_places_of(sent) for sent in client.messages.batches.sent][1:], [["3/1"]],
+            f"{label}: only the weak card was sent again (control)",
+        )
+        checks.equal(while_out, [("Pikachu", "Pikachu")], f"{label}: both first answers are saved before the wait")
+        checks.equal((_name_at("3/1"), _name_at("3/2")), ("Pikachu", "Pikachu"), f"{label}: and stay saved after it")
+        checks.equal(_claimed_keys(), ["3/1"], f"{label}: only the weak card is held")
+        checks.ok(not runs.latest().collected, f"{label}: the run stays open")
+        entry = Store().read().review.entries.get("3/2")
+        checks.ok(entry is not None, f"{label}: what is saved is matched, and the card with no match is queued")
+        summary = pipeline_routes._summary(Path(runs.latest().directory))
+        checks.equal(
+            (summary.get("counts") or {}).get("cards_out"), 1, f"{label}: the run still counts the card that is out"
+        )
+        outcome = _resume(client)
+        checks.equal(
+            (outcome, len(client.messages.batches.sent), _name_at("3/1"), _claimed_keys(), runs.latest().collected),
+            (0, 2, "Dunsparce", [], True),
+            f"{label}: a resume lands the second answer over the first and sends nothing",
+        )
+        checks.equal(joined_as(), (1, 1), f"{label}: and the match is made again, over the second answer")
+
+    # A RESUME WITH NOTHING LEFT TO CLAIM. A person's own answer is not read again, so the held card is
+    # not claimed again and the run's old claim has to be let go.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(weak_then_better)
+
+        def wait_ran_out():
+            raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+        client.messages.batches.during[2] = wait_ran_out
+        _press_box(client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")])
+        label = "a held card a person has answered"
+        checks.equal(_claimed_keys(), ["3/1"], f"{label}: it is held for its second read (control)")
+        with Store().write() as snapshot:
+            snapshot.cache.entries["3/1"] = dataclasses.replace(snapshot.cache.entries["3/1"], cleared_by_human=True)
+        checks.ok(Store().read().cache.entries["3/1"].cleared_by_human, f"{label}: its answer is a person's (control)")
+        outcome = _resume(client)
+        checks.equal(
+            (outcome, len(client.messages.batches.sent), _claimed_keys()), (0, 2, []),
+            f"{label}: a resume sends nothing and holds nothing",
+        )
+
+    # A SECOND-LOOK CARD WITH NO PAID ANSWER IS IN NO QUEUE, so the join names it and the receipt does not
+    # count it as settled.
+    def wait_runs_out() -> None:
+        raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+    for label, ends in (("its retry times out", True), ("its retry gets no reply", False)):
+        label = f"a second-look card errors and {label}"
+        with isolated_home(), _stand_in_portal(), _free_reader({}):
+            _capture_cards(2, set_hint="SV09")
+            client = _StubClient(_one_errored_then("3/1"))
+            if ends:
+                client.messages.batches.during[2] = wait_runs_out
+            else:
+                client.messages.batches.create_raises[2] = _create_errors()[0]["a timeout"]
+            _press_box(client, extra=("--engine", "marqo-b"))
+            manifest = runs.latest().manifest
+            checks.equal(
+                (len(manifest.get("second_look") or []), len(client.messages.batches.sent), manifest.get("joined"),
+                 _claimed_keys()),
+                (2, 2, True, ["3/1"]),
+                f"{label}: two second looks, one retry, matched while open, one card held (control)",
+            )
+            checks.equal(
+                (manifest.get("counts") or {}).get("paid_read_out"), 1,
+                f"{label}: the match names the one card with no answer",
+            )
+            if ends:
+                _resume(client)
+                manifest = runs.latest().manifest
+                checks.equal(
+                    (runs.latest().collected, manifest.get("joined"), (manifest.get("counts") or {}).get("paid_read_out")),
+                    (True, True, None),
+                    f"{label}: once the read ends and the run is matched again, no card is named",
+                )
 
 
 def _create_errors():
@@ -10039,6 +10275,314 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             "a forced send that is refused keeps both first sends on the record as maybe billed",
         )
 
+    # A RELEASED SEND IS STILL A SEND THAT MAY BE BILLED, whatever the resume after it is told.
+    def unsure_and_billed() -> tuple:
+        summary = pipeline_routes._summary(Path(runs.latest().directory))
+        return summary.get("unconfirmed"), summary.get("may_be_billed")
+
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[1] = refused
+        said = []
+        _press_box(client, said=said)
+        checks.ok(
+            "nothing was spent" in _said_text(said), "a refused first send spent nothing (control)", _said_text(said)
+        )
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[1] = lost["a timeout"]
+        _press_box(client)
+        checks.equal(unsure_and_billed(), (2, 0), "a lost send holds two unconfirmed cards (control)")
+        with quiet():
+            for row in pipeline_routes._claim_rows():
+                pipeline_routes.do_pipeline_submission_release(row["receipt"], {"confirm": True})
+        checks.equal(
+            unsure_and_billed(), (0, 2),
+            "after a release, the run reads them as maybe billed and no longer as not confirmed",
+        )
+        client.messages.batches.create_raises[2] = refused
+        said = []
+        _press_box(client, said=said, extra=("--run-dir", str(runs.latest().directory)))
+        checks.equal(len(client.messages.batches.sent), 2, "the resume after the release tried to send (control)")
+        checks.ok(
+            "nothing was spent" not in _said_text(said),
+            "a refused resume after a lost send never says that nothing was spent",
+            _said_text(said),
+        )
+        checks.equal(unsure_and_billed()[1], 2, "and the run keeps both cards as maybe billed")
+        _new_photo()
+        _press_box(client, extra=("--run-dir", str(runs.latest().directory)))
+        checks.equal(
+            [sorted(_places_of(sent)) for sent in client.messages.batches.sent][2:], [["3/1", "3/2"]],
+            "with only maybe billed left on record, the run is still resumed: it sends its own cards alone",
+        )
+
+    # A CONNECTION THAT NEVER OPENED CARRIED NOTHING. The errors are the real SDK's, over a transport
+    # that fails the named way, so only their cause tells them apart.
+    for kind in ("ConnectError", "ConnectTimeout"):
+        with isolated_home():
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[1] = _sdk_create_failure(kind)
+            said = []
+            _press_box(client, said=said)
+            checks.equal(_claimed_keys(), [], f"{kind}: the cards of a send with no connection are not held")
+            checks.equal(unsure_and_billed(), (0, 0), f"{kind}: and they are neither unconfirmed nor maybe billed")
+            checks.equal(
+                (runs.latest().manifest.get("counts") or {}).get("cards_unsent"), 2,
+                f"{kind}: the run counts both as not sent",
+            )
+            checks.ok(
+                "may have taken" not in _said_text(said).lower(),
+                f"{kind}: it never says that the service may have taken them",
+                _said_text(said),
+            )
+            again = _StubClient(_by_place())
+            _press_box(again)
+            checks.equal(len(again.messages.batches.sent), 1, f"{kind}: the next press sends them")
+    for kind in ("ReadTimeout", "ReadError"):
+        with isolated_home():
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[1] = _sdk_create_failure(kind)
+            _press_box(client)
+            checks.equal(_claimed_keys(), ["3/1", "3/2"], f"{kind}: a send that left may be bought, so it is held")
+
+
+def _sdk_create_failure(kind: str):
+    """What the real SDK raises from `batches.create` when its HTTP layer raises `kind`."""
+    import anthropic
+
+    http = sdk_http()
+
+    def handler(request):
+        raise getattr(http, kind)("simulated", request=request)
+
+    client = anthropic.Anthropic(
+        api_key="t7-stub",
+        max_retries=0,
+        base_url="https://anthropic.example.test",
+        http_client=http.Client(transport=http.MockTransport(handler)),
+    )
+    try:
+        client.messages.batches.create(requests=[])
+    except anthropic.APIConnectionError as caught:
+        return caught
+    raise AssertionError(f"the SDK raised nothing for {kind}")
+
+
+class _Killed(BaseException):
+    """The process is stopped: no handler in the run catches it."""
+
+
+def _stop_the_process():
+    raise _Killed()
+
+
+def _open_counts_now() -> tuple:
+    """The newest run's cards read, out and not sent."""
+    counts = runs.latest().manifest.get("counts") or {}
+    return tuple(counts.get(name, 0) for name in runs.OPEN_COUNTS)
+
+
+def _reshoot_refusal(index: int) -> str:
+    try:
+        _as_http(
+            lambda: capture_server.do_reshoot(
+                3, index, {"capture_id": f"t7-again-{index}", "image": _jpeg_b64(97), "cid": cid_at(3, index)}
+            )
+        )()
+    except capture_server.BadRequest as caught:
+        return str(caught)
+    return "no refusal"
+
+
+def check_paid_killed_during_a_send_asks_first(checks: Checks) -> None:
+    """A process stopped inside a create leaves `sending` true. That send may have gone."""
+    from cli import cmd_identify
+
+    def summary() -> dict:
+        return pipeline_routes._summary(Path(runs.latest().directory))
+
+    for label, part, limit in (("the only send", 1, 100), ("a later part", 2, 1)):
+        with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", limit), _other_process() as other:
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[part] = _Killed()
+            with suppress(_Killed):
+                _press_box(client)
+            run_dir = runs.latest()
+            checks.equal(
+                (len(client.messages.batches.sent), run_dir.manifest.get("sending")), (part, True),
+                f"{label}: the process stopped inside the create (control)",
+            )
+            unsure = sorted(_places_of(client.messages.batches.sent[part - 1]))
+            _as_child(run_dir.directory)
+            checks.equal(
+                (summary().get("live"), summary().get("unconfirmed")), (True, 0),
+                f"{label}: while the process runs, the run does not read as unconfirmed (control)",
+            )
+            (run_dir.directory / pipeline_routes.PID_FILE).unlink()
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.ok(
+                summary().get("unconfirmed", 0) > 0,
+                f"{label}: once it has stopped, the run itself says the send may have gone",
+                repr(summary().get("unconfirmed")),
+            )
+            words = _reshoot_refusal(int(unsure[0][-1]))
+            lower = words.lower()
+            checks.ok(
+                "console" in lower and lower.find("console") < lower.find("release"),
+                f"{label}: a re-shoot's refusal names the console before the release",
+                words,
+            )
+            said: list = []
+            _press_box(client, said=said, extra=("--run-dir", str(run_dir.directory)))
+            checks.equal(len(client.messages.batches.sent), part, f"{label}: a resume does not send it again unasked")
+            checks.equal(_claimed_keys(), unsure, f"{label}: and keeps its cards held")
+            checks.ok("confirm" in _said_text(said).lower(), f"{label}: and says it is not confirmed", _said_text(said))
+            if part == 2:
+                first = _places_of(client.messages.batches.sent[0])[0]
+                checks.equal(_name_at(first), PAID_NAMES[int(first[-1]) - 1], f"{label}: the earlier part is saved")
+            _release_claims()
+            sent = len(client.messages.batches.sent)
+            outcome = _resume(client)
+            checks.equal(
+                (outcome, len(client.messages.batches.sent), _claimed_keys()), (0, sent + 1, []),
+                f"{label}: after a release, a resume sends it",
+            )
+
+    # A RETRY IS A SEND TOO. A weak card's first answer is saved, so a lost retry of it may only be billed.
+    def sends() -> tuple:
+        got = summary()
+        return got.get("released"), got.get("unconfirmed"), got.get("may_be_billed")
+
+    weak = cmd_identify._custom_id("3/1")
+
+    def weak_first(cid, *_rest):
+        return _named("Pikachu", confidence="low" if cid == weak else "high")
+
+    for label, answer, held, freed in (
+        ("a weak card's retry", weak_first, (0, 0, 1), (0, 0, 1)),
+        ("an errored card's retry", _one_errored_then("3/1"), (0, 1, 0), (1, 0, 1)),
+    ):
+        with isolated_home(), _other_process() as other:
+            _capture_cards(2)
+            client = _StubClient(answer)
+            client.messages.batches.create_raises[2] = _Killed()
+            with suppress(_Killed):
+                _press_box(
+                    client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]
+                )
+            checks.equal(
+                [_places_of(sent) for sent in client.messages.batches.sent][1:], [["3/1"]],
+                f"{label}: the process stopped inside the retry's create (control)",
+            )
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.equal(sends(), held, f"{label}: released, unconfirmed and maybe billed before a release")
+            _release_claims()
+            checks.equal(sends(), freed, f"{label}: released, unconfirmed and maybe billed after a release")
+
+    # A SECOND SEND INTO A COLLECTED RUN puts it out again, and a release lets a resume send it.
+    with isolated_home():
+        _capture_cards(1)
+        client = _StubClient(_by_place())
+        _press_box(client)
+        checks.ok(runs.latest().collected, "a second send: the first one finished the run (control)")
+        capture_server.do_capture(capture_payload(3, image=_jpeg_b64(98), game="pokemon"))
+        client.messages.batches.create_raises[2] = _Killed()
+        with suppress(_Killed):
+            _resume(client)
+        checks.equal(len(client.messages.batches.sent), 2, "a second send: stopped inside its create (control)")
+        _resume(client)
+        checks.equal(
+            (len(client.messages.batches.sent), _claimed_keys()), (2, ["3/2"]),
+            "a second send: a resume under the claim holds the card and does not send it",
+        )
+        _release_claims()
+        outcome = _resume(client)
+        checks.equal(
+            (outcome, len(client.messages.batches.sent), _claimed_keys(), runs.latest().collected),
+            (0, 3, [], True),
+            "a second send: after a release, a resume sends the card and collects the run",
+        )
+
+    # A RECORD WITH NO `in_flight` KEY, as an older press left it: its `sending` stayed true through the
+    # wait for the answers. A batch id taken for the send shows that the create ended.
+    def as_an_older_press_left_it(**changes) -> None:
+        path = Path(runs.latest().directory) / runs.MANIFEST
+        manifest = json.loads(path.read_text("utf-8"))
+        manifest.pop("in_flight", None)
+        files.write_json(path, {**manifest, "sending": True, **changes})
+
+    def unsure_and_billed() -> tuple:
+        got = summary()
+        return got.get("unconfirmed"), got.get("may_be_billed")
+
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        _press_box(client)
+        checks.ok(runs.latest().collected, "an older finished record: the run is finished (control)")
+        as_an_older_press_left_it()
+        checks.equal(
+            unsure_and_billed(), (0, 0),
+            "an older finished record with its batch id: no card reads as not confirmed or maybe billed",
+        )
+        as_an_older_press_left_it(batches_before=len(runs.latest().batch_ids))
+        checks.equal(
+            unsure_and_billed(), (0, 2),
+            "an older finished record with no batch id for its send: both cards may be billed",
+        )
+
+    for label, taken, held in (("with its batch id", True, (0, 0)), ("with no batch id", False, (2, 0))):
+        with isolated_home(), _other_process() as other:
+            _capture_cards(2)
+            client = _StubClient(_one_errored_then("3/1"))
+            if taken:
+                client.messages.batches.during[1] = _stop_the_process
+            else:
+                client.messages.batches.create_raises[1] = _Killed()
+            with suppress(_Killed):
+                _press_box(client)
+            as_an_older_press_left_it()
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.equal(
+                unsure_and_billed(), held,
+                f"an older stopped record {label}: cards not confirmed and maybe billed",
+            )
+            if taken:
+                outcome = _resume(client)
+                checks.equal(
+                    (outcome, len(client.messages.batches.sent), _claimed_keys(), runs.latest().collected),
+                    (0, 2, [], True),
+                    "an older stopped record with its batch id: a resume collects it, retries the errored card and holds none",
+                )
+
+
+def check_paid_refused_later_part_says_resume_first(checks: Checks) -> None:
+    """A release before the resume buys the earlier part again, so the resume is offered first."""
+    refused = _create_errors()[1]
+    for part, limit in ((2, 1), (1, 100)):
+        with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", limit):
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[part] = refused
+            said: list = []
+            _press_box(client, said=said)
+            text = _said_text(said).lower()
+            if part == 2:
+                checks.equal(len(_claimed_keys()), 2, "a later part is refused and the cards stay held (control)")
+                checks.ok("resume first" in text, "a refused later part says to resume first", text)
+            else:
+                checks.equal(_claimed_keys(), [], "a refused first part releases the claim (control)")
+                checks.ok("resume first" not in text, "and has nothing to resume first", text)
+
 
 def check_paid_retry_without_a_crop_is_not_sent(checks: Checks) -> None:
     """A low card with nothing to attach is billed once. An errored card and a low card with a crop
@@ -10096,6 +10640,25 @@ def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Check
         _end_uncollected(other)
         words = refusal_words()
         checks.ok("release the claim on Runs" in words, "once the send has ended, they name the release", words)
+
+    for label, lose in (("nothing was sent", False), ("the send got no reply", True)):
+        with isolated_home(), _other_process() as other:
+            _capture_cards(2)
+            if lose:
+                client = _StubClient(_by_place())
+                client.messages.batches.create_raises[1] = _create_errors()[0]["a timeout"]
+                _press_box(client)
+            else:
+                _claim("3/1")
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            words = _reshoot_refusal(1)
+            checks.ok("release the claim" in words, f"{label}: a re-shoot names the release (control)", words)
+            lower = words.lower()
+            checks.equal(
+                "console" in lower and lower.find("console") < lower.find("release the claim"), lose,
+                f"{label}: the refusal names the console, before the release, only where a send may be billed: {words}",
+            )
 
 
 def check_paid_resume_collects_what_it_can(checks: Checks) -> None:
@@ -10193,6 +10756,40 @@ def check_paid_claim_says_whether_a_release_buys_again(checks: Checks) -> None:
         ):
             run.set(**record)
             checks.equal(safe(), [want], f"{label}: nothing_bought is {want}")
+        for label, billed, not_sent in (
+            ("a lost send still on record as maybe billed", ["3/1"], []),
+            ("a card refused after an earlier send of it was lost", ["3/1"], ["3/1"]),
+            ("a billed place that no key of the claim names", ["3/9"], []),
+        ):
+            run.set(sending=False, batch_ids=[], unconfirmed=[], may_be_billed=billed, not_sent=not_sent)
+            checks.equal(safe(), [False], f"{label}: nothing_bought is False")
+    lost, refused = _create_errors()
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1), _other_process() as other:
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client)
+        unsure = _places_of(client.messages.batches.sent[1])[0]
+        _release_claims()
+        client.messages.batches.create_raises[3] = refused
+        _resume(client)
+        checks.equal(
+            (len(client.messages.batches.sent), _claimed_keys()), (3, [unsure]),
+            "a lost part, a release and a refused resume hold that card again (control)",
+        )
+        checks.equal(
+            [row.get("nothing_bought") for row in pipeline_routes._claim_rows()], [False],
+            "and its claim is not called safe to release",
+        )
+        _hold_as(other.pid)  # the refused resume has ended: its claim's holder is gone
+        _end_uncollected(other)
+        words = _reshoot_refusal(int(unsure[-1]))
+        lower = words.lower()
+        checks.ok(
+            "console" in lower and lower.find("console") < lower.find("release"),
+            "and a re-shoot's refusal names the console before the release",
+            words,
+        )
 
 
 def check_paid_resume_keeps_what_an_earlier_save_wrote(checks: Checks) -> None:
@@ -10488,6 +11085,7 @@ CHECKS = (
     check_run_dir_outside_store_is_not_joined,
     check_join_lock_held_answers_running,
     check_join_refusals_say_their_reason,
+    check_match_cut_off_by_a_restart_is_tried_again,
     check_identify_export_starts_at_the_join,
     check_run_of_only_retired_empty_slots_joins_nothing,
     check_match_settles_an_unmarked_run_of_empty_slots,
@@ -10521,6 +11119,8 @@ CHECKS = (
     check_paid_refused_resume_changes_nothing,
     check_paid_retry_that_did_not_arrive_keeps_the_run_open,
     check_paid_lost_reply_keeps_the_claim,
+    check_paid_killed_during_a_send_asks_first,
+    check_paid_refused_later_part_says_resume_first,
     check_paid_retry_without_a_crop_is_not_sent,
     check_paid_resume_is_not_held_by_an_ended_process,
     check_paid_claim_refusal_names_release_only_when_runs_draws_it,

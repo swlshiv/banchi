@@ -2644,14 +2644,9 @@ export type PricingPayload = {
 
 /* ------------------------------------------------- the cross-run pricing worklist (D86) */
 
-/** One run's own row for a SKU the worklist merged — the whole `PricingSku` that run wrote,
- *  plus which run it came out of.
- *
- *  IT NO LONGER CARRIES AN ANSWER, and the absence is D86's amendment. A leg used to bring its
- *  run's own answer so the screen could compare them; there is one answer now, in the corpus,
- *  so there is nothing to compare. What a leg is still for is WHERE the card is — the boxes on
- *  the row — and which runs a merged emit would cover. */
-export type PricingLeg = PricingSku & {
+/** One run that holds a SKU the worklist merged: its name, and nothing else of its row. The row's
+ *  own fields are already the merged ones, and sending each run's copy was most of the answer. */
+export type PricingLeg = {
   run: string
 }
 
@@ -2973,6 +2968,8 @@ export type RunSummary = {
   unconfirmed?: number
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
+  /** Of those, how many have no answer saved, were released by the operator and no resume has taken up. */
+  released?: number
   created_at?: string | null
   updated_at?: string | null
   capture_dir?: string | null
@@ -3056,11 +3053,12 @@ export type RunMatchProblem = { code: string; message: string; step: 'fetch' | '
 
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
- *  was retired as an empty slot, so there is nothing to join. */
+ *  was retired as an empty slot, so there is nothing to join. `cut_off` comes with `ran` true: the
+ *  join was stopped by a signal, so no problem is recorded and the run still waits. */
 export type RunMatchAnswer = {
   ran: boolean
   ok?: boolean
-  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join'
+  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off'
   problem?: RunMatchProblem
   summary: RunSummary
 }
@@ -4103,6 +4101,8 @@ export type OrderCloseResult = {
   still_open: number
   /** The lines a close moved, which its Undo sends back. Empty on an undo. */
   closed?: ClosedLine[]
+  /** The lines an undo could not reopen, because they have left their order since. Empty on a close. */
+  not_reopened?: ClosedLine[]
 }
 
 /** One order line a close moved. */
@@ -4293,6 +4293,10 @@ export type CardAim = { readonly box: number; readonly index: number; readonly c
 
 /** One copy coming out of a box, in both directions. */
 export type PullTarget = CardAim
+
+/** One card a Move from the box sheet took: its store key before the move, and the `cid` the screen saw there, `''`
+ *  where it never read one. */
+export type MovedCard = { readonly key: string; readonly cid: string }
 
 /** A position the caller is still DRAWING and is not pulling — `POST /orders/pull`'s own
  *  `refresh` list. No `cid`: nothing is aimed at and nothing is written. */
@@ -5056,7 +5060,7 @@ export type PricesRefreshState = {
   step: 'listings' | 'catalog' | 'join' | 'history' | null
   done: number
   total: number
-  note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string }; steps?: Record<string, RefreshStep | undefined> } | null
+  note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string; busy?: boolean }; steps?: Record<string, RefreshStep | undefined> } | null
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and
@@ -5069,6 +5073,8 @@ export type PriceFacts = {
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
+  /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
+  sales_read?: boolean
   facts: SalesFacts
 }
 

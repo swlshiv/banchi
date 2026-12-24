@@ -932,7 +932,6 @@ LOOP_EXPENSIVE_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
     ("server/pipeline_routes.py", "do_pipeline_worklist", "_follow_positions"),   # only for a run over a disowned drawer that still finds its cards, which is a handful; a healthy run returns before any read
     ("server/pipeline_routes.py", "do_pipeline_export", "_export_report"),   # one previous-export read per game the answers cover, bounded by games
     ("server/send_routes.py", "_claim_refusal", "_markdown_blocks"),   # the loop returns on its first pass, so the Store().read() runs once
-    ("server/send_routes.py", "_live_check", "_held_stamps"),   # CANDIDATE: one Store().read() per due stamp; read once before the loop
     ("server/send_routes.py", "_live_check", "_release"),   # one store write per due stamp, bounded by pending sends; each write must be its own transaction
     ("server/send_routes.py", "_live_check", "_resolve_markdown"),   # one export read and one store write per pending markdown stamp, bounded by pending sends
     ("server/send_routes.py", "_write_and_send", "_copies"),   # one read per import file this press wrote, at most one per game
@@ -945,7 +944,7 @@ LOOP_EXPENSIVE_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
     ("store/master.py", "section_tail_key", "_respace"),   # the loop is `range(2)`, a fixed two passes
     ("store/orders.py", "record_pull", "holder_of"),   # CANDIDATE: `holder_of` walks the open orders once per capture id pulled
 })
-LOOP_EXPENSIVE_EXPECTED = 39
+LOOP_EXPENSIVE_EXPECTED = 38
 
 
 # ---------------------------------------------------------------- the package's shared state

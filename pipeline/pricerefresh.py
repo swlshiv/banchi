@@ -107,14 +107,20 @@ def _parse_trends(path) -> dict:
     return skus if isinstance(skus, dict) else {}
 
 
-def read_trends() -> dict:
-    """`{sku: {"at": second, "ranges": [...]}}`, empty when nothing was ever saved.
+def read_trends(strict: bool = False) -> dict:
+    """`{sku: {"at": second, "ranges": [...]}}`, empty when nothing was ever saved. A file that is
+    there and cannot be read is empty too, unless `strict`, which raises the failure: a caller that
+    tells a person "nothing is saved" must know it from "could not be read".
 
     THE TOP DICT IS A COPY, THE ENTRIES ARE SHARED: `save_strips` sets and drops keys on it, and
     replaces an entry whole rather than editing one. A caller must not edit an entry."""
     try:
         return dict(_TRENDS.get(trends_path(), _parse_trends))
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError, AttributeError):
+        if strict:
+            raise
         return {}
 
 
@@ -168,11 +174,13 @@ def step_ok_today(name: str) -> bool:
         datetime.fromtimestamp(step["at"], timezone.utc))
 
 
-def note_skip(message: str) -> None:
-    """Record that a refresh was skipped because another holds the lock. The next run that finishes
-    drops it (`run` keeps only the trends and steps notes)."""
+def note_skip(message: str, busy: bool = False) -> None:
+    """Record that a refresh was skipped. The next run that finishes drops it (`run` keeps only the
+    trends and steps notes). `busy` marks a skip because another refresh holds the lock: that one is
+    doing the work, so `#/pricing` does not draw it at rest. Any other skip is drawn until a run."""
+    skipped = {"at": int(time.time()), "message": message, **({"busy": True} if busy else {})}
     with _locked(status_path()):
-        _write(status_path(), {**(read_status() or {}), "skipped": {"at": int(time.time()), "message": message}})
+        _write(status_path(), {**(read_status() or {}), "skipped": skipped})
 
 
 def run(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
