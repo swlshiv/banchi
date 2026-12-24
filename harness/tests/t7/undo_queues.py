@@ -12,13 +12,13 @@ import json
 import hashlib
 import re
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Optional
 from harness.tests import Checks
 from cli import requeue, resolve, runs
 from pipeline import corpus, join, tcgcsv
 from server import capture_server
-from store import files, master, photos, queues
+from store import clock, files, master, photos, queues
 # `orders` is already `pipeline.orders` above. The store's ledger is a DIFFERENT module
 # — the resolver computes and stores nothing, this one persists — so it takes an alias
 # rather than shadowing the name half this file's order cases are written against.
@@ -2251,10 +2251,6 @@ def check_queue_starvation(checks: Checks) -> None:
     old.
     """
     with isolated_home():
-        stamp = lambda days: (  # noqa: E731
-            datetime.now(timezone.utc) - timedelta(days=days)
-        ).strftime("%Y-%m-%d")
-
         with Store().write() as snapshot:
             snapshot.review.upsert(entry(1, 1, market="12.00"))
             snapshot.review.upsert(entry(1, 2, market="0.75"))
@@ -2262,9 +2258,9 @@ def check_queue_starvation(checks: Checks) -> None:
             snapshot.review.upsert(entry(2, 1, market=None))
             snapshot.review.upsert(entry(2, 2, market=None))
             # Aged after the fact, per the docstring.
-            snapshot.review.entries["2/1"].first_seen = stamp(queues.STARVATION_DAYS + 5)
-            snapshot.review.entries["2/2"].first_seen = stamp(queues.STARVATION_DAYS + 40)
-            snapshot.review.entries["1/3"].first_seen = stamp(queues.STARVATION_DAYS - 5)
+            snapshot.review.entries["2/1"].first_seen = _queued_days_ago(queues.STARVATION_DAYS + 5)
+            snapshot.review.entries["2/2"].first_seen = _queued_days_ago(queues.STARVATION_DAYS + 40)
+            snapshot.review.entries["1/3"].first_seen = _queued_days_ago(queues.STARVATION_DAYS - 5)
 
         positions = [e.position for e in Store().read().review.open_entries]
         checks.equal(
@@ -2283,7 +2279,7 @@ def check_queue_starvation(checks: Checks) -> None:
             photo="p",
             reason="r",
             candidates=[],
-            first_seen=stamp(queues.STARVATION_DAYS - 1),
+            first_seen=_queued_days_ago(queues.STARVATION_DAYS - 1),
         )
         checks.equal(
             one_day_short.sort_key[0],
@@ -4983,6 +4979,12 @@ def check_reopen_same_session_counts(checks: Checks) -> None:
             )
 
 
+def _queued_days_ago(days: int) -> str:
+    """The `first_seen` of a card queued `days` ago, by the store's own Central calendar: a UTC day is
+    already tomorrow here from 18:00 or 19:00 on, and an age then reads one day short."""
+    return (clock.central_day(clock.now()) - timedelta(days=days)).isoformat()
+
+
 def _queue_counts(text: str) -> dict:
     """`"2 cards in review, oldest 3 days | 0 cards in parked"` as
     `{"review": (2, 3), "parked": (0, None)}`: count and oldest age per queue. A part that
@@ -5015,9 +5017,6 @@ def check_departed_card_not_counted(checks: Checks) -> None:
     checks.note("")
     checks.note("QUEUE COUNTS — a departed card owes no answer (UN-8)")
 
-    def stamp(days: int) -> str:
-        return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
-
     def sentence() -> str:
         return Store().read().queue_summary
 
@@ -5036,10 +5035,10 @@ def check_departed_card_not_counted(checks: Checks) -> None:
             with Store().write() as snapshot:
                 for key, days in (("8/1", 49), ("8/2", 3), ("8/3", 1)):
                     box, index = (int(part) for part in key.split("/"))
-                    snapshot.review.entries[key] = entry(box, index, first_seen=stamp(days))
+                    snapshot.review.entries[key] = entry(box, index, first_seen=_queued_days_ago(days))
                 for key, days in (("8/1", 40), ("8/2", 2)):
                     box, index = (int(part) for part in key.split("/"))
-                    snapshot.parked.entries[key] = entry(box, index, first_seen=stamp(days))
+                    snapshot.parked.entries[key] = entry(box, index, first_seen=_queued_days_ago(days))
             leave("8/1", how)
 
             checks.equal(

@@ -76,6 +76,11 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         be balanced, so it is cut in two by Playwright's own `--shard=1/2` and `--shard=2/2`,
         and each half gets a shard to itself. The line this prints then ends in that flag.
         A shard that holds a half holds nothing else, because `--shard` cuts every file the run names.
+    scripts/browser-scope.py draft-shards [--base REV] [--head REV]
+        The specs a draft edits, for `lane-touched-tests.yml`. It writes `shards=<JSON list>` to
+        GITHUB_OUTPUT, one string of `tests/...` paths per runner, six runners at most, and `[]` when
+        no spec is added or changed. Whole files only, packed by the same times as `shard`: `try.yml`
+        takes spec paths and no `--shard` flag. A diff it cannot read exits 1, never `[]`.
     scripts/browser-scope.py shard-refresh FILE ... [--write]
         Re-time from `.serve/design-check.json` files (`fileSeconds`); a spec's time is the median
         over the files that list it, so pass several runs' files for a median. A cut file is listed
@@ -1284,6 +1289,29 @@ def load_spec_times() -> Dict[str, float]:
     return json.loads(SPEC_TIMES.read_text(encoding="utf-8"))
 
 
+#: The most browser runners one draft run starts for the specs it edits.
+DRAFT_RUNNERS = 6
+
+
+def edited_specs(base: str, head: str) -> Optional[List[str]]:
+    """The `app/tests/*.spec.ts` files that `base..head` adds or changes, a deleted one left out.
+    None when git cannot say."""
+    out = git("diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", base, head,
+              "--", f":(glob){APP_TESTS}/*.spec.ts")
+    if out is None:
+        return None
+    return sorted(entry for entry in out.split("\0") if entry)
+
+
+def draft_shards(specs: Sequence[str], times: Dict[str, float]) -> List[str]:
+    """One string of spec paths per runner of `lane-touched-tests.yml`, each path as `try.yml`
+    takes it (`tests/...`). Whole files only, because `try.yml` takes no `--shard` flag."""
+    if not specs:
+        return []
+    bins = pack_shards(specs, min(len(specs), DRAFT_RUNNERS), times)
+    return [" ".join(sorted(spec[len("app/"):] for spec in files)) for _, files in bins if files]
+
+
 def _refresh_total(seen: Dict[str, List[float]]) -> Dict[str, float]:
     """A spec runs on one shard per run, so it appears once per run's file set: the median of
     its occurrences is its median over the runs given (one run gives that run's value).
@@ -1432,6 +1460,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sh.add_argument("n", type=int)
     sh.add_argument("m", type=int)
     sh.add_argument("specs", nargs="*")
+    draft = sub.add_parser("draft-shards", help="the specs a draft edits, one string per runner")
+    draft.add_argument("--base", default="HEAD^1")
+    draft.add_argument("--head", default="HEAD")
     refresh = sub.add_parser("shard-refresh", help="re-time from design-check.json files")
     refresh.add_argument("files", nargs="+")
     refresh.add_argument("--write", action="store_true")
@@ -1451,6 +1482,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         plan = plan_shards(args.specs or all_specs(), args.m, load_spec_times())[args.n - 1]
         flag = [f"--shard={plan.part[0]}/{plan.part[1]}"] if plan.part and plan.specs else []
         print(" ".join(sorted(plan.specs) + flag))
+        return 0
+    if args.command == "draft-shards":
+        picked = edited_specs(args.base, args.head)
+        if picked is None:
+            print(f"cannot diff {args.base} to {args.head}, so the edited specs are unknown",
+                  file=sys.stderr)
+            return 1
+        line = "shards=" + json.dumps(draft_shards(picked, load_spec_times()))
+        print(line)
+        output = os.environ.get("GITHUB_OUTPUT")
+        if output:
+            with open(output, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
         return 0
     if args.command == "shard-refresh":
         return shard_refresh(args.files, args.write)

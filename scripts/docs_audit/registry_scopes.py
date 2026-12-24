@@ -64,8 +64,19 @@ CHECK_ENTRY_KEYS = (
     "commit_path", "why_off_commit_path", "gates", "governed_by", "shard",
 )
 
-# The one entry no shard runs: its own required CI job does. Any other None is a silent CI gap.
-SHARDLESS = ("revert-guard",)
+# Each entry no shard runs, and the job of `checks.yml` whose step runs it instead. Any other None
+# is a silent CI gap. The seven in `checks` are there because the merge tool reads only the named
+# steps of a job (`merge.readyChecks` in .github/stamp.json), so a shard would run them again.
+SHARDLESS: Dict[str, str] = {
+    "unit": "checks",
+    "docs-audit": "checks",
+    "revert-guard": "revert-guard",
+    "screen-freshness": "checks",
+    "screen-freshness-selftest": "checks",
+    "css-var-check": "checks",
+    "token-literal-check": "checks",
+    "typecheck": "checks",
+}
 
 # The parallel shards `.github/workflows/checks.yml` runs in place of one `make ci-check`.
 # A registry entry's `shard` names one of these (without the `ci-check-` prefix), or is None.
@@ -208,15 +219,39 @@ def _wanted_if(name: str) -> str:
     return "no form is pinned for it in JOB_IFS: name the one it takes."
 
 
+def _step_end(lines: List[str], start: int) -> int:
+    """The line after the step that the list dash at line `start` opens."""
+    dash = _indent(lines[start])
+    return next((j for j in range(start + 1, len(lines))
+                 if not _is_skippable(lines[j]) and _indent(lines[j]) <= dash), len(lines))
+
+
+def _step_env(lines: List[str], i: int, col: int) -> Dict[str, str]:
+    """The `env:` block of the step that holds the key at line i, name to value as written."""
+    start = _step_start(lines, i, col)
+    if start is None:
+        return {}
+    env: Dict[str, str] = {}
+    inside = False
+    for line in lines[start:_step_end(lines, start)]:
+        if _is_skippable(line):
+            continue
+        kcol, key, value = _key_of(line)
+        if kcol <= col:
+            inside = kcol == col and key == "env" and not value
+        elif inside:
+            env[key] = value
+    return env
+
+
 def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[str]:
     """What in the step and job around the `run:` at line i could end a red run green."""
     start = _step_start(lines, i, col)
     if start is None:
         return ["{0} is not inside a step of a job.".format(where)]
     dash = _indent(lines[start])
-    end = next((j for j in range(start + 1, len(lines))
-                if not _is_skippable(lines[j]) and _indent(lines[j]) <= dash), len(lines))
-    found = ["{0}: its step sets `{1}:`, which can end a red run green.".format(where, key)
+    end = _step_end(lines, start)
+    found =["{0}: its step sets `{1}:`, which can end a red run green.".format(where, key)
              for kcol, key, _ in (_key_of(lines[j]) for j in range(start, end) if not _is_skippable(lines[j]))
              if kcol == col and key in _STEP_BAD_KEYS]
     steps = next((j for j in range(start - 1, -1, -1)
@@ -294,6 +329,53 @@ def workflow_shards(workflow: str) -> Set[str]:
     return listed | _scan_shard_steps(workflow)[0]
 
 
+# A step that stands in for a shard runs `make <target>`, exactly. The one exception is pinned here
+# whole, because a flag can change what a script checks: the revert guard names its base.
+SHARDLESS_COMMANDS: Dict[str, str] = {
+    "revert-guard": 'python3 scripts/revert-audit.py branch --upstream "origin/$BASE_REF"',
+}
+
+
+# A path-gated recipe asks this first, and skips its check when the branch diff does not reach it.
+# A push to main and a nightly have no branch diff, so a step that runs such a target sets the env
+# that the shard steps set, and those runs take the check whole.
+PATH_GATE = "guard-scope.py classify"
+WHOLE_RUN_ENV = ("BANCHI_GUARD_SCOPE", "${{ github.event_name != 'pull_request' && 'all' || '' }}")
+
+
+def shardless_step_problems(workflow: str, job: str, target: str, gated: bool) -> List[str]:
+    """Why job `job` of `checks.yml` does not stand in for a shard for `target`. It is [] when a
+    step of the job runs `make <target>`, or its command in SHARDLESS_COMMANDS, and nothing else,
+    and nothing in the step or the job can skip it or end it green. The job's `if:` is its own form
+    in JOB_IFS, which must be LINT_IF: it runs on every head that a shard runs on. Where the
+    target's recipe is path gated (`gated`), the step's `env:` also holds WHOLE_RUN_ENV."""
+    command = SHARDLESS_COMMANDS.get(target, "make " + target)
+    block = _yaml_job_block(workflow, job)
+    if block is None:
+        return ["`checks.yml` has no job `{0}`, which is to run `{1}`.".format(job, target)]
+    found: List[str] = []
+    if JOB_IFS.get(job) != LINT_IF:
+        found.append("job `{0}` is not pinned to run on every head, so it cannot stand in for a "
+                     "shard for `{1}`.".format(job, target))
+    lines = block.split("\n")
+    blanked = _blank_block_scalars(block)
+    for i, line in enumerate(blanked):
+        col, key, _ = _key_of(line)
+        if key != "run" or line.lstrip().startswith("#"):
+            continue
+        if _run_body(lines, i, col, _key_of(lines[i])[2]) != [command]:
+            continue
+        where = "the `{0}` step of job `{1}`".format(target, job)
+        found += _context_problems(lines, i, col, where)
+        name, value = WHOLE_RUN_ENV
+        if gated and _step_env(blanked, i, col).get(name) != value:
+            found.append("{0}: the `{1}` recipe is path gated and the step's `env:` does not set "
+                         "`{2}: {3}`, so it can skip on a push to main and a nightly.".format(
+                             where, target, name, value))
+        return found
+    return found +["job `{0}` has no step that runs `{1}`, and no shard runs `{2}`.".format(job, command, target)]
+
+
 def _check_registry() -> Row:
     """scripts/checks.py, the one list `make check`, `make ci-check` and the CI shards run.
 
@@ -306,6 +388,8 @@ def _check_registry() -> Row:
         `make` error on the runner;
       - every `shard` is None or one of CI_SHARD_RULES, every shard has an entry (a shard
         with none fails its job), and `checks.yml`'s matrix lists exactly those shards;
+      - an entry with no shard is in SHARDLESS, and the job it names there runs it on every
+        head (`shardless_step_problems`);
       - a slot that cannot fail (`gates: False`) says so in its recipe, in both directions.
     """
     loaded = _checks_registry()
@@ -322,6 +406,7 @@ def _check_registry() -> Row:
     makefile_text = read(ROOT / "Makefile") if exists(ROOT / "Makefile") else ""
     rules = set(re.findall(r"^([a-z][a-z0-9-]*):", makefile_text, flags=re.M))
     shard_names = {rule[len("ci-check-"):] for rule in CI_SHARD_RULES}
+    workflow = read(CHECK_WORKFLOW) if exists(CHECK_WORKFLOW) else ""
 
     for entry in entries:
         name = str(entry.get("target", "<unnamed>"))
@@ -344,6 +429,10 @@ def _check_registry() -> Row:
             findings.append(Finding(where, (
                 "`shard` is None, and no CI job runs it. Only {0} may have no shard."
             ).format(", ".join(SHARDLESS))))
+        elif entry["shard"] is None:
+            gated = any(PATH_GATE in line for line in _make_recipe(makefile_text, name) or [])
+            findings += [Finding(where, problem) for problem in
+                         shardless_step_problems(workflow, SHARDLESS[name], name, gated)]
         if entry["shard"] is not None and entry["shard"] not in shard_names:
             findings.append(Finding(where, (
                 "`shard` is `{0}`. It is None or one of: {1}."
@@ -378,7 +467,6 @@ def _check_registry() -> Row:
             findings.append(Finding("Makefile - {0}".format(name), (
                 "does not pass `PART={0}`, so T7 slice {0} runs in no shard."
             ).format(name.rsplit("-", 1)[1])))
-    workflow = read(CHECK_WORKFLOW) if exists(CHECK_WORKFLOW) else ""
     listed = workflow_shards(workflow)
     if listed != set(CI_SHARD_RULES):
         findings.append(Finding(rel(CHECK_WORKFLOW), (
@@ -1176,8 +1264,14 @@ def _yaml_job_block(text: str, name: str) -> Optional[str]:
 _RECORD_GATE_ANSWER = "steps.gate.outputs.record == 'true'"
 
 
+def _never_runs(step: str) -> bool:
+    """A step under `if: false` never runs, so no gate need hold it. Such a step is how a job
+    downloads claude-settings for the hang stop."""
+    return re.search(r"^ {8}if: false\s*$", step, re.M) is not None
+
+
 def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tuple[str, str]]:
-    """The pass recorder read off its own steps: a gate first, every later step gated on it."""
+    """The pass recorder read off its own steps: a gate first, every later step that can run gated on it."""
     out: List[Tuple[str, str]] = []
     # Comment lines never count: a comment that quotes the gate is not the gate.
     body = "\n".join(ln for ln in passed.split("\n") if not ln.lstrip().startswith("#"))
@@ -1232,7 +1326,7 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
             "`design-check-passed`'s gate does not write exactly the line `record=${RECORD}` to its step output,\n"
             "  so the answer is not the one computed from the six conditions (a literal records or refuses every tree).")))
     for step in steps:
-        if step is gate:
+        if step is gate or _never_runs(step):
             continue
         label = step.split("\n", 1)[0].strip() or "a step"
         # A step-level `if:` sits at the step's own key indent (8 spaces), never inside a block
@@ -1272,7 +1366,8 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
         out.append((where, (
             "the `on:` block carries a `paths` filter. That gates EVERY job — `ci-check`,\n"
             "  `revert-guard` and `already-passed` included — and D141 scopes the browser\n"
-            "  matrix alone. The filter is `browser-scope`'s output, read by one job's `if:`.")))
+            "  matrix alone. The filter is `browser-scope`'s output, which `design-check`'s matrix and\n"
+            "  gate step and the pass recorder read.")))
 
     design = _yaml_job_block(text, "design-check")
     if design is None:
@@ -1306,7 +1401,7 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
             if steps and steps[0] is not gate:
                 out.append((where, "`design-check`'s gate is not its first step, so a step before it runs unconditionally."))
             ungated = [s.split("\n", 1)[0].strip() or "a step" for s in steps
-                       if s is not gate and "steps.gate.outputs.run" not in s]
+                       if s is not gate and "steps.gate.outputs.run" not in s and not _never_runs(s)]
             if ungated:
                 out.append((where, (
                     f"`design-check` has {len(ungated)} step(s) that do not read the gate, first: `{ungated[0]}`.\n"
@@ -1327,7 +1422,7 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
                 "  would earn D136's pass record and skip the matrix on main too.")))
         # The recorder is a NEEDED job, so it decides the rest in its steps. `design-check` ends green when
         # its gate skipped every step, so its result alone is not proof the matrix ran: the gate step
-        # reads the six conditions, and every later step reads the gate's `record` answer.
+        # reads the six conditions, and every later step that can run reads the gate's `record` answer.
         out.extend(_recorder_findings(where, passed, job))
     return out
 
@@ -1607,6 +1702,124 @@ def _blank_block_scalars(text: str) -> List[str]:
     return out
 
 
+# A token where a YAML node can start. A quote, `{` or `#` inside a plain value is part of that value,
+# so each is read only here, at a start. Flow style adds `,` and the closing marks as ends of a value.
+def _yaml_token_re(marks: str, ends: str) -> "re.Pattern[str]":
+    return re.compile(
+        r"""(?P<space>[ \t\r\n]+)|(?P<comment>\#[^\n]*)|(?P<quoted>"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')"""
+        + marks
+        + r"|(?P<plain>(?:\$\{\{[^\n]*?\}\}|(?!:(?:[ \t\n]|$)|[ \t]+\#)[^\n" + ends + r"])+)|(?P<other>.)")
+
+
+_YAML_BLOCK_TOKEN_RE = _yaml_token_re(r"|(?P<dash>-(?=[ \t\n]|$))|(?P<open>[{\[])", "")
+_YAML_FLOW_TOKEN_RE = _yaml_token_re(r"|(?P<open>[{\[])|(?P<close>[}\]])|(?P<comma>,)", r",{}\[\]")
+_YAML_COLON_RE = re.compile(r"[ \t]*:(?=[ \t\n,}\]]|$)")
+
+
+def _yaml_keys(text: str) -> List[Tuple[int, Tuple[object, ...], str, str]]:
+    """Every `key:` of a workflow as (line number, path, key, value), block and flow style. `path`
+    holds the keys above it and a number for each list item, so two steps of a job have two paths.
+    Comments, quoted values and the bodies of block scalars are never read as keys."""
+    src = "\n".join(_blank_block_scalars(text))
+    found: List[Tuple[int, Tuple[object, ...], str, str]] = []
+    block: List[Tuple[int, object]] = []  # (column, key or list item number)
+    flow: List[List[object]] = []  # [opening mark, the key or item number that values sit under]
+    pos, line, line_start, items = 0, 1, 0, 0
+    while pos < len(src):
+        match = (_YAML_FLOW_TOKEN_RE if flow else _YAML_BLOCK_TOKEN_RE).match(src, pos)
+        assert match is not None  # `space` takes a newline and `other` takes the rest
+        start, pos = pos, match.end()
+        kind, word, col = match.lastgroup, match.group(), start - line_start
+        if kind == "dash":
+            while block and (block[-1][0] > col or (block[-1][0] == col and isinstance(block[-1][1], int))):
+                block.pop()
+            items += 1
+            block.append((col, items))
+        elif kind == "open":
+            items += 1
+            flow.append([word, items if word == "[" else None])
+        elif kind == "close":
+            flow.pop()
+        elif kind == "comma":
+            items += 1
+            flow[-1][1] = items if flow[-1][0] == "[" else None
+        elif kind in ("quoted", "plain"):
+            colon = _YAML_COLON_RE.match(src, pos)
+            if colon:
+                key, pos = word.strip().strip("\"'"), colon.end()
+                if not flow:
+                    while block and block[-1][0] >= col:
+                        block.pop()
+                elif flow[-1][0] == "{":
+                    flow[-1][1] = None
+                path = tuple(part for _, part in block) + tuple(part for _, part in flow if part is not None)
+                rest = src[pos:].split("\n", 1)[0]
+                found.append((line, path, key, _yaml_value(_flow_scalar(rest) if flow else rest)))
+                if flow:
+                    flow[-1][1] = key
+                else:
+                    block.append((col, key))
+        newlines = src.count("\n", start, pos)
+        if newlines:
+            line, line_start = line + newlines, src.rindex("\n", start, pos) + 1
+    return found
+
+
+# NO TIME CAP, AND THE HANG STOP ON EVERY `run:` STEP (claude-settings decision hang-stop). A cap stops
+# a slow, healthy run. A step's shell is its own, else its job's default, else the workflow's. The
+# shell line finds hang-shell only in a job that downloads claude-settings through a `uses:` step.
+# The line names one fixed path, because each claude-settings `uses:` line is at `@stable`, which
+# this row already checks.
+HANG_NAME = "bin/hang-shell"
+HANG_SHELL = f"_actions/swlshiv/claude-settings/{CLAUDE_SETTINGS_REF}/{HANG_NAME}"
+
+
+def _default_shell(text: str) -> Optional[Tuple[int, str]]:
+    """The line and value of a workflow's `defaults.run.shell`, or None. A `bash` before `{0}` is
+    left out of the value: it keeps `pipefail` and changes nothing else."""
+    return next(((line, re.sub(r" bash \{0\}$", " {0}", value))
+                 for line, path, key, value in _yaml_keys(text)
+                 if key == "shell" and path == ("defaults", "run")), None)
+
+
+def _hang_findings(where: str, text: str) -> List[Tuple[str, str]]:
+    """One workflow's `timeout-minutes` keys, its `run:` steps whose shell has no hang stop, and its
+    jobs that have a `run:` step and no claude-settings `uses:` step."""
+    keys = _yaml_keys(text)
+    shells = {path: value for _, path, key, value in keys if key == "shell"}
+    downloads = {path[1] for _, path, key, value in keys
+                 if key == "uses" and len(path) == 4 and path[0] == "jobs" and path[2] == "steps"
+                 and _CLAUDE_SETTINGS_USES_RE.match(value)}
+    named: Set[object] = set()  # a job with no download is one finding, not one a step
+    out: List[Tuple[str, str]] = []
+    for line, path, key, _ in keys:
+        if key == "timeout-minutes":
+            out.append((f"{where}:{line}", (
+                "sets `timeout-minutes`. A time cap stops a slow, healthy run. The hang stop ends a hung\n"
+                "  step, so no job and no step has a cap.")))
+        if key != "run" or len(path) != 4 or path[0] != "jobs" or path[2] != "steps":
+            continue
+        if path[1] not in downloads and path[1] not in named:
+            named.add(path[1])
+            out.append((f"{where}:{line}", (
+                f"the job `{path[1]}` has a `run:` step and no `uses: swlshiv/claude-settings/...` step, so the\n"
+                f"  runner never downloads `{HANG_NAME}` and nothing stops a hung step there. Add the download\n"
+                "  step that other jobs hold under `if: false`.")))
+        shell = next((shells[at] for at in (path, ("jobs", path[1], "defaults", "run"), ("defaults", "run"))
+                      if at in shells), "")
+        if _BLOCK_HEADER_RE.match(shell):
+            out.append((f"{where}:{line}", (
+                f"a `run:` step of `{path[1]}` whose `shell:` is written as a `{shell}` block. This row reads a\n"
+                f"  `shell:` written on one line only. Write it on one line, through `{HANG_NAME}`.")))
+        elif HANG_SHELL not in shell:
+            out.append((f"{where}:{line}", (
+                f"a `run:` step of `{path[1]}` whose shell does not go through `{HANG_NAME}` at its fixed path,\n"
+                f"  `{HANG_SHELL}`, so nothing is sure to stop it when it hangs. Give the workflow the\n"
+                "  `defaults.run.shell` line the other workflows have; a `shell:` of a step or a job replaces that\n"
+                "  line, so it must name the same path.")))
+    return out
+
+
 def _jobs_block(text: str) -> List[str]:
     """The lines under the top-level `jobs:` key, block scalars blanked. `on:` triggers such as
     `push` and `schedule` sit at the same indent as jobs and are not under it."""
@@ -1719,6 +1932,15 @@ def all_jobs_passed_findings(files: Dict[str, str], stamp: Optional[str],
         out.append((where, "does not exist or cannot be read, so nothing wires the required check."))
     else:
         out.extend(_rollup_findings(where, text, files, excluded))
+    shared = None if text is None else _default_shell(text)
+    for path, body in sorted(files.items()):
+        out.extend(_hang_findings(path, body))
+        own = _default_shell(body)
+        if shared and own and own[1] != shared[1]:
+            out.append((f"{path}:{own[0]}", (
+                f"its `defaults.run.shell` line differs from the one in `{where}`. GitHub has no default\n"
+                "  that workflows share, so each holds a copy. Make the copies the same; only a `bash` before\n"
+                "  `{0}` may differ.")))
     out.extend(_stamp_findings(stamp))
     return out
 
@@ -1859,11 +2081,13 @@ def _stamp_findings(stamp: Optional[str]) -> List[Tuple[str, str]]:
 
 def check_all_jobs_passed(report: Report) -> None:
     """`checks.yml`'s rollup against its jobs, its ref and the stamp config (claude-settings
-    decision same-check-kinds).
+    decision same-check-kinds), and every workflow against the hang stop (decision hang-stop).
 
-    MECHANICAL: a job missing from `needs`, a needed job or the marker with another `if:` and a second
-    ref are each present or absent in the text. The row cannot read what branch protection names on
-    GitHub; it reads the repo's own half of that answer.
+    MECHANICAL: a job missing from `needs`, a needed job or the marker with another `if:`, a second
+    ref, a time cap, a `run:` step with no hang shell, a default shell line unlike the one in
+    `checks.yml` and a job with a `run:` step and no claude-settings `uses:` are each present or
+    absent in the text. The row cannot read what branch protection names on GitHub; it reads the
+    repo's own half of that answer.
     """
     files: Dict[str, str] = {}
     for pattern in ("*.yml", "*.yaml"):
@@ -1874,7 +2098,7 @@ def check_all_jobs_passed(report: Report) -> None:
     stamp = read(STAMP_FILE) if exists(STAMP_FILE) else None
     findings = [Finding(where, message) for where, message in all_jobs_passed_findings(files, stamp)]
     report.add("all jobs passed", MECHANICAL, findings,
-               f"{ROLLUP_JOB} needs every job but {len(EXCLUDED)} excluded, read both ways",
+               f"{ROLLUP_JOB} needs every job but {len(EXCLUDED)} excluded, read both ways; no time cap, the hang stop on every run step, and one default shell line",
                scanned=len(files))
 
 

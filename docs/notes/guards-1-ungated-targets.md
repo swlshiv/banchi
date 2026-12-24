@@ -13,4 +13,4 @@
 - `identity-readers-selftest`
 - `identity-cli-selftest`
 
-Measured: the `guards-1` job takes 56 to 251 s (median 170 s) over 20 green pull request runs, against an 840 s cap. Per-target time is not measured, because the CI log has one `make` step per shard. Measure each target before gating it. A gate is one `ROSTER` row per target. Main pushes and nightly runs keep every target, because `BANCHI_GUARD_SCOPE=all` runs every row there.
+Measured: the `guards-1` job takes 56 to 251 s (median 170 s) over 20 green pull request runs. Per-target time is not measured, because the CI log has one `make` step per shard. Measure each target before gating it. A gate is one `ROSTER` row per target. Main pushes and nightly runs keep every target, because `BANCHI_GUARD_SCOPE=all` runs every row there.

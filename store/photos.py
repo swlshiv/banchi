@@ -51,7 +51,7 @@ import hashlib
 import os
 import re
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 from store import files
 
@@ -205,6 +205,27 @@ def find_sidecar(
     return None
 
 
+def find_own(
+    cid: Optional[str],
+    box=None,
+    index=None,
+    *,
+    relocated: bool = False,
+    home: Optional[Path] = None,
+) -> Optional[Path]:
+    """`find` for a delete: the file only when it is this card's to remove.
+
+    The file at the card's name is its own, a re-shot one included. A file at a box-and-number
+    address is its own only when its bytes are the name: after a renumber or a move it can be
+    another card's only photograph. A cid naming no photograph owns no file there.
+    """
+    found = find(cid, box, index, relocated=relocated, home=home)
+    if found is None or (is_photo_cid(cid) and found == path(cid, home)):
+        return found
+    digest = digest_of(cid)
+    return found if digest is not None and sha256_of(found) == digest else None
+
+
 def sha256_of(target: Path) -> str:
     """The digest of a file on disk, read in chunks.
 
@@ -328,17 +349,21 @@ def adopt(source: Path, cid: str, home: Optional[Path] = None) -> str:
     stop in that a re-run does not finish, and none in which a photograph exists under no
     name at all — which is the property that matters, because the corpus cannot be re-taken.
 
-    IT REFUSES RATHER THAN MOVING A FILE THAT IS NOT THE CARD'S. A source whose bytes do not
-    hash to the card's name is the one genuinely wrong case, and filing it under that name
-    would make the store agree with itself about something false. It stays where it is.
+    IT REFUSES RATHER THAN MOVING OR DELETING A FILE THAT IS NOT THE CARD'S. A source whose
+    bytes do not hash to the card's name stays where it is, also when the card is already at
+    its name: it can be another card's only photograph.
     """
     target = path(cid, home)
     want = digest_of(cid)
     if target.is_file():
         if sha256_of(target) == want:
-            # The destination is already this card's photograph. A leftover source is the
-            # footprint of an interrupted run and is removed, which is step 5 finishing.
+            # The destination is already this card's photograph. A leftover source with the
+            # same bytes is the footprint of an interrupted run and is removed.
             if source.is_file() and not source.samefile(target):
+                if sha256_of(source) != want:
+                    raise files.StoreError(
+                        f"{source} is not the photograph of the card named {cid}. It stays where it is."
+                    )
                 unlink(source)
             return "already"
         raise files.StoreError(
@@ -375,10 +400,18 @@ def adopt_sidecar(source: Path, cid: str, home: Optional[Path] = None) -> str:
     is linked and unlinked without an oracle. It raises OSError when it cannot move; the
     caller (`cli/cmd_cards.py:_move_sidecar`) then rewrites the sidecar from the store's
     record, so the card keeps its backup.
+
+    A SIDECAR FOLLOWS THE PHOTOGRAPH BESIDE IT. Beside a photograph that is not this card's,
+    or different from the sidecar already at the name, it stays where it is (`left`).
     """
     target = sidecar_path(cid, home)
+    beside = source.with_suffix(PHOTO_SUFFIX)
+    if beside.is_file() and sha256_of(beside) != digest_of(cid):
+        return "left"
     if target.is_file():
         if source.is_file() and not source.samefile(target):
+            if source.read_bytes() != target.read_bytes():
+                return "left"
             unlink(source)
         return "already"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -398,6 +431,12 @@ def first_at_legacy_address(home: Optional[Path] = None) -> Optional[Path]:
 
     THE CHEAPEST HONEST ANSWER TO "IS THERE A MOVE STILL TO DO", for `do_status` — which the
     app POLLS, so it may not count what it can stop at the first of.
+    """
+    return next(legacy_photos(home), None)
+
+
+def legacy_photos(home: Optional[Path] = None) -> Iterator[Path]:
+    """Every photograph still filed at the old `(box, index)` address, box by box.
 
     IT WALKS THE LAYOUT RATHER THAN RECURSING, AND THAT IS A CORRECTION. The first draft used
     `captures_root().rglob("*.jpg")`, and `pathlib` DELIBERATELY DOES NOT FOLLOW SYMLINKED
@@ -408,7 +447,7 @@ def first_at_legacy_address(home: Optional[Path] = None) -> Optional[Path]:
     route has.
 
     The legacy layout is one level deep by construction — `box<N>/<idx:04d>.jpg` — so this
-    asks for exactly that: the box directories, then the first photograph in one. An explicit
+    asks for exactly that: the box directories, then the photographs in each. An explicit
     `iterdir` on a symlinked directory follows it, which is the whole difference.
     """
     base = (Path(home) if home is not None else files.home()) / LEGACY_CAPTURES_DIRNAME \
@@ -416,17 +455,16 @@ def first_at_legacy_address(home: Optional[Path] = None) -> Optional[Path]:
     try:
         boxes = sorted(base.iterdir())
     except OSError:
-        return None
+        return
     for box in boxes:
         if not box.name.startswith("box"):
             continue
         try:
             for entry in box.iterdir():
                 if entry.suffix.lower() == PHOTO_SUFFIX and entry.is_file():
-                    return entry
+                    yield entry
         except OSError:
             continue
-    return None
 
 
 def survey(home: Optional[Path] = None) -> Tuple[int, int]:

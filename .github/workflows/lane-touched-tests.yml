@@ -1,0 +1,161 @@
+# A DRAFT RUNS THE TEST FILES ITS PULL REQUEST EDITS. `checks.yml` skips its heavy jobs on a draft, so this run shows a red unit
+# file, harness module or browser spec before the merge queue does. The merge tool and the shared compile queue look for this file
+# name. It is not in `checks.yml`, not in `all-jobs-passed` and not a required check, and every job needs a draft.
+# A green run proves the files its summary names and no other test.
+
+name: lane-touched-tests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, converted_to_draft]
+
+permissions:
+  contents: read
+
+# The draft state is in the group, as in `checks.yml`: a skipped run on a ready pull request must not cancel a draft run.
+concurrency:
+  group: ${{ github.workflow }}-${{ format('{0}-{1}', github.ref, github.event.pull_request.draft) }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Each run step goes through claude-settings' bin/hang-shell, which stops it only on a hang. No job and no step has a time cap.
+    shell: python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+
+jobs:
+  # WHICH BROWSER SPECS, ON HOW MANY RUNNERS. `shards` is one string of spec paths per runner, and `[]` starts none.
+  pick:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.specs.outputs.shards }}
+    steps:
+      # GitHub downloads the repository of every `uses:` line before a job's first step, an `if: false` step included. That puts bin/hang-shell on the runner.
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # The pick and its packing are `draft-shards` of the shard planner, where a self-test can reach them.
+      - name: Pick the edited browser specs
+        id: specs
+        run: python3 scripts/browser-scope.py draft-shards
+
+  # THE EDITED UNIT FILES AND HARNESS MODULES. The action picks them, installs what they need and runs them. No `npm ci` here: the
+  # action links its own `app/node_modules`, and refuses one that is already there.
+  touched:
+    if: ${{ github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    env:
+      BANCHI_HARNESS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # No `cache:` on either setup: a run that picks no file installs nothing, so there would be no folder to save.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      # Some harness checks commit inside their own temp repositories, and a runner has no identity by default.
+      - name: Identify git
+        run: |
+          git config --global user.email "check@example.com"
+          git config --global user.name "check"
+
+      - uses: swlshiv/claude-settings/actions/touched-tests@stable # tracks claude-settings stable
+        with:
+          profile: banchi
+
+  # THE EDITED BROWSER SPECS, through the `specs` job of `try.yml`: the container, the pin check and the run have that one home.
+  browser:
+    needs: [pick]
+    if: ${{ github.event.pull_request.draft && needs.pick.outputs.shards != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        specs: ${{ fromJSON(needs.pick.outputs.shards) }}
+    uses: $/.github/workflows/try.yml
+    with:
+      specs: ${{ matrix.specs }}
+
+  # WHAT RAN AND WHAT DID NOT, in the job summary. The unit and harness pick is read from the code the `touched` job ran, in the
+  # claude-settings download, so a profile that gains test files is named here with no change to this file.
+  summary:
+    needs: [pick, touched, browser]
+    if: ${{ !cancelled() && github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download claude-settings stable for the hang stop and the pick
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Name what ran
+        env:
+          SHARDS: ${{ needs.pick.outputs.shards }}
+          PICK: ${{ needs.pick.result }}
+          TOUCHED: ${{ needs.touched.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          python3 - <<'PY'
+          import glob
+          import json
+          import os
+          import re
+          import sys
+
+          downloads = os.path.dirname(os.environ["RUNNER_WORKSPACE"]) + "/_actions/swlshiv/claude-settings"
+          sys.path.insert(0, glob.glob(downloads + "/*/actions/touched-tests")[0])
+          import touched_tests as action
+
+          files = action.mutate_shared._changed_files(".", "HEAD^1", "HEAD")
+          modules = []
+          if not os.environ.get("GITHUB_HEAD_REF", "").startswith(action.batch_prefix()):
+              for part in action.mutate_guard.REPLAY_PROFILES["banchi"]["parts"].values():
+                  modules += action.mutate_shared.edited_suites(".", "HEAD", part, files)
+          specs = ["app/" + spec for shard in json.loads(os.environ["SHARDS"] or "[]") for spec in shard.split()]
+
+          lines = []
+
+          def block(title, job, result, found, none):
+              lines.extend([f"### {title}", ""])
+              if not found:
+                  lines.extend([none, ""])
+                  return
+              said = "Ran and passed:" if result == "success" else f"Picked. The `{job}` job did not pass, so read its log for what ran:"
+              lines.extend([said, ""] + [f"- `{path}`" for path in found] + [""])
+
+          block("Unit files and harness modules", "touched", os.environ["TOUCHED"], modules,
+                "None picked, so this run proves no unit file and no harness module.")
+          block("Browser specs", "browser", os.environ["BROWSER"], specs,
+                "None edited, so no browser runner started." if os.environ["PICK"] == "success"
+                else "The pick of the specs failed, so no browser case ran.")
+          if specs:
+              lines.extend(["The browser runners have no DejaVu fonts, which the full run installs, so a width or stability "
+                            "case can differ from the full run.", ""])
+
+          test_side = re.compile(r"^(app/tests|harness)/|selftest|(^|/)test_[^/]*\.py$")
+          left = sorted(path for path in files if test_side.search(path) and path not in modules + specs)
+          lines.extend(["### Changed test files this run did not run", ""])
+          lines.extend([f"- `{path}`" + (" (deleted)" if files[path] == "D" else "") for path in left] or ["None."])
+          lines.extend(["", "A green run proves only the files named as run above. It proves no other test."])
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY

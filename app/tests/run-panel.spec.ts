@@ -9,6 +9,8 @@ import { expectOneStagger } from './staggerCheck'
 import { afterPaint, settleMotion } from './motionSettled'
 import { boxTitle } from '../src/kit/dataRules'
 import { readAfterPost, recordSent } from './wireOrder'
+import { setViewport } from './phoneSwitch'
+import { expectPressesReach } from './noticePresses'
 
 /* THE PIPELINE IS REACHABLE FROM A SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -985,6 +987,91 @@ test('the warning survives for the one state that has not spent anything', async
   await openRun(page)
   await expect(page.locator('.run-step-money')).toHaveText('Costs money')
   await expect(page.locator('.run-step-money')).toHaveClass(/bn-pill-warn/)
+})
+
+test('a send with no confirmed reply reads Not confirmed and May be billed', async ({ page }) => {
+  /* The service may have taken the batch, so neither the list nor the step may read as not yet spent. */
+  const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: 2, usage: {} }
+  await open(page, { runs: [runRow(unsure)], detail: unsure })
+  await expect(page.locator('.run-row')).toContainText('Not confirmed')
+  await openRun(page)
+  await expect(page.locator('.run-step-money')).toHaveText('May be billed')
+  /* At 820 the head's pill is hidden, so the body has to say it. */
+  await setViewport(page, { width: 820, height: 1180 })
+  await expect(page.locator('.runs-step').first().getByText('May be billed').filter({ visible: true })).toHaveCount(1)
+})
+
+/** The Identify step, opened: a finished step draws folded and its body is not in the page. */
+async function identifyStep(page: Page) {
+  const step = page.locator('.runs-step').first()
+  const head = step.locator('.runs-step-head')
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'true')
+  return step
+}
+
+test('an unconfirmed send beside a counted cost says at 820 that more may be billed', async ({ page }) => {
+  const unsure = { collected: false, phase: 'identify', unconfirmed: 1, usage: { cost_usd: 0.15 } }
+  await open(page, { runs: [runRow(unsure)], detail: unsure })
+  await openRun(page)
+  await setViewport(page, { width: 820, height: 1180 })
+  const step = await identifyStep(page)
+  await expect(step.getByText(/ore may be billed/).filter({ visible: true })).toHaveCount(1)
+})
+
+for (const at of [
+  { when: 'before the join', fields: { phase: 'join', joined: false } },
+  { when: 'after the join', fields: { phase: 'emit', joined: true } },
+]) {
+  test(`a lost retry on answered cards still says ${at.when} that more may be billed`, async ({ page }) => {
+    const billed = { ...at.fields, may_be_billed: 1, counts: { cards_in: 2 }, usage: { cost_usd: 0.15 } }
+    await open(page, { runs: [runRow(billed)], detail: billed })
+    await openRun(page)
+    await expect.soft(page.locator('.run-step-money')).toHaveText('More may be billed')
+    const step = await identifyStep(page)
+    await expect.soft(step.locator('.runs-step-summary')).toHaveText('2 cards read. More may be billed')
+    await setViewport(page, { width: 820, height: 1180 })
+    await expect.soft(step.locator('.runs-kv-row').getByText(/more may be billed/).filter({ visible: true })).toHaveCount(1)
+  })
+}
+
+test('an open run with one answer saved says how many cards are read and how many are out', async ({ page }) => {
+  const partly = {
+    collected: false,
+    phase: 'identify',
+    batch_ids: ['msgbatch_a', 'msgbatch_b'],
+    counts: { cards_read: 1, cards_out: 1 },
+  }
+  await open(page, { runs: [runRow(partly)], detail: partly })
+  await expect.soft(page.locator('.run-row')).toContainText('1 of 2 read')
+  await openRun(page)
+  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card read, 1 still out')
+})
+
+/* The service took a batch whose answers are not in, so the cost counted so far is not the whole bill. */
+for (const left of [
+  { what: 'a card still out', counts: { cards_read: 1, cards_out: 1 } },
+  { what: 'every card read and a batch not collected', counts: { cards_read: 2 } },
+]) {
+  test(`an open run with ${left.what} says beside its cost that more may be billed`, async ({ page }) => {
+    const partly = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a', 'msgbatch_b'], counts: left.counts, usage: { cost_usd: 0.004 } }
+    await open(page, { runs: [runRow(partly)], detail: partly })
+    await openRun(page)
+    await expect.soft(page.locator('.run-step-money')).toHaveText('More may be billed')
+    /* At 820 the head's pill is hidden, so the body has to say it. */
+    await setViewport(page, { width: 820, height: 1180 })
+    const step = await identifyStep(page)
+    await expect.soft(step.locator('.runs-kv-row').getByText(/more may be billed/).filter({ visible: true })).toHaveCount(1)
+  })
+}
+
+test('a refused send says the cards were not sent', async ({ page }) => {
+  /* A refused create takes no batch, so the run reads ready. */
+  const refused = { collected: false, phase: 'ready', batch_ids: [], counts: { cards_unsent: 2 }, usage: {} }
+  await open(page, { runs: [runRow(refused)], detail: refused })
+  await expect.soft(page.locator('.run-row')).toContainText('Not sent')
+  await openRun(page)
+  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('2 cards not sent')
 })
 
 // --------------------------------------------------------------------------- the reading
@@ -2206,6 +2293,40 @@ for (const refusal of [
     /* An expired sign-in draws Use Chrome's Sign-in beside the refusal (`app/src/SignIn.tsx`); no other refusal does. */
     await expect(page.locator('.run-result-refused button')).toHaveCount(refusal.code === 'tcg_session_expired' ? 1 : 0)
     await expect(page.getByRole('button', { name: /Fetch anyway/ })).toHaveCount(0)
+
+    if (refusal.code !== 'tcg_session_expired') return
+    /* Outside the Add Orders sheet the notice holds the only press, so a profile choice keeps it. The choice also wraps
+       inside its notice at 820, so no press is cut. */
+    await setViewport(page, { width: 820, height: 1180 })
+    const notice = page.locator('.run-result-refused')
+    for (const [what, profiles] of [
+      ['one profile', [{ label: 'Personal (Profile 2)', folder: 'Profile 2' }]],
+      [
+        'two profiles of one name',
+        [
+          { label: 'Work (Profile 4)', folder: 'Profile 4' },
+          { label: 'Work (Profile 5)', folder: 'Profile 5' },
+        ],
+      ],
+    ] as const) {
+      await page.route(/\/session\/save$/, (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'needs_profile', message: 'Choose the Chrome profile of the store.', data: { state: 'profiles', profiles } } }),
+        }),
+      )
+      await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+      await expect(notice.getByRole('button', { name: profiles[0].label, exact: true }), `${what}: the choice is offered`).toBeVisible()
+      await expect.soft(notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }), 'the choice keeps Use Chrome’s Sign-in').toBeVisible()
+      await expect.soft(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
+      await expectPressesReach(
+        page,
+        notice.locator('.bn-notice'),
+        [...profiles.map((one) => one.label), /Use Chrome.s Sign-in/i, 'Use a Copied Header'],
+        `${what} at 820`,
+      )
+    }
   })
 }
 
@@ -2894,6 +3015,7 @@ function claimRow(
     sample: string[]
     capture_dir: string | null
     holder_alive: boolean
+    nothing_bought: boolean
   }> = {},
 ) {
   return {
@@ -2942,7 +3064,41 @@ test('a send whose holder is gone keeps its cards, says so, and offers the way o
   /* THE SENTENCE HAS TO SAY WHY THE CARDS ARE STILL HELD, because a dead holder looks like a
      bug until you know a killed send has already been billed. */
   await expect(panel.locator('.bn-notice')).toContainText('already been billed')
+  /* A send with no confirmed reply is settled in the console, not here. */
+  await expect(panel.locator('.bn-notice')).toContainText('Look in the Anthropic console before a release')
   await expect(panel.getByRole('button', { name: /^Release 3 cards/ })).toBeVisible()
+})
+
+test('a claim with no send says a release is safe, in singular words for one card', async ({ page }) => {
+  await open(page, { claims: [claimRow({ holder_alive: false, cards: 1, sample: ['3/1'], nothing_bought: true })] })
+  await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ receipt: 'sub-one', run: '2026-09-12-box3-01', released: true, cards: 1, claims: [] }),
+    })
+  })
+  const panel = page.locator('.claims')
+  const notice = panel.locator('.bn-notice')
+  await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
+  await expect.soft(notice).not.toContainText('billed')
+  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
+})
+
+test('with both kinds of claim stuck, the notice and the row say which one is safe', async ({ page }) => {
+  await open(page, {
+    claims: [
+      claimRow({ receipt: 'sub-unsent', run: '2026-09-12-box3-01', cards: 3, holder_alive: false, nothing_bought: true }),
+      claimRow({ receipt: 'sub-unsure', run: '2026-09-12-box7-01', cards: 1, holder_alive: false, nothing_bought: false }),
+    ],
+  })
+  const panel = page.locator('.claims')
+  const notice = panel.locator('.bn-notice')
+  await expect.soft(notice).toContainText('1 card may have already been billed')
+  await expect.soft(notice).toContainText('Nothing was bought for the other 3 cards, so releasing them is safe.')
+  await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box3-01' })).toContainText('nothing bought')
+  await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box7-01' })).not.toContainText('nothing bought')
 })
 
 test('the release names its receipt and confirms, and the page does not move under the press', async ({ page }) => {

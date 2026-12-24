@@ -153,6 +153,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# THE HANG STOP, AND NO TIME CAP (claude-settings decision hang-stop). Each `run:` step goes through claude-settings'
+# `bin/hang-shell`, which stops it only on a hang: 600 seconds with no output and no processor time, or only repeated
+# lines. No job and no step has a time cap, so a slow and healthy run is never cut. GitHub downloads the repository
+# of every `uses:` line of a job before its first step, an `if: false` step included, so a job with no
+# claude-settings action of its own holds a download step. The `all jobs passed` row of `make docs-audit` refuses a
+# time cap, a `run:` step with no hang shell, and a job with a `run:` step and no such `uses:` line.
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+
 jobs:
   # WHICH STAGE IS THIS RUN? The shared action answers (claude-settings decision child-ci-split), and every
   # job's `if:` reads its outputs. It has no `if:` of its own: it runs on every event. `pr_full` is false on a
@@ -161,7 +171,6 @@ jobs:
   # of the same head passed. The rollup's name and this job's name are fixed: `draft_proven` reads both.
   scope:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: read
       actions: read   # `draft_proven` reads the earlier run of this head
@@ -180,14 +189,17 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - run: echo "queue-deferred - this head runs its full checks in the merge queue"
 
-  # SIX SHARDS IN PARALLEL, MEASURED PER SHARD (D136 HOLDS THE FIGURES AND THE `timeout-minutes` CAP), AND ONE JOB NAMED `all-jobs-passed` THAT ANSWERS FOR THEM (owner's word,
+  # SIX SHARDS IN PARALLEL, MEASURED PER SHARD (D136 HOLDS THE FIGURES), AND ONE JOB NAMED `all-jobs-passed` THAT ANSWERS FOR THEM (owner's word,
   # 2026-09-28; D161, amended). The serial `make ci-check` took 600s on run 36509895299. The
-  # shards' recipes together are exactly `ci-check`'s, and `make docs-audit`'s `check registry`
-  # row fails when they are not. Each shard installs the same way and keeps D161's order, product
+  # shards' recipes and the targets with no shard are `ci-check`'s list, and `make docs-audit`'s `check registry`
+  # row fails when a target with no shard has no job step. Each shard installs the same way and keeps D161's order, product
   # first. `fail-fast: false` because a red shard is a claim about its own targets and the
   # others are still worth their verdict.
   ci-check:
@@ -195,15 +207,18 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 14
     strategy:
       fail-fast: false
       matrix:
         target: [ci-check-product, ci-check-product-2, ci-check-product-3, ci-check-guards-1, ci-check-guards-2]
     steps:
-      # The self-tests build throwaway clones and read `git worktree list`, and `revert-selftest`
-      # walks main against a fixture origin. Full history is not needed for any of that, but a
-      # detached single commit is: `renumbered ids` compares this branch against main.
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      # On a pull request the path gates of this job's targets read the merge base with `origin/main`
+      # (`guard-scope.py classify`, and `serve-scope.py classify` for `serve-selftest`). A one-commit
+      # checkout has none, so every gated target would run.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -288,11 +303,10 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 9
     steps:
-      # The self-tests build throwaway clones and read `git worktree list`, and `revert-selftest`
-      # walks main against a fixture origin. Full history is not needed for any of that, but a
-      # detached single commit is: `renumbered ids` compares this branch against main.
+      # `kit-adoption`, in `make ci-check-static`, reads the merge base with `origin/main` to refuse an
+      # allow list that grew (`scripts/only_shrinks.py`). A one-commit checkout has none, and that read
+      # would then pass.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -408,7 +422,6 @@ jobs:
     needs: [scope, ci-check, ci-static, revert-guard, records, checks, zizmor, mutation-report, already-passed, browser-scope, design-check, design-check-passed]
     if: ${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -430,12 +443,15 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
       # `github.base_ref` is set on pull_request only; on a push to main HEAD IS origin/main
       # and the script says nothing would land.
@@ -453,7 +469,6 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -524,7 +539,6 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 9
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -544,7 +558,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, and a draft runs them too.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
       - name: Unit tests
         run: make unit
 
@@ -554,7 +568,10 @@ jobs:
       - name: Screen freshness
         run: make screen-freshness
 
+      # This target skips when the branch touches nothing it reads. A push to main and a nightly have no branch diff, so they run it whole, as the shards do.
       - name: Screen freshness self-test
+        env:
+          BANCHI_GUARD_SCOPE: ${{ github.event_name != 'pull_request' && 'all' || '' }}
         run: make screen-freshness-selftest
 
       - name: CSS variable check
@@ -593,12 +610,15 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 2
+
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
       - name: Did a workflow file change
         id: changed
@@ -627,7 +647,6 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # above the longest run at the batch limit, 20 min
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -658,13 +677,16 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
     outputs:
       skip: ${{ steps.lookup.outputs.skip }}
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - if: github.event_name == 'push'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -698,7 +720,6 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
       specs: ${{ steps.specs.outputs.specs }}
@@ -709,12 +730,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - name: Does the change reach what a browser draws?
         id: scope
         run: python3 scripts/browser-scope.py classify
 
       # THE SECOND LEVER (D-browser-spec-allow-list), asked regardless of the RUN/SKIP
-      # answer above so the mechanism is exercised on every run — `design-check`'s own `if:`
+      # answer above so the mechanism is exercised on every run — `design-check`'s `gate` step
       # is what actually skips the matrix. Never a typed list: `scripts/browser-scope.py`
       # derives which `app/tests/*.spec.ts` files the change can reach and fails open, in
       # every direction, to every spec.
@@ -750,13 +775,11 @@ jobs:
     # releases the matrix instead of skipping it: a broken stage read, lookup or classifier is not a reason
     # to test less (the browser-scope entry in docs/decisions/). Never `always()`: a draft cancelled while
     # `scope` runs would still start every shard. TWO GATES, EACH SKIPPING ONLY ON ITS OWN EXPLICIT ANSWER, computed once
-    # by the `gate` step; every later step carries it. The same answer shrinks the matrix to one
+    # by the `gate` step; every later step that can run carries it. The same answer shrinks the matrix to one
     # shard when it is "skip", so a skip starts one runner and not twelve. The matrix below spells
     # the gate out again, because a step's output cannot reach it.
     if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    # the long sitting (monthly, or a dispatch that asks) puts a 16-minute case on one shard
-    timeout-minutes: ${{ (github.event.schedule == '47 4 1 * *' || inputs.long_sitting) && 40 || 20 }}
     # The official image, by tag and digest. Chromium is preinstalled at the version the pin
     # needs (the "Image matches" step enforces it). `--ipc=host` is Playwright's own advice for
     # Chromium in a container.
@@ -783,6 +806,10 @@ jobs:
         run: |
           echo "browser matrix runs: ${RUN}"
           echo "run=${RUN}" >> "$GITHUB_OUTPUT"
+
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
       - if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -837,8 +864,8 @@ jobs:
       # THE PACKAGE FILES ARE CACHED, so a slow package server cannot fail a shard on a hit. The key
       # is the image reference and `APT_PACKAGES`. A branch reads its own caches and main's, never
       # another branch's: the nightly run on main is what fills main's. Only a miss asks the server,
-      # in two tries that fit under the step's cap. The cache is saved after the install and the font
-      # check passed, so it never holds half a download.
+      # in two tries of 130 seconds each, so a slow server gets a second try. The cache is saved after
+      # the install and the font check passed, so it never holds half a download.
       - name: Restore the packages
         id: debs
         if: steps.gate.outputs.run == 'true'
@@ -849,7 +876,6 @@ jobs:
 
       - name: Install make and DejaVu
         if: steps.gate.outputs.run == 'true'
-        timeout-minutes: 5
         env:
           CACHE_HIT: ${{ steps.debs.outputs.cache-hit }}
         run: |
@@ -944,7 +970,7 @@ jobs:
           retention-days: 30
 
   # THE PASS RECORD. One job after the whole matrix — `needs` on a matrix waits for every
-  # shard, and the default `if: success()` means all three were green — uploading one tiny
+  # shard, and the gate step reads the matrix's `success`, so every shard was green — uploading one tiny
   # artifact named for the tree that passed. Not on a push to main: that run is the reader,
   # never the writer, and a record it left would only ever answer itself. Thirty days is the
   # window: a tree whose record is older than that gets the full matrix on main, which
@@ -966,7 +992,6 @@ jobs:
     needs: [scope, design-check, browser-scope, already-passed, ci-static]
     if: ${{ needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - name: Does the record gate pass
         id: gate
@@ -979,6 +1004,10 @@ jobs:
           else
             echo "Pass record: skipped (a push, or the browser matrix did not fully run on this tree)." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.gate.outputs.record == 'true'
@@ -1012,10 +1041,13 @@ jobs:
     needs: [scope, ci-check, ci-static, revert-guard, zizmor, design-check, records, checks]
     if: ${{ always() && !github.event.pull_request.draft && (github.event_name == 'schedule' || inputs.report_failure) && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       issues: write
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - name: Open or update the nightly-failure issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1045,7 +1077,6 @@ jobs:
     needs: [scope, queue-deferred, ci-check, ci-static, revert-guard, records, checks, zizmor, mutation-report, already-passed, browser-scope, design-check, design-check-passed, all-jobs-passed, nightly-alarm]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2   # provisional: a comment post takes seconds; the 60 default is far too long
     permissions:
       contents: read
       pull-requests: write

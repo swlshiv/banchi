@@ -64,6 +64,18 @@ UNWRITTEN_PROMPT = "unwritten_prompt"
 class BatchError(RuntimeError):
     """The batch could not be run at all — no credentials, SDK missing, timed out."""
 
+    never_sent: Sequence[str] = ()  # the ids `run_batch` knows no create was taken for
+
+
+class UnconfirmedSend(BatchError):
+    """A create that may have reached the service: `custom_ids` may be bought already. `never_sent`
+    holds the ids of the later chunks, which no create was made for."""
+
+    def __init__(self, message: str, custom_ids: Sequence[str], never_sent: Sequence[str] = ()):
+        super().__init__(message)
+        self.custom_ids = list(custom_ids)
+        self.never_sent = list(never_sent)
+
 
 @dataclass(frozen=True)
 class Attachment:
@@ -151,6 +163,19 @@ class BatchRun:
     @property
     def failed(self) -> List[Outcome]:
         return [o for o in self.outcomes.values() if not o.ok]
+
+
+def _may_have_arrived(exc: BaseException) -> bool:
+    """True unless a failed create was definitely refused: the service may have taken the batch.
+
+    Two things are definite: a 4xx, which is the service saying no, and the SDK's missing-key
+    refusal, raised while it builds the request, before anything is sent. A dropped connection, a
+    timeout, a 5xx and a reply that will not read all leave it open.
+    """
+    status = getattr(exc, "status_code", None)
+    if status is not None:
+        return not 400 <= status < 500
+    return not (isinstance(exc, TypeError) and "authentication method" in str(exc))
 
 
 def _client(api_key: Optional[str] = None):
@@ -350,6 +375,19 @@ def _await_end(
     return batch
 
 
+def _wait_and_collect(client, batch_id, run, strategies, poll_seconds, timeout_seconds, say) -> None:
+    """Wait for a submitted batch and read its results. Any failure here is a `BatchError`: the
+    batch was taken, so the caller must treat its cards as still out."""
+    try:
+        batch = _await_end(client, batch_id, poll_seconds, timeout_seconds, say)
+        _say_counts(batch, say)
+        _collect(client, batch_id, run, strategies)
+    except BatchError:
+        raise
+    except Exception as exc:
+        raise BatchError(f"{batch_id} was sent and its results did not arrive: {exc}") from exc
+
+
 def _say_counts(batch, say: Callable[[str], None]) -> None:
     counts = getattr(batch, "request_counts", None)
     if counts is None:
@@ -391,10 +429,8 @@ def collect_batches(
     started = time.monotonic()
     for batch_id in batch_ids:
         say(f"reattaching to {batch_id}")
-        batch = _await_end(client, batch_id, poll_seconds, timeout_seconds, say)
         run.batch_ids.append(batch_id)
-        _say_counts(batch, say)
-        _collect(client, batch_id, run, strategies or {})
+        _wait_and_collect(client, batch_id, run, strategies or {}, poll_seconds, timeout_seconds, say)
     run.elapsed_seconds = time.monotonic() - started
     return run
 
@@ -446,23 +482,35 @@ def run_batch(
         client = client or _client(api_key)
     started = time.monotonic()
 
-    for chunk in _chunks(sendable):
+    chunks = list(_chunks(sendable))
+    for number, chunk in enumerate(chunks):
         requests = [build_request(item) for item in chunk]
         try:
             # PAID, SO NEVER AUTO-RETRIED (D319, owner ruling): a second create could start a second
             # batch for the same cards. retrieve and results are reads and keep the SDK default.
             batch = client.with_options(max_retries=0).messages.batches.create(requests=requests)
         except Exception as exc:
-            raise BatchError(f"batch create failed: {exc}") from exc
+            if _may_have_arrived(exc):
+                raise UnconfirmedSend(
+                    f"batch create got no usable reply: {exc}",
+                    [r["custom_id"] for r in requests],
+                    never_sent=[item.custom_id for later in chunks[number + 1:] for item in later],
+                ) from exc
+            refused = BatchError(f"batch create failed: {exc}")
+            refused.never_sent = [item.custom_id for later in chunks[number:] for item in later]
+            raise refused from exc
 
         run.batch_ids.append(batch.id)
         if on_submit is not None:
             on_submit(batch.id)
         say(f"submitted {len(requests)} requests as {batch.id}")
 
-        batch = _await_end(client, batch.id, poll_seconds, timeout_seconds, say)
-        _say_counts(batch, say)
-        _collect(client, batch.id, run, strategies)
+        try:
+            _wait_and_collect(client, batch.id, run, strategies, poll_seconds, timeout_seconds, say)
+        except BatchError as exc:
+            # This chunk was taken, and the later ones have no create yet.
+            exc.never_sent = [item.custom_id for later in chunks[number + 1:] for item in later]
+            raise
 
     # Closure: everything submitted is accounted for, matched or reported.
     for item in items:
