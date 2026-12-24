@@ -1093,7 +1093,7 @@ export function Fulfillment() {
           return row !== undefined && forSale(row)
         }
         setSoldHere((held) => held.filter((key) => !onHand(key)))
-        setSales((held) => held.filter((standing) => standing.said !== SOLD_SAID || !onHand(standing.card.key)))
+        setSales((held) => held)
         /* The sales with no answer: a card that now shows sold has left, by his press or another's. A read that shows it
            on hand ends the watch. After a reload one more read is allowed, as the request it cut may still be running. */
         const sold: Sellable[] = []
@@ -1124,7 +1124,7 @@ export function Fulfillment() {
           setTrouble((held) => (gone.some((card) => card.key === held?.card.key) ? null : held))
           gone.forEach(drop)
           /* This receipt replaces the standing one, so it says the open press again. */
-          remember(unprovenSale(last, sold, open))
+          remember(unprovenSale(last, sold))
         } else if (unsaid !== null) {
           setTrouble({ card: unsaid, why: 'unconfirmed' })
         }
