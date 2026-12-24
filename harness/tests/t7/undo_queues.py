@@ -71,9 +71,18 @@ def _said(checks: Checks, fn, label: str) -> str:
 
 # Advice to undo a move, which is false once the move is built on. "cannot undo the move" is not advice.
 _UNDO_THE_MOVE = re.compile(r"(?<!cannot )(?<!not )undo (the|that) move", re.IGNORECASE)
-# One sentence that puts "undo" and the move together, either way round.
-_MOVE_UNDO_FIRST = re.compile(r"\bundo(ne)?\b[^.]*\bmov(e|ed|ing)\b|\bmov(e|ed|ing)\b[^.]*\bundo(ne)?\b", re.IGNORECASE)
 _NAMES_A_MOVE = re.compile(r"\bmov(e|ed|ing)\b", re.IGNORECASE)
+
+
+def _offered(fn):
+    """The move undo a refusal offers beside its sentence (`data.undo_move`), or None."""
+    try:
+        fn()
+    except capture_server.BadRequest as caught:
+        return (caught.data or {}).get("undo_move")
+    except Exception:  # noqa: BLE001 — `_said` on the same press reports it
+        return None
+    return None
 
 
 def _move(box: int, index: int, to_box: int) -> None:
@@ -545,6 +554,12 @@ def check_undo(checks: Checks) -> None:
                 ("Manage box remove", lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})),
             ):
                 said = _said(checks, press, f"{label} below a card {state} refuses")
+                checks.equal(
+                    (_offered(press), "Undo Move" in said),
+                    (None, False) if built_on
+                    else ({"box": 3, "index": 3, "cid": Store().read().inventory.cards["3/3"].cid}, True),
+                    f"{label} below a card {state} offers Undo Move, aimed at the old place, only while it works",
+                )
                 checks.ok(
                     bool(_NAMES_A_MOVE.search(said)) and "press it again" not in said,
                     f"{label} below a card {state} names the move and offers no second press",
@@ -563,7 +578,7 @@ def check_undo(checks: Checks) -> None:
                     )
                 else:
                     checks.ok(
-                        _MOVE_UNDO_FIRST.search(said) is not None,
+                        _UNDO_THE_MOVE.search(said) is not None,
                         f"{label} below a card {state} says to undo the move first",
                         said,
                     )
@@ -573,6 +588,35 @@ def check_undo(checks: Checks) -> None:
                     checks,
                     lambda: capture_server.do_delete_card(3, 3, cid_at(3, 3)),
                     "and once the move is undone, Capture undo takes the newest photo",
+                )
+
+    # A MOVE OF SEVERAL CARDS, OR ONE FROM THE MAP, IS NOT ONE CARD'S UNDO. Undo Move takes one card back.
+    for kind in ("a two-card move", "a Map move of one card's section"):
+        with isolated_home():
+            for box in (3, 3, 3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            if kind == "a two-card move":
+                capture_server.do_move_cards(
+                    3, {"indices": [3, 4], "cid": [cid_at(3, 3), cid_at(3, 4)], "to_box": 4, **back_of(4)}
+                )
+            else:
+                capture_server.do_put_box(3, {"sections": [1, 4]})
+                inventory = Store().read().inventory
+                capture_server.do_move_sections_batch({
+                    "digests": {str(box): capture_server._layout_digest(inventory, box) for box in (3, 4)},
+                    "moves": [{"box": 3, "first": 2, "last": 2, "to_box": 4}],
+                })
+            checks.equal(
+                Store().read().inventory.cards["3/4"].state, master.MOVED, f"the fixture: {kind} left card 4"
+            )
+            for label, press in (
+                ("Capture undo", lambda: capture_server.do_delete_card(3, 2, cid_at(3, 2))),
+                ("Manage box remove", lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})),
+            ):
+                said = _said(checks, press, f"{label} below {kind} refuses")
+                checks.equal(
+                    (_offered(press), "Undo Move" in said), (None, False),
+                    f"{label} below {kind} offers no Undo Move",
                 )
 
     with isolated_home():

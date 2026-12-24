@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import itertools
 import json
+import re
 import sqlite3
 
 from http import HTTPStatus
@@ -22,7 +23,9 @@ from store import db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
     _as_http,
+    _refusal_text,
     answers,
+    back_of,
     cid_at,
     QuietHandler,
     _spawn_server,
@@ -3093,6 +3096,38 @@ def check_card_decoration_one_home(checks: Checks) -> None:
                 "raised" not in record and "place" not in record and record.get("number_display") == base["number_display"],
                 f"{name}: a `places.of` failure leaves the card undecorated by place and raises nothing",
                 str(record.get("raised") or sorted(record)),
+            )
+
+
+    # A CARD MOVED TWICE. Its first old place says where it stands now, and a refusal there names that place.
+    with isolated_home():
+        for box, name in ((3, "Origins"), (4, "Staging"), (5, "Vault")):
+            capture_server.do_create_box({"box": box, "name": name})
+        capture_server.do_capture(capture_payload(3))
+        cid = cid_at(3, 1)
+        for source, target in ((3, 4), (4, 5)):
+            capture_server.do_move_card(source, 1, {"cid": cid_at(source, 1), "to_box": target, **back_of(target)})
+        old = Store().read().inventory.cards["3/1"]
+        checks.equal(
+            (capture_server.do_inventory()["cards"]["3/1"].get("stands_at"),
+             capture_server.do_inventory_box(3)["cards"]["3/1"].get("stands_at")),
+            ("5/1", "5/1"),
+            "a card moved twice: its first old place carries where it stands now, not the first hop",
+        )
+        for label, press in (
+            ("remove", lambda: capture_server.do_remove_card(3, 1, {"cid": cid})),
+            ("mark sold", lambda: capture_server.do_mark_sold(3, 1, {"cid": old.cid})),
+            ("retire", lambda: capture_server.do_retire(3, 1, {"cid": old.cid, "reason": "damaged"})),
+            ("re-shoot", lambda: capture_server.do_reshoot(3, 1, {
+                "cid": old.cid, "capture_id": "two-hop-reshoot", "image": capture_payload(3)["image"],
+            })),
+        ):
+            refused = _refusal_text(press)
+            said = "" if refused is None else refused[1]
+            checks.ok(
+                "Vault, Section 1, Card 1" in said and "Staging" not in said and re.search(r"\d/\d", said) is None,
+                f"{label} on a twice-moved card's first place names where it stands, by box name and card",
+                said,
             )
 
 
