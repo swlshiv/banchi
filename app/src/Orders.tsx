@@ -1865,7 +1865,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     if (!reading.ok) {
       /* The older press's answer goes, so one answer stands. A read of the list that still fails answers no press, and
          is said. */
-      setFailure(readFailure.current)
+      setFailure(null)
       setPasteNote({ said: reading.problem, problem: true })
       setPasteUnread([])
       setDropped([])
