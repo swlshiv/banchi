@@ -3584,8 +3584,8 @@ def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> 
 
 def _day_of(stamp: Optional[str]) -> Optional[str]:
     """A store stamp as its US Central day (ISO), or None. `suggest` counts whole days."""
-    moment = clock.parse(stamp)
-    return None if moment is None else clock.central_day(moment).isoformat()
+    day = clock.day_of(stamp)
+    return None if day is None else day.isoformat()
 
 
 _MARKET_RANGES = ("month", "quarter")
@@ -4804,9 +4804,9 @@ def do_pipeline_movers() -> dict:
     listed = {}
     for sku in live_skus:
         entry = snapshot.inventory.listings.get(sku)
-        when = corpus.parse_stamp(entry.first_seen_live) if entry is not None else None
-        if when is not None:
-            listed[sku] = when.date()
+        day = clock.day_of(entry.first_seen_live) if entry is not None else None
+        if day is not None:
+            listed[sku] = day
     summary = snapshot.archive.summary
     found, unmeasured = price_movers.movers(
         listed,
@@ -8125,7 +8125,7 @@ def _waiting_runs() -> List[str]:
 
 def _stale_history(work: dict) -> Set[str]:
     """The SKUs whose saved history ends before the newest finished day (yesterday), or has none."""
-    newest = (datetime.now().date() - timedelta(days=1)).isoformat()
+    newest = (clock.central_day(clock.now()) - timedelta(days=1)).isoformat()
     saved = pricerefresh.read_trends()
     return {
         str(row["sku"]) for row in work["skus"]

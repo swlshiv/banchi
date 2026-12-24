@@ -7,7 +7,7 @@ The checks behind `make docs-audit`, one module for each row group, with each ro
 - `scripts/docs_audit/__init__.py` — Imports every module of the docs-audit package in dependency order and lists them in `MODULES`, which is what `scripts/docs-audit.py` copies onto its own namespace.
 - `scripts/docs_audit/capability_homes.py` — The capability homes row: each named capability has one home, and a call to its primitives outside it is a finding, past an allow list that only shrinks.
   - Decisions: `D173`
-- `scripts/docs_audit/code_invariants.py` — The rows that read an invariant out of code with `ast`: import layering, identity writers, claim decode and clients, server concurrency, estimate wire and column counts.
+- `scripts/docs_audit/code_invariants.py` — The rows that read an invariant out of code with `ast`: import layering, identity writers, calendar day, claim decode and clients, server concurrency, estimate wire and column counts.
   - Decisions: `D70`, `D101`, `D9`, `D26`, `D33`, `D63`, `D83`, `D138`, `D173`, `D196`
 - `scripts/docs_audit/core.py` — The shared half of the audit: `Finding`, `Row` and `Report`, the staged-mode readers (`read`, `exists`, `glob_files`), `ROOT` and `set_root`, the module-globals mapping the self-test patches through, and the helpers two row modules both use.
   - Decisions: `D16`, `D60`, `D280`, `D284`, `D218`, `D18`, `D277`, `D192`, `D213`, `D191`

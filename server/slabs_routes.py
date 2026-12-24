@@ -39,7 +39,7 @@ from http import HTTPStatus
 from typing import Any, List, Optional
 
 import envfile
-from store import db, files
+from store import clock, db, files
 from pipeline import cardladder
 from pipeline.pricing import round_money
 from server.refusal import BadRequest
@@ -52,7 +52,7 @@ SLEEP = time.sleep
 
 
 def TODAY() -> str:  # noqa: N802 - a seam, assigned like the other three
-    return datetime.date.today().isoformat()
+    return clock.central_day(clock.now()).isoformat()
 
 
 # The five sales-speed windows of 3.4, the only keys read from them.
@@ -154,6 +154,15 @@ def _fraction(value: Any) -> Optional[float]:
     return float(value)
 
 
+def _day_of_seconds(seconds: float) -> str:
+    """The day of a time in seconds. Exactly midnight UTC is how a bare date arrives, so it keeps
+    that date. Any other time is a moment, and counts by its US Central day."""
+    moment = datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+    if moment.time() == datetime.time():
+        return moment.date().isoformat()
+    return clock.central_day(moment).isoformat()
+
+
 def _day(value: Any) -> str:
     """One ISO day, YYYY-MM-DD, from an ISO date or time, epoch seconds or milliseconds, or a
     seconds object. Card Ladder's form is unmeasured, so anything else is unreadable."""
@@ -169,7 +178,7 @@ def _day(value: Any) -> str:
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
         seconds = value / 1000 if value >= _EPOCH_MS else value
         try:
-            return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).date().isoformat()
+            return _day_of_seconds(seconds)
         except (OverflowError, OSError, ValueError):
             pass
     raise _Unreadable("date")

@@ -114,6 +114,12 @@ export function localDay(at: Date = new Date()): string {
   return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`
 }
 
+/** `YYYY-MM-DD` in UTC, for an axis of date-only values, each held as its UTC midnight: it reads the
+ *  date back as written. A moment's day is `localDay`. */
+export function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10)
+}
+
 /** `just now`, `5m ago`, `5h ago`, `2d ago`, `—` where there is no date: `relativeDate` cut to a
  *  narrow cell, counting the same days, and never a date. */
 export function relativeDateShort(at: Date | string | number | null | undefined, now: Date = new Date()): string {

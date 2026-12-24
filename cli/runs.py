@@ -116,7 +116,7 @@ class RunError(RuntimeError):
 
 
 def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return clock.central_day(clock.now()).isoformat()
 
 
 def _slug(text: str) -> str:

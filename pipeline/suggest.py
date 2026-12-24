@@ -18,6 +18,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
 from pipeline import pricing
+from store import clock
 
 #: The owner's settings when the policy is silent (spec section 5, step 3). `pipeline/corpus.py`
 #: stores them under `limit` and `value_line` and reads these as the defaults.
@@ -56,9 +57,10 @@ def check_setting(value, default: Decimal, name: str) -> Decimal:
 def _days_unsold(listing: dict, today: date) -> Optional[int]:
     """Days since the LATER of going live and the last sale here; `None` when neither is known.
 
-    A sale stamp may carry a time, so only its date part counts."""
-    dates = [d[:10] for d in (listing.get("first_seen_live"), listing.get("last_sold_at")) if d]
-    return (today - date.fromisoformat(max(dates))).days if dates else None
+    A stamp may carry a time, and then counts by its US Central day (`store/clock.py` `day_of`)."""
+    stamps = (listing.get("first_seen_live"), listing.get("last_sold_at"))
+    days = [day for day in map(clock.day_of, stamps) if day]
+    return (today - max(days)).days if days else None
 
 
 def fired(listing: dict, today: str) -> list:
