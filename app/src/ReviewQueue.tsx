@@ -3151,7 +3151,7 @@ function QueueRefresh({
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: answer.left === 0 ? 'No card moved out of Review.' : 'Every card that could be placed has left Review. Each now has its product.',
+            body: `Every card that could be placed has left Review.${answer.left === 0 ? '' : ' Each now has its product.'}`,
           })
           onWrote()
         }
