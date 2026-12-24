@@ -8391,7 +8391,14 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             )
             record = pipeline_routes._read_push(directory) or {}
             record["check_after"] = "2000-01-01T00:00:00+00:00"
+            record.get("unknown", {}).pop("staged", None)  # a receipt that holds the two facts and no flag
             pipeline_routes._write_push(directory, record)
+            listed_read = (pipeline_routes._markdown_summary(directory.name).get("pushed") or {}).get("unknown") or {}
+            checks.equal(
+                listed_read.get("staged"),
+                staged,
+                f"THE LIST OF READS SAYS WHETHER THE UPLOAD MAY WAIT, for a receipt with no flag ({label})",
+            )
             send_routes.do_live_check({})
             outcomes = send_routes.do_sends().get("markdown_outcomes") or []
             checks.equal(
