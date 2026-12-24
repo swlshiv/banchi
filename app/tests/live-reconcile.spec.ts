@@ -447,16 +447,23 @@ async function liveRead(page: Page, after: { state: string; note: unknown }, sta
 const fetchPress = (page: Page) => panel(page).getByRole('button', { name: 'Fetch your live listings', exact: true })
 const APP_PROBLEM = /hit a problem|client_bug|Reload the page/
 
-test('a live read that worked is compared although the card list step of the same refresh failed', async ({ page }) => {
-  await liveRead(page, { state: 'failed', note: refreshNote(LATER, FRESH_FILE, CATALOG_FAILED) })
-  const wire = await open(page)
-  await fetchPress(page).click()
+const SKIPPED = { at: LATER, message: 'Skipped: another refresh is running.' }
 
-  await expect.poll(() => wire.length, { message: 'the download was dropped: no compare was asked for' }).toBe(1)
-  expect((wire[0]?.body as { fetched?: string }).fetched).toBe(FRESH_FILE)
-  await expect(page.locator('.livecheck-console')).toContainText('unexplained')
-  await expect(panel(page)).not.toContainText(APP_PROBLEM)
-})
+for (const [what, note] of [
+  ['the card list step of the same refresh failed', refreshNote(LATER, FRESH_FILE, CATALOG_FAILED)],
+  ['a refresh that was turned away left its skip note', refreshNote(LATER, FRESH_FILE, {}, { skipped: SKIPPED })],
+] as const) {
+  test(`a live read that worked is compared although ${what}`, async ({ page }) => {
+    await liveRead(page, { state: 'failed', note })
+    const wire = await open(page)
+    await fetchPress(page).click()
+
+    await expect.poll(() => wire.length, { message: 'the download was dropped: no compare was asked for' }).toBe(1)
+    expect((wire[0]?.body as { fetched?: string }).fetched).toBe(FRESH_FILE)
+    await expect(page.locator('.livecheck-console')).toContainText('unexplained')
+    await expect(panel(page)).not.toContainText(APP_PROBLEM)
+  })
+}
 
 test('a press that joins a running refresh takes the listings that refresh already read', async ({ page }) => {
   /* `started: false`: the run was under way, and its listings step had ended before the press. */
@@ -469,8 +476,7 @@ test('a press that joins a running refresh takes the listings that refresh alrea
 })
 
 test('a skipped live read says another refresh is running, and compares nothing', async ({ page }) => {
-  const skipped = { at: LATER, message: 'Skipped: another refresh is running.' }
-  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, {}, { skipped }) })
+  await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, {}, { skipped: SKIPPED }) })
   const wire = await open(page)
   await fetchPress(page).click()
 
@@ -480,12 +486,15 @@ test('a skipped live read says another refresh is running, and compares nothing'
 })
 
 test('a refresh that died before reading says so, and never compares the earlier file', async ({ page }) => {
-  const died = { refresh: { at: LATER, ok: false, message: 'the store reported a problem' } }
+  /* The sentence `_refresh_worker` writes for a run that died. */
+  const message =
+    'The store could not finish the refresh because the store reported a problem. Try again, and if it repeats, restart the app on the Mac.'
+  const died = { refresh: { at: LATER, ok: false, message } }
   await liveRead(page, { state: 'failed', note: refreshNote(EARLIER, OLD_FILE, died) })
   const wire = await open(page)
   await fetchPress(page).click()
 
-  await expect(panel(page).locator('.bn-notice')).toBeVisible()
+  await expect(panel(page).locator('.bn-notice')).toContainText(`The live listings were not read. ${message}`)
   await expect(panel(page)).not.toContainText(APP_PROBLEM)
   expect(wire, 'the earlier run\'s file was compared').toEqual([])
 })

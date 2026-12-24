@@ -2097,3 +2097,45 @@ test('a capture with no camera frame shows the camera\'s own instruction', async
   await expect(halt).toContainText('Wait for the preview, then capture.')
   await expect(halt).not.toContainText(/hit a problem|client_bug|Reload the page/)
 })
+
+/* ONLY THE CAMERA'S OWN REFUSALS ARE WRITTEN FOR THE PERSON. What the encode worker or the browser throws is
+   for the console, and the halt says its own sentence. */
+const RAW = 'rotation must be a quarter turn in degrees, not 45.'
+
+for (const from of ['the encode worker', 'the browser'] as const) {
+  test(`a capture that ${from} fails shows a sentence for the person, and logs the raw text`, async ({ page }) => {
+    const logged: string[] = []
+    page.on('console', (message) => logged.push(message.text()))
+    await open(page)
+    await expect(sectionRow(page)).toContainText('Section 3 of 3')
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+    await page.evaluate(
+      ({ from, raw }) => {
+        if (from === 'the browser') {
+          window.createImageBitmap = () => Promise.reject(new DOMException(raw, 'InvalidStateError'))
+          return
+        }
+        /* The answer `encode-worker.ts` posts when its own code threw. */
+        window.Worker = class {
+          onmessage: ((event: { data: unknown }) => void) | null = null
+          onerror: (() => void) | null = null
+          postMessage() {
+            queueMicrotask(() => this.onmessage?.({ data: { ok: false, message: raw } }))
+          }
+          terminate() {}
+        } as unknown as typeof Worker
+      },
+      { from, raw: RAW },
+    )
+    await page.getByRole('button', { name: 'Capture', exact: true }).click()
+
+    const halt = page.locator('.capture-halt')
+    await expect(halt).toContainText(
+      from === 'the browser'
+        ? 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
+        : 'The frame could not be encoded. Reload the page, then capture again.',
+    )
+    await expect(halt).not.toContainText(RAW)
+    expect(logged.join('\n')).toContain(RAW)
+  })
+}

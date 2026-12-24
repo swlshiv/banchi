@@ -4409,40 +4409,120 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
 
 /* THE LIST'S OWN ERROR BANNER BELONGS TO THE OUTAGE: a good read takes it down, and the next outage puts it
    back. A refused press is a different banner, and a good read of the list leaves it. */
-test('the run list\'s error banner goes when the server is back, and returns at the next outage', async ({ page }) => {
+/** A server restart under an open live run: the list read, the run's own read and `/status` all get no answer.
+ *  `meanwhile('ended')` answers the next reads with the run finished. Register after `open`. */
+async function restartable(page: Page) {
+  let state: 'up' | 'down' | 'ended' = 'up'
+  const reads = { list: 0, run: 0 }
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  await page.route(/\/status$/, (route) => (state === 'down' ? route.abort('connectionrefused') : route.fallback()))
+  await page.route(/\/pipeline\/runs$/, async (route) => {
+    reads.list += 1
+    if (state === 'down') return route.abort('connectionrefused')
+    if (state === 'ended') return route.fulfill(json({ runs: [runRow()] }))
+    return route.fallback()
+  })
+  await page.route(/\/pipeline\/runs\/[^/]+$/, async (route) => {
+    reads.run += 1
+    if (state === 'down') return route.abort('connectionrefused')
+    if (state === 'ended') return route.fulfill(json({ ...runRow(), console: '', files: [], manifest: {} }))
+    return route.fallback()
+  })
+  return {
+    meanwhile(next: typeof state) {
+      state = next
+    },
+    /** Both polls fire once more: past the list's cadence and the run's. */
+    async nextReads() {
+      const before = { ...reads }
+      await page.clock.fastForward(21_000)
+      await expect.poll(() => reads.list).toBeGreaterThan(before.list)
+      await expect.poll(() => reads.run).toBeGreaterThan(before.run)
+    },
+  }
+}
+
+const LIVE_RUN = { live: true, detail: { live: true, pid: 999, phase: 'identifying', collected: false, usage: {} } }
+
+for (const after of ['up', 'ended'] as const) {
+  const run = after === 'up' ? 'still live' : 'finished meanwhile'
+  test(`the error banners go when the server is back under an open run that is ${run}, and return at the next outage`, async ({ page }) => {
+    await page.clock.install()
+    await open(page, LIVE_RUN)
+    await openRun(page)
+    const server = await restartable(page)
+    const banners = page.locator('.runs-trouble')
+    await expect(page.locator('.run-step-money')).toHaveText('Spending now')
+    await expect(banners).toHaveCount(0)
+
+    server.meanwhile('down')
+    await server.nextReads()
+    await expect(page.locator('.runs-trouble:visible')).not.toHaveCount(0)
+
+    server.meanwhile(after)
+    await server.nextReads()
+    await expect(banners, 'the server answered and a banner stayed').toHaveCount(0)
+
+    server.meanwhile('down')
+    await page.clock.fastForward(21_000)
+    await expect(page.locator('.runs-master .runs-trouble'), 'a later outage was not announced').toBeVisible()
+  })
+}
+
+test('a failed read of the open run leaves the list banner: side by side one says it, and a run that covers the list says it itself', async ({ page }) => {
+  await page.clock.install()
+  await open(page, LIVE_RUN)
+  await openRun(page)
+  const server = await restartable(page)
+  const listBanner = page.locator('.runs-master .runs-trouble')
+  const runBanner = page.locator('.runs-detail-panel .runs-trouble')
+  await expect(page.locator('.run-step-money')).toHaveText('Spending now')
+
+  server.meanwhile('down')
+  await server.nextReads()
+  await expect(runBanner, 'the run\'s own read failed').toHaveCount(1)
+  await expect(listBanner, 'the run\'s failure took the list banner').toBeVisible()
+  await expect(runBanner, 'one sentence is on screen twice').toBeHidden()
+
+  /* Under 700px of sheet the open run covers the list. The sheet is narrowed rather than the window, since a
+     window that narrow is a phone width. */
+  const narrow = await page.addStyleTag({ content: '.review-runs-sheet { width: 640px !important; }' })
+  await expect(listBanner).toBeHidden()
+  await expect(runBanner).toBeVisible()
+  await narrow.evaluate((style) => (style as unknown as Element).remove())
+
+  /* Dismissing the sentence dismisses both copies of it. */
+  await listBanner.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(page.locator('.runs-trouble')).toHaveCount(0)
+})
+
+test('Runs opened during an outage drops the box read\'s banner by itself when the server is back', async ({ page }) => {
   await page.clock.install()
   await open(page)
-  let down = false
-  let reads = 0
-  await page.route(/\/pipeline\/runs$/, async (route) => {
-    reads += 1
+  let down = true
+  let boxReads = 0
+  await page.route(/\/(boxes|pipeline\/runs)$/, async (route) => {
+    if (route.request().url().endsWith('/boxes')) boxReads += 1
     if (!down) return route.fallback()
     await route.fulfill({
       status: 500,
       contentType: 'application/json',
-      body: JSON.stringify({ error: { code: 'server_error', message: 'The server could not read the runs.' } }),
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server could not read the store.' } }),
     })
   })
+  await page.reload()
   const banner = page.locator('.runs-master .runs-trouble')
-  const nextRead = async () => {
-    const before = reads
-    await page.clock.fastForward(21_000)
-    await expect.poll(() => reads).toBeGreaterThan(before)
-  }
-  await expect(page.locator('.run-row').first()).toBeVisible()
-  await expect(banner).toHaveCount(0)
-
-  down = true
-  await nextRead()
-  await expect(banner).toContainText('could not read the runs')
+  await expect(banner).toContainText('could not read the store')
 
   down = false
-  await nextRead()
+  await page.clock.fastForward(21_000)
   await expect(banner, 'the server answered and the banner stayed').toHaveCount(0)
 
-  down = true
-  await nextRead()
-  await expect(banner, 'a later outage was not announced').toContainText('could not read the runs')
+  /* A good answer ends the asking. */
+  const settled = boxReads
+  await page.clock.fastForward(60_000)
+  await afterPaint(page)
+  expect(boxReads).toBe(settled)
 })
 
 test('a good read of the run list leaves a refused press on screen', async ({ page }) => {
