@@ -516,31 +516,51 @@ def check_dark_strong_stays_captured(checks: Checks) -> None:
 
 def check_two_saved_pictures_of_one_shot(checks: Checks) -> None:
     """The import of saved pictures over a camera that stood still: two files, the same bytes, no
-    card for either yet. Kept here for `_caps` and `_press`, the folder press this group drives."""
+    card for either before the first press, and every later press over them. Kept here for `_caps`
+    and `_press`, the folder press this group drives."""
+    from cli import cmd_identify
     from store.session import Store
 
     checks.note("")
-    checks.note("THE SAME PICTURE TWICE — identify over saved pictures")
+    checks.note("THE SAME PICTURE TWICE — identify over saved pictures, pressed again")
     with isolated_home() as home:
         caps = _caps(Path(home) / "caps", 7, {1: CARD, 2: CARD})
+        second = _caps(Path(home) / "second", 7, {2: CARD})
         checks.equal(
-            (caps / "7-001.jpg").read_bytes(), (caps / "7-002.jpg").read_bytes(),
-            "the two saved pictures are the same bytes (fixture)",
+            [(caps / "7-002.jpg").read_bytes(), (second / "7-002.jpg").read_bytes()],
+            [(caps / "7-001.jpg").read_bytes()] * 2,
+            "the saved pictures are the same bytes (fixture)",
         )
-        try:
-            _code, lines = _press(caps, reader=_reader({}, []))
-        except Exception as exc:  # noqa: BLE001 — raising IS the failure under test
-            checks.ok(False, "the press over them finishes", f"raised {type(exc).__name__}: {exc}")
-            return
-        checks.ok(True, "the press over them finishes")
-        cards = Store().read().inventory.cards
-        checks.equal(sorted(card.key for card in cards.values()), ["7/1"], "one card is made of the two pictures")
-        said = " ".join(lines).lower()
-        checks.ok("same picture" in said or "same photo" in said, "and the press says so", repr(lines))
-        checks.ok(
-            not any(word in said for word in ("unique", "constraint", "cards.cid")),
-            "and no word of the database's reaches the person", repr(lines),
+        presses = (
+            ("first press", caps), ("second press", caps), ("third press", caps),
+            ("press over the second file alone", second),
         )
+        for press, folder in presses:
+            sent: list = []
+            try:
+                code, lines = _press(folder, engine="haiku", reader=_reader({}, []), sent=sent)
+            except Exception as exc:  # noqa: BLE001 — raising IS the failure under test
+                checks.ok(False, f"the {press} finishes", f"raised {type(exc).__name__}: {exc}")
+                return
+            checks.ok(True, f"the {press} finishes")
+            cards = Store().read().inventory.cards
+            checks.equal(sorted(card.key for card in cards.values()), ["7/1"],
+                         f"{press}: one card is made of the two pictures")
+            said = " ".join(lines).lower()
+            checks.ok("same picture" in said or "same photo" in said, f"{press}: the press says so", repr(lines))
+            checks.ok("moved" not in said and "removed" not in said,
+                      f"{press}: and never says a card moved or was removed", repr(lines))
+            checks.ok(not any(word in said for word in ("unique", "constraint", "cards.cid")),
+                      f"{press}: and no word of the database's reaches the person", repr(lines))
+            checks.ok(cmd_identify._custom_id("7/2") not in sent, f"{press}: the second file is never sent")
+            if folder == caps:
+                checks.ok(cmd_identify._custom_id("7/1") in sent, f"{press}: the card is sent (control)", repr(sent))
+                continue
+            checks.equal(code, 1, f"{press}: it has nothing to read")
+            checks.ok("7-002.jpg is the same picture as the card at 7/1" in said,
+                      f"{press}: the line names the card that holds the picture", repr(lines))
+            checks.ok("every picture here is already on a card" in said,
+                      f"{press}: and the last line says why nothing is read", repr(lines))
 
 
 def check_bright_photograph_is_not_empty(checks: Checks) -> None:
