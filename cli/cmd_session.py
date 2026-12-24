@@ -8,7 +8,8 @@ nothing. The app rereads `.env` through `envfile.get_live`, so nothing restarts.
 THE SOURCE IS CHROME FIRST, THE CLIPBOARD SECOND. When Chrome holds no sign-in, or its cookies do
 not decrypt, the clipboard is read instead and the output says which source was used and why the
 first failed. `--clipboard` goes straight there. Two Chrome profiles that both hold a sign-in is
-not guessed at: the command stops and lists their names, and `--profile NAME` picks one.
+not guessed at: the command stops and lists their names, and `--profile NAME` picks one. It stops
+the same way when a profile's cookie file cannot be read and another profile holds a sign-in.
 
 NO COOKIE VALUE IS EVER PRINTED, and neither is the whole header. Output carries each cookie's
 NAME and the LENGTH of its value. Every line goes through `_Quiet`, which replaces any cookie
@@ -49,8 +50,9 @@ class _Quiet:
         self._say(message)
 
 
-def _source(args, say) -> Tuple[List[tcg_session.Cookie], str]:
-    """The cookies and a plain label for where they came from. Raises `SessionProblem`."""
+def _source(args, say) -> Tuple[List[tcg_session.Cookie], str, str]:
+    """The cookies, a plain label for where they came from, and the Chrome profile folder ("" for
+    the clipboard). Raises `SessionProblem`."""
     why = ""
     if not args.clipboard:
         chrome_dir = Path(args.chrome_dir) if args.chrome_dir else tcg_session.CHROME_DIR
@@ -59,7 +61,7 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str]:
             cookies, notes = tcg_session.read_chrome(profile, tcg_session.keychain_password)
             for note in notes:
                 say(f"  note: {note}")
-            return cookies, f"Chrome profile {profile.names()[-1]!r}"
+            return cookies, f"Chrome profile {profile.names()[-1]!r}", profile.folder
         except tcg_session.SessionProblem as problem:
             if problem.exit_code == 2:
                 raise
@@ -84,13 +86,13 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str]:
                 problem.code, f"Chrome: {why} Clipboard: {problem}"
             ) from None
         raise
-    return cookies, "the clipboard" + (" (Chrome failed)" if why else " (asked for with --clipboard)")
+    return cookies, "the clipboard" + (" (Chrome failed)" if why else " (asked for with --clipboard)"), ""
 
 
 def _run(args, say: _Quiet) -> int:
     say("SESSION -> refresh the TCGplayer cookie in the settings file")
     say(f"  {'DRY RUN, nothing will be written' if args.dry_run else 'WRITING'}")
-    cookies, label = _source(args, say)
+    cookies, label, folder = _source(args, say)
     header = tcg_session.build_header(cookies)
     say.hide(cookies, header)
 
@@ -117,7 +119,9 @@ def _run(args, say: _Quiet) -> int:
         return 0
 
     outcome = envfile.set_value(portal_http.COOKIE_ENV, header)
-    tcg_session.record_saved()
+    # The press asks before it takes a profile other than the last confirmed one, saved here or there.
+    confirmed = folder and all(verdict == "ok" for _host, verdict, _code in verdicts)
+    tcg_session.record_saved(profile=folder if confirmed else None)
     say("")
     say(f"  WROTE {portal_http.COOKIE_ENV} ({outcome}) in .env. The running app reads it on its next call; no restart.")
     stray = envfile.holders(portal_http.COOKIE_ENV) - 1

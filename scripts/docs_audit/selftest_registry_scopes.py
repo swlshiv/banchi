@@ -37,6 +37,9 @@ _MARKER = ("${{ !cancelled() && github.event_name == 'pull_request' && needs.sco
 # The rollup also runs on a by-hand run and on a merge group, and never on a push.
 _ROLLUP = ("${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' "
            "|| !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}")
+# The default shell of every workflow with a run step: claude-settings' `bin/hang-shell` runs the
+# script and stops it only on a hang, so no job and no step carries a time cap.
+_HANG = r'''python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}'''
 # The counted-skip shape written out as literal lines. A change to SKIP_COUNT_STEP must show up
 # here as a red case, never as a silent re-pin of the expectation.
 _STATIC_STEP = [
@@ -248,7 +251,46 @@ def _run_once_cases(ok) -> None:
                  _in_job(live, "checks", r"^    if: .*\n", f"    if: {form}\n"), "css-var-check")
 
 
+def _trigger_inputs(workflow: str, trigger: str) -> Optional[Dict[str, str]]:
+    """`{name: type}` of the inputs one trigger under `on:` declares; None when `on:` has no such trigger."""
+    found: Optional[Dict[str, str]] = None
+    block = current = name = None
+    for line in registry_scopes._blank_block_scalars(workflow):
+        key = re.match(r"^( *)([\w-]+):(.*)$", line)
+        if not key:
+            continue
+        indent, word = len(key.group(1)), key.group(2)
+        value = registry_scopes._yaml_value(key.group(3))
+        if indent == 0:
+            block = word
+        elif block != "on":
+            continue
+        elif indent == 2:
+            current, name = word, None
+            if word == trigger:
+                found = {}
+        elif indent == 6 and current == trigger:
+            name = word
+            found[name] = ""
+        elif indent == 8 and current == trigger and name and word == "type":
+            found[name] = value
+    return found
+
+
+def _try_is_callable_cases(ok) -> None:
+    """Another workflow runs the named specs through `try.yml`, so its steps have one home. A call
+    needs `workflow_call` with the inputs a run by hand takes."""
+    live = (ROOT / ".github" / "workflows" / "try.yml").read_text(encoding="utf-8")
+    by_hand = _trigger_inputs(live, "workflow_dispatch")
+    ok(by_hand == dict.fromkeys(("specs", "grep", "harness", "make"), "string"),
+       "control: try.yml run by hand takes specs, grep, harness and make, each a string", str(by_hand))
+    called = _trigger_inputs(live, "workflow_call")
+    ok(called == by_hand, "another workflow can call try.yml with the same inputs as a run by hand",
+       "try.yml has no `workflow_call` trigger" if called is None else f"workflow_call takes {called}")
+
+
 def run(ok) -> None:
+    _try_is_callable_cases(ok)
     try:
         with contextlib.redirect_stderr(io.StringIO()):
             entry_parser().parse_args(["--no-such-flag"])
@@ -549,7 +591,7 @@ def run(ok) -> None:
     def fill(text: str) -> str:
         for mark, value in (("@PIN@", PIN), ("@OTHER@", OTHER), ("@LINT@", _LINT), ("@HEAVY@", _HEAVY),
                             ("@RECORDER@", _RECORDER), ("@MARKER@", _MARKER), ("@ROLLUP@", _ROLLUP), ("@DRAFT@", _DRAFT),
-                            ("@NEEDS@", needs_line()), ("@SKIPS@", skips_line())):
+                            ("@NEEDS@", needs_line()), ("@SKIPS@", skips_line()), ("@HANG@", _HANG)):
             text = text.replace(mark, value)
         return text
 
@@ -562,6 +604,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: @HANG@
 jobs:
   # A comment with a lone quote, don't read it as a key or as a job.
   scope:
@@ -659,7 +704,6 @@ jobs:
     @NEEDS@
     if: @ROLLUP@
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -676,6 +720,10 @@ jobs:
     steps:
       - run: echo recorded
 """)
+    # Each job with a `run:` step downloads claude-settings, or nothing puts `bin/hang-shell` there.
+    download = fill("      - uses: swlshiv/claude-settings/actions/ci-alarm@@PIN@\n        if: false\n")
+    for first in ("      - run:", "      - name: a script"):
+        FIXTURE = FIXTURE.replace("    steps:\n" + first, "    steps:\n" + download + first)
     DEMO_TEXT = fill("""jobs:
   playwright:
     runs-on: ubuntu-latest
@@ -1011,8 +1059,8 @@ jobs:
     )
     red(
         "continue-on-error on the all-jobs-passed job is a finding that names it",
-        "    timeout-minutes: 5\n    steps:",
-        "    timeout-minutes: 5\n    continue-on-error: true\n    steps:",
+        "    if: @ROLLUP@\n    runs-on: ubuntu-latest\n    steps:",
+        "    if: @ROLLUP@\n    runs-on: ubuntu-latest\n    continue-on-error: true\n    steps:",
         "continue-on-error",
     )
     red(
@@ -1176,3 +1224,146 @@ jobs:
                 "control: x.yaml calling claude-settings at `stable` is not a finding",
                 NOT_BUILT if control is None else f"findings: {[(f.where, f.message) for f in control.findings]}",
             )
+
+        # NO TIME CAP, AND THE HANG STOP ON EVERY RUN STEP. A cap stops a slow, healthy run, and a step
+        # with no hang stop can hang for an hour. Each case is `x.yaml`, a file no list names, so the
+        # row reads the folder. `HUNG` is a workflow that keeps both rules; each red is one mutation.
+        hung = fill(
+            "name: x\n"
+            "on:\n"
+            "  workflow_dispatch:\n"
+            "defaults:\n"
+            "  run:\n"
+            "    shell: @HANG@\n"
+            "jobs:\n"
+            "  one:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - uses: swlshiv/claude-settings/actions/ci-alarm@stable\n"
+            "        if: false\n"
+            "      - run: echo one\n"
+        )
+        default = fill("defaults:\n  run:\n    shell: @HANG@\n")
+        # A line that looks the file up under any ref, and one that names a ref no `uses:` line holds.
+        searched = _HANG.replace("import os,", "import glob,os,").replace(
+            "p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and ",
+            "p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and ")
+        other_ref = _HANG.replace("/claude-settings/stable/", "/claude-settings/main/")
+
+        def x_row(run_dir, name, text):
+            """The findings the live row raises on `x.yaml` holding `text`."""
+            row = live_row(run_dir, name, {"checks.yml": FIXTURE, "x.yaml": text})
+            return None if row is None else [(f.where, f.message) for f in row.findings if f.where.startswith(X_YAML)]
+
+        def mutate(old, new):
+            changed = hung.replace(old, new, 1)
+            assert changed != hung, f"the mutation did not apply: {old!r}"
+            return changed
+
+        with _run_folder() as run_dir:
+            for name, label, text, needle in (
+                ("cap-job", "a time cap on a job is a finding that names timeout-minutes",
+                 mutate("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    timeout-minutes: 20\n"),
+                 "timeout-minutes"),
+                ("cap-step", "a time cap on a step, after comment openers in a string and a lone quote, is a finding",
+                 mutate("      - run: echo one\n",
+                        "      # don't stop here\n"
+                        "      - run: echo \"# /* //\"\n"
+                        "        timeout-minutes: 3\n"),
+                 "timeout-minutes"),
+                ("cap-flow", "a time cap inside a one-line flow step is a finding",
+                 mutate("      - run: echo one\n",
+                        "      - { name: \"a # b\", run: echo one, timeout-minutes: 5 }\n"),
+                 "timeout-minutes"),
+                ("no-hang", "a run step with no hang shell is a finding, though a comment and the script name bin/hang-shell",
+                 mutate(default, "# Each step goes through bin/hang-shell.\n").replace(
+                     "      - run: echo one\n",
+                     "      - name: a\n        run: |\n          echo bin/hang-shell\n"),
+                 "hang-shell"),
+                ("bash-default", "a default shell of plain bash is a finding that names bin/hang-shell",
+                 mutate(default, "defaults:\n  run:\n    shell: bash # not bin/hang-shell\n"),
+                 "hang-shell"),
+                ("bash-step", "a step's own `shell: bash` drops the hang stop of the default, and is a finding",
+                 mutate("      - run: echo one\n", "      - run: echo one\n        shell: bash\n"),
+                 "hang-shell"),
+                ("bash-job", "a job's own default shell of bash drops the hang stop, and is a finding",
+                 mutate("    runs-on: ubuntu-latest\n",
+                        "    runs-on: ubuntu-latest\n    defaults:\n      run:\n        shell: bash\n"),
+                 "hang-shell"),
+                ("search-line", "a default shell line that finds hang-shell with a search is a finding",
+                 mutate(_HANG, searched), "at its fixed path"),
+                ("other-ref", "a default shell line that names another ref in the path is a finding",
+                 mutate(_HANG, other_ref), "at its fixed path"),
+                ("one-char", "a default shell line one character off the one in checks.yml is a finding",
+                 mutate("has no hang stop'", "has no hang stop.'"), "differs from the one in"),
+            ):
+                got = x_row(run_dir, name, text)
+                ok(got is not None and any(needle in message for _, message in got), label, f"findings on x.yaml: {got}")
+
+            own_bash = _HANG.replace("{0}", "bash {0}")
+
+            # try.yml's line ends in `bash {0}`, which keeps `pipefail`, and is equal all the same.
+            six = {name: hung for name in ("demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml", "mac.yml")}
+            six.update({"checks.yml": FIXTURE, "try.yml": mutate(_HANG, own_bash)})
+            row = live_row(run_dir, "six-fixed", six)
+            ok(
+                row is not None and row.scanned == 6 and not row.findings,
+                "control: the fixed default line in all six workflows, one ending in `bash {0}`, is no finding",
+                NOT_BUILT if row is None else f"scanned {row.scanned}; findings: {[(f.where, f.message) for f in row.findings]}",
+            )
+
+            def one_finding(name, text, *needles):
+                """Whether `x.yaml` holding `text` raises exactly one finding, with every needle."""
+                got = x_row(run_dir, name, text)
+                return got is not None and len(got) == 1 and all(n in got[0][1] for n in needles), f"findings on x.yaml: {got}"
+
+            good, seen = one_finding(
+                "no-download",
+                mutate("      - run: echo one\n",
+                       "      - run: echo one\n"
+                       "  two:\n"
+                       "    runs-on: ubuntu-latest\n"
+                       "    steps:\n"
+                       "      # - uses: swlshiv/claude-settings/actions/ci-alarm@stable\n"
+                       "      - run: echo two\n"
+                       "      - run: echo three\n"),
+                "the job `two`", "no `uses: swlshiv/claude-settings")
+            ok(good, "a job whose only claude-settings `uses:` is a comment is one finding by its name, "
+                     "though another job downloads it", seen)
+
+            # A quote inside a plain value opens no string: the step between the two keeps its `shell:`.
+            good, seen = one_finding(
+                "lone-quote",
+                mutate("      - run: echo one\n",
+                       "      - name: don't stop\n"
+                       "        run: echo one\n"
+                       "      - run: echo two\n"
+                       "        shell: bash\n"
+                       "      - name: won't stop\n"
+                       "        run: echo three\n"),
+                "does not go through `bin/hang-shell`")
+            ok(good, "a lone quote in a value does not hide a later step's own shell", seen)
+
+            blocks = [one_finding(
+                f"block-shell-{at}",
+                mutate("      - run: echo one\n",
+                       f"      - run: echo one\n        shell: {header}\n          {own_bash}\n"),
+                f"written as a `{header}` block", "on one line")
+                for at, header in enumerate((">-", "|"))]
+            ok(all(good for good, _ in blocks), "a `shell:` written as a block is a finding that asks for one line",
+               str([seen for _, seen in blocks]))
+
+            for name, label, text in (
+                ("cap-words", "control: a cap named in comments, a script body and a quoted name is not a cap",
+                 mutate("      - run: echo one\n",
+                        "      # timeout-minutes: 5, we don't set one\n"
+                        "      - name: \"# timeout-minutes: 5\"  # timeout-minutes: 5\n"
+                        "        run: |\n"
+                        "          timeout-minutes: 5\n")),
+                ("step-hang", "control: a step's own shell that goes through bin/hang-shell is not a finding",
+                 mutate("      - run: echo one\n", f"      - run: echo one\n        shell: {own_bash}\n")),
+                ("no-run", "control: a workflow with no run step needs no hang shell",
+                 mutate(default, "").replace("      - run: echo one\n", "      - uses: actions/checkout@v4\n")),
+            ):
+                got = x_row(run_dir, name, text)
+                ok(got == [], label, f"findings on x.yaml: {got}")

@@ -5178,7 +5178,11 @@ export type SessionStatus = {
   saved_days_ago: number | null
 }
 
+/** One Chrome profile offered as a choice: `label` is drawn, `folder` is sent. */
+export type SessionProfile = { label: string; folder: string }
+
 /** `POST /session/save`, when it wrote. `unverified`: a host did not confirm the sign-in. */
+
 export type SessionSaved = {
   state: 'saved' | 'unverified'
   source: 'chrome' | 'clipboard'
