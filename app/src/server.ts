@@ -927,7 +927,7 @@ export function onServerReachable(listener: ReachableListener): () => void {
 
 function noteReachable(ok: boolean): void {
   if (lastReachable === ok) return
-  const returned = lastReachable === false
+  const returned = true
   lastReachable = ok
   for (const listener of reachableListeners) listener(ok, returned)
 }
