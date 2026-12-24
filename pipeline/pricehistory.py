@@ -1421,10 +1421,6 @@ class Market:
         if product_id is None:
             # Same rule as `group_id`: a product list pulled before the card was added.
             product_id = self.products(category_id, group_id, refresh=True).find(number, name)
-            if product_id is None:
-                self._refuse_stale_miss(
-                    f"tcgcsv/{category_id}/{group_id}/products", "product list", f"{name!r} {number!r}"
-                )
         if product_id is None:
             raise NotResolvable(
                 "No single tcgcsv product matches "
