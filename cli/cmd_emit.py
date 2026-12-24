@@ -508,6 +508,9 @@ def _claim_or_refuse(writable, going, basis, args, priced=(), takes=()) -> None:
     `priced` is the SKUs of this press's PRICE-ONLY rows. They are CHECKED against every live
     claim, so a price change never races a mark-down or a send still in flight over the same
     card, and CLAIMED AT 0 COPIES, so a mark-down never races them either (round 6, S3).
+
+    `takes` is SKU -> `_Take`. A press with its own directory leaves their sizes there
+    (`SEND_TAKES`) before it claims, so one that dies once the copies are counted still has them.
     """
     from store import sendclaims
 
@@ -524,6 +527,8 @@ def _claim_or_refuse(writable, going, basis, args, priced=(), takes=()) -> None:
             stale.append(sku)
     if conflicts or stale:
         raise SendClaimRefused(conflicts, stale)
+    if takes and getattr(args, "send_dir", None):
+        files.write_json(Path(args.send_dir) / SEND_TAKES, {sku: take.count for sku, take in takes.items()})
     # A PRESS THAT WRITES NO ROW CLAIMS NOTHING (the round-2 review, F5). An empty claim holds
     # no card, and nothing would ever release it: the press that wrote it has no file to send.
     # A PRICE-ONLY ROW IS CLAIMED AT 0 COPIES (round 6, S3): an unconfirmed price change holds
@@ -1945,12 +1950,9 @@ def run(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
-    # BEFORE THE CLAIM, so a press that dies once the copies are counted still has its take sizes.
-    if takes and getattr(args, "send_dir", None):
-        files.write_json(Path(args.send_dir) / SEND_TAKES, {sku: t.count for sku, t in takes.items()})
     try:
         with store.write() as writable:
-            _claim_or_refuse(writable, going, basis, args, [c.sku for c in changes], list(takes))
+            _claim_or_refuse(writable, going, basis, args, [c.sku for c in changes], takes)
             pushed, pushed_skus, unstamped = _stamp_single(
                 writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source,
                 skipped, moved, ahead,
@@ -2707,7 +2709,7 @@ def _run_merged(args, say) -> int:
     ahead: List[str] = []
     try:
         with store.write() as writable:
-            _claim_or_refuse(writable, going, basis, args, sorted(changed), list(takes))
+            _claim_or_refuse(writable, going, basis, args, sorted(changed), takes)
             pushed, pushed_skus, unstamped = _stamp_merged(
                 writable, merged_plan, shipped, resolved_by_run, skipped, moved, ahead,
                 _pool_rooms(
