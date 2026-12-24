@@ -4673,6 +4673,28 @@ test('a searched copy with no place says it cannot be shown, and offers no Pull'
   await expect(unplaced.locator('.position-bar'), 'a copy that stands in no box draws a bar').toHaveCount(0)
 })
 
+/* The pick list reads its copies from `/orders/walk-plan`, not from the search. */
+test('an owed card with a copy that has no place draws, says it cannot be shown, and offers no Pull on that copy', async ({
+  page,
+}) => {
+  const lost = { ...ORDER_WALK_COPY, key: '7/1', has_photo: false, capture_id: 'cap-lost', cid: null, place: null, here: false }
+  const plan = {
+    ...ONE_OPEN_ORDER_PLAN,
+    stops: [{ ...ONE_OPEN_ORDER_PLAN.stops[0]!, takes: [{ ...ORDER_TAKE, copies: [ORDER_WALK_COPY, lost] }] }],
+  }
+  await openList(page, [], { orders: ONE_OPEN_ORDER, plan })
+
+  const copies = view(page).locator('.ff-owed-card', { hasText: 'Charizard ex' }).locator('.card-locations-copy')
+  await expect(copies, 'the two copies are not both drawn').toHaveCount(2)
+  const placed = copies.filter({ hasText: 'Box 3, Section 1, Card 7' })
+  await expect(placed.getByRole('button', { name: 'Pull' }), 'control: the placed copy offers Pull').toBeVisible()
+  const unplaced = copies.filter({ hasNotText: 'Box 3, Section 1, Card 7' })
+  await expect(unplaced, 'the copy with no place does not say so').toContainText(
+    'The place of this card cannot be shown. Ask for help finding it.',
+  )
+  await expect(unplaced.getByRole('button', { name: 'Pull' }), 'a copy he cannot find offers Pull').toHaveCount(0)
+})
+
 test('the pull photo asks for the card crop and its zoom shows the whole photo', async ({ page }) => {
   await openList(page)
   await openCard(page, 'Charizard ex')
