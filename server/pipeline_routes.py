@@ -8994,15 +8994,17 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
         cards = run.read_identifications().get("cards") or {}
     except run_files.RunError as caught:
         if not run.store_backed:
-            cards = {}  # an `identify` run with no answers yet: the refusal below
+            cards = {}  # no answers on disk: the refusal below
         else:  # keys only, or every card gone: the run's own refusal sentence
             raise PipelineRefusal(HTTPStatus.CONFLICT, "export_refused", str(caught)) from caught
     if not cards:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "export_refused",
-            "Nothing has been identified for this run yet. Identify it first.",
+        # A STARTED READ IS NEVER ASKED FOR AGAIN: its batch may be out and billed.
+        ask = (
+            ", because its answers are not in. Open its Identify step to see how far the read got."
+            if run.read_was_started
+            else ". Identify it first."
         )
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "export_refused", f"Nothing has been identified for this run yet{ask}")
 
     by_game: Dict[str, dict] = {}
     for record in cards.values():

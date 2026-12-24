@@ -479,15 +479,20 @@ class Run:
     # --------------------------------------------------------------- run-local files
 
     @property
+    def read_was_started(self) -> bool:
+        """An `identify` run: `started_by` (the app, before the child starts) or `submitted` (the command,
+        before any send) marks it. Its batch may be out and billed with no answers on disk yet.
+        """
+        return "started_by" in self.manifest or "submitted" in self.manifest
+
+    @property
     def _names_store_cards(self) -> bool:
         """A sweep or `join --keys` run: its keys name cards already identified in the store.
 
         An `identify` press records `selection.keys` too, but its answers go to its own
-        `identifications.json`. Until that file lands it holds no card, though the paid batch may be
-        out and billed. `started_by` (the app, before the child starts) and `submitted` (the command,
-        before any send) mark such a run.
+        `identifications.json`. Until that file lands it holds no card (`read_was_started`).
         """
-        if "started_by" in self.manifest or "submitted" in self.manifest:
+        if self.read_was_started:
             return False
         return bool((self.manifest.get("selection") or {}).get("keys"))
 
@@ -505,6 +510,9 @@ class Run:
             from store.session import Store
 
             return resolve.store_backed_payload(self, Store().read().inventory)
+        if payload is None and self.read_was_started:
+            # NEVER "identify first" here: that asks for a second send of cards that may be billed.
+            raise RunError(f"{self.name}: its answers are not in yet. Its Identify step shows how far the read got.")
         if payload is None:
             raise RunError(
                 f"{self.path(IDENTIFICATIONS)} does not exist — run `banchi identify` first"
