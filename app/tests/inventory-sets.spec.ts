@@ -225,7 +225,7 @@ test.describe('the set view', () => {
 
   /* A FAILED READ SAYS SO, WITH TRY AGAIN: the sets themselves, and the prices, which otherwise draw as no price at all. */
   for (const [what, path, said] of [
-    ['sets', /\/pipeline\/sets$/, /./],
+    ['sets', /\/pipeline\/sets$/, /\bsets?\b/i],
     ['price', /\/pipeline\/price-now/, /price/i],
   ] as const) {
     test(`a failed ${what} read says so with Try Again, and the press reads again`, async ({ page }) => {

@@ -10441,7 +10441,7 @@ test('a move the server fails with a 5xx, pressed again in the dialog, is refuse
   await expect(move, 'Move is still enabled for the second press').toBeEnabled()
   await move.click()
 
-  await expect(dialog, 'the refusal is not said inside the Move dialog').toContainText(/different card/i, { useInnerText: true })
+  await expect(dialog.locator('.bn-notice-text').filter({ hasText: /different card/i }), 'the refusal is not said inside the Move dialog').toHaveCount(1)
   const moves = wire.filter((entry) => entry.path.endsWith('/move'))
   expect(moves, 'the first press and the second both reach the move route').toHaveLength(2)
   expect(moves[1], 'the second press is aimed at the copy, with the cid the first one sent').toMatchObject({
@@ -11498,7 +11498,7 @@ for (const [code, status, message, said, final] of [
     await refused
 
     const dialog = page.getByRole('dialog', { name: /^Move/ })
-    await expect(dialog, 'the refusal is not said inside the Move dialog').toContainText(said, { useInnerText: true })
+    await expect(dialog.locator('.bn-notice-text').filter({ hasText: said }), 'the refusal is not said inside the Move dialog').toHaveCount(1)
     /* A refusal may clear the pick, which alone turns Move off. Pick again, where the dialog still offers one. */
     const pick = dialog.locator('.bn-section-pick-item')
     if ((await pick.count()) > 0 && (await pick.first().isEnabled())) await pick.first().click()
@@ -11638,7 +11638,8 @@ for (const [door, row, path, code, message] of [
     const refused = page.waitForResponse(path)
     await page.getByRole('menuitem', { name: 'Bring this card back' }).click()
     await refused
-    const note = page.locator('.browse-menu-note').filter({ hasText: /earlier state|cannot|can't/i }).first()
+    /* The departed card's own "cannot be removed" note stands in this menu too, so it is left out. */
+    const note = page.locator('.browse-menu-note').filter({ hasText: /earlier state|cannot|can't/i, hasNotText: /left inventory/i }).first()
     await expect(note).toBeVisible()
     await expect(page.locator('.browse-menu-note', { hasText: /by hand/i }), 'the menu names a remedy the app has no control for').toHaveCount(0)
   })

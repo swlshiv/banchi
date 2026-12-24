@@ -165,8 +165,10 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   await expect(page.getByRole('alert')).toBeVisible()
   expect(await box()).toEqual(before)
   /* The layout did save; only the undo was refused. */
-  await expect(page.getByRole('alert'), 'a refused Undo says the layout did not save').not.toContainText(/did not save|not saved/i, { useInnerText: true })
-  await expect(page.getByRole('alert')).toContainText(/undo|undone|put back/i, { useInnerText: true })
+  /* The sentence in sight, not the server's words behind "What the server said". */
+  const said = page.locator('.shelf-receipt .bn-notice-text')
+  await expect(said, 'a refused Undo says the layout did not save').not.toContainText(/did not save|not saved/i)
+  await expect(said).toContainText(/undo|undone|put back/i)
 })
 
 test('a refused Confirm answers inside the viewport, even when the map is taller than the screen', async ({ page }) => {
@@ -595,14 +597,14 @@ test('a Confirm that met a busy store says another save is running, nothing move
   })
   await draftOneMove(page)
   await page.getByRole('button', { name: 'Confirm' }).click()
-  const said = page.getByRole('alert')
+  /* The sentence in sight: the server's own words, behind "What the server said", do not count. */
+  const said = page.locator('.shelf-mode-bar .bn-notice-text')
   await expect(said).toBeVisible()
-  /* Inner text: what is read without opening "What the server said". */
-  await expect(said, 'it does not say nothing moved').toContainText(/nothing (was |has )?(moved|changed)|no card(s)? (was |were )?moved/i, { useInnerText: true })
-  await expect(said, 'it does not say another save is running').toContainText(/(another|other) (save|write|change|job)/i, { useInnerText: true })
-  await expect(said).toContainText(/still (running|saving|going)/i, { useInnerText: true })
-  await expect(said).toContainText(/Confirm/, { useInnerText: true })
-  await expect(said).not.toContainText(/not confirm|unconfirmed|did not save|not saved/i, { useInnerText: true })
+  await expect(said, 'it does not say nothing moved').toContainText(/nothing (was |has )?(moved|changed)|no card(s)? (was |were )?moved/i)
+  await expect(said, 'it does not say another save is running').toContainText(/(another|other) (save|write|change)/i)
+  await expect(said).toContainText(/still (running|saving|going)/i)
+  await expect(said).toContainText(/Confirm/)
+  await expect(said).not.toContainText(/not confirm|unconfirmed|did not save|not saved/i)
 
   await expect(page.getByText('1 change queued.', { exact: false }), 'the draft was dropped').toBeVisible()
   await page.getByRole('button', { name: 'Confirm', exact: true }).click()
@@ -628,7 +630,7 @@ test('a map with no boxes says so in one sentence, with one press to Capture and
   const map = page.locator('.shelf')
   await expect(map.locator('.shelf-mode-bar, .bn-empty-title, .bn-empty').first()).toBeVisible()
   await expect(map.getByRole('button', { name: 'Layout' }), 'Layout is drawn with nothing to lay out').toHaveCount(0)
-  await expect(map).toContainText(/box/i)
+  await expect(map, 'no sentence says there are no boxes').toContainText(/no box(es)?/i)
   const capture = map.getByRole('button', { name: /capture/i }).or(map.getByRole('link', { name: /capture/i }))
   await expect(capture, 'no press to Capture').toHaveCount(1)
   /* The Capture screen is not this case's subject: the router never hears the change, so it starts no read. */
