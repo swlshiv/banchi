@@ -34,7 +34,8 @@ The screen is `app/src/RunsComposer.tsx` `RunsComposer`. There is one version pe
    typed height. Loss: empty room under the notice. An answered step with extra lines (the matched-cards ask, unread
    counts, a claim) is taller than the copy, so the match holds for the common quote only. Builder: the copy is
    `visibility: hidden`, `aria-hidden` and `inert`, and holds no `button`. A space stands for every figure, so nothing
-   from the failed quote is in it. It must not carry `.runs-quote-money` or `.run-button-money`, which tests count:
+   from the failed quote is in it. For "Everything that still needs reading" the copy has no cache line, because
+   that selection's answered quote commonly has none. It must not carry `.runs-quote-money` or `.run-button-money`, which tests count:
    add `.runs-quote-money-space` as a second selector on the money rule in `app/src/Runs.css`. For the paid read, leave
    out the copy's two free-read lines, as the answered layout does. Pick: hold the box.
 5. **The notice sits at the top of that room**, out of the cell's flow (`position: absolute`, at most the room's

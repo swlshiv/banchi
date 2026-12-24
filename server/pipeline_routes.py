@@ -1971,6 +1971,9 @@ def do_pipeline_waiting(payload: dict) -> dict:
     screen then sends exactly that list as a `keys` selection (D180). A capture in another tab
     after this answer cannot grow the spend, because the spend names its cards.
 
+    `held`, there only when a claim holds one of the selection's cards, names those cards. They are
+    never in `keys`. The Review band asks about them too, so it can say that they wait.
+
     CHEAP ON PURPOSE, AND NOT THE PREFLIGHT. This is `_selection_captures` (the sidecars the
     selection needs, and the store where a term needs it) and `_send_keys`, the same two reads
     the spend route makes before it spawns. It decodes no photograph, spawns nothing and
@@ -1993,7 +1996,7 @@ def do_pipeline_waiting(payload: dict) -> dict:
     except files.UnreadableClaim as exc:  # an unreadable claim is not "no claims"
         raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
     free = sorted(key for key in set(keys) if key not in held)
-    return {"keys": free, "claimed": len(set(keys)) - len(free)}
+    return {"keys": free, "claimed": len(set(keys)) - len(free), **({"held": sorted(held)} if held else {})}
 
 
 # ------------------------------------------------------------------- the crop preview
@@ -2474,6 +2477,31 @@ def _answered_count(directory: Path) -> Optional[int]:
         return None
 
 
+# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, read once per version of its `identifications.json`.
+_CACHED_KEYS = files.FileMemo()
+
+
+def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
+    """How many of this run's cards it did not send, because their answers were saved before it. None
+    where the run has no record of what it sent or no answers file it can read.
+
+    A resume takes its own cards' saved answers too, so a card the run sent is not counted."""
+    sent = manifest.get("submitted")
+    if not isinstance(sent, list):
+        return None
+    try:
+        cached = _CACHED_KEYS.get(
+            directory / run_files.IDENTIFICATIONS,
+            lambda path: frozenset(
+                key for key, record in (json.loads(path.read_text("utf-8")).get("cards") or {}).items()
+                if record.get("cached")
+            ),
+        )
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    return len(cached.difference(sent))
+
+
 def _own_entry(entry):
     if not isinstance(entry, dict):
         return entry
@@ -2751,6 +2779,7 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
+    body["already_answered"] = _already_answered(directory, body["manifest"])
     return body
 
 

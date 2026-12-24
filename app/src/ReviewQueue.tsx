@@ -835,15 +835,13 @@ export function ReviewQueue() {
   }, [])
   const closeRuns = useCallback(() => setRunsOpen(false), [])
 
-  /* THE STRIP: "Identify N cards, ~$X" (D291). N IS ONE LIST, AND EVERY HALF READS IT: the
-   * count, the estimate, the "Identify now" spend. The list is `POST /pipeline/waiting` over the
-   * composer's own opening selection (`openingSelection`): the ticked cards `#/inventory` handed
-   * over, when there are any, and otherwise every card photographed and not identified. The
-   * server answers the cards a spend would buy, with a photograph and held by no live claim, so
-   * the strip never offers a card the press would be refused, and after a spend it stops
-   * offering the cards that run claimed. `/status`'s `captured` is only the cheap gate on
-   * whether to ask at all. Nothing here is the composer's preflight, which decodes every
-   * waiting photograph and takes about a minute over five hundred cards. */
+  /* THE BAND'S LIST WHERE NO SITTING AND NO HANDOFF NAMES ONE (D291): `POST /pipeline/waiting` over
+   * the composer's own opening selection (`openingSelection`): the ticked cards `#/inventory` handed
+   * over, when there are any, and otherwise every card photographed and not identified. It takes the
+   * cards a spend would buy AND the ones a live claim holds, so the band can say that cards are being
+   * read or wait for a release. The band's press sends none of the held ones. `/status`'s `captured`
+   * is only the cheap gate on whether to ask at all. Nothing here is the composer's preflight, which
+   * decodes every waiting photograph and takes about a minute over five hundred cards. */
   const [status, setStatus] = useState<ServerStatus | null>(null)
   const [pending, setPending] = useState<readonly string[]>([])
   /* A REFUSAL TO COUNT IS SAID IN THE STRIP'S OWN PLACE, never a silent empty list. */
@@ -890,7 +888,8 @@ export function ReviewQueue() {
     void waitingCards(openingSelection(carried))
       .then((answer) => {
         if (!live) return
-        setPending(answer.keys)
+        /* Sorted as one list, so a card moving between held and free asks the band nothing new. */
+        setPending([...answer.keys, ...(answer.held ?? [])].sort())
         setPendingFailure(null)
       })
       .catch((err: unknown) => {
@@ -905,8 +904,8 @@ export function ReviewQueue() {
   const captured = pending.length
 
   /* "IDENTIFY NOW" (the owner's ruling, 2026-09-25): the paid run at once, with no pre-check and
-   * no confirm screen, over EXACTLY `pending`, sent as a `keys` selection (`sendOfKeys`, D180).
-   * A card captured in another tab after the strip read its list is not in it, so it cannot grow
+   * no confirm screen, over EXACTLY the keys the band names, sent as a `keys` selection (`sendOfKeys`,
+   * D180). A card captured in another tab after the band read its list is not in it, so it cannot grow
    * the spend. The server's one spend route still takes `confirm: true` (D33), and D174's claim
    * is still written by the command inside the transaction that decides which cards it buys, so
    * a second tab can never buy the same cards twice. THIS REF IS THE DOUBLE-PRESS GUARD ON THE

@@ -288,6 +288,18 @@ function openSaid(detail: RunDetail): string | null {
   return counted || null
 }
 
+/** The finished Identify step's one line. It stands beside the run's cost, so a card answered before
+ *  the run is never counted as one it read: where there are any, the line says what was sent. */
+function readSaid(detail: RunDetail): string {
+  const before = detail.already_answered ?? 0
+  if (before === 0) {
+    return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
+  }
+  const sent = detail.photographed ?? 0
+  const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
+  return sent === 0 ? `${cards(before)} already answered` : `${cards(sent)} sent to be read, ${before} already answered`
+}
+
 /** What the Identify step's heading says about money.
  *
  *  IT SAID `Costs money` IN EVERY STATE, AND THAT IS A WARNING ABOUT A DECISION THIS SCREEN
@@ -829,11 +841,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             const said = openSaid(detail) ?? (detail.phase === 'identify' ? 'Submitted, not yet collected' : null)
             if (said !== null) return `${said}${more}`
           }
-          if (st === 'done') {
-            const collected =
-              detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
-            return `${collected}${more}`
-          }
+          if (st === 'done') return `${readSaid(detail)}${more}`
         }
         return 'Reads each card from its photo'
       case 'join':

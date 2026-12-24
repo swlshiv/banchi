@@ -3074,6 +3074,9 @@ export type RunDetail = RunSummary & {
   console: string
   files: RunFile[]
   manifest: Record<string, unknown>
+  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
+   *  cannot say. */
+  already_answered?: number | null
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`

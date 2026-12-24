@@ -396,6 +396,8 @@ function failedCheckReason(output: string): string {
  *  failed check is not a quote. It keeps the box of an answered step: an invisible, empty copy of that
  *  layout shares its grid cell, so the dialog's head and foot stay where they are. */
 function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly free: boolean }) {
+  /* The answered quote over what still needs reading commonly holds no answered card, so no cache line. */
+  const cacheLine = quote.selection.state !== 'captured'
   return (
     <div className="runs-composer-stage runs-quote run-quote">
       <div className="runs-quote-held">
@@ -416,7 +418,7 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
             <span className="bn-btn bn-btn-primary bn-btn-xl">&nbsp;</span>
             <span className="runs-quote-fine">{spendFine(free)}</span>
           </div>
-          <p className="run-step-fine runs-quote-cache">&nbsp;</p>
+          {cacheLine ? <p className="run-step-fine runs-quote-cache">&nbsp;</p> : null}
           <div className="runs-quote-consoles">
             <span className="runs-disclose">&nbsp;</span>
           </div>

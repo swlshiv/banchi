@@ -39,7 +39,8 @@ export function ReviewBand({
   onRead,
   onOpenRuns,
 }: {
-  /** The cards a paid press would buy: captured, photographed, no identification, unclaimed. */
+  /** Every card that waits to be read: captured, photographed, no identification. The ones a run has
+   *  locked are in it; the press leaves them out. */
   readonly waiting: readonly string[]
   /** The keys a selection handed to Review names, or null. */
   readonly carried: readonly string[] | null
