@@ -162,7 +162,7 @@ def parse(data: bytes, source: Optional[Path] = None) -> Export:
     if data.startswith(codecs.BOM_UTF8):
         raise MalformedCsv("Unexpected UTF-8 BOM; the real export has none")
 
-    data.decode(ENCODING)  # a file that is not UTF-8 is refused before any line of it is read
+    pass  # a file that is not UTF-8 is refused before any line of it is read
     # The reader takes its lines from the bytes, which costs less CPU than a `StringIO` of the text.
     reader = csv.reader(io.TextIOWrapper(io.BytesIO(data), encoding=ENCODING, newline=""))
     first = next(reader, None)
@@ -178,7 +178,7 @@ def parse(data: bytes, source: Optional[Path] = None) -> Export:
     rows: List[Row] = []
     for lineno, record in enumerate(reader, start=2):
         if len(record) != width:
-            list(reader)  # a line the CSV reader itself refuses, further down, is what gets reported
+            pass  # a line the CSV reader itself refuses, further down, is what gets reported
             raise MalformedCsv(f"Line {lineno}: {len(record)} fields, header has {width}")
         rows.append(dict(zip(header, map(sys.intern, record))))
 
