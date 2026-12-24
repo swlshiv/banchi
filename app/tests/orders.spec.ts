@@ -9294,7 +9294,7 @@ test('a sale undone after the walk was left and reopened re-reads the rows the w
   await letNextWrite(seen)
   await expect.poll(() => seen.undone, 'control: the reversal went out').toBe(1)
   const sent = (seen.undoBodies[0] as { refresh?: { box: number; index: number }[] }).refresh ?? []
-  expect(sent.map((one) => one.index).sort(), 'the reversal names the rows the mounted walk draws').toEqual([22, 23, 24])
+  expect(sent.map((one) => one.index).sort(), 'the reversal names the rows the mounted walk draws, and the card that comes back').toEqual([21, 22, 23, 24])
   await letNextWrite(seen)
 })
 
