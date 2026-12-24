@@ -64,11 +64,15 @@ const settle = (page: Page) => page.getByRole('button', { name: /^Match the stor
 /** What the command says when it stops on a file it cannot read whole. */
 const REFUSAL = 'not reconciled   The live export has no Total Quantity column. Nothing was written.'
 
+/** A crash trace taller than the log, with the reason on its last line. */
+const LONG_REFUSAL = ['Traceback (most recent call last):', ...Array.from({ length: 80 }, (_, i) => `  File "cli/cmd_reconcile.py", line ${i + 1}, in run`), REFUSAL].join('\n')
+
 /** `refuses` picks the requests the command stops on: an HTTP 200 whose `ok` is false. */
 async function open(
   page: Page,
   refuses: (write: boolean, nth: number) => boolean = () => false,
   report: string = REPORT,
+  refusal: string = REFUSAL,
 ): Promise<Wire[]> {
   const wire: Wire[] = []
   await page.route(/\/pipeline\/reconcile-live$/, async (route) => {
@@ -83,7 +87,7 @@ async function open(
         ok: !refused,
         exit_code: refused ? 1 : 0,
         wrote: Boolean(body.write) && !refused,
-        console: refused ? REFUSAL : done,
+        console: refused ? refusal : done,
       }),
     })
   })
@@ -263,11 +267,17 @@ test('a refused live check preview reads as a refusal, with nothing to match', a
 })
 
 test('a refused live check match is unconfirmed, never called a preview', async ({ page }) => {
-  await open(page, (write) => write)
+  await open(page, (write) => write, REPORT, LONG_REFUSAL)
   await pick(page)
   await settle(page).click()
 
-  await expect(page.locator('.livecheck-console')).toContainText(REFUSAL)
+  const console_ = page.locator('.livecheck-console')
+  await expect(console_).toContainText(REFUSAL)
+  await settleFonts(page)
+  expect(await console_.evaluate((el) => el.scrollHeight - el.clientHeight), 'PRECONDITION: the trace is taller than its log').toBeGreaterThan(0)
+  await expect
+    .poll(() => console_.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), { message: 'pixels of the stopped match log below the view, where its reason stands' })
+    .toBeLessThanOrEqual(1)
   await expect(panel(page)).toContainText('The store did not confirm the match')
   await expect(panel(page)).not.toContainText('nothing was written')
   await expect(panel(page)).not.toContainText('Preview — nothing written yet')
