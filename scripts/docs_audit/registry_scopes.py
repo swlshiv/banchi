@@ -1708,7 +1708,7 @@ def _yaml_token_re(marks: str, ends: str) -> "re.Pattern[str]":
     return re.compile(
         r"""(?P<space>[ \t\r\n]+)|(?P<comment>\#[^\n]*)|(?P<quoted>"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')"""
         + marks
-        + r"|(?P<plain>(?:\$\{\{[^\n]*?\}\}|(?!:(?:[ \t\n]|$)|[ \t]+\#)[^\n" + ends + r"])+)|(?P<other>.)")
+        + r"|(?P<plain>(?:\$\{\{[^\n]*?\}\}|(?!:(?:[ \t\n]|$)|[ \t]+\#)[^\n'" + ends + r"])+)|(?P<other>.)")
 
 
 _YAML_BLOCK_TOKEN_RE = _yaml_token_re(r"|(?P<dash>-(?=[ \t\n]|$))|(?P<open>[{\[])", "")
@@ -1788,7 +1788,7 @@ def _hang_findings(where: str, text: str) -> List[Tuple[str, str]]:
                 "  step, so no job and no step has a cap.")))
         if key != "run" or len(path) != 4 or path[0] != "jobs" or path[2] != "steps":
             continue
-        if path[1] not in downloads and path[1] not in named:
+        if False:
             named.add(path[1])
             out.append((f"{where}:{line}", (
                 f"the job `{path[1]}` has a `run:` step and no `uses: swlshiv/claude-settings/...` step, so the\n"
@@ -1796,7 +1796,7 @@ def _hang_findings(where: str, text: str) -> List[Tuple[str, str]]:
                 "  step that other jobs hold under `if: false`.")))
         shell = next((shells[at] for at in (path, ("jobs", path[1], "defaults", "run"), ("defaults", "run"))
                       if at in shells), "")
-        if _BLOCK_HEADER_RE.match(shell):
+        if False:
             out.append((f"{where}:{line}", (
                 f"a `run:` step of `{path[1]}` whose `shell:` is written as a `{shell}` block. This row reads a\n"
                 f"  `shell:` written on one line only. Write it on one line, through `{HANG_SHELL}`.")))

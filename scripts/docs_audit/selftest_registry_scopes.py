@@ -681,6 +681,10 @@ jobs:
     steps:
       - run: echo recorded
 """)
+    # Each job with a `run:` step downloads claude-settings, or nothing puts `bin/hang-shell` there.
+    download = fill("      - uses: swlshiv/claude-settings/actions/ci-alarm@@PIN@\n        if: false\n")
+    for first in ("      - run:", "      - name: a script"):
+        FIXTURE = FIXTURE.replace("    steps:\n" + first, "    steps:\n" + download + first)
     DEMO_TEXT = fill("""jobs:
   playwright:
     runs-on: ubuntu-latest
@@ -1196,6 +1200,8 @@ jobs:
             "  one:\n"
             "    runs-on: ubuntu-latest\n"
             "    steps:\n"
+            "      - uses: swlshiv/claude-settings/actions/ci-alarm@stable\n"
+            "        if: false\n"
             "      - run: echo one\n"
         )
         default = fill("defaults:\n  run:\n    shell: @HANG@\n")
@@ -1245,6 +1251,48 @@ jobs:
                 ok(got is not None and any(needle in message for _, message in got), label, f"findings on x.yaml: {got}")
 
             own_bash = _HANG.replace("{0}", "bash {0}")
+
+            def one_finding(name, text, *needles):
+                """Whether `x.yaml` holding `text` raises exactly one finding, with every needle."""
+                got = x_row(run_dir, name, text)
+                return got is not None and len(got) == 1 and all(n in got[0][1] for n in needles), f"findings on x.yaml: {got}"
+
+            good, seen = one_finding(
+                "no-download",
+                mutate("      - run: echo one\n",
+                       "      - run: echo one\n"
+                       "  two:\n"
+                       "    runs-on: ubuntu-latest\n"
+                       "    steps:\n"
+                       "      # - uses: swlshiv/claude-settings/actions/ci-alarm@stable\n"
+                       "      - run: echo two\n"
+                       "      - run: echo three\n"),
+                "the job `two`", "no `uses: swlshiv/claude-settings")
+            ok(good, "a job whose only claude-settings `uses:` is a comment is one finding by its name, "
+                     "though another job downloads it", seen)
+
+            # A quote inside a plain value opens no string: the step between the two keeps its `shell:`.
+            good, seen = one_finding(
+                "lone-quote",
+                mutate("      - run: echo one\n",
+                       "      - name: don't stop\n"
+                       "        run: echo one\n"
+                       "      - run: echo two\n"
+                       "        shell: bash\n"
+                       "      - name: won't stop\n"
+                       "        run: echo three\n"),
+                "does not go through `bin/hang-shell`")
+            ok(good, "a lone quote in a value does not hide a later step's own shell", seen)
+
+            blocks = [one_finding(
+                f"block-shell-{at}",
+                mutate("      - run: echo one\n",
+                       f"      - run: echo one\n        shell: {header}\n          {own_bash}\n"),
+                f"written as a `{header}` block", "on one line")
+                for at, header in enumerate((">-", "|"))]
+            ok(all(good for good, _ in blocks), "a `shell:` written as a block is a finding that asks for one line",
+               str([seen for _, seen in blocks]))
+
             for name, label, text in (
                 ("cap-words", "control: a cap named in comments, a script body and a quoted name is not a cap",
                  mutate("      - run: echo one\n",
