@@ -292,7 +292,7 @@ export function HistoryFloat({
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
       <div className="hfloat-headline">
-        <h3 className="hfloat-h">{range === null ? 'Price history' : spanWords(range)}</h3>
+        <h3 className="hfloat-h">{range === null ? null : spanWords(range)}</h3>
         {unread === null ? null : <UnreadLine words={unread} onRetry={retry} busy={unreadBusy} tabIndex={tabStop} />}
       </div>
       <p className="hfloat-legend">

@@ -685,8 +685,10 @@ export function Home() {
       ? orders.value.resolution.orders.reduce((n, o) => n + (openKeys.has(o.key) ? (o.outstanding ?? 0) : 0), 0)
       : 0
   /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. A match that is out
-     changes that count and holds the read, so there is none to draw until it ends. */
-  const runsToPrice = !matching && pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
+     changes that count and holds the read, and a second read still draws the old answer while it is out, so there is
+     none to draw until they end. */
+  const recounting = matching || pricing.busy || book.busy
+  const runsToPrice = !recounting && pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
   /* And the copies ready to send, by the bar's own rule (R4): never an unpriced or held copy. */
   const readyCopies =
     pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value).ready : null

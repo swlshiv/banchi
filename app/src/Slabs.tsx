@@ -272,7 +272,7 @@ function undoRefusalToast(failure: Failure) {
 
 function Refused({ failure, fallback, onRetry, busy, compact }: { readonly failure: Failure; readonly fallback: string; readonly onRetry?: () => void; readonly busy?: boolean; readonly compact?: boolean }) {
   const one = said(failure, fallback)
-  return <FailureNotice failure={one.failure} title={one.title} onRetry={onRetry} busy={busy} compact={compact} />
+  return <FailureNotice failure={one.failure} title={one.title} onRetry={onRetry} busy={busy} compact={compact} retryLabel="Try Again" />
 }
 
 /** A receipt sentence that never carries a cert: a slab with no label comes back from the route as "slab <cert>". */
