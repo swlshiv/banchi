@@ -689,7 +689,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
               dragging={dragging}
               gripHandlers={gripHandlers}
               onLift={
-                editing
+                /* NOT OUT OF A PENDING NEW BOX (a negative `box`): the server has not made it,
+                   so a move out of it could never be confirmed. */
+                editing && record.box > 0
                   ? (section) => {
                       setPicked(null)
                       setLifted({ box: record.box, section, scope: 'one' })
@@ -1008,6 +1010,7 @@ function BoxRow({
       <header className="shelf-box-head">
         <h2 className="shelf-box-name" data-typed>{boxName(record)}</h2>
         <span className="shelf-box-count">{cards(record.on_hand)}</span>
+        {editing && record.box < 0 ? <span className="shelf-box-count">Confirm before you move these again.</span> : null}
       </header>
       <ol className="shelf-box-body">
         {sections.length === 0 && dragging?.target?.box === record.box ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}

@@ -51,6 +51,9 @@ leaves the page while the draft is open. A drag or a pressed gap queues one move
 writes nothing. The map redraws as the draft would leave it, and the page says how many changes are
 queued. "Cancel" throws the draft away. "Confirm" stays disabled until one move is queued.
 
+A new box that the draft makes does not exist until Confirm, so its sections carry no grip and no
+arrow. Its head says "Confirm before you move these again."
+
 There are two ways to queue the same move:
 
 - **Drag the grip.** Each section that holds cards carries a grip. A press that travels under 4px is a
@@ -138,6 +141,6 @@ reading a card it would move back (`card_being_read`). After another write, the 
 | A card in the section has a live paid reading | Refuse at Confirm and at Undo. Nothing in the draft is applied. The refusal names the reading (`card_being_read`). |
 | The section's cards belong to a run that is matched and not yet sent | Allow. The join follows the card (D262). |
 | Cards owed to open orders | Allow. Orders claim no copy (D212, no order claims a copy). The receipt says so. |
-| A stale walk or Cards to pull presses sold on a moved card | The server answers `card_moved`. The screen says where the card went, from the tombstone's `moved_to`, and refreshes. |
+| A stale walk or Cards to pull presses sold on a moved card | The server answers `card_moved`. The screen says where the card went, from the tombstone's `moved_to`, or that the moved card was deleted, and refreshes. |
 | A box in the draft changed since Layout was pressed (a capture, a sale, a retirement, a removal or a move, from this screen or another) | Confirm refuses the whole draft with `draft_stale`. Nothing moves, and the map reads the boxes again. |
 | The destination is a sealed box | Refuse at Confirm (D20, a box is an object). |
