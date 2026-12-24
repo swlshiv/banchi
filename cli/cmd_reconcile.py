@@ -191,7 +191,7 @@ def run_live(args, say) -> int:
         say, over,
         f"live beyond on hand  {len(over)} SKU(s)",
         "more copies are live at TCGplayer than are on hand, so an order could be one you cannot "
-        "fill. Check the box, then lower the quantity at TCGplayer. Nothing here changes it.",
+        "fill. Count the copies you hold, then lower the quantity at TCGplayer. Nothing here changes it.",
         limit=None,
         copies=lambda row: row.excess,
     )
