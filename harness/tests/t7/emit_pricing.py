@@ -32,7 +32,7 @@ from typing import Dict, List, Tuple
 from unittest import mock
 from harness.tests import Checks
 from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
-from identify import cost
+from identify import cost, prompt
 from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
@@ -3661,6 +3661,38 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "case, including the one the defect was reported against",
             )
             shutil.rmtree(priced.directory)
+
+            # The same tokens under a model the run names. The older model cost ten times more
+            # ($0.50 in, $2.50 out a million), so today's rates are not its figure. No figure passes.
+            older = (290470 * 0.50 + 3761 * 2.50) / 1_000_000
+            for model in ("claude-haiku-4-5", "claude-haiku-4-5-20251001"):
+                aged = runs.create("box3")
+                aged.set(collected=True, model=model, usage={"input_tokens": 290470, "output_tokens": 3761})
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{aged.directory.name}")
+                got = json.loads(body)
+                figure = got["usage"].get("cost_usd")
+                checks.ok(
+                    figure is None or abs(figure - older) < 0.001,
+                    f"a run read by {model} is priced at that model's rates or not at all",
+                    f"{figure} against {older:.4f}",
+                )
+                checks.equal(
+                    got.get("current_model"), False,
+                    f"and its row says a paid press would not read with {model}, so no estimate averages it",
+                )
+                shutil.rmtree(aged.directory)
+
+            current = runs.create("box3")
+            current.set(collected=True, model=prompt.MODEL,
+                        usage={"input_tokens": 290470, "output_tokens": 3761})
+            status, body, _ = request(port, "GET", f"/pipeline/runs/{current.directory.name}")
+            got = json.loads(body)
+            checks.equal(
+                got["usage"].get("cost_usd"), cost.recorded(290470, 3761),
+                "a run read by the model in use is priced at today's rates (control)",
+            )
+            checks.equal(got.get("current_model"), True, "and its row says so")
+            shutil.rmtree(current.directory)
 
             kept = runs.create("box3")
             kept.set(collected=True,

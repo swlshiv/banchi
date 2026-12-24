@@ -42,6 +42,8 @@ import {
   failureTone,
   refusalToast,
   cardAim,
+  gotNoAnswer,
+  unconfirmedWrite,
 } from './server'
 import {
   Button,
@@ -935,12 +937,24 @@ export function ReviewQueue() {
       }
       setReloads((n) => n + 1)
     } catch (err) {
-      toast({ ...refusalToast(err, 'Nothing was paid for') })
+      if (gotNoAnswer(err)) {
+        /* THE RUN MAY HAVE STARTED AND BE SPENDING. The toast stays until it is dismissed. */
+        const said = unconfirmedWrite('start', 'The cards may have been sent and billed. Look in Past Runs before you press again.')
+        toast({
+          kind: 'refusal',
+          title: said.title,
+          body: said.body,
+          keep: true,
+          action: { label: 'Past Runs', onPress: () => openRuns(false) },
+        })
+      } else toast({ ...refusalToast(err, 'Nothing was paid for') })
+      /* The band counts again whatever came back, so the waiting figure is true. */
+      setReloads((n) => n + 1)
     } finally {
       spending.current = false
       setSpendBusy(false)
     }
-  }, [])
+  }, [openRuns])
 
   /* The run list is read only when there is a strip to price: a store with nothing waiting
      pays for no second read. */

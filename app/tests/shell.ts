@@ -746,11 +746,11 @@ export async function stubStore(page: Page): Promise<void> {
   await page.route(/\/pipeline\/holdings-value(\?|$)/, (route) =>
     json(route, {
       range: 'month',
-      width_days: 30,
+      width_days: 1,
       history_begins: null,
       at: '2026-09-19T00:00:00+00:00',
       on_hand_names: 0,
-      series: [],
+      headline: { value: '0.00', priced_names: 0, oldest: null },
       totals: [],
       unmarked: { names: 0 },
       sealed_excluded: { names: 0, reason: 'sealed product has no card record' },

@@ -10,6 +10,8 @@ import type { OrderLineProgress, OrderLineWire, OrderRow, OrdersPayload } from '
 import { setViewport } from './phoneSwitch'
 import { describeShifts, readShifts, watchShifts } from './layoutShift'
 import { afterPaint, settleMotion } from './motionSettled'
+import { THEMES } from '../src/deviceMemory'
+import { wear } from './themeAttrs'
 
 /* `#/revenue` (SALES) BECOMES A TOOL — sort, filter, cross-filter, deep-link and drill down
  * (`D217`), over the same `GET /orders` payload D214 already reshapes. Nothing here
@@ -143,11 +145,11 @@ async function stub(page: Page, orders: OrderRow[]) {
   await page.route(/\/pipeline\/holdings-value\?/, (route) =>
     json(route, {
       range: 'month',
-      width_days: 30,
+      width_days: 1,
       history_begins: null,
       at: '2026-09-19T00:00:00+00:00',
       on_hand_names: 0,
-      series: [],
+      headline: { value: '0.00', priced_names: 0, oldest: null },
       totals: [],
       unmarked: { names: 0 },
       sealed_excluded: { names: 0, reason: 'sealed product has no card record' },
@@ -157,8 +159,8 @@ async function stub(page: Page, orders: OrderRow[]) {
 
 /** Stubs `/pipeline/price-now` and counts how many times it was hit — the press-only
  *  contract (`getSoldPrices`'s own header) needs a positive assertion that it was NOT
- *  called on mount. `source` defaults to `'archive'`, matching the real route's own
- *  archive-first order (D225). */
+ *  called on mount. `source` defaults to `'archive'`; the real route answers the newer of the
+ *  reading and the archive (D225). */
 function stubPrices(
   page: Page,
   entries: Record<string, { market: string; at: number; source?: 'archive' | 'live' }>,
@@ -556,7 +558,7 @@ test('a line closed as refunded is subtracted from the total, and the count is s
   )
   // The two exclusions are NEVER conflated: no order here carries a Canceled status, so
   // that sentence states zero rather than folding this line's count into it.
-  await expect(page.locator('.revenue-verdict-canceled')).toHaveText('0 excluded')
+  await expect(page.locator('.revenue-verdict-canceled')).toContainText(/\b0\b.*cancel|cancel.*\b0\b/i)
   expect(await productNames(page)).toEqual(['Charizard ex'])
 })
 
@@ -577,7 +579,7 @@ test('a line closed for a DIFFERENT reason (shipped_elsewhere) is not excluded',
   // (review round, item 6): a note about a habit that has never once caught anything reads
   // as a warning rather than a fact, so it draws only once the count is real.
   await expect(page.locator('.revenue-verdict-refunded')).toHaveCount(0)
-  await expect(page.locator('.revenue-verdict-canceled')).toHaveText('0 excluded')
+  await expect(page.locator('.revenue-verdict-canceled')).toContainText(/\b0\b.*cancel|cancel.*\b0\b/i)
 })
 
 test('the owner\'s real store has zero not_shipping lines today, and the screen still says so honestly', async ({ page }) => {
@@ -602,7 +604,7 @@ test('the owner\'s real store has zero not_shipping lines today, and the screen 
     }),
   ])
   await open(page, '?period=all')
-  await expect(page.locator('.revenue-verdict-canceled')).toHaveText('1 excluded')
+  await expect(page.locator('.revenue-verdict-canceled')).toContainText(/\b1\b.*cancel|cancel.*\b1\b/i)
   // D196 (review round, item 6): the refund sentence does not draw at zero.
   await expect(page.locator('.revenue-verdict-refunded')).toHaveCount(0)
 })
@@ -725,9 +727,9 @@ test('a name with no price draws no figure, never a zero, and the coverage is st
   await expect(page.locator('.revenue-market-note')).toContainText('0 of 3 names have a price today, 3 do not')
 })
 
-test('the archive answers first, and a name only readings has priced still draws (fallback)', async ({ page }) => {
-  // Charizard ex: an archive `month` bucket. Pikachu VMAX: no archive entry, only a
-  // `readings` (live) row — the fallback path, not the primary one.
+test('the Today column draws each price the route answers with, from either source', async ({ page }) => {
+  // Charizard ex is answered from the archive, Pikachu VMAX from a `readings` (live) row. The
+  // server picks the newer of the two (D225), and the screen draws either.
   stubPrices(page, {
     '9100001': { market: '18.00', at: 1_758_000_000, source: 'archive' },
     '9200002': { market: '9.00', at: 1_758_000_000, source: 'live' },
@@ -804,11 +806,11 @@ test('the shelf spark actually paints: its polyline carries a real stroke, not n
   await page.route(/\/pipeline\/holdings-value\?/, (route) =>
     json(route, {
       range: 'month',
-      width_days: 30,
+      width_days: 1,
       history_begins: '2026-08-01',
       at: '2026-09-19T00:00:00+00:00',
       on_hand_names: 10,
-      series: [],
+      headline: { value: '120.00', priced_names: 9, oldest: '2026-08-01' },
       totals: [
         { start: '2026-08-01', value: '100.00', priced_names: 8, unpriced_names: 2, gap_before: false },
         { start: '2026-09-01', value: '120.00', priced_names: 9, unpriced_names: 1, gap_before: false },
@@ -1300,7 +1302,6 @@ async function stubShelf(page: Page, over: Record<string, unknown> = {}) {
       history_begins: '2026-08-21',
       at: '2026-09-19T00:00:00+00:00',
       on_hand_names: 10,
-      series: [],
       totals: [
         { start: '2026-08-21', value: '1.00', priced_names: 1, unpriced_names: 9, gap_before: false },
         { start: '2026-08-22', value: '100.00', priced_names: 9, unpriced_names: 1, gap_before: false },
@@ -1308,6 +1309,7 @@ async function stubShelf(page: Page, over: Record<string, unknown> = {}) {
       ],
       unmarked: { names: 1 },
       sealed_excluded: { names: 0, reason: 'sealed product has no card record' },
+      headline: { value: '125.00', priced_names: 9, oldest: '2026-08-01' },
       ...over,
     }),
   )
@@ -1318,24 +1320,32 @@ test('the shelf states two distinct counts: priced at the last reading, and neve
   await stubShelf(page)
   await open(page, '?period=all')
   const shelf = page.locator('.revenue-shelf')
-  await expect(shelf).toContainText('8 of 10 priced')
+  await expect(shelf, 'the count is the headline\'s, not the last night\'s').toContainText('9 of 10 priced')
   await expect(shelf).toContainText(/\b1 card\b.*never had a price/)
   await expect(shelf).not.toContainText('not yet')
   await expect(shelf).not.toContainText(/\d+ unpriced/)
 })
 
-test('a partial first sweep is left off the line, said in words, and never drawn as a zero (defect 2)', async ({ page }) => {
+/* The newest reading of the line, on a clock of Sep 19: "the last N days" is true of today's only. */
+for (const c of [
+  { age: 'today', days: ['2026-09-17', '2026-09-18', '2026-09-19'], words: 'Daily, over the last 2 days' },
+  { age: 'five days old', days: ['2026-09-12', '2026-09-13', '2026-09-14'], words: 'Daily, 2 days ending Sep 14, 2026' },
+]) test(`a partial first sweep is left off the line, never drawn as a zero, and a newest reading of ${c.age} is said as such (defect 2)`, async ({ page }) => {
   await stub(page, generalOrders())
-  await stubShelf(page)
+  await stubShelf(page, {
+    totals: [
+      { start: c.days[0], value: '1.00', priced_names: 1, unpriced_names: 9, gap_before: false },
+      { start: c.days[1], value: '100.00', priced_names: 9, unpriced_names: 1, gap_before: false },
+      { start: c.days[2], value: '110.00', priced_names: 8, unpriced_names: 2, gap_before: false },
+    ],
+  })
   await open(page, '?period=all')
   const shelf = page.locator('.revenue-shelf')
   // Two full days draw one polyline of two points; the $1 day is not a point on it.
   const points = await page.locator('.revenue-spark polyline').getAttribute('points')
   expect(points?.trim().split(/\s+/)).toHaveLength(2)
   await expect(shelf).toContainText(/1 early reading left off because too few of your cards had prices\./)
-  // A relative span, no calendar date.
-  await expect(shelf).toContainText('Daily, over the last 2 days')
-  await expect(shelf).not.toContainText(/Aug|2026/)
+  await expect(shelf.locator('.revenue-shelf-note', { hasText: 'Daily' })).toHaveText(c.words)
 })
 
 test('the shelf range uses the page picker words (defect 3)', async ({ page }) => {
@@ -1380,7 +1390,7 @@ test('the shelf sits in its own row, so the totals and bars leave no empty band 
   expect(tallest).toBeGreaterThan(80)
 })
 
-test('only leading low-coverage readings are trimmed, so the line ends on the headline figure (fix round)', async ({ page }) => {
+test('only leading and trailing partial readings are trimmed, so a thin reading between them stays on the line', async ({ page }) => {
   await stub(page, generalOrders())
   await stubShelf(page, {
     totals: [
@@ -1388,12 +1398,17 @@ test('only leading low-coverage readings are trimmed, so the line ends on the he
       { start: '2026-08-22', value: '100.00', priced_names: 9, unpriced_names: 1, gap_before: false },
       { start: '2026-08-23', value: '50.00', priced_names: 4, unpriced_names: 6, gap_before: false },
       { start: '2026-08-24', value: '110.00', priced_names: 9, unpriced_names: 1, gap_before: false },
+      { start: '2026-08-25', value: '20.00', priced_names: 3, unpriced_names: 7, gap_before: false },
     ],
   })
   await open(page, '?period=all')
   const points = await page.locator('.revenue-spark polyline').getAttribute('points')
   expect(points?.trim().split(/\s+/)).toHaveLength(3)
-  await expect(page.locator('.revenue-shelf')).toContainText(/1 early reading left off because too few of your cards had prices/)
+  await expect(page.locator('.revenue-shelf-note', { hasText: 'left off' })).toHaveText([
+    '1 early reading left off because too few of your cards had prices.',
+    '1 recent reading left off because not all of your cards had prices.',
+  ])
+  await expect(page.locator('.revenue-shelf'), 'a line that stops short names its last day').toContainText('Daily, 3 days ending Aug 24, 2026')
   await expect(page.locator('.revenue-shelf')).toContainText('9 of 10 priced')
 })
 
@@ -1554,6 +1569,233 @@ for (const width of [1440, 820]) {
  * ==================================================================================== */
 
 
+/* ------------------------------------------------- every figure is the figure its label says */
+
+/** One sold line in one order, on the day given. */
+const soldOn = (day: string, over: Partial<OrderLineWire> = {}, order: Partial<OrderRow> = {}) =>
+  orderRow({ number: `ORD-${day}-${over.sku ?? '9100001'}`, placed_at: `${day}T12:00:00+00:00`, lines: [line(over)], ...order })
+
+test('the shelf headline is the whole held shelf, never the last night that read four cards', async ({ page }) => {
+  await stub(page, generalOrders())
+  await stubShelf(page, {
+    totals: [
+      { start: '2026-09-17', value: '5254.59', priced_names: 10, unpriced_names: 0, gap_before: false },
+      { start: '2026-09-18', value: '21.32', priced_names: 4, unpriced_names: 6, gap_before: false },
+    ],
+    unmarked: { names: 0 },
+    headline: { value: '5300.10', priced_names: 10, oldest: '2026-08-03' },
+  })
+  await open(page, '?period=all')
+  await expect(page.locator('.revenue-shelf-figure'), 'the headline figure is the server\'s whole shelf').toContainText('$5,300.10')
+  await expect(page.locator('.revenue-shelf'), 'the oldest price used is dated').toContainText('Aug 3')
+  await expect(page.locator('.revenue-shelf')).not.toContainText('4 of 10')
+})
+
+test('the canceled count is the period\'s own, and says canceled', async ({ page }) => {
+  await stub(page, [
+    soldOn('2026-08-05'),
+    soldOn('2026-08-06', { sku: '9300003' }, { status: 'Canceled' }),
+    soldOn('2026-06-06', { sku: '9300004' }, { status: 'Canceled' }),
+    soldOn('2026-06-07', { sku: '9300005' }, { status: 'Canceled' }),
+  ])
+  await open(page, '?period=custom&from=2026-08-01&to=2026-08-31')
+  const note = page.locator('.revenue-verdict-canceled')
+  await expect(note, 'one order was canceled inside August').toContainText(/\b1\b/)
+  await expect(note, 'it says what was left out').toContainText(/cancel/i)
+})
+
+test('the shelf refresh button reads the shelf again, after a failed read and after a good one', async ({ page }) => {
+  await stub(page, generalOrders())
+  let reads = 0
+  let up = false
+  await page.route(/\/pipeline\/holdings-value\?/, (route) => {
+    reads += 1
+    if (!up) return refuse(route, 503, 'store_unreadable')
+    return json(route, {
+      range: 'month', width_days: 1, history_begins: null, at: '2026-09-19T00:00:00+00:00', on_hand_names: 1,
+      headline: { value: '7.00', priced_names: 1, oldest: '2026-09-18' },
+      totals: [{ start: '2026-09-18', value: '7.00', priced_names: 1, unpriced_names: 0, gap_before: false }],
+      unmarked: { names: 0 }, sealed_excluded: { names: 0, reason: 'x' },
+    })
+  })
+  await open(page, '?period=all')
+  await expect(page.getByText('Could not read what\'s on the shelf')).toBeVisible()
+  const refresh = page.getByRole('button', { name: 'Refresh What\'s on the Shelf' })
+  up = true
+  await refresh.click()
+  await expect(page.locator('.revenue-shelf-figure'), 'the press after a failed read reads again').toContainText('$7.00')
+  const before = reads
+  await refresh.click()
+  await expect.poll(() => reads, { message: 'the press after a good read reads again' }).toBeGreaterThan(before)
+})
+
+test('a failed orders read can be tried again on the screen', async ({ page }) => {
+  await stub(page, generalOrders())
+  let up = false
+  await page.route(/\/orders$/, (route) => (up ? json(route, payloadOf(generalOrders())) : route.abort('addressunreachable')))
+  await page.goto('/#/revenue?period=all')
+  await expect(page.getByText('Could not read your orders')).toBeVisible()
+  const again = page.getByRole('button', { name: /try again/i })
+  await expect(again, 'the failure carries a retry').toHaveCount(1)
+  up = true
+  await again.click()
+  await expect(page.locator('.revenue-summary-figure')).toContainText('$56.75')
+})
+
+/* One foil single, one plain single, one sealed product. */
+const threeKinds = () => [
+  soldOn('2026-08-05', { sku: '9100001', condition: 'Near Mint Foil', unit_price: '10.00' }),
+  soldOn('2026-08-06', { sku: '9100002', name: 'Plain card', unit_price: '5.00' }),
+  soldOn('2026-08-07', { sku: '9100003', name: 'Booster Box', condition: 'Unopened', rarity: null, unit_price: '100.00' }),
+]
+
+test('the Breakdown\'s Normal figure leaves out what the view hides', async ({ page }) => {
+  await stub(page, threeKinds())
+  await open(page, '?period=all')
+  const normal = page.locator('.revenue-mix-legend > span', { hasText: 'Normal' })
+  await expect(normal, 'Singles: the plain single alone').toContainText('$5.00')
+
+  await open(page, '?period=all&view=all')
+  await expect(page.locator('main.revenue'), 'All: the sealed line is listed').toContainText('Booster Box')
+  await expect(normal, 'All: the sealed $100.00 is not Normal').toContainText('$5.00')
+  await expect(page.locator('.revenue-mix-split'), 'and the bar says the same').toHaveAttribute('aria-label', 'Foil $10.00, normal $5.00')
+
+  await open(page, '?period=all&view=sealed')
+  await expect(page.locator('.revenue-mix'), 'Sealed: the tile is drawn').toContainText('Sealed')
+  await expect(page.locator('.revenue-mix-split'), 'with no finish split').toHaveCount(0)
+  await expect(page.locator('.revenue-mix-legend'), 'and no finish legend').toHaveCount(0)
+})
+
+test('a sale with no recorded finish has its own share, never Normal', async ({ page }) => {
+  await stub(page, [
+    ...threeKinds().slice(0, 2),
+    soldOn('2026-08-08', { sku: '9100004', name: 'Old Card Near Mint Foil', condition: null, rarity: null, unit_price: '499.00' }),
+    soldOn('2026-08-09', { sku: '9100005', name: 'Old Box', condition: null, rarity: null, kind: 'sealed', unit_price: '100.00' }),
+  ])
+  await open(page, '?period=all&view=all')
+  const legend = page.locator('.revenue-mix-legend > span', { hasText: 'Finish not recorded' })
+  await expect(legend, 'the share is in the legend, without the sealed line').toContainText('$499.00')
+  await expect(page.locator('.revenue-mix-split'), 'and in the bar\'s own words').toHaveAttribute('aria-label', /finish not recorded \$499\.00/i)
+  await expect(page.locator('.revenue-mix-split > span')).toHaveCount(3)
+  const grounds = new Set<string>()
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    grounds.add(await page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+    const { onCard, fromNormal } = await page.locator('.revenue-mix-split').evaluate(paintedContrast)
+    expect(onCard, `${id}: the share's fill on the card`).toBeGreaterThanOrEqual(3)
+    expect(fromNormal, `${id}: the share's fill is not Normal's`).toBeGreaterThanOrEqual(2)
+  }
+  expect(grounds.size, 'control: each theme painted its own ground').toBe(THEMES.length)
+})
+
+/* The WCAG contrast of the split bar's third fill, as painted over the card's ground: against that
+ * ground, and against the second fill. Painted on a canvas, so any color notation and alpha read true. */
+function paintedContrast(split: Element): { onCard: number; fromNormal: number } {
+  const clear = (c: string) => c === 'transparent' || /[,/]\s*0\)$/.test(c)
+  let ground: Element = split.closest('.revenue-mix')!
+  while (clear(getComputedStyle(ground).backgroundColor) && ground.parentElement) ground = ground.parentElement
+  const context = document.createElement('canvas').getContext('2d')!
+  const luminance = (fill: Element) => {
+    for (const color of [getComputedStyle(ground).backgroundColor, getComputedStyle(fill).backgroundColor]) {
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+    }
+    const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  const [, normal, unrecorded] = [...split.children]
+  const third = luminance(unrecorded!)
+  return { onCard: ratio(third, luminance(ground)), fromNormal: ratio(third, luminance(normal!)) }
+}
+
+test('the empty list says nothing sold under a name only when a name was typed', async ({ page }) => {
+  await stub(page, generalOrders())
+  await open(page, '?period=all')
+  await page.getByRole('button', { name: 'Sealed' }).click()
+  await expect(page.locator('.revenue-podium')).toHaveCount(0)
+  await expect(page.locator('main.revenue'), 'nothing was typed').not.toContainText(/under that name/i)
+  await page.getByRole('button', { name: 'Singles' }).click()
+  await page.getByPlaceholder('Card, set or SKU…').fill('zzzz')
+  await expect(page.locator('main.revenue'), 'a typed name that matches nothing says so').toContainText(/under that name/i)
+})
+
+test('an emptied From date totals from the first sale, not from today', async ({ page }) => {
+  await stub(page, generalOrders())
+  await open(page, '?period=custom&from=2026-09-01&to=2026-09-19')
+  await expect(page.locator('.revenue-summary-figure')).toContainText('$3.25')
+  await page.getByLabel('From', { exact: true }).fill('')
+  await expect(page.locator('.revenue-summary-figure'), 'every sale up to the To date').toContainText('$56.75')
+})
+
+test('a pressed week column keeps its amount in its name and speaks of weeks', async ({ page }) => {
+  await stub(page, generalOrders())
+  await open(page, '?period=custom&from=2026-09-01&to=2026-09-19')
+  await page.locator('.revenue-month-col', { hasText: '$3.25' }).click()
+  const chosen = page.locator('.revenue-month-col[aria-pressed="true"]')
+  await expect.soft(chosen, 'the hover text speaks of weeks').not.toHaveAttribute('title', /month/i)
+  await expect.soft(chosen, 'the accessible name keeps the amount').toHaveAccessibleName(/\$3\.25/)
+})
+
+test('places 4 to 10 draw the Foil pill the podium draws', async ({ page }) => {
+  await stub(page, [1, 2, 3, 4, 5].map((n) =>
+    soldOn('2026-08-05', { sku: `910000${n}`, name: `Card ${n}`, condition: n === 5 ? 'Near Mint' : 'Near Mint Foil', unit_price: `${20 - n}.00` })))
+  await open(page, '?period=all')
+  const rows = page.locator('.revenue-board > li')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0).getByText('Foil', { exact: true }), 'the fourth is a foil').toHaveCount(1)
+  await expect(rows.nth(1).getByText('Foil', { exact: true }), 'the fifth is not').toHaveCount(0)
+})
+
+for (const width of [1440, 820]) {
+  test(`every rule line of the Sales table runs level past the name, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stub(page, [
+      soldOn('2026-08-05', { name: 'Ahri' }),
+      soldOn('2026-08-06', { sku: '9100002', name: 'A very long card name that runs on and on past any column that this table could give it, and then on again for a second and a third line of the same words' }),
+    ])
+    await open(page, '?period=all')
+    const rows = page.locator('.revenue-table tbody tr')
+    await expect(rows).toHaveCount(2)
+    await settleMotion(page)
+    for (const i of [0, 1]) {
+      const bottoms = await rows.nth(i).locator(':scope > td').evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().bottom))
+      expect(Math.max(...bottoms) - Math.min(...bottoms), `row ${i + 1}: every cell ends on one line`).toBeLessThanOrEqual(1)
+    }
+    const heights = await rows.evaluateAll((all) => all.map((r) => r.getBoundingClientRect().height))
+    expect(Math.max(...heights), 'a long name is still cut at two lines').toBeLessThanOrEqual(Math.min(...heights) + 30)
+  })
+}
+
+test('the Breakdown amounts stay inside their card at 1440', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await stub(page, [
+    soldOn('2026-08-05', { condition: 'Near Mint Foil', unit_price: '123456.78' }),
+    soldOn('2026-08-06', { sku: '9100002', unit_price: '198765.43' }),
+  ])
+  await open(page, '?period=all')
+  const card = page.locator('.revenue-mix')
+  await expect(card.locator('.revenue-mix-legend')).toContainText('$198,765.43')
+  await settleMotion(page)
+  const past = await card.evaluate((el) => {
+    const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight)
+    return Math.max(...[...el.querySelectorAll('.revenue-mix-legend > span')].map((s) => s.getBoundingClientRect().right - edge))
+  })
+  expect(past, 'an amount runs past the card\'s padding').toBeLessThanOrEqual(0.5)
+})
+
+test('after a change on Sales, the first press on another screen leaves Sales', async ({ page }) => {
+  await stub(page, generalOrders())
+  await open(page)
+  await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: '3 months' }).click()
+  await expect(page).toHaveURL(/period=3m/)
+  await page.getByRole('link', { name: /^Orders/ }).first().click()
+  await settleMotion(page)
+  await page.waitForTimeout(300) // keep: asserts Sales never writes its own hash back
+  await expect(page).toHaveURL(/#\/orders/)
+  await expect(page.locator('main.revenue')).toHaveCount(0)
+})
+
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 const DIMENSIONS = ['Game', 'Set', 'Rarity', 'Finish', 'State', 'Box', 'Capture week', 'Sale week', 'Price band']
@@ -1568,7 +1810,7 @@ const CARDS: Wire[] = [
   wire(), wire(), wire({ rarity: 'Epic', sku: 'S2', price: 6 }), wire({ rarity: 'Common', sku: 'S3', price: 0.4 }),
   wire({ set: 'Spirit', rarity: 'Epic', sku: 'S4', price: 12 }), wire({ set: 'Spirit', box: 'Beta', sku: 'S5' }),
   wire({ state: 'Sold', soldWeek: '2026-09-14', soldRecent: 1 }), wire({ state: 'Sold', soldWeek: '2026-08-31', rarity: 'Epic', sku: 'S2', price: 6 }),
-  wire({ state: 'Not listed yet', sku: null, price: null, rarity: 'Rare or Epic' }),
+  wire({ state: 'Not matched yet', sku: null, price: null, rarity: 'Rare or Epic' }),
   wire({ game: 'pokemon', set: 'Scarlet', rarity: 'Uncommon', sku: 'P1', price: 0.8, box: 'Beta' }),
   wire({ game: 'pokemon', set: 'Scarlet', rarity: 'Rare', sku: 'P2', price: 22, box: 'Beta' }),
 ]
@@ -1584,8 +1826,8 @@ async function stubMix(page: Page, cards: Wire[] = CARDS) {
   await page.route(/\/skus\/photos\?/, (route) => json(route, { photos: {} }))
   await page.route(/\/pipeline\/holdings-value\?/, (route) =>
     json(route, {
-      range: 'month', width_days: 30, history_begins: null, at: '2026-09-19T00:00:00+00:00', on_hand_names: 0,
-      series: [], totals: [], unmarked: { names: 0 }, sealed_excluded: { names: 0, reason: 'x' },
+      range: 'month', width_days: 1, history_begins: null, at: '2026-09-19T00:00:00+00:00', on_hand_names: 0,
+      headline: { value: '0.00', priced_names: 0, oldest: null }, totals: [], unmarked: { names: 0 }, sealed_excluded: { names: 0, reason: 'x' },
     }),
   )
 }
@@ -1822,6 +2064,62 @@ for (const theme of ['light', 'dark'] as const) {
       expect(moved, `the press moved ${describeShifts(moved)}`).toEqual([])
     })
   }
+}
+
+/* A sold card's band and median are what one copy sold for: the SKU's gross over the copies sold,
+   not over the few cards the store marked sold. Revenue stays the whole gross. */
+test('Mix prices a sold card at the average sale price, and a card with no sale has no price', async ({ page }) => {
+  await stubMix(page, [
+    wire({ state: 'Sold', soldWeek: '2026-09-14', sku: 'S9', price: 5 }),
+    wire({ state: 'Sold', soldWeek: '2026-09-14', sku: 'S9', price: 5 }),
+    wire({ state: 'Sold', soldWeek: '2026-09-14', sku: 'S8', price: 5 }),
+  ])
+  await page.route(/\/orders$/, (route) => json(route, payloadOf([
+    soldOn('2026-09-10', { sku: 'S9', quantity: 28, unit_price: '3.00' }),
+    soldOn('2026-09-11', { sku: 'S9', quantity: 5, unit_price: null }),
+  ])))
+  const rowOf = (name: string) => page.locator('table tbody tr', { hasText: name })
+  await openMix(page, '?lens=mix&by=band&across=none&measure=sold')
+  await expect(rowOf('$1 to $5'), 'two cards at $3.00 each').toContainText('2')
+  await expect(rowOf('No price yet'), 'the card no order sold has no price').toContainText('1')
+  await openMix(page, '?lens=mix&by=set&across=none&measure=median')
+  await expect(rowOf('Origins'), 'the median sale is $3.00').toContainText('$3.00')
+  await openMix(page, '?lens=mix&by=set&across=none&measure=revenue')
+  await expect(rowOf('Origins'), 'revenue is still the whole gross').toContainText('$84.00')
+})
+
+test('the Measures chip draws no X at its rest pick, and the X works on any other', async ({ page }) => {
+  await stubMix(page)
+  await openMix(page, '?lens=mix&across=none')
+  await expect(page.getByRole('button', { name: 'Clear Game' }), 'the Game facet keeps its X at its rest pick').toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Clear Measures' }), 'an X that would do nothing is not drawn').toHaveCount(0)
+  await toggleMulti(page, 'Measures', 'Sold')
+  const clear = page.getByRole('button', { name: 'Clear Measures' })
+  await expect(clear).toHaveCount(1)
+  await clear.click()
+  await expect(clear).toHaveCount(0)
+  expect((await queryOf(page)).get('measure'), 'back to the rest pick').toBeNull()
+})
+
+for (const width of [1440, 820]) {
+  test(`the Sales and Mix switch stays under the pointer, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await stubMix(page)
+    await page.route(/\/orders$/, (route) => json(route, payloadOf(generalOrders())))
+    const seg = page.locator('.bn-seg', { has: page.getByRole('button', { name: 'Mix' }) })
+    const boxOfSwitch = async () => {
+      await settleMotion(page)
+      const box = (await seg.boundingBox())!
+      return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) }
+    }
+    await page.goto('/#/revenue')
+    await expect(page.locator('.revenue-summary')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const onSales = await boxOfSwitch()
+    await seg.getByRole('button', { name: 'Mix' }).click()
+    await expect(page.locator('main.mix table')).toBeVisible()
+    expect(await boxOfSwitch(), 'the switch moved or changed size under the press').toEqual(onSales)
+  })
 }
 
 /* ux-wave1 B18. The rarity bars share a row with a label column and a figure. With long rarity names

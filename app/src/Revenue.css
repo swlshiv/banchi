@@ -2,6 +2,10 @@
  * best sellers, a foil/rarity mix tile, bar rows for the rest of the top ten, then the full
  * sortable, drillable table. Every color here is a `--bn-*` token; nothing names one. */
 
+/* THE SALES AND MIX SWITCH STAYS PUT under its own press: Mix's head draws no period control, so
+ * both heads keep that control's height. */
+.revenue .bn-page-head { min-height: var(--bn-control-h); }
+
 .revenue-range {
   display: flex;
   align-items: flex-end;
@@ -279,6 +283,8 @@
 }
 .revenue-mix-split span:first-child { background: var(--bn-accent); }
 .revenue-mix-split span + span { background: var(--bn-ink-4); }
+/* "Finish not recorded" is data, so its fill reaches 3:1 on the card and stands apart from Normal's. */
+.revenue-mix-split span + span + span { background: var(--bn-ink-2); }
 .revenue-mix-legend {
   display: flex;
   justify-content: space-between;
@@ -286,10 +292,12 @@
   color: var(--bn-ink-2);
   margin: var(--bn-2) 0 var(--bn-5);
   gap: var(--bn-3);
+  flex-wrap: wrap;
 }
 .revenue-mix-legend span { display: inline-flex; align-items: center; gap: var(--bn-1); }
 .revenue-mix-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--bn-accent); }
 .revenue-mix-swatch-b { background: var(--bn-ink-4); }
+.revenue-mix-swatch-c { background: var(--bn-ink-2); }
 .revenue-mix-rarity {
   display: grid;
   /* LABEL CAPPED, NEVER `auto` (same trap as `.revenue-summary`): a long rarity name's one-line
@@ -374,6 +382,8 @@
 .revenue-table td:nth-child(2),
 .revenue-table th:nth-child(2) {
   white-space: normal;
+}
+.revenue-table-name {
   /* HEIGHT-CAPPED AT TWO LINES, so a long product name cannot push every numeric cell in the
    * same row down with it — the baselines beside it stay level regardless of how many
    * characters the name spent (defect fix). */
