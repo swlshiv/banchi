@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
-import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { test, expect, type Page, type Route } from '@playwright/test'
+import { sealEveryTest, stubStore } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -200,6 +200,8 @@ async function open(
      *  about the cache is drawn ONLY above zero, and a fixture that could not say zero could
      *  only ever assert the visible half of that. */
     cacheHits?: number
+    /** Text ahead of the preflight's own report, to make its log taller than its well. */
+    consoleLead?: string
     /** Fields to override on the OPEN run's detail. Passed through here rather than by
      *  registering a competing `page.route` before the call — Playwright matches handlers in
      *  reverse registration order, so a route set up first is the one that loses, which made a
@@ -305,7 +307,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(options.match?.(body) ?? { ran: false, reason: 'not_waiting', summary: runRow() }),
+      body: JSON.stringify((await options.match?.(body)) ?? { ran: false, reason: 'not_waiting', summary: runRow() }),
     })
   })
 
@@ -408,7 +410,7 @@ async function open(
         sentence: drawers.length > 0 ? `box ${drawers.join(', ')}` : 'captured',
         scope: drawers.length === 1 ? { box: drawers[0], whole_box: true, cards: null } : null,
         capture_dirs: ['/tmp/captures/cards'],
-        console: PREFLIGHT_CONSOLE,
+        console: (options.consoleLead ?? '') + PREFLIGHT_CONSOLE,
         claimed: options.claimed ?? null,
         total: {
           photographs: 40 * legs,
@@ -1048,6 +1050,31 @@ test('an open run with one answer saved says how many cards are read and how man
   await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card read, 1 still out')
 })
 
+const FIVE_OF_EIGHT = { cards_read: 5, cards_out: 3 }
+for (const line of [
+  { run: 'past the keeping time with cards out', over: { answers_expired: true, counts: FIVE_OF_EIGHT }, says: '5 cards read, 3 never collected' },
+  { run: 'past the keeping time with no counts', over: { answers_expired: true }, says: 'Submitted, never collected' },
+  { run: 'with no card list and cards out', over: { no_card_list: true, counts: FIVE_OF_EIGHT }, says: '5 cards read, 3 not collected' },
+  { run: 'with no card list and no counts', over: { no_card_list: true }, says: 'Submitted, not collected' },
+  {
+    run: 'with an unconfirmed send released',
+    over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: false },
+    says: '5 cards read. The send was not confirmed',
+  },
+  {
+    run: 'with an unconfirmed send still held',
+    over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: true },
+    says: '5 cards read, 3 still out. The send was not confirmed',
+  },
+]) {
+  test(`the step line of an open run ${line.run} says what still comes`, async ({ page }) => {
+    const fields = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], usage: {}, ...line.over }
+    await open(page, { runs: [runRow(fields)], detail: fields })
+    await openRun(page)
+    await expect(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(line.says)
+  })
+}
+
 /* The service took a batch whose answers are not in, so the cost counted so far is not the whole bill. */
 for (const left of [
   { what: 'a card still out', counts: { cards_read: 1, cards_out: 1 } },
@@ -1064,6 +1091,46 @@ for (const left of [
     await expect.soft(step.locator('.runs-kv-row').getByText(/more may be billed/).filter({ visible: true })).toHaveCount(1)
   })
 }
+
+/* Every batch this run took is in, so the counted cost is the whole bill. A run with no counts cannot say. */
+for (const at of [
+  { what: 'one card read and one never sent', counts: { cards_read: 1, cards_unsent: 1 }, more: false },
+  { what: 'no counts of its own', counts: {}, more: true },
+]) {
+  test(`an open run with ${at.what} ${at.more ? 'says' : 'does not say'} that more may be billed`, async ({ page }) => {
+    const partly = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], counts: at.counts, usage: { cost_usd: 0.15 } }
+    await open(page, { runs: [runRow(partly)], detail: partly })
+    await openRun(page)
+    await expect.soft(page.locator('.run-step-money')).toContainText(at.more ? 'More may be billed' : 'Cost')
+    await setViewport(page, { width: 820, height: 1180 })
+    const step = await identifyStep(page)
+    await expect.soft(step.locator('.runs-kv-row').getByText(/Cost/).filter({ visible: true })).toHaveCount(1)
+    await expect.soft(step.getByText(/ore may be billed/).filter({ visible: true })).toHaveCount(at.more ? 1 : 0)
+  })
+}
+
+/* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
+test('the list counts a card whose read failed among the cards to read', async ({ page }) => {
+  const partly = {
+    collected: false,
+    phase: 'identify',
+    batch_ids: ['msgbatch_a', 'msgbatch_b', 'msgbatch_c'],
+    photographed: 3,
+    counts: { cards_read: 1, cards_out: 1 },
+  }
+  await open(page, { runs: [runRow(partly)], detail: partly })
+  await expect(page.locator('.run-row')).toContainText('1 of 3 read')
+})
+
+/* A released send has no answer and may be billed: the run says so, and is not waiting to start. */
+test('a run whose lost send was released says so, and does not read as Pending', async ({ page }) => {
+  test.slow() // two soft assertions can each wait out their whole cap before both are reported
+  const freed = { collected: false, phase: 'ready', batch_ids: [], released: 1, may_be_billed: 1, counts: {}, usage: {} }
+  await open(page, { runs: [runRow(freed)], detail: freed })
+  await openRun(page)
+  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card released with no answer. May be billed')
+  await expect.soft(page.locator('.run-row')).toContainText('Not read')
+})
 
 test('a refused send says the cards were not sent', async ({ page }) => {
   /* A refused create takes no batch, so the run reads ready. */
@@ -1343,7 +1410,8 @@ test('the control that spends does not exist until the free preflight has answer
 })
 
 test('the estimate and the card count are on screen before the confirm is', async ({ page }) => {
-  await open(page)
+  /* Lines ahead of the report, so the log is taller than its well. */
+  await open(page, { consoleLead: 'scanned         one photograph\n'.repeat(60) })
   await atReading(page)
   await checkCost(page)
 
@@ -1369,6 +1437,12 @@ test('the estimate and the card count are on screen before the confirm is', asyn
      was ever about. */
   await page.getByRole('button', { name: 'What the preflight printed' }).click()
   await expect(page.locator('.run-console').first()).toContainText('estimated cost  $0.42')
+  /* It follows its tail, where this command's figures are. Only the live check's report opens at its top. */
+  await expect
+    .poll(() => page.locator('.run-console').first().evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 1), {
+      message: 'the preflight log did not open at its last line',
+    })
+    .toBe(true)
 
   const confirm = page.locator('.run-button-money')
   await expect(confirm).toContainText('$0.42')
@@ -1460,6 +1534,26 @@ test('a live claim on these cards blocks the confirm rather than racing it', asy
   /* AND THE COUNT IS ON THE LINE, because two cards is a double-click and four hundred is a
      different mistake — which is the figure D174 put on the row for exactly this reason. */
   await expect(quote).toContainText('3 cards')
+})
+
+test('a read that is only starting is not called paid for, and names no release', async ({ page }) => {
+  await open(page, {
+    claimed: {
+      cards: 3,
+      receipts: [],
+      runs: ['2026-08-24-box9-01'],
+      sentence: '3 of these cards are in a read that is starting',
+    },
+  })
+  await atReading(page)
+  await checkCost(page)
+  const quote = page.locator('.run-quote')
+  await expect(quote).toContainText('3 cards in a read that is starting')
+  /* The title counts the cards, so the body does not count them again. */
+  await expect(quote).toContainText('Watch that run.')
+  await expect(quote).not.toContainText('of these cards')
+  await expect(quote).not.toContainText('already being paid for')
+  await expect(quote).not.toContainText('release')
 })
 
 // ------------------------------------------------------------------------- the free steps
@@ -1836,6 +1930,352 @@ test('a box the send could not start is named, not swallowed', async ({ page }) 
   const note = page.locator('.runs-composer')
   await expect(note).toContainText('did not start')
   await expect(note).toContainText('spawn_failed')
+})
+
+// ------------------------------------------------------ a paid read that was cut off can be finished here
+
+const CUT_OFF = { phase: 'identify', collected: false, batch_ids: ['msgbatch_x'], live: false, pid: null, usage: {} }
+
+for (const [left, said] of [
+  [1, '1 card of this run was not read and went back to waiting.'],
+  [3, '3 cards of this run were not read and went back to waiting.'],
+] as const) test(`a run sent and not collected offers Collect, which never presses a new read, ${left} left unread`, async ({ page }) => {
+  const wire = await open(page, { runs: [runRow(CUT_OFF)], detail: CUT_OFF })
+  const asked: string[] = []
+  await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) => {
+    asked.push(route.request().method())
+    const run = runRow().run
+    const child = { run, path: `/tmp/runs/${run}`, pid: 999, selection: {}, scope: null, cards: 2, argv: [] }
+    return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ started: [child], failed: [] }) })
+  })
+  /* The collect saves 1 answer and gives the other cards back with none. */
+  await liveDetail(page, () =>
+    asked.length === 0 ? CUT_OFF : { collected: true, phase: 'join', saved_answers: 1, left_waiting: left },
+  )
+  await openRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  const collect = panel.getByRole('button', { name: /^Collect/ })
+  await expect(collect).toBeVisible()
+  await collect.click()
+  await expect.poll(() => asked, { message: 'Collect asks for this run to be collected' }).toEqual(['POST'])
+  expect(wire.filter((row) => row.path === '/pipeline/identify' && row.method === 'POST')).toEqual([])
+  await expect(
+    panel.getByText(`The answers for 1 card are saved. Nothing new was sent. ${said}`).filter({ visible: true }),
+  ).toHaveCount(1)
+  await page.reload()
+  await openRun(page)
+  const step = await identifyStep(page)
+  await expect(step.getByText(said, { exact: true }).filter({ visible: true })).toHaveCount(1)
+})
+
+for (const [name, state] of [
+  ['still running', { ...CUT_OFF, phase: 'identifying', live: true, pid: 999 }],
+  ['already collected', { phase: 'join', collected: true }],
+  ['never given a batch', { ...CUT_OFF, phase: 'ready', batch_ids: [] }],
+] as const) {
+  test(`a run ${name} offers no Collect`, async ({ page }) => {
+    await open(page, { runs: [runRow(state)], detail: state })
+    await openRun(page)
+    await expect(page.locator('.runs-detail-panel')).toBeVisible()
+    await expect(page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })).toHaveCount(0)
+  })
+}
+
+test('a press that died before sending reads failed, never waiting', async ({ page }) => {
+  const why = 'No key is set on this Mac.'
+  const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {} }
+  await open(page, { runs: [runRow(died)], detail: died })
+  const row = page.locator('.run-row').first()
+  await expect(row).toContainText(/failed/i)
+  await expect(row).not.toContainText(/pending|unknown|matching/i)
+  await openRun(page)
+  await expect(page.locator('.runs-detail-panel')).toContainText(why)
+})
+
+/* Every state a sent, unfinished run draws. `collect` is what its one button does there. */
+const WAITING = { ...CUT_OFF, batched: 2, unsent: 0, answers_pending: true, collectable: true }
+for (const state of [
+  {
+    name: 'held',
+    over: { collectable: false, unconfirmed: 1, answers_pending: false },
+    says: /then release the claim above and collect here to finish this run\. If the batch is there, do not identify this card again\./,
+    collect: 'hidden',
+  },
+  {
+    name: 'offer',
+    over: { batched: 1, unsent: 1, billed_waiting: 1 },
+    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply, so it may be billed\. Collecting sends nothing new and costs nothing more, so those 2 go back to waiting\./,
+    collect: 'ready',
+  },
+  { name: 'finish', over: { answers_pending: false }, says: /Collect Answers finishes this run/, collect: 'ready' },
+  { name: 'stopped', over: { collect_stopped: true }, says: /Collecting stopped before the answers were saved/, collect: 'ready' },
+  {
+    name: 'long',
+    over: { phase: 'identifying', live: true, pid: 999, collecting_since: '2000-01-01T00:00:00+00:00' },
+    says: /Still waiting after/,
+    collect: 'busy',
+  },
+  {
+    name: 'offer with a released unconfirmed card',
+    over: { unconfirmed: 1, claim_held: false },
+    says: /costs nothing more\. The send for 1 card was not confirmed\. It is waiting again and may be billed\./,
+    collect: 'ready',
+  },
+  {
+    name: 'offer with an unconfirmed card still held',
+    over: { unconfirmed: 3, claim_held: true },
+    says: /costs nothing more\. The send for 3 cards was not confirmed, so they may be billed too\./,
+    collect: 'ready',
+  },
+  {
+    name: 'finish with three released cards',
+    over: { answers_pending: false, unconfirmed: 3, claim_held: false },
+    says: /Collect Answers finishes this run\. .*The send for 3 cards was not confirmed\. They are waiting again and may be billed\./,
+    collect: 'ready',
+  },
+  {
+    name: 'stopped with a released card',
+    over: { collect_stopped: true, unconfirmed: 1, claim_held: false },
+    says: /Press Collect Answers again\. The send for 1 card was not confirmed\. It is waiting again and may be billed\./,
+    collect: 'ready',
+  },
+  {
+    name: 'expired with cards held',
+    over: { answers_expired: true, claim_held: true },
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. Release them above, then identify them again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with nothing held',
+    over: { answers_expired: true, claim_held: false },
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. Identify them again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'expired with one card held',
+    over: { answers_expired: true, batched: 1, claim_held: true },
+    says: /^This card was sent more than 29 days ago, and its answer is no longer kept\. Release it above, then identify it again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with one card and nothing held',
+    over: { answers_expired: true, batched: 1, claim_held: false },
+    says: /^This card was sent more than 29 days ago, and its answer is no longer kept\. Identify it again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'no card list with cards held',
+    over: { no_card_list: true, claim_held: true, collectable: false },
+    says: /^This run did not record which cards it sent, so its answers cannot be collected here\. Release them above, then identify them again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'no card list with nothing held',
+    over: { no_card_list: true, claim_held: false, collectable: false },
+    says: /^This run did not record which cards it sent, so its answers cannot be collected here\. Identify them again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  /* An answer already saved stays saved in what an ended run says, and only the cards with none are named. */
+  {
+    name: 'expired with saved answers and an unconfirmed send held',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unconfirmed: 3, claim_held: true, collectable: false },
+    says: /^The answers for 5 cards are saved\. The send for 3 cards was not confirmed\. Answers are kept for 29 days, so none can be collected for them now\. Release them above, then identify those 3 again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with saved answers and an unconfirmed send released',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unconfirmed: 3, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\. The send for 3 cards was not confirmed\. Answers are kept for 29 days, so none can be collected for them now\. Identify those 3 again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'expired with one batch saved and another never collected',
+    over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 3 }, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\. 3 cards were sent more than 29 days ago, and their answers are no longer kept\. Identify those 3 again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'no card list with one answer saved and one out',
+    over: { no_card_list: true, answers_pending: true, saved_answers: 1, counts: { cards_read: 1, cards_out: 1 }, claim_held: true, collectable: false },
+    says: /^The answer for 1 card is saved\. 1 card was sent, and its answer cannot be collected here\. Release it above, then identify that card again\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with saved answers and a card never sent',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unsent: 1, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\. 1 card was never sent\. Identify that card\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'expired with every answer saved',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, claim_held: false, collectable: false },
+    says: /^The answers for 5 cards are saved\.$/,
+    collect: 'hidden',
+    again: 'none',
+  },
+  { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
+] as const) {
+  test(`a sent run in the ${state.name} state says what became of it`, async ({ page }) => {
+    const fields = { ...WAITING, ...state.over }
+    await open(page, { runs: [runRow(fields)], detail: fields })
+    await openRun(page)
+    const panel = page.locator('.runs-detail-panel')
+    await expect(panel.getByText(state.says).filter({ visible: true })).toHaveCount(1)
+    const collect = panel.getByRole('button', { name: /^Collect/ })
+    if (state.collect === 'hidden') await expect(collect).toHaveCount(0)
+    else if (state.collect === 'busy') await expect(collect).toBeDisabled()
+    else await expect(collect).toBeEnabled()
+    if (!('again' in state)) return
+    const again = panel.getByRole('button', { name: 'Identify Again' })
+    if (state.again === 'none') {
+      await expect(again).toHaveCount(0)
+    } else if (state.again === 'disabled') {
+      await expect(again).toBeDisabled()
+    } else {
+      await expect(panel.getByText(/Release (it|them) above/).filter({ visible: true })).toHaveCount(0)
+      await again.click()
+      await expect(page.locator('.runs-composer')).toBeVisible()
+    }
+  })
+}
+
+/** Answers the open run's read with whatever `fields` returns at that moment. */
+async function liveDetail(page: Page, fields: () => Record<string, unknown> | Promise<Record<string, unknown>>) {
+  await page.route(/\/pipeline\/runs\/[^/]+$/, async (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...runRow(), console: '', files: [], manifest: {}, ...(await fields()) }),
+    }),
+  )
+}
+
+test('a read started on the Mac is watched until it ends, with no press', async ({ page }) => {
+  const busy = { ...WAITING, collectable: false, read_elsewhere: true }
+  await open(page, { runs: [runRow(busy)], detail: busy })
+  let reads = 0
+  await liveDetail(page, () => (++reads > 1 ? WAITING : busy))
+  await openRun(page)
+  await expect(page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })).toBeVisible({ timeout: 15_000 })
+})
+
+test('releasing a held claim brings up Collect Answers with no reload', async ({ page }) => {
+  const held = { ...WAITING, collectable: false, unconfirmed: 1, answers_pending: false }
+  await open(page, { runs: [runRow(held)], claims: [claimRow({ run: runRow().run, cards: 1, holder_alive: false })] })
+  let released = false
+  await liveDetail(page, () => (released ? { ...held, collectable: true } : held))
+  await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => {
+    released = true
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ receipt: 'sub-one', run: runRow().run, released: true, cards: 1, claims: [] }),
+    })
+  })
+  await openRun(page)
+  const collect = page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })
+  await expect(page.locator('.runs-detail-panel').getByText(/then release the claim above/).filter({ visible: true })).toHaveCount(1)
+  await expect(collect).toHaveCount(0)
+  await page.locator('.claims').getByRole('button', { name: /^Release 1 card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+  await expect(collect).toBeVisible()
+})
+
+const UNSURE = 'The send was not confirmed. Check the Anthropic console for the batch. If it is not there, '
+
+for (const at of [
+  {
+    name: 'while a claim holds the cards',
+    held: true,
+    cards: 2,
+    says: `${UNSURE}release these cards above, then press Identify Again. If it is there, do not identify these cards again.`,
+  },
+  {
+    name: 'while a claim holds one card',
+    held: true,
+    cards: 1,
+    says: `${UNSURE}release this card above, then press Identify Again. If it is there, do not identify this card again.`,
+  },
+  {
+    name: 'once no claim holds one card',
+    held: false,
+    cards: 1,
+    says: `${UNSURE}press Identify Again. If it is there, do not identify this card again.`,
+  },
+]) {
+  test(`an unconfirmed send draws the Identify Again button that its sentence names, ${at.name}`, async ({ page }) => {
+    const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: at.cards, claim_held: at.held, usage: {} }
+    await open(page, { runs: [runRow(unsure)], detail: unsure })
+    await openRun(page)
+    const panel = page.locator('.runs-detail-panel')
+    await expect(panel.getByText(at.says, { exact: true }).filter({ visible: true })).toHaveCount(1)
+    const again = panel.getByRole('button', { name: 'Identify Again' })
+    if (at.held) {
+      await expect(again).toBeDisabled()
+    } else {
+      await again.click()
+      await expect(page.locator('.runs-composer')).toBeVisible()
+    }
+  })
+}
+
+test('a send still going on the Mac is not called unconfirmed, and Identify Again waits', async ({ page }) => {
+  const busy = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: 2, claim_held: true, read_elsewhere: true, usage: {} }
+  await open(page, { runs: [runRow(busy)], detail: busy })
+  await openRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  const step = await identifyStep(page)
+  await expect.soft(step.locator('.runs-step-summary')).toHaveText('Being read on the Mac')
+  await expect.soft(panel.getByText(/A read started on the Mac itself is still going/).filter({ visible: true })).toHaveCount(1)
+  await expect.soft(panel.getByText(/The send was not confirmed/).filter({ visible: true })).toHaveCount(0)
+  await expect.soft(panel.getByRole('button', { name: 'Identify Again' })).toBeDisabled()
+})
+
+for (const at of [
+  { cards: 1, saved: 1, row: '1 card', during: 'Its card stays', after: 'this card is' },
+  { cards: 3, saved: 2, row: '3 cards', during: 'Its cards stay', after: 'these cards are' },
+]) test(`the Collected row counts the answers saved, not the cards claimed, ${at.row} claimed`, async ({ page }) => {
+  const claim = { ...claimRow({ run: runRow().run, cards: at.cards, holder_alive: true }), collecting: true }
+  await open(page, { claims: [claim] })
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await liveDetail(page, async () => {
+    await held
+    return { collected: true, phase: 'join', saved_answers: at.saved }
+  })
+  const row = page.locator('.claims-row')
+  const notice = page.locator('.claims .bn-notice')
+  await expect(row).toContainText(at.row)
+  await expect.soft(notice).toContainText(`This send is being collected. ${at.during} held until collecting is done.`)
+  const places = /3\/[123]\b/
+  await expect(row, 'a send that is still held lists its places').toContainText(places)
+  await page.route(/\/pipeline\/submissions$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ claims: [], counts: { claims: 0, keys: 0, stale: 0 } }),
+    }),
+  )
+  /* The claims poll is eight seconds apart. */
+  await expect(row).toContainText('Collected', { timeout: 20_000 })
+  await expect.soft(notice).toContainText(`Collecting is done, so ${at.after} no longer held.`)
+  await expect(row, 'no count is shown before the saved count is read').not.toContainText(/\d+ cards?\b/)
+  /* A claim can hold places that got no answer, so a collected row names none. */
+  await expect(row).not.toContainText(places)
+  answer()
+  await expect(row).toContainText(`${at.saved} card`)
+  await expect(row).not.toContainText(places)
 })
 
 // ------------------------------------------------------ no spend notice, no threshold setting
@@ -2531,11 +2971,13 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
 }) => {
   /* THE STEP THAT MAKES THE PRESS REAL, and the one an operator cannot guess. `#/inventory`'s
      Manage box → Rarity rewrites a whole box's claim and its capture sidecars, and on its own
-     it changes NOTHING here: `cli/resolve.py` reads the claim off the RUN record with no store
-     fallback, so a join over the old run reads the old claim. The re-identify is what rewrites
-     it, and it is free — the cache is keyed on the photograph and the claim never reaches the
-     model. Without this sentence the operator corrects the box, re-joins, sees the same 141
-     questions, and concludes the correction did not work. */
+     it changes nothing on this run: the run's rows and queue are what the last Join wrote. A
+     Join reads each card's claims as the card makes them now (`current_claims` in
+     `cli/resolve.py`), so pressing Join again is enough, and it is free. A correction drops the
+     SKU a join bound (`server/capture_server.py` `_unbind_join_match`), but not one a person
+     chose, nor one whose copy may be at TCGplayer, and the sentence says so. Without this
+     sentence the operator corrects the box, sees the same questions, and concludes the
+     correction did not work. */
   await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
   await openRun(page)
 
@@ -2544,19 +2986,26 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
   await expect(page.locator('.runs-correction')).toHaveCount(0)
   const head = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head')
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
-  await expect(page.getByText('Fixed a rarity on Inventory? Identify and match again.')).toBeVisible()
+  await expect(
+    page.getByText(
+      'Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not change.',
+    ),
+  ).toBeVisible()
 })
 
-test('and it is not drawn on a run that has never been joined', async ({ page }) => {
-  /* The note is about a queue this run produced. A run with no join has no queue, so the
-     sentence would be advice about nothing — which is how standing advice becomes furniture. */
-  await open(page)
-  await openRun(page)
-  /* The figures block is the sibling under the same `joined` test, so asserting it is absent
-     too keeps this from passing merely because the fold never opened. */
-  await expect(page.locator('.runs-figures')).toHaveCount(0)
-  await expect(page.locator('.runs-correction')).toHaveCount(0)
-})
+for (const phase of ['failed', 'ready', 'identify']) {
+  test(`and it is not drawn on a run that has never been joined, in the ${phase} phase`, async ({ page }) => {
+    /* The note is about a queue this run produced. A run with no saved answers has none, so the
+       sentence would be advice about nothing, which is how standing advice becomes furniture. */
+    const unread = { phase, collected: false, batch_ids: phase === 'identify' ? ['msgbatch_x'] : [], usage: {} }
+    await open(page, { runs: [runRow(unread)], detail: unread })
+    await openRun(page)
+    const head = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head')
+    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+    await expect(head).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByText(/Fixed a rarity or a finish on Inventory/)).toHaveCount(0)
+  })
+}
 
 /* ===================== THE EXPORT IS THE GAME'S, AND THE PRESS MAY NOT LIE ABOUT IT
    (D166)
@@ -3016,6 +3465,7 @@ function claimRow(
     capture_dir: string | null
     holder_alive: boolean
     nothing_bought: boolean
+    collectable: boolean
   }> = {},
 ) {
   return {
@@ -3067,6 +3517,9 @@ test('a send whose holder is gone keeps its cards, says so, and offers the way o
   /* A send with no confirmed reply is settled in the console, not here. */
   await expect(panel.locator('.bn-notice')).toContainText('Look in the Anthropic console before a release')
   await expect(panel.getByRole('button', { name: /^Release 3 cards/ })).toBeVisible()
+  /* A send that the card calls ended is not a live one, and it has no finish to wait for. */
+  await expect.soft(panel).not.toContainText(/live send/i)
+  await expect.soft(panel).not.toContainText('Clears when the run finishes')
 })
 
 test('a claim with no send says a release is safe, in singular words for one card', async ({ page }) => {
@@ -3082,14 +3535,20 @@ test('a claim with no send says a release is safe, in singular words for one car
   const notice = panel.locator('.bn-notice')
   await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
   await expect.soft(notice).not.toContainText('billed')
+  await expect.soft(notice).not.toContainText('Collect')
   await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask, 'Release acts on one click with no question').toBeVisible()
+  /* Nothing was bought for this claim, so the question names no bill. */
+  await expect.soft(ask).not.toContainText(/billed/i)
+  await ask.getByRole('button', { name: /^Release/ }).click()
   await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
 })
 
 test('with both kinds of claim stuck, the notice and the row say which one is safe', async ({ page }) => {
   await open(page, {
     claims: [
-      claimRow({ receipt: 'sub-unsent', run: '2026-09-12-box3-01', cards: 3, holder_alive: false, nothing_bought: true }),
+      claimRow({ receipt: 'sub-unsent', run: '2026-09-12-box3-01', cards: 3, holder_alive: false, nothing_bought: true, collectable: true }),
       claimRow({ receipt: 'sub-unsure', run: '2026-09-12-box7-01', cards: 1, holder_alive: false, nothing_bought: false }),
     ],
   })
@@ -3097,6 +3556,8 @@ test('with both kinds of claim stuck, the notice and the row say which one is sa
   const notice = panel.locator('.bn-notice')
   await expect.soft(notice).toContainText('1 card may have already been billed')
   await expect.soft(notice).toContainText('Nothing was bought for the other 3 cards, so releasing them is safe.')
+  /* The other send has nothing to collect, so the warning speaks of the run that offers it alone. */
+  await expect.soft(notice).toContainText("If a run offers Collect Answers, press it before you release that run's cards.")
   await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box3-01' })).toContainText('nothing bought')
   await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box7-01' })).not.toContainText('nothing bought')
 })
@@ -3166,11 +3627,30 @@ test('the release names its receipt and confirms, and the page does not move und
   await panel.getByRole('button', { name: /^Release 3 cards/ }).scrollIntoViewIfNeeded()
   await settled()
 
+  /* IT ASKS FIRST, because a release can buy the same cards again. One press writes nothing, and
+     Cancel writes nothing. */
+  const releases = () => wire.filter((call) => call.path.endsWith('/release'))
+  const ask = page.getByRole('alertdialog')
+  await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await expect(ask, 'Release acts on one click with no question').toBeVisible()
+  expect(releases(), 'the release was sent before the person answered').toHaveLength(0)
+  await expect(ask, 'the question does not say the cards can be bought again').toContainText(/again/i)
+  await expect(ask, 'the question does not say that it can cost money').toContainText(
+    /\b(pay|paid|bill|billed|cost|costs|buy|buys|bought|money)\b/i,
+  )
+  await expect(ask).not.toContainText(/\bsafe\b/i)
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(releases(), 'Cancel sent the release').toHaveLength(0)
+  await settled()
+
   const beforePanel = await panelHeight()
   const beforeShape = await pageShape()
   const beforeRows = await rowCount()
 
   await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await ask.getByRole('button', { name: /^Release/ }).click()
+  await expect(ask).toHaveCount(0)
 
   /* THE CONTROL BECOMES ITS OWN RESULT, IN THE SLOT IT STOOD IN (D57). */
   await expect(panel.getByText('Released 3 cards')).toBeVisible()
@@ -3193,6 +3673,17 @@ test('the release names its receipt and confirms, and the page does not move und
   expect(release.map((call) => [call.path, call.body])).toEqual([
     ['/pipeline/submissions/sub-dead-1/release', { confirm: true }],
   ])
+
+  /* A SECOND ENTER CLOSES NOTHING. The Release button that asked is gone, so the focus goes back to the Runs sheet that
+     holds the panel, and never to its Close. */
+  const sheet = page.locator('.review-runs-sheet')
+  const close = sheet.getByRole('button', { name: 'Close', exact: true })
+  await expect(close).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus went nowhere').toBe(true)
+  await expect.soft(close, 'after the release the focus stands on the Runs sheet’s Close').not.toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  await expect(page.locator('.review-runs-sheet:not([data-leaving])'), 'a second Enter after the release closed the Runs sheet').toHaveCount(1)
 })
 
 /* THE OFFLINE BANNER LIES FOR UP TO FIFTEEN SECONDS, AND THE FIX IS NOT IN THE BANNER (D207).
@@ -3262,14 +3753,113 @@ test('a failed poll elsewhere flips the offline banner before the next status ch
  * asserted by its OWN words, never by a substring of a stub's `log`/`reason` value.
  */
 
-async function rescueStub(page: Page, wire: Wire[], answers: unknown[]): Promise<void> {
+/** A request that fails: `lost` is a reply that never arrives, a number is the server's error status. */
+type Fault = { readonly fault: 'lost' | number }
+
+async function answerFault(route: Route, { fault }: Fault): Promise<void> {
+  if (fault === 'lost') return route.abort('connectionreset')
+  await route.fulfill({
+    status: fault,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: { code: fault < 500 ? 'run_busy' : 'internal', message: 'The server said no.' } }),
+  })
+}
+
+async function rescueStub(page: Page, wire: Wire[], answers: unknown[], holdWrite?: Promise<void>): Promise<void> {
   let call = 0
   await page.route(/\/pipeline\/runs\/[^/]+\/rescue$/, async (route) => {
     const body = route.request().postDataJSON()
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body })
     const answer = answers[Math.min(call, answers.length - 1)]
     call += 1
+    if (holdWrite !== undefined && (body as { write?: boolean }).write === true) await holdWrite
+    if (typeof answer === 'object' && answer !== null && 'fault' in answer) return answerFault(route, answer as Fault)
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
+  })
+}
+
+/** What a free check of the deleted drawer's run answers when two of its cards are in Box 3. */
+const RESCUE_CHECK = {
+  ok: true,
+  exit_code: 0,
+  wrote: false,
+  run: '2026-08-24-box9-01',
+  reason: null,
+  counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+  destination: { box: 3, box_name: 'RB Epics' },
+  already_rescued: null,
+  new_run: null,
+  log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+}
+
+/* WHAT THE SHEET SAYS AFTER A WRITE THAT FAILED. A refusal wrote nothing. A lost reply or a 500 may have
+   written, so the sheet does not say that nothing was, and a second press finds the run. */
+for (const failed of [
+  { how: 'a lost reply', fault: 'lost' as const, mayHaveWritten: true },
+  { how: 'a 500', fault: 500, mayHaveWritten: true },
+  { how: 'a 409', fault: 409, mayHaveWritten: false },
+]) {
+  test(`rebind: after ${failed.how}, the notice says only what is known about the write`, async ({ page }) => {
+    const wire: Wire[] = []
+    await open(page, { detail: { box_former: true, box_bid: 1 } })
+    await rescueStub(page, wire, [RESCUE_CHECK, { fault: failed.fault }, { ...RESCUE_CHECK, already_rescued: 'box3-rescue-01' }])
+    await openRun(page)
+    await page.getByRole('button', { name: 'Rebind' }).click()
+
+    const sheet = page.locator('.rescue-sheet')
+    const rebind = sheet.getByRole('button', { name: 'Rebind these cards' })
+    await rebind.click()
+    const notice = sheet.locator('.bn-notice')
+    if (!failed.mayHaveWritten) {
+      await expect(notice, 'a refused write is not said to have written nothing').toContainText(
+        'The rebind did not run, and nothing was written',
+      )
+      return
+    }
+    await expect(notice).toBeVisible()
+    await expect.soft(notice, 'a write with no answer is said to have written nothing').not.toContainText('nothing was written')
+    await expect.soft(notice).toContainText('The store did not confirm the rebind')
+    await rebind.click()
+    await expect(sheet.getByText(/Already rebound —/), 'the second press does not find the run that was written').toBeVisible()
+  })
+}
+
+/* The free check writes nothing and knows nothing of an earlier rebind, which may have landed. */
+test('rebind: a check that fails says the check did not run, and nothing about a rebind', async ({ page }) => {
+  const wire: Wire[] = []
+  await open(page, { detail: { box_former: true, box_bid: 1 } })
+  await rescueStub(page, wire, [{ fault: 500 }])
+  await openRun(page)
+  await page.getByRole('button', { name: 'Rebind' }).click()
+
+  const notice = page.locator('.rescue-sheet .bn-notice')
+  await expect(notice).toBeVisible()
+  await expect.soft(notice, 'a failed check speaks of a rebind that did not run').not.toContainText(/rebind did not run|nothing was written/)
+  await expect(notice).toContainText('The check did not run')
+})
+
+/* THE SAME FOR A RELEASE: only a refusal says that the claim was not released. */
+for (const failed of [
+  { how: 'a lost reply', fault: 'lost' as const, mayHaveReleased: true },
+  { how: 'a 500', fault: 500, mayHaveReleased: true },
+  { how: 'a 409', fault: 409, mayHaveReleased: false },
+]) {
+  test(`release: after ${failed.how}, the toast says only what is known about the claim`, async ({ page }) => {
+    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
+    await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => answerFault(route, { fault: failed.fault }))
+    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+
+    const said = page.locator('.bn-toast')
+    if (!failed.mayHaveReleased) {
+      await expect(said, 'a refused release is not said to be refused').toContainText('That claim was not released')
+      return
+    }
+    await expect(said).toBeVisible()
+    await expect.soft(said, 'a release with no answer is said not to have happened').not.toContainText(
+      /was not released|nothing was written/,
+    )
+    await expect(said).toContainText('The store did not confirm the release')
   })
 }
 
@@ -3321,40 +3911,59 @@ test('rebind: the sheet previews on open, and Apply is absent until it answers',
 
 test('rebind: the write lands a receipt with a way back to the new run, never console', async ({ page }) => {
   const wire: Wire[] = []
+  let answer = () => {}
+  const held = new Promise<void>((done) => {
+    answer = done
+  })
   await open(page, { detail: { box_former: true, box_bid: 1 } })
-  await rescueStub(page, wire, [
-    {
-      ok: true,
-      exit_code: 0,
-      wrote: false,
-      run: '2026-08-24-box9-01',
-      reason: null,
-      counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
-      destination: { box: 3, box_name: 'RB Epics' },
-      already_rescued: null,
-      new_run: null,
-      log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
-    },
-    {
-      ok: true,
-      exit_code: 0,
-      wrote: true,
-      run: '2026-08-24-box9-01',
-      reason: null,
-      counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
-      destination: { box: 3, box_name: 'RB Epics' },
-      already_rescued: null,
-      new_run: 'box3-rescue-01',
-      log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
-    },
-  ])
+  await rescueStub(
+    page,
+    wire,
+    [
+      {
+        ok: true,
+        exit_code: 0,
+        wrote: false,
+        run: '2026-08-24-box9-01',
+        reason: null,
+        counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+        destination: { box: 3, box_name: 'RB Epics' },
+        already_rescued: null,
+        new_run: null,
+        log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+      },
+      {
+        ok: true,
+        exit_code: 0,
+        wrote: true,
+        run: '2026-08-24-box9-01',
+        reason: null,
+        counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+        destination: { box: 3, box_name: 'RB Epics' },
+        already_rescued: null,
+        new_run: 'box3-rescue-01',
+        log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+      },
+    ],
+    held,
+  )
   await openRun(page)
   await page.getByRole('button', { name: 'Rebind' }).click()
 
   const sheet = page.locator('.rescue-sheet')
-  await sheet.getByRole('button', { name: 'Rebind these cards' }).click()
+  const rebind = sheet.getByRole('button', { name: 'Rebind these cards' })
+  const sentWrites = () =>
+    wire.filter((call) => call.path.endsWith('/rescue') && (call.body as { write?: boolean }).write === true)
+  await rebind.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => sentWrites().length, 'the first Enter sends the write').toBe(1)
+  await expect(rebind, 'the button keeps the focus while the write is out').toBeFocused()
+  /* THE SECOND ENTER, with the first write still unanswered. */
+  await page.keyboard.press('Enter')
+  answer()
   await expect(sheet.getByText(/rebound into/)).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Open the new run' })).toBeVisible()
+  expect(sentWrites(), 'a second Enter while the write is out sends no second write').toHaveLength(1)
 
   const writes = wire.filter((call) => call.path.endsWith('/rescue'))
   expect(writes.map((call) => call.body)).toEqual([{ write: false }, { write: true }])
@@ -3396,6 +4005,26 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
   await notice.getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => matchPosts(wire).length).toBe(1)
   expect(matchPosts(wire)[0]?.body).toEqual({ retry: true })
+})
+
+test('a Try again on a stopped match counts as a match that is out, on Home too', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  /* Home's own reads; `open` registers after it, so the run routes stay this file's. */
+  await stubStore(page)
+  const { wire } = await openStoppedMatch(page, {
+    match: async () => {
+      await held
+      return { ran: true, ok: true, summary: runRow({ phase: 'emit' }) }
+    },
+  })
+  await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the Try again reached the server').toBe(1)
+  await page.evaluate(() => (window.location.hash = '#/'))
+  const note = page.locator('a.home-stage[href="#/pricing"] .home-stage-note')
+  await expect(note, 'Home does not count the Try again as a match that is out').toHaveText('matching cards…')
+  release()
+  await expect(note).not.toHaveText('matching cards…')
 })
 
 /* ---------------------------------------- the open run after Try again on a stopped match
@@ -3463,7 +4092,9 @@ test('a Start from the composer that the server fails with a 5xx re-reads the ru
   const wire = await open(page, { startFailure: { status: 503, code: 'store_unavailable' } })
   const sent = recordSent(page)
   await atReading(page)
+  const quoted = page.waitForResponse(/\/pipeline\/preflight$/)
   await checkCost(page)
+  const quote = (await (await quoted).json()) as Record<string, unknown>
   await page.locator('.run-button-money').click()
   await expect.poll(() => wire.filter((row) => row.path === '/pipeline/identify' && (row.body as { confirm?: unknown }).confirm === true).length, {
     message: 'the Start reached the server',
@@ -3471,6 +4102,21 @@ test('a Start from the composer that the server fails with a 5xx re-reads the ru
   await expect.poll(() => readAfterPost(sent, '/pipeline/identify', '/pipeline/runs'), {
     message: 'the Start that failed with a 5xx is followed by a read of the runs list: no GET /pipeline/runs reached the server after it',
   }).toBe(true)
+
+  /* The reply was lost, so the screen does not say that nothing was paid for, and the way on is a new check. */
+  const composer = page.locator('.runs-composer')
+  await expect(composer.getByText('The cards may have been sent and billed.').filter({ visible: true })).toHaveCount(1)
+  const claimed = {
+    cards: 3,
+    receipts: ['sub-7f3a'],
+    runs: ['2026-08-24-box9-01'],
+    sentence: 'Run 2026-08-24-box9-01 is already paying to read 3 of these cards',
+  }
+  await page.route(/\/pipeline\/preflight$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...quote, claimed }) }),
+  )
+  await composer.getByRole('button', { name: 'Check Cost Again' }).click()
+  await expect(page.locator('.run-quote')).toContainText('3 cards already being paid for')
 })
 
 test('a refused Start from the composer re-reads the runs list', async ({ page }) => {
@@ -4246,13 +4892,14 @@ function secondLookRows(count: number) {
 }
 
 /** A joined run's counts with the join's own second-look figures. Omit `look` for a join that wrote none. */
-function joinedCounts(look?: { held: number; main: number; parked: number }) {
+function joinedCounts(look?: { held: number; main: number; parked: number; out?: number }) {
   return {
     cards_in: 30,
     skus: 20,
     queued_main: 1,
     queued_parked: 0,
     ...(look ? { second_look_held: look.held, second_look_main: look.main, second_look_parked: look.parked } : {}),
+    ...(look?.out ? { paid_read_out: look.out } : {}),
   }
 }
 
@@ -4312,17 +4959,17 @@ test('a joined free run with parked cards says so: to review, under the threshol
   )
 })
 
-test('a joined free run settles what neither queue holds: second-look total less held, main and parked', async ({ page }) => {
+test('a joined free run settles what neither queue holds: second-look total less held, main, parked and unanswered', async ({ page }) => {
   await open(page, {
     detail: {
       joined: true,
-      counts: joinedCounts({ held: 2, main: 1, parked: 1 }),
+      counts: joinedCounts({ held: 2, main: 1, parked: 1, out: 1 }),
       manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(6) },
     },
   })
   await openFreeRun(page)
   await expect(page.locator('.runs-detail-panel')).toContainText(
-    'Matched 30 cards free. 6 cards got a second look from the paid read: 3 to review, 1 under the threshold, 2 settled.',
+    'Matched 30 cards free. 6 cards got a second look from the paid read: 3 to review, 1 under the threshold, 1 settled, 1 with no answer yet.',
   )
 })
 

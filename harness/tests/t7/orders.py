@@ -3058,6 +3058,27 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
         )
 
     with isolated_home():
+        # The whole-order press for a refund names a fully filled line beside an open one.
+        capture_server.do_order_ingest(paste("R-3", line("kept"), line("open")))
+        capture_server.do_order_fill({
+            "source": "TCGplayer", "number": "R-3", "sku": "kept",
+            "count": 1, "reason": order_store.FILL_SOLD_SEPARATELY,
+        })
+        both = [{"source": "TCGplayer", "number": "R-3", "sku": sku} for sku in ("kept", "open")]
+        answers(
+            checks,
+            lambda: capture_server.do_order_close({"lines": both, "reason": "order_not_shipping"}),
+            "the close route takes the reason of a whole order that is not going out",
+        )
+        checks.equal(
+            reasons("R-3"),
+            {"kept": "order_not_shipping", "open": "order_not_shipping"},
+            "and stores it on the fully filled line as on the open one",
+        )
+        undo(both)
+        checks.equal(reasons("R-3"), {"kept": None, "open": None}, "and its Undo reopens both")
+
+    with isolated_home():
         # More than one close press takes (200), every tenth with two lines.
         for first in (0, 125):
             capture_server.do_order_ingest({"orders": [
@@ -3071,6 +3092,43 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             len(Store().read().ledger.unfulfilled()),
             250,
             "UNDO REOPENS EXACTLY WHAT THE PRESS CLOSED, HOWEVER MANY",
+        )
+
+    with isolated_home():
+        capture_server.do_order_ingest(paste("G-1", line("sku-stays"), line("sku-gone")))
+        pressed = capture_server.do_order_close({
+            "orders": [{"source": "TCGplayer", "number": "G-1"}],
+            "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
+        })
+        # A later fetch of the same order no longer carries one of the two lines.
+        capture_server.do_order_ingest(paste("G-1", line("sku-stays")))
+        answer = answers(
+            checks,
+            lambda: capture_server.do_order_close({"lines": pressed["closed"], "undo": True}),
+            "an Undo is not refused whole when one of its lines has left the order",
+        )
+        if answer is not None:
+            key = order_store.order_key("TCGplayer", "G-1")
+            checks.ok(
+                not Store().read().ledger.recorded(key, "sku-stays").closed,
+                "and the line the order still holds is open again",
+            )
+            checks.ok(
+                "sku-gone" in json.dumps(answer),
+                "and the answer names the line it could not reopen",
+                f"got {answer!r}",
+            )
+        refusal(
+            checks,
+            lambda: capture_server.do_order_close({
+                "lines": [
+                    {"source": "TCGplayer", "number": "G-1", "sku": sku}
+                    for sku in ("sku-stays", "sku-gone")
+                ],
+                "reason": order_store.CLOSE_NOT_SHIPPING,
+            }),
+            "sku_not_on_order",
+            "control: a stand-down that names a line the order does not carry is still refused whole",
         )
 
 
@@ -5282,6 +5340,37 @@ def check_inventory_copies_route(checks: Checks) -> None:
             "an unrecognised field is refused by name",
         )
 
+        # --------------------------------------------------------------- `captures`
+        #
+        # The sold copies pulled for an order that is not going out are named by capture id,
+        # so they can be put back. `b1c2` is the sold copy above, `b2c1` a sold copy of the
+        # SKU not asked for, and `b3c1` a retired copy of the one that is.
+        capture_server.do_mark_sold(2, 1, {"cid": cid_at(2, 1)})
+        capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "damaged"})
+        for captures, want, why in (
+            (["b1c2"], ["1/1", "1/2"], "a sold copy named by its capture id is answered"),
+            (["nobody"], ["1/1"], "a sold copy the request does not name stays out"),
+            (["b2c1"], ["1/1"], "a named sold copy of a SKU not asked for stays out"),
+            (["b3c1"], ["1/1"], "a named retired copy stays out: only a sold one is put back"),
+        ):
+            named = answers(
+                checks,
+                lambda captures=captures: capture_server.do_inventory_copies(
+                    {"skus": ["9191486"], "captures": captures}
+                ),
+                f"POST /inventory/copies with captures {captures} answers",
+            )
+            checks.equal(sorted((named or {}).get("cards", {})), want, why)
+        for bad in ("b1c2", [1]):
+            refusal(
+                checks,
+                lambda bad=bad: capture_server.do_inventory_copies(
+                    {"skus": ["9191486"], "captures": bad}
+                ),
+                "captures_invalid",
+                f"captures sent as {bad!r} is refused rather than read as no captures",
+            )
+
 
 ORDER_PORTAL_COOKIE = "TCGAuthTicket_Production=t7-fetch-not-a-session; other=1"
 
@@ -5957,6 +6046,22 @@ def check_order_fetch_route(checks: Checks) -> None:
                 f"got {len(said)} orders, {len(set(said) & held_numbers)} of them held",
             )
 
+            # Every order is held now and none moved: the presses must not keep reading the same
+            # hundred while the other thirty are never read again and nothing says so.
+            capture_server.do_order_ingest({"orders": second["orders"]})
+            third = capture_server.do_order_fetch({"statuses": ["Ready to Ship"]})
+            capture_server.do_order_ingest({"orders": third["orders"]})
+            fourth = capture_server.do_order_fetch({"statuses": ["Ready to Ship"]})
+            every = {entry["orderNumber"] for entry in canned.window}
+            read = {row["number"] for row in third["orders"] + fourth["orders"]}
+            checks.equal(len(third["orders"]), 100, "control: a press over 130 held orders reads 100")
+            checks.ok(
+                read == every or third["remaining"] >= 30,
+                "A HELD ORDER PAST THE CAP IS READ ON THE NEXT PRESS, OR THE PRESS COUNTS IT AS "
+                "NOT READ: else the same hundred are read for ever",
+                f"two presses read {len(read)} of {len(every)}; the first says {third['remaining']} left",
+            )
+
         # ---- and a new order that did not answer is asked again, ahead of the held ones
         canned.window[:] = portal_window(["Ready to Ship"] * 102)
         later = canned.window[100:]
@@ -6275,6 +6380,59 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
                 "an outage that reads nothing names each order it asked",
             )
 
+    # A press that ends early never leaves a canceled order open in silence: the held order that
+    # moved is read, or named as not checked. It sits behind the new orders in the window.
+    for label, fault, broken in (
+        ("control, two new orders that do not answer", TimeoutError("timed out"), 2),
+        ("three new orders that do not answer", TimeoutError("timed out"), 3),
+        ("a rate limit on the first new order", 429, 1),
+    ):
+        with order_portal(portal_window(["Ready to Ship"] * 4)) as canned:
+            entries = list(canned.window)
+            held = entries[3]["orderNumber"]
+            canned.window[:] = entries[3:]
+            with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+                capture_server.do_order_ingest({"orders": press()["orders"]})
+                entries[3]["orderStatus"] = "Canceled"
+                canned.window[:] = entries
+                canned.faults = {entry["orderNumber"]: fault for entry in entries[:broken]}
+                fresh_hosts()
+                got = answers(checks, press, f"{label}: the press answers")
+                said = {row["number"]: row["status"] for row in (got or {}).get("orders", [])}
+                checks.ok(
+                    said.get(held) == "Canceled" or held in unread_of(got),
+                    f"{label}: the canceled held order is read again, or named as not checked",
+                    f"read {sorted(said)!r}, unread {sorted(unread_of(got))!r}",
+                )
+
+    # Two held orders moved and the rate limit hits the one asked first: the other is never asked,
+    # and the answer names it.
+    with order_portal(portal_window(["Ready to Ship"] * 4)) as canned:
+        entries = list(canned.window)
+        held = [entry["orderNumber"] for entry in entries[2:]]
+        canned.window[:] = entries[2:]
+        with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+            capture_server.do_order_ingest({"orders": press()["orders"]})
+            for entry in entries[2:]:
+                entry["orderStatus"] = "Canceled"
+            canned.window[:] = entries
+            canned.faults = {number: 429 for number in held}
+            canned.requests.clear()
+            fresh_hosts()
+            got = answers(checks, press, "a rate limit with two moved orders: the press answers")
+            asked = {
+                request.full_url.rsplit("/", 1)[1].split("?")[0]
+                for request in canned.requests
+                if "/orders/search" not in request.full_url
+            }
+            checks.equal(len(asked & set(held)), 1, "control: one of the two moved orders is asked")
+            never = [number for number in held if number not in asked]
+            checks.equal(
+                [unread_of(got).get(number) for number in never],
+                ["The fetch stopped before reaching it."],
+                "the moved order the early end never asked is named as not reached",
+            )
+
 
 def check_order_sync_time(checks: Checks) -> None:
     """Only an order read moves the time the live check compares with, and a sync is recorded.
@@ -6392,6 +6550,15 @@ def check_order_reads_retry_through_the_one_home(checks: Checks) -> None:
         isinstance(caught, order_transport.FetchRefusal) and len(wire.requests) == 1 and not wire.pauses,
         "a plain 500 is one request with no pause, refused as before",
         f"got {got!r} {caught!r} after {len(wire.requests)} requests, pauses {wire.pauses}",
+    )
+
+    _, caught = attempt(lambda: order_transport._check_status(429, {}, b""))
+    said = str(caught)
+    checks.ok(
+        getattr(caught, "code", None) == "order_rate_limited"
+        and "Wait a minute, then fetch again." in said and "date range" not in said,
+        "a slower-pace refusal says to wait and fetch again, and names no date range the screen cannot ask for",
+        f"got {caught!r}: {said!r}",
     )
 
 

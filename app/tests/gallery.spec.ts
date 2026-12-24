@@ -1284,3 +1284,33 @@ test('the fulfiller photograph holds the whole image, clear of the 320px floor',
   expect(Math.abs(box.w / box.h - box.nw / box.nh)).toBeLessThan(0.01)
   expect(Math.min(box.w, box.h)).toBeGreaterThanOrEqual(320)
 })
+
+test('the index lists every section the sheet draws', async ({ page }) => {
+  const sections = await page.locator('[data-kit-section]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.kitSection))
+  expect(sections.length).toBeGreaterThan(20)
+  await expect(page.locator('.kit-index-link'), `the index misses some of: ${sections.join(', ')}`).toHaveCount(sections.length)
+})
+
+test('the sample of a refused write shows its refusal, never an app fault', async ({ page }) => {
+  const specimen = page.locator('[data-specimen="SettingsGroup and SettingsOp"]')
+  await specimen.getByRole('button', { name: /Write that refuses/ }).click()
+  const notice = specimen.locator('.bn-notice')
+  await expect(notice).toBeVisible()
+  await expect(notice, 'the sample reads as a fault in the app').not.toContainText(/failed before the server|hit a problem|Reload the page/i)
+  await expect(notice).toContainText(/refused/i)
+})
+
+test('the price history card sample draws a chart when the store has never held its made-up cards', async ({ page }) => {
+  /* What the real routes answer for a SKU no card has carried. */
+  await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) =>
+    route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'sku_unknown', message: 'No card in this store has ever carried SKU GALLERY-1.' } }) }),
+  )
+  await page.route(/\/pipeline\/price-facts/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sku: 'GALLERY-1', name: null, at: null, through: null, prices: null, shelf: null, days: [], facts: {} }) }),
+  )
+  await page.locator('[data-float-row="1"] [data-float-price]').click()
+  const card = page.locator('[data-history-float]')
+  await expect(card).toHaveAttribute('data-state', 'ready')
+  await expect(card, 'the sample shows a refusal about a made-up card').not.toContainText('No card in this store')
+  await expect(card.locator('.producthistory-chart')).toHaveCount(1)
+})

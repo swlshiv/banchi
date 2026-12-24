@@ -21,20 +21,28 @@ class BadRequest(ValueError):
         self.data = data
 
 
+#: The largest whole number the app holds exactly. Far past it the store cannot hold one at all.
+MAX_BOX = 2**53 - 1
+
+
 def require_box(payload: dict, field: str = "box", missing: str = "Send a box number.") -> int:
     """A box number from `payload[field]`: `<field>_required` when absent, `<field>_invalid`
-    when it is not a whole number or is below 1."""
+    when it is not a whole number, is below 1 or is above `MAX_BOX`."""
     raw = payload.get(field)
     if raw is None:
         raise BadRequest(HTTPStatus.BAD_REQUEST, f"{field}_required", missing)
     try:
         box = int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise BadRequest(
             HTTPStatus.BAD_REQUEST, f"{field}_invalid", f"{field} was {raw!r}; send a whole number."
         ) from None
     if box < 1:
         raise BadRequest(
             HTTPStatus.BAD_REQUEST, f"{field}_invalid", f"{field} was {box}; boxes start at 1."
+        )
+    if box > MAX_BOX:
+        raise BadRequest(
+            HTTPStatus.BAD_REQUEST, f"{field}_invalid", f"{field} was {raw!r}; that is too large for a box number."
         )
     return box

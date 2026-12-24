@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Locator } from '@playwright/test'
 import { stubStore } from './shell'
 
 import type {
@@ -64,6 +64,7 @@ export function runRow(overrides: Record<string, unknown> = {}) {
     joined: false,
     counts: {},
     usage: { input_tokens: 290470, output_tokens: 3761, cost_usd: 0.154638 },
+    current_model: true,
     ...overrides,
   }
 }
@@ -559,6 +560,7 @@ export function batchOf(rows: ShippingRow[], over: Partial<ShippingBatch> = {}):
       no_weight_data: rows.filter((one) => one.reason === 'no_weight_data').length,
       no_value_data: rows.filter((one) => one.reason === 'no_value_data').length,
       sub_single_weight: rows.filter((one) => one.reason === 'sub_single_weight').length,
+      outside_us: rows.filter((one) => one.reason === 'outside_us').length,
     },
     parcel_count: count('parcel'),
     file: { name: 'pirateship-import.csv', bytes: 2048 },
@@ -773,6 +775,31 @@ export function productHistory(): ProductHistoryPayload {
       },
     ],
   }
+}
+
+/** The height a price sits at on a `ProductChart`, read off the chart's own price ticks, so a case
+ *  compares a mark with the axis beside it and copies none of the chart's arithmetic. */
+export async function priceScale(chart: Locator): Promise<(price: number) => number> {
+  const ticks = await chart.locator('text.producthistory-tick-price').evaluateAll((els) =>
+    els.map((el) => ({ price: Number((el.textContent ?? '').replace(/[$,]/g, '')), y: Number(el.getAttribute('y')) })),
+  )
+  const low = ticks[0]!
+  const high = ticks[ticks.length - 1]!
+  return (price) => low.y + ((price - low.price) / (high.price - low.price)) * (high.y - low.y)
+}
+
+/** Every vertex of the market line, in the chart's own units. */
+export async function marketVertices(chart: Locator): Promise<{ x: number; y: number }[]> {
+  const runs = await chart.locator('polyline.producthistory-market-line').evaluateAll((els) => els.map((el) => el.getAttribute('points') ?? ''))
+  return runs.flatMap((run) =>
+    run
+      .trim()
+      .split(/\s+/)
+      .map((pair) => {
+        const [x, y] = (pair.match(/[^,]+/g) ?? []).map(Number)
+        return { x: x!, y: y! }
+      }),
+  )
 }
 
 /** THE FLOATING PRICE-HISTORY CARD'S TWO READS, which every price-field focus on `#/pricing` opens on first use:

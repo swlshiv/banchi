@@ -219,8 +219,8 @@ const RECORDED = {
     // The claims panel's free count (D174): what a live send is holding.
     // It is the step that comes BEFORE the release below, which is why it is a read at all.
     'getSubmissions',
-    // `#/revenue`'s "then against now" (D225): the price-history archive first,
-    // `readings` (D189) as its fallback, no run and no on-hand inventory in the walk — a
+    // `#/revenue`'s "then against now" (D225): the newer of the price-history archive and
+    // `readings` (D189), no run and no on-hand inventory in the walk — a
     // plain read, unlike `getPriceHistory`/`getPriceTrends` above, so its "no boot
     // subscription needed" answer is the same read-only shape as every other entry here.
     'getSoldPrices',
@@ -237,6 +237,8 @@ const RECORDED = {
     'getHoldingsValue',
     // The capture strip's sitting, read back off the store (undo.md UN-2).
     'getCaptureSitting',
+    // The held shipping export's import file, fetched by its Download press.
+    'fetchShippingFile',
     // `#/revenue`'s thumbnail lookup (D298): the first on-hand,
     // photographed copy of each named SKU. A plain read, called on arrival like
     // `getHoldingsValue` above rather than gated behind a press.
@@ -282,6 +284,7 @@ const RECORDED = {
     'closeOrders', 'closeLines', 'reopenLines',   // D113, the stand-down and its inverse
     'fillShippingStamps',                                         // order-pipeline.md §3 T2b
     'releaseSubmission',                                          // D174, the stuck claim's way out
+    'collectRun',                                                 // a sent read's answers, saved later
     'nameOrders',                            // D193, the all-statuses
                                               // backfill naming a buyer the fetch found unnamed
     'reconcileBacklog',                      // D203, the one-time
@@ -328,7 +331,8 @@ const RECORDED = {
     'getInventoryCopies', 'fetchOrderPicks', 'walkPlan', 'waitingCards',
   ],
   nonRequests: [
-    'describeFailure', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
+    // `screenLine` picks the words a screen draws for a refusal, off the failure it is handed.
+    'screenLine', 'describeFailure', 'storeFaultSentence', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
     'onServerBoot', 'newCaptureId', 'runFileUrl', 'shippingFileUrl', 'markdownFileUrl',
     // D207: listener-shaped exactly like `onServerBoot` above — it registers a
     // callback and returns an unsubscribe function, and makes no request of its own.
@@ -355,11 +359,15 @@ const RECORDED = {
     'unconfirmedCopyMove', 'unconfirmedMoveUndo', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedButtonSays',
     'unconfirmedStillThere', 'unconfirmedStandDown', 'unconfirmedListUndo', 'unconfirmedPressUndo',
     'unconfirmedListRead', 'unconfirmedPriceSave', 'unconfirmedPriceSaveAtSend', 'unconfirmedClear',
-    'unconfirmedPriceUndo', 'unconfirmedRestore', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
+    'unconfirmedPriceUndo', 'unconfirmedRestore', 'unconfirmedSaid', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
+    // Reads a failure already in hand: whether anything answered. No request.
+    'serverDidNotAnswer',
     // The card preview's address: `photoUrl` plus `crop=card`. A string, no request.
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.
     'cardAim',
+    // The sentence for what "This card is still here" did to its order, off the server's answer. A string, no request.
+    'stillHereOrderNote',
   ],
 }
 

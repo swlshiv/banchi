@@ -2,6 +2,7 @@
 // Governs: D278, D227
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
+import { marketVertices, priceScale, seedPopulatedPricing } from './routeFixtures'
 
 import type { OrderRow, OrdersPayload, ProductHistoryPayload, ProductHistoryRange, SearchGroup, SearchResult } from '../src/types'
 
@@ -162,7 +163,11 @@ test.describe('#/product — the per-product view', () => {
 
     // THE PRODUCT LOADED, off the archive, with no host reached.
     await expect(view.getByText('Vilemaw', { exact: false })).toBeVisible()
-    await expect(view.getByText('Read from the saved archive; the market site could not be reached.', { exact: true })).toBeVisible()
+    // It says what was read and how far it runs, and claims no read today. The archive answered
+    // first, so no market site was asked: the screen may not say one failed.
+    await expect(view.locator('.producthistory-product-meta'), 'the date the saved archive runs through').toContainText(/saved.*Aug 5/i)
+    await expect(view.getByText('could not be reached', { exact: false }), 'a site nobody asked is said to be unreachable').toHaveCount(0)
+    await expect(view).not.toContainText(/as read today/i)
 
     // THE LEGEND NAMES BOTH MARKS — the one place this screen states the distinction in
     // words, beside the shapes.
@@ -203,8 +208,8 @@ test.describe('#/product — the per-product view', () => {
     await expect(page).toHaveURL(/#\/gallery$/)
   })
 
-  test('a product sheet open across a route change shows no failure and logs no console error', async ({ page }) => {
-    /* The sheet outlives the screen it was opened over. Its reads are aborted when that screen is left, and an aborted read
+  test('a route change closes an open product sheet, with no failure shown and no console error', async ({ page }) => {
+    /* The sheet closes with the screen it was opened over. Its reads are aborted when that screen is left, and an aborted read
        is the app's own doing, never a fault: no red "Reload the page" notice, and no `console.error` from `describeFailure`. */
     const errors: string[] = []
     page.on('console', (msg) => {
@@ -235,6 +240,7 @@ test.describe('#/product — the per-product view', () => {
       window.location.hash = next
     }, hash('shipping'))
     await expect(page).toHaveURL(/#\/shipping$/)
+    await expect(page.locator('[role="dialog"]'), 'the product sheet stayed over the next screen').toHaveCount(0)
     release()
     await page.waitForTimeout(500) // keep: the aborted reads settle in the page after the route change
 
@@ -252,8 +258,8 @@ test.describe('#/product — the per-product view', () => {
       mod.openSheet('product', { sku: which, name: 'Vilemaw' })
     }, sku)
 
-  test('a sheet that switches SKU, is held mid-read across a route change, then answered shows the new data and no notice', async ({ page }) => {
-    /* A sheet's reads live as long as the sheet, not the screen it was opened over. */
+  test('a sheet that switches SKU, is held mid-read across a query change on the same screen, then answered shows the new data and no notice', async ({ page }) => {
+    /* A sheet's reads live as long as the sheet. A change of the query alone is the same screen, so the sheet stays. */
     let release: () => void = () => {}
     const held = new Promise<void>((done) => {
       release = done
@@ -274,10 +280,10 @@ test.describe('#/product — the per-product view', () => {
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
     await page.evaluate((next) => {
       window.location.hash = next
-    }, hash('shipping'))
-    await expect(page).toHaveURL(/#\/shipping$/)
+    }, hash('gallery?again=1'))
+    await expect(page).toHaveURL(/#\/gallery\?again=1$/)
     release()
-    await expect(page.locator('[role="dialog"]').getByText('This product has never been recorded to sell', { exact: false }), 'the sheet did not draw the new SKU').toBeVisible()
+    await expect(page.locator('[role="dialog"]').getByText('No sales are on record for this card.'), 'the sheet did not draw the new SKU').toBeVisible()
     /* The fixture's own sentence draws in an info Notice, so the check is for a FAILURE notice: not danger or warn tone,
        no "Reload the page", and no empty Notice (code `aborted`). */
     const sheet = page.locator('[role="dialog"]')
@@ -286,12 +292,35 @@ test.describe('#/product — the per-product view', () => {
     await expect(sheet.locator('.bn-notice').filter({ hasNotText: /\S/ }), 'the sheet drew an empty Notice').toHaveCount(0)
   })
 
-  test('a real server failure on a sheet still shows the failure notice', async ({ page }) => {
-    await page.route(/\/pipeline\/products\/555999\/history$/, (route) => route.abort())
+  for (const [how, fail] of [
+    ['that was dropped', (route: Route) => route.abort()],
+    ['answered with no error body', (route: Route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<html>Not Found</html>' })],
+  ] as const) {
+    test(`a real server failure on a sheet, a read ${how}, shows the failure notice with a retry that draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(/\/pipeline\/products\/555999\/history$/, (route) => (failing ? fail(route) : json(route, neverSold('555999'))))
+      await page.route(/\/pipeline\/products\/555999\/realized$/, (route) => json(route, { sku: '555999', configured: false }))
+      await page.goto(`/${hash('gallery')}`)
+      await expect(page.locator('.bn-page').first()).toBeVisible()
+      await openSheetFor(page, '555999')
+      const sheet = page.locator('[role="dialog"]')
+      await expect(sheet.locator('.bn-notice').first()).toBeVisible()
+      failing = false
+      await expect(sheet.getByRole('button', { name: /try again|retry/i }).first(), 'the sheet offers no retry').toBeVisible()
+      await sheet.getByRole('button', { name: /try again|retry/i }).first().click()
+      await expect(sheet.getByText('No sales are on record for this card.')).toBeVisible()
+    })
+  }
+
+  test('a sheet for a card whose sales history was read, with no day in it, says none sold', async ({ page }) => {
+    await page.route(/\/pipeline\/price-facts/, (route) =>
+      json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, shelf: null, days: [], facts: {}, sales_read: true }),
+    )
     await page.goto(`/${hash('gallery')}`)
     await expect(page.locator('.bn-page').first()).toBeVisible()
-    await openSheetFor(page, '555999')
-    await expect(page.locator('[role="dialog"] .bn-notice')).toBeVisible()
+    await openSheetFor(page, SKU)
+    const sales = page.locator('[role="dialog"] p.pricefacts-sales-body')
+    await expect(sales).toHaveText('No copy sold in the last 30 days.')
   })
 
   test('registerSheet wires the product sheet, and its fallback route is #/product?sku= (D278)', async ({ page }) => {
@@ -326,7 +355,10 @@ test.describe('#/product — the per-product view', () => {
     )
 
     await page.goto('/#/product')
-    await expect(page.getByText('Enter a SKU to see its history.', { exact: false })).toBeVisible()
+    // The field takes a name and a number too, so the empty page may not ask for a SKU alone.
+    await expect(page.getByLabel('Find a Product')).toBeVisible()
+    await expect(page.getByText('Enter a SKU', { exact: false }), 'the empty page asks for a SKU alone').toHaveCount(0)
+    await expect(page.locator('main.producthistory')).toContainText(/search/i)
 
     await page.getByLabel('Find a Product').fill('Charizard')
     const result = page.locator('.producthistory-result', { hasText: 'Charizard' })
@@ -375,7 +407,135 @@ test.describe('#/product — the per-product view', () => {
     // ONE PRESS SWITCHES — never a second chart drawn on top of the first.
     await chips.filter({ hasText: 'Holo' }).click()
     await expect(page).toHaveURL(/#\/product\?sku=555999/)
-    await expect(view.getByText('This product has never been recorded to sell', { exact: false })).toBeVisible()
+    await expect(view.getByText('No sales are on record for this card.')).toBeVisible()
+  })
+
+  /* A FAILED READ SAYS SO AND OFFERS THE READ AGAIN. Every reply below is one the route really sends: `do_product_history`
+     refuses with `history_unreachable` (502), `not_catalogued` (409) and `history_unresolved` (409, the reader's own words),
+     and any route answers `store_unavailable` (503) when the store cannot be read. */
+  const refuse = (route: Route, status: number, code: string, message: string) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
+  const RETRY = /try again|retry/i
+  const HISTORY_URL = /\/pipeline\/products\/[^/]+\/history$/
+
+  /* Every way a read fails that a second press may pass: the mirror's refusal, a dropped connection while `/status`
+     answers, and a reply with no error body from something in front of the server. */
+  const FAILURES = [
+    ['that the mirror did not answer', (route: Route) => refuse(route, 502, 'history_unreachable', 'A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.')],
+    ['that was dropped', (route: Route) => route.abort()],
+    ['answered with no error body', (route: Route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<html>Not Found</html>' })],
+  ] as const
+
+  for (const [how, fail] of FAILURES) {
+    test(`a price history read ${how} offers a retry that draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(HISTORY_URL, (route) => (failing ? fail(route) : json(route, historyPayload())))
+      await page.goto(VIEW_ROUTE)
+      const view = page.locator('main.producthistory')
+      const retry = view.getByRole('button', { name: RETRY })
+      await expect(retry, 'the failed history offers no retry').toBeVisible()
+      failing = false
+      await retry.click()
+      await expect(view.locator('svg.producthistory-chart').first()).toBeVisible()
+    })
+  }
+
+  for (const [how, fail] of FAILURES.slice(1)) {
+    test(`a sales comparison read ${how} offers a retry that draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) => (failing ? fail(route) : json(route, { sku: SKU, configured: false })))
+      await page.goto(VIEW_ROUTE)
+      const view = page.locator('main.producthistory')
+      await expect(view.getByText('Your sales comparison could not be read.')).toBeVisible()
+      failing = false
+      await expect(view.getByRole('button', { name: RETRY }), 'the failed comparison offers no retry').toBeVisible()
+      await view.getByRole('button', { name: RETRY }).click()
+      await expect(view.getByRole('heading', { name: 'What You Got' })).toBeVisible()
+    })
+  }
+
+  test('a card with no price catalogue offers no retry', async ({ page }) => {
+    const said = 'Vilemaw is not in a product line Banchi has a catalogue for, so there is no price history to look up.'
+    await page.route(HISTORY_URL, (route) => refuse(route, 409, 'not_catalogued', said))
+    await page.goto(VIEW_ROUTE)
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('.bn-notice').first()).toBeVisible()
+    await expect(view.getByRole('button', { name: RETRY })).toHaveCount(0)
+  })
+
+  test('a history the catalogue cannot place never shows the reader\'s own machine words', async ({ page }) => {
+    await page.route(HISTORY_URL, (route) =>
+      refuse(route, 409, 'history_unresolved', "No tcgcsv group in category 3 is named 'Twilight Masquerade'. All 19 set names in the committed exports matched exactly, so this is a set the mirror has not published rather than a spelling to fold harder."),
+    )
+    await page.goto(VIEW_ROUTE)
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('.bn-notice').first()).toBeVisible()
+    expect(await view.innerText(), 'the screen shows the reader\'s internal words').not.toMatch(/tcgcsv|committed exports/i)
+  })
+
+  test('when only the sales cannot be read, the history still draws and says the sales are missing', async ({ page }) => {
+    await page.route(/\/orders$/, (route) => refuse(route, 503, 'store_unavailable', 'The store could not be read.'))
+    await page.goto(VIEW_ROUTE)
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('svg.producthistory-chart').first(), 'a failed sales read hid the whole price history').toBeVisible()
+    await expect(view, 'nothing says the sales could not be read').toContainText(/sales[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales/i)
+  })
+
+  test('price facts that could not be read offer a retry that draws them', async ({ page }) => {
+    let failing = true
+    await page.route(/\/pipeline\/price-facts/, (route) =>
+      failing
+        ? refuse(route, 503, 'server_busy', 'The server is busy. Nothing was read or written. Try again in a moment.')
+        : json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: { market: '7.77', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+    )
+    await page.goto(VIEW_ROUTE)
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('svg.producthistory-chart').first()).toBeVisible()
+    const retry = view.getByRole('button', { name: RETRY })
+    await expect(retry, 'the failed price facts offer no retry').toBeVisible()
+    failing = false
+    await retry.click()
+    await expect(view.locator('.pricefacts')).toContainText('7.77')
+  })
+
+  test('a failed search for the other printings says so and offers a retry that draws the switch', async ({ page }) => {
+    let failing = true
+    await page.route(/\/search\?/, (route) =>
+      failing
+        ? refuse(route, 503, 'store_unavailable', 'The store could not be read.')
+        : json(route, searchResult('Vilemaw', [
+            searchGroup({ sku: SKU, names: ['Vilemaw'], condition: 'Near Mint' }),
+            searchGroup({ sku: '555999', names: ['Vilemaw'], condition: 'Holo' }),
+          ])),
+    )
+    await page.goto(VIEW_ROUTE)
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('svg.producthistory-chart').first()).toBeVisible()
+    const retry = view.getByRole('button', { name: RETRY })
+    await expect(retry, 'a failed printings search looks like a card with one printing').toBeVisible()
+    failing = false
+    await retry.click()
+    await expect(view.locator('.producthistory-printings .bn-chip')).toHaveCount(2)
+  })
+
+  test('"Refresh now on Pricing" in the sheet closes it, with Pricing already under it', async ({ page }) => {
+    await seedPopulatedPricing(page)
+    /* The rest of what `#/pricing` reads, answered and not the subject. */
+    await page.route(/\/pipeline\/(runs|markdowns|crop-preview)$|\/photo\//, (route) => refuse(route, 404, 'not_in_this_case', 'Not stubbed in this case.'))
+    /* A card on the waiting list, the one card a refresh reads, so the block offers the link. */
+    await page.route(/\/pipeline\/price-facts/, (route) =>
+      json(route, {
+        sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, days: [], facts: { sold_30d: 0 },
+        shelf: { on_hand: 1, can_be_sent: 1, listed_now: null, asking: null },
+      }),
+    )
+    await page.goto(`/${hash('pricing')}`)
+    await expect(page.locator('.pricing-row').first()).toBeVisible()
+    await openSheetFor(page, SKU)
+    const sheet = page.locator('[role="dialog"]')
+    await sheet.getByRole('link', { name: /Refresh now/i }).click()
+    await expect(page).toHaveURL(/#\/pricing$/)
+    await expect(sheet, 'the press changed nothing the person can see').toHaveCount(0)
   })
 
   /* ux-wave1 A18. The range line prints the window's two dates. Raw yyyy-mm-dd reads as a machine
@@ -385,6 +545,14 @@ test.describe('#/product — the per-product view', () => {
      with the app's formatter. */
   test.describe('in Los Angeles', () => {
     test.use({ timezoneId: 'America/Los_Angeles' })
+    test('the history start date prints as words, on its own day', async ({ page }) => {
+      await page.goto(VIEW_ROUTE)
+      const line = page.locator('main.producthistory .producthistory-begins')
+      await expect(line).toBeVisible()
+      await expect(line, 'the start date prints as a raw yyyy-mm-dd').not.toContainText(/\d{4}-\d{2}-\d{2}/)
+      await expect(line, 'the start date is not "Mar 1, 2026"').toContainText(/Mar(ch)? 1, 2026/)
+    })
+
     test('ux-wave1: the product range prints dates as words, never raw ISO', async ({ page }) => {
       await page.goto(VIEW_ROUTE)
       const view = page.locator('main.producthistory')
@@ -402,7 +570,7 @@ test.describe('#/product — the per-product view', () => {
      says where to read them. The case asks the empty note to fill its own reserved minimum height, and
      asks for a link whose target is Pricing. The block is fed an empty facts payload, so it draws the
      empty branch and nothing else. */
-  test('ux-wave1: an empty Sales block holds its reserved height and links to Pricing', async ({ page }) => {
+  test('ux-wave1: an empty Sales block holds its reserved height, and promises no refresh for a card off the list', async ({ page }) => {
     await page.route(/\/pipeline\/price-facts/, (route) =>
       json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, shelf: null, days: [], facts: { sold_30d: 0 } }),
     )
@@ -416,9 +584,65 @@ test.describe('#/product — the per-product view', () => {
     expect(reserved, 'the Sales block reserves a minimum height').toBeGreaterThan(0)
     /* One pixel of slack for sub-pixel layout: a rem minimum reads back as 191.99997px. */
     expect(box?.height ?? 0, 'the empty note fills its reserved height').toBeGreaterThanOrEqual(reserved - 1)
-    const refresh = view.getByRole('link', { name: /Refresh now/i })
-    await expect(refresh, 'Refresh now on Pricing is a link').toHaveCount(1)
-    await expect(refresh).toHaveAttribute('href', '#/pricing')
+    /* `shelf: null` is a card on no waiting list, which a refresh never asks about. */
+    await expect(view.getByRole('link', { name: /Refresh now/i }), 'no refresh reads this card').toHaveCount(0)
+  })
+
+  test('an empty Sales block of a card on the waiting list links to Pricing', async ({ page }) => {
+    await page.route(/\/pipeline\/price-facts/, (route) =>
+      json(route, {
+        sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, days: [], facts: { sold_30d: 0 },
+        shelf: { on_hand: 1, can_be_sent: 1, listed_now: null, asking: null },
+      }),
+    )
+    await page.goto(VIEW_ROUTE)
+    await expect(page.locator('main.producthistory').getByRole('link', { name: /Refresh now/i })).toHaveAttribute('href', '#/pricing')
+  })
+
+  type Pt = ProductHistoryRange['points'][number]
+  const priced = (at: string, market: string | null): Pt =>
+    market === null ? { at, market: null, quantity: 0, low: null, high: null } : { at, market, quantity: 1, low: '1.00', high: '30.00' }
+  async function openRange(page: Page, begins: string, points: Pt[]) {
+    const payload: ProductHistoryPayload = {
+      ...historyPayload(),
+      history_begins: begins,
+      ranges: [{ range: 'month', width_days: 1, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: points[points.length - 1]!.market, points }],
+    }
+    await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) => json(route, payload))
+    await page.goto(VIEW_ROUTE)
+    const chart = page.locator('main.producthistory svg.producthistory-chart')
+    await expect(chart).toBeVisible()
+    return chart
+  }
+
+  test('the market line is drawn on the scale of the price axis', async ({ page }) => {
+    const months = ['2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01']
+    const chart = await openRange(page, months[0]!, months.map((at, i) => priced(at, `${10 + i}.00`)))
+    const y = await priceScale(chart)
+    const drawn = await marketVertices(chart)
+    expect(drawn, 'the product page keeps every saved point, however old').toHaveLength(5)
+    drawn.forEach((point, i) => expect(Math.abs(point.y - y(10 + i)), `the $${10 + i} point sits at its price on the axis`).toBeLessThanOrEqual(1))
+  })
+
+  test('after a lone point the market line keeps each point on its own date', async ({ page }) => {
+    const chart = await openRange(page, '2026-08-01', [
+      priced('2026-08-01', '10.00'), priced('2026-08-02', null), priced('2026-08-03', '11.00'),
+      priced('2026-08-04', null), priced('2026-08-05', '12.00'), priced('2026-08-06', '13.00'),
+    ])
+    // The low-to-high bars stand on their own dates: 1st, 3rd, 5th and 6th.
+    const bars = await chart.locator('line.producthistory-spread').evaluateAll((els) => els.map((el) => Number(el.getAttribute('x1'))))
+    const xs = (await marketVertices(chart)).map((p) => p.x).slice(-2)
+    expect(Math.abs(xs[0]! - bars[2]!), 'the line\'s $12 point stands on August 5').toBeLessThanOrEqual(1)
+    expect(Math.abs(xs[1]! - bars[3]!), 'the line\'s $13 point stands on August 6').toBeLessThanOrEqual(1)
+  })
+
+  test('the chart starts where the history begins, not at the empty days before it', async ({ page }) => {
+    const chart = await openRange(page, '2026-08-04', [
+      priced('2026-08-01', null), priced('2026-08-02', null), priced('2026-08-03', null),
+      priced('2026-08-04', '10.00'), priced('2026-08-05', '11.00'),
+    ])
+    await expect(chart).toContainText('Aug 4, 2026')
+    await expect(chart).not.toContainText('Aug 1, 2026')
   })
 
   /* ux-w2 B7 (sales-plan.md, signed off). Red on main until the build lands. Each range chart takes three price ticks on its

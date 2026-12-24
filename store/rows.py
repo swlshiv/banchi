@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import MutableMapping
+from itertools import islice
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 
@@ -477,16 +478,28 @@ class Rows(MutableMapping):
         self, column: str, limit: int, columns: Sequence[str]
     ) -> List[Tuple[str, Tuple[Any, ...]]]:
         """`(key, column values)` for the `limit` rows with the highest `column`, descending
-        — Home's hero deck, off the newest-captured cards (D192/item 2). Bound, this is the
-        source's own indexed `ORDER BY ... DESC LIMIT`, no object built. Memory-backed
-        (`self.source is None`, T7's fixtures, which never carry enough rows to make a Python
-        sort a cost) sorts what is loaded instead."""
+        (D192/item 2). Bound, this is the source's own indexed `ORDER BY ... DESC LIMIT`, no
+        object built. Memory-backed, it is the first `limit` of `descending`."""
         columns = tuple(columns)
         if self.source is not None:
             return [
                 (str(key), tuple(values))
                 for key, values in self.source.top(column, limit, columns)
             ]
+        return list(islice(self.descending(column, columns), limit))
+
+    def descending(
+        self, column: str, columns: Sequence[str]
+    ) -> Iterator[Tuple[str, Tuple[Any, ...]]]:
+        """`(key, column values)` of every row that has a `column`, highest first, one at a
+        time, so a caller that stops early reads no further. No object built. Memory-backed
+        (`self.source is None`, T7's fixtures, which never carry enough rows to make a Python
+        sort a cost) sorts what is loaded instead."""
+        columns = tuple(columns)
+        if self.source is not None:
+            for key, values in self.source.descending(column, columns):
+                yield str(key), tuple(values)
+            return
         ranked = []
         for key, obj in self._loaded.items():
             derived = self.spec.columns(obj)
@@ -495,7 +508,8 @@ class Rows(MutableMapping):
                 continue
             ranked.append((value, key, tuple(derived.get(name) for name in columns)))
         ranked.sort(key=lambda row: row[0], reverse=True)
-        return [(key, values) for _value, key, values in ranked[:limit]]
+        for _value, key, values in ranked:
+            yield key, values
 
     # ------------------------------------------------------------------- the flush
 

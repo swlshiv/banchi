@@ -72,7 +72,7 @@ import hashlib
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import (
-    TYPE_CHECKING, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union,
+    TYPE_CHECKING, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
 )
 
 # `Skus` (`store/skus.py`) IS A TYPE-CHECKING-ONLY IMPORT, NEVER A RUNTIME ONE.
@@ -261,6 +261,12 @@ IDENTITY_READ = "read"
 # `check_bound_by` below refuses one the way `check_retire_reason` already refuses a bad
 # `retire_reason`.
 BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
+# The acts where a person chose the card's row.
+PERSON_BOUND_BY = ("answer", "group_answer", "correction", "confirm")
+
+# The history event of a corrected capture claim. The claim routes write it, and `cli/resolve.py`
+# reads it to tell a claim a person emptied from one the card never held.
+CORRECTED = "corrected"
 
 #: The acts by which a person chose a card's SKU after looking at the card. A read that disputes
 #: that SKU no longer holds the card out of a send (`pipeline/join.py` `read_holds_back`).
@@ -1626,9 +1632,9 @@ class Listing:
         nothing for this SKU" is a claim about TCGplayer and therefore cannot be scoped to one
         box. The owner overruled it, and the reason is better than the argument it replaced:
         **a release reached from box 1 must never be able to give up commitments that only
-        box 3's copies could account for.** A budget of the calling box's copies makes that
-        structurally impossible rather than merely unlikely — the caller cannot release more
-        than the cards it is actually removing could ever have backed.
+        box 3's copies could account for.** So the caller's budget is the shortfall the calling
+        box leaves (`server/capture_server.py` `_release_plan`): at most that box's copies, plus
+        what a stood-down copy elsewhere cannot back (D37).
 
         The cost is real and is not hidden: where a SKU is shared, the remainder stays and the
         box stays held. That is the honest state — TCGplayer really is still holding copies of
@@ -2441,13 +2447,13 @@ class Inventory:
             return
         self._write_layout(box, kept)
 
-    def newest_captured(self, limit: int) -> List[Tuple[str, int, int, Optional[str]]]:
-        """`(key, box, index, cid)` of the `limit` most recently captured cards, newest
-        first, for Home's hero deck (D192/item 2). Column values only — no `Card` built —
-        because the deck over-fetches and filters (state, name, photo) on the small
-        surviving set, never on the full result."""
-        rows = self.cards.top("captured_at", limit, ("box", "idx", "cid"))
-        return [(key, int(box), int(idx), cid) for key, (box, idx, cid) in rows]
+    def newest_captured(self) -> Iterator[Tuple[str, str, Optional[str]]]:
+        """`(key, state, name)` of every captured card, newest first and one at a time, for
+        Home's hero deck (D192/item 2). Column values only, no `Card` built, so the deck
+        passes over unread and departed cards without loading them and stops when it has
+        enough."""
+        for key, (state, name) in self.cards.descending("captured_at", ("state", "name")):
+            yield key, state, name
 
     def capture_history(self) -> List[Tuple[str, str, int, str]]:
         """`(key, captured_at, box, state)` of every captured card, newest first. Column
@@ -2840,6 +2846,22 @@ class Inventory:
             restores_to=restores_to,
         )
         return card
+
+    def keep_identity_as_read(self, key: str) -> None:
+        """A card with no stored read reads as its identity, which a bind or an unbind replaces. Keep it
+        as the read, or the next join finds no reading (`cli/resolve.py` `card_reading`)."""
+        card = self.cards.get(key)
+        if card is None or card.read_name is not None or not (card.name or card.number):
+            return
+        self.record_identification(
+            key,
+            name=card.name or "",
+            number=card.number,
+            printed_total=card.printed_total,
+            confidence=card.confidence,
+            detected_finish=card.detected_finish,
+            set_code=card.read_set_code,
+        )
 
     def unbind_sku(
         self,

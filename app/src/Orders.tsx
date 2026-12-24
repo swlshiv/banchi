@@ -39,7 +39,7 @@ import {
   type SortOption,
   type SortValue,
 } from './kit'
-import { absoluteDate, localDay, relativeDate, toDate } from './dates'
+import { absoluteDate, localDay, relativeDate, stampDay, toDate } from './dates'
 import { count as countOf } from './kit/dataRules'
 import { clearToastAction, toast } from './kit/toast'
 import { boxTitle } from './kit/data'
@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -85,6 +85,7 @@ import {
   getOrders,
   ingestOrders,
   nameOrders,
+  ORDER_FETCH_CAP,
   previewOrders,
   pullCopy,
   reconcileBacklog,
@@ -110,23 +111,28 @@ import {
   unconfirmedSaleUndo,
   unconfirmedStandDown,
   cardAim,
+  saleStillHere,
+  stillHereOrderNote,
 } from './server'
-import type { Failure } from './server'
+import type { Failure, Unconfirmed } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
+  ClosedLine,
   IngestResult,
   Inventory,
   InventoryCard,
   NamesResult,
   OrderCloseReason,
+  OrderCloseResult,
   OrderFillReason,
   OrderLineProgress,
   OrderLineReason,
+  OrderLineWire,
   OrderPicksPayload,
   OrderRow,
   OrdersFetched,
@@ -273,7 +279,10 @@ function readLastCheck(): LastCheck | null {
   }
 }
 
-function writeLastCheck(next: LastCheck): void {
+/** Remembers a press as this device's last check only when it read an order, or left none to read. A press that
+ *  read nothing of what it saw is not one: the next would say "nothing new since" about orders never read. */
+function writeLastCheck(next: LastCheck, took: { readonly read: number; readonly remaining: number | null; readonly unread: number }): void {
+  if (took.read === 0 && ((took.remaining ?? 0) > 0 || took.unread > 0)) return
   try {
     /* eslint-disable-next-line no-restricted-syntax -- see `readLastCheck`. */
     window.localStorage.setItem(LAST_CHECK_KEY, JSON.stringify(next))
@@ -322,6 +331,8 @@ type FetchReceiptData = {
   readonly unread: readonly UnreadOrder[]
   /** The window this press asked for, so the next batch asks for the same one. */
   readonly range: string | undefined
+  /** Whether this press read held orders again, so one it did not reach is said to be not read. */
+  readonly rereads: boolean
 }
 
 /** When something happened, in the one relative format (`dates.ts`). */
@@ -352,16 +363,24 @@ function colonSourceRefusal(trouble: Failure): Failure {
   return { ...trouble, message: 'An order source cannot contain a colon. Remove it, then read the paste again.', detail: trouble.message }
 }
 
+/** How many orders the box of unread ones names before the rest wait behind a press. */
+const UNREAD_NAMED = 3
+
 /** Each order a fetch or a paste could not take, by number, with why. One the store already holds
  *  is still there as it was, so it was not updated. An order with no number is named by `reason`.
  *  `queued`: the app is fetching again itself, so no remedy asks him to. */
 function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrder[]; readonly queued?: boolean }) {
+  const [all, setAll] = useState(false)
   if (orders.length === 0) return null
+  /* An early end names every moved order it never asked, so past the first few they are counted on one
+     press, and the box does not push what follows it off the screen. A fold of one would save no room. */
+  const folded = orders.length - UNREAD_NAMED
+  const shown = all || folded < 2 ? orders : orders.slice(0, UNREAD_NAMED)
   return (
     <div className="orders-paste-dropped orders-unread" role="status">
       <Icon name="alert" size={14} />
       <ul>
-        {orders.map((one, at) => (
+        {shown.map((one, at) => (
           <li key={`${one.number} ${at}`}>
             {one.number === '' ? null : (
               <>
@@ -373,6 +392,13 @@ function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrde
             {queued === true || one.remedy === undefined ? null : ` ${one.remedy}`}
           </li>
         ))}
+        {folded < 2 ? null : (
+          <li>
+            <Button size="sm" aria-expanded={all} onClick={() => setAll((open) => !open)}>
+              {all ? 'Show Fewer' : `Show ${countOf(folded, 'More Order')}`}
+            </Button>
+          </li>
+        )}
       </ul>
     </div>
   )
@@ -447,7 +473,7 @@ function FetchReceipt({
     took.push(<Fig key="detailed" n={receipt.detailed} of="detailed" />)
   }
   if (receipt.skippedKnown !== null && receipt.skippedKnown > 0) {
-    took.push(<Fig key="known" n={receipt.skippedKnown} of="already known" />)
+    took.push(<Fig key="known" n={receipt.skippedKnown} of={receipt.rereads ? 'already held, not read again' : 'already known'} />)
   }
   if (receipt.ingest !== null) {
     took.push(
@@ -470,14 +496,17 @@ function FetchReceipt({
     took.push(<Fig key="remaining" n={receipt.remaining} of="remaining" />)
   }
 
-  /* THE NEXT BATCH IS THE SAME ONE PRESS. The size named is what this call managed, capped by
-     what is actually left; where the wire named no batch size, or an order could not be read so
-     what it managed is no batch size, the button says "the rest" rather than inventing one. */
+  /* THE NEXT BATCH IS THE SAME ONE PRESS. A narrowed press is one call, so with more left than one call takes the
+     button names that figure. Otherwise the size named is what this call managed, capped by what is actually left;
+     where the wire named no batch size, or an order could not be read so what it managed is no batch size, the
+     button says "the rest" rather than inventing one. */
   const next =
     receipt.remaining !== null && receipt.remaining > 0
-      ? receipt.unread.length === 0 && receipt.detailed !== null && receipt.detailed > 0
-        ? Math.min(receipt.detailed, receipt.remaining)
-        : null
+      ? receipt.batches === null && receipt.remaining > ORDER_FETCH_CAP
+        ? ORDER_FETCH_CAP
+        : receipt.unread.length === 0 && receipt.detailed !== null && receipt.detailed > 0
+          ? Math.min(receipt.detailed, receipt.remaining)
+          : null
       : null
 
   return (
@@ -533,7 +562,7 @@ function FetchReceipt({
           </p>
         ) : receipt.remaining !== null && receipt.remaining > 0 ? (
           <div className="orders-receipt-more">
-            <Button icon="refresh" onClick={onFetchMore} busy={busy} disabled={busy}>
+            <Button icon="refresh" onClick={onFetchMore} busy={busy && 'labeled'} disabled={busy}>
               {next === null ? 'Fetch the rest' : `Fetch the next ${next.toLocaleString()}`}
             </Button>
           </div>
@@ -608,7 +637,7 @@ function StatusPicker({
     <div className="orders-statuses bn-well" role="group" aria-label="Which orders to fetch">
       {failure !== null ? (
         <div className="orders-statuses-state">
-          <Notice tone={failureTone(failure)} title={failure.message} code={failure.code} />
+          <SettingsTrouble failure={failure} />
           <Button size="sm" icon="refresh" onClick={onRetry}>
             Count them again
           </Button>
@@ -644,7 +673,10 @@ function StatusPicker({
               {/* The two figures are the whole point of the panel: what the press will take, out
                   of what is there. Drawn from the preview, which spent nothing to get them. */}
               Taking <b>{picked.toLocaleString()}</b> of <b>{total.toLocaleString()}</b>{' '}
-              {total === 1 ? 'order' : 'orders'} in this window.
+              {total === 1 ? 'order' : 'orders'} in this window.{' '}
+              {filter.statuses?.length === 0
+                ? 'With every status unticked, nothing is fetched, not even a held order that changed.'
+                : 'An order you already hold whose status changed comes in too, whatever is ticked.'}
             </p>
             <Button
               size="sm"
@@ -693,14 +725,18 @@ function StatusPicker({
               ever sent it, which CLAUDE.md's "a route is not a feature" names as unfinished
               rather than as a follow-up. It is the same kind of narrowing as the statuses above
               — what is this press worth bothering with — so it is ticked in the same panel. */}
+          {/* WITH NO STATUS NARROWED THE PRESS ALWAYS SKIPS what is held (`runFetch`, whose loop needs it to end), so
+              the box says so and cannot be unticked to no effect. */}
           <label className="orders-status orders-status-known-toggle">
             <input
               type="checkbox"
               className="orders-status-box"
-              checked={filter.skipKnown}
+              checked={filter.statuses === null || filter.skipKnown}
+              disabled={filter.statuses === null}
               onChange={(event) => onChange({ ...filter, skipKnown: event.target.checked })}
             />
             <span className="orders-status-name">Skip orders already held at that status</span>
+            {filter.statuses === null ? <span className="orders-status-none">always with every status</span> : null}
           </label>
           {/* THE CONFIRM EXISTS ONLY WHILE THE DEVICE IS UNANSWERED. Afterwards the panel is a
               setting and the Fetch button beside it is the press; a second primary here would be
@@ -811,11 +847,18 @@ function indexStore(inventory: Pick<Inventory, 'cards'>): StoreCopies {
 
 /** Every SKU any open order's line names, deduped — the set `POST /inventory/copies` is asked
  *  about. `resolution.orders` is already in hand off `GET /orders`; nothing here re-derives it
- *  from a walk or a claim. */
+ *  from a walk or a claim. A stood-down line that still owes may sit in no resolution; one with no
+ *  name of its own is asked too, so its Reopen can name the card. */
 function skusOf(payload: OrdersPayload | null): string[] {
   const out = new Set<string>()
   for (const order of payload?.resolution.orders ?? []) {
     for (const line of order.lines) out.add(line.sku)
+  }
+  for (const order of payload?.orders ?? []) {
+    for (const row of order.progress) {
+      if (row.closed_at == null || row.outstanding <= 0) continue
+      if (order.lines.some((line) => line.sku === row.sku && line.name == null)) out.add(row.sku)
+    }
   }
   return [...out]
 }
@@ -1078,12 +1121,126 @@ function pullFailure(err: unknown, place: string | null, name: string): Failure 
   /* A 5xx or a lost connection may have committed the sale, so the server's "Try again" is not said; the walk's toast says the same pair. */
   if (gotNoAnswer(err)) return noAnswerFailure(err, () => unconfirmedSale(name, place === null ? null : sayPlace(place)))
   const trouble = describeFailure(err)
-  if (trouble.code !== ALREADY_SOLD && trouble.code !== COPY_ALREADY_PULLED) return trouble
-  return { ...trouble, message: `${place === null ? 'That copy' : sayPlace(place)} was already sold.` }
+  const where = place === null ? 'That copy' : sayPlace(place)
+  if (trouble.code === ALREADY_SOLD || trouble.code === COPY_ALREADY_PULLED) return { ...trouble, message: `${where} was already sold.` }
+  const said = SALE_REFUSAL_WORDS[trouble.code]
+  return said === undefined ? trouble : { ...trouble, message: `${where} was not marked sold. ${said}`, detail: trouble.message }
+}
+
+/** The sale refusals whose own sentence names an order key or a SKU, said without either. */
+const SALE_REFUSAL_WORDS: Readonly<Record<string, string>> = {
+  over_fulfilled: 'The order already has every copy of this card.',
+  sku_not_on_order: 'This card is no longer on the order.',
+  sku_mismatch: 'It is not the card this order asks for.',
+  pull_entry_refused: 'Nothing was written. Reload the page to see what is there.',
+}
+
+/** The same for a list write on an order's line, as a title and a body. */
+const LINE_REFUSAL_WORDS: Readonly<Record<string, readonly [string, string]>> = {
+  over_fulfilled: ['This line was already closed', 'Nothing more was written.'],
+  sku_not_on_order: ['That line is no longer on the order', 'Nothing was written.'],
+}
+
+/** The refusal of a list write whose order left the store. */
+const ORDER_GONE = 'order_not_ingested'
+
+type AskedOrder = { readonly source: string; readonly number: string }
+
+/** The first order a press asked for that is gone: the one the server's sentence names by its store key, else the only
+ *  one asked for, else the first one the list no longer holds. Undefined where none of these can tell. */
+function goneOrder(asked: readonly AskedOrder[], said: string, ledger?: readonly OrderRow[]): AskedOrder | undefined {
+  /* A key ends at a comma or a space, so one number does not match inside a longer one. */
+  const named = asked.find((one) => [' ', ','].some((end) => `${said} `.includes(` ${foldedOrderKey(one)}${end}`)))
+  if (named !== undefined) return named
+  if (asked.length === 1) return asked[0]
+  if (ledger === undefined) return undefined
+  const known = new Set(ledger.map(foldedOrderKey))
+  return asked.find((one) => !known.has(foldedOrderKey(one)))
+}
+
+/** A failed list write: the pair of a write that got no answer, this screen's words for a refusal that names a store key,
+ *  and the server's own sentence for every other one. `asked` is the orders the press named. */
+function listFailure(err: unknown, unconfirmed: () => Unconfirmed, asked: readonly AskedOrder[]): Failure {
+  const trouble = noAnswerFailure(err, unconfirmed)
+  if (gotNoAnswer(err)) return trouble
+  let said = LINE_REFUSAL_WORDS[trouble.code]
+  if (trouble.code === ORDER_GONE) {
+    const gone = goneOrder(asked, trouble.message, hubState().payload?.orders)
+    said =
+      gone === undefined
+        ? ['One of those orders is no longer in the store', 'Nothing was written, and which one it is could not be told. Fetch or paste them again.']
+        : ['That order is no longer in the store', `Nothing was written. Fetch or paste order ${gone.number} again.`]
+  }
+  return said === undefined ? trouble : { ...trouble, title: said[0], message: said[1], detail: trouble.message }
+}
+
+/** The label of the fetch button that asks this window: none, or the two years. */
+const fetchPress = (range?: string): string => (range === undefined ? 'Fetch from TCGplayer' : 'Fetch two years')
+
+/** A lost press's words while the list's own read fails. */
+const LIST_NOT_READ = 'The list could not be read again. Reload the page to see what the store holds.'
+
+/** The fetch refusals that are TCGplayer's own trouble, which pass. */
+const FETCH_LATER: ReadonlySet<string> = new Set(['order_unavailable', 'order_unreachable', 'order_unexpected_response'])
+
+/** A refused fetch: no order came. Where the screen knows what to press, the body says it and the server's sentence stays
+ *  behind "What the server said". Any other refusal keeps its sentence, which holds the only remedy. */
+function fetchRefusal(trouble: Failure, press: string): Failure {
+  const own =
+    trouble.code === 'order_rate_limited' ? `Wait a minute, then press ${press} again.` : FETCH_LATER.has(trouble.code) ? `Press ${press} again later.` : null
+  return { ...trouble, title: 'No orders were fetched', message: own ?? trouble.message.replace(NOTHING_WAS_READ, ''), detail: own === null ? undefined : trouble.message }
+}
+
+/** A failure this screen holds, and where it was pressed, so it is said there and once. */
+type Trouble = Failure & {
+  /** `read` is the list's own read, `add` a press of the Add Orders sheet, `manage` a press of the Manage sheet. */
+  readonly from: 'read' | 'add' | 'manage'
+  /** A fetch from TCGplayer failed. */
+  readonly fetched?: boolean
+  /** The window that fetch asked, so a press offered beside its failure asks the same one. */
+  readonly range?: string
+  /** The stand-down panel of the Add Orders sheet whose press failed. */
+  readonly panel?: 'backlog' | 'reconcile'
+  /** The words of `message` that send the person to the Add Orders sheet: a button's label, or what is done there. */
+  readonly press?: string
+  /** The line a hand fill was refused on because it was already closed: `<order key>/<sku>`. */
+  readonly closedLine?: string
+}
+
+/** A line's card by name: the feed's, else the store's name for a card of that SKU, since a pasted line may carry none. */
+function cardName(line: OrderLineWire, cards: ReadonlyMap<string, InventoryCard>): string | null {
+  return line.name ?? [...cards.values()].find((card) => card.sku === line.sku && card.name !== null)?.name ?? null
+}
+
+/** The names of the lines on these orders, by the address the close route answers with. Taken at the press, because a line
+ *  that leaves its order is no longer there to name. */
+function lineNames(orders: readonly OrderRow[], cards: ReadonlyMap<string, InventoryCard>): ReadonlyMap<string, string> {
+  return new Map(orders.flatMap((order) => order.lines.map((line) => [`${order.source}:${order.number}/${line.sku}`, cardName(line, cards) ?? 'One card'] as const)))
+}
+
+/** Every Undo of a stand-down: reopen the lines, and name any that left its order since the press. */
+async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<string, string>): Promise<OrderCloseResult> {
+  const done = await afterWrite(() => reopenLines(lines))
+  const left = done.not_reopened ?? []
+  if (left.length > 0) {
+    const named = left.map((line) => `${names.get(`${line.source}:${line.number}/${line.sku}`) ?? 'One card'}, order ${line.number}`)
+    const others = done.lines === 0 ? '' : done.lines === 1 ? ' The other line was reopened.' : ' The other lines were reopened.'
+    toast({
+      kind: 'refusal',
+      title: `${countOf(left.length, 'line')} could not be reopened`,
+      body: `No longer on the order: ${named.join('; ')}.${others}`,
+    })
+  }
+  return done
+}
+
+/** A stand-down that moved nothing: there is nothing to say was done, and nothing to undo. */
+function sayNothingToStandDown(body: string): void {
+  toast({ kind: 'ok', icon: 'info', title: 'Nothing to stand down', body })
 }
 
 /** The server's `sale_built_on` refusal of an undo says where to go on another screen ("This card is still here") and
- *  quotes the order's status. This screen has neither control, so it says only what holds. */
+ *  quotes the order's status. Neither control stands where a pull is undone, so it says only what holds. */
 function undoFailure(err: unknown, place: string, name: string): Failure {
   /* A 5xx or a lost connection may have reversed the sale, so the server's "Try again" is not said. */
   if (gotNoAnswer(err)) return noAnswerFailure(err, () => unconfirmedSaleUndo(name, sayPlace(place)))
@@ -1093,12 +1250,13 @@ function undoFailure(err: unknown, place: string, name: string): Failure {
 }
 
 /** The toast for an undo that failed. A refusal keeps its title. When no answer came back the pair is the whole toast, because
- *  "The card was not put back" is false of a reversal that may have gone through. It carries `retry`, an Undo that sends the
- *  reversal again (`undoFromReceipt`, which a pull that no longer stands, or one already reversing, refuses). */
-function undoFailureToast(err: unknown, trouble: Failure, retry?: { readonly label: string; readonly onPress: () => void }) {
+ *  "The card was not put back" is false of a reversal that may have gone through. Unless the refusal is final, it carries
+ *  `retry`, an Undo that sends the reversal again (`undoFromReceipt`, which says why when it can send nothing). */
+function undoFailureToast(err: unknown, trouble: Failure, retry: { readonly label: string; readonly onPress: () => void }) {
   const tone = failureTone(trouble)
-  if (gotNoAnswer(err) && trouble.title !== undefined) return { kind: 'refusal' as const, tone, title: trouble.title, body: trouble.message, action: retry }
-  return { kind: 'refusal' as const, tone, title: 'The card was not put back', body: trouble.message }
+  const action = isFinalUndoRefusal(trouble) ? undefined : retry
+  if (gotNoAnswer(err) && trouble.title !== undefined) return { kind: 'refusal' as const, tone, title: trouble.title, body: trouble.message, action }
+  return { kind: 'refusal' as const, tone, title: 'The card was not put back', body: trouble.message, action }
 }
 
 /* THE LABELS OF THE LIST PRESSES, EXACTLY AS THEIR BUTTONS DRAW THEM: a write that got no answer tells the person which button to look
@@ -1107,7 +1265,7 @@ const SEALED_LABEL = 'Sealed Product'
 const NOT_SHIPPING_LABEL = "It Isn't Shipping"
 const STOOD_DOWN_ORDER_RECEIPT = 'Stood down 1 order'
 const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
-const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
+const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
 function fillLabel(reason: OrderFillReason, owed: number): string {
@@ -1132,12 +1290,24 @@ const reversalsHeld = new Set<string>()
 /** Is a reversal of this copy already queued or out, by any route? */
 const reversalHeld = (cid: string): boolean => reversalsHeld.has(cid) || walkReversalHeld(cid)
 
-/** A pull is no longer standing, undone by any route: the pull before it takes the rank back, and its own receipt
- *  keeps no Undo. */
+/** The toasts of failed Undos, by cid. Each may still offer that pull's Undo again. */
+const retryToasts = new Map<string, readonly number[]>()
+
+/** A pull is no longer standing, undone by any route or finally refused: the pull before it takes the rank back, and
+ *  neither its receipt nor a failed Undo's toast keeps an Undo. */
 function forgetPull(cid: string): void {
   const gone = hubState().pulls.find((one) => one.target.cid === cid)
   if (gone?.receipt !== undefined) clearToastAction(gone.receipt)
+  for (const id of retryToasts.get(cid) ?? []) clearToastAction(id)
+  retryToasts.delete(cid)
   setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.cid !== cid) }))
+}
+
+/** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
+function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
+  const said = toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
+  retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said])
+  if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
 }
 
 /** The newest pull that still stands, unless its reversal is already queued or out. While it is held `U` waits, so it
@@ -1154,8 +1324,18 @@ function newestUndoablePull(): PullNote | null {
  *  that write. */
 function undoFromReceipt(target: PullTarget, place: string, name: string): void {
   const newest = hubState().pulls.at(-1)
-  if (newest?.target.cid !== target.cid || reversalHeld(target.cid)) return
-  void undoFromToast(target, place, name)
+  const held = reversalHeld(target.cid)
+  if (!held && newest?.target.cid === target.cid) {
+    void undoFromToast(target, place, name)
+    return
+  }
+  /* A PRESS THAT CAN SEND NOTHING SAYS WHY: the press has already dismissed the toast that offered it. */
+  const why = held
+    ? 'An undo of this card is already waiting.'
+    : newest !== undefined && hubState().pulls.some((one) => one.target.cid === target.cid)
+      ? `Only the newest sale can be undone. Undo the sale of ${newest.name} first.`
+      : 'That sale can no longer be undone from here.'
+  toast({ kind: 'refusal', title: 'Nothing was sent', body: `${name}, ${place}. ${why}` })
 }
 
 /** The undo, pressed on a toast after the hub may have unmounted. It sends the target and
@@ -1188,12 +1368,12 @@ async function undoPullNow(target: PullTarget, place: string, name: string): Pro
       toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${place} holds it, from somewhere else.` })
       forgetPull(target.cid)
     } else {
-      const trouble = undoFailure(err, place, name)
-      toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
-      /* The server refused the undo: a second press gets the same answer, so `U` moves to the pull before it. */
-      if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
+      sayUndoFailed(err, undoFailure(err, place, name), target, place, name)
     }
   } finally {
+    /* No walk holds this sale, so no walk heard the reply: the mounted one reads its places again. A lost press may have
+       put the card back too. */
+    rereadWalk()
     reversalsHeld.delete(target.cid)
     /* A final refusal has already dropped the pull from `pulls` (above), so `U` moves to the pull before it; a refusal that may pass (a 5xx, a network error) keeps it, and it is still the one `U` reverses next. */
     setHub({ busy: null })
@@ -1209,6 +1389,33 @@ type FillHandler = (order: OrderRow, line: ResolvedLine, count: number, reason: 
 type KindHandler = (order: OrderRow, line: ResolvedLine, kind: 'sealed' | 'accessory' | null) => void
 type StandDownHandler = (rows: readonly OrderRow[], reason: OrderCloseReason) => void
 type CloseLineHandler = (order: OrderRow, line: ResolvedLine, reason: OrderCloseReason) => void
+type ReopenHandler = (order: OrderRow, sku: string, name: string, reason: OrderCloseReason | null) => void
+/** A hand fill refused because the line was already closed: the line as it stood at the press, the order's recorded
+ *  count then, and the failure. */
+type RefusedLine = { readonly was: ResolvedLine; readonly recorded: number; readonly failure: Trouble }
+
+const reopenLabel = (name: string): string => `Reopen ${name}`
+
+/** Answers true where the store refused the plain reversal as built on, so the row asks whether the card is here. */
+type PutBackHandler = (card: InventoryCard, stillHere: boolean) => Promise<boolean>
+
+const PUT_BACK_LABEL = 'Put Back'
+const STILL_HERE_LABEL = 'This Card Is Still Here'
+
+/** THE COPIES PULLED FOR ANY LINE THAT IS NOT GOING OUT (`unshippingLines`), by capture id (`progress.copies`): sold
+ *  cards the store read must keep, so each can be named and put back. */
+function putBackCopiesOf(payload: OrdersPayload | null): { readonly skus: string[]; readonly captures: string[] } {
+  const skus = new Set<string>()
+  const captures: string[] = []
+  for (const order of payload?.orders ?? []) {
+    for (const row of unshippingLines(order)) {
+      if (row.copies.length === 0) continue
+      skus.add(row.sku)
+      captures.push(...row.copies)
+    }
+  }
+  return { skus: [...skus], captures }
+}
 
 /* ---- the selection, mirrored in the hash ----------------------------------------------------- */
 
@@ -1490,7 +1697,15 @@ function figureOf(order: OrderRow, line: ResolvedLine): LineFigure {
 export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const hub = useHub()
   const payload = hub.payload
-  const [failure, setFailure] = useState<Failure | null>(null)
+  const [held, setFailure] = useState<Trouble | null>(null)
+  /** The last read of the list failed. */
+  const [listUnread, setListUnread] = useState(false)
+  /* A LOST PRESS SAYS WHAT TO LOOK FOR ON THE LIST. While the list cannot be read that cannot be looked for, and the
+     answer says so instead. Its own words come back with the next good read. */
+  const failure = useMemo(
+    () => (held !== null && listUnread && held.from !== 'read' && failureGotNoAnswer(held) ? { ...held, message: LIST_NOT_READ } : held),
+    [held, listUnread],
+  )
   /* THE STORE'S OWN COPIES, read beside the ledger rather than through it. Null until the first
      read lands and null again if one fails: the map then draws the resolver's picks alone, which
      is what this screen did before the store was read at all. A second read is issued after every
@@ -1511,7 +1726,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   /* A write pressed here locks from inside; an undo pressed on a toast locks from outside, through
      the hub (`hub.busy`). Either one disables every Pull and both wells. */
   const busy = hub.busy ?? localBusy
-  const [pasteNote, setPasteNote] = useState<string | null>(null)
+  /** What the last press on the well said. `problem` is a paste that could not be read, so nothing was sent. */
+  const [pasteNote, setPasteNote] = useState<{ readonly said: string; readonly problem?: boolean } | null>(null)
   const [pasteUnread, setPasteUnread] = useState<readonly UnreadOrder[]>([])
   const [dropped, setDropped] = useState<string[]>([])
   /** The last fetch's receipt. It outlives the well it was pressed from, because the remainder
@@ -1522,6 +1738,20 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   /* The fetch refusal an expired TCGplayer sign-in causes, and the one press that answers it, on the page and in the sheet. */
   const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
   const signIn = useSignIn(failure, expired !== null || storeOpen)
+
+  /* The Add Orders sheet is the person's own scroll. A stand-down's answer pushes its button down, so where either leaves
+     the window the sheet moves only as far as shows them, the answer first. Once for each failure: opening the sheet
+     again moves nothing. */
+  const shownAnswer = useRef<Trouble | null>(null)
+  const showAnswer = useCallback(
+    (answer: HTMLDivElement | null) => {
+      if (answer === null || shownAnswer.current === failure) return
+      shownAnswer.current = failure
+      answer.parentElement?.querySelector(':scope > .orders-standdown-row')?.scrollIntoView({ block: 'nearest' })
+      answer.scrollIntoView({ block: 'nearest' })
+    },
+    [failure],
+  )
 
   /* ---------------------------------------------------------- the fetch filter (D91) ---- */
 
@@ -1578,7 +1808,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
   /* ONE CALL FOR BOTH HALVES. Every write ends by calling this again, because a pull changes the
      resolution of every OTHER line that wanted the same SKU. */
-  const readFailure = useRef<Failure | null>(null)
+  const readFailure = useRef<Trouble | null>(null)
   const reread = useCallback(async () => {
     try {
       const answer = await getOrders()
@@ -1591,11 +1821,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const stale = readFailure.current
       readFailure.current = null
       if (live.current && stale !== null) setFailure((was) => (was === stale ? null : was))
+      if (live.current) setListUnread(false)
     } catch (err) {
       if (!live.current) return
-      const trouble = describeFailure(err)
+      const trouble: Trouble = { ...describeFailure(err), from: 'read' }
       readFailure.current = trouble
-      setFailure(trouble)
+      setListUnread(true)
+      /* A press's answer stays in its place: the read that follows a lost press fails too, and must not take it off. */
+      setFailure((was) => (was === null || was.from === 'read' ? trouble : was))
     }
   }, [])
 
@@ -1620,11 +1853,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      `void (async () => ...)` body that has already `await`ed a fresh `reread()`, see that
      fresh answer regardless of whether React has re-rendered this component yet. */
   const rereadStore = useCallback(async () => {
-    const skus = skusOf(hubState().payload)
+    const held = putBackCopiesOf(hubState().payload)
+    const skus = [...new Set([...skusOf(hubState().payload), ...held.skus])]
     if (skus.length === 0) {
-      /* Nothing open owes a copy, so there is nothing to widen — an empty map draws exactly
-         what the resolver's own picks would have drawn alone, same as a failed fetch below
-         except that this is not a failure. */
+      /* Nothing open owes a copy and no line holds one to put back, so there is nothing to widen — an empty map draws
+         exactly what the resolver's own picks would have drawn alone, same as a failed fetch below except that this is
+         not a failure. */
       if (live.current) {
         setStore(indexStore({ cards: {} }))
         setRawCards(new Map())
@@ -1633,7 +1867,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       return
     }
     try {
-      const inventory = await getInventoryCopies(skus)
+      const inventory = await getInventoryCopies(skus, held.captures)
       if (!live.current) return
       setStore(indexStore(inventory))
       setRawCards(new Map(Object.values(inventory.cards).map((card) => [`${card.box}/${card.index}`, card])))
@@ -1675,15 +1909,18 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const onRead = () => {
     const reading = readPaste(hub.paste)
     if (!reading.ok) {
-      setPasteNote(reading.problem)
+      /* The older press's answer goes, so one answer stands. A read of the list that still fails answers no press, and
+         is said. */
+      setFailure(readFailure.current)
+      setPasteNote({ said: reading.problem, problem: true })
       setPasteUnread([])
       setDropped([])
       return
     }
     /* Every order refused: nothing is sent, so nothing is said of what did not leave the browser. */
     if (reading.orders.length === 0) {
-      setFailure(null)
-      setPasteNote('No order added.')
+      setFailure(readFailure.current)
+      setPasteNote({ said: 'No order added.' })
       setPasteUnread(reading.refused)
       setDropped([])
       return
@@ -1700,12 +1937,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         /* A refused or unread order's text stays in the box; sending the stored ones again changes nothing. */
         if (reading.refused.length === 0 && (done.unread ?? []).length === 0) setHub({ paste: '' })
         /* `wrote_nothing` is the honest answer to "did that work" for a second identical paste. */
-        setPasteNote(done.summary)
+        setPasteNote({ said: done.summary })
         setPasteUnread([...reading.refused, ...(done.unread ?? [])])
       } catch (err) {
         if (!live.current) return
         const trouble = noAnswerFailure(err, () => unconfirmedListRead('paste'))
-        setFailure(trouble.code === 'order_key_invalid' ? colonSourceRefusal(trouble) : trouble)
+        setFailure({ ...(trouble.code === 'order_key_invalid' ? colonSourceRefusal(trouble) : trouble), from: 'add', press: 'read the paste' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -1752,6 +1989,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const previous = readLastCheck()
       /* True only while a second or later batch is being asked: that refusal is the batch's alone. */
       let askingNext = false
+      /* True only while TCGplayer is being asked: a refusal then means no order of that call came. */
+      let askingOrders = false
       try {
         if (using.statuses === null) {
           /* ---- the all-statuses, skip-known backfill: no preview, and it loops ---- */
@@ -1766,12 +2005,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           const unread = new Map<string, UnreadOrder>()
           for (;;) {
             askingNext = batches > 0
+            askingOrders = true
             const found = await fetchOrders({
               all_statuses: true,
               skip_known: true,
               ...(range === undefined ? {} : { range }),
             })
             askingNext = false
+            askingOrders = false
             if (!live.current) return
             batches += 1
             at = Date.now()
@@ -1815,6 +2056,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
               continuingInS: null,
               unread: [...unread.values()],
               range,
+              rereads: false,
             })
             if (remaining === null || remaining <= 0 || stopLoop.current) break
             /* NO PROGRESS, NO NEXT BATCH: a batch that read or stored nothing because it could not
@@ -1833,7 +2075,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             await paceWait(Math.max(0, pace))
             if (stopLoop.current || !live.current) break
           }
-          writeLastCheck({ at, matched: null, statuses: null, range })
+          writeLastCheck({ at, matched: null, statuses: null, range }, { read: detailedTotal, remaining, unread: unread.size })
           /* A fetched batch can bring an order naming a SKU never asked about before: both reads run. */
           rereadNow()
           return
@@ -1849,12 +2091,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
            The detail cap is unchanged and is not what this works around: a press still details
            at most its limit and reports `remaining`, which the receipt below already draws with
            the control to take the next batch. */
+        askingOrders = true
         const seen = await previewOrders(range)
+        askingOrders = false
         if (live.current) setVocab(seen)
         const inWindow = seen.by_status.map((row) => row.status)
         if (inWindow.length === 0) {
           if (!live.current) return
-          setPasteNote('TCGplayer returned no orders in this window.')
+          setPasteNote({ said: 'TCGplayer returned no orders in this window.' })
           setBusy(null)
           return
         }
@@ -1873,16 +2117,18 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           /* NOTHING IS FETCHED AND THE REASON IS THE FILTER, said in those words. The wire would
              refuse an empty `statuses` with `statuses_required`, which is a true sentence about
              a body and a useless one about a choice the operator made on this screen. */
-          setPasteNote('Nothing to fetch — every status is unticked. Open Statuses and tick one.')
+          setPasteNote({ said: 'Nothing to fetch — every status is unticked. Open Statuses and tick one.' })
           setBusy(null)
           return
         }
         const runOne = async (): Promise<void> => {
+          askingOrders = true
           const found = await fetchOrders({
             statuses: asking,
             ...(using.skipKnown ? { skip_known: true } : {}),
             ...(range === undefined ? {} : { range }),
           })
+          askingOrders = false
           if (!live.current) return
           /* The four counts the merge brings on `OrdersFetched` — see `FetchCounts` above. Absent
              on this branch's wire, and each absence omits its clause rather than drawing a zero. */
@@ -1916,8 +2162,16 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             continuingInS: null,
             unread: [...(found.unread ?? []), ...(written?.unread ?? [])],
             range,
+            rereads: !using.skipKnown,
           })
-          writeLastCheck({ at, matched, statuses: wanted, range })
+          writeLastCheck(
+            { at, matched, statuses: wanted, range },
+            {
+              read: wireCount(counted.detailed) ?? found.orders.length,
+              remaining: wireCount(counted.remaining),
+              unread: (found.unread ?? []).length + (written?.unread ?? []).length,
+            },
+          )
         }
         await runOne()
         if (!live.current) return
@@ -1928,13 +2182,23 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         /* A fetch that failed part way may have ingested batches already. */
         rereadNow()
         if (!live.current) return
-        const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch'))
-        /* The server's remedy stays. Its "Nothing was read" is untrue under a receipt of orders read, so that sentence goes. */
-        setFailure(
-          askingNext && trouble.title === undefined && !isSignInExpired(trouble.code)
-            ? { ...trouble, title: 'The earlier orders came in', message: trouble.message.replace(NOTHING_WAS_READ, '') }
-            : trouble,
-        )
+        const trouble = noAnswerFailure(err, () => unconfirmedListRead('fetch', fetchPress(range)))
+        /* A lost answer keeps its own words. A refusal of the call to TCGplayer says what came: the server's remedy stays,
+           and its "Nothing was read" goes, untrue under a receipt of orders read and said by the title elsewhere. An
+           expired sign-in takes its title from `expiredTitle`. */
+        const said =
+          !askingOrders || trouble.title !== undefined
+            ? trouble
+            : askingNext
+              ? {
+                  ...trouble,
+                  ...(isSignInExpired(trouble.code) ? {} : { title: 'The earlier orders came in' }),
+                  message: trouble.message.replace(NOTHING_WAS_READ, ''),
+                }
+              : isSignInExpired(trouble.code)
+                ? trouble
+                : fetchRefusal(trouble, fetchPress(range))
+        setFailure({ ...said, from: 'add', fetched: true, range, press: fetchPress(range) })
       } finally {
         if (live.current) {
           setBusy(null)
@@ -1955,9 +2219,15 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const onFetch = (range?: string) => runFetch(range)
   /* A receipt beside it means an earlier batch of this press was read. */
   const expiredTitle = `The TCGplayer sign-in has expired, so no ${receipt === null ? '' : 'more '}orders were read.`
+  /* With the Add Orders sheet closed, nothing it holds is on the page, so the sentence says where it is. A list with no
+     order has no way into the sheet: it draws its own fetch button and paste box. */
+  const pageFailure =
+    failure?.press !== undefined && !storeOpen && (payload?.orders.length ?? 0) > 0 && failure.message.includes(failure.press)
+      ? { ...failure, message: `Open Add Orders. ${failure.message}` }
+      : failure
   const fetchTrouble =
     expired === null ? (
-      <SettingsTrouble failure={failure} />
+      <SettingsTrouble failure={pageFailure} />
     ) : (
       <SignInNotice
         signIn={signIn}
@@ -1966,8 +2236,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         detail={expired.message}
         compact={false}
         again={
-          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch()}>
-            Fetch from TCGplayer
+          <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch(expired.range)}>
+            {fetchPress(expired.range)}
           </Button>
         }
       />
@@ -2053,7 +2323,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       disabled={busy !== null}
       aria-expanded={pickerOpen}
       aria-controls="orders-status-picker"
-      className={filter.statuses === null && !filter.skipKnown ? undefined : 'orders-status-btn-on'}
+      className={filter.statuses === null ? undefined : 'orders-status-btn-on'}
     >
       {statusSummary}
     </Button>
@@ -2102,7 +2372,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         notePull({ target, place, name, receipt })
       } catch (err) {
         if (!live.current) return
-        setFailure(pullFailure(err, pick.place.label ?? null, pick.card_name ?? line.line.name ?? line.sku))
+        setFailure({ ...pullFailure(err, pick.place.label ?? null, pick.card_name ?? line.line.name ?? line.sku), from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2147,10 +2417,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       notePull({ target, place: resolvedPlace, name, receipt })
       return { ok: true, place: resolvedPlace, refreshed: done.refreshed ?? [], owed: done.owed }
     } catch (err) {
-      const trouble = pullFailure(err, place ?? null, name)
-      /* A write that got no answer is said by the toast alone (`saleNotMarkedToast`), so the screen's failure line does not say it twice. */
-      if (live.current && !failureGotNoAnswer(trouble)) setFailure(trouble)
-      return { ok: false, failure: trouble }
+      /* The walk's toast says it (`saleNotMarkedToast`), and nothing else on the screen says it a second time. */
+      return { ok: false, failure: pullFailure(err, place ?? null, name) }
     } finally {
       if (live.current) setBusy(null)
     }
@@ -2179,8 +2447,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* A BODY THAT SENDS THE READER TO A CARD NAMES THE PLACE THE ROW DRAWS NOW: a later sale may have renumbered the
          section since this copy was sold. The success receipt and the refusals keep the place it was sold at. */
       const trouble = undoFailure(err, gotNoAnswer(err) ? rowPlace : place, name)
-      toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
-      if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
+      sayUndoFailed(err, trouble, target, place, name)
       return { ok: false, failure: trouble }
     } finally {
       setHub({ busy: null })
@@ -2199,7 +2466,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy(`fill/${line.order_key}/${line.sku}`)
       setFailure(null)
-      const name = line.line.name ?? line.sku
+      const name = cardName(line.line, rawCards) ?? line.sku
       const label = fillLabel(reason, count)
       try {
         const aim = { source: order.source, number: order.number, sku: line.sku }
@@ -2230,7 +2497,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure(noAnswerFailure(err, () => unconfirmedButtonSays(label, name)))
+        const trouble = listFailure(err, () => unconfirmedButtonSays(label, name), [order])
+        const closedLine = trouble.code === 'over_fulfilled' ? `${line.order_key}/${line.sku}` : undefined
+        setFailure({ ...trouble, from: 'manage', closedLine })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2256,16 +2525,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       } catch (err) {
         if (!live.current) return
         /* THE SCREEN DRAWS ONE CLAIM, Sealed Product, AND ITS UNDO: an accessory has no control here, so a press that is not the undo is the claim. */
-        const name = line.line.name ?? line.sku
-        setFailure(
-          noAnswerFailure(
-            err,
-            () =>
-              kind === null
-                ? unconfirmedPressUndo(name, SEALED_LABEL)
-                : unconfirmedStillThere(SEALED_LABEL, name),
-          ),
-        )
+        const name = cardName(line.line, rawCards) ?? line.sku
+        const trouble = listFailure(err, () => (kind === null ? unconfirmedPressUndo(name, SEALED_LABEL) : unconfirmedStillThere(SEALED_LABEL, name)), [order])
+        setFailure({ ...trouble, from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2283,10 +2545,15 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setBusy('close')
       setFailure(null)
       const label = standDownLabel(rows.length, 'shipped order')
+      const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
         const done = await afterWrite(() => closeOrders(aim, reason))
         if (!live.current) return
+        if (done.moved === 0) {
+          sayNothingToStandDown('Those orders are already closed.')
+          return
+        }
         const receipt = `Stood down ${countOf(done.moved, 'order')}`
         toast({
           kind: 'receipt',
@@ -2299,7 +2566,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onPress: () => {
               void (async () => {
                 try {
-                  await afterWrite(() => reopenLines(done.closed ?? []))
+                  await reopenAndSay(done.closed ?? [], names)
                 } catch (err) {
                   toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                 }
@@ -2308,36 +2575,69 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           },
         })
       } catch (err) {
+        /* Where the server's sentence names no order, only a fresh read of the list can tell which one is gone. */
+        const refusal = describeFailure(err)
+        if (refusal.code === ORDER_GONE && goneOrder(rows, refusal.message) === undefined) await reread()
         if (!live.current) return
-        setFailure(noAnswerFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label)))
+        const trouble = listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label), rows)
+        setFailure({ ...trouble, from: 'add', panel: 'backlog', press: trouble.code === ORDER_GONE ? 'Fetch or paste' : label })
       } finally {
         if (live.current) setBusy(null)
       }
     })()
   }
 
+  /* A CARD PULLED FOR AN ORDER THAT IS NOT GOING OUT GOES BACK. The first press is the plain reversal of the pull,
+     which the store refuses (`sale_built_on`) where it cannot know the card never left. Only then is the person asked,
+     and the second press is "This card is still here" (UN-7), the order `BoxBrowse.tsx`'s `CardOps` keeps too. */
+  const onPutBack: PutBackHandler = async (card, stillHere) => {
+    const name = card.name ?? card.sku ?? 'this card'
+    setBusy(`putback/${card.cid}`)
+    setFailure(null)
+    try {
+      let effect: Parameters<typeof stillHereOrderNote>[0] = 'released'
+      if (stillHere) effect = (await afterWrite(() => saleStillHere(cardAim(card)))).order_effect
+      else await afterWrite(() => undoPull([cardAim(card)]))
+      /* A sale of this copy made on this screen no longer stands, so its receipt and `U` offer no undo. */
+      if (card.cid != null) forgetPull(card.cid)
+      toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: `${name} is back in stock.${stillHereOrderNote(effect)}` })
+    } catch (err) {
+      const { code } = describeFailure(err)
+      if (!stillHere && code === SALE_BUILT_ON) return true
+      if (code === PULL_NOT_RECORDED) {
+        toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${name} was put back from somewhere else.` })
+      } else {
+        const label = stillHere ? STILL_HERE_LABEL : PUT_BACK_LABEL
+        toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert' })
+      }
+    } finally {
+      /* A card back in its box renumbers the places ahead of it, and no walk hears this press. A lost press may have
+         put it back too. */
+      rereadWalk()
+      if (live.current) setBusy(null)
+    }
+    return false
+  }
+
   /* ONE ORDER, STOOD DOWN BY THE LINES THAT ARE OPEN NOW (the Manage panel). `Ledger.close_line` skips
      a line already closed with the same reason and re-stamps one closed with another, and
      `reopen_line` reopens every closed line it is given. So the order-shaped call, and an Undo over
      it, would reopen a line closed earlier on purpose. This names only the open lines, and Undo
-     names that same list. Nothing open, or nothing moved, is a plain sentence with no Undo. */
+     names that same list. A whole order that is not going out names its fully pulled lines too,
+     so their cards are held back. Nothing open, or nothing moved, is a plain sentence with no Undo. */
   const onStandDownOrder = (order: OrderRow, reason: OrderCloseReason) => {
     void (async () => {
       setBusy('close')
       setFailure(null)
       try {
         const aim = order.progress
-          .filter((row) => row.closed_at == null && row.outstanding > 0)
+          .filter((row) => row.closed_at == null && (reason === 'order_not_shipping' || row.outstanding > 0))
           .map((row) => ({ source: order.source, number: order.number, sku: row.sku }))
+        const names = lineNames([order], rawCards)
         const done = aim.length === 0 ? null : await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
         if (done === null || done.moved === 0) {
-          toast({
-            kind: 'ok',
-            icon: 'info',
-            title: 'Nothing to stand down',
-            body: 'Every line of this order is already closed.',
-          })
+          sayNothingToStandDown('Every line of this order is already closed.')
         } else {
           toast({
             kind: 'receipt',
@@ -2350,7 +2650,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
               onPress: () => {
                 void (async () => {
                   try {
-                    await afterWrite(() => reopenLines(aim))
+                    await reopenAndSay(aim, names)
                   } catch (err) {
                     toast({ ...noAnswerToast(err, () => unconfirmedListUndo(STOOD_DOWN_ORDER_RECEIPT, STAND_DOWN_ORDER_LABEL)), icon: 'alert' })
                   }
@@ -2361,7 +2661,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         }
       } catch (err) {
         if (!live.current) return
-        setFailure(noAnswerFailure(err, () => unconfirmedStillThere(STAND_DOWN_REASON_LABEL[reason], `order ${order.number}`, STAND_DOWN_ORDER_LABEL)))
+        setFailure({ ...listFailure(err, () => unconfirmedStillThere(STAND_DOWN_REASON_LABEL[reason], `order ${order.number}`, STAND_DOWN_ORDER_LABEL), [order]), from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2381,9 +2681,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setBusy('reconcile')
       setFailure(null)
       const label = standDownLabel(candidates, 'order')
+      const names = lineNames(payload?.orders ?? [], rawCards)
       try {
         const done = await afterWrite(() => reconcileBacklog(cutoff))
         if (!live.current) return
+        if (done.moved === 0) {
+          sayNothingToStandDown('Those orders are already closed.')
+          return
+        }
         const receipt = `Stood down ${countOf(done.moved, 'order')}`
         toast({
           kind: 'receipt',
@@ -2396,7 +2701,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onPress: () => {
               void (async () => {
                 try {
-                  await afterWrite(() => reopenLines(done.closed))
+                  await reopenAndSay(done.closed, names)
                 } catch (err) {
                   toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                 }
@@ -2406,7 +2711,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure(noAnswerFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label)))
+        /* The press sends a cutoff and names no order: the server picks them inside its own write. */
+        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label), []), from: 'add', panel: 'reconcile', press: label })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2422,7 +2728,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     void (async () => {
       setBusy(`close/${line.order_key}/${line.sku}`)
       setFailure(null)
-      const name = line.line.name ?? line.sku
+      const name = cardName(line.line, rawCards) ?? line.sku
+      const names = lineNames([order], rawCards)
       try {
         const aim = [{ source: order.source, number: order.number, sku: line.sku }]
         await afterWrite(() => closeLines(aim, reason))
@@ -2439,7 +2746,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onPress: () => {
               void (async () => {
                 try {
-                  await afterWrite(() => reopenLines(aim))
+                  await reopenAndSay(aim, names)
                 } catch (err) {
                   toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, NOT_SHIPPING_LABEL)), icon: 'alert' })
                 }
@@ -2449,7 +2756,56 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure(noAnswerFailure(err, () => unconfirmedStillThere(NOT_SHIPPING_LABEL, name)))
+        setFailure({ ...listFailure(err, () => unconfirmedStillThere(NOT_SHIPPING_LABEL, name), [order]), from: 'manage' })
+      } finally {
+        if (live.current) setBusy(null)
+      }
+    })()
+  }
+
+  /* A STOOD-DOWN LINE THAT STILL OWES IS REOPENED FROM ITS OWN ORDER (`docs/specs/undo.md` §1), long after the
+     stand-down's receipt is gone. One line at a time, so a line closed earlier on purpose stays closed. */
+  const onReopen: ReopenHandler = (order, sku, name, reason) => {
+    void (async () => {
+      setBusy(`reopen/${order.key}/${sku}`)
+      setFailure(null)
+      const aim = [{ source: order.source, number: order.number, sku }]
+      const label = reopenLabel(name)
+      try {
+        const done = await reopenAndSay(aim, lineNames([order], rawCards))
+        if (!live.current) return
+        /* A press that moved nothing gets no receipt and no Undo: a line that left its order is named above, and one
+           already open was reopened by another press. */
+        if (done.moved === 0) {
+          if ((done.not_reopened ?? []).length === 0) toast({ kind: 'ok', icon: 'info', title: 'Nothing to reopen', body: `${name} is already open.` })
+          return
+        }
+        const receipt = `Reopened ${name}`
+        toast({
+          kind: 'receipt',
+          icon: 'undo',
+          title: receipt,
+          body: `Order ${order.number} owes it again.`,
+          ttlMs: UNDO_WINDOW_MS,
+          action:
+            reason === null
+              ? undefined
+              : {
+                  label: 'Undo',
+                  onPress: () => {
+                    void (async () => {
+                      try {
+                        await afterWrite(() => closeLines(aim, reason))
+                      } catch (err) {
+                        toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
+                      }
+                    })()
+                  },
+                },
+        })
+      } catch (err) {
+        if (!live.current) return
+        setFailure({ ...listFailure(err, () => unconfirmedStillThere(label, `order ${order.number}`), [order]), from: 'manage' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2497,7 +2853,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             variant="primary"
             icon="refresh"
             onClick={() => onFetch()}
-            busy={busy === 'fetch'}
+            busy={busy === 'fetch' && 'labeled'}
             disabled={busy !== null}
             title="A repeat skips the orders already here."
           >
@@ -2510,7 +2866,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             nothing: skip-known means a second press after the first has finished re-checks
             everything and details nothing new. */}
         {withFetch ? (
-          <Button icon="clock" onClick={() => onFetch('LastTwoYears')} busy={busy === 'fetch'} disabled={busy !== null}>
+          <Button icon="clock" onClick={() => onFetch('LastTwoYears')} busy={busy === 'fetch' && 'labeled'} disabled={busy !== null}>
             Fetch two years
           </Button>
         ) : null}
@@ -2521,9 +2877,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       </div>
       {withFetch ? statusPanel : null}
       {pasteNote === null ? null : (
-        <p className="orders-paste-note" role="status">
-          <Icon name="info" size={14} />
-          {pasteNote}
+        <p className={pasteNote.problem ? 'orders-paste-note is-problem' : 'orders-paste-note'} role="status">
+          <Icon name={pasteNote.problem ? 'alert' : 'info'} size={14} />
+          {pasteNote.said}
         </p>
       )}
       <UnreadOrders orders={heldAsOnScreen(pasteUnread, payload?.orders)} />
@@ -2538,13 +2894,41 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     </section>
   )
 
+  /* The page behind the Add Orders sheet is out of sight, so the sheet says a failure itself, beside the press: under
+     the well's buttons, or inside the stand-down panel that was pressed, between its words and its button. A Manage press
+     is said in its own sheet. */
+  const sheetTrouble = (panel?: Trouble['panel']) =>
+    expired === null && failure !== null && failure.from !== 'manage' && failure.panel === panel ? (
+      <div className="orders-store-trouble" ref={panel === undefined ? undefined : showAnswer}>
+        {fetchTrouble}
+      </div>
+    ) : null
+
   /* ORDERS AND SHIPPING ARE TWO SIDEBAR ROWS, AND NO TAB STRIP JOINS THEM (UX-233,
      D274). Each route draws its own kit `Page`. The two still share
      this hub's state, so a row on one that names an order still finds it on the other. */
   if (stage === 'ship') {
     return (
       <Page icon="truck" className="orders-hub shipping">
-        <ShipStage payload={payload} />
+        {/* The order read feeds this stage's order links and pulled counts, so its failure is said here too. */}
+        <ShipStage
+          payload={payload}
+          onReread={() => void reread()}
+          trouble={
+            failure?.from === 'read' && expired === null ? (
+              <SettingsTrouble
+                failure={{ ...failure, title: 'The orders could not be read' }}
+                action={
+                  <Button size="sm" icon="refresh" onClick={() => void reread()}>
+                    Try Again
+                  </Button>
+                }
+              />
+            ) : (
+              fetchTrouble
+            )
+          }
+        />
       </Page>
     )
   }
@@ -2584,6 +2968,23 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         failure={failure}
         fetchTrouble={storeOpen && expired === null ? null : fetchTrouble}
         signInRefused={expired !== null}
+        /* A list with no buyer on it says the failure under its empty state. Its own fetch press is in the Add Orders
+           sheet, so the notice of a failed fetch carries one. */
+        emptyTrouble={
+          storeOpen || expired !== null ? null : (
+            <SettingsTrouble
+              failure={failure?.fetched === true ? failure : pageFailure}
+              action={
+                failure?.fetched === true ? (
+                  <Button size="sm" icon="refresh" disabled={busy !== null} onClick={() => onFetch(failure.range)}>
+                    {fetchPress(failure.range)}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )
+        }
+        onManageClosed={() => setFailure((was) => (was?.from === 'manage' ? readFailure.current : was))}
         busy={busy}
         emptyWell={wellOf(false)}
         /* The empty state draws its own primary Fetch, so it needs the narrowing beside it —
@@ -2611,6 +3012,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         onDeclareKind={onDeclareKind}
         onCloseLine={onCloseLine}
         onStandDownOrder={onStandDownOrder}
+        onReopen={onReopen}
+        onPutBack={onPutBack}
         onFetch={onFetch}
         onReread={() => void reread()}
         /* THE STORE'S OWN CONTROLS (UX-165, UX-193), two small squares on the filter bar's line
@@ -2636,8 +3039,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
       <Sheet open={storeOpen} onClose={() => setStoreOpen(false)} title="Add Orders" icon="plus" className="orders-store-sheet">
         {wellOf(true)}
-        {/* The page behind the sheet is out of sight, so a refused press is said here. */}
-        {expired === null ? fetchTrouble : null}
+        {sheetTrouble()}
         <div className="orders-signin">
           <SignInRow signIn={signIn} />
           <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
@@ -2650,8 +3052,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onStop={continuingInS === null ? undefined : onStopFetch}
           />
         )}
-        <BacklogPrompt open={open} busy={busy} onStandDown={onStandDown} />
-        <ReconcileBacklogPanel orders={open} busy={busy} onPress={onReconcileBacklog} />
+        <BacklogPrompt open={open} busy={busy} onStandDown={onStandDown} answer={sheetTrouble('backlog')} />
+        <ReconcileBacklogPanel orders={open} busy={busy} onPress={onReconcileBacklog} answer={sheetTrouble('reconcile')} />
       </Sheet>
     </Page>
   )
@@ -2687,10 +3089,13 @@ function BacklogPrompt({
   open,
   busy,
   onStandDown,
+  answer,
 }: {
   readonly open: readonly OrderRow[]
   readonly busy: string | null
   readonly onStandDown: StandDownHandler
+  /** A failed press of this panel, said above its button, and in the panel's place once the panel is gone. */
+  readonly answer: ReactNode
 }) {
   /* IT MATCHES THE POSITIVE AND FAILS CLOSED, AND THE FIRST BUILD DID THE OPPOSITE.
      `status !== 'Ready to Ship'` is the open-ended negative D113 argues against for the SERVER,
@@ -2717,7 +3122,7 @@ function BacklogPrompt({
     () => [...new Set(candidates.map((row) => row.status))].sort(),
     [candidates],
   )
-  if (candidates.length === 0) return null
+  if (candidates.length === 0) return answer
   const busyHere = busy === 'close'
 
   return (
@@ -2729,6 +3134,7 @@ function BacklogPrompt({
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
         marks nothing sold.
       </p>
+      {answer}
       <div className="orders-standdown-row">
         <Button busy={busyHere} disabled={busy !== null} onClick={() => onStandDown(candidates, 'shipped_elsewhere')}>
           {standDownLabel(candidates.length, 'shipped order')}
@@ -2755,10 +3161,13 @@ function ReconcileBacklogPanel({
   orders,
   busy,
   onPress,
+  answer,
 }: {
   readonly orders: readonly OrderRow[]
   readonly busy: string | null
   readonly onPress: (cutoff: string, candidates: number) => void
+  /** As `BacklogPrompt`'s. */
+  readonly answer: ReactNode
 }) {
   const today = useMemo(() => localDay(), [])
   /* EVERY ORDER THE RULE COULD REACH AT ANY CUTOFF: open, nothing recorded, a placed date. There
@@ -2792,7 +3201,7 @@ function ReconcileBacklogPanel({
   }, [candidates])
 
   /* Drawn only while there is a backlog at today's cutoff: an order placed before today. */
-  if (!pool.some((row) => dayOf(row) < today)) return null
+  if (!pool.some((row) => dayOf(row) < today)) return answer
   const busyHere = busy === 'reconcile'
   const oldest = candidates[0]
   const newest = candidates[candidates.length - 1]
@@ -2846,6 +3255,7 @@ function ReconcileBacklogPanel({
           )}
         </>
       )}
+      {answer}
       <div className="orders-standdown-row">
         <Button
           variant={live.length > 0 ? 'danger' : 'default'}
@@ -2865,8 +3275,7 @@ function ReconcileBacklogPanel({
 /** The local day an order was placed, the day its row shows, or '' for no readable stamp. The server
  *  cuts by the same day (`server/capture_server.py` `_reconcile_candidates`). */
 function dayOf(row: OrderRow): string {
-  const at = toDate(row.placed_at)
-  return at === null ? '' : localDay(at)
+  return stampDay(row.placed_at)
 }
 
 /** A `YYYY-MM-DD` day in the one absolute format. Noon, so no zone moves it a day. */
@@ -2976,8 +3385,8 @@ function OrderPickPane({
       seenTakes.add(r.takeKey)
       takes.push(r.take)
     }
-    peak.current = reachablePickPeak(takes, owedBySku, walk.homedKeys, peak.current, shippedBySku)
-  }, [walk.rows, owedBySku, walk.homedKeys, shippedBySku])
+    peak.current = reachablePickPeak(takes, owedBySku, peak.current, shippedBySku)
+  }, [walk.rows, owedBySku, shippedBySku])
   const reach = peak.current
   /* The arrows' row keeps its place on a failed read only where a card stood before. */
   const stood = useRef(false)
@@ -2987,7 +3396,7 @@ function OrderPickPane({
   const where = currentWhere
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
 
-  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.homedKeys, shippedBySku)
+  const figure = pickFigureOf(currentRow.take, owedBySku, walk.soldKeys, walk.pickedBy.get(currentRow.takeKey) ?? 0, shippedBySku)
   /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and never a "short" off the server's lagging figure. */
   const picked = figure.done
   const elsewhere = !picked && figure.here < figure.of
@@ -3097,7 +3506,7 @@ function OrderPickPane({
               preserveOrder
               renderAction={(copy) => {
                 const at = where.copies.findIndex((one) => one.key === copy.key)
-                return <RowAction walk={walk} copy={copy} take={currentRow.take} hint={at >= 0 && at < 9 ? String(at + 1) : undefined} />
+                return <RowAction walk={walk} copy={copy} pick={currentRow} hint={at >= 0 && at < 9 ? String(at + 1) : undefined} />
               }}
             />
             {/* THE SPARES, FOLDED (the owner's ruling): copies of this pick the solver did not choose. Opened, they
@@ -3155,6 +3564,8 @@ function PullStage({
   onDeclareKind,
   onCloseLine,
   onStandDownOrder,
+  onReopen,
+  onPutBack,
   onFetch,
   statusControl,
   statusPanel,
@@ -3162,11 +3573,18 @@ function PullStage({
   storeControls,
   fetchTrouble,
   signInRefused,
+  emptyTrouble,
+  onManageClosed,
 }: {
   /** The last failure is an expired TCGplayer sign-in. */
   readonly signInRefused: boolean
   /** What the last press's failure draws, under the filter bar and on the empty path. */
   readonly fetchTrouble: ReactNode
+  /** What the last press's failure draws under the empty state of a list with no buyer on it, or null. */
+  readonly emptyTrouble: ReactNode
+  /** The Manage sheet was closed: what it was saying has been read. */
+  readonly onManageClosed: () => void
+  readonly onReopen: ReopenHandler
   readonly payload: OrdersPayload | null
   /** Every on-hand copy the store holds, keyed by sku. Null while the first read is in flight and
    *  null again when one fails — the maps then draw the resolver's picks alone. */
@@ -3176,7 +3594,7 @@ function PullStage({
   readonly rawCards: ReadonlyMap<string, InventoryCard>
   readonly storeFailed: boolean
   readonly onRereadStore: () => void
-  readonly failure: Failure | null
+  readonly failure: Trouble | null
   readonly busy: string | null
   readonly emptyWell: ReactNode
   /** The last fetch's receipt, or null before one has been pressed. */
@@ -3192,6 +3610,7 @@ function PullStage({
   readonly onDeclareKind: KindHandler
   readonly onCloseLine: CloseLineHandler
   readonly onStandDownOrder: (order: OrderRow, reason: OrderCloseReason) => void
+  readonly onPutBack: PutBackHandler
   readonly onFetch: () => void
   readonly statusControl: ReactNode
   readonly statusPanel: ReactNode
@@ -3454,7 +3873,8 @@ function PullStage({
 
   /* A BUYER FINISHED ON THIS SCREEN STAYS ON IT, marked done, until the next visit (the owner's
      "nothing jumps" ruling, FLT-22, read for this list; UX-197): the last Mark sold never pulls
-     the row, or the walk, out from under the hand. */
+     the row, or the walk, out from under the hand. A STAND-DOWN IS NOT A FINISH: it is the press
+     that takes a buyer out of Open, so the list counts the buyers the headline counts. */
   /* Keyed by buyer. A finished buyer owes nothing, so it sorts with the ready buyers (D296): it
      has no open order left to say so itself. */
   /* TAKEN IN THE RENDER THAT SEES THE BUYER FINISH (React's "adjust state during render"), never in
@@ -3466,7 +3886,17 @@ function PullStage({
     const openNow = new Set(allGroups.filter((group) => group.open.length > 0).map((group) => group.key))
     const left = seenGroups.filter((group) => group.open.length > 0 && !openNow.has(group.key))
     setSeenGroups(allGroups)
-    if (left.length > 0) setFinished((prev) => new Set([...prev, ...left.map((group) => group.key)]))
+    if (left.length > 0) {
+      const now = new Map(allGroups.flatMap((group) => group.orders.map((order) => [order.key, order] as const)))
+      setFinished((prev) => {
+        const next = new Set(prev)
+        for (const group of left) {
+          if (group.open.some((order) => stoodDownSince(order, now.get(order.key)))) next.delete(group.key)
+          else next.add(group.key)
+        }
+        return next
+      })
+    }
   }
   /* READY FIRST (D296): every owed copy is in the boxes. A buyer who BECOMES ready mid-view does
      not jump: `take` below holds every row where it stood until the next sort, filter or search
@@ -3542,10 +3972,15 @@ function PullStage({
   const walkableKeysSig = useMemo(() => [...walkableKeysAll].sort().join(' '), [walkableKeysAll])
   const [drawerPlan, setDrawerPlan] = useState<WalkPlan | null>(null)
   const drawerAsked = useRef<string | null>(null)
+  /* A COUNT THAT COULD NOT BE READ IS SAID: the list would otherwise stand in date order, or in an older count's order,
+     with nothing to show it under "Fewest drawers". */
+  const [drawersFailed, setDrawersFailed] = useState(false)
+  const [drawerAttempt, setDrawerAttempt] = useState(0)
   useEffect(() => {
     if (sort.key !== 'drawers' || walkableKeysAll.length === 0) {
       setDrawerPlan(null)
       drawerAsked.current = null
+      setDrawersFailed(false)
       return
     }
     if (drawerAsked.current === walkableKeysSig) return
@@ -3553,14 +3988,19 @@ function PullStage({
     drawerAsked.current = asked
     walkPlan(walkableKeysAll)
       .then((got) => {
-        if (drawerAsked.current === asked) setDrawerPlan(got)
+        if (drawerAsked.current !== asked) return
+        setDrawerPlan(got)
+        setDrawersFailed(false)
       })
       .catch(() => {
-        /* A refusal here is this ONE SORT gone stale, not the screen gone dark: every
-           `drawersOf` call falls back to `null` (below), which the comparator already treats
-           as "not yet known" — an honest degrade over the placed-date tiebreak alone. */
+        /* This ONE SORT is stale, not the screen. With no earlier count, every `drawersOf` call answers `null` (below),
+           which the comparator treats as "not yet known". An earlier count is kept, so a failed re-read never re-ranks
+           the list. The ask is forgotten, so the next one reads again. */
+        if (drawerAsked.current !== asked) return
+        drawerAsked.current = null
+        setDrawersFailed(true)
       })
-  }, [sort.key, walkableKeysAll, walkableKeysSig])
+  }, [sort.key, walkableKeysAll, walkableKeysSig, drawerAttempt])
   const drawerCounts = useMemo(
     () => (drawerPlan === null ? new Map<string, number>() : drawerCountsFromPlan(drawerPlan, orderToGroup)),
     [drawerPlan, orderToGroup],
@@ -3684,8 +4124,9 @@ function PullStage({
    *  frozen PASS) must not either. */
   const [walkTicked, setWalkTicked] = useState<ReadonlySet<string>>(new Set())
 
-  /** The selected buyer's own orders, in a sheet from the walk's head (Manage). */
-  const [manageOpen, setManageOpen] = useState(false)
+  /** One buyer's own orders, in a sheet from the walk's head (Manage): the buyer's key, or null when shut. It holds
+   *  the buyer it opened on, because a stand-down in it takes that buyer out of Open and moves the selection. */
+  const [manageKey, setManageKey] = useState<string | null>(null)
 
   /** The buyer list as a sheet, on a column too narrow to draw it beside the walk (UX-194). */
   const buyersOpen = hub.buyersOpen
@@ -3776,6 +4217,7 @@ function PullStage({
       ? selected
       : (shownGroups[0]?.key ?? null)
   const selectedGroup = allGroups.find((group) => group.key === selectedKey) ?? null
+  const manageGroup = allGroups.find((group) => group.key === manageKey) ?? null
 
   /* FETCH REAL PICKS FOR THE BUYER ACTUALLY OPEN. `OrderDetail`'s body and `BuyerDetail`'s
    *  own per-buyer walk both read `line.picks` off `answers`; every other order's line reads
@@ -3795,8 +4237,8 @@ function PullStage({
 
   /* `docs/specs/order-walk-plan.md` §13 REPLACES THE WALK'S OWN FETCH AND ITS FREEZE. There is
    *  no more "Start" and no more frozen pass (§8/§12, superseded): selecting an order starts
-   *  its walk at once, the same as clicking a box opens it — `useOrderWalk` below re-fetches
-   *  `POST /orders/walk-plan` whenever the WALKED SET changes, and that is the whole of it.
+   *  its walk at once, the same as clicking a box opens it — `useOrderWalk` below asks
+   *  `POST /orders/walk-plan` for the WALKED SET, again when the set changes and on its own retry and re-reads.
    *  Nothing "ends" a walk any more than clicking away from a box "ends" looking at it; the
    *  hook's own state resets itself the moment the set changes, and unmounting `#/orders`
    *  unmounts it same as everything else on the screen. */
@@ -3973,7 +4415,7 @@ function PullStage({
             body="Fetch orders from TCGplayer, or paste one in."
             actions={
               <>
-                <Button variant="primary" size="lg" icon="refresh" onClick={() => onFetch()} busy={busy === 'fetch'} disabled={busy !== null}>
+                <Button variant="primary" size="lg" icon="refresh" onClick={() => onFetch()} busy={busy === 'fetch' && 'labeled'} disabled={busy !== null}>
                   Fetch from TCGplayer
                 </Button>
                 {statusControl}
@@ -4125,6 +4567,9 @@ function PullStage({
             />
           )}
         </div>
+        {/* A failed press is said here too, under the empty state, so nothing above it moves. An expired sign-in is
+            already drawn above. */}
+        {emptyTrouble}
       </div>
     )
   }
@@ -4207,9 +4652,12 @@ function PullStage({
   /* The buyers the shown walk still picks for, off the held keys so the count swaps with the rows. */
   const openBuyers = walkedGroups.filter((group) => group.orders.some((one) => shownKeys.has(one.key))).length
   const walkDone = walkedGroups.length > 0 && walkedGroups.every((group) => walkableOf(group).length === 0)
-  const doneSay = walkDone ? buyerDoneSay(walkedGroups.flatMap((group) => group.orders)) : null
-  /* Nothing to ship, so no tick and no press to Shipping. */
-  const doneCanceled = walkDone && allCanceled(walkedGroups.flatMap((group) => group.orders))
+  const doneOrders = walkDone ? walkedGroups.flatMap((group) => group.orders) : []
+  const doneSay = walkDone ? buyerDoneSay(doneOrders) : null
+  /* Only a copy sold on an order that was not canceled is something to ship. With nothing sold and
+     nothing shipped, the end of the walk is no success: a plain ground and no tick. */
+  const doneToShip = soldCopiesOf(doneOrders) > 0
+  const donePlain = !doneToShip && !anyShipped(doneOrders)
   /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue.
      Read off the walked orders, never the walked buyers: the buyer on show may walk none. */
   const saysToPick = shownKeys.size === 0 || openShownKeys.size > 0
@@ -4232,7 +4680,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} onManage={() => setManageOpen(true)} />
+      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} onManage={() => setManageKey(shownGroup.key)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -4255,11 +4703,11 @@ function PullStage({
         </p>
       )}
       {doneSay !== null ? (
-        <div className={doneCanceled ? 'orders-walk-done is-canceled' : 'orders-walk-done'}>
+        <div className={donePlain ? 'orders-walk-done is-plain' : 'orders-walk-done'}>
           <p>
-            {doneCanceled ? null : <Icon name="check" size={16} />} {doneSay}
+            {donePlain ? null : <Icon name="check" size={16} />} {doneSay}
           </p>
-          {doneCanceled ? null : (
+          {!doneToShip ? null : (
             <a className="bn-btn bn-btn-primary" href="#/shipping">
               <Icon name="truck" size={16} />
               Go to Shipping
@@ -4320,7 +4768,24 @@ function PullStage({
     <div className={shownWalking ? 'orders-stage is-walking' : 'orders-stage'}>
       <WalkLinePublisher words={shownWalking && shownGroup !== null ? chipWords : null} />
       {filterBar}
-      {fetchTrouble}
+      {/* While the Manage sheet is open it says its own press's failure, so the page behind does not say it again. */}
+      {manageGroup !== null && failure?.from !== 'add' ? null : fetchTrouble}
+      {drawersFailed ? (
+        <Notice
+          tone="warn"
+          title="Could not count the drawers"
+          className="orders-store-note"
+          action={
+            <Button size="sm" icon="refresh" onClick={() => setDrawerAttempt((n) => n + 1)}>
+              Try Again
+            </Button>
+          }
+        >
+          {drawerPlan === null
+            ? 'The list is in date order until the count is read.'
+            : 'The list keeps the order of the last count.'}
+        </Notice>
+      ) : null}
       {sharedNumber ? (
         <Notice tone="warn" title={`More than one buyer has order ${orderQ}`}>
           The link names only the number, so no buyer is opened. Pick the buyer from the list.
@@ -4386,28 +4851,35 @@ function PullStage({
           they act on every buyer, so they open from the page (UX-165, UX-193). `hidePicks`: the
           walk is the one place to Mark sold from. */}
       <Sheet
-        open={manageOpen && selectedGroup !== null}
-        onClose={() => setManageOpen(false)}
-        title={selectedGroup === null ? 'Orders' : <><span data-typed>{buyerLabel(selectedGroup)}&apos;s</span> Orders</>}
+        open={manageGroup !== null}
+        onClose={() => {
+          setManageKey(null)
+          onManageClosed()
+        }}
+        title={manageGroup === null ? 'Orders' : <><span data-typed>{buyerLabel(manageGroup)}&apos;s</span> Orders</>}
         className="orders-manage-sheet"
       >
-        {selectedGroup === null ? null : (
+        {manageGroup === null ? null : (
           <ManagePanel
-            key={selectedGroup.key}
-            group={selectedGroup}
+            key={manageGroup.key}
+            group={manageGroup}
             answers={answers}
-            status={statusByGroup.get(selectedGroup.key) ?? 'done'}
+            status={statusByGroup.get(manageGroup.key) ?? 'done'}
             lanesByOrder={lanesByOrder}
             store={store}
+            rawCards={rawCards}
             claims={claims}
             busy={busy}
-            failure={failure}
+            failure={failure?.from === 'add' ? null : failure}
+            onBack={onManageClosed}
             onPull={onPull}
+            onPutBack={onPutBack}
             onFill={onFill}
             onDeclareKind={onDeclareKind}
             onCloseLine={onCloseLine}
             onReread={onReread}
             onStandDownOrder={onStandDownOrder}
+            onReopen={onReopen}
           />
         )}
       </Sheet>
@@ -4430,7 +4902,7 @@ function StandDownLegend({ orders, answers }: { readonly orders: readonly OrderR
       {gone ? (
         <>
           <dt>Already Sent It</dt>
-          <dd>The copy left through a sale on Inventory. Nothing is marked sold twice.</dd>
+          <dd>The copy was already sent. Nothing is marked sold twice.</dd>
           <dt>It Isn&apos;t Shipping</dt>
           <dd>Closes the line with no copy sent: a refund, a cancellation or a damaged card.</dd>
         </>
@@ -4459,25 +4931,34 @@ function ManagePanel({
   status,
   lanesByOrder,
   store,
+  rawCards,
   claims,
   busy,
   failure,
   onPull,
+  onPutBack,
   onFill,
   onDeclareKind,
   onCloseLine,
   onReread,
   onStandDownOrder,
+  onReopen,
+  onBack,
 }: {
   readonly group: BuyerGroup
   readonly answers: ReadonlyMap<string, ResolvedOrder>
   readonly status: Status
   readonly lanesByOrder: ReadonlyMap<string, ShippingLane>
   readonly store: StoreCopies | null
+  readonly rawCards: ReadonlyMap<string, InventoryCard>
   readonly claims: Claims
   readonly busy: string | null
-  readonly failure: Failure | null
+  readonly failure: Trouble | null
+  readonly onReopen: ReopenHandler
+  /** All Settings was pressed: what the editor was saying has been read. */
+  readonly onBack: () => void
   readonly onPull: PullHandler
+  readonly onPutBack: PutBackHandler
   readonly onFill: FillHandler
   readonly onDeclareKind: KindHandler
   readonly onCloseLine: CloseLineHandler
@@ -4487,37 +4968,72 @@ function ManagePanel({
   const [editing, setEditing] = useState<string | null>(null)
   const [pressed, setPressed] = useState<OrderCloseReason | null>(null)
   const order = editing === null ? undefined : group.orders.find((one) => one.key === editing)
+  /* THE ORDER AS IT STOOD WHEN A HAND FILL WAS PRESSED. A fill refused because the line was already closed is followed
+     by a read that drops the line, or its whole order, from the resolution, and the answer stays where the press was. */
+  const [atPress, setAtPress] = useState<{ readonly answer: ResolvedOrder; readonly recorded: number } | null>(null)
+  const fill: FillHandler = (pressedOrder, line, count, reason) => {
+    const answer = answers.get(pressedOrder.key)
+    setAtPress(answer === undefined ? null : { answer, recorded: pressedOrder.recorded })
+    onFill(pressedOrder, line, count, reason)
+  }
 
   if (order !== undefined) {
     const stand = (reason: OrderCloseReason) => {
       setPressed(reason)
       onStandDownOrder(order, reason)
     }
+    const was = atPress !== null && atPress.answer.key === order.key ? atPress : null
+    const refusedLine = was?.answer.lines.find((line) => `${line.order_key}/${line.sku}` === failure?.closedLine)
+    const answerNow = answers.get(order.key) ?? null
+    const refused = was === null || refusedLine === undefined || failure === null ? undefined : { was: refusedLine, recorded: was.recorded, failure }
+    /* The lines of the press stay, each as the newest read has it. */
+    const drawn =
+      was === null || refused === undefined
+        ? answerNow
+        : { ...was.answer, lines: was.answer.lines.map((line) => answerNow?.lines.find((now) => now.sku === line.sku) ?? line) }
+    /* A whole-order stand-down also closes the lines already filled. Reopened, such a line would still owe nothing, so
+       there is nothing to offer. */
+    const stoodDown = order.progress.flatMap((row) => {
+      const line = order.lines.find((one) => one.sku === row.sku)
+      if (row.closed_at == null || row.outstanding <= 0 || line === undefined) return []
+      return [{ sku: row.sku, name: cardName(line, rawCards) ?? 'This Line', reason: row.closed_reason }]
+    })
     return (
       <div className="orders-manage-orders">
-        <SettingsEditor title="This Order" onBack={() => setEditing(null)}>
-          <StandDownLegend orders={[order]} answers={answers} />
+        <SettingsEditor
+          title="This Order"
+          onBack={() => {
+            setEditing(null)
+            setAtPress(null)
+            onBack()
+          }}
+        >
+          <StandDownLegend orders={[order]} answers={was === null || refused === undefined ? answers : new Map([[order.key, was.answer]])} />
           <OrderDetail
             order={order}
-            answer={answers.get(order.key) ?? null}
+            answer={drawn}
+            refused={refused}
             lane={lanesByOrder.get(order.number) ?? null}
             store={store}
+            rawCards={rawCards}
             claims={claims}
             busy={busy}
             onPull={onPull}
-            onFill={onFill}
+            onPutBack={onPutBack}
+            onFill={fill}
             onDeclareKind={onDeclareKind}
             onCloseLine={onCloseLine}
             onReread={onReread}
             variant="panel"
             hidePicks
           />
-          <SettingsTrouble failure={failure} />
+          {/* A line already closed says so in its own box (`OrderLineRow`); every other failure is said here. */}
+          <SettingsTrouble failure={refused === undefined ? failure : null} />
           {order.open ? (
             <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note="Marks nothing sold" danger>
               {(
                 [
-                  ['not_shipping', STAND_DOWN_REASON_LABEL.not_shipping, 'x'],
+                  ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
                   ['shipped_elsewhere', STAND_DOWN_REASON_LABEL.shipped_elsewhere, 'truck'],
                 ] as const
               ).map(([reason, label, icon]) => (
@@ -4537,6 +5053,23 @@ function ManagePanel({
               ))}
             </SettingsGroup>
           ) : null}
+          {stoodDown.length === 0 ? null : (
+            <SettingsGroup title="Stood Down" note="Can be stood down again">
+              {stoodDown.map((line) => (
+                <SettingsOp
+                  key={line.sku}
+                  icon="undo"
+                  label={reopenLabel(line.name)}
+                  detail={line.reason === null ? 'Stood down' : STAND_DOWN_REASON_LABEL[line.reason]}
+                  chevron={false}
+                  busy={busy !== null}
+                  running={busy === `reopen/${order.key}/${line.sku}`}
+                  runningLabel="reopening…"
+                  onClick={() => onReopen(order, line.sku, line.name, line.reason)}
+                />
+              ))}
+            </SettingsGroup>
+          )}
         </SettingsEditor>
       </div>
     )
@@ -4553,7 +5086,7 @@ function ManagePanel({
           value={figures.owed}
           note={figures.short === 0 ? undefined : `${figures.short} not in boxes`}
         />
-        <SettingsCensus label="Picked" value={figures.sold} help="Copies already marked sold across this buyer's orders." />
+        <SettingsCensus label="Picked" value={figures.sold} help="Copies picked or filled by hand across this buyer's orders. Canceled orders and orders not shipping are left out." />
       </SettingsFigures>
       <div className="orders-manage-status">
         <Pill tone={pill.tone} icon={pill.icon}>
@@ -4576,6 +5109,8 @@ function ManagePanel({
           )
         })}
       </SettingsGroup>
+      {/* A press whose answer landed after its editor was left. */}
+      <SettingsTrouble failure={failure?.from === 'manage' ? failure : null} />
     </div>
   )
 }
@@ -4588,28 +5123,52 @@ function allCanceled(orders: BuyerGroup['orders']): boolean {
   return orders.length > 0 && orders.every((one) => isCanceled(one.status))
 }
 
-/** What a walk with no open order left reads, over the walked buyers' orders. All canceled is asked
- *  first: a copy sold before the cancel is named beside it, never read as "All N Sold", which
- *  invites shipping it. "All N Sold" only where N is above zero. With nothing recorded, "Shipped"
- *  reads only when an order is terminal and not canceled (the feed shipped it, nothing was recorded
- *  here); otherwise the orders were stood down (`not_shipping`) and nothing shipped, so it reads
- *  "Not Shipping". `status` is the feed's own word, as `store/orders.py`'s `is_canceled_status`
- *  spells canceled; `terminal` is `is_terminal_status`. */
+/** Has a line of this order been stood down (`closed_at`) between the two reads? */
+function stoodDownSince(before: OrderRow, after: OrderRow | undefined): boolean {
+  return (after?.progress ?? []).some(
+    (line) => line.closed_at != null && before.progress.find((one) => one.sku === line.sku)?.closed_at == null,
+  )
+}
+
+/** The feed shipped one of these orders, whatever was recorded here. `terminal` is `is_terminal_status`. */
+function anyShipped(orders: BuyerGroup['orders']): boolean {
+  return orders.some((one) => one.terminal && !isCanceled(one.status))
+}
+
+/** The held-back copies of these orders (`heldBackCopiesOf`) in words, or null where there are none. A copy with a card
+ *  marked sold is "Already Sold"; one closed with no card behind it is "Closed by Hand", never called a sale. */
+function heldBackSay(orders: BuyerGroup['orders']): string | null {
+  const held = orders.map(heldBackCopiesOf)
+  const sold = held.reduce((sum, one) => sum + one.sold, 0)
+  const byHand = held.reduce((sum, one) => sum + one.byHand, 0)
+  const said = [sold > 0 ? `${sold} Already Sold` : null, byHand > 0 ? `${byHand} Closed by Hand` : null]
+  return said.filter((part) => part !== null).join(' and ') || null
+}
+
+/** What a walk with no open order left reads, over the walked buyers' orders. A copy that is not going out is never
+ *  counted as a sale to ship: it is said apart. "All N Sold" only where N is above zero. With nothing sold, "Shipped"
+ *  reads only where the feed shipped an order; otherwise the orders were stood down and nothing shipped, so it reads
+ *  "Not Shipping". */
 function buyerDoneSay(orders: BuyerGroup['orders']): string {
-  const sold = orders.reduce((sum, one) => sum + one.recorded, 0)
+  const sold = soldCopiesOf(orders)
+  const held = heldBackSay(orders)
   if (allCanceled(orders)) {
     const said = orders.length === 1 ? 'Order Canceled' : 'Orders Canceled'
-    return sold > 0 ? `${said}, ${sold} Already Sold` : said
+    return held === null ? said : `${said}, ${held}`
   }
-  if (sold > 0) return `All ${sold} Sold`
-  if (orders.some((one) => one.terminal && !isCanceled(one.status))) return 'Shipped'
-  return 'Not Shipping'
+  const said = sold > 0 ? `All ${sold} Sold` : anyShipped(orders) ? 'Shipped' : 'Not Shipping'
+  if (held === null) return said
+  const holders = orders.filter((one) => heldBackSay([one]) !== null)
+  const several = holders.length > 1
+  if (holders.every((one) => isCanceled(one.status))) return `${said}, ${held} on ${several ? 'Canceled Orders' : 'a Canceled Order'}`
+  if (said === 'Not Shipping') return `${said}, ${held}`
+  return `${said}, ${held} on ${several ? 'Orders' : 'an Order'} Not Shipping`
 }
 
 /** A buyer's three figures, each over ONE set (UX-168, UX-235). `owed` is what the open orders
  *  still want (`openCopiesOwed`). `short` is the copies that cannot be pulled: per line, what it owes less what is
- *  on hand (`outstanding`), so owed less short is the cards in the walk. `sold` counts every
- *  order the buyer has, open or done. */
+ *  on hand (`outstanding`), so owed less short is the cards in the walk. `sold` is `soldCopiesOf`
+ *  over every order the buyer has, open or done. */
 function figuresOf(
   group: BuyerGroup,
   answers: ReadonlyMap<string, ResolvedOrder>,
@@ -4619,7 +5178,7 @@ function figuresOf(
   for (const order of group.open) {
     for (const line of answers.get(order.key)?.lines ?? []) short += line.outstanding
   }
-  const sold = group.orders.reduce((sum, order) => sum + order.recorded, 0)
+  const sold = soldCopiesOf(group.orders)
   /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
   const walkable = walkableOf(group)
   const mixed = group.open.length > 0 && walkable.some((order) => !order.open)
@@ -4838,23 +5397,30 @@ function OrderDetail({
   answer,
   lane,
   store,
+  rawCards,
   claims,
   busy,
   onPull,
+  onPutBack,
   onFill,
   onDeclareKind,
   onCloseLine,
   onReread,
   variant,
   hidePicks,
+  refused,
 }: {
   readonly order: OrderRow
   readonly answer: ResolvedOrder | null
+  /** A hand fill refused on one of these lines because it was already closed. */
+  readonly refused?: RefusedLine
   readonly lane: ShippingLane | null
   readonly store: StoreCopies | null
+  readonly rawCards: ReadonlyMap<string, InventoryCard>
   readonly claims: Claims
   readonly busy: string | null
   readonly onPull: PullHandler
+  readonly onPutBack: PutBackHandler
   readonly onFill: FillHandler
   readonly onDeclareKind: KindHandler
   readonly onCloseLine: CloseLineHandler
@@ -4898,7 +5464,8 @@ function OrderDetail({
      order otherwise drew only "Done", which reads as filled. The reason is named when the stood-down
      lines share one. */
   const stood = order.progress.filter((row) => row.closed_at != null)
-  const reasons = new Set(stood.map((row) => row.closed_reason))
+  /* The line's and the whole order's "not shipping" are one reason in words. */
+  const reasons = new Set(stood.map((row) => (row.closed_reason === 'order_not_shipping' ? 'not_shipping' : row.closed_reason)))
   const stoodWord =
     stood.length === 0
       ? null
@@ -4910,8 +5477,9 @@ function OrderDetail({
   const canceled = isCanceled(order.status)
   const stoodNote = stoodWord === null ? null : <p className="orders-order-stood"><Icon name="check" size={14} /> {stoodWord}</p>
 
+  /* A refused press keeps its lines drawn though the order is now filled: its answer stands in one of them. */
   const body =
-    !ownsAWalkableBody(order) ? null : answer === null ? (
+    !ownsAWalkableBody(order) && refused === undefined ? null : answer === null ? (
       <div className="orders-reason orders-reason-warn">
         <Icon name="clock" size={16} />
         <div>
@@ -4938,6 +5506,7 @@ function OrderDetail({
               onFill={onFill}
               onDeclareKind={onDeclareKind}
               onCloseLine={onCloseLine}
+              refused={refused?.was.sku === line.sku ? refused : undefined}
             />
           ))}
         </ol>
@@ -4989,7 +5558,7 @@ function OrderDetail({
           {/* THE OWED COUNT IS `copiesOwedOf`'s, the one home every other owed figure reads: with a
               stood-down line, `wanted - recorded` counts copies that line no longer owes. */}
           {canceled ? (
-            <>{order.recorded} already sold</>
+            <>{heldBackSay([order])?.toLowerCase()}</>
           ) : order.recorded >= order.wanted ? (
             <>All {order.wanted} sold</>
           ) : owedCopies === 0 ? (
@@ -5004,7 +5573,9 @@ function OrderDetail({
             </>
           )}
         </span>
-        {order.recorded === 0 ? null : (
+        {/* A canceled order will never reach its count, so it draws no bar toward it. A refused press that found the line
+            closed does not push every line down with a new meter: it arrives when the order is next opened (D313). */}
+        {canceled || order.recorded === 0 || refused?.recorded === 0 ? null : (
           <span
             className={`bn-progress${order.recorded >= order.wanted ? ' bn-progress-ok' : ''}`}
             role="progressbar"
@@ -5020,8 +5591,69 @@ function OrderDetail({
       )}
 
       {stoodNote}
+      <PutBackList order={order} cards={rawCards} busy={busy} onPutBack={onPutBack} />
       {body}
     </article>
+  )
+}
+
+/** THE COPIES PULLED FOR LINES THAT ARE NOT GOING OUT, TO PUT BACK (`unshippingLines`). The order names them by capture id
+ *  (`progress.copies`); each is found in the store read, which answers these sold cards (`putBackCopiesOf`). Until it
+ *  has, the row is drawn under the feed's name with its press disabled, so nothing moves when the card lands (D313). A
+ *  row the store refused to reverse plainly asks whether the card is here, and its press says so. */
+function PutBackList({
+  order,
+  cards,
+  busy,
+  onPutBack,
+}: {
+  readonly order: OrderRow
+  readonly cards: ReadonlyMap<string, InventoryCard>
+  readonly busy: string | null
+  readonly onPutBack: PutBackHandler
+}) {
+  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set())
+  const pulled = unshippingLines(order).flatMap((row) => row.copies.map((capture) => ({ capture, sku: row.sku })))
+  if (pulled.length === 0) return null
+  const byCapture = new Map([...cards.values()].map((card) => [card.capture_id, card]))
+  const why = isCanceled(order.status) ? 'This order was canceled.' : 'Stood down as not shipping.'
+  return (
+    <section className="orders-putback" aria-label="Cards to put back">
+      <p className="orders-putback-says">{why} Put each card that is still here back in its box.</p>
+      <ul className="orders-putback-list">
+        {pulled.map(({ capture, sku }) => {
+          const card = byCapture.get(capture)
+          const fed = order.lines.find((line) => line.sku === sku)?.name ?? null
+          const name = card?.name ?? (fed === null ? sku : feedName(fed).name)
+          const label = card?.place?.label ?? null
+          const asks = asked.has(capture)
+          const press = asks ? STILL_HERE_LABEL : PUT_BACK_LABEL
+          const onClick = () => {
+            if (card === undefined) return
+            void onPutBack(card, asks).then((builtOn) => {
+              if (builtOn) setAsked((held) => new Set([...held, capture]))
+            })
+          }
+          return (
+            <li key={capture} className="orders-putback-row">
+              <span className="orders-putback-name">{name}</span>
+              <span className="orders-putback-place">{label === null ? null : <PositionLabel label={label} flow="run" departed />}</span>
+              <Button
+                size="sm"
+                icon="undo"
+                aria-label={`${press}: ${name}`}
+                busy={card !== undefined && busy === `putback/${card.cid}`}
+                disabled={busy !== null || card?.state !== 'sold'}
+                onClick={onClick}
+              >
+                {press}
+              </Button>
+              {asks ? <p className="orders-putback-says orders-putback-asks">This card may have left already. Press only if it is in your hand.</p> : null}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
@@ -5181,9 +5813,12 @@ function OrderLineRow({
   onDeclareKind,
   onCloseLine,
   hidePicks,
+  refused,
 }: {
   readonly order: OrderRow
   readonly line: ResolvedLine
+  /** A hand fill on this line was refused because it was already closed. */
+  readonly refused?: RefusedLine
   readonly store: StoreCopies | null
   readonly claims: Claims
   readonly busy: string | null
@@ -5195,7 +5830,18 @@ function OrderLineRow({
    *  reason banner, the remedy and the stand-down controls still render. */
   readonly hidePicks?: boolean
 }) {
-  const remedy = orderReasonRemedy(line.reason)
+  /* A REFUSED FILL ON A CLOSED LINE IS SAID IN THE LINE'S OWN BOX. The banner of the press stays laid out under it,
+     unseen and out of reach, so the line keeps its height. Where the newest read still owes copies, the ordinary banner
+     stands with the new count. */
+  const covered = refused !== undefined && (line === refused.was || line.outstanding <= 0)
+  const asked = covered ? refused.was : line
+  const remedy = orderReasonRemedy(asked.reason)
+  const said = useRef<HTMLDivElement>(null)
+  const answered = refused !== undefined
+  useEffect(() => {
+    /* The button that was pressed is gone, so its answer takes the focus. */
+    if (answered) said.current?.focus({ preventScroll: true })
+  }, [answered])
   const head = headlineOf(line)
   const figure = figureOf(order, line)
   const map = useMemo(() => buildCopyMap(line, store, claims), [line, store, claims])
@@ -5261,36 +5907,46 @@ function OrderLineRow({
       {/* A resolved line shows no reason row — the map and the pick rows ARE the answer. Every
           other reason gets a banner: the human label, the remedy, the breakdown, and the machine
           string as a tag at the trailing edge, still greppable and no longer a headline. */}
-      {line.reason === 'resolved' ? null : (
-        <div className={`orders-reason orders-reason-${REASON_TONE[line.reason]}`}>
-          <Icon name={REASON_ICON[line.reason]} size={16} />
-          <div>
-            <p className="orders-line-says">{orderReasonLabel(line.reason)}</p>
-            {remedy === '' ? null : <p className="orders-line-remedy">{remedy}</p>}
-            <p className="orders-line-breakdown">{breakdownOf(line)}</p>
-            {/* D113. The THREE reasons whose remedy is otherwise a dead end get the presses that
-                can actually move them. `short` is deliberately not among them: while copies are
-                still on hand the remedy really is to pull them, and a fill button there would
-                invite closing a line whose cards are sitting in box 3. */}
-            {line.reason === 'sku_unseen' ||
-            line.reason === 'not_a_single' ||
-            line.reason === 'no_copies_on_hand' ? (
-              <LineStandDown
-                order={order}
-                line={line}
-                progress={order.progress.find((row) => row.sku === line.sku) ?? null}
-                busy={busy}
-                onFill={onFill}
-                onDeclareKind={onDeclareKind}
-                onCloseLine={onCloseLine}
-              />
-            ) : null}
+      {asked.reason === 'resolved' && refused === undefined ? null : (
+        <div className="orders-line-answer" data-covered={covered || undefined}>
+          {asked.reason === 'resolved' ? null : (
+            <div className={`orders-reason orders-reason-${REASON_TONE[asked.reason]}`} inert={covered || undefined}>
+              <Icon name={REASON_ICON[asked.reason]} size={16} />
+              <div>
+                <p className="orders-line-says">{orderReasonLabel(asked.reason)}</p>
+                {remedy === '' ? null : <p className="orders-line-remedy">{remedy}</p>}
+                <p className="orders-line-breakdown">{breakdownOf(asked)}</p>
+                {/* D113. The THREE reasons whose remedy is otherwise a dead end get the presses that
+                    can actually move them. `short` is deliberately not among them: while copies are
+                    still on hand the remedy really is to pull them, and a fill button there would
+                    invite closing a line whose cards are sitting in box 3. */}
+                {asked.reason === 'sku_unseen' ||
+                asked.reason === 'not_a_single' ||
+                asked.reason === 'no_copies_on_hand' ? (
+                  <LineStandDown
+                    order={order}
+                    line={asked}
+                    progress={order.progress.find((row) => row.sku === asked.sku) ?? null}
+                    busy={busy}
+                    onFill={onFill}
+                    onDeclareKind={onDeclareKind}
+                    onCloseLine={onCloseLine}
+                  />
+                ) : null}
+              </div>
+              {/* THE REASON'S CODE, behind a disclosure (D196): the label above says it in words. */}
+              <details className="orders-line-code">
+                <summary>Code</summary>
+                <code>{asked.reason}</code>
+              </details>
+            </div>
+          )}
+          {/* A live region that is there before the press, so its words are announced when they arrive. */}
+          <div className="orders-line-said" role="status" tabIndex={-1} ref={said}>
+            {refused === undefined ? null : (
+              <SettingsTrouble failure={covered ? refused.failure : { ...refused.failure, title: 'Some copies were already closed' }} />
+            )}
           </div>
-          {/* THE REASON'S CODE, behind a disclosure (D196): the label above says it in words. */}
-          <details className="orders-line-code">
-            <summary>Code</summary>
-            <code>{line.reason}</code>
-          </details>
         </div>
       )}
 

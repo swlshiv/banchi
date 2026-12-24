@@ -18,7 +18,13 @@
 @media (min-width: 1100px) {
   .hfloat { width: 560px; }
 }
-.hfloat-h { margin: 0 0 calc(var(--bn-3) * -1); font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; }
+/* The heading line keeps one height, so a failed read said on it moves nothing under it. */
+.hfloat-headline { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-2); min-height: 16px; margin-bottom: calc(var(--bn-3) * -1); }
+.hfloat-headline .bn-unread { line-height: 16px; text-align: right; }
+.hfloat-headline .bn-unread { display: flex; min-width: 0; gap: var(--bn-1-5); white-space: nowrap; }
+.hfloat-headline .bn-unread-words { overflow: hidden; text-overflow: ellipsis; }
+.hfloat-headline .bn-filtercount-clear { flex: none; }
+.hfloat-h { flex: none; white-space: nowrap; margin: 0; font-size: var(--bn-fs-xs); font-weight: 600; color: var(--bn-ink-3); letter-spacing: var(--bn-tracking-caps); text-transform: uppercase; }
 .hfloat-head { display: flex; align-items: center; gap: var(--bn-3); }
 .hfloat-name {
   flex: 1;
@@ -43,6 +49,8 @@
   color: var(--bn-ink-3);
 }
 .hfloat-legend > span { display: inline-flex; align-items: center; gap: var(--bn-1-5); white-space: nowrap; }
+/* One width for every bucket's words, so the legend wraps the same before and after the history lands. */
+.hfloat-legend > .hfloat-spread { min-width: 22ch; }
 .hfloat-sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--bn-ink-2); }
 .hfloat-sw-ask { border-top: 2px dashed var(--bn-accent); }
 .hfloat-sw-spread { width: 2px; height: 10px; border: 0; background: var(--bn-ink-4); border-radius: 1px; }
@@ -53,6 +61,15 @@
    is one label's font size, so it holds the label at any font, and the SVG draws into it. */
 .hfloat-chart { box-sizing: content-box; height: 140px; padding-top: var(--bn-fs-2xs); overflow: hidden; }
 .hfloat-chart .producthistory-chart { height: 100%; overflow: visible; }
+/* A capped card takes its height from the chart alone, down to a chart still worth reading. Every other part keeps its
+   own, or a part with a `min-height` shrinks under its content and draws over the next. */
+.hfloat > * { flex-shrink: 0; }
+.hfloat > .hfloat-chart:not([data-read='failed']) { flex-shrink: 1; min-height: 48px; }
+/* Too short for any chart (`HistoryFloat` `move`): the prices and Full History stay. A failed read's notice stays. */
+.hfloat[data-chart='off'] > .hfloat-legend,
+.hfloat[data-chart='off'] > .hfloat-chart:not([data-read='failed']) { display: none; }
+/* The server's words open under the notice, so the failed box does not clip them. */
+.hfloat-chart[data-read='failed'] { display: flex; flex-direction: column; justify-content: center; overflow: visible; }
 .hfloat-none { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .hfloat-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--bn-4); min-height: 40px; }
 .hfloat-facts { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bn-1) var(--bn-4); margin: 0; }
@@ -62,9 +79,15 @@
   .hfloat-chart { height: 180px; }
   /* Equal columns, so a figure arriving never moves its neighbour (D313). */
   .hfloat-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--bn-1) var(--bn-3); }
+  /* One row of prices, with the day's line under it: the button stays level with the prices. */
+  .hfloat-foot .bn-btn { margin-bottom: var(--bn-4); }
 }
 .hfloat-facts dt { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
 .hfloat-facts dd { display: flex; align-items: baseline; height: 24px; margin: 0; font-size: var(--bn-fs-md); }
+/* Market holds a line for its day, filled or not, so the card keeps its height when the facts land (D313). */
+.hfloat-facts dd.hfloat-market { flex-direction: column; align-items: flex-start; height: auto; }
+.hfloat-market > span:first-child { display: flex; align-items: baseline; height: 24px; }
+.hfloat-day { height: var(--bn-4); line-height: var(--bn-4); white-space: nowrap; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
 
 /* The gallery specimen: a name, a price field and the door, one row each. */
 .hfloat-specimen { display: flex; flex-direction: column; }

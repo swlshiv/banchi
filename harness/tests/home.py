@@ -10,13 +10,17 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import resource
 import shutil
+import sys
 import tempfile
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import Optional
 from unittest import mock
 
 import envfile
@@ -37,11 +41,12 @@ def no_env_file(directory=None):
 
 
 @contextmanager
-def central_clock(wall: str, *modules):
+def central_clock(wall: str, *modules, machine_zone: Optional[str] = None):
     """The clock stands at `wall`, a US Central wall time such as `2026-12-22T20:00`.
 
-    Every reading of now is that instant: `store/clock`'s own, and the `datetime` of each module
-    in `modules`, so a module that reads the time itself is held too.
+    Every reading of now is that instant: `store/clock`'s own, and the `datetime` and `date` of each
+    module in `modules` (the class or the stdlib module), so a module that reads the time itself is
+    held too. `machine_zone` sets the machine's own zone, for code that must not depend on it.
     """
     moment = datetime.fromisoformat(wall).replace(tzinfo=clock.CENTRAL).astimezone(timezone.utc)
 
@@ -50,11 +55,36 @@ def central_clock(wall: str, *modules):
         def now(cls, tz=None):
             return cls.fromtimestamp(moment.timestamp(), tz)
 
-    with contextlib.ExitStack() as held:
-        for module in (clock, *modules):
-            held.enter_context(mock.patch.object(module, "datetime", Held, create=True))
-        held.enter_context(mock.patch.object(clock, "_current", lambda: moment))
-        yield
+        @classmethod
+        def today(cls):
+            return cls.now()
+
+    class HeldDate(date):
+        @classmethod
+        def today(cls):
+            return Held.now().date()
+
+    saved_zone = os.environ.get("TZ")
+    try:
+        if machine_zone:
+            os.environ["TZ"] = machine_zone
+            time.tzset()
+        with contextlib.ExitStack() as held:
+            for module in (clock, *modules):
+                stands = Held
+                if isinstance(getattr(module, "datetime", None), ModuleType):
+                    stands = SimpleNamespace(datetime=Held, date=HeldDate, timezone=timezone, timedelta=timedelta)
+                held.enter_context(mock.patch.object(module, "datetime", stands, create=True))
+                if module is not clock and isinstance(getattr(module, "date", None), type):
+                    held.enter_context(mock.patch.object(module, "date", HeldDate))
+            held.enter_context(mock.patch.object(clock, "_current", lambda: moment))
+            yield
+    finally:
+        if machine_zone:
+            os.environ.pop("TZ", None)
+            if saved_zone is not None:
+                os.environ["TZ"] = saved_zone
+            time.tzset()
 
 
 @contextmanager
@@ -88,6 +118,19 @@ def isolated_home(root=None):
                 os.environ.pop(files.HOME_ENV, None)
             else:
                 os.environ[files.HOME_ENV] = previous
+
+
+@contextmanager
+def full_disk(limit: int):
+    """No file grows past `limit` bytes: the kernel cuts a write partway, the way a full volume does.
+    Python ignores SIGXFSZ, so the write raises `OSError`. The limit is the whole process's."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    sys.stdout.flush()
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
 
 
 # THE RUN-FOLDER STANDARD (test-temp-standard), for a check that needs more than an empty store:

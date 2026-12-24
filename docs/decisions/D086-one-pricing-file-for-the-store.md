@@ -19,6 +19,8 @@ The per-SKU half is what a price is. TCGplayer prices per SKU globally. D7 state
 
 **A send never prices from an export older than today.** `emit` refuses the old reading and refreshes it first (`refresh_before_send`), because a market price moves between joins. The corpus stays the answer. Only the market reading under it is renewed.
 
+**A lost file is not an empty one.** A missing `prices.json` reads as no holds and the default rule. So a store that has priced before and has no file refuses `join`, `emit`, `reprice apply`, a send and the pricing screen's read, save, clear and restore (`cli/cmd_prices.py` `lost_prices`). A write would make a new file, which ends the refusal. A master-set take-off still goes ahead and writes no file there: its price is the live export's, it releases no hold, and a refusal would leave the retired card on sale. Priced before is a posted price, copies sent or staged, or a card with a SKU. A listing alone is not, because reading what is live records one in a new store. A join or a send writes a new store's file before its store write, so one cut short leaves a file (`cli/cmd_prices.py` `start_prices_file`). A Review answer or group answer can give a card a SKU before any join, so that press starts the file too, once it has passed its refusals, and never over a lost one (`start_new_store_prices_file`). The owner restores the file, or accepts default settings with `banchi prices defaults --write`.
+
 **Kept whole: the cap.** It is arithmetic over positions, not an answer. Centralizing does not change it. See "The cap is D59's defect one register up" below.
 
 **Migration.** `banchi prices adopt` previews by default, because it holds a real decision. Ruling: newest wins. Three of the eight contested SKUs are a `withheld` hold answered by a later price. Newest-wins resolves those to the price, the direction that cost money. The command names those three.
@@ -29,6 +31,7 @@ The per-SKU half is what a price is. TCGplayer prices per SKU globally. D7 state
 - `adopt --write` retires each folded file to `decisions.json.adopted` (`cli/runs.py:retire_decisions`, never overwriting).
 - A re-adopt keeps the corpus's answer for a SKU the corpus already answers. It reports the file's answer under `kept`. It retires the file without `--force`.
 - `--force` folds the files over the corpus. The old form dropped every answer written on `#/pricing` since adoption.
+- A run file sets the price rule, basis and cheap-card price only when the store has no `prices.json`. `--force` decides answers only, so an old run cannot put its old policy back.
 - Deleted: `PUT /pipeline/runs/<name>/decisions`, the `#/runs` textarea and `remembered_sub_threshold`. They answered 409 for every run made after this entry, because `join` no longer wrote the file they edited.
 
 The policy default is D9's amendment of the same day.

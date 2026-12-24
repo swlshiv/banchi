@@ -1,7 +1,7 @@
 """Pricing by suggestion: which live listings should change price, and which row needs a person.
 
-PURE OVER PLAIN DICTS. No store, no network, no clock: the caller hands over today and the
-listings. The price itself comes from `pipeline/pricing.py` (`list_price`: rule, rounding, the
+PURE OVER PLAIN DICTS. No stored data, no network, no reading of the time: the caller hands over
+today and the listings. The price itself comes from `pipeline/pricing.py` (`list_price`: rule, rounding, the
 owner's floor), never from a second copy of that arithmetic. The contract is pinned by
 `harness/tests/t5_pricing.py` and the model is `docs/specs/pricing-suggest.md`, sections 2, 3
 and 4b.
@@ -56,9 +56,12 @@ def check_setting(value, default: Decimal, name: str) -> Decimal:
 def _days_unsold(listing: dict, today: date) -> Optional[int]:
     """Days since the LATER of going live and the last sale here; `None` when neither is known.
 
-    A sale stamp may carry a time, so only its date part counts."""
-    dates = [d[:10] for d in (listing.get("first_seen_live"), listing.get("last_sold_at")) if d]
-    return (today - date.fromisoformat(max(dates))).days if dates else None
+    A stamp may carry a time, and then counts by its US Central day (`store/clock.py` `day_of`)."""
+    from store import clock  # local: `pipeline/corpus.py` imports this module and keeps `store` lazy
+
+    stamps = (listing.get("first_seen_live"), listing.get("last_sold_at"))
+    days = [day for day in map(clock.day_of, stamps) if day]
+    return (today - max(days)).days if days else None
 
 
 def fired(listing: dict, today: str) -> list:

@@ -135,8 +135,11 @@ export function PricesAsOf({
   const failed = refused !== null || state?.state === 'failed'
   const at = asOfOf(state)
   const today = at !== null && new Date(at * 1000).toDateString() === new Date().toDateString()
+  /* A SKIP NO PRESS MADE (the nightly job's) leaves the server's state at rest, so its note alone puts the sentence here. A skip because another refresh was doing the work is not drawn. */
+  const skipped = !failed && !running && state?.note?.skipped?.busy !== true ? (state?.note?.skipped?.message ?? '') : ''
+  const warned = failed || skipped !== ''
   /* THE OLD PANEL'S FACTS (price moves, the daily read, the trends read) ARE THE CHILDREN, so this is the one block that says how fresh things are. */
-  const line = failed ? (refused ?? (state === null ? '' : failureOf(state))) : running && state !== null ? stepsLine(state) : ''
+  const line = failed ? (refused ?? (state === null ? '' : failureOf(state))) : running && state !== null ? stepsLine(state) : skipped
   return (
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
       <div className="pricesasof-head">
@@ -152,11 +155,11 @@ export function PricesAsOf({
           Refresh Now
         </Button>
       </div>
-      {/* THE STEPS LINE AND THE BAR ARE DRAWN ONLY WHILE A RUN GOES OR HAS FAILED: the press that starts one
-          is the person's own move, and a block with nothing to say keeps no empty band. */}
-      {failed || running ? (
-        <p className="pricesasof-read" data-failed={failed ? 'true' : undefined} aria-live="polite">
-          {failed ? <Icon name="alert" size={14} /> : null}
+      {/* THE LINE IS DRAWN ONLY WHILE A RUN GOES, HAS FAILED OR WAS SKIPPED: a block with nothing to say
+          keeps no empty band. */}
+      {warned || running ? (
+        <p className="pricesasof-read" data-failed={warned ? 'true' : undefined} aria-live="polite">
+          {warned ? <Icon name="alert" size={14} /> : null}
           <span className="pricesasof-read-text">{line}</span>
         </p>
       ) : null}

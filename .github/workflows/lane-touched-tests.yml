@@ -1,5 +1,5 @@
 # A DRAFT RUNS THE TEST FILES ITS PULL REQUEST EDITS. `checks.yml` skips its heavy jobs on a draft, so this run shows a red unit
-# file, harness module or browser spec before the merge queue does. The merge tool and the shared compile queue look for this file
+# file, harness module, script self-test or browser spec before the merge queue does. The merge tool and the shared compile queue look for this file
 # name. It is not in `checks.yml`, not in `all-jobs-passed` and not a required check, and every job needs a draft.
 # A green run proves the files its summary names and no other test.
 
@@ -20,7 +20,7 @@ concurrency:
 defaults:
   run:
     # Each run step goes through claude-settings' bin/hang-shell, which stops it only on a hang. No job and no step has a time cap.
-    shell: python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
 jobs:
   # WHICH BROWSER SPECS, ON HOW MANY RUNNERS. `shards` is one string of spec paths per runner, and `[]` starts none.
@@ -45,20 +45,23 @@ jobs:
         id: specs
         run: python3 scripts/browser-scope.py draft-shards
 
-  # THE EDITED UNIT FILES AND HARNESS MODULES. The action picks them, installs what they need and runs them. No `npm ci` here: the
-  # action links its own `app/node_modules`, and refuses one that is already there.
+  # THE EDITED UNIT FILES, HARNESS MODULES AND SCRIPT SELF-TESTS. The action picks them, installs what they need and runs them.
+  # No `npm ci` here: the action links its own `app/node_modules`, and refuses one that is already there.
   touched:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     env:
       BANCHI_HARNESS: '1'
+      # `serve-selftest.py` builds the real app only when asked, as its `ci-check` shard of `checks.yml` asks it.
+      BANCHI_SERVE_REAL_BUILD: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 2
 
-      # No `cache:` on either setup: a run that picks no file installs nothing, so there would be no folder to save.
+      # No `cache:` on either setup: a pull request that edits no unit, harness or self-test file installs nothing, so there
+      # would be no folder to save.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -72,6 +75,17 @@ jobs:
         run: |
           git config --global user.email "check@example.com"
           git config --global user.name "check"
+
+      # THE APP'S OWN COMMANDS NEED THE PACKAGES TOO. The action runs a harness module or a Python self-test with a Python of its
+      # own, but one that starts `./banchi`, or a shell self-test that calls `python3`, gets the runner's `python3`, as in
+      # `checks.yml`. Without this step such a test is red on a good change.
+      - name: Install the packages for the commands a harness module or script self-test starts
+        run: |
+          if git diff --name-only HEAD^1 HEAD -- harness/tests 'scripts/*-selftest.py' 'scripts/*-selftest.sh' | grep -q .; then
+            python3 -m pip install --quiet --disable-pip-version-check -r requirements.txt
+          else
+            echo "no harness module and no script self-test changed, so none is installed"
+          fi
 
       - uses: swlshiv/claude-settings/actions/touched-tests@stable # tracks claude-settings stable
         with:
@@ -89,8 +103,9 @@ jobs:
     with:
       specs: ${{ matrix.specs }}
 
-  # WHAT RAN AND WHAT DID NOT, in the job summary. The unit and harness pick is read from the code the `touched` job ran, in the
-  # claude-settings download, so a profile that gains test files is named here with no change to this file.
+  # WHAT RAN AND WHAT DID NOT, in the job summary. The unit, harness and self-test pick is read from the code the `touched` job ran,
+  # in the claude-settings download, so a profile that gains test files is named here with no change to this file. The reasons in
+  # `LEFT_OUT` follow the profile's comments: it holds them nowhere that code can read.
   summary:
     needs: [pick, touched, browser]
     if: ${{ !cancelled() && github.event.pull_request.draft }}
@@ -140,8 +155,8 @@ jobs:
               said = "Ran and passed:" if result == "success" else f"Picked. The `{job}` job did not pass, so read its log for what ran:"
               lines.extend([said, ""] + [f"- `{path}`" for path in found] + [""])
 
-          block("Unit files and harness modules", "touched", os.environ["TOUCHED"], modules,
-                "None picked, so this run proves no unit file and no harness module.")
+          block("Unit files, harness modules and script self-tests", "touched", os.environ["TOUCHED"], modules,
+                "None picked, so this run proves no unit file, no harness module and no script self-test.")
           block("Browser specs", "browser", os.environ["BROWSER"], specs,
                 "None edited, so no browser runner started." if os.environ["PICK"] == "success"
                 else "The pick of the specs failed, so no browser case ran.")
@@ -149,10 +164,25 @@ jobs:
               lines.extend(["The browser runners have no DejaVu fonts, which the full run installs, so a width or stability "
                             "case can differ from the full run.", ""])
 
+          LEFT_OUT = {
+              "scripts/map-check-selftest.py": "needs a claude-settings checkout",
+              "scripts/githooks-selftest.sh": "needs PIL and zxing-cpp in the runner's own python3, where the shared action installs nothing",
+              "scripts/worktree-provision-selftest.sh": "was red on a Mac, cannot pass on this runner (`cp -c` is macOS only), and is in no CI target",
+          }
+
+          def said_of(path):
+              if files[path] == "D":
+                  return " (deleted)"
+              if path in LEFT_OUT:
+                  return f": the shared profile leaves it out, since it {LEFT_OUT[path]}."
+              if path.startswith("scripts/docs_audit/"):
+                  return ": a module of the docs audit, which the profile does not pick since it does not run alone."
+              return ""
+
           test_side = re.compile(r"^(app/tests|harness)/|selftest|(^|/)test_[^/]*\.py$")
           left = sorted(path for path in files if test_side.search(path) and path not in modules + specs)
           lines.extend(["### Changed test files this run did not run", ""])
-          lines.extend([f"- `{path}`" + (" (deleted)" if files[path] == "D" else "") for path in left] or ["None."])
+          lines.extend([f"- `{path}`{said_of(path)}" for path in left] or ["None."])
           lines.extend(["", "A green run proves only the files named as run above. It proves no other test."])
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:

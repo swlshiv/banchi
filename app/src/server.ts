@@ -301,9 +301,11 @@ export class ServerError extends Error {
 export type Failure = {
   code: string
   message: string
-  /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
+  /** Set when a screen says the failure in its own words (a write that got no answer, a refusal whose sentence names a
+   *  store key): `message` is then its body, and this is its title (`failureParts`). */
   title?: string
-  /** The server's own words, where `message` is a screen's sentence in their place. Drawn behind "What the server said". */
+  /** The server's own words, where a screen's words stand in their place (`message`, with or without `title`). Drawn
+   *  behind "What the server said". */
   detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
@@ -332,8 +334,8 @@ export function isFinalUndoRefusal(failure: Failure): boolean {
 /** The codes a second press can clear: nothing answered, or the store was mid-write. */
 const RETRY_CODES: ReadonlySet<string> = new Set(['unreachable', 'bad_response', 'store_busy'])
 
-/** ONE RULE FOR "THE SERVER BROKE": a 5xx. `failureKind` and `failureTone` both read it. */
-const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
+/** ONE RULE FOR "THE SERVER BROKE": a 5xx. */
+export const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
 
 /** DID THE WRITE GET NO ANSWER (a 5xx, a lost connection, a body that did not parse)? Such a write may still have
  *  committed, because the server can fail after it writes. A 4xx is the server's "no": it wrote nothing. */
@@ -348,10 +350,17 @@ export function failureGotNoAnswer(failure: { readonly status?: number }): boole
 
 const isRefusalStatus = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500
 
+/** DID A READ GET NO ANSWER AT ALL: no connection, or something in front of the server replied for it. A refusal, and a
+ *  5xx the server named, are answers. Not `gotNoAnswer`, which asks whether a WRITE may have happened. */
+export function serverDidNotAnswer(failure: { readonly status?: number; readonly code?: string }): boolean {
+  return failure.status === 0 || failure.code === 'http_error'
+}
+
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
- *  write that may already be done, and its raw text stays off the screen. Every pair below is built here, and a screen only places it. */
-export type Unconfirmed = { readonly title: string; readonly body: string }
+ *  write that may already be done, and its raw text stays off the screen, save for a full disk or a damaged store (`unconfirmedSaid`).
+ *  Every pair below is built here, and a screen only places it. */
+export type Unconfirmed = { readonly title: string; readonly body: string; readonly whose?: string }
 
 /** "The store did not confirm the <thing>", and then what to do about it. */
 export function unconfirmedWrite(thing: string, body: string): Unconfirmed {
@@ -370,7 +379,7 @@ export function unconfirmedLine(said: Unconfirmed): string {
  *  the row draws an icon, so the label words are not on the screen to look for. */
 export function unconfirmedCopyWrite(what: string, name: string, place: string | null, control: string): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
-  return unconfirmedWrite(what, `${whose}. If the ${control} button is still on its row, press it again. If the ${what} went through, the second press says so.`)
+  return { ...unconfirmedWrite(what, `${whose}. If the ${control} button is still on its row, press it again. If the ${what} went through, the second press says so.`), whose }
 }
 
 /** WHAT EACH ICON-ONLY COPY CONTROL LOOKS LIKE ON ITS ROW, as a reader would say it: the seal's $ for Mark Sold, the hooked arrow for
@@ -382,13 +391,16 @@ export const ROW_CONTROL_SEEN = { sale: '$', undo: 'hooked arrow', retire: 'lidd
  *  control. A second press after a committed move is refused by the server, and the body says the card stays where it moved. */
 export function unconfirmedCopyMove(name: string, place: string | null): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
-  return unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`)
+  return { ...unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`), whose }
 }
 
 /** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
- *  press, so a touch screen has one. `place` is where the move put the card. */
-export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
-  return unconfirmedWrite('undo', `${name}, ${place}. Press Try Again. A card that already went back is not moved twice.`)
+ *  press, so a touch screen has one. `place` is where the move put the card. `canPress` is false once the screen that
+ *  holds the receipt is gone: the toast then has no press, so it says where to look. */
+export function unconfirmedMoveUndo(name: string, place: string, canPress = true): Unconfirmed {
+  const whose = `${name}, ${place}`
+  const next = canPress ? 'Press Try Again. A card that already went back is not moved twice.' : 'Search for the card to see where it is.'
+  return { ...unconfirmedWrite('undo', `${whose}. ${next}`), whose }
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -431,9 +443,11 @@ export function unconfirmedPressUndo(subject: string, label: string): Unconfirme
   return unconfirmedWrite(`undo for ${subject}`, `If ${label} is not back, press Undo again.`)
 }
 
-/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. */
-export function unconfirmedListRead(thing: string): Unconfirmed {
-  return unconfirmedWrite(thing, 'The list shows what the store holds now.')
+/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. `again` is a fetch's own button, safe
+ *  to press again: the store keeps one order for each source and number. */
+export function unconfirmedListRead(thing: string, again?: string): Unconfirmed {
+  const repeat = again === undefined ? '' : ` Pressing ${again} again adds no order twice.`
+  return unconfirmedWrite(thing, `The list shows what the store holds now.${repeat}`)
 }
 
 /** WHAT THE PRICING SCREEN SAYS OF A WRITE THAT GOT NO ANSWER. The fields are not read back (only the clear lists are), so for an undo,
@@ -447,6 +461,29 @@ export function unconfirmedPriceSave(): Unconfirmed {
 
 /** The code of the failure a Send holds when the save before it got no answer (`gotNoAnswer`), so its title is the line below. */
 export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
+
+/** The order service's seller key is not set. The server's sentence names the settings file and its path, so a screen
+ *  draws this one and keeps that one behind "What the server said". */
+export const SELLER_KEY_LINE = 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
+
+/** A read, a save, a clear or a send refused because the typed-prices file is gone or damaged, or holds a setting that
+ *  cannot be used. The server's sentence names the file, the command or the setting's key, so a screen draws one of
+ *  these and keeps that one behind "What the server said". A way out through default settings says what it drops. */
+export const PRICES_LOST_CODE = 'prices_lost'
+export const PRICES_LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const PRICES_UNREADABLE_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SCREEN_LINES: Readonly<Record<string, string>> = {
+  [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_unreadable: PRICES_UNREADABLE_LINE,
+  order_seller_key_missing: SELLER_KEY_LINE,
+  setting_unusable:
+    'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.',
+}
+export function screenLine(failure: { readonly code?: string | null; readonly message: string }): string {
+  return SCREEN_LINES[failure.code ?? ''] ?? failure.message
+}
 
 /** A Send pressed after such a save: nothing was sent, and the field is what to change. Drawn as one line (`unconfirmedLine`). */
 export function unconfirmedPriceSaveAtSend(): Unconfirmed {
@@ -468,20 +505,33 @@ export function unconfirmedRestore(count: number): Unconfirmed {
   return unconfirmedWrite('restore', `If Restore ${count} cleared is still on the page, press it again. If it is gone, reload the page to see the prices.`)
 }
 
+/** WHAT A WRITE THAT GOT NO ANSWER SAYS OF THIS FAILURE: the pair it already carries (`noAnswerFailure`), else the pair `said`
+ *  builds. A full disk and a damaged store name their cause, and a second press cures neither: the server's sentence stands where
+ *  the pair says what to press. The write may still have committed, so the body says that too, after the card the pair names. */
+export function unconfirmedSaid(failure: Failure, said: () => Unconfirmed): Unconfirmed {
+  if (failure.title !== undefined) return { title: failure.title, body: failure.message }
+  const pair = said()
+  const fault = storeFaultSentence(failure)
+  if (fault === null) return pair
+  const whose = pair.whose === undefined ? '' : `${pair.whose}. `
+  return { title: pair.title, body: `${whose}The change may or may not be saved. ${fault}` }
+}
+
 /** A failure a screen holds, with the pair of a write that got no answer in place of the server's own. `said` is a function so a
  *  refusal builds nothing. The pair travels as `title` and `message` (`failureParts` reads it). */
 export function noAnswerFailure(err: unknown, said: () => Unconfirmed): Failure {
   const trouble = describeFailure(err)
   if (!gotNoAnswer(err)) return trouble
-  const pair = said()
+  const pair = unconfirmedSaid(trouble, said)
   return { ...trouble, title: pair.title, message: pair.body }
 }
 
-/** A toast for a write that failed: the pair when no answer came back, the server's own (`refusalToast`) otherwise. */
+/** A toast for a write that failed: the pair when no answer came back, the refusal's (`refusalToast`) otherwise. */
 export function noAnswerToast(err: unknown, said: () => Unconfirmed) {
   if (!gotNoAnswer(err)) return refusalToast(err)
-  const pair = said()
-  return { kind: 'refusal' as const, tone: failureTone(describeFailure(err)), title: pair.title, body: pair.body }
+  const trouble = describeFailure(err)
+  const pair = unconfirmedSaid(trouble, said)
+  return { kind: 'refusal' as const, tone: failureTone(trouble), title: pair.title, body: pair.body }
 }
 
 /** What a screen draws of a failure it holds: a failure that carries a `title` (a write that got no answer) has a title and a body;
@@ -540,6 +590,12 @@ export function describeFailure(err: unknown): Failure {
   }
 }
 
+/** A full disk and a damaged store are the server's own answers, and each sentence says what to do, so a screen
+ *  draws it as plain text and not only behind "What the server said". Null for every other failure. */
+export function storeFaultSentence(failure: { readonly code: string; readonly message: string }): string | null {
+  return failure.code === 'disk_full' || failure.code === 'store_damaged' ? failure.message : null
+}
+
 /** Which colour a failure earns. Red is for a real fault: the server did not answer, answered
  *  garbage, or broke inside. A refusal, a busy store or a guard is a "no" the person can act on,
  *  so it is a warning and never danger red. */
@@ -563,14 +619,15 @@ export function failureTone(failure: { readonly code?: string | null; readonly s
 }
 
 /** A refusal toast for a caught failure: amber for a refusal, red for a real fault, by the same
- *  `failureTone` a Notice uses. With `title` given it is the headline and the server's sentence is the body. */
+ *  `failureTone` a Notice uses. With `title` given it is the headline and the refusal's sentence (`screenLine`) is the body. */
 export function refusalToast(err: unknown, title?: string) {
   const f = describeFailure(err)
+  const line = screenLine(f)
   return {
     kind: 'refusal' as const,
     tone: failureTone(f),
-    title: title ?? f.message,
-    ...(title === undefined ? {} : { body: f.message }),
+    title: title ?? line,
+    ...(title === undefined ? {} : { body: line }),
   }
 }
 
@@ -906,8 +963,9 @@ function noteBoot(response: Response): void {
  * argues, so reachability is observed here rather than re-derived per screen.
  *
  * FIRES ONLY ON A CHANGE, never on every request — a healthy app makes dozens of successful
- * requests a minute and a listener re-running on each would be noise with no reader. */
-type ReachableListener = (ok: boolean) => void
+ * requests a minute and a listener re-running on each would be noise with no reader. The first
+ * answer is a change too, so `returned` is true only where the server had been gone. */
+type ReachableListener = (ok: boolean, returned: boolean) => void
 const reachableListeners = new Set<ReachableListener>()
 let lastReachable: boolean | null = null
 
@@ -920,8 +978,9 @@ export function onServerReachable(listener: ReachableListener): () => void {
 
 function noteReachable(ok: boolean): void {
   if (lastReachable === ok) return
+  const returned = lastReachable === false
   lastReachable = ok
-  for (const listener of reachableListeners) listener(ok)
+  for (const listener of reachableListeners) listener(ok, returned)
 }
 
 /* Is the server up at all? Deliberately RAW `fetch` rather than `request()` — this is called
@@ -942,8 +1001,9 @@ async function serverAnswersReads(): Promise<boolean> {
  * A GET asked while the same URL is still open joins that read, so a screen and the shell
  * asking for `/status` in one tick cost one request. Each read remembers which screen asked
  * (`readScope`); when a screen unmounts (`enterReadScope`'s release) its reads are aborted
- * unless another screen still waits on them, so a long answer nobody wants stops holding one of
- * the server's four slots. `/status` is the shell's own and is never aborted. Only GETs: a
+ * unless another screen still waits on them, so the browser stops waiting for an answer nobody
+ * wants. THE SERVER IS NOT STOPPED BY IT: it runs the read to its end and holds one of its four
+ * slots until then. `/status` is the shell's own and is never aborted. Only GETs: a
  * write is never given a signal (see NO CLIENT-SIDE TIMEOUT above).
  *
  * A WRITE ENDS EVERY SHARING WINDOW, at its start and at its end, so a read asked after a write
@@ -1006,8 +1066,8 @@ export function writeMark(): number | null {
 }
 
 /** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
- *  is never shared, since two of them to one path may carry two bodies. */
-function request(path: string, init?: RequestInit, reads = false): Promise<unknown> {
+ *  is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
+function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
   if (method !== 'GET' && reads) return send(path, init)
@@ -1034,7 +1094,7 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
     return held.promise
   }
   const open: OpenRead = { controller: new AbortController(), scopes: new Set([path === '/status' ? SHELL_SCOPE : owner()]), promise: Promise.resolve() }
-  open.promise = send(path, { ...init, signal: open.controller.signal }).finally(() => {
+  open.promise = send(path, { ...init, signal: open.controller.signal }, asFile).finally(() => {
     allReads.delete(open)
     if (openReads.get(path) === open) openReads.delete(path)
   })
@@ -1043,7 +1103,8 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
   return open.promise
 }
 
-async function send(path: string, init?: RequestInit): Promise<unknown> {
+/** `asFile`: a good answer is a file, handed back as a `Blob`. A refusal is read as any other is. */
+async function send(path: string, init?: RequestInit, asFile = false): Promise<unknown> {
   /* THE ONE SEAM. Every client function in this module funnels through here, so this branch
    * is the whole of what makes a published demo possible — no screen, no hook and no kit
    * component knows which of the two it is talking to. Folded away entirely when DEMO is
@@ -1104,7 +1165,8 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
-      const read = (init?.method ?? 'GET') === 'GET'
+      /* A dropped READ is no refusal of a change: nothing was being saved, and reads are answered from any address. */
+      const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
       throw new ServerError(
         'origin_blocked',
         read
@@ -1125,6 +1187,7 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
 
   let text: string
   try {
+    if (asFile && response.ok) return await response.blob()
     text = await response.text()
   } catch {
     if (init?.signal?.aborted === true) throw new DOMException('The read was dropped.', 'AbortError')
@@ -1245,6 +1308,9 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `skus` MAY NOT BE EMPTY — the route refuses `skus_required` on one, so callers gate on a
  *  non-empty set themselves rather than round-tripping to learn that.
  *
+ *  `captures` NAMES SOLD CARDS TO ANSWER TOO, by capture id: the copies pulled for a canceled order,
+ *  which `Orders.tsx` lists to put back. Every other sold card stays left out.
+ *
  *  WRITE-SHAPED BUT WRITES NOTHING: a POST because the SKU list is too big for a query
  *  string, exactly `fetchOrders`'s own reason. `do_inventory_copies` opens `Store().read()`,
  *  never `Store().write()` — no `screen-freshness.mjs` re-read or invalidation is owed.
@@ -1255,11 +1321,12 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `Record<string, Listing>` shape `#/inventory` already threads into `CardDetailsSection`. */
 export async function getInventoryCopies(
   skus: readonly string[],
+  captures: readonly string[] = [],
 ): Promise<Pick<Inventory, 'cards' | 'listings'>> {
   return (await request('/inventory/copies', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ skus }),
+    body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
   })) as Pick<Inventory, 'cards' | 'listings'>
 }
 
@@ -1558,6 +1625,7 @@ export async function getQueues(): Promise<QueueSnapshot> {
  * The refusals worth branching on are `already_answered` and `not_in_queue` — the two-device
  * case (D5, D13) and a client asking about the wrong card. They are two codes rather than one
  * because the remedies differ, and the screen reads `ServerError.code` to tell them apart.
+ * `card_departed` refuses an answer, and its undo, for a card that has left.
  *
  * Answers one entry, never a batch. `Store.write()` takes the file lock per call, so a caller
  * that fires several at once stacks writes against a lock and gets their failures back out of
@@ -1645,9 +1713,9 @@ async function standDownCall(at: CardAim, body: Record<string, unknown>): Promis
  * Close a queued question without answering it: the card is untouched, only the flag drops.
  *
  * D37. NOT AN ANSWER AND NOT A RETIREMENT — the card keeps its slot, its photograph and its
- * place in the box walk, and stays sellable if it is ever identified properly. What ends is
- * the queue asking about it, permanently, across every future join: `Queue.upsert` refuses to
- * re-queue a position a human has cleared.
+ * place in the box walk. Until `undoStandDown`, or a correction or confirm, brings it back, no
+ * join asks about it and no send carries it: `Queue.upsert` refuses to re-queue a position a
+ * human has cleared.
  *
  * THE REASON IS REQUIRED, which is docs/DESIGN.md's wording and not a preference — "a real
  * defer that RECORDS A REASON". It is also the instrument that file says has never been read:
@@ -1660,8 +1728,9 @@ export async function standDown(at: CardAim, reason: StandDownReason): Promise<S
 /**
  * Put a stood-down question back on the screen. The twenty-second window's other half.
  *
- * It puts back nothing but the flag, because the flag is all the stand-down wrote — no SKU,
- * no state, no count. Refuses `not_stood_down` when the question was closed by an answer.
+ * It puts back only the queue entry (the flag and the reason), because that is all the
+ * stand-down wrote — no SKU, no state, no count. Refuses `not_stood_down` when the question
+ * was closed by an answer.
  */
 export async function undoStandDown(at: CardAim): Promise<StandDownResult> {
   return standDownCall(at, { undo: true })
@@ -1868,6 +1937,13 @@ export function undoSale(at: CardAim): Promise<SaleResult> {
  */
 export function saleStillHere(at: CardAim): Promise<SaleResult> {
   return sale(at, true, true)
+}
+
+/** What `saleStillHere` did to the order, as the sentence that follows "is back in stock": the server's own
+ *  answer (`order_effect`), never a guess. Empty for a card no order held. */
+export function stillHereOrderNote(effect: SaleResult['order_effect']): string {
+  if (effect === 'filled_by_hand') return ' The order it was pulled for is now marked filled by hand.'
+  return effect === 'released' ? ' The order it was pulled for no longer counts it.' : ''
 }
 
 // ---------------------------------------------------------------------------- retire, both ways
@@ -2558,8 +2634,9 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies, so
- * more can stay out than the other boxes hold, and the box stays refused afterwards. That is
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies and
+ * what a stood-down copy elsewhere cannot back, so more can stay out than the other boxes hold,
+ * and the box stays refused afterwards. That is
  * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
@@ -2824,6 +2901,16 @@ export async function releaseSubmission(receipt: string): Promise<ClaimRelease> 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: true }),
   })) as ClaimRelease
+}
+
+/** `POST /pipeline/runs/<name>/collect`: save the answers of a run whose batch was sent and not collected.
+ *  It sends nothing new and costs nothing. */
+export async function collectRun(name: string): Promise<RunStarted> {
+  return (await request(`/pipeline/runs/${encodeURIComponent(name)}/collect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  })) as RunStarted
 }
 
 export async function startRun(send: RunSend): Promise<RunStarted> {
@@ -3712,7 +3799,7 @@ export async function getPriceTrends(run: string, skus: string[] = []): Promise<
 }
 
 /** One SKU's answer from `getSoldPrices` — a market figure as text, when it dates from as a
- *  Unix second, and which table answered. `source: 'archive'` is a `price_history` `month`
+ *  Unix second, and which table answered. `source: 'archive'` is a `price_history`
  *  bucket (D219), its own calendar day as `at`; `source: 'live'` is a
  *  `readings` (D189) row, its own fetch/join moment as `at`. The two ages mean different
  *  things and neither is converted into the other. */
@@ -3724,7 +3811,7 @@ export type SoldPriceEntry = { market: string; at: number; source: 'archive' | '
 export type SoldPricesLookup = Record<string, SoldPriceEntry>
 
 /**
- * Named SKUs, the price-history archive first and the `readings` table as its fallback —
+ * Named SKUs, the newer of the price-history archive and the `readings` table for each —
  * `#/revenue`'s "then against now" over a SKU that may well have LEFT inventory the day it
  * sold, which `getValuePage`'s on-hand filter would never carry, and which `readings` alone
  * answered for under 1% of the owner's real gross and NONE of the sealed product that is
@@ -4367,6 +4454,10 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
   })) as IngestResult
 }
 
+/** The most orders one `fetchOrders` call details: a copy of `server/order_transport.py` `MAX_ORDERS`, which no
+ *  reply carries. The screen names it where more are left than one call takes. */
+export const ORDER_FETCH_CAP = 100
+
 /**
  * Ask TCGplayer for this account's own orders, instead of pasting them (D69).
  *
@@ -4767,15 +4858,26 @@ export async function readShippingExport(upload: CsvUpload): Promise<ShippingBat
 /**
  * Where a batch's import CSV can be downloaded — the file that goes into Pirate Ship.
  *
- * A URL RATHER THAN A FETCH, because the browser's own download is what the operator wants.
- * The same idiom as `runFileUrl` above and for the same argument: a CSV in a text area is
- * not a file anybody can import.
+ * The link's address, the same idiom as `runFileUrl` above. The press on it goes through
+ * `fetchShippingFile`.
  *
- * The server answers it to the Mac only. A browser shows nothing for a refused download, so a
- * screen offers this link only where `file.downloads_here` is not false.
+ * The server answers it to the Mac only, so a screen offers this link only where
+ * `file.downloads_here` is not false.
  */
 export function shippingFileUrl(batch: string, file: string): string {
-  return `${base}/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+  return `${base}${shippingFilePath(batch, file)}`
+}
+
+function shippingFilePath(batch: string, file: string): string {
+  return `/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+}
+
+/**
+ * The same file as bytes, for the Download press. A browser shows nothing for a download the
+ * server refused, so the press fetches it and a refusal is thrown with its code.
+ */
+export async function fetchShippingFile(batch: string, file: string): Promise<Blob> {
+  return (await request(shippingFilePath(batch, file), NO_CACHE, false, true)) as Blob
 }
 
 /**

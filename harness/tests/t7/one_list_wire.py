@@ -72,6 +72,7 @@ from harness.tests.t7.common import (
     _live_export_bytes,
     append_history,
     capture_payload,
+    central_days_ago as _day,
     cid_at,
     seam_run,
 )
@@ -93,11 +94,6 @@ NAME = "T7 one-list wire"
 # (for the worklist's last-sale case) are added there alone, in `DUNSPARCE_SOLD`.
 WORKLIST_CARDS = [(3, 1, "Articuno", "161", None)]
 DUNSPARCE_SOLD = [(3, 2, "Dunsparce", "120", "normal"), (3, 3, "Dunsparce", "120", "normal")]
-
-
-def _day(days_ago: int):
-    """The US Central day `days_ago` before today."""
-    return clock.central_day(clock.now()) - timedelta(days=days_ago)
 
 
 def _noon(day) -> str:
@@ -1494,7 +1490,7 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
     Every copy in the pool is judged (D147): a held copy in a run the press leaves out backs no new
     copy, on the list or in the file, and a copy a person bound there still counts. The row with other
     copies to send says how many are held. The answer and the refusal name each held card once, with
-    its count, set apart by semicolons, since a name may hold a comma.
+    its count, though it stands in several runs, set apart by semicolons, since a name may hold a comma.
     """
     checks.note("")
     checks.note("SEND, A DISPUTED CARD — out of the ready count, and named on the receipt")
@@ -1507,7 +1503,7 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
                     master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
                 )
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-            held = "Held back: the name read from the photo does not match this card."
+            held = "1 copy held back: the name read from the photo does not match this card."
 
             def waiting() -> tuple:
                 work = pipeline_routes.do_pipeline_worklist([])
@@ -1531,12 +1527,13 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
             with Store().write() as writable:
                 writable.review.entries[master.position_key(3, 2)].cleared_by_human = True
             checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
-                          if one["run"] == run_dir.name], [False],
-                         "a question a person closed holds no run on the list")
+                          if one["run"] == run_dir.name], [True],
+                         "a closed question's copy waits for a send, so its run stays listed")
             named = pipeline_routes.do_pipeline_worklist([run_dir.name])["skus"]
             row = next((one for one in named if one["sku"] == DUNSPARCE_SKU), {})
-            checks.equal((row.get("nothing_to_add"), row.get("held_to_queue")), (held, False),
-                         "a closed question's row says only why the card is held")
+            checks.equal((row.get("add_to_quantity"), row.get("nothing_to_add"), row.get("held_for_read"),
+                          bool(row.get("held_to_queue"))), (1, None, None, False),
+                         "a closed question's copy is offered and its row says nothing is held")
 
             with Store().write() as writable:
                 writable.review.entries[master.position_key(3, 2)].cleared_by_human = False
@@ -1560,7 +1557,7 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
         def old_row() -> tuple:
             work = pipeline_routes.do_pipeline_worklist([run_dir.name])
             row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
-            return str(row.get("nothing_to_add")).startswith("Held back"), row.get("held_to_queue")
+            return "held back" in str(row.get("nothing_to_add")), row.get("held_to_queue")
 
         checks.equal(old_row(), (True, True), "precondition: the disputed card holds its row, with Send to queue it")
         capture_server.do_correct_answer(3, 1, {"sku": DUNSPARCE_REVERSE_SKU, "cid": cid_at(3, 1)})
@@ -1610,28 +1607,40 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
     ):
         _seed_sync()
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
-        run_dir, _ = seam_run(checks, [
+        cards = [
             (3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal"),
             (3, 3, "Articuno", "161", None), (3, 4, "Dunsparce", "120", "reverse_holo"),
-        ])
+        ]
+        named = [seam_run(checks, cards)[0].directory.name for _ in range(3)]  # each card stands in three runs
         with Store().write() as writable:
             for index in (1, 2, 3):
                 writable.inventory.record_identification(
                     master.position_key(3, index), name="Charizard", number="4", printed_total="102",
                     confidence="high",
                 )
-        answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        answer = send_routes.do_send({"runs": named, "confirm": True})
         checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the undisputed card went")
         checks.equal(sorted(answer["send"]["disputed"]), ["Articuno - 161/159", "Dunsparce (2 copies)"],
                      "the answer names each held card once, with its count")
         try:
-            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            send_routes.do_send({"runs": named, "confirm": True})
             said = "nothing was refused"
         except Exception as caught:  # noqa: BLE001 - the refusal's own words are the subject
             said = str(caught)
         checks.ok(any(f"does not match: {names}." in said for names in
                       ("Dunsparce (2 copies); Articuno - 161/159", "Articuno - 161/159; Dunsparce (2 copies)")),
                   "the refusal names them once each, set apart by semicolons", said)
+
+        # One question closed and two open: the closed card goes, and only the open ones are held and asked about.
+        with Store().write() as writable:
+            writable.review.entries[master.position_key(3, 3)].cleared_by_human = True
+        answer = send_routes.do_send({"runs": named, "confirm": True})
+        checks.equal(_pushed(ARTICUNO_SKU), 1, "the card whose question a person closed goes")
+        checks.equal(answer["send"]["disputed"], ["Dunsparce (2 copies)"],
+                     "the answer holds apart the cards that still have a question")
+        checks.equal(sorted(key for key, entry in Store().read().review.entries.items() if not entry.cleared_by_human),
+                     [master.position_key(3, 1), master.position_key(3, 2)],
+                     "only the cards with an open question are in Review")
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:

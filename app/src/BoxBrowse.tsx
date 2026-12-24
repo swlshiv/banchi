@@ -1,6 +1,6 @@
 import { sinceText, toDate } from './dates'
 import { count } from './kit/dataRules'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
@@ -13,6 +13,7 @@ import type {
   Inventory,
   InventoryCard,
   Listing,
+  MovedCard,
   QueueEntryWire,
   QueueSnapshot,
   RemoveResult,
@@ -38,9 +39,11 @@ import {
   updateCard,
   newCaptureId,
   saleStillHere,
+  stillHereOrderNote,
   undoRetire,
   undoSale,
   failureTone,
+  storeFaultSentence,
   SALE_BUILT_ON,
   cardAim,
 } from './server'
@@ -57,6 +60,7 @@ import {
   marketTable,
   nameOf,
   photoSrc,
+  useStandDown,
   type MarketRead,
   type Row,
 } from './CardHero'
@@ -72,7 +76,7 @@ import type { FilterFacet, FilterValue, PickOption } from './kit/data'
 import { queryTokens } from './kit/match'
 import { patchViewQuery, useFacetParams } from './kit/viewState'
 import { storedBoxRecency, touchBox } from './deviceMemory'
-import { dismissToast, toast, ToastLine, ToastPress, toastStands } from './kit/toast'
+import { afterFade, dismissToast, toast, ToastLine, ToastPress, toastStands, useSaidByToast } from './kit/toast'
 import { Dialog as Overlay } from './kit/overlay'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
 import './BoxBrowse.css'
@@ -100,6 +104,46 @@ export type WalkTo = {
   readonly from?: readonly { readonly key: string; readonly box: number }[]
 }
 
+const OLD_LIST = 'This is the old box list.'
+
+/* Whether the box list on screen is the old one, the failed read of it that another toast speaks for, and a count of
+   the times that toast was lost. A toast is drawn outside this component, so all three live here. */
+let listIsOld = false
+let saidRead: Failure | null = null
+let timesLost = 0
+const listWatchers = new Set<() => void>()
+function tellListWatchers(): void {
+  for (const watcher of listWatchers) watcher()
+}
+function noteListOld(old: boolean): void {
+  listIsOld = old
+  tellListWatchers()
+}
+function watchList(watcher: () => void): () => void {
+  listWatchers.add(watcher)
+  return () => void listWatchers.delete(watcher)
+}
+
+/** The line that says the list is old, for as long as it is. It keeps its box while the list is current. */
+function SaidOldList() {
+  const old = useSyncExternalStore(watchList, () => listIsOld)
+  return <ToastLine current={old ? 'old' : 'current'} states={{ old: { text: OLD_LIST }, current: { text: '' } }} />
+}
+
+/** What a toast that says the boxes could not be read carries. While it stands it is the one toast for that read. Gone
+ *  with nothing in its place (`onLost`), it speaks for no read, so the screen says an old list itself, once that toast
+ *  has faded. */
+export const SAYS_BOXES_UNREAD = {
+  about: 'boxes-unread',
+  extra: <SaidOldList />,
+  onLost: () =>
+    afterFade(() => {
+      saidRead = null
+      timesLost += 1
+      tellListWatchers()
+    }),
+}
+
 /** The press on the old-box-list toast. It reads the boxes again, and a good read takes the toast down. */
 function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
   const [busy, setBusy] = useState(false)
@@ -118,7 +162,7 @@ function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
     <ToastLine
       current={again ? 'again' : 'old'}
       states={{
-        old: { text: 'This is the old box list.', press: button },
+        old: { text: OLD_LIST, press: button },
         again: { text: 'Still the old box list.', press: button },
       }}
     />
@@ -594,6 +638,9 @@ type BoxBrowseProps = {
   /** The box registry, as this component's own `GET /boxes` answered it. */
   onBoxes?: (records: readonly BoxRecord[]) => void
 
+  /** The cards a Move from the box sheet took. */
+  onCardsMoved?: (taken: readonly MovedCard[]) => void
+
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
    *  map this component reads for the card facts and hands to the box sheet. */
@@ -877,6 +924,7 @@ export function BoxBrowse({
   onSelect,
   onBoxes,
   onListings,
+  onCardsMoved,
   goTo,
   reloadToken = 0,
   hideSold = false,
@@ -1619,12 +1667,19 @@ export function BoxBrowse({
   }, [reloads, reloadToken, readBoxes])
 
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
-     read of the box's own cards: `rows` is cleared then, so no old list is drawn. */
+     read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes
+     could not be read is that one toast (`SAYS_BOXES_UNREAD`). A press on it writes, and the write reads the boxes
+     again, so the read it spoke for gets no toast here. A press that sends nothing reads nothing: its sender calls
+     `onLost`, and the old list is said here. */
   const oldList = boxesAnswered && failure === null ? boxesFailure : null
   const oldListToast = useRef<number | null>(null)
+  const saidElsewhere = useSaidByToast(SAYS_BOXES_UNREAD.about)
+  const lost = useSyncExternalStore(watchList, () => timesLost)
   useEffect(() => {
+    noteListOld(oldList !== null)
+    if (saidElsewhere) saidRead = oldList
     const standing = oldListToast.current
-    if (oldList === null) {
+    if (oldList === null || oldList === saidRead) {
       if (standing !== null) dismissToast(standing)
       oldListToast.current = null
     } else if (standing === null || !toastStands(standing)) {
@@ -1632,13 +1687,15 @@ export function BoxBrowse({
         kind: 'refusal',
         tone: failureTone(oldList),
         title: 'Could not read your boxes.',
+        body: storeFaultSentence(oldList) ?? undefined,
         keep: true,
         extra: <OldBoxList onRetry={readBoxes} />,
       })
     }
-  }, [oldList, readBoxes])
+  }, [oldList, readBoxes, saidElsewhere, lost])
   useEffect(
     () => () => {
+      noteListOld(false)
       if (oldListToast.current !== null) dismissToast(oldListToast.current)
     },
     [],
@@ -2087,6 +2144,7 @@ export function BoxBrowse({
   const dimPanel = held.current !== null && ((awaitingRows && selectedRow === null) || detailLag)
   const panelRow = dimPanel ? held.current : selectedRow
   const panelDetail = dimPanel ? heldDetail.current : detail
+  const standDown = useStandDown(panelRow?.card ?? null)
   /* THE HERO'S FIGURES STAND WITH THE ROW. They come from the screen above, which knows only the
    * selected card's search group, so they go null the instant the press lands and the hero would
    * lose its figures column (28px) while the dimmed row above them stands. `useHeld` keeps the
@@ -2940,7 +2998,7 @@ export function BoxBrowse({
       {failure === null ? null : (
         <Notice tone={failureTone(failure)} title={failure.message} code={failure.code}>
           <Button size="sm" icon="refresh" onClick={() => setReloads((n) => n + 1)}>
-            Try again
+            Try Again
           </Button>
         </Notice>
       )}
@@ -2949,7 +3007,7 @@ export function BoxBrowse({
       {buriedFailure === null || unread !== null ? null : (
         <Notice tone={failureTone(buriedFailure)} title={`The records from deleted boxes could not be read. ${buriedFailure.message}`} code={buriedFailure.code}>
           <Button size="sm" icon="refresh" onClick={retryBuried}>
-            Try again
+            Try Again
           </Button>
         </Notice>
       )}
@@ -2965,7 +3023,9 @@ export function BoxBrowse({
             retryLabel="Try Again"
             busy={boxesBusy}
             onRetry={() => setReloads((n) => n + 1)}
-          />
+          >
+            {storeFaultSentence(unread)}
+          </Retry>
         </div>
       ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape
@@ -3188,6 +3248,7 @@ export function BoxBrowse({
                       ),
                     }}
                     detail={panelDetail}
+                    standDown={standDown}
                     figures={panelFigures}
                     figuresPending={panelFiguresPending}
                     figuresEmpty={panelFiguresEmpty}
@@ -3204,6 +3265,7 @@ export function BoxBrowse({
                     // defaults false — an allow-list of one screen — so this is the one call
                     // site that opts in. The smallest edit that ruling reaches into this file for.
                     correctable
+                    standDown={standDown}
                   />
                 </>
               )}
@@ -3253,6 +3315,7 @@ export function BoxBrowse({
           listings={listings}
           open={manage}
           onClose={() => setManage(false)}
+          onMoved={onCardsMoved}
         />
       )}
 
@@ -3460,17 +3523,11 @@ function CardOps({
       // same reason (D92) — this card is not in a slot to count, same as that one.
       const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
       const result = await afterWrite(() => saleStillHere(cardAim(row.card)))
-      const orderNote =
-        result.order_effect === 'filled_by_hand'
-          ? ' The order it was pulled for is now marked filled by hand.'
-          : result.order_effect === 'released'
-            ? ' The order it was pulled for no longer counts it.'
-            : ''
       toast({
         kind: 'ok',
         icon: 'undo',
         title: 'Card undone',
-        body: `${label} is back in stock.${orderNote}`,
+        body: `${label} is back in stock.${stillHereOrderNote(result.order_effect)}`,
         ttlMs: 12000,
       })
       setMenu(false)

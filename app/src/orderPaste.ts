@@ -133,7 +133,7 @@ function under(record: Record<string, unknown>, name: string, others: Readonly<R
 /** A plain JSON object — not null, not an array. Both exclusions matter: `typeof null` is
  *  `'object'`, and an array would let `Object.keys` return `'0'`, `'1'`, `'2'` as dropped
  *  key names, which is nonsense on screen. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -166,11 +166,6 @@ function optionalText(value: unknown): string | null | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
   if (typeof value === 'boolean') return String(value)
   return undefined
-}
-
-/** What went wrong, as a sentence rather than an exception object. */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 type LineReading = { ok: true; line: OrderIngestLine } | { ok: false; problem: string }
@@ -291,11 +286,9 @@ export function readPaste(text: string): PasteReading {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
-  } catch (error) {
-    return {
-      ok: false,
-      problem: `That is not JSON: ${messageOf(error)}. Paste the order as it came out, braces and all.`,
-    }
+  } catch {
+    /* The parser's own message ("Unexpected token at position 3") is not for a person. */
+    return { ok: false, problem: 'That is not JSON. Paste the order as it came out, braces and all.' }
   }
 
   const dropped = new Set<string>()

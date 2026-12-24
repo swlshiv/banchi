@@ -224,6 +224,13 @@ harness draws `Box 4 · departed · B4 #1` into `Rubber Stamp 1`. That is a pick
 slot whose occupant changed. An order with nothing outstanding has nothing to pick, and empty
 corners are the true answer for it.
 
+**One location for each copy owed.** A line gives as many locations as it still owes, and a
+filled or stood-down line gives none. An order with a line that the store cannot cover gets no
+location, because a short pick list reads as a complete one. Two orders for one card may name
+the same copy, since no order claims a copy (D212). A canceled order gets none and is left out
+of the file. The download asks the ledger again, so a cancel that reaches it after the read is
+left out too.
+
 **All three corners or none.** An order that needs more positions than the label has corners
 gets none, and it is counted unstamped. There is no fourth corner to say "and two more", and a
 pick list sliced to fit reads as a complete one. That is the wrong-shelf failure that

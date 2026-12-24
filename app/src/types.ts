@@ -563,6 +563,10 @@ export type InventoryCard = {
   bound_by?: string | null
   bound_at?: string | null
 
+  /** `true` on a card stood down on Review and not brought back, so it is not sent (D37). Sent by
+   *  `GET /inventory/<box>` alone, and absent on every other card. */
+  stood_down?: boolean
+
   /** `pipeline/join.name_disputes(read_name, [identity name])` (§3.1), computed by the
    *  server at every write that changes either side and stored rather than joined live —
    *  `#/inventory` is a polled route. Gates the "Read as" line in Details (§5.4): a card
@@ -1051,7 +1055,8 @@ export type ListingStages = Partial<Record<'pushed' | 'staged' | 'live', number>
 /** One SKU on `GET /boxes/<box>/listings`, and the same row echoed back by the release.
  *
  *  THE BUDGET IS THE SHORTFALL (D34, D147). Each SKU gives up only what the copies in other
- *  boxes cannot cover, and at most `copies_here`. Where more stays out than those boxes hold,
+ *  boxes cannot cover, and at most `copies_here` plus what a stood-down copy elsewhere cannot
+ *  back. Where more stays out than those boxes hold,
  *  the box stays refused. That is the intended outcome, not a failure, and `still_held` is
  *  what says so BEFORE the press. */
 export type BoxListingRow = {
@@ -1339,8 +1344,8 @@ export type StandDownResult = {
    *  a reversal, which is about the stand-down and not about the question. */
   queue_reason?: string
 
-  /** Always true on the recording direction: a stand-down writes nothing downstream, so
-   *  nothing downstream can hold it. Typed anyway so this reads like `AnswerResult`. */
+  /** Always true on the recording direction: a stand-down writes no SKU and no listing count, so
+   *  no listing hold can stand on it. Typed anyway so this reads like `AnswerResult`. */
   reversible?: boolean
 }
 
@@ -2141,6 +2146,7 @@ export type RunPhase =
   | 'emit'
   | 'reconcile'
   | 'done'
+  | 'failed'
 
 /* ------------------------------------------------------------------- pricing (D86)
  *
@@ -2344,35 +2350,10 @@ export type RealizedPayload =
  *  concatenated (D278) — one range per call, one range on screen at a time. */
 export type HoldingsRange = 'month' | 'quarter' | 'semiannual' | 'annual'
 
-/** ONE BUCKET OF ONE SKU'S HOLDING. `value` is `market` times the SKU's TODAY quantity —
- *  never a past quantity, this store keeps none. `gap_before` is computed from the
- *  immediately preceding STORED point, never the calendar day before it: true means this
- *  point does not continue from the last one, and a screen must break its drawn line there,
- *  never interpolate. A `null` `value` is a real day the source answered with nothing — never
- *  a zero, never plotted. */
-export type HoldingsPoint = {
-  start: string
-  market: string | null
-  quantity: number
-  value: string | null
-  gap_before: boolean
-}
-
-/** ONE SKU'S SERIES over the requested range. `points` is ascending, oldest first.
- *  `latest_value` is null when every point is unpriced — never a zero. */
-export type HoldingsSeries = {
-  sku: string
-  name: string
-  quantity: number
-  latest_value: string | null
-  points: HoldingsPoint[]
-}
-
 /** ONE CALENDAR START'S PORTFOLIO TOTAL — an honest PARTIAL sum, never a rollup. It sums
  *  only the SKUs actually priced at this exact date; `priced_names` and `unpriced_names`
  *  state the coverage beside the figure so a smaller later total is never read as a loss.
- *  NEVER RECOMPUTE THIS BY SUMMING `HoldingsSeries[].points` — that second total could drift
- *  from the server's own partial-coverage sum, which is the only total this route offers. */
+ *  The server's partial-coverage sum is the only total this route offers. */
 export type HoldingsTotal = {
   start: string
   value: string
@@ -2405,7 +2386,9 @@ export type HoldingsValuePayload = {
    *  out of this change's fence. */
   at: string
   on_hand_names: number
-  series: HoldingsSeries[]
+  /** The whole held shelf at each SKU's newest price, the same for every range. `oldest` is the
+   *  date of the oldest price used, or null when no held SKU has one. */
+  headline: { value: string; priced_names: number; oldest: string | null }
   totals: HoldingsTotal[]
   unmarked: { names: number }
   sealed_excluded: { names: number; reason: string }
@@ -2645,14 +2628,9 @@ export type PricingPayload = {
 
 /* ------------------------------------------------- the cross-run pricing worklist (D86) */
 
-/** One run's own row for a SKU the worklist merged — the whole `PricingSku` that run wrote,
- *  plus which run it came out of.
- *
- *  IT NO LONGER CARRIES AN ANSWER, and the absence is D86's amendment. A leg used to bring its
- *  run's own answer so the screen could compare them; there is one answer now, in the corpus,
- *  so there is nothing to compare. What a leg is still for is WHERE the card is — the boxes on
- *  the row — and which runs a merged emit would cover. */
-export type PricingLeg = PricingSku & {
+/** One run that holds a SKU the worklist merged: its name, and nothing else of its row. The row's
+ *  own fields are already the merged ones, and sending each run's copy was most of the answer. */
+export type PricingLeg = {
   run: string
 }
 
@@ -2975,8 +2953,13 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
+  /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,
+   *  of expired answers and of a run with no card list; absent or false elsewhere. */
+  claim_held?: boolean
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
+  /** Of those, how many have no answer saved, were released by the operator and no resume has taken up. */
+  released?: number
   created_at?: string | null
   updated_at?: string | null
   capture_dir?: string | null
@@ -3032,6 +3015,38 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
+   *  sentence the screen says for it. */
+  failed_reason?: string | null
+  failed_sentence?: string | null
+  /** Whether a collect can move this run now. False where only an unconfirmed send's claim holds it open,
+   *  and while another process reads it. */
+  collectable?: boolean
+  /** A read the app did not start is still going on this run. */
+  read_elsewhere?: boolean
+  /** Whether a sent batch has answers no save has written. */
+  answers_pending?: boolean
+  /** How many of the run's cards a batch holds, and how many a save has written an answer for. */
+  batched?: number | null
+  saved_answers?: number | null
+  /** When the collect now running was pressed; null or absent where none is. */
+  collecting_since?: string | null
+  /** A collect was pressed and ended before the answers were saved. */
+  collect_stopped?: boolean
+  /** The answers are older than the service keeps them, so there is nothing to collect. */
+  answers_expired?: boolean
+  /** A sent run that recorded no card list, so its answers cannot be collected. */
+  no_card_list?: boolean
+  /** How many of the run's cards were never sent: a collect leaves them waiting. Null or absent where the
+   *  run did not record it. */
+  unsent?: number | null
+  /** Cards whose send got no reply, released since and in no later batch: a collect leaves them waiting
+   *  too, and they may be billed. */
+  billed_waiting?: number
+  /** Cards a collect gave back to waiting with no answer. */
+  left_waiting?: number
+  /** Whether a paid press now would read with the model that read this run. Absent counts as true. */
+  current_model?: boolean
   /** What the model read, and what that cost.
    *
    *  `cost_usd` IS THE SERVER'S AND IS NEVER DERIVED HERE. `identify/cost.py` holds the only
@@ -3060,11 +3075,12 @@ export type RunMatchProblem = { code: string; message: string; step: 'fetch' | '
 
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
- *  was retired as an empty slot, so there is nothing to join. */
+ *  was retired as an empty slot, so there is nothing to join. `cut_off` comes with `ran` true: the
+ *  join was stopped by a signal, so no problem is recorded and the run still waits. */
 export type RunMatchAnswer = {
   ran: boolean
   ok?: boolean
-  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join'
+  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off'
   problem?: RunMatchProblem
   summary: RunSummary
 }
@@ -3224,6 +3240,10 @@ export type SubmissionClaim = {
   sample: string[]
   capture_dir: string | null
   holder_alive: boolean
+  /** The run offers a Collect now: collect before a release. */
+  collectable?: boolean
+  /** A Collect of this run is running. */
+  collecting?: boolean
   /** True where no send of these cards was taken, so a release buys nothing twice. Absent reads false. */
   nothing_bought?: boolean
 }
@@ -3819,7 +3839,7 @@ export type OrderLineProgress = {
   /** When this line was stood down, and why — `POST /orders/close`, D113. A stood-down line
    *  needs nothing further from this store EVEN WHERE `outstanding` is positive: no copy is
    *  claimed to have gone, it is simply no longer ours to account for. Null is the normal
-   *  state. `closed_reason` is `shipped_elsewhere` or `not_shipping`. */
+   *  state. `closed_reason` is an `OrderCloseReason`. */
   closed_at: string | null
   closed_reason: OrderCloseReason | null
   at: string | null
@@ -3835,10 +3855,12 @@ export type OrderLineKind = 'single' | 'sealed' | 'accessory'
  *  All three say a copy WENT, which is what separates them from `OrderCloseReason`. */
 export type OrderFillReason = 'sealed' | 'off_system' | 'sold_separately'
 
-/** Why a line was stood down. NEITHER CLAIMS A COPY LEFT, which is what separates these from
+/** Why a line was stood down. NONE CLAIMS A COPY LEFT, which is what separates these from
  *  `OrderFillReason`: `shipped_elsewhere` is an order that went out without this store
- *  tracking the copies, `not_shipping` is one that will never go — a refund, a cancellation. */
-export type OrderCloseReason = 'shipped_elsewhere' | 'not_shipping'
+ *  tracking the copies. `not_shipping` is one line's owed copies that will never go, while the
+ *  copies already pulled for it still do. `order_not_shipping` is the whole order stood down as
+ *  refunded or cancelled, so none of its copies go. */
+export type OrderCloseReason = 'shipped_elsewhere' | 'not_shipping' | 'order_not_shipping'
 
 /** One order as the feed said it, with our progress beside it.
  *
@@ -4105,6 +4127,8 @@ export type OrderCloseResult = {
   still_open: number
   /** The lines a close moved, which its Undo sends back. Empty on an undo. */
   closed?: ClosedLine[]
+  /** The lines an undo could not reopen, because they have left their order since. Empty on a close. */
+  not_reopened?: ClosedLine[]
 }
 
 /** One order line a close moved. */
@@ -4284,7 +4308,7 @@ export type OrdersFetched = {
   detailed: number
   remaining: number
   names: OrderName[]
-  /** The orders whose detail could not be read. */
+  /** The orders whose detail could not be read, and held orders that moved and an early end never asked. */
   unread?: UnreadOrder[]
 }
 
@@ -4295,6 +4319,10 @@ export type CardAim = { readonly box: number; readonly index: number; readonly c
 
 /** One copy coming out of a box, in both directions. */
 export type PullTarget = CardAim
+
+/** One card a Move from the box sheet took: its store key before the move, and the `cid` the screen saw there, `''`
+ *  where it never read one. */
+export type MovedCard = { readonly key: string; readonly cid: string }
 
 /** A position the caller is still DRAWING and is not pulling — `POST /orders/pull`'s own
  *  `refresh` list. No `cid`: nothing is aimed at and nothing is written. */
@@ -4346,6 +4374,7 @@ export type ShippingReason =
   | 'no_weight_data'
   | 'no_value_data'
   | 'sub_single_weight'
+  | 'outside_us'
 
 /** One order as the shipping screen draws it, and EVERY FIELD THIS SCREEN IS ALLOWED TO
  *  KNOW. No name, no address, no city, no postcode — and their absence is the design rather
@@ -4377,6 +4406,12 @@ export type ShippingRow = {
   /** The name on the envelope, from the file's first and last name cells (`D193`). The street,
    *  city and postcode are not on this wire. `null` where both cells are blank. */
   ship_to?: string | null
+  /** The ledger held this order as canceled when the file was rendered, so a parcel row is not in
+   *  it. The download also leaves out a cancel learned later. The demo's recorded answer has
+   *  neither this key nor the next. */
+  canceled?: boolean
+  /** The file's `Shipping Method` where it is not Standard, else null. */
+  shipping_method?: string | null
 }
 
 /** `downloads_here` is false where this device is not the Mac, so the file route would refuse
@@ -4393,8 +4428,9 @@ export type ShippingStamps = {
 }
 
 /** One uploaded export, routed. `batch` is 128 random bits, so no caller can walk the
- *  batches; `expires_in` is seconds and is a TTL rather than a countdown the screen has to
- *  keep. */
+ *  batches. `expires_in` is the seconds the server will still hold it, and the screen lets it go
+ *  when they run out (`app/src/OrdersHubStore.ts` `holding`). `parcel_count` counts the file's
+ *  rows, so it is the parcel lane's count less the canceled orders left out. */
 export type ShippingBatch = {
   batch: string
   name: string
@@ -5052,19 +5088,26 @@ export type PricesRefreshState = {
   step: 'listings' | 'catalog' | 'join' | 'history' | null
   done: number
   total: number
-  note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string }; steps?: Record<string, RefreshStep | undefined> } | null
+  note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string; busy?: boolean }; steps?: Record<string, RefreshStep | undefined> } | null
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and
- *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market. */
+ *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market.
+ *  `market_now` is the newer of the reading and the archive, the figure price-now gives, and
+ *  `market_now_at` and `market_now_source` date it. */
 export type PriceFacts = {
   sku: string
   name: string | null
   at: number | null
   through: string | null
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
+  market_now: string | null
+  market_now_at: number | null
+  market_now_source: 'archive' | 'live' | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
+  /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
+  sales_read?: boolean
   facts: SalesFacts
 }
 
@@ -5096,7 +5139,7 @@ export type MixCard = {
   set: string
   rarity: string
   finish: string
-  state: 'Sold' | 'On hand' | 'Not listed yet'
+  state: 'Sold' | 'On hand' | 'Not matched yet'
   box: string
   capturedWeek: string | null
   soldWeek: string | null

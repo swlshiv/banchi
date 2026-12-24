@@ -72,7 +72,7 @@ from collections import Counter, OrderedDict
 from datetime import datetime
 from typing import Dict, List, Sequence, Tuple
 
-from cli import resolve, runs
+from cli import cmd_prices, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from pathlib import Path
@@ -130,6 +130,11 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     once per `_resolve_one()` in `run_merged`, before `merge.plan` runs, reaches the merged
     path the identical way.
 
+    A PERSON'S ANSWER WINS OVER THE READER'S NAME. A card that holds this SKU because a person
+    chose it (`master.PERSON_BOUND_BY`), or whose question a person closed, is never held back:
+    nothing would ask about it again, so holding it would drop it from the send and from Review.
+    Held back therefore means an entry really opens in Review.
+
     A DEPARTED POSITION IS NEVER TOUCHED, dispute or not — a sold or retired card is not this
     run's to withhold. A withheld copy leaves the SKU's pool too (D147), so it cannot back a
     row.
@@ -141,10 +146,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     thing read off that photograph, so it is the only thing that can contradict it" —
     written for exactly this comparison, just run again here because a re-identification
     between `join` and `emit` can make a bind the join approved disagree with the store as
-    it now stands. `docs/specs/identity-follows-sku.md` §4.1 calls this case a defensive
-    backstop that "never fires after D253" — measured true for every ordinary press, and
-    now provable false only by planting a re-identification between the two, which is
-    exactly what `scripts/identity-cli-selftest.py` does.
+    it now stands.
 
     THE CLOSURE INVARIANT IS KEPT, NOT JUST THE COUNT. `pipeline/join.py:JoinReport.ok`
     (`harness/tests/t3_join_coverage.py`'s own "closure check... proves no card went in
@@ -185,7 +187,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     continue
                 card = snapshot.inventory.cards.get(key)
                 if card is not None and join.read_holds_back(
-                    card.read_name, card.bound_by if card.sku == sku else None, match.row
+                    card, card.sku == sku, snapshot.review.closed(key), match.row
                 ):
                     disputed_positions.append(
                         {
@@ -234,7 +236,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     key
                     for key in match.pool_keys
                     if (card := snapshot.inventory.cards.get(key)) is not None
-                    and join.read_holds_back(card.read_name, card.bound_by if card.sku == sku else None, match.row)
+                    and join.read_holds_back(card, card.sku == sku, snapshot.review.closed(key), match.row)
                 }
             if keep:
                 match.positions = keep
@@ -452,14 +454,16 @@ def _tombstone(inventory, key: str) -> bool:
     return _state(inventory, key) == master.MOVED
 
 
-def _pool_rooms(inventory, matches_by_sku) -> Dict[str, int]:
+def _pool_rooms(snapshot, matches_by_sku) -> Dict[str, int]:
     """SKU -> the copies this press may count as sent, on the store as it stands under the write
     lock (D147): the copies on hand less `copies_out`. A copy that sold, was retired or moved
     between the plan and the write is off the pool here.
 
     `matches_by_sku` is SKU -> the match that sends it. A moved card is counted at its new
     position, where its record now is."""
+    inventory = snapshot.inventory
     by_sku = resolve._cards_by_sku(inventory)
+    down = snapshot.stood_down()
     rooms = {}
     for sku, match in matches_by_sku.items():
         keys = []
@@ -468,7 +472,7 @@ def _pool_rooms(inventory, matches_by_sku) -> Dict[str, int]:
             if _tombstone(inventory, key):
                 key = inventory.cards.get(key).moved_to or key
             keys.append(key)
-        here = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, keys, sku)
+        here = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, keys, sku) - down
         rooms[sku] = sendguard.unsent(match.copies_out, here)
     return rooms
 
@@ -734,9 +738,10 @@ def _live_guard(args):
     return target.name, live
 
 
-def _apply_guard(guard, matches_by_sku, inventory):
+def _apply_guard(guard, matches_by_sku, inventory, down):
     """Bound every matched SKU by the guard's room. Returns what `_say_guard` reads, or None.
 
+    `down` is the stood-down cards (D37): no send carries one, so none is a copy this ceiling counts.
     `matches_by_sku` is SKU -> every match that sends it (one on the single-run path, one per
     leg on the merged path). The room is computed ONCE over the union of their positions, and
     every leg is bounded by it, so the merged plan's `min` over legs is the union's room and
@@ -760,7 +765,7 @@ def _apply_guard(guard, matches_by_sku, inventory):
                 for position in match.positions
             }
         )
-        held[sku] = sendguard.on_hand(inventory.copies_on_hand(sku), inventory.cards, keys, sku)
+        held[sku] = len(sendguard.on_hand_keys(inventory.copies_on_hand(sku), inventory.cards, keys, sku) - down)
         rooms[sku] = sendguard.room(live.get(sku, 0), held[sku])
         for match in matches:
             # THE GUARD'S READING NO LONGER FEEDS THE CAP (D7, the owner's ruling of
@@ -1593,7 +1598,7 @@ def run_prices_only(args, say) -> int:
         return 1
     try:
         floor = pricing.check_threshold(corpus.Corpus.read().policy_for()["threshold"])
-        changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None), {}, {}, floor, say, no_run=True)
+        changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None, set()), {}, {}, floor, say, no_run=True)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         return 1
@@ -1608,6 +1613,7 @@ def run_prices_only(args, say) -> int:
     target = _out(None, runs.import_merged_name(None), args)
     tcgcsv.write_csv(target, tcgcsv.CANONICAL_HEADER, rows)
     say(f"import           {len(rows)} row(s), 0 card(s) -> {target}")
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with Store().write() as writable:
             _claim_or_refuse(writable, {}, {}, args, sorted(change.sku for change in changes))
@@ -1633,6 +1639,10 @@ def run(args, say) -> int:
         _quantities_for(args)
     except decisions.MalformedDecisions as refusal:
         say(str(refusal))
+        return 1
+    # BEFORE THE FRESHNESS GATE, which fetches and joins: every send path stops here.
+    if lost := cmd_prices.lost_prices():
+        say(lost)
         return 1
 
     # ONE RUN OR SEVERAL, AND THE SINGLE-RUN PATH IS UNTOUCHED. A send of one still writes the
@@ -1791,6 +1801,7 @@ def run(args, say) -> int:
             _live_guard(args),
             {sku: [match] for sku, match in resolved.matches.items()},
             snapshot.inventory,
+            snapshot.stood_down(),
         )
     except GuardRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -2124,13 +2135,14 @@ def run(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, [c.sku for c in changes], list(takes))
             pushed, pushed_skus, unstamped = _stamp_single(
                 writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source,
                 skipped, moved, ahead,
-                _pool_rooms(writable.inventory, {sku: resolved.matches[sku] for sku in going}),
+                _pool_rooms(writable, {sku: resolved.matches[sku] for sku in going}),
             )
             _record_prices(writable, changes, run_dir.name)
             queue_line = writable.queue_summary
@@ -2497,6 +2509,8 @@ def _say_gone(resolved, say) -> None:
     reads (`server/send_routes.py:_summary`'s `gone`)."""
     import json
 
+    if resolved.stood_down:  # D37: named, never dropped in silence
+        say(f"closed on Review: {len(resolved.stood_down)} card(s) not sent until brought back")
     gone = list(resolved.gone)
     if not gone:
         return
@@ -2628,9 +2642,10 @@ def _run_merged(args, say) -> int:
     for resolved in resolved_by_run.values():
         for sku, match in resolved.matches.items():
             legs_by_sku.setdefault(sku, []).append(match)
+    now = Store().read()
     try:
         guarded = _apply_guard(
-            _live_guard(args), legs_by_sku, Store().read().inventory
+            _live_guard(args), legs_by_sku, now.inventory, now.stood_down()
         )
     except GuardRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -2907,13 +2922,14 @@ def _run_merged(args, say) -> int:
     skipped: List[str] = []
     moved: List[str] = []
     ahead: List[str] = []
+    cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with store.write() as writable:
             _claim_or_refuse(writable, going, basis, args, sorted(changed), list(takes))
             pushed, pushed_skus, unstamped = _stamp_merged(
                 writable, merged_plan, shipped, resolved_by_run, skipped, moved, ahead,
                 _pool_rooms(
-                    writable.inventory,
+                    writable,
                     {row.sku: row.match for row in merged_plan.skus if row.sku in going},
                 ),
             )

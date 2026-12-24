@@ -325,7 +325,7 @@ async function open(
     /** What `POST /pipeline/send` answers, as a function of the body the card sent — the one
      *  press (`D273`). `status` other than 200 answers the server's
      *  refusal envelope with `code`. Default: a send that went live. */
-    send?: (body: Record<string, unknown>) => { status: number; body?: unknown; code?: string; data?: unknown }
+    send?: (body: Record<string, unknown>) => { status: number; body?: unknown; code?: string; message?: string; data?: unknown }
     /** HOLD `POST /pipeline/send` OPEN THIS LONG, so a case can measure the card WHILE the press
      *  runs (D313). */
     sendDelayMs?: number
@@ -419,7 +419,7 @@ async function open(
           : {
               error: {
                 code: answer.code ?? 'refused',
-                message: 'The server said no.',
+                message: answer.message ?? 'The server said no.',
                 ...(answer.data === undefined ? {} : { data: answer.data }),
               },
             },
@@ -1153,12 +1153,11 @@ test('the run picker leads with the box, and the directory is what tells two run
      already applies to its reason codes, pointed at a picker. */
   await open(page, {
     runs: [
-      /* ONE SITTING OVER TWO DRAWERS, WHICH IS D180's CART AS IT ACTUALLY LANDS — the owner's
-         2026-09-01 send joined three boxes in the same SECOND, so `created_at` cannot separate
-         them and the box number is what orders them. Given here out of order deliberately: the
-         server answers in directory order and the strip is what puts them on a shelf. */
-      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-30T07:37:30+00:00' },
-      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T07:37:30+00:00' },
+      /* ONE DAY OVER TWO DRAWERS, AT 19:30 AND 17:00 CENTRAL: the later stamp is already the next day in
+         UTC, and both chips say Aug 30, so the box number orders them. Given here out of order
+         deliberately: the server answers in directory order and the strip puts them on a shelf. */
+      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-31T00:30:00+00:00' },
+      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T22:00:00+00:00' },
       { run: '2026-08-29-box1-01', box: 1, box_name: 'UNL Rares', skus: 50, created_at: '2026-08-29T22:37:47+00:00' },
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
@@ -1174,7 +1173,7 @@ test('the run picker leads with the box, and the directory is what tells two run
   const chips = page.locator('.pricing-run')
   await expect(chips).toHaveCount(4)
 
-  /* NEWEST SITTING FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
+  /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
      against the rule `Runs.tsx` states for the same choice: *"Boxes ascending, which is the
      order they sit on a shelf and the order the strip on `#/inventory` already draws."* Two
@@ -1186,6 +1185,8 @@ test('the run picker leads with the box, and the directory is what tells two run
   await expect(chips.nth(1).locator('.pricing-run-name')).toContainText('RB Epics')
   await expect(chips.nth(2).locator('.pricing-run-name')).toContainText('UNL Rares')
   await expect(chips.nth(3).locator('.pricing-run-name')).toContainText('Box 2')
+  /* The order agrees with the day each chip shows. */
+  await expect(chips.locator('.pricing-run-day')).toHaveText(['Aug 30, 2026', 'Aug 30, 2026', 'Aug 29, 2026', 'Aug 23, 2026'])
 
   /* THE DIRECTORY IS STILL DRAWN, and on the two chips whose headline is identical it is the
      whole of the difference. An assertion on the headline alone would go green against a chip
@@ -2371,6 +2372,18 @@ test('a live check that cannot run refuses the send, says why, and offers Try ag
   await refusal.getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(2)
   await expect(page.locator('.send-failure')).toHaveCount(0)
+})
+
+/* THE PRICING STEP'S SENTENCE names the cause and what to do, so it stands in the open, not behind "What the server said". */
+test('a send the pricing step refused shows its cause and what to do in the open', async ({ page }) => {
+  const said =
+    'The floors on this list differ: $1.00 for Box 3 and $3.00 for Box 4. One send takes one floor, so nothing was sent. Make them match, or send one batch at a time.'
+  await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said }) })
+  await sendPress(page).click()
+  const refusal = page.locator('.send-failure')
+  await expect(refusal.getByText('Banchi could not make this send.')).toBeVisible()
+  await expect(refusal.getByText(said), 'the cause and the next step are on screen').toBeVisible()
+  await expect(refusal.locator('summary'), 'nothing is left to open').toHaveCount(0)
 })
 
 test('a send with nothing left to add is a refusal, and offers no retry', async ({ page }) => {
@@ -7075,6 +7088,17 @@ test('7b-17: a failed refresh says why, keeps the last good time, and Try again 
   expect(wire.find((call) => call.method === 'POST')?.body).toEqual({ force: true })
 })
 
+/* THE NIGHTLY JOB SKIPS OUTSIDE ANY PRESS. It writes its note and the server's own state stays `idle`, so the note
+   alone has to put the sentence on screen. */
+test('a skip the nightly job noted is said at rest, beside the last good time', async ({ page }) => {
+  const sentence = 'The nightly price read was skipped because this Mac is not on main.'
+  await open(page, {
+    refresh: refreshState('idle', { note: { ...refreshNote(CATALOG_AT()), skipped: { at: CATALOG_AT(), message: sentence } } }),
+  })
+  await expect(page.getByText(AS_OF)).toBeVisible()
+  await expect(page.getByText(sentence)).toBeVisible()
+})
+
 test('7b-17: a visit presses nothing: no refresh POST at first paint', async ({ page }) => {
   const wire = await open(page)
   expect(wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')).toHaveLength(0)
@@ -10113,6 +10137,18 @@ test('a price save the server answers with a 5xx after it committed says the sto
   }).toBe(true)
 })
 
+test('a price save that got no answer names a damaged store', async ({ page }) => {
+  const message = "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."
+  await open(page, { corpusSave: { status: 500, code: 'store_damaged', message } })
+  await field(page).fill('19.99')
+  await field(page).press('Tab')
+  await expect(page.getByText('The store did not confirm the price save', { exact: true }).first()).toBeVisible()
+  await expect(
+    page.getByText(`The change may or may not be saved. ${message}`, { exact: true }).first(),
+    'the body names the cause in place of what to change',
+  ).toBeVisible()
+})
+
 test('a price save the server refuses keeps the server sentence', async ({ page }) => {
   await open(page, { corpusSave: { status: 409, code: 'revision_moved', message: 'The file moved under this screen.' } })
   await field(page).fill('19.99')
@@ -11813,7 +11849,8 @@ const rowByPriceField = (page: Page, name: string) => page.locator('.pricing-row
 /* A HELD CARD IS NAMED ON ITS ROW before the press: a listed row beside its listing's own reason, and a row whose other copies go. */
 test('one price: a row with a copy held for its read says so, listed or with other copies to send', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  const listedHeld = 'Held back: the name read from the photo does not match this card. Answer it in Review.'
+  const listedHeld = '1 copy held back: the name read from the photo does not match this card. Answer it in Review.'
+  const goes = 'The price change still goes.'
   const someHeld = '1 copy held back: the name read from the photo does not match this card. Answer it in Review.'
   await open(page, {
     skus: [sku({ name: 'Articuno', held_for_read: someHeld }), atCap('9000004', 'Smite', '3.40', { held_for_read: listedHeld })],
@@ -11823,45 +11860,97 @@ test('one price: a row with a copy held for its read says so, listed or with oth
   await expect(smite).toContainText(`Smite: market moved since listed. ${listedHeld}`)
   await expect(smite).toHaveAttribute('data-tone', 'warn')
   await expect(rowByPriceField(page, 'Articuno').locator('.pricing-reason')).toContainText(someHeld)
+  await expect(rowByPriceField(page, 'Articuno').locator('.pricing-reason'), 'a row with no price change').not.toContainText(goes)
+
+  /* THE COPY WAITS AND THE PRICE GOES, so a ticked new price says both, and an unticked one only the first. */
+  const tick = rowByPriceField(page, 'Smite').getByRole('checkbox', { name: 'Send the new price for Smite' })
+  await expect(tick).toBeChecked()
+  await expect(smite, 'the ticked price change goes without the copy').toContainText(`${listedHeld} ${goes}`)
+  await tick.uncheck()
+  await expect(smite, 'an unticked price does not go').not.toContainText(goes)
+  await expect(smite).toContainText(listedHeld)
 })
 
-/* A RULE PRESS READS THE REASON AGAIN AND NO ROW MOVES (D313): longer words are cut inside the box the load drew, with the whole of them
- * in the tooltip, and a line whose words go keeps its place. */
+/* A RULE PRESS READS THE REASON AGAIN AND NO ROW MOVES (D313). The row keeps room for the longest words a rule can bring
+ * (`reason_room`), so they are not cut. Words past that room are cut inside the box, with the whole of them in the tooltip, and a
+ * line whose words go keeps its place. */
+const TRIGGERS = 'market up 41% since listed; others list at $12.95 with shipping, 4% under yours'
+const PAST_LIMIT = `${TRIGGERS}; past your 25% limit`
+/** Each named row's place: its top and its height. */
+const placesOf = async (page: Page, names: readonly string[]) => {
+  const found = []
+  for (const name of names) {
+    const box = await rowByPriceField(page, name).boundingBox()
+    found.push({ name, y: Math.round(box?.y ?? -1), height: Math.round(box?.height ?? -1) })
+  }
+  return found
+}
+/** How far a row's words run past the box they are drawn in, each way. */
+const cutBy = (page: Page, name: string) =>
+  rowByPriceField(page, name)
+    .locator('.pricing-reason-words')
+    .evaluate((el) => ({ across: el.scrollWidth - el.clientWidth, down: el.scrollHeight - el.clientHeight }))
+/** Press the ready-made rule that the mock's `after` answers, and wait for the figures. */
+async function pressUndercut(page: Page, shown: { field: string; value: string }) {
+  const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('textbox', { name: `Price for ${shown.field}`, exact: true }), 'the figures are read again').toHaveValue(shown.value)
+  await expect(sheet).toHaveCount(0)
+}
+const underUndercut = (seen: Wire[]) => sentPolicy(seen).rule === 'undercut:5'
+
 for (const width of [1440, 820]) {
   test(`rule save at ${width}: a reason that grows or goes moves no row`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const long = `Market up 18% since listed, and ${'this sentence runs on well past the line the load drew for it, '.repeat(4)}so it is cut.`
-    const after = (seen: Wire[]) => sentPolicy(seen).rule === 'undercut:5'
     const wire = await open(page, {
       decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
       skus: [sku()],
       live: (seen) => [
-        { ...listing('9000101', 'Mew', 'suggested', '3.40', after(seen) ? '3.80' : '4.00'), reason: after(seen) ? long : 'Market up.' },
-        { ...listing('9000102', 'Zed', 'suggested', '3.40', after(seen) ? '3.70' : '3.90'), reason: after(seen) ? '' : 'Market up.' },
+        { ...listing('9000101', 'Mew', 'suggested', '3.40', underUndercut(seen) ? '3.80' : '4.00'), reason: underUndercut(seen) ? long : 'Market up.' },
+        { ...listing('9000102', 'Zed', 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'), reason: underUndercut(seen) ? '' : 'Market up.' },
         listing('9000103', 'Ahri', 'suggested', '3.40', '3.60'),
+        { ...listing('9000104', 'Lux', 'suggested', '3.40', '3.50'), reason: underUndercut(seen) ? PAST_LIMIT : TRIGGERS, reason_room: PAST_LIMIT },
       ],
     })
     await answerSavedCorpus(page, wire)
-    const boxes = async () => {
-      const found = []
-      for (const name of ['Mew', 'Zed', 'Ahri']) {
-        const box = await rowByPriceField(page, name).boundingBox()
-        found.push({ name, y: Math.round(box?.y ?? -1), height: Math.round(box?.height ?? -1) })
-      }
-      return found
-    }
-    const zed = page.getByRole('textbox', { name: 'Price for Zed', exact: true })
-    const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
-    await expect(zed).toHaveValue('3.90')
-    const before = await boxes()
-    await page.getByRole('button', { name: 'Change', exact: true }).click()
-    await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
-    await page.keyboard.press('Escape')
-    await expect(zed, 'the figures are read again').toHaveValue('3.70')
-    await expect(sheet).toHaveCount(0)
+    const names = ['Mew', 'Zed', 'Ahri', 'Lux']
+    await expect(page.getByRole('textbox', { name: 'Price for Zed', exact: true })).toHaveValue('3.90')
+    const before = await placesOf(page, names)
+    await pressUndercut(page, { field: 'Zed', value: '3.70' })
     await expect(rowByPriceField(page, 'Mew'), 'the new words are on the row').toContainText(long)
-    expect(await boxes(), 'no row moved or changed height').toEqual(before)
-    await expect(rowByPriceField(page, 'Mew').locator('.pricing-reason'), 'the whole of them is in the tooltip').toHaveAttribute('title', long)
+    await expect(rowByPriceField(page, 'Lux'), 'the longer words are on the row').toContainText(PAST_LIMIT)
+    expect(await placesOf(page, names), 'no row moved or changed height').toEqual(before)
+    const lux = await cutBy(page, 'Lux')
+    expect(lux.across, 'the longer words are not cut across').toBeLessThanOrEqual(1)
+    expect(lux.down, 'the longer words are not cut down').toBeLessThanOrEqual(1)
+    await expect(rowByPriceField(page, 'Mew').locator('.pricing-reason'), 'words past the room are whole in the tooltip').toHaveAttribute('title', long)
+  })
+
+  /* A LISTING AT THE RULE CARRIES NO REASON AND NO `reason_room`, and a new rule can give it one. */
+  test(`rule save at ${width}: a rule press that brings a reason line moves no row`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const wire = await open(page, {
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+      skus: [sku()],
+      live: (seen) => [
+        { ...listing('9000101', 'Mew', 'at_rule', '3.40', '3.40'), source: underUndercut(seen) ? 'Suggested' : 'Live', price: underUndercut(seen) ? '3.20' : '3.40', reason: underUndercut(seen) ? PAST_LIMIT : '' },
+        listing('9000103', 'Ahri', 'at_rule', '3.60', '3.60'),
+        { ...listing('9000102', 'Zed', 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'), reason: 'Market up.' },
+      ],
+    })
+    await answerSavedCorpus(page, wire)
+    const names = ['Mew', 'Ahri', 'Zed']
+    await expect(page.getByRole('textbox', { name: 'Price for Zed', exact: true })).toHaveValue('3.90')
+    const before = await placesOf(page, names)
+    await pressUndercut(page, { field: 'Zed', value: '3.70' })
+    await expect(rowByPriceField(page, 'Mew'), 'the row has a reason now').toContainText(PAST_LIMIT)
+    expect(await placesOf(page, names), 'no row moved or changed height').toEqual(before)
+    const mew = await cutBy(page, 'Mew')
+    expect(mew.across, 'the new words are not cut across').toBeLessThanOrEqual(1)
+    expect(mew.down, 'the new words are not cut down').toBeLessThanOrEqual(1)
   })
 }
 
@@ -11869,7 +11958,7 @@ for (const width of [1440, 820]) {
  * send is what puts it there, and the row then says to answer it. */
 test('one price: a disputed card keeps Send on until the refused send puts it in Review, and the row says the next step', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  const held = 'Held back: the name read from the photo does not match this card.'
+  const held = '1 copy held back: the name read from the photo does not match this card.'
   const wire = await open(page, {
     skus: (seen) => {
       const queued = sendPosts(seen).length > 0
@@ -11926,4 +12015,106 @@ test('rule save after a failed save: a press back to the old rule keeps Send off
   await expect(sendByClass(page), 'Send waits for the figures at the rule pressed back').toBeDisabled()
   answerRead()
   await expect(sendByClass(page), 'the read landed, so Send is on').toBeEnabled()
+})
+
+test('a failed read of the worklist offers Try Again, and the press reads it again', async ({ page }) => {
+  await open(page)
+  let down = true
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    down
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The store did not answer.' } }) })
+      : route.fallback(),
+  )
+  await page.reload()
+  /* `exact`, or the name match ignores case. */
+  const again = page.locator('.bn-retry').getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again).toHaveCount(1)
+  down = false
+  await again.click()
+  await expect(page.locator('.bn-retry')).toHaveCount(0)
+  await expect(page.locator('.pricing-row').first()).toBeVisible()
+})
+
+/* A LOST OR DAMAGED PRICES FILE, or a setting that cannot be used, is said in the screen's own words. The server's sentence
+   names a file, a command or the setting's key, so it waits behind "What the server said". */
+const LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const DAMAGED_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SETTING_LINE =
+  'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.'
+const SERVER_SAID = 'prices.json is missing. The server says so.'
+const SERVER_SAID_KEY = 'The setting "sub_threshold" cannot be used. The server says so.'
+
+for (const [code, line, said] of [
+  ['prices_lost', LOST_LINE, SERVER_SAID],
+  ['corpus_unreadable', DAMAGED_LINE, SERVER_SAID],
+  ['setting_unusable', SETTING_LINE, SERVER_SAID_KEY],
+] as const) {
+  test(`a price read refused as ${code} is titled in the screen's own words`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pricing$/, (route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: said } }) }),
+    )
+    await page.reload()
+    await expect(page.getByText(line, { exact: true })).toBeVisible()
+    await expect(page.getByText(said), 'the server\'s sentence is closed away').toBeHidden()
+    await page.getByText('What the server said', { exact: true }).click()
+    await expect(page.getByText(said), 'the server\'s sentence is one press away').toBeVisible()
+  })
+}
+
+test('a Clear refused over a lost prices file says so in the sheet, in the screen\'s own words', async ({ page }) => {
+  await open(page, { skus: CLEAR_ROWS, clearable: CLEARABLE })
+  await page.route(/\/pricing\/clear$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'prices_lost', message: SERVER_SAID } }) }),
+  )
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+  await sheet.getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ }).click()
+  await expect(sheet.getByText(LOST_LINE, { exact: true })).toBeVisible()
+})
+
+test('a restore refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    lastClear: { count: 49, at: CLEAR_AT },
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.locator('.pricing-restore-clear').getByRole('button').first().click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-body')).toHaveText(LOST_LINE)
+})
+
+test('a Clear whose Undo is refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    skus: CLEAR_ROWS,
+    clearable: CLEARABLE,
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+    .getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ })
+    .click()
+  await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-title')).toHaveText(LOST_LINE)
+})
+
+test('a second press on Restore while the first is in flight sends no second restore', async ({ page }) => {
+  const wire = await open(page, { lastClear: { count: 49, at: CLEAR_AT } })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let posts = 0
+  await page.route(/\/pricing\/restore$/, async (route) => {
+    posts += 1
+    await held
+    await route.fallback()
+  })
+  const restore = page.locator('.pricing-restore-clear').getByRole('button').first()
+  await restore.click()
+  await expect.poll(() => posts, { message: 'the restore reached the server' }).toBe(1)
+  await expect(restore, 'Restore is off while its restore is in flight').toBeDisabled()
+  await restore.click({ force: true })
+  release()
+  await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
+  expect(posts, 'one restore, not two').toBe(1)
 })

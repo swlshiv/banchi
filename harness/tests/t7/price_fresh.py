@@ -724,6 +724,34 @@ def check_saved_file_and_routes(checks: Checks) -> None:
             "13. `GET /pipeline/price-facts?sku=` serves the days of one SKU",
             f"{status} {raw[:200]!r}",
         )
+        status, raw, _ = request(w.port, "GET", "/pipeline/price-facts?sku=NEVER-READ")
+        other = json.loads(raw or b"{}") if status == 200 else {}
+        checks.equal(
+            (body.get("sales_read"), other.get("sales_read")), (True, False),
+            "13. `sales_read` says whether the card's sales history was read, so no days can mean none sold",
+        )
+        class Unreadable:
+            def read(self):
+                raise files.StoreError("the store cannot be read")
+
+        real_store = pipeline_routes.Store
+        pipeline_routes.Store = Unreadable
+        try:
+            status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        finally:
+            pipeline_routes.Store = real_store
+        code = (json.loads(raw or b"{}").get("error") or {}).get("code")
+        checks.equal(
+            (status, code), (503, "store_unavailable"),
+            "13. a store that cannot be read is a refusal, never an empty answer",
+        )
+        pricerefresh.trends_path().write_text("{ not json", "utf-8")
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        code = (json.loads(raw or b"{}").get("error") or {}).get("code")
+        checks.equal(
+            (status, code), (503, "store_unavailable"),
+            "13. saved prices that cannot be read are a refusal, never an empty answer",
+        )
 
 
 # ------------------------------------------------------------------------------ 21
@@ -761,6 +789,20 @@ def check_live_read_rejoins(checks: Checks) -> None:
             read_at is not None and read_at == second_of(row.get("snap_at")),
             "21. the row's `snap_at` and the T panel's read time are equal afterward",
             f"snap_at={row.get('snap_at')!r} facts keys={sorted(facts)}",
+        )
+
+        # A second run of the same SKU, joined against an export two days older. Its name sorts last.
+        older, _ = seam_run(checks, [(5, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: THEN}, join=False)
+        checks.ok(older.directory.name > w.runs[0].directory.name, "21. the older run's leg is read after the newer one")
+        export = older.directory / "export.csv"
+        _age(export, 2)
+        command(checks, "join", str(older.directory), "--export", str(export))
+        checks.equal(table_row(older, DUNSPARCE_SKU)["snap"]["market"], THEN, "21. a second, older run holds $10.37")
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        after = json.loads(raw or b"{}") if status == 200 else {}
+        checks.equal(
+            ((after.get("prices") or {}).get("market"), second_of(after.get("at"))), (NOW, read_at),
+            "21. the older run's row does not replace the newer run reading",
         )
 
 
@@ -1557,8 +1599,8 @@ def check_send_says_whether_it_refreshed(checks: Checks) -> None:
     central = ZoneInfo("America/Chicago")
     with send_portal() as portal, synced_home() as home:
         stale = _stale_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
-        was = datetime.fromtimestamp((stale.directory / "export.csv").stat().st_mtime, central).date().isoformat()
-        today = datetime.now(central).date().isoformat()
+        was = clock.central_day(datetime.fromtimestamp((stale.directory / "export.csv").stat().st_mtime, central)).isoformat()
+        today = clock.central_day(clock.now()).isoformat()
         expected = {"ran": True, "ok": True, "was": was, "export_day": today}
         outcome = _send_now(stale)
         send = outcome[1].get("send") or {} if outcome[0] == "answer" else {}
@@ -1578,7 +1620,7 @@ def check_send_says_whether_it_refreshed(checks: Checks) -> None:
 
         cli = _stale_run(checks, portal, home, [(6, 1, "Articuno", "161", None)])
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-        cli_was = datetime.fromtimestamp((cli.directory / "export.csv").stat().st_mtime, central).date().isoformat()
+        cli_was = clock.central_day(datetime.fromtimestamp((cli.directory / "export.csv").stat().st_mtime, central)).isoformat()
         text = command(checks, "emit", str(cli.directory))
         checks.ok(
             f"refreshed before this send: export of {cli_was}, now {today}" in text,
@@ -1778,8 +1820,7 @@ def check_undated_export_is_an_unknown_day(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("SEND GATE — an export of no recoverable age is an unknown day, never 1970")
-    central = ZoneInfo("America/Chicago")
-    today = datetime.now(central).date().isoformat()
+    today = clock.central_day(clock.now()).isoformat()
     with send_portal() as portal, synced_home() as home:
         lost = _undated_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
         checks.equal(_stale_set(checks, "6. `stale_runs` answers", lost).get(lost.name), run_files.UNDATED,

@@ -1092,11 +1092,36 @@ def name_corroborates(read_name, rows: Sequence[tcgcsv.Row]) -> bool:
     return False
 
 
-def read_holds_back(read_name, bound_by, row: tcgcsv.Row) -> bool:
-    """Whether a card stays out of a send because its read disputes the row it is matched to. `bound_by` is
-    the act that bound the card to THAT row's SKU, or None: a person's own choice settles the dispute. The send
-    and the worklist's ready count both ask here."""
-    return bound_by not in master.HUMAN_BOUND_BY and name_disputes(read_name, [row])
+def read_holds_back(card, carries: bool, closed: bool, row: tcgcsv.Row) -> bool:
+    """Whether a card stays out of a send because its read disputes `row`. A person's act settles the dispute for a
+    card that `carries` the row's SKU: they chose the row (`master.PERSON_BOUND_BY`), or `closed` its question in
+    Review. Nothing would ask about such a card again. The send and the worklist's ready count both ask here."""
+    answered = carries and (closed or card.bound_by in master.PERSON_BOUND_BY)
+    return not answered and name_disputes(card.read_name, [row])
+
+
+def claim_splits_one_name(
+    rarity_claim: Optional[Sequence[str]],
+    rows: Sequence[tcgcsv.Row],
+    named: Sequence[tcgcsv.Row],
+) -> bool:
+    """Do two printings share the name, with the claim on the one the NUMBER did not find?
+
+    `rows` are the number's rows and `named` every row under the read name. The claim contradicts
+    `rows`, and a row of the same set under another number carries a claimed rarity. Then the name
+    agrees with both printings, so it is no second proof against the claim: a dropped suffix
+    (`066/298` for `066a/298`) reads the same name, and the card goes to Review.
+    """
+    if not rarity_claim or variant.rarity_filter(rows, rarity_claim):
+        return False
+    numbers = {(row.get(tcgcsv.SET_COLUMN), row.get(tcgcsv.NUMBER_COLUMN)) for row in rows}
+    sets = {set_name for set_name, _ in numbers}
+    return any(
+        (row.get(tcgcsv.RARITY_COLUMN) or "").strip() in rarity_claim
+        and row.get(tcgcsv.SET_COLUMN) in sets
+        and (row.get(tcgcsv.SET_COLUMN), row.get(tcgcsv.NUMBER_COLUMN)) not in numbers
+        for row in named
+    )
 
 
 def name_disputes(read_name, rows: Sequence[tcgcsv.Row]) -> bool:
@@ -3039,7 +3064,9 @@ def join_batch(
                 game=card.game,
                 # D23's cross-check released by two agreeing signals. The ladder decides
                 # what to do with it; this module decides what it IS.
-                name_corroborated=corroborated,
+                name_corroborated=corroborated and not claim_splits_one_name(
+                    card.rarity_claim, found.rows, catalog.rows_for_name(card.name)
+                ),
             )
 
         # D35 — THE ROW WAS FOUND BY NAME, SO IT IS NOT LISTED ON THAT ALONE.
@@ -3312,7 +3339,8 @@ def join_batch(
             resolution.needs_review
             and card.rarity_claim
             and not variant.rarity_filter(found.rows, card.rarity_claim)
-        ):  # MUTATED: reason-scope removed
+            and resolution.reason in _WIDEN_BY_NAME_REASONS
+        ):
             named = catalog.rows_for_name(card.name)
             claim_matching_named = rank_by_claims(
                 variant.rarity_filter(named, card.rarity_claim), card

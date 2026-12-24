@@ -48,7 +48,6 @@
 .slabs-worth { display: grid; gap: var(--bn-4); margin: 0; }
 .slabs-worth dt { color: var(--bn-ink-2); font-size: var(--bn-fs-sm); }
 .slabs-worth dd { margin: 0; }
-.slabs-source { color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .slabs-pop { margin: 0; }
 
 .slabs-rows { list-style: none; margin: 0; padding: 0; }

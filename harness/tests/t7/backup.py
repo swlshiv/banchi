@@ -107,6 +107,13 @@ and no damaged store snapshot is ever moved in.
                               is seen. It writes nothing: not the destination, not the machine folder, no
                               last-run line.
 
+THE RESTORE (`make restore ARGS=<a snapshot file in the backup folder>`), run by the owner and never by the app.
+It restores into `BANCHI_HOME`. It refuses, moving nothing, while the server or a job has the store open (the
+store lock, or any open connection) and when the named file is not there. Otherwise it moves `store.sqlite` with
+its `-wal` and `-shm` aside together under `BANCHI_HOME`, deleting none, and copies the NAMED snapshot in. What
+else the backup folder holds in the source layout (`inventory/prices.json`, `photos/`, `captures/`, `runs/`)
+comes back too: a missing file is copied, a differing `prices.json` is replaced, and no file's bytes are lost.
+
 WHAT THE CHECKS DO NOT RUN. `--agent` is never executed: it bootstraps a real launchd job. The agent half is
 proved through the module with a fake `launchctl` first on PATH, a fake HOME and a fake checkout root.
 
@@ -1619,7 +1626,239 @@ def check_backup_a_killed_photo_copy_leaves_no_partial_file_at_its_path(checks: 
     checks.ok(again and held.is_file() and held.read_bytes() == data, "and the photograph is there, byte for byte")
 
 
+#: What no run of the pipeline can make again: typed prices, what was sent, and the runs.
+ANSWERS = {
+    "inventory/prices.json": b'{"policy": {}, "skus": {"1": {"override": "1.00"}}}',
+    "inventory/pricing-ticks.json": b'{"ticks": ["1"]}',
+    "inventory/sends/2026-01-01.json": b'{"sent": 1}',
+    "inventory/markdowns/2026-01-01/receipt.json": b'{"lowered": 1}',
+    "inventory/codes.jsonl": b'{"code": "invented"}\n',
+    "runs/2026-01-01-box1-01/pricing.json": b'{"skus": []}',
+}
+
+
+def holding(case: Case, data: bytes) -> list:
+    return [rel for rel, path in dest_files(case).items() if path.read_bytes() == data]
+
+
+@robust
+def check_backup_copies_what_cannot_be_made_again(checks: Checks) -> None:
+    case = Case("answers")
+    seed_store(case)
+    seed_files(case)
+    seed_files(case, ANSWERS)
+    first = run_job(case)
+    missing = [rel for rel, data in ANSWERS.items() if not holding(case, data)]
+    checks.ok(first.code == 0, "control: the first night ends ok", said(first))
+    checks.equal(missing, [], "the typed prices, the ticks, the send receipts, the code ledger and the runs are copied")
+
+    edited = b'{"policy": {}, "skus": {"1": {"override": "2.00"}}}'
+    put(case.src, "inventory/prices.json", edited, mtime=T0 + 100 * SECOND)
+    second = run_job(case)
+    checks.ok(second.code == 0, "a price typed since the last night does not fail the next one", said(second))
+    checks.ok(bool(holding(case, edited)), "the new price is in the copy")
+    checks.ok(bool(holding(case, ANSWERS["inventory/prices.json"])), "and the earlier day's answer is still kept")
+
+
+def run_restore(case: Case, snapshot: Path) -> Ran:
+    """`make restore` as the owner types it, over the case's own source root."""
+    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
+    env.pop("BANCHI_SLOT_REGISTRY", None)
+    env.pop("BANCHI_BACKUP_DEST", None)
+    env.update(HOME=str(case.home), BANCHI_HOME=str(case.src))
+    try:
+        done = subprocess.run(
+            ["make", "--no-print-directory", "-C", str(REPO_ROOT), "restore", f"ARGS={snapshot}"],
+            env=env, capture_output=True, text=True, timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return Ran(None, "", "no answer in 60 s")
+    return Ran(done.returncode, done.stdout, done.stderr)
+
+
+def add_rows(conn: sqlite3.Connection, prefix: str) -> None:
+    conn.execute("BEGIN")
+    for i in range(20):
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (f"{prefix}-{i}", str(i)))
+    conn.execute("COMMIT")
+
+
+def open_view(path: Path, scratch: Path):
+    """(rows, integrity) of a store as an opener would see it, its `-wal` and `-shm` with it, read from
+    a copy. (None, why) when it cannot be read."""
+    scratch.mkdir(parents=True, exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        (scratch / f"store.sqlite{suffix}").unlink(missing_ok=True)
+        side = path.with_name(path.name + suffix)
+        if side.is_file():
+            shutil.copyfile(side, scratch / f"store.sqlite{suffix}")
+    try:
+        conn = sqlite3.connect(scratch / "store.sqlite")
+        try:
+            return rows_from(conn), conn.execute("PRAGMA integrity_check").fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return None, str(exc)
+
+
+def crashed_store(case: Case):
+    """A live store left as a killed server leaves it, its newest rows only in `-wal`, and a backup
+    folder with two snapshots. Returns (the named snapshot, its rows, the live rows)."""
+    donor, live = case.root / "donor", case.src / "inventory"
+    backup = case.root / "backup" / "inventory"
+    live.mkdir(parents=True, exist_ok=True)
+    conn = db.connect(donor)
+    try:
+        add_rows(conn, "first")
+        online_backup(donor / "store.sqlite", backup / "store-weekly.sqlite")
+        add_rows(conn, "second")
+        named = backup / "store-2026-01-02.sqlite"
+        online_backup(donor / "store.sqlite", named)
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.execute("PRAGMA wal_autocheckpoint = 0")
+        add_rows(conn, "after-backup")
+        for suffix in ("", "-wal", "-shm"):
+            shutil.copyfile(donor / f"store.sqlite{suffix}", live / f"store.sqlite{suffix}")
+    finally:
+        conn.close()
+    return named, open_view(named, case.root / "v-named")[0], open_view(live / "store.sqlite", case.root / "v-live")[0]
+
+
+def files_under(root: Path) -> list:
+    return [p for p in root.rglob("*") if p.is_file()]
+
+
+@robust
+def check_restore_over_a_store_that_was_not_closed(checks: Checks) -> None:
+    """A restore over a store with a leftover `-wal` gives the named snapshot, and keeps what was there."""
+    case = Case("restore-wal")
+    named, wanted, was = crashed_store(case)
+    live = case.src / "inventory" / "store.sqlite"
+
+    # THE HARM, shown on a copy: the snapshot copied over the store by hand is not what comes up.
+    by_hand = case.root / "by-hand"
+    by_hand.mkdir()
+    for suffix in ("-wal", "-shm"):
+        shutil.copyfile(live.with_name(live.name + suffix), by_hand / f"store.sqlite{suffix}")
+    shutil.copyfile(named, by_hand / "store.sqlite")
+    rows, integrity = open_view(by_hand / "store.sqlite", case.root / "v-hand")
+    checks.ok(
+        wanted != was and (rows != wanted or integrity != [("ok",)]),
+        "the fixture shows the harm: a plain copy over this store is broken or silently undone",
+    )
+
+    ran = run_restore(case, named)
+    checks.equal(ran.code, 0, "make restore exits 0")
+    rows, integrity = open_view(live, case.root / "v-after")
+    checks.equal(integrity, [("ok",)], "the restored store passes SQLite's integrity check")
+    checks.ok(rows == wanted, "the restored store holds the named snapshot's rows, and no newer or older ones")
+    aside = [
+        p for p in files_under(case.src)
+        if p != live and p.read_bytes()[:16] == b"SQLite format 3\x00"
+    ]
+    checks.ok(
+        any(open_view(p, case.root / "v-aside")[0] == was for p in aside),
+        "the store that was there is kept aside, whole, with what only its -wal held",
+        f"kept: {[str(p.relative_to(case.src)) for p in aside]}",
+    )
+
+
+@robust
+def check_restore_refuses_a_store_in_use(checks: Checks) -> None:
+    """A restore moves nothing while the store is locked or open, or when the named file is missing."""
+    case = Case("restore-busy")
+    named, wanted, _ = crashed_store(case)
+    inventory = case.src / "inventory"
+    live = inventory / "store.sqlite"
+    conn = db.connect(inventory)
+    conn.close()  # a clean close folds the -wal in, so the holders below are the only reason to refuse
+    was = open_view(live, case.root / "v-was")[0]
+
+    def refused(label: str, ran: Ran) -> None:
+        checks.ok(ran.code not in (0, None), f"{label}: make restore refuses", f"{ran.code} {ran.err[-400:]}")
+        checks.ok("Traceback" not in ran.out + ran.err, f"{label}: with no traceback", ran.err[-600:])
+        checks.ok("No rule to make target" not in ran.err, f"{label}: the refusal is the restore's own", ran.err[-200:])
+        checks.ok(open_view(live, case.root / "v-now")[0] == was, f"{label}: the live store is what it was")
+
+    with files.exclusive(inventory):
+        refused("the store lock is held", run_restore(case, named))
+
+    reader = sqlite3.connect(live)
+    try:
+        reader.execute("SELECT COUNT(*) FROM meta").fetchone()
+        refused("a reader has the store open, holding no store lock", run_restore(case, named))
+    finally:
+        reader.close()
+
+    refused("the named snapshot does not exist", run_restore(case, named.with_name("store-1999-01-01.sqlite")))
+
+    ran = run_restore(case, named)
+    checks.ok(
+        ran.code == 0 and open_view(live, case.root / "v-end")[0] == wanted,
+        "with nothing holding the store, the same restore goes through",
+        f"{ran.code} {ran.err[-400:]}",
+    )
+
+
+@robust
+def check_restore_brings_back_what_the_backup_holds(checks: Checks) -> None:
+    """Typed prices, photographs and runs in the backup folder come back with the store."""
+    case = Case("restore-files")
+    named, _, _ = crashed_store(case)
+    backup = case.root / "backup"
+    held = {
+        "inventory/prices.json": b'{"from": "backup"}',
+        "photos/6b/6b1cf2fd0001.jpg": FILES["photos/6b/6b1cf2fd0001.jpg"],
+        "photos/a0/a0aa11220002.jpg": FILES["photos/a0/a0aa11220002.jpg"],
+        "captures/cards/box1/0001.json": FILES["captures/cards/box1/0001.json"],
+        "runs/r1/manifest.json": b'{"joined": true}',
+    }
+    for rel, data in held.items():
+        put(backup, rel, data)
+    damaged = b'{"damaged'
+    reshot = b"\xff\xd8\xff" + b"Z" * 300
+    put(case.src, "inventory/prices.json", damaged)
+    put(case.src, "photos/a0/a0aa11220002.jpg", reshot)
+    # A DAMAGED run file or receipt gives way to the backup's sound copy. Each other pair stays as it is.
+    mended = {
+        "runs/r2/manifest.json": (b'{"joined": true, "run": "r2"}', b'{"torn'),
+        "runs/r2/responses.jsonl": (b'{"row": 1}\n{"row": 2}\n', b'{"row": 1}\n{"ro'),
+    }
+    newer = ("runs/r3/manifest.json", b'{"at": "backup"}', b'{"at": "here, and newer"}')
+    both = ("runs/r4/manifest.json", b'{"backup is torn too', b'{"torn here')
+    for rel, (sound, torn) in mended.items():
+        put(backup, rel, sound)
+        put(case.src, rel, torn)
+    for rel, there, here in (newer, both):
+        put(backup, rel, there)
+        put(case.src, rel, here)
+
+    ran = run_restore(case, named)
+    checks.equal(ran.code, 0, "make restore exits 0")
+    for rel in ("inventory/prices.json", "photos/6b/6b1cf2fd0001.jpg", "captures/cards/box1/0001.json",
+                "runs/r1/manifest.json"):
+        path = case.src / rel
+        checks.ok(path.is_file() and path.read_bytes() == held[rel], f"{rel} is the backup's copy after the restore")
+    kept = [p.read_bytes() for p in files_under(case.src)]
+    checks.ok(ran.code == 0 and damaged in kept, "the prices.json that was there is kept, not deleted")
+    checks.ok(
+        "newer lines may be only there" in ran.out,
+        "the line for a replaced damaged file says newer lines may be only in the kept folder", ran.out[-600:],
+    )
+    checks.ok(ran.code == 0 and reshot in kept, "a photograph that differs from its backup copy is not lost")
+    for rel, (sound, torn) in mended.items():
+        checks.ok((case.src / rel).read_bytes() == sound, f"a damaged {rel} is the backup's sound copy after the restore")
+        checks.ok(torn in kept, f"the damaged {rel} is kept aside, not deleted")
+    checks.ok((case.src / newer[0]).read_bytes() == newer[2], "a sound run file that differs from its copy stays")
+    checks.ok((case.src / both[0]).read_bytes() == both[2], "a damaged run file whose copy is damaged too stays")
+
+
 CHECKS = (
+    check_backup_copies_what_cannot_be_made_again,
+    check_restore_over_a_store_that_was_not_closed,
+    check_restore_refuses_a_store_in_use,
+    check_restore_brings_back_what_the_backup_holds,
     check_backup_run_folder_deletes_read_only_trees_and_follows_no_link,
     check_backup_snapshot_beside_an_open_writer,
     check_backup_copies_and_skips_by_stat,
