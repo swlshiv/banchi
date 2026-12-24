@@ -321,6 +321,13 @@ def check_preview_rule_version_changes_etag(checks: Checks) -> None:
     checks.note("PREVIEW CROP — A NEW RULE VERSION GIVES A NEW ETAG")
     with isolated_home(), _clean_preview_cache() as images:
         cid = _store_photo(_jpeg(_clear_card_frame(tilt=0.7)))
+        # A browser that stored a crop cut under rule "1", which lost collector numbers, must not keep it.
+        current = images.CROP_RULE_VERSION
+        images.CROP_RULE_VERSION = "1"
+        _, stored, _ = _ex(cid)
+        images.CROP_RULE_VERSION = current
+        resent, _, _ = _ex(cid, if_none_match=stored)
+        checks.ok(resent is not None, "a crop stored under rule 1 is sent again, not answered 304")
         blob, old, _ = _ex(cid)
         checks.ok(blob is not None, "the first read sends bytes")
         again, same, _ = _ex(cid, if_none_match=old)

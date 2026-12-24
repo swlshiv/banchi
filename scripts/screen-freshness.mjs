@@ -284,6 +284,7 @@ const RECORDED = {
     'closeOrders', 'closeLines', 'reopenLines',   // D113, the stand-down and its inverse
     'fillShippingStamps',                                         // order-pipeline.md §3 T2b
     'releaseSubmission',                                          // D174, the stuck claim's way out
+    'collectRun',                                                 // a sent read's answers, saved later
     'nameOrders',                            // D193, the all-statuses
                                               // backfill naming a buyer the fetch found unnamed
     'reconcileBacklog',                      // D203, the one-time
