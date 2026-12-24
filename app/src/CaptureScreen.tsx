@@ -5509,7 +5509,7 @@ export function CaptureScreen() {
     oneTotal && behindS > 0 && sectionBusy
       ? `Set ${passedThem} aside and wait for the new section to save.`
       : bannerBeforeS > 0
-        ? `Set ${passedThem} aside. ${bannerBeforeS} of them passed before S. ${sentence(feedWhen)}, feed ` +
+        ? `Set ${passedThem} aside. ${bannerBeforeS} of them passed before S. ${onceFirst}, feed ` +
           `${bannerBeforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
           `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
         : sOwed && !allAhead
