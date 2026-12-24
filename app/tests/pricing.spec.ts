@@ -3683,7 +3683,7 @@ test('floor save: an unanswered field, a live suggestion and the send take the n
   await expect(unanswered, 'before the save the field holds the rule figure at the old floor').toHaveValue('0.40')
   await expect(typed, 'the control row holds the price typed by hand').toHaveValue('1.25')
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
   await cut.fill('0.14')
   await cut.press('Enter')
@@ -8803,6 +8803,88 @@ for (const [when, held] of [
   })
 }
 
+/* A CUSTOM RULE GIVES THE SCREEN NO FIGURE. Home reads a tick the server keeps as releasing the copies, so Pricing takes
+ * the suggestion on that tick too. A card whose box was never pressed is not offered it. */
+for (const [when, kept, press] of [
+  ['a kept tick releases them', true, 'none'],
+  ['a kept tick is taken off', true, 'off'],
+  ['a kept untick is ticked', false, 'on'],
+  ['its box was never pressed', undefined, 'none'],
+] as const) {
+  test(`one list: under a custom rule, a listed card with copies to add and no figure, where ${when}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, {
+      skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+      live: [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ...(kept === undefined ? {} : { ticked: kept }) }],
+      decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
+    })
+    const row = rowNamed(page, 'Ahri')
+    const box = row.getByRole('checkbox').first()
+    const field = row.getByRole('textbox', { name: 'Price for Ahri' })
+    if (kept === true) {
+      await expect(box, 'the kept tick is drawn').toBeChecked()
+      await expect(field, 'the field holds the suggestion').toHaveValue('12.41')
+    } else {
+      await expect(box, 'the box starts unticked').not.toBeChecked()
+      await expect(field, 'the field has no figure').toHaveValue('')
+    }
+    if (press === 'off') {
+      await box.uncheck()
+      await expect(box, 'the box stays on the row, unticked').not.toBeChecked()
+      await expect(field, 'the suggestion leaves the field').toHaveValue('')
+    }
+    if (press === 'on') {
+      await box.check()
+      await expect(field, 'the tick puts the suggestion on the row').toHaveValue('12.41')
+    }
+    await page.getByRole('button', { name: /^Send .*to TCGplayer$|^Send .*Live Cop/i }).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const goes = (kept === true && press === 'none') || press === 'on'
+    expect(sentPrices(wire).filter((one) => one.sku === '9000006'), goes ? 'the suggestion goes' : 'no suggestion goes').toMatchObject(
+      goes ? [{ price: '12.41', was: '3.40', source: 'suggested', ticked: true }] : [],
+    )
+    expect(sentBody(wire).quantities?.['9000006'], goes ? 'its copies are not held out' : 'its copies are held out').toBe(goes ? undefined : 0)
+  })
+}
+
+/* THE PRESS IS A FLEX BOX: the one price every live copy moves to stays in the words, after "Move to", when they wrap. */
+for (const width of [1440, 820]) {
+  test(`one list: the send press keeps its one move price with its words when they wrap, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    /* A hundred listed cards going to the same price, so the label counts price changes too and is long. */
+    const ids = Array.from({ length: 100 }, (_, at) => String(9100000 + at))
+    await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri', ...liveAt('3.40', 445) }), ...ids.map((id) => atCap(id, `Card ${id}`))],
+      live: ['9000006', ...ids].map((id) => listing(id, `Card ${id}`, 'suggested', '3.40', '1234.56')),
+      /* The saved price is the one TCGplayer holds, so nothing else moves the row and its suggestion is offered. */
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '3.40' } },
+    })
+    const press = page.getByRole('button', { name: /Live Cop/ })
+    await expect(press, 'precondition: every live copy moves to the one price').toContainText(/445 Live Copies Move to \$1,234\.56$/)
+    const at = await press.evaluate((button) => {
+      const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+      let words: DOMRect[] = []
+      while (walker.nextNode()) {
+        if (!(walker.currentNode.textContent ?? '').includes('Move to')) continue
+        const range = document.createRange()
+        range.selectNodeContents(walker.currentNode)
+        words = [...range.getClientRects()]
+      }
+      const last = words[words.length - 1]
+      const price = button.querySelector('.bn-money')?.getBoundingClientRect()
+      if (last === undefined || price === undefined) return null
+      const below = (price.top + price.bottom) / 2 - (last.top + last.bottom) / 2
+      return { lines: new Set(words.map((rect) => Math.round(rect.top))).size, below, gap: price.left - last.right, height: price.height }
+    })
+    expect(at, 'the words and the price are drawn').not.toBeNull()
+    const { lines, below, gap, height } = at!
+    const after = Math.abs(below) < 4 && gap > -2 && gap < 12
+    const next = below > height * 0.7 && below < height * 1.8
+    expect(lines > 1 || next, 'precondition: the label is long enough to wrap').toBe(true)
+    expect(after || next, `the price follows "Move to", on its line or the next: ${JSON.stringify(at)}`).toBe(true)
+  })
+}
+
 /* THE CONTROL: a row whose price already moves by name keeps its own price and gains no second tick. */
 test('one list: a listed card with copies to add keeps the typed price it already names a move to', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
@@ -8885,16 +8967,20 @@ async function pressSend(page: Page, wire: Wire[]): Promise<void> {
   await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
 }
 
-for (const [group, then] of [
-  ['suggested', 'leaves it unticked'],
-  ['needs_you', 'ticks the suggestion'],
+/* The server's reason comes with or without a full stop; the figure's sentence follows exactly one. */
+for (const [group, then, reason] of [
+  ['suggested', 'leaves it unticked', 'Smite: at or above $25.00'],
+  ['needs_you', 'ticks the suggestion', 'Smite: past your 25% limit.'],
 ] as const) {
   test(`one list: a price saved on a listed card a run holds is drawn after a reload and not sent, and the owner ${then} (${group})`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 900 })
-    const wire = await open(page, savedSmite('9.00', group))
+    const saved = savedSmite('9.00', group)
+    const wire = await open(page, { ...saved, live: [{ ...listing('9000004', 'Smite', group, '3.40', '12.41'), reason }] })
     await expect(smiteField(page), 'the saved price is drawn in the field').toHaveValue('9.00')
     await expect(smiteBox(page), 'the suggestion starts unticked').not.toBeChecked()
-    await expect(rowNamed(page, 'Smite').getByText(/past your 25% limit\.|market moved since listed\./), 'the reason line names the suggested figure').toContainText('Suggested $12.41.')
+    await expect(rowNamed(page, 'Smite').getByText(/Suggested \$12\.41\./), 'the reason line ends its sentence, then names the suggested figure').toContainText(
+      `${reason.replace(/\.$/, '')}. Suggested $12.41.`,
+    )
     await expect(rowNamed(page, 'Smite').getByText('You', { exact: true }), 'the price reads as one the owner typed').toBeVisible()
     await smiteBox(page).check()
     await expect(smiteField(page), 'a tick shows the suggestion').toHaveValue('12.41')
@@ -11019,7 +11105,7 @@ function floorLive(listings: FloorListing[]): (seen: Wire[]) => LiveStub[] {
 
 /** A floor typed in the rule sheet and saved, and the sheet closed. */
 async function saveLowFloor(page: Page, wire: Wire[], floor = '0.14'): Promise<void> {
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
   await cut.fill(floor)
   await cut.press('Enter')
