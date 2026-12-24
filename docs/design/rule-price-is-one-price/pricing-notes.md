@@ -19,9 +19,11 @@ as needing a price, by the same rule on Pricing and on Home (`app/src/standing.t
 ## The row
 
 1. **One reason line, in the row's own place** (`app/src/Pricing.tsx` `PricingRow`).
-   - A new card: "No market price for your rule to use. It stays behind."
-   - A card with a copy already live: "No market price for your rule to use. New copies stay behind."
+   - A new card: "No market price for your rule. Not in this send."
+   - A card with a copy already live: "No market price for your rule. New copies are not in this send."
    - A rule on the lowest listing: the same two lines, opening "No lowest listing".
+   - The price field names this line as its description (`aria-describedby`), so a screen reader reads the reason
+     at the field.
    - Gain: the row says why its field is empty and what the send does.
    - Loss: the row is one line taller than today's, and it repeats what the empty Market cell shows.
    - Pick: add it. The line is only for a row with copies to add and no price. A live listing with none keeps the
@@ -32,7 +34,8 @@ as needing a price, by the same rule on Pricing and on Home (`app/src/standing.t
      count on its copies line still does.
    - Pick: "No price yet".
 3. **A typed price keeps the line and swaps its words.**
-   - New card: "Goes with the next send." Card with a live copy: "Goes with the next send. Live copies move to it."
+   - New card: "Goes with the next send." Card with a live copy: "Goes with the next send. Live copies take this
+     price too."
      Clear the field and the first words come back. At the next load a row with a saved price draws no line.
    - Gain: no row under it moves. Loss: one quiet sentence that a row with a price does not need.
    - Pick: keep the line for the visit.
@@ -63,9 +66,14 @@ as needing a price, by the same rule on Pricing and on Home (`app/src/standing.t
    - Loss: the "No market price" band (`app/src/Pricing.tsx` `bandOf`) matches only a blank market price. For a rule on
      the lowest listing the press must show exactly the rows counted.
    - Pick: the tile's press.
-8. **The only new style rules.** The three `.bn-tile .bn-btn.bn-tile-act` rules in `app/src/kit.css` take
-   `.pricing-figures-parts` as a second selector, and `.pricing-figures-parts [data-off]` is hidden. The page carries a
-   written-out copy only so that it can draw them.
+8. **The only new style rules**, at the head of the page under "PROPOSED".
+   - The three `.bn-tile .bn-btn.bn-tile-act` rules in `app/src/kit.css` take `.pricing-figures-parts` as a second
+     selector. The page carries a written-out copy only so that it can draw them.
+   - In this part the hit area is `inset: -14px -8px -8px`, not the tile's `-12px -8px`. The send press sits 8px
+     under the words and paints over the rest, which left 38px. The builder keeps 40px.
+   - `.pricing-figures-parts [data-off]` is hidden.
+   - The count takes the warn tone while it is not 0, as the tile and the row's line do. Loss: under Carnival Midway
+     the warn and accent colors sit close; the words and the press's weight still separate them.
 
 ## The headline
 

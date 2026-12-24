@@ -5194,12 +5194,16 @@ span.pricing-thumb { cursor: default; }
 /* ==== PROPOSED: the only new rules. The builder copies these. =============================== */
 
 /* kit.css. The link-worn press of `.bn-tile-act` also sits in a figures part: add the second selector to the kit's
-   three rules (the press, its hover, its 40px hit area). Written here as its own copy so this page can draw it. */
+   three rules (the press, its hover, its hit area). Written here as its own copy so this page can draw it. */
 .pricing-figures-parts .bn-btn.bn-tile-act { --btn-h: auto; display: inline; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: inherit; font-weight: 600; line-height: inherit; color: var(--bn-accent); }
 .pricing-figures-parts .bn-btn.bn-tile-act:hover { background: transparent; text-decoration: underline; }
 .pricing-figures-parts .bn-btn.bn-tile-act::after { content: ''; position: absolute; inset: -12px -8px; }
+/* Pricing.css. The send press sits 8px under this line and paints over the hit area, so the area reaches up instead. */
+.pricing-figures-parts .bn-btn.bn-tile-act::after { inset: -14px -8px -8px; }
 /* Pricing.css. With no card short of a price the press keeps its box and is not drawn. */
 .pricing-figures-parts [data-off] { visibility: hidden; }
+/* Pricing.css. The count of cards left out reads in the warn tone, as the tile and the row's line do. */
+.pricing-figures-parts [data-tone='warn'] b { color: var(--bn-warn); }
 </style>
 <style>
 /* ==== the mockup's own page, not product ==================================================== */
@@ -5289,8 +5293,8 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
 
   /* ---- the reason line's words: the whole of the new copy on a row ------------------------ */
   var SAYS = {
-    fresh: { warn: 'No market price for your rule to use. It stays behind.', typed: 'Goes with the next send.' },
-    live: { warn: 'No market price for your rule to use. New copies stay behind.', typed: 'Goes with the next send. Live copies move to it.' }
+    fresh: { warn: 'No market price for your rule. Not in this send.', typed: 'Goes with the next send.' },
+    live: { warn: 'No market price for your rule. New copies are not in this send.', typed: 'Goes with the next send. Live copies take this price too.' }
   }
 
   /* ---- one row, in PricingRow's own order and classes ------------------------------------- */
@@ -5399,7 +5403,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       '<span><b>' + shownTyped + '</b> typed by you, listing for ' + money(shownTyped * 4.05) + '</span>' +
       '<span><b>2</b> kept off TCGplayer, not in this send</span>'
     if (!today) {
-      html += '<span data-m="behind" id="' + (o.id || 'behind') + '"><b>' + behind + '</b> ' + (behind === 1 ? 'card needs' : 'cards need') + ' a price, not in this send ' +
+      html += '<span data-m="behind" id="' + (o.id || 'behind') + '"' + (behind > 0 ? ' data-tone="warn"' : '') + '><b>' + behind + '</b> ' + (behind === 1 ? 'card needs' : 'cards need') + ' a price, not in this send ' +
         '<button type="button" class="bn-btn bn-btn-ghost bn-btn-sm bn-tile-act mk-price-them" data-m="them"' + (behind === 0 ? ' data-off="true" aria-hidden="true" tabindex="-1"' : '') + '>Price Them</button></span>'
     }
     return html + '</p></div>'
@@ -5550,9 +5554,25 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
     var them = probe.querySelector('.mk-price-them')
     var r = them.getBoundingClientRect(), after = getComputedStyle(them, '::after')
     lines.push('Price Them: words ' + r.width.toFixed(0) + ' x ' + r.height.toFixed(0) + 'px, hit area ' + parseFloat(after.width).toFixed(0) + ' x ' + parseFloat(after.height).toFixed(0) + 'px')
+    var send = probe.querySelector('.send-press').getBoundingClientRect()
+    lines.push('from the Price Them words down to the send press: ' + (send.top - r.bottom).toFixed(1) + 'px, hit area reaches ' + (-parseFloat(after.bottom)).toFixed(0) + 'px below the words')
     lines.push('bar height today ' + at({ today: true }).bar[3].toFixed(1) + 'px, new ' + full.bar[3].toFixed(1) + 'px')
     probe.innerHTML = shell(list(group(NEEDS, 2, LEDE_N, rowNew('new') + rowLive('new') + rowNew('new', { typed: '7.00' }) + rowLive('new', { typed: '1.45' }))))
     lines.push('reason lines (height, clipped): ' + Array.prototype.map.call(probe.querySelectorAll('.pricing-reason'), function (e) { return e.getBoundingClientRect().height.toFixed(1) + (e.scrollWidth > e.clientWidth + 1 ? ' CLIPPED' : '') }).join(', '))
+    probe.innerHTML = shell(list(group(NEEDS, 1, LEDE_N, rowLive('new'))))
+    var line = probe.querySelector('.pricing-reason')
+    line.textContent = SAYS.live.warn.replace('No market price', 'No lowest listing')
+    lines.push('the lowest-listing words, live card (height): ' + line.getBoundingClientRect().height.toFixed(1))
+    probe.innerHTML = '<div class="mk-live">' + shell(bar({}) + '<div class="mk-under">' + filterBar(false) + restRows() + '</div>') + '</div>'
+    probe.querySelector('.mk-price-them').click()
+    lines.push('Price Them press: ' + probe.querySelectorAll('.pricing-row[data-kind]').length + ' rows with no price drawn, Clear ' + (probe.querySelector('.mk-clear') ? 'drawn' : 'MISSING'))
+    probe.querySelector('.mk-clear').click()
+    lines.push('Clear press: ' + probe.querySelectorAll('.pricing-row').length + ' rows drawn')
+    probe.innerHTML = shell(list(group(NEEDS, 1, LEDE_N, rowNew('new'))))
+    var input = probe.querySelector('.pricing-input')
+    input.value = '7.00'
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    lines.push('typed price: "' + probe.querySelector('.pricing-reason').textContent + '", From ' + probe.querySelector('.pricing-from').textContent)
     probe.remove()
     box.textContent = lines.join('\n')
     box.hidden = false
