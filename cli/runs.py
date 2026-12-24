@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pipeline import games
 from store import clock, files, photos
@@ -584,15 +584,19 @@ def open_run(path) -> Run:
     return Run(directory=directory, manifest=manifest)
 
 
+def made_order(name: str, created_at: Optional[str]) -> Tuple[datetime, str]:
+    """The key that sorts runs from made first to made last: the manifest's `created_at`, then the
+    folder name. The name alone cannot answer this: it holds a calendar day and not a moment, and
+    that day may be ahead of a later folder's. A run with no readable stamp counts as oldest."""
+    return (clock.parse(created_at) or datetime.min.replace(tzinfo=timezone.utc), name)
+
+
 def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
-    """The run made last among the folders `pattern` names, by its own `created_at`. The name
-    cannot answer this: it holds a calendar day and not a moment, and that day may be ahead of a
-    later folder's. A folder with no readable manifest is passed over, and one with no readable
-    stamp counts as oldest, by name."""
+    """The run made last (`made_order`) among the folders `pattern` names. A folder with no
+    readable manifest is passed over."""
     base = Path(root) if root else files.runs_dir()
     if not base.is_dir():
         return None
-    oldest = datetime.min.replace(tzinfo=timezone.utc)
     made = []
     for directory in base.glob(pattern):
         try:
@@ -600,5 +604,5 @@ def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
         except (files.StoreError, OSError, ValueError):
             continue
         if manifest is not None:
-            made.append((clock.parse(manifest.get("created_at")) or oldest, directory.name, directory))
-    return open_run(max(made)[2]) if made else None
+            made.append((made_order(directory.name, manifest.get("created_at")), directory))
+    return open_run(max(made)[1]) if made else None

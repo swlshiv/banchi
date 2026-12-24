@@ -2631,7 +2631,7 @@ def _usage(manifest: dict) -> dict:
 
 
 def do_pipeline_runs() -> dict:
-    """`GET /pipeline/runs` — every run, newest first. A read; costs nothing."""
+    """`GET /pipeline/runs` — every run, the one made last first. A read; costs nothing."""
     root = files.runs_dir()
     if not root.is_dir():
         return {"runs": []}
@@ -2640,9 +2640,10 @@ def do_pipeline_runs() -> dict:
     names = _box_names()
     rows = [
         _summary(entry, names)
-        for entry in sorted(root.iterdir(), reverse=True)
+        for entry in root.iterdir()
         if entry.is_dir() and (entry / run_files.MANIFEST).is_file()
     ]
+    rows.sort(key=lambda row: run_files.made_order(row["run"], row["created_at"]), reverse=True)
     return {"runs": rows}
 
 
