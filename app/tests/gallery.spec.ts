@@ -5,6 +5,7 @@ import { addAxe, runAxe } from './axe'
 import { sealEveryTest } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
+import { dismissToasts, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './toastsOverDialog'
 
 /* THE ROW SHAPES `#/gallery` DRAWS THAT NOTHING ELSE IN THIS APP EVER DRAWS.
  *
@@ -1313,4 +1314,95 @@ test('the price history card sample draws a chart when the store has never held 
   await expect(card).toHaveAttribute('data-state', 'ready')
   await expect(card, 'the sample shows a refusal about a made-up card').not.toContainText('No card in this store')
   await expect(card.locator('.producthistory-chart')).toHaveCount(1)
+})
+
+/* EVERY LAYER OF THE KIT STANDS UNDER THE TOAST STACK, so each keeps its title and its buttons clear of a refusal that stays. */
+for (const [kind, name, verbs] of [
+  ['sheet', 'sheet', ['Save', 'Cancel']],
+  ['confirm', 'confirm', ['Delete 3 cards', 'Cancel']],
+] as const) {
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 820, height: 800 },
+  ]) {
+    test(`refusal toasts that stay neither cover nor move a ${name}’s title and buttons, at ${size.width}x${size.height}`, async ({ page }) => {
+      await setViewport(page, size)
+      const opener = page.locator(`[data-kit-open="${kind}"]`)
+      await opener.scrollIntoViewIfNeeded()
+      await opener.click()
+      const layer = page.locator('[data-bn-overlay]')
+      const controls: Control[] = [
+        ['the title', layer.locator('h2')],
+        ['Close', layer.getByRole('button', { name: 'Close', exact: true })],
+        ...verbs.map((verb): Control => [verb, layer.getByRole('button', { name: verb, exact: true })]),
+      ]
+      const before = await toastsComeAndKeepClear(page, controls)
+      /* Where the dialog is short and the window's corner is free, the stack stays in its corner. */
+      if (kind === 'confirm' && size.width === 1440) {
+        const gap = await page.locator('.bn-toasts').evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          /* The scrim fills what a fixed box can use: the window less its scrollbar gutter. */
+          const usable = document.querySelector('.bn-scrim')!.getBoundingClientRect()
+          return Math.max(usable.right - r.right, usable.bottom - r.bottom)
+        })
+        expect(gap, 'the stack left a free corner of the window').toBeLessThanOrEqual(24)
+      }
+      await dismissToasts(page)
+      expect.soft(await placesOf(controls), 'dismissing the toasts moved a control of the layer').toEqual(before)
+    })
+  }
+}
+
+/* A STANDING TOAST IS NEVER REBUILT OR MOVED IN THE TREE when a dialog opens or closes: either restarts its drain bar, drops
+ * what was pressed inside it and reads the alert out again. */
+test('a dialog that opens and closes leaves a standing toast as it was', async ({ page }) => {
+  await raiseRefusal(page)
+  /* Raised with no settle after it, so the drain bar's animation is still running. */
+  await page.evaluate(async () => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as {
+      toast: (input: { kind: 'receipt'; title: string; ttlMs: number }) => number
+    }
+    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: 600_000 })
+  })
+  await expect(page.locator('.bn-toasts .bn-toast-drain')).toHaveCount(1)
+  type Held = { toastsHeld: Element[]; drainHeld: Animation | undefined; toastsInserted: number }
+  await page.evaluate(() => {
+    const held = window as unknown as Held
+    held.toastsHeld = [...document.querySelectorAll('.bn-toasts .bn-toast')]
+    held.drainHeld = document.querySelector('.bn-toasts .bn-toast-drain')?.getAnimations()[0]
+    held.toastsInserted = 0
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (held.toastsHeld.some((toast) => node.contains(toast))) held.toastsInserted += 1
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  const asHeld = () =>
+    page.evaluate(() => {
+      const held = window as unknown as Held
+      const now = [...document.querySelectorAll('.bn-toasts .bn-toast')]
+      return {
+        sameToasts: held.toastsHeld.every((toast, i) => toast === now[i]),
+        insertedAgain: held.toastsInserted,
+        sameDrain: held.drainHeld !== undefined && document.querySelector('.bn-toasts .bn-toast-drain')?.getAnimations()[0] === held.drainHeld,
+      }
+    })
+  const asItWas = { sameToasts: true, insertedAgain: 0, sameDrain: true }
+
+  const opener = page.locator('[data-kit-open="confirm"]')
+  await opener.scrollIntoViewIfNeeded()
+  await opener.click()
+  await expect(page.locator('[data-bn-overlay="modal"]')).toBeVisible()
+  /* One more arrives over the open dialog, again with no settle. */
+  await page.evaluate(async () => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as { toast: (input: { kind: 'refusal'; title: string }) => number }
+    kit.toast({ kind: 'refusal', title: 'Nothing was paid for' })
+  })
+  await expect(page.locator('.bn-toasts .bn-toast')).toHaveCount(3)
+  expect(await asHeld(), 'the dialog opening, or a toast arriving over it, rebuilt a standing toast').toEqual(asItWas)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-bn-overlay="modal"]')).toHaveCount(0)
+  expect(await asHeld(), 'the dialog closing rebuilt a standing toast').toEqual(asItWas)
 })
