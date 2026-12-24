@@ -621,37 +621,56 @@ def a_wrong_game_is_not_also_counted_as_drift() -> None:
 
 
 def a_departed_held_card_is_left_alone() -> None:
-    print("cards identity --write — a held card that has left is never bound")
+    print("cards identity --write — a held card that has left is never bound, and is listed apart")
     fresh_home()
     from store import master
     from store.session import Store
 
-    states = {"retired": master.RETIRED, "sold": master.SOLD, "on-hand": None}
-    skus = {f"CR-{n}": (f"Listed Card {n}", f"R0{n}", "Vendetta") for n in range(1, 4)}
+    # A "-disputed" card's read still disputes its listing at the second press, so it stays in
+    # a held class. The others' reads agree by then, so they land in a deriving class.
+    states = {"retired": master.RETIRED, "sold": master.SOLD, "on-hand": None,
+              "sold-disputed": master.SOLD, "on-hand-disputed": None}
+    skus = {f"CR-{n}": (f"Listed Card {n}", f"R0{n}", "Vendetta") for n in range(1, 6)}
     keys = seed_read_cards(skus, [(seed, f"CR-{n}", "Entirely Different")
                                   for n, seed in enumerate(states, start=1)])
     run_cards("identity", write=True)
     cards = Store().read().inventory.cards
     held = [seed for seed in states if cards[keys[seed]].identity_source == master.IDENTITY_READ]
-    ok(len(held) == len(states), "the first press holds all three, so the case can fail", str(held))
+    ok(len(held) == len(states), "the first press holds all five, so the case can fail", str(held))
 
     with Store().write() as snapshot:
         for n, (seed, state) in enumerate(states.items(), start=1):
             card = snapshot.inventory.cards[keys[seed]]
-            card.read_name = f"Listed Card {n}"  # a later read agrees with the listing
+            if not seed.endswith("-disputed"):
+                card.read_name = f"Listed Card {n}"  # a later read agrees with the listing
             if state:
                 card.state = state
 
+    departed = ("retired", "sold", "sold-disputed")
     before = {seed: asdict(Store().read().inventory.cards[keys[seed]]) for seed in states}
-    run_cards("identity", write=True)
+    _code, lines = run_cards("identity", write=True)
     after = {seed: asdict(Store().read().inventory.cards[keys[seed]]) for seed in states}
-    for seed in ("retired", "sold"):
+    for seed in departed:
         changed = {field: (value, after[seed][field])
                    for field, value in before[seed].items() if after[seed][field] != value}
         ok(not changed, f"{seed}: the press leaves the card as it was", str(changed))
     ok(after["on-hand"]["identity_source"] == master.IDENTITY_SKU,
        "control: the held card still on hand, whose read now agrees, is bound",
        str(after["on-hand"]["identity_source"]))
+
+    left = listed_under(lines, "HELD CARDS THAT HAVE LEFT")
+    still_held = listed_under(lines, "HELD CARDS:")
+    want = sorted(keys[seed] for seed in departed)
+    ok(sorted(left) == want,
+       "every held card that has left is listed as left, in a held class too", f"{left} != {want}")
+    ok(not set(still_held) & set(want),
+       "and none of them is listed again with the cards still held", str(still_held))
+    ok(keys["on-hand-disputed"] in still_held,
+       "control: a held card still on hand stays with the cards still held", str(still_held))
+    summary = [line.strip() for line in lines if " derive, " in line]
+    wanted = "1 derive, 1 held (1 identified, 0 sold), 3 held and left"
+    ok(summary == [wanted], "the summary counts every card that left apart",
+       f"{summary}, wanted {wanted!r}")
 
 
 def a_card_changed_after_the_preview_is_not_written() -> None:
