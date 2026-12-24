@@ -3343,6 +3343,43 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
     _check_shipped_order_rows(checks, cards)
     _check_shipped_order_dates(checks)
     _check_shipped_order_old_send(checks, cards)
+    _check_shipped_order_taken_back(checks, cards)
+
+
+def _check_shipped_order_taken_back(checks: Checks, cards) -> None:
+    """A take back marks no order, so the send still names the copies sold and shipped.
+
+    Four copies are sent. In the first row one shows live and one is in a shipped order, so two
+    come back. In the second none shows live, all four come back, and the shipped order is synced
+    after that.
+    """
+    #        label, live, copies ordered, order synced after the take back, copies taken back
+    rows = (
+        ("part taken back", 1, 1, False, 2),
+        ("every copy taken back", 0, 2, True, 4),
+    )
+    for label, live, ordered, late, back in rows:
+        with _case(checks, f"shipped orders, {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+
+            def order(stamp=stamp, ordered=ordered) -> None:
+                _open_order(ARTICUNO_SKU, ordered, "O-KEPT", _from_press(stamp, 1), "Shipped - In Transit")
+
+            if not late:
+                order()
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            send_routes.do_live_check({})
+            checks.equal(_banner_send(stamp)["takeable"], back, f"control: ({label}) copies offered back")
+            send_routes.do_take_back(stamp, {"confirm": True})
+            if late:
+                order()
+            summary = _banner_send(stamp)
+            checks.equal(summary["state"], "taken_back", f"control: ({label}) the receipt is taken back")
+            checks.equal(
+                (summary.get("sold_unpulled"), [row["key"] for row in summary.get("sold_unpulled_orders") or ()]),
+                (ordered, [order_store.order_key("TCGplayer", "O-KEPT")]),
+                f"A TAKE BACK KEEPS THE SHIPPED COPIES NAMED ({label}): the copies and their order",
+            )
 
 
 def _check_shipped_order_rows(checks: Checks, cards) -> None:
@@ -3352,7 +3389,7 @@ def _check_shipped_order_rows(checks: Checks, cards) -> None:
         with _case(checks, f"shipped order rows: {label}"), send_portal() as portal, synced_home():
             stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
             _open_order(ARTICUNO_SKU, 2, "O-NAMED", _from_press(stamp, 1), shipped, "Ada Birch", "Articuno, as ordered")
-            # No buyer and no name on the line: the row takes the receipt's name for the SKU.
+            # A row reads the receipt's name for the SKU, whether or not the order line has its own.
             if orders == 2:
                 _open_order(ARTICUNO_SKU, 1, "O-BARE-LINE", _from_press(stamp, 2), shipped)
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
@@ -3360,7 +3397,7 @@ def _check_shipped_order_rows(checks: Checks, cards) -> None:
             sent_as = send_routes._read(send_routes.sends_dir() / stamp)["names"][ARTICUNO_SKU]
             wanted = [
                 {"key": order_store.order_key("TCGplayer", "O-NAMED"), "buyer": "Ada Birch",
-                 "names": ["Articuno, as ordered"], "copies": 2},
+                 "names": [sent_as], "copies": 2},
                 {"key": order_store.order_key("TCGplayer", "O-BARE-LINE"), "buyer": None,
                  "names": [sent_as], "copies": 1},
             ][:orders]
