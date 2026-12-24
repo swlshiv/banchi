@@ -1053,7 +1053,8 @@ function SendStanding({
 }) {
   const kind = holds(send)
   const copies = carried(send.copies, send.prices)
-  const took = copiesOf(send.taken_off)
+  /* A RECEIPT MAY NAME NO TAKE-OFF AT ALL, and only the take-off sentences read this. */
+  const took = copiesOf(send.taken_off ?? 0)
   /* NO COPY, NO TIME TO TAKE ONE BACK. */
   const safeAfter = send.copies > 0 && send.take_back_after ? `You can take them back after ${clockTime(send.take_back_after)}, once Banchi has checked.` : null
   /* A FILE NEVER SAVED IS FETCHED AGAIN FROM ITS RECEIPT, the one home of its links, so a reload or a lost reply keeps them. */
