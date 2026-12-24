@@ -7,14 +7,14 @@ It opens from disk. The hash picks what shows: `s=` the state, `t=` the theme (`
 `view=screen` with `v=new|today` (the whole screen). `#chk=1` prints which controls move between
 the screen before the press and the new state, and the height of the dispenser line.
 
-States: `manual`, `motion`, `other-card`, `other-box`, `sold`, `next`.
+States: `manual`, `motion`, `other-card`, `next`.
 
 The page carries the style sheets of `app/src/`, so its classes and tokens are the screen's own.
 Its markup follows `app/src/CaptureScreen.tsx` by hand. It is not a render of the app. The card
 pictures are drawn shapes.
 
 `#chk=1`: no state moves a control at 1440, 1280 or 820 wide, and the dispenser line stays two
-lines. The rail is at its narrowest at 1280.
+lines. The rail is at its narrowest at 1280. The line is 248px there, so longer words do not fit.
 
 ## Today, read from the code
 
@@ -28,45 +28,47 @@ card has no record, so its picture saves. These were read from the code, not run
 ## Choices
 
 No item changes a ruling, so no item asks the owner. The builder adds the behavior to
-`docs/specs/capture-app.md` section 5.5.
+`docs/specs/capture-app.md` section 5.5. The words meet `app/tests/canvasCamera.ts`
+`SAME_PICTURE_SAID` and `SAME_PICTURE_NEVER`.
 
 1. **A refusal, not a stop.** No halt, no held photo, no `Retry saving`. The capture id is settled
-   and the press is marked not recorded, as the section refusal path of `doCapture` does.
+   and the press is marked not recorded, as the section refusal path of `doCapture` does. A save
+   waiting behind it is sent.
    Gain: the next card goes on at once. Loss: the words are smaller than a banner. Pick: this.
 2. **Manual: the line under the dispenser button** (`pressNote`, kind `next`). Section 5.5 already
    answers a press that takes no photo there. It stands until the next photo, or until a photo is
    held. A second press on a stopped camera shows the busy button, then the line again.
-   Gain: nothing moves. Loss: two lines of room, so no box name and no "what to press". Capture
+   Gain: nothing moves. Loss: two lines of room, so no card number and no "what to press". Capture
    stays on, directly above.
-3. **The words name what matched.** The screen picks the first that fits:
+3. **Two lines of words, by what matched.**
+   - The newest card on screen (`last`): "No card saved: same picture as the last card. The camera
+     may have stopped."
+   - Any other card (older, sold, retired, another box), or an answer that does not name the card:
+     "No card saved: same picture as another card. The camera may have stopped."
 
-   | The match | The line |
-   | --- | --- |
-   | the newest card on screen | Not saved: same picture as the last card. The camera may have stopped. |
-   | a sold card | Not saved: same picture as a sold card. The camera may have stopped. |
-   | a retired card | Not saved: same picture as a retired card. The camera may have stopped. |
-   | another card in this box | Not saved: same picture as card 12. The camera may have stopped. |
-   | a card in another box | Not saved: another box has this picture. The camera may have stopped. |
-
-   "The last card" alone would be false for an older match. Gain: each line is true. Loss: the
-   route's answer must carry the matched card's box, card number and state.
+   "The last card" alone would be false for an older match. Gain: both lines are true and fit.
+   Loss: the person is not told which other card. The action is the same: check the camera. To
+   pick the first line, the refusal must carry the matched card's box and index.
 4. **Motion: the viewfinder warning** (`.capture-stage-warn`). Count the fire in `declined`, not in
-   `swallowed`, so it joins `missedNow` and `Set aside` clears it. Keep today's sentence and
-   `feedAgain` whole, and add the cause after them: "1 card passed and was not saved. Set it aside
-   and feed it again. The camera may have stopped: it sent the same picture as the last card."
-   With more than one card, or other causes in the count, the added sentence is "The camera may
-   have stopped." The cause goes last, so "it" in "Set it aside" still means the card.
+   `swallowed`, so it joins `missedNow` and `Set aside` clears it. With such a fire in the count,
+   the first sentence reads "passed with no new photo", then `feedAgain` whole, then the cause:
+   "1 card passed with no new photo. Set it aside and feed it again. The camera may have stopped:
+   it sent the same picture as the last card." With more than one card, or a match that is not the
+   last card, it ends "it sent the same picture twice." The cause goes last, so "it" in "Set it
+   aside" still means the card.
    Gain: a feeder operator sees it at the stage. Loss: it covers the top of the picture until the
    press.
-5. **The dispenser stops with today's line**, "Stopped: a photo was not saved."
-   (`app/src/dealer.ts` `SAID_NOT_SAVED`). `photoTaken` retries a failed save once. The retry is
-   refused too and writes nothing.
+5. **The dispenser stops with the line it has for a card with no photo**, "Stopped: a card was not
+   photographed." (`app/src/dealer.ts` `SAID_DROPPED`). Today's stop for a failed save,
+   `SAID_NOT_SAVED`, says a photo was not saved, and nothing is waiting to be saved. `photoTaken`
+   must not retry this refusal as a failed save, or must end on this line after the retry. The
+   retry writes nothing.
 6. **The count does not move.** Odometer, next card, `Recent`, `Last capture` and its `Written`
    mark stay as they were. There is no flash.
-7. **`Retry saving` drops such a photo.** A photo held after a lost answer can meet this refusal on
-   `retrySaving`. Take it out of the held list and say the line in item 3, or the photo can never
-   leave. A retry of a capture that did land still answers with its card, because the route looks
-   up `capture_id` first.
+7. **`Retry saving` drops such a photo.** A photo held after a failed send can meet this refusal on
+   `retrySaving`. Take it out of the held list, take down the stop that was up for it, and say the
+   line in item 3. A retry of a capture that did land still answers with its card, because the
+   route looks up `capture_id` first.
 
 ## Critique
 
@@ -87,5 +89,4 @@ No item changes a ruling, so no item asks the owner. The builder adds the behavi
 - The `Live` lamp stays on while the picture is frozen: it reads the camera track, not the frames.
 - No control on this screen reopens a camera that is open and frozen. The camera list under `Rig`
   and a reload are the ways. Nothing is held, so a reload loses nothing.
-- Add a Photo, Replace and the picture import are not drawn: the lane fixes only one that answers
-  with an error of the same kind, and none of them is a Capture state.
+- Add a Photo, Replace and the picture import are not drawn: none of them is a Capture state.

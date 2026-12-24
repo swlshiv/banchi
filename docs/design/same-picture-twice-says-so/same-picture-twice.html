@@ -4175,11 +4175,9 @@ function face(card) { return '<div class="mk-face" data-card="' + card + '"><i><
 var BOX = 'SV09 Commons';
 
 /* The words this design adds. */
-var SAID_LAST = 'Not saved: same picture as the last card. The camera may have stopped.';
-var SAID_OTHER = 'Not saved: same picture as card 12. The camera may have stopped.';
-var SAID_BOX = 'Not saved: another box has this picture. The camera may have stopped.';
-var SAID_SOLD = 'Not saved: same picture as a sold card. The camera may have stopped.';
-var WARN_LAST = '1 card passed and was not saved. Set it aside and feed it again. The camera may have stopped: it sent the same picture as the last card.';
+var SAID_LAST = 'No card saved: same picture as the last card. The camera may have stopped.';
+var SAID_OTHER = 'No card saved: same picture as another card. The camera may have stopped.';
+var WARN_LAST = '1 card passed with no new photo. Set it aside and feed it again. The camera may have stopped: it sent the same picture as the last card.';
 
 /* One state = the facts the screen reads. `v`: base is the screen before the press, today is main, new is this design. */
 function facts(s, v) {
@@ -4197,9 +4195,7 @@ function facts(s, v) {
   }
   if (s === 'manual') f.note = SAID_LAST;
   if (s === 'other-card') f.note = SAID_OTHER;
-  if (s === 'other-box') f.note = SAID_BOX;
-  if (s === 'sold') f.note = SAID_SOLD;
-  if (s === 'motion') { f.warn = WARN_LAST; f.said = 'Stopped: a photo was not saved.'; }
+  if (s === 'motion') { f.warn = WARN_LAST; f.said = 'Stopped: a card was not photographed.'; }
   if (s === 'next') { f.saved = 55; f.card = 'b'; }
   return f;
 }
@@ -4316,9 +4312,7 @@ var TOP = ['.bn-page-head', '.capture-run-crop', '.capture-controls', '.capture-
 var STATES = [
   ['manual', 'Manual press', 'Manual mode. The camera stopped after card 54, and the person presses Capture for card 55.', TOP, 'Today: a server stop. Retry saving sends the same picture and fails each time', 'New: one line under the dispenser button. Nothing is held, and Capture stays ready'],
   ['motion', 'Motion fire', 'Motion mode with the dispenser. Card 55 fired on the same picture as card 54.', TOP, 'Today: a held photo pushes the screen down, and only a reload ends it', 'New: the dispenser stops, and the viewfinder says why until Set aside'],
-  ['other-card', 'Matches an older card', 'Manual mode. The picture is the same as card 12, not the last card.', TOP, 'Today: the same server stop', 'New: the line names the card that has this picture'],
-  ['other-box', 'Matches another box', 'Manual mode. The box was changed, and the camera still sends the picture of a card in the box before it.', TOP, 'Today: the same server stop', 'New: the line says the picture belongs to another box'],
-  ['sold', 'Matches a sold card', 'Manual mode. The picture is the same as a card that was sold.', TOP, 'Today: the same server stop', 'New: the line says the matching card was sold'],
+  ['other-card', 'Matches another card', 'Manual mode. The picture is the same as a card that is not the last one: an older card, a sold one, or one in another box.', TOP, 'Today: the same server stop', 'New: the line says another card has this picture'],
   ['next', 'Next press', 'The camera sends new pictures again, and the person presses Capture.', TOP, 'Today: the stop stays, and the held photo still cannot be saved', 'New: card 55 is saved and the words are gone']
 ];
 
