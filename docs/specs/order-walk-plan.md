@@ -332,11 +332,9 @@ write refuses a full line.
   (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
   beside `7 short`. `M` must never count a copy that the store does not have.
 - A row whose pick holds copies for shipped orders also says "N on shipped orders", last in the row. The open
-  orders take the copies first, in walk order, so a card's last rows carry the share. It is worked out when a plan
-  is read, and again when an order in that plan ships while the walk is up: a row then takes the line at once and
-  grows by it. A picked row keeps its words. Every row of a card that a shipped order wants holds the line, unseen
-  where the share is none, until the person changes who is walked (D313). A card in two conditions says the
-  condition on its rows.
+  orders take the copies first, in walk order, so a card's last rows carry the share. It is read once for each plan
+  read. Every row of a card that a shipped order wants holds the line, unseen where the share is none, until the
+  person changes who is walked (D313). A card in two conditions says the condition on its rows.
 - **Undo is per copy and has no clock** (`docs/specs/undo.md` §2-3, D164). A copy's `Undo` stays until
   a newer pull takes the "newest" rank from it, or the walk resets. `UNDO_WINDOW_MS` is only the
   toast's own lifetime.
@@ -538,10 +536,8 @@ boxes, then sold. A buyer with both open and shipped orders also reads the cards
 
 A buyer chip must not disagree with that buyer's own figures. `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two
-or more reasons together read "N review". A shortage the buyer's own orders share is no line's `outstanding`. It
-counts as "short": the chip adds it, and a buyer whose lines can each be filled alone, but not all together, is not
-ready. A shortage two buyers share leaves each buyer's own figures and chip as they are. The "Partly picked" filter
-lists both, because Home counts their orders.
+or more reasons together read "N review". **Not built for a shared shortage:** it is no line's `outstanding`, so the
+chip can read lower than the buyer's "not in boxes".
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).
 
