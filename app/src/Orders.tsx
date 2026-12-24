@@ -124,6 +124,7 @@ import type {
   InventoryCard,
   NamesResult,
   OrderCloseReason,
+  OrderCloseResult,
   OrderFillReason,
   OrderLineProgress,
   OrderLineReason,
@@ -1136,16 +1137,18 @@ function lineNames(orders: readonly OrderRow[]): ReadonlyMap<string, string> {
 }
 
 /** Every Undo of a stand-down: reopen the lines, and name any that left its order since the press. */
-async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<string, string>): Promise<void> {
+async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<string, string>): Promise<OrderCloseResult> {
   const done = await afterWrite(() => reopenLines(lines))
   const left = done.not_reopened ?? []
-  if (left.length === 0) return
-  const named = left.map((line) => `${names.get(`${line.source}:${line.number}/${line.sku}`) ?? 'One card'}, order ${line.number}`)
-  toast({
-    kind: 'refusal',
-    title: `${countOf(left.length, 'line')} could not be reopened`,
-    body: `No longer on the order: ${named.join('; ')}.`,
-  })
+  if (left.length > 0) {
+    const named = left.map((line) => `${names.get(`${line.source}:${line.number}/${line.sku}`) ?? 'One card'}, order ${line.number}`)
+    toast({
+      kind: 'refusal',
+      title: `${countOf(left.length, 'line')} could not be reopened`,
+      body: `No longer on the order: ${named.join('; ')}.`,
+    })
+  }
+  return done
 }
 
 /** A stand-down that moved nothing: there is nothing to say was done, and nothing to undo. */
@@ -2560,8 +2563,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const aim = [{ source: order.source, number: order.number, sku }]
       const label = reopenLabel(name)
       try {
-        await reopenAndSay(aim, lineNames([order]))
+        const done = await reopenAndSay(aim, lineNames([order]))
         if (!live.current) return
+        /* A press that moved nothing gets no receipt and no Undo: a line that left its order is named above, and one
+           already open was reopened by another press. */
+        if (done.moved === 0) {
+          if ((done.not_reopened ?? []).length === 0) toast({ kind: 'ok', icon: 'info', title: 'Nothing to reopen', body: `${name} is already open.` })
+          return
+        }
         const receipt = `Reopened ${name}`
         toast({
           kind: 'receipt',
