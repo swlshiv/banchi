@@ -3816,7 +3816,6 @@ export function CaptureScreen() {
     setBusy(true)
     setPhotoOut(true)
     setPressNote((note) => (note?.kind === 'next' ? null : note))
-    setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
     let saving = false // the frame is grabbed and the save is out
     let sent = false // this save was answered and applied
     let answered!: (ok: boolean | Promise<boolean>) => void
