@@ -3,7 +3,7 @@
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { linesSaying } from './canvasCamera'
@@ -679,7 +679,7 @@ test('a capture behind the divider is built on it, and U reaches the capture ins
 
   await page.keyboard.press('u')
 
-  expect(wire.deletes).toEqual(['/inventory/3/3'])
+  await expect.poll(() => wire.deletes).toEqual(['/inventory/3/3'])
   expect(wire.sections).toEqual([])
 })
 
@@ -1346,6 +1346,154 @@ test('removing a middle row deletes that card alone, and the later ones survive 
   // The receipt says how many labels just changed — the honesty `BoxBrowse.tsx`'s own remove
   // toast already carries, matched rather than reworded.
   await expect(page.locator('.capture-undo .capture-quiet').last()).toContainText('2 cards')
+})
+
+/* A SITTING OVER TWO SECTIONS. The routes below answer as the store does: a card number is counted inside its
+ * own section, so a remove moves down only the cards behind the removed one in that section. Registered after
+ * `open`, so they win over its one-section answers. `down` fails `GET /capture/sitting`. */
+async function twoSections(page: Page): Promise<{ down: boolean; removes: string[] }> {
+  const wire = { down: false, removes: [] as string[] }
+  const sections = ['1']
+  let cards: { index: number; section: string; captureId: string | null }[] = []
+  const answer = (route: Route, body: unknown, status = 200) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  const summary = (card: (typeof cards)[number]) => {
+    const section = sections.indexOf(card.section) + 1
+    const number = cards.filter((c) => c.section === card.section && c.index <= card.index).length
+    const label = `Box 3, Section ${section}, Card ${number}`
+    return {
+      box: 3, index: card.index, key: `3/${card.index}`, label, section, card: number,
+      new_box: false, created: true, photo: `/tmp/3-${card.index}.jpg`, capture_id: card.captureId, cid: null,
+      place: { box_total: cards.length, located: true, label, section, section_name: null, slot: number },
+    }
+  }
+  const boxRow = () => {
+    let start = 1
+    const detail = sections.map((div, at) => {
+      const count = cards.filter((c) => c.section === div).length
+      const span = { section: at + 1, start, end: at === sections.length - 1 ? null : start + count - 1, count, name: null, div }
+      start += count
+      return span
+    })
+    return {
+      ...BOX, sections: detail.map((s) => s.start), sections_detail: detail, layout_token: 'tok1',
+      cards: cards.length, on_hand: cards.length, fill: cards.length, next_index: cards.length + 1,
+    }
+  }
+  await page.route(/\/boxes$/, (route) => answer(route, { boxes: [boxRow(), BOX4] }))
+  await page.route(/\/boxes\/3\/sections(\?.*)?$/, (route) => {
+    const { after } = route.request().postDataJSON() as { after?: string }
+    sections.splice(after === undefined ? sections.length : sections.indexOf(after) + 1, 0, `d${sections.length}`)
+    return answer(route, boxRow())
+  })
+  await page.route(/\/capture$/, (route) => {
+    const asked = route.request().postDataJSON() as { section?: string; capture_id?: string }
+    const card = { index: cards.length + 1, section: asked.section ?? sections[sections.length - 1]!, captureId: asked.capture_id ?? null }
+    cards.push(card)
+    return answer(route, { ...summary(card), section_div: card.section }, 201)
+  })
+  await page.route(/\/capture\/sitting$/, (route) =>
+    wire.down
+      ? answer(route, { error: { code: 'server_error', message: 'The server failed.' } }, 500)
+      : answer(route, {
+          open: true,
+          gap_minutes: 30,
+          cards: cards.map((card) => ({
+            ...summary(card), created: false, captured_at: new Date().toISOString(),
+            set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+          })),
+        }),
+  )
+  await page.route(/\/inventory\/3\/\d+\/remove$/, (route) => {
+    const path = new URL(route.request().url()).pathname
+    wire.removes.push(path)
+    const index = Number(path.split('/')[3])
+    const behind = cards.filter((c) => c.index > index).length
+    cards = cards.filter((c) => c.index !== index).map((c) => (c.index > index ? { ...c, index: c.index - 1 } : c))
+    return answer(route, {
+      deleted: `3/${index}`, box: 3, index, photo_deleted: true, sidecar_deleted: true, review_deleted: false,
+      parked_deleted: false, cache_deleted: true, shifted: behind, next_index: cards.length + 1, on_hand: cards.length,
+    })
+  })
+  return wire
+}
+
+/** Three cards in section 1, S, three in section 2: newest first, rows 0-2 are section 2 and rows 3-5 section 1. */
+async function shootTwoSections(page: Page): Promise<void> {
+  await shoot(page, 3)
+  await page.keyboard.press('s')
+  await expect(page.locator('.capture-section-note')).toContainText('from card 4')
+  for (const card of [1, 2, 3]) {
+    await page.keyboard.press('c')
+    await expect(rows(page).first()).toHaveAttribute('aria-label', new RegExp(`Section 2, Card ${card}$`))
+  }
+}
+
+/** Presses the trash on row `at` and confirms it. */
+async function removeRow(page: Page, at: number): Promise<void> {
+  await drops(page).nth(at).click()
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+}
+
+/** Each row, newest first, names this section and card, under the figure that goes with it. */
+async function expectPlaces(page: Page, places: readonly (readonly [section: number, card: number])[]): Promise<void> {
+  await expect(rows(page)).toHaveCount(places.length)
+  for (const [at, [section, card]] of places.entries()) {
+    await expect(rows(page).nth(at), `row ${at} names another place`).toHaveAttribute(
+      'aria-label',
+      new RegExp(`Section ${section}, Card ${card}$`),
+    )
+    await expect(rows(page).nth(at).locator('.capture-undo-pos'), `row ${at} draws another number`).toHaveText(`#${card}`)
+  }
+}
+
+test('removing a card in one section keeps the numbers of a later section, on the strip and in the confirm', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  await removeRow(page, 4) // section 1, card 2
+  await expectPlaces(page, [[2, 3], [2, 2], [2, 1], [1, 2], [1, 1]])
+
+  // The confirm for a card of the later section names it, and the press aims at the slot it slid to.
+  await drops(page).nth(2).click()
+  await expect(page.getByRole('dialog')).toContainText('Section 2, Card 1')
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await expect.poll(() => wire.removes).toEqual(['/inventory/3/2/remove', '/inventory/3/3/remove'])
+})
+
+test('when the read after a remove fails, no row is drawn with a number that is not its card\'s', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  wire.down = true
+  await removeRow(page, 4)
+  await expect(rows(page)).toHaveCount(5)
+  for (const [at, card] of [3, 2, 1, 2, 1].entries()) {
+    // The box's name alone is fine. Another card's number is not.
+    await expect(rows(page).nth(at), `row ${at} names another card`).not.toHaveAttribute(
+      'aria-label',
+      new RegExp(`Card (?!${card}\\b)\\d`),
+    )
+    await expect(rows(page).nth(at).locator('.capture-undo-pos'), `row ${at} draws another number`).not.toHaveText(
+      new RegExp(`#(?!${card}\\b)\\d`),
+    )
+  }
+})
+
+test('a new section after a remove gives every row the place the store holds now', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  wire.down = true
+  await removeRow(page, 4)
+  await expect(rows(page)).toHaveCount(5)
+  wire.down = false
+  await page.keyboard.press('[')
+  await page.keyboard.press('s')
+  await expectPlaces(page, [[3, 3], [3, 2], [3, 1], [1, 2], [1, 1]])
 })
 
 test('removing the newest row costs nothing else — no shift, and the note says so', async ({
