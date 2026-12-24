@@ -698,7 +698,7 @@ type Reply = { status: number; contentType: string; body: string }
 
 /** A group of three answered, and its Undo pressed. `reply` gives each card's reversal: a refusal, `lost` for a request
  *  that gets no answer, or nothing to let it through. */
-async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => Reply | 'lost' | undefined): Promise<Sent[]> {
+async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => Reply | 'lost' | undefined, beforeUndo?: () => Promise<void>): Promise<Sent[]> {
   const sent = await open(page, [...cards, TWO_ROW_ODD_ONE])
   await page.route(/\/group-answer$/, (route) =>
     route.fulfill({
@@ -728,6 +728,7 @@ async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => R
 
   await page.getByRole('button', { name: /Answer all 3 together/i }).click()
   await page.locator('.review-group-confirm').click()
+  await beforeUndo?.()
   await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
   return sent
 }
@@ -741,17 +742,19 @@ const departedReply = (index: number): Reply => ({
 /* The closing words of an aim refusal, worded unlike the server's own: the screen reads them from `data.remedy`, so a
  * copy of the server's words in the screen leaves these on it. */
 const AIM_REMEDY = 'Load the screen afresh and choose that card again.'
+/* The words that point at the screen, in `data.on_screen`, also unlike the server's own. */
+const AIM_ON_SCREEN = 'than the one you are looking at'
 
 /** The server's aim refusal. */
 function aimRefusal(code: 'card_changed' | 'card_not_found', said: string): Reply {
   return {
     status: code === 'card_changed' ? 409 : 404,
     contentType: 'application/json',
-    body: JSON.stringify({ error: { code, message: `${said} Nothing was changed. ${AIM_REMEDY}`, data: { remedy: AIM_REMEDY } } }),
+    body: JSON.stringify({ error: { code, message: `${said} Nothing was changed. ${AIM_REMEDY}`, data: { remedy: AIM_REMEDY, on_screen: AIM_ON_SCREEN } } }),
   }
 }
 
-const changedSaid = (index: number) => `Box 2, Section 1, Card ${index} holds a different card than the one on your screen.`
+const changedSaid = (index: number) => `Box 2, Section 1, Card ${index} holds a different card ${AIM_ON_SCREEN}.`
 /* The server's sentence for a card with no record names the box and no card. */
 const NO_CARD_SAID = 'No card at that place in Box 2.'
 
@@ -786,7 +789,9 @@ test('a group Undo with two refusals puts the row label in front of the one that
   const refusal = page.locator('.review-refusal')
   const departed = departedSentence(2).replace('Nothing was written.', 'Nothing was written for that card.')
   const title = refusal.locator('.bn-notice-title')
-  await expect(title).toContainText(`1 answer was undone. ${departed} ${uniform(3).label}: No card at that place in Box 2.`)
+  /* Both names hold a comma, so a semicolon parts them. */
+  await expect.soft(title).toContainText('Not undone: Ezreal, Dashing; and Ezreal, Dashing.')
+  await expect(title).toContainText(`1 answer was undone. Ezreal, Dashing: ${departed} Ezreal, Dashing: ${uniform(3).label}: No card at that place in Box 2.`)
   await expect(title).toContainText('Nothing was changed for that card.')
   await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
   await expect(title).toContainText('Reload the queue.')
@@ -804,9 +809,10 @@ test('a group Undo goes past a card that changed and a card that was sold, and e
 
   await expect.poll(() => reversals(sent), 'the card behind the refused ones was never tried').toEqual(['/review/2/3/answer'])
   const title = page.locator('.review-refusal .bn-notice-title')
+  await expect.soft(title, 'an Undo points at a screen that shows none of its cards').toContainText('holds a different card now.')
   await expect(title).toContainText('1 answer was undone.')
   await expect(title).toContainText('Nothing was changed for that card.')
-  await expect(title, 'the notice does not name the cards that were not undone').toContainText('Still answered: Alpha and Bravo.')
+  await expect(title, 'the notice does not name the cards that were not undone').toContainText('Not undone: Alpha and Bravo.')
   await expect(title, 'the correction is not offered for the changed card alone').toContainText(
     'If the answer for Alpha is wrong and the card is still in Inventory, search for its name there and correct it.',
   )
@@ -818,13 +824,25 @@ test('a group Undo goes past a card that changed and a card that was sold, and e
 })
 
 test('a group Undo that stops in the middle keeps the cards it can still try, and names every answer that stands', async ({ page }) => {
-  const sent = await undoGroup(page, namedCards(), (index) => {
-    if (index === 1) return aimRefusal('card_changed', changedSaid(1))
-    return index === 2 ? 'lost' : undefined
-  })
+  const icon = page.locator('.review-receipt .review-receipt-icon path')
+  let completed: string | null = null
+  const sent = await undoGroup(
+    page,
+    namedCards(),
+    (index) => {
+      if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+      return index === 2 ? 'lost' : undefined
+    },
+    async () => {
+      completed = await icon.getAttribute('d')
+    },
+  )
+  expect(completed, 'no icon was read off the completed receipt').not.toBeNull()
 
   const title = page.locator('.review-refusal .bn-notice-title')
-  await expect(title, 'the card never tried is not named as answered').toContainText('Still answered: Alpha and Charlie.')
+  await expect(page.locator('.review-receipt.is-stopped')).toBeVisible()
+  await expect.soft(icon, 'a stopped Undo wears the mark of a completed act').not.toHaveAttribute('d', completed!)
+  await expect(title, 'the card never tried is not named as answered').toContainText('Not undone: Alpha and Charlie.')
   await expect(title, 'the card whose request got no answer is not said to be in doubt').toContainText('Bravo may still be answered.')
   await expect(title).toContainText('To undo Bravo and Charlie, press Undo.')
   const receipt = page.locator('.review-receipt.is-stopped')
@@ -832,6 +850,57 @@ test('a group Undo that stops in the middle keeps the cards it can still try, an
   await expect(receipt).toContainText('2 cards')
   await expect(receipt.getByRole('button', { name: 'Undo' })).toBeVisible()
   expect(reversals(sent), 'the walk went on past a request that got no answer').toEqual([])
+})
+
+test('a group Undo that stops with one card left shows that card by its place', async ({ page }) => {
+  await undoGroup(page, namedCards(), (index) => {
+    if (index === 3) return 'lost'
+    return departedReply(index)
+  })
+
+  const receipt = page.locator('.review-receipt.is-stopped')
+  await expect(receipt).toContainText('Undo stopped')
+  await expect(receipt.locator('.review-receipt-label')).toHaveText(uniform(3).label)
+})
+
+/* A listing that is in no export is not a queue that has moved on, so only the server's `data.stale` can say. */
+test('a refused group offers the reload only when a reload can help it', async ({ page }) => {
+  await open(page, [uniform(1), uniform(2)])
+  let stale = true
+  await page.route(/\/group-answer$/, (route) =>
+    route.fulfill({
+      ...DEPARTED,
+      body: JSON.stringify({ error: { code: 'group_entry_refused', message: `Refused while stale is ${stale}.`, data: { stale } } }),
+    }),
+  )
+  await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+  const refusal = page.locator('.review-refusal')
+  const reload = refusal.getByRole('button', { name: /Reload the Queue/ })
+
+  await page.locator('.review-group-confirm').click()
+  await expect(refusal).toContainText('stale is true')
+  await expect(reload).toBeVisible()
+
+  stale = false
+  await page.locator('.review-group-confirm').click()
+  await expect(refusal).toContainText('stale is false')
+  await expect(reload, 'a reload is offered that cannot help').toHaveCount(0)
+})
+
+test('a refusal with no card on screen stands above the panel and covers none of it', async ({ page }) => {
+  await open(page, [uniform(1)])
+  await page.route(/\/review\/2\/1\/answer$/, (route) => route.fulfill(aimRefusal('card_not_found', NO_CARD_SAID)))
+
+  await page.locator('.review-candidate').first().click()
+  const refusal = page.locator('.review-refusal')
+  const panel = page.locator('.review-done')
+  await expect(refusal).toBeVisible()
+  await expect(panel).toBeVisible()
+  await settleAnimations(page)
+
+  const notice = (await refusal.boundingBox())!
+  const under = (await panel.boundingBox())!
+  expect(notice.y + notice.height, 'the refusal lies over the panel').toBeLessThanOrEqual(under.y)
 })
 
 /* One card's Undo refused as another card, or as none: the same lines as a group, with the remedy that its own act has.
@@ -842,7 +911,7 @@ const SINGLE_UNDOS = [
     close: null,
     url: /\/review\/2\/14\/answer$/,
     refused: aimRefusal('card_changed', changedSaid(14)),
-    stands: 'Still answered: Snorlax.',
+    stands: 'Not undone: Snorlax.',
     remedy: 'If that answer is wrong and the card is still in Inventory, search for its name there and correct it.',
   },
   {
@@ -850,7 +919,7 @@ const SINGLE_UNDOS = [
     close: '1',
     url: /\/review\/2\/14\/stand-down$/,
     refused: aimRefusal('card_not_found', NO_CARD_SAID),
-    stands: 'Still closed: Snorlax.',
+    stands: 'Not undone: Snorlax.',
     remedy: 'If the card should come back and is still in Inventory, search for its name there and press Bring Back to Review.',
   },
   {
@@ -858,7 +927,7 @@ const SINGLE_UNDOS = [
     close: '4',
     url: /\/inventory\/2\/14\/retire$/,
     refused: aimRefusal('card_changed', changedSaid(14)),
-    stands: 'Still retired: Snorlax.',
+    stands: 'Not undone: Snorlax.',
     remedy: 'If the card should come back and is still in Inventory, turn off In stock only there, search for its name, and press Bring this card back under Actions.',
   },
 ] as const

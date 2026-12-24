@@ -2760,6 +2760,11 @@ def check_identity_binding(checks: Checks) -> None:
             sentence,
         )
         checks.ok(
+            "the card's run" in sentence and "open Match" in sentence,
+            "and the card's own run and its Match step, where the fetch can ask for this card's set",
+            sentence,
+        )
+        checks.ok(
             Store().read().inventory.cards["60/1"].sku is None,
             "and that refusal wrote nothing onto the card",
         )
@@ -2836,18 +2841,41 @@ def check_identity_binding(checks: Checks) -> None:
                     entry(61, i, candidates=[dict(CANDIDATES[0], sku=sku)])
                 )
         # Before the table holds the rows: every card is refused for its listing, which no reload brings.
-        caught = _refusal_text(
-            lambda: capture_server.do_review_group_answer(
-                {
-                    "answers": [
-                        {"box": 61, "index": i, "sku": f"920{i}", "condition": cond, "cid": cid_at(61, i)}
-                        for i in range(1, 4)
-                    ]
-                }
-            )
+        unlisted = [
+            {"box": 61, "index": i, "sku": f"920{i}", "condition": cond, "cid": cid_at(61, i)}
+            for i in range(1, 4)
+        ]
+        caught = checks.raises(
+            capture_server.BadRequest,
+            lambda: capture_server.do_review_group_answer({"answers": unlisted}),
+            "a group of unlisted cards refuses",
         )
-        code, said = caught or ("", "")
+        code, said = (getattr(caught, "code", ""), str(caught))
         checks.equal(code, "group_entry_refused", "a group of unlisted cards is refused whole")
+        checks.equal(
+            (getattr(caught, "data", None) or {}).get("stale"),
+            False,
+            "and `data.stale` says that a reload cannot help a listing that is in no export",
+        )
+        checks.ok(
+            all(join.said_place(Store().read().inventory, 61, i) in said for i in range(1, 4)),
+            "and each card is named with its box, since a group can span boxes",
+            said,
+        )
+        # A card with no queue entry beside them: that one a reload can help.
+        capture_server.do_capture(capture_payload(61))
+        mixed = checks.raises(
+            capture_server.BadRequest,
+            lambda: capture_server.do_review_group_answer(
+                {"answers": unlisted + [{"box": 61, "index": 4, "sku": "9204", "condition": cond, "cid": cid_at(61, 4)}]}
+            ),
+            "a group of unlisted cards and one that is not queued refuses",
+        )
+        checks.equal(
+            (getattr(mixed, "data", None) or {}).get("stale"),
+            True,
+            "and `data.stale` says that a reload can help where one refusal is not about a listing",
+        )
         checks.equal(
             (said.count("in no export"), said.count("On Review, open Past Runs")),
             (1, 1),

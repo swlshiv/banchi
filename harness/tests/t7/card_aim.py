@@ -604,6 +604,13 @@ def check_aim_answer(checks: Checks) -> None:
             "an aim refusal names its closing words in `data.remedy`, as its sentence ends",
             repr(error),
         )
+        # A screen that shows none of the refused cards swaps these words, so they are words of the sentence.
+        on_screen = (error.get("data") or {}).get("on_screen")
+        checks.ok(
+            bool(on_screen) and on_screen in str(error.get("message", "")),
+            "an aim refusal names its words about the screen in `data.on_screen`, as its sentence says them",
+            repr(error),
+        )
 
 
 def check_aim_stand_down(checks: Checks) -> None:
