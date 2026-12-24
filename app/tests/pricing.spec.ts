@@ -11482,7 +11482,7 @@ for (const [how, saved, press] of [
     })
     const mew = listGroup(page, 'Suggested Changes').getByRole('textbox', { name: 'Price for Mew', exact: true })
     const fresh = page.getByRole('textbox', { name: /^Price for Articuno/ })
-    const file = sendFigures(page).getByRole('button', { name: 'Write the file' })
+    const file = page.getByRole('button', { name: 'Write the file' })
     const offLine = sendFigures(page).getByText('Could not read your new prices, so Send is off.')
     await expect(mew, 'before the save, the suggestion at the old rule').toHaveValue('4.00')
     await expect(fresh).toHaveValue('22.03')
@@ -11491,6 +11491,7 @@ for (const [how, saved, press] of [
     await press(page.getByRole('dialog', { name: 'Pricing rule' }))
     await expect.poll(() => sentPolicy(wire).rule).toBe(saved)
     await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Download' }).click()
 
     await expect(sendByClass(page), 'Send is off while the new figures are being read').toBeDisabled()
     await expect(file, 'the file is off while the new figures are being read').toBeDisabled()
