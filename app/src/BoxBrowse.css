@@ -172,6 +172,8 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* ink-3 is under 4.5:1 on the current box's accent tint in Dark, so its figures step up with the ground. */
+.browse-boxcell[aria-current='true'] :is(.browse-boxcell-meta, .browse-boxcell-count) { color: var(--bn-ink-2); }
 
 /* ---- the walk panel ---- */
 .browse-walk {
