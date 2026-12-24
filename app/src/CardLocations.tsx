@@ -2,7 +2,7 @@ import { count } from './kit/dataRules'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { BoxRecord, SearchCopy, SearchGroup, SectionDetail } from './types'
-import { isDeparted, placeSentence, previewUrl, type Failure } from './server'
+import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure } from './server'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
@@ -65,8 +65,8 @@ export function ReadingAge({ at, className }: { readonly at?: string | null; rea
   )
 }
 
-/** The open orders could not be read: the press that reads them again, and whether it is out. */
-export type OrdersUnread = { readonly busy: boolean; readonly onRetry: () => void }
+/** The open orders could not be read: why, the press that reads them again, and whether it is out. */
+export type OrdersUnread = { readonly failure: Failure; readonly busy: boolean; readonly onRetry: () => void }
 
 /** Who waits for a card: the oldest order's buyer, or its number in mono where it names none, and how many
  *  other buyers wait. The "+1" is its own part, so a cut name never hides it. */
@@ -90,7 +90,7 @@ export function OrdersUnreadNotice({
   compact,
 }: {
   readonly unread: OrdersUnread
-  readonly prices?: (OrdersUnread & { readonly failure: Failure }) | null
+  readonly prices?: OrdersUnread | null
   readonly compact?: boolean
 }) {
   const busy = unread.busy || (prices?.busy ?? false)
@@ -115,7 +115,9 @@ export function OrdersUnreadNotice({
           Try Again
         </Button>
       }
-    />
+    >
+      {storeFaultSentence(unread.failure) ?? (prices ? storeFaultSentence(prices.failure) : null)}
+    </Notice>
   )
 }
 

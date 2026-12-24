@@ -588,25 +588,26 @@ function InventoryWalk({
   /* What the open orders still owe, re-read with every write. A read that fails drops the claims and says so: a
      copy with no mark reads as free to sell. */
   const [wanted, setWanted] = useState<ReadonlyMap<string, CopyClaim>>(NOBODY)
-  const [ordersFailed, setOrdersFailed] = useState(false)
+  const [ordersFailure, setOrdersFailure] = useState<Failure | null>(null)
   const [ordersAsked, setOrdersAsked] = useState(0)
   const [ordersBusy, setOrdersBusy] = useState(false)
   /* The claims a read last drew, for the return read to compare with. Null before one lands and after one fails. */
   const claimsDrawn = useRef<ReadonlyMap<string, CopyClaim> | null>(null)
   useEffect(() => {
     let live = true
-    const settle = (claims: ReadonlyMap<string, CopyClaim>, failed: boolean) => {
-      claimsDrawn.current = failed ? null : claims
+    const settle = (claims: ReadonlyMap<string, CopyClaim>, failed: Failure | null) => {
+      claimsDrawn.current = failed === null ? claims : null
       setWanted(claims)
-      setOrdersFailed(failed)
+      setOrdersFailure(failed)
       setOrdersBusy(false)
     }
     getOrders()
       .then((payload) => {
-        if (live) settle(claimsBySku(payload.orders), false)
+        if (live) settle(claimsBySku(payload.orders), null)
       })
       .catch((err: unknown) => {
-        if (live && describeFailure(err).code !== 'aborted') settle(NOBODY, true)
+        const why = describeFailure(err)
+        if (live && why.code !== 'aborted') settle(NOBODY, why)
       })
     return () => {
       live = false
@@ -630,8 +631,8 @@ function InventoryWalk({
     setOrdersAsked((n) => n + 1)
   }, [])
   const ordersUnread = useMemo(
-    () => (ordersFailed ? { busy: ordersBusy, onRetry: askOrders } : null),
-    [ordersFailed, ordersBusy, askOrders],
+    () => (ordersFailure === null ? null : { failure: ordersFailure, busy: ordersBusy, onRetry: askOrders }),
+    [ordersFailure, ordersBusy, askOrders],
   )
 
   /* Escape closes the retire panel. */

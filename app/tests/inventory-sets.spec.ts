@@ -252,6 +252,24 @@ test.describe('the set view', () => {
     })
   }
 
+  /* A FULL DISK SAYS WHAT TO DO, so its sentence stands in sight, once, on each read of this view. */
+  const diskFull = "The Mac's disk is full. Free some space, then check what was saved and try again."
+  for (const [what, path] of [
+    ['sets', /\/pipeline\/sets$/],
+    ['price', /\/pipeline\/price-now/],
+    ['orders', /\/orders$/],
+  ] as const) {
+    test(`a full disk is named in sight on a failed ${what} read`, async ({ page }) => {
+      await page.route(path, (route) =>
+        route.fulfill({ status: 507, contentType: 'application/json', body: JSON.stringify({ error: { code: 'disk_full', message: diskFull } }) }),
+      )
+      const answered = page.waitForResponse(path)
+      await page.goto(VIEW_ROUTE)
+      await answered
+      await expect(page.getByText(diskFull).filter({ visible: true }), 'the sentence that says what to do').toHaveCount(1)
+    })
+  }
+
   const owedThievul = { status: 200, contentType: 'application/json', body: JSON.stringify(ordersBody(owedByTwo('8937370'))) }
 
   test('a tile for an owed card says Wanted and names who waits', async ({ page }) => {
