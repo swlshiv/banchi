@@ -1250,12 +1250,12 @@ test('a cancel that lands by the download leaves that parcel out of the counts o
  *  `render` writes it. */
 const savedFile = (...orders: string[]) => ['Name,Order ID', ...orders.map((order) => `"Ada","${order}"`), ''].join('\r\n')
 
-/** The screen over `batch`, with both parcel orders in the ledger. The function returned cancels
+/** The screen over `batch`, with its parcel orders in the ledger. The function returned cancels
  *  the orders it is given in every later read of the ledger. */
 async function openParcels(page: Page, batch: ShippingBatch): Promise<(...numbers: string[]) => void> {
   const canceled = new Set<string>()
   const orders = () =>
-    [VALUE_ORDER, WEIGHT_ORDER].map((number) =>
+    batch.rows.filter((one) => one.lane === 'parcel').map(({ order: number }) =>
       orderRow({
         key: `TCGplayer:${number}`,
         number,
@@ -1269,12 +1269,12 @@ async function openParcels(page: Page, batch: ShippingBatch): Promise<(...number
   return (...numbers) => numbers.forEach((number) => canceled.add(number))
 }
 
-/** `held` as the server answers it once it has seen `VALUE_ORDER` canceled. */
-function withoutValueOrder(held: ShippingBatch): ShippingBatch {
+/** `held` as the server answers it once it has seen these parcel orders canceled. */
+function withCanceled(held: ShippingBatch, numbers: string[] = [VALUE_ORDER]): ShippingBatch {
   return {
     ...held,
-    parcel_count: held.parcel_count - 1,
-    rows: held.rows.map((one) => (one.order === VALUE_ORDER ? { ...one, canceled: true } : one)),
+    parcel_count: held.parcel_count - numbers.length,
+    rows: held.rows.map((one) => (numbers.includes(one.order) ? { ...one, canceled: true } : one)),
   }
 }
 
@@ -1288,7 +1288,8 @@ async function download(page: Page, asked: string[]): Promise<void> {
   await expect(page.locator('a.shipping-download[data-busy="true"]')).toHaveCount(0)
 }
 
-const ONE_SINCE = '1 canceled order is in an earlier file. Do not import that file. If you did, remove the order in Pirate Ship.'
+const ONE_SINCE =
+  '1 canceled order is in a file you saved. Do not import any file saved before the cancel. If you did, remove the order in Pirate Ship.'
 const NEW_FILE = `${ONE_SINCE} A new download leaves it out.`
 
 test('an order canceled after the download is still warned on after a file without it is saved', async ({ page }) => {
@@ -1301,7 +1302,7 @@ test('an order canceled after the download is still warned on after a file witho
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        ...withoutValueOrder(held),
+        ...withCanceled(held),
         stamps: { ledger_orders: 2, matched: 1, stamped: 1, unstamped: 0 },
       }),
     })
@@ -1326,7 +1327,7 @@ test('an order canceled after the download is still warned on after a file witho
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ...withoutValueOrder(held), name: 'again.csv' }),
+      body: JSON.stringify({ ...withCanceled(held), name: 'again.csv' }),
     })
   })
   await pickReplacement(page, 'again.csv')
@@ -1344,9 +1345,11 @@ test('a cancel the screen has not read when the next file is saved is warned on 
   const cancel = await openParcels(page, threeKinds())
   const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
   await readExport(page)
+  // Two saved files hold the order, so the words may name no single one.
+  await download(page, asked)
   await download(page, asked)
   const ship = page.locator('.shipping-ship')
-  await expect(ship, 'warned before any cancel').not.toContainText('in an earlier file')
+  await expect(ship, 'warned before any cancel').not.toContainText('Do not import')
 
   cancel(VALUE_ORDER)
   await download(page, await serveFile(page, savedFile(WEIGHT_ORDER)))
@@ -1360,7 +1363,7 @@ test('a cancel the screen has not read when the next file is saved is warned on 
  *  `VALUE_ORDER` canceled. */
 async function reloadAndRead(page: Page, held: ShippingBatch): Promise<void> {
   await page.route(/\/shipping\/batches$/, async (route) => {
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withoutValueOrder(held)) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withCanceled(held)) })
   })
   await page.reload()
   await readExport(page)
@@ -1409,7 +1412,7 @@ test('with a browser storage that throws, the screen works and only the warning 
 
   await expect(ship.locator('.shipping-download-count')).toHaveText('1 order')
   await expect(ship.locator('.shipping-left-out')).toContainText('1 canceled order left out')
-  await expect(ship).not.toContainText('in an earlier file')
+  await expect(ship).not.toContainText('Do not import')
   expect(faults, 'the screen threw').toEqual([])
 })
 
@@ -1445,7 +1448,7 @@ test('with every parcel order canceled after the download, the warning offers no
 
   const ship = page.locator('.shipping-ship')
   await expect(ship).toContainText(
-    '2 canceled orders are in an earlier file. Do not import that file. If you did, remove the orders in Pirate Ship.',
+    '2 canceled orders are in files you saved. Do not import any file saved before the cancel. If you did, remove the orders in Pirate Ship.',
   )
   await expect.soft(ship).not.toContainText('A new download leaves')
 })
@@ -1471,22 +1474,26 @@ test('once the export expires, the warning offers no new download', async ({ pag
 for (const width of [1440, 1024, 820]) {
   test(`a download, and a cancel read in after it, move no card, press or lane at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
-    const plain = threeKinds()
+    // Ten canceled of eleven: a two-digit count, the plural and the new-download sentence.
+    const extra = Array.from({ length: 9 }, (_, at) => `D0000000-00000${at}-00000`)
+    const canceled = [VALUE_ORDER, ...extra]
+    const parcels = [...canceled, WEIGHT_ORDER]
+    const plain = batchOf([...threeKinds().rows, ...extra.map((order) => row({ order }))])
     const held: ShippingBatch = {
       ...plain,
       rows: plain.rows.map((one) => (one.lane === 'parcel' ? { ...one, stamp: 'A1' } : one)),
-      stamps: { ledger_orders: 2, matched: 2, stamped: 2, unstamped: 0 },
+      stamps: { ledger_orders: 11, matched: 11, stamped: 11, unstamped: 0 },
     }
     await openParcels(page, held)
-    const asked = await serveFile(page, savedFile(VALUE_ORDER, WEIGHT_ORDER))
+    const asked = await serveFile(page, savedFile(...parcels))
     await readExport(page)
     await page.route(/\/shipping\/batches\/[^/]+\/stamps$/, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          ...withoutValueOrder(held),
-          stamps: { ledger_orders: 2, matched: 1, stamped: 1, unstamped: 0 },
+          ...withCanceled(held, canceled),
+          stamps: { ledger_orders: 11, matched: 1, stamped: 1, unstamped: 0 },
         }),
       })
     })
@@ -1517,7 +1524,11 @@ for (const width of [1440, 1024, 820]) {
 
     await page.getByRole('button', { name: 'Refill', exact: true }).click()
     await expect(page.locator('.shipping-ship')).toContainText('1 of 1 carry a pick location')
-    await expect.soft(page.locator('.shipping-ship')).toContainText(ONE_SINCE)
+    await expect
+      .soft(page.locator('.shipping-ship'))
+      .toContainText(
+        '10 canceled orders are in files you saved. Do not import any file saved before the cancel. If you did, remove the orders in Pirate Ship. A new download leaves them out.',
+      )
 
     expect(moved(atRead, await boxes()), 'moved by the cancel read in').toEqual([])
   })

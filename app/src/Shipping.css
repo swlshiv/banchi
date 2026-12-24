@@ -399,11 +399,8 @@
 .shipping-refusal { min-block-size: 4lh; }
 .shipping-since { container-type: inline-size; container-name: shipping-since; }
 .shipping-since-room { min-block-size: 2lh; }
-@container shipping-since (max-width: 539px) {
+@container shipping-since (max-width: 439px) {
   .shipping-since-room { min-block-size: 3lh; }
-}
-@container shipping-since (max-width: 379px) {
-  .shipping-since-room { min-block-size: 4lh; }
 }
 
 /* Download is off on a device that is not the Mac: the reason is the line directly under the button. */
