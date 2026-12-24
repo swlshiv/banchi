@@ -9185,8 +9185,12 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
 
     def weak_then_better(cid, _params, round_no):
         if round_no > 1:
-            return _named("Charizard")
-        return _named("Pikachu", confidence="low" if cid == weak else "high")
+            return _succeeded(_message(text=json.dumps(DUNSPARCE_PAYLOAD)))  # in the export: it matches
+        return _named("Pikachu", confidence="low" if cid == weak else "high")  # in no SV09 export: queued
+
+    def joined_as() -> tuple:
+        counts = runs.latest().manifest.get("counts") or {}
+        return counts.get("skus"), counts.get("queued_main")
 
     with isolated_home(), _stand_in_portal():
         _capture_cards(2, set_hint="SV09")
@@ -9208,14 +9212,19 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
         checks.equal((_name_at("3/1"), _name_at("3/2")), ("Pikachu", "Pikachu"), f"{label}: and stay saved after it")
         checks.equal(_claimed_keys(), ["3/1"], f"{label}: only the weak card is held")
         checks.ok(not runs.latest().collected, f"{label}: the run stays open")
-        checks.equal(runs.latest().manifest.get("joined"), True, f"{label}: what is saved is matched")
+        entry = Store().read().review.entries.get("3/2")
+        checks.ok(entry is not None, f"{label}: what is saved is matched, and the card with no match is queued")
+        summary = pipeline_routes._summary(Path(runs.latest().directory))
+        checks.equal(
+            (summary.get("counts") or {}).get("cards_out"), 1, f"{label}: the run still counts the card that is out"
+        )
         outcome = _resume(client)
         checks.equal(
             (outcome, len(client.messages.batches.sent), _name_at("3/1"), _claimed_keys(), runs.latest().collected),
-            (0, 2, "Charizard", [], True),
+            (0, 2, "Dunsparce", [], True),
             f"{label}: a resume lands the second answer over the first and sends nothing",
         )
-        checks.equal(runs.latest().manifest.get("joined"), True, f"{label}: the finished run is matched (control)")
+        checks.equal(joined_as(), (1, 1), f"{label}: and the match is made again, over the second answer")
 
 
 def _create_errors():
@@ -9494,7 +9503,12 @@ def check_paid_killed_during_a_send_asks_first(checks: Checks) -> None:
                 repr(summary().get("unconfirmed")),
             )
             words = _reshoot_refusal(int(unsure[0][-1]))
-            checks.ok("console" in words.lower(), f"{label}: a re-shoot's refusal names the console first", words)
+            lower = words.lower()
+            checks.ok(
+                "console" in lower and lower.find("console") < lower.find("release"),
+                f"{label}: a re-shoot's refusal names the console before the release",
+                words,
+            )
             said: list = []
             _press_box(client, said=said, extra=("--run-dir", str(run_dir.directory)))
             checks.equal(len(client.messages.batches.sent), part, f"{label}: a resume does not send it again unasked")
@@ -9601,9 +9615,10 @@ def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Check
             _end_uncollected(other)
             words = _reshoot_refusal(1)
             checks.ok("release the claim" in words, f"{label}: a re-shoot names the release (control)", words)
+            lower = words.lower()
             checks.equal(
-                "console" in words.lower(), lose,
-                f"{label}: the refusal names the console only where a send may be billed: {words}",
+                "console" in lower and lower.find("console") < lower.find("release the claim"), lose,
+                f"{label}: the refusal names the console, before the release, only where a send may be billed: {words}",
             )
 
 
