@@ -676,11 +676,15 @@ test('a held photo refused for its claim names the reload way out, in the halt a
   wire.release()
   await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
   await expect(page.locator('.capture-halt-text'), 'the halt names no way out').toContainText('Reload the page')
+  await expect(page.getByRole('button', { name: 'Retry saving' }), 'a send that cannot work is offered').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Reload Page' }), 'the way out has no press').toBeVisible()
+  await expect(page.locator('p.capture-quiet:has(+ .capture-section-cell)'), 'the line under Section repeats Setup').toHaveCount(0)
   await expect(page.getByText('A photo cannot be sent. Read the notice above.').first()).toBeAttached()
   await expect(page.locator('.capture-section-note'), 'the note about the S asks for a send that cannot work').toContainText('cannot be sent')
   await expect(page.getByText(/press Retry saving/i), 'a photo that cannot be sent is told to be sent again').toHaveCount(0)
   await page.getByRole('button', { name: /^Resume captures/ }).click()
   await expect(unsaved(page), 'Resume took the way out off the screen').toContainText('Reload the page')
+  await expect(unsaved(page).getByRole('button', { name: 'Reload Page' })).toBeVisible()
   await expect(page.getByText(/press Retry saving/i)).toHaveCount(0)
   let asked = ''
   page.once('dialog', (dialog) => {

@@ -2597,6 +2597,7 @@ test('a motion fire that finds the pick gone takes no photo, and the viewfinder 
   const posts = capturePosts(page)
   await feed(page, CARD)
   await expect(page.locator('.capture-stage-warn'), 'the card passed with no word').toContainText('1 card passed')
+  await expect(page.locator('.capture-stage-warn'), 'the frame shows through the warning').toHaveCSS('background-color', /^rgb\(/)
   expect(posts).toEqual([])
 })
 
@@ -2677,6 +2678,16 @@ test('a spacing then a failed box read: the Section row names the picked section
   await captureLands(page, posts)
   expect(posts[1]).toMatchObject({ section: '6r', layout_token: 'tok2' })
   await expect(sectionRow(page)).toContainText('next card 13')
+  const again = page.getByRole('button', { name: 'Ask Again' })
+  await expect(again, 'an unread box offers no way to ask for it').toBeVisible()
+  await expect(sectionRow(page)).toContainText('Box not read yet')
+  const unread = await place(page, '.capture-section-slot')
+  await again.click()
+  await expect.poll(() => reads.length, { message: 'Ask Again read nothing' }).toBe(2)
+  await reads[1]!()
+  await expect(again).toHaveCount(0)
+  await expect(sectionRow(page)).not.toContainText('Box not read yet')
+  expect((await place(page, '.capture-section-slot')).height, 'the row changed height').toBe(unread.height)
 })
 
 for (const [press, move] of [
@@ -2712,6 +2723,22 @@ for (const [press, move] of [
     })
   }
 }
+
+test('[ with the Section list open while the box list lags the pick asks for the box itself', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  const posts = capturePosts(page)
+  const reads = wire.holdReads()
+  wire.respaceOnCapture()
+  await captureLands(page, posts)
+  await expect.poll(() => reads.length).toBe(1)
+  await sectionRow(page).click()
+  await expect(page.locator('.capture-opt').first()).toBeVisible()
+  await page.keyboard.press('[')
+  await expect.poll(() => reads.length, { message: 'the press asked for no read' }).toBe(2)
+  await reads[1]!()
+  await expect(sectionRow(page), 'the line stays once the box is read').not.toContainText('Box not read yet')
+})
 
 /* ---- a card pressed behind an S that started no section ---- */
 
@@ -2756,6 +2783,10 @@ test('an S with no answer and a card behind it, in a section of twelve cards: th
   await expect(stageWarn(page)).toContainText('Do what the note under Section says')
   await expect(stageWarn(page), 'an S that may have written is asked for again').not.toContainText('Press S again first')
   expect(posts, 'the card behind the S was sent').toHaveLength(1)
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await page.keyboard.press('[')
+  await expect(page.getByText('Start a new section?'), 'the question never comes back once the S has landed').toBeVisible()
 })
 
 test('a card behind a refused S is told to wait for S, and lands in the new section after it', async ({ page }) => {
@@ -2794,6 +2825,100 @@ test('a motion card behind the dropped-S note is photographed once, and the note
   await expect.poll(() => wire.opens.length).toBe(1)
   await afterPaint(page)
   expect(posts, 'the card was saved twice').toHaveLength(2)
+})
+
+for (const how of ['refused', 'unanswered'] as const) {
+  test(`a second S that is ${how} still asks for the card behind the first one after S`, async ({ page }) => {
+    await open(page, { spans: sectionsHolding([5, 5, 3]) })
+    const posts = capturePosts(page)
+    const first = await failS(page, 'refused')
+    await page.keyboard.press('c')
+    await first()
+    await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
+    const second = await failS(page, how)
+    await second()
+    if (how === 'unanswered') await expect(sectionNoteLine(page)).toContainText('The store did not confirm the new section')
+    await expect(sectionNoteLine(page), 'the second S forgot the card').toContainText('The next card was not saved')
+    await expect(stageWarn(page), 'the line under the camera forgot the order').toContainText(
+      how === 'refused' ? 'Press S again first' : 'Do what the note under Section says',
+    )
+    expect(posts).toEqual([])
+  })
+}
+
+test('two cards behind one refused S are both counted by the note and the viewfinder', async ({ page }) => {
+  await open(page, { spans: sectionsHolding([5, 5, 3]) })
+  await motionOn(page)
+  const posts = capturePosts(page)
+  const release = await failS(page, 'refused')
+  // The first card is photographed and waits on the S, so the second is declined while that save is out.
+  await feed(page, CARD)
+  await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
+  await feed(page, CARD - 40)
+  await expect(page.locator('.capture-motion-hud')).toContainText('dropped 1')
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('2 cards were not saved. Press S, then capture those cards.')
+  await expect(stageWarn(page)).toContainText('2 cards passed and were not saved. Set them aside. Press S again first')
+  expect(posts).toEqual([])
+})
+
+test('motion cards declined before an S, behind it and after it failed are told apart', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const release = await holdRoute(page, /\/capture$/)
+  const posts = capturePosts(page)
+  const hud = page.locator('.capture-motion-hud')
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await feed(page, CARD - 40)
+  await expect(hud).toContainText('dropped 1')
+  await page.route(/\/boxes\/5\/sections/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'store_busy', message: 'The store is busy. Try again.' } }),
+    }),
+  )
+  await page.keyboard.press('s')
+  await feed(page, CARD - 80)
+  await expect(hud).toContainText('dropped 2')
+  await expect(stageWarn(page)).toContainText('wait for the new section to save')
+  release()
+  await expect(sectionNoteLine(page)).toContainText('The next card was not saved. Press S, then capture that card.')
+  await expect(stageWarn(page), 'both cards are asked for on one side of the divider').toContainText(
+    '1 of them passed before S. Feed that one first, then press S again and feed the rest.',
+  )
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  // A fire declined after the failed S is behind the divider too.
+  await storePick(page, { token: 'tok-old' })
+  await feed(page, CARD)
+  await expect(stageWarn(page)).toContainText('3 cards passed')
+  await expect(sectionNoteLine(page), 'a card declined after the failed S is not counted behind it').toContainText(
+    '2 cards were not saved',
+  )
+  expect(posts).toHaveLength(1)
+})
+
+test('a second S refused because the section moved stops for the card behind the first one', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  const release = await failS(page, 'refused')
+  await page.keyboard.press('c')
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
+  await page.route(/\/boxes\/5\/sections/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'section_gone', message: 'That section is gone. Read the box again.' } }),
+    }),
+  )
+  await page.keyboard.press('s')
+  await expect(halted(page), 'S can be pressed for ever against a section that is gone').toBeVisible()
+  await expect(sectionNoteLine(page)).toContainText(
+    'No section was started, and the next card was not saved. Choose a section, press S, then capture that card.',
+  )
 })
 
 /* ---- the server went down before the first capture ---- */
