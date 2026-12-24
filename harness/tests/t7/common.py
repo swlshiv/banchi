@@ -895,6 +895,19 @@ def request(port, method, path, *, origin=None, payload=None, extra_headers=None
         return int(refused.code), refused.read(), dict(refused.headers)
 
 
+@contextmanager
+def _home_and_server():
+    """One store and one live handler on a loopback port, for one check. Both go on the way out."""
+    with isolated_home() as home:
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        _spawn_server(httpd)
+        try:
+            yield home, httpd.server_address[1]
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+
 # Documentation addresses: this Mac on the home network, and another device on it.
 MAC_ADDRESSES = ("192.0.2.10", "2001:db8::10")
 OTHER_DEVICE = "192.0.2.50"

@@ -19,14 +19,12 @@ import ast
 import base64
 import json
 
-from contextlib import contextmanager
 from pathlib import Path
 
 from harness.tests import Checks
 from harness.tests.t7.common import (
     CANDIDATES,
-    QuietHandler,
-    _spawn_server,
+    _home_and_server,
     answers,
     back_of,
     capture_payload,
@@ -108,19 +106,6 @@ def _capture(checks: Checks, box: int, count: int) -> None:
         all(cid_at(box, index) != NO_CARD_CID for index in range(1, count + 1)),
         f"the fixture captures {count} card(s) into box {box}, each holding a cid",
     )
-
-
-@contextmanager
-def _home_and_server():
-    """One store and one live handler on a loopback port, for one check. Both go on the way out."""
-    with isolated_home() as home:
-        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
-        _spawn_server(httpd)
-        try:
-            yield home, httpd.server_address[1]
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
 
 
 def _refused(checks: Checks, home: Path, port: int, verb: str, path: str, payload, expect, label: str) -> None:

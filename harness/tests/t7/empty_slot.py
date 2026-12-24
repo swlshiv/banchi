@@ -514,6 +514,35 @@ def check_dark_strong_stays_captured(checks: Checks) -> None:
         checks.equal(_retired("7/1"), [], "and no retired event is written")
 
 
+def check_two_saved_pictures_of_one_shot(checks: Checks) -> None:
+    """The import of saved pictures over a camera that stood still: two files, the same bytes, no
+    card for either yet. Kept here for `_caps` and `_press`, the folder press this group drives."""
+    from store.session import Store
+
+    checks.note("")
+    checks.note("THE SAME PICTURE TWICE — identify over saved pictures")
+    with isolated_home() as home:
+        caps = _caps(Path(home) / "caps", 7, {1: CARD, 2: CARD})
+        checks.equal(
+            (caps / "7-001.jpg").read_bytes(), (caps / "7-002.jpg").read_bytes(),
+            "the two saved pictures are the same bytes (fixture)",
+        )
+        try:
+            _code, lines = _press(caps, reader=_reader({}, []))
+        except Exception as exc:  # noqa: BLE001 — raising IS the failure under test
+            checks.ok(False, "the press over them finishes", f"raised {type(exc).__name__}: {exc}")
+            return
+        checks.ok(True, "the press over them finishes")
+        cards = Store().read().inventory.cards
+        checks.equal(sorted(card.key for card in cards.values()), ["7/1"], "one card is made of the two pictures")
+        said = " ".join(lines).lower()
+        checks.ok("same picture" in said or "same photo" in said, "and the press says so", repr(lines))
+        checks.ok(
+            not any(word in said for word in ("unique", "constraint", "cards.cid")),
+            "and no word of the database's reaches the person", repr(lines),
+        )
+
+
 def check_bright_photograph_is_not_empty(checks: Checks) -> None:
     checks.note("")
     checks.note("BRIGHT — a bright photograph is never an empty slot, and never retired")
@@ -1210,6 +1239,7 @@ CHECKS = (
     check_dry_run_quote_leaves_the_empty_slot_out,
     check_dark_weak_retires_captured_card,
     check_dark_strong_stays_captured,
+    check_two_saved_pictures_of_one_shot,
     check_bright_photograph_is_not_empty,
     check_dark_without_score_stays_in_main,
     check_identified_or_sold_card_is_not_retired,

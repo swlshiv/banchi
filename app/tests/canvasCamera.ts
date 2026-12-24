@@ -45,3 +45,17 @@ export async function linesSaying(page: Page, words: RegExp): Promise<number> {
   const text = await page.evaluate(() => document.body.innerText)
   return text.split('\n').filter((line) => words.test(line)).length
 }
+
+/** `POST /capture`'s reply to a picture the store already holds (a camera that stands still hands the
+ *  same bytes over twice). Nothing was written. `server/capture_server.py` answers it. */
+export const SAME_PICTURE = {
+  status: 409,
+  code: 'same_picture',
+  message: 'This is the same picture as the card at S key, Section 1, Card 1, so no second card was made.',
+}
+
+/** What the screen says of it: the picture is the same, and the camera may have stopped. */
+export const SAME_PICTURE_SAID = [/same (picture|photo)/i, /camera[^.]{0,40}(stopped|stalled|froze|frozen|asleep|stuck)/i]
+
+/** What it never says: nothing is held, so nothing is unsaved, and no machine words. */
+export const SAME_PICTURE_NEVER = /not saved|retry saving|unique|constraint|something went wrong|inside the server/i
