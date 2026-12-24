@@ -328,7 +328,7 @@ class _HistoryHost:
     triples, each raised for the first request of that one range only. `lookup` answers the
     catalog's own requests, an error to raise or a body to return, in place of the one group held
     in memory. Every request advances the synthetic clock by `latency`; `Market`'s own courtesy
-    waits advance it too."""
+    waits advance it too. `lookup` may also be a function of the URL."""
 
     def __init__(self, skus, *, offline=(), broken=(), sales=(), blocked=range(0), latency=0.1, drop=(),
                  lookup=None):
@@ -347,6 +347,8 @@ class _HistoryHost:
 
     def request(self, url, **_kwargs):
         if self.lookup is not None and "/price/history/" not in url:
+            if callable(self.lookup):
+                return self.lookup(url)
             if isinstance(self.lookup, BaseException):
                 raise self.lookup
             return self.lookup
@@ -796,6 +798,90 @@ def _stale_list_arm() -> None:
     ok("S1" in read and code == 0,
        "CONTROL: a name the saved list resolves is read, and the pass ends ok",
        (code, read, said))
+
+
+def _newer_set_arm() -> None:
+    """A sold card a card record covers, met by a lost set-list lookup, is not a card the catalog
+    lacks: the pass says the lookup got no answer, ends failed and sends nothing to Review."""
+    print("\n-- pipeline/pricearchive.py: a lost lookup for a sold card a record covers --")
+
+    def _listing(results):
+        return json.dumps({"results": results}).encode("utf-8")
+
+    def _night(*, card_set, card_name, ledger_name, groups, number="1/100"):
+        """One pass over the sold card C1, with no archived productId, and a saved set list
+        holding `Origins` and older than its life. `groups` answers the refresh of that list, or
+        is raised by it: `(exit code, said, SKUs read, cards waiting in Review)`."""
+        with isolated_home():
+            host = _HistoryHost(["C1"], sales=["C1"])
+            product = {"productId": host.pid_of["C1"], "name": "Card C1",
+                       "extendedData": [{"name": "Number", "value": "1/100"}]}
+
+            def lookup(url):
+                if url.endswith("/products"):
+                    return _listing([product])
+                if isinstance(groups, BaseException):
+                    raise groups
+                return _listing([{"name": name, "groupId": 1} for name in groups])
+
+            host.lookup = lookup
+            with Store().write() as snapshot:
+                snapshot.inventory.cards["1/1"] = Card(
+                    box=1, index=1, sku="C1", name=card_name, number=number, set_name=card_set,
+                    game="riftbound", condition="Near Mint", state="identified",
+                    photo="/photos/c1.jpg",
+                )
+                snapshot.ledger.orders["tcg:C1"] = OrderRecord(
+                    source="tcgplayer", number="C1", status="Open",
+                    lines=[OrderLine(sku="C1", quantity=1, unit_price="5.00", name=ledger_name)],
+                )
+            cache = cmd_pricearchive.market_cache_dir() / "tcgcsv"
+            (cache / "89" / "1").mkdir(parents=True, exist_ok=True)
+            for path, results in (
+                (cache / "categories.json", [{"name": RIFTBOUND_LINE, "categoryId": 89}]),
+                (cache / "89" / "groups.json", [{"name": "Origins", "groupId": 1}]),
+                (cache / "89" / "1" / "products.json", [product]),
+            ):
+                path.write_text(json.dumps({"fetched_at": 0, "payload": {"results": results}}))
+            with host.live():
+                code, said = _sweep_write()
+            after = Store().read()
+            read = {b.sku for b in after.archive.entries.values()}
+            waiting = len(after.review.entries)
+        return code, said, read, waiting
+
+    def _sold(set_name, name, number="1/100"):
+        return f"{RIFTBOUND_LINE} - {set_name}: {name} - #{number} - Near Mint"
+
+    newer = {"card_set": "Newer Set", "card_name": "Card C1", "ledger_name": "junk"}
+    # The card's own set is in the saved list and no product is this card, so only the ledger
+    # row's set, the newer one, is behind the lost lookup.
+    fallback = {"card_set": "Origins", "card_name": "Misread", "number": "9/100",
+                "ledger_name": _sold("Newer Set", "Misread", "9/100")}
+    for what, card in (("its own set is newer than the saved list", newer),
+                       ("its ledger row's lookup is lost", fallback)):
+        for label, error in (("no connection", net.Offline("no connection")),
+                             ("HTTP 503", price_refusals.net_error(503))):
+            code, said, _read, waiting = _night(groups=error, **card)
+            why = f"a sold card, {what} ({label})"
+            ok(pricehistory.lost_call(said),
+               f"{why}: the report says the lookup got no answer", said)
+            ok("has not published" not in said,
+               f"{why}: the report does not call it a set the mirror lacks", said)
+            ok(waiting == 0, f"{why}: it is not sent to Review", (waiting, said))
+            ok(code == 1, f"{why}: the pass ends as failed", (code, said))
+        code, said, _read, waiting = _night(groups=["Origins"], **card)
+        ok((code, waiting) == (0, 1) and not pricehistory.lost_call(said),
+           f"CONTROL: a sold card, {what}, and a new list that lacks the set: it goes to "
+           "Review and the pass ends ok", (code, waiting, said))
+
+    code, said, read, waiting = _night(
+        groups=net.Offline("no connection"), card_set="Origins", card_name="Card C1",
+        ledger_name=_sold("Newer Set", "Card C1"),
+    )
+    ok("C1" in read and (code, waiting) == (0, 0),
+       "CONTROL: a card record that reads by itself is read, and its ledger row's lost lookup "
+       "does not fail the pass", (code, waiting, read, said))
 
 
 def _pace_arm() -> None:
@@ -2525,6 +2611,7 @@ def main() -> int:
         _outage_arm()
         _store_fault_arm()
         _stale_list_arm()
+        _newer_set_arm()
         _pace_arm()
 
         # ------------------- price_history_summary: Holdings' stored read (D219, amended)
