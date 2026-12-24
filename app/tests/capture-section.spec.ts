@@ -2741,6 +2741,7 @@ test('[ with the Section list open while the box list lags the pick asks for the
   await reads[0]!(true)
   await expect(page.getByRole('button', { name: 'Ask Again' })).toBeVisible()
   // The mouse, not the row's own click: whatever is drawn over the middle takes the press, as under a finger.
+  await sectionRow(page).scrollIntoViewIfNeeded()
   const row = (await sectionRow(page).boundingBox())!
   await page.mouse.click(row.x + row.width / 2, row.y + row.height / 2)
   await expect(page.locator('.capture-opt').first(), 'the middle of the row does not open the list').toBeVisible()
