@@ -2964,6 +2964,10 @@ export type RunSummary = {
   path: string
   /** Every card in the run was retired as an empty slot: the run is finished, and has no join, file or compare. */
   nothing_to_join?: boolean
+  /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
+  unconfirmed?: number
+  /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
+  may_be_billed?: number
   created_at?: string | null
   updated_at?: string | null
   capture_dir?: string | null
@@ -3211,6 +3215,8 @@ export type SubmissionClaim = {
   sample: string[]
   capture_dir: string | null
   holder_alive: boolean
+  /** True where no send of these cards was taken, so a release buys nothing twice. Absent reads false. */
+  nothing_bought?: boolean
 }
 
 /** THE FREE COUNT THAT COMES BEFORE THE CONTROL THAT FIRES, which is `BoxPhotoPlan`'s shape
