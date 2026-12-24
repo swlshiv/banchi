@@ -1824,10 +1824,11 @@ price-refresh:
 price-refresh-agent:
 	@python3 scripts/price-refresh-daily.py --agent $(ARGS)
 
-# THE ONE-TIME BACKUP (DEBT67): photos/, captures/ and a SQLite snapshot of the store copied to the iCloud
-# Drive folder `Banchi backup`, never deleting or overwriting there. `backup` runs one copy now over THIS
-# checkout's store; ARGS=--verify checks the copy read-only. `backup-agent` installs the launchd job
-# (owner's Mac, main tree only; the owner has not installed it), ARGS=--remove removes it.
+# THE ONE-TIME BACKUP (DEBT67): photos/, captures/, a SQLite snapshot of the store, and the typed prices,
+# codes, send receipts, markdowns and runs copied to the iCloud Drive folder `Banchi backup`. A changed
+# answer keeps its earlier copy under `earlier/<date>/`. `backup` runs one copy now over THIS checkout's
+# store; ARGS=--verify checks the copy read-only. `backup-agent` installs the launchd job (owner's Mac,
+# main tree only; the owner has not installed it), ARGS=--remove removes it.
 # `BANCHI_BACKUP_DEST` overrides the folder; its parent must exist. Nothing is ever deleted there.
 backup:
 	@$(PYTHON) scripts/backup-daily.py $(ARGS)

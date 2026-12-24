@@ -90,6 +90,10 @@ TCGCSV_TTL_SECONDS = 3600.0
 # The app re-asks a pending photo for about 31 s, and the retry must land inside that.
 FETCH_RETRY_SECONDS = 20.0
 
+# How long a set whose product list answered "not found" is left alone. Only a real 404: an
+# outage or a dropped read says nothing about the set, and is asked again.
+GONE_SET_SECONDS = 24 * 3600.0
+
 VENDOR_ROOT = Path(__file__).resolve().parent.parent / "vendor" / "pokemon-tcg-data"
 
 POKEMON_KEY = "pokemon"
@@ -335,6 +339,8 @@ class StockImages:
         # above. A failure never writes `_cache`: a cold pair stays cold (so `group_pending`
         # stays True) and a stale pair keeps its last good index.
         self._failed_at: Dict[Tuple[str, str], float] = {}
+        # `products list slug -> when it last answered 404`, read and written under `_market_lock`.
+        self._gone_at: Dict[str, float] = {}
         self._lock = threading.Lock()
         # `Market` (`pipeline/pricehistory.py`) documents no thread safety of its own —
         # `_memory` and `_indexes` are plain dicts. `warm()` starts one daemon thread PER
@@ -347,6 +353,38 @@ class StockImages:
         # `_pending` (never retried). Background work only, never the request thread `warm`
         # itself never blocks — serializing it here costs nothing `url_for` can feel.
         self._market_lock = threading.Lock()
+
+    def _products(self, category_id: int, group_id: int) -> Dict:
+        """One set's product list, the one read both walks here make. The caller holds
+        `_market_lock`.
+
+        A SET THE CATALOGUE NO LONGER KNOWS IS LEFT ALONE FOR `GONE_SET_SECONDS` and its saved
+        list is used. With none saved it raises `Unreachable`, as any failed read does, and
+        asks nothing.
+        """
+        # SAME SLUG `pipeline/pricehistory.py:Market.products` ALREADY USES for this exact URL
+        # (D301) — the archive sweep's own disk cache (`cli/cmd_pricearchive.py`) already
+        # answers this on the owner's Mac, so this reads that primitive rather than warming a
+        # second, private copy of it.
+        slug = f"tcgcsv/{category_id}/{group_id}/products"
+        gone_at = self._gone_at.get(slug)
+        if gone_at is not None and time.time() - gone_at < GONE_SET_SECONDS:
+            saved = self._market.saved(slug)
+            if saved is None:
+                raise Unreachable(f"The price service has no product list for set {group_id}.")
+            return saved
+        try:
+            return self._market.get(
+                f"{CATALOG_HOST}/tcgplayer/{category_id}/{group_id}/products", slug, self._ttl
+            )
+        except Unreachable as exc:
+            if getattr(exc.__cause__, "status", None) != 404:
+                raise
+            self._gone_at[slug] = time.time()
+            saved = self._market.saved(slug)
+            if saved is None:
+                raise
+            return saved
 
     def _fetch_tcgcsv(self, game: str, set_name: str) -> Optional[_ImageIndex]:
         """The blocking walk: category, group, products. Called ONLY from a background
@@ -364,16 +402,7 @@ class StockImages:
                 product_line = str(game_registry.get(game)["product_line"])
                 category_id = self._market.category_id(product_line)
                 group_id = self._market.group_id(category_id, set_name)
-                # SAME SLUG `pipeline/pricehistory.py:Market.products` ALREADY USES for
-                # this exact URL (D301) — the archive sweep's own disk
-                # cache (`cli/cmd_pricearchive.py`) already answers this on the owner's
-                # Mac, so this reads that primitive rather than warming a second, private
-                # copy of it.
-                payload = self._market.get(
-                    f"{CATALOG_HOST}/tcgplayer/{category_id}/{group_id}/products",
-                    f"tcgcsv/{category_id}/{group_id}/products",
-                    self._ttl,
-                )
+                payload = self._products(category_id, group_id)
         except (Unreachable, Blocked):
             return None
         except (PriceHistoryError, KeyError):
@@ -753,11 +782,7 @@ class StockImages:
             with self._market_lock:
                 category_id = self._market.category_id(str(game_registry.get(game)["product_line"]))
                 gid = group_id if group_id is not None else self._market.group_id(category_id, set_name)
-                payload = self._market.get(
-                    f"{CATALOG_HOST}/tcgplayer/{category_id}/{gid}/products",
-                    f"tcgcsv/{category_id}/{gid}/products",
-                    self._ttl,
-                )
+                payload = self._products(category_id, gid)
         except (PriceHistoryError, KeyError):
             return None
         numbered: List[CatalogProduct] = []
