@@ -287,7 +287,7 @@ function card(input: {
 /** Whatever `GET /inventory` is answering with for one test — the default five, or a map a
  *  jump test hands in. Loose in its keys so a second box can be added without the default map's
  *  key union closing the door on it. */
-type Cards = Record<string, ReturnType<typeof card> & { moved_to?: string | null }>
+type Cards = Record<string, ReturnType<typeof card> & { moved_to?: string | null; stands_at?: string | null }>
 
 /* The fixture's cards carry no `cid` (`card()` leaves the key off), and `cardAim` sends the empty
    string for a card with none, so a position write in this file names such a card as ''. The
@@ -5219,6 +5219,80 @@ test('a moved card names the box it went to, by name', async ({ page }) => {
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
   await expect(page.locator('.browse-absent')).toContainText('This card moved to ME01 commons.')
+})
+
+test('a card moved twice names the box it stands in now, not the first one it went to', async ({ page }) => {
+  const twice = {
+    ...CARDS,
+    '2/4': {
+      ...card({
+        index: 4, state: 'identified', name: 'Eiscue', sku: '8937371', section: 1, sectionStart: 1,
+        sectionEnd: 3, cid: `moved:${'ab'.repeat(32)}`,
+      }),
+      moved_to: '7/1',
+      stands_at: '9/1',
+    },
+  } as Cards
+  const [only] = BOXES.boxes
+  const boxes = {
+    boxes: [only, { ...only, box: 7, name: 'Staging shelf' }, { ...only, box: 9, name: 'Vault shelf' }],
+  }
+  await open(page, boxes, { ...STORE, cards: twice })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  await expect(page.locator('.browse-absent')).toContainText('This card moved to Vault shelf.')
+})
+
+test('a moved card’s old place draws no On Hand figure', async ({ page }) => {
+  const gone = `moved:${'ab'.repeat(32)}`
+  const cards: Cards = {
+    ...CARDS,
+    '2/4': {
+      ...card({ index: 4, state: 'moved', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3, cid: gone }),
+      moved_to: null,
+    },
+  }
+  const store: Store = { cards, search: (query) => searchAnswer(query, cards) }
+  await open(page, BOXES, store, () => PRICING, SALE, {
+    settle: '.browse-hero-side:not([data-pending])',
+    route: `/#/inventory?box=2&card=${gone}`,
+  })
+  await expect(page.locator('.browse-absent'), 'the old place is the one drawn').toContainText('deleted afterwards')
+  await expect(page.locator('.browse-hero-name')).toContainText('Thievul')
+  await expect(page.locator('.browse-hero-lead[data-pending]')).toHaveCount(0)
+  await expect(page.locator('.browse-hero-lead').filter({ hasText: 'On Hand' })).toHaveCount(0)
+})
+
+test('a delete refused over a move offers Undo Move, which sends that move’s undo', async ({ page }) => {
+  await open(page)
+  await page.route(/\/inventory\/2\/3\/remove$/, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: {
+          code: 'renumber_blocked',
+          message: 'A moved card above it keeps its old place on record. Press Undo Move to undo that move first.',
+          data: { undo_move: { box: 2, index: 6, cid: 'moved:six' } },
+        },
+      },
+    }),
+  )
+  const moveUndos: unknown[] = []
+  await page.route(/\/inventory\/2\/6\/move$/, (route) => {
+    moveUndos.push(route.request().postDataJSON())
+    return route.fulfill({ json: {} })
+  })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
+  await openCardOps(page)
+  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await page.getByRole('button', { name: 'Delete this card' }).click()
+
+  const undoMove = page.getByRole('button', { name: 'Undo Move' })
+  await expect(undoMove, 'the refusal offers the press it names').toBeVisible()
+  await undoMove.click()
+  await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:six' }])
+  await expect(page.locator('.bn-toast')).toContainText('Move undone')
 })
 
 test('a listing hold is named on the delete panel rather than discovered by pressing it', async ({
