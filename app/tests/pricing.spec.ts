@@ -7149,10 +7149,17 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
     listing,
     copies_out: 5,
   }
+  /* TWO ORDERS OPEN A LIST over the rows. One buyer's name is longer than its line, and the two
+   * copy figures differ in width. */
+  const longBuyer = 'Maximiliana Featherstonehaugh-Worthington of the Northern Birchwood Orchard Society'
+  const twice = [
+    { key: 'TCGplayer:ORDER-2', buyer: 'Bo Li', names: ['Some'], copies: 1 },
+    { key: 'TCGplayer:ORDER-3', buyer: longBuyer, names: ['Some'], copies: 12 },
+  ]
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, {
     worklist: {
-      runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 5 }],
+      runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 6 }],
       skus: [
         /* five drawn, two sold, one live: three on hand, two can go */
         row('Mixed', '1001', { copies: 5, add_to_quantity: 2, committed: 1 }, 3),
@@ -7160,6 +7167,7 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
         row('Allout', '1003', { copies: 2, add_to_quantity: 0, committed: 2, at_cap: true, nothing_to_add: 'every copy is already at TCGplayer or has left the box' }, 2),
         row('Partly', '1004', { ...held, copies: 7, add_to_quantity: 1, committed: 6 }, 7),
         row('Gone', '1005', { ...held, copies: 6, add_to_quantity: 0, committed: 6, at_cap: true, nothing_to_add: 'every copy not at TCGplayer is bought by an open order' }, 6),
+        row('Twice', '1006', { ...held, bought: 13, bought_orders: twice, copies: 19, add_to_quantity: 1, committed: 5 }, 19),
       ],
     },
   })
@@ -7181,6 +7189,16 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
   await expect(gone).toHaveAttribute('data-cap', 'full')
   await expect(gone).not.toContainText('has left the box')
   await expect(gone.locator('.pricing-input')).toBeEditable()
+
+  /* THE LIST OF ORDERS SAYS EACH NAME WHOLE, and its copies stand in one column. */
+  await page.getByRole('button', { name: 'Show 2 Orders for Twice' }).click()
+  const list = page.getByRole('dialog', { name: 'Orders for Twice' })
+  await expect(list.locator('.send-name')).toHaveText(['Bo Li', longBuyer])
+  await expect(list.locator('.send-figure')).toHaveText(['1 copy', '12 copies'])
+  const cut = await list.locator('.send-name').evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth).map((name) => name.textContent))
+  expect(cut, 'no buyer name is cut short').toEqual([])
+  const starts = await list.locator('.send-figure').evaluateAll((figures) => figures.map((figure) => Math.round(figure.getBoundingClientRect().x)))
+  expect(starts[1], 'the copy figures stand in one column').toBe(starts[0])
 })
 
 // ------------------------------------------------------------------ 7b: pricing opens on fresh prices
