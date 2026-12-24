@@ -97,7 +97,7 @@ export function RestingLabel({ takeOff = 0 }: { readonly takeOff?: number }) {
       <span aria-hidden="true" data-hidden="true">
         Take 88 Copies Off
       </span>
-      {off ? <span>{`Take ${count(takeOff, 'Copy', 'Copies')} Off`}</span> : null}
+      {off ? <span>{`Take ${takeOff} Off`}</span> : null}
     </span>
   )
 }
@@ -159,7 +159,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return left.length > 1
         ? `${nothing} None of these ${left.length} cards is live at TCGplayer, so there is no price to change.`
         : `${nothing} ${named ?? 'The card'} is not live at TCGplayer, so its price cannot change.`
-    case 'nothing_to_take_off':
+    case 'never_a_code':
       return `${nothing} TCGplayer shows no held card for sale, so there is nothing to take off.`
     case 'live_check_failed':
       return 'Banchi could not read what is live at TCGplayer, so nothing was sent.'

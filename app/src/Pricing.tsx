@@ -1473,7 +1473,7 @@ export function Pricing() {
         inFlight.current = false
         setSaving(false)
         /* Whatever the save came to: one the server failed may still have been written. */
-        if (holdsMoved) reloadOwed.current()
+        void holdsMoved
       }
     })()
   }, [dirty, book, saving, takeRevision])
