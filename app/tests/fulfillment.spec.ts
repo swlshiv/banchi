@@ -3960,6 +3960,147 @@ test('a reload while a second sale waits says that it was not sold', async ({ pa
   expect(sales(wire).filter((call) => call.url.includes('/inventory/1/3/')), 'the waiting sale was sent').toHaveLength(0)
 })
 
+/* The screen has no link away, so this is a typed address: the screen unmounts, the write line does not. */
+async function leaveAndReturn(page: Page): Promise<void> {
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [], facet_cells: [] }) }),
+  )
+  await page.evaluate(() => {
+    window.location.hash = '#/gallery'
+  })
+  await expect(view(page), 'the screen was never left').toHaveCount(0)
+  const read = page.waitForResponse(/\/inventory$/)
+  await page.evaluate(() => {
+    window.location.hash = '#/fulfillment'
+  })
+  // He comes back to the card he had open, so the list's heading is not what says the screen is back.
+  await expect(view(page), 'the screen did not come back').toBeVisible()
+  await read
+  await settleLayout(page)
+}
+
+/* A screen he came back to knows which sale is out and which waits, so a reload says only the waiting one as not made. */
+for (const beside of ['nothing waits', 'another sale waits'] as const) {
+  test(`leave while a sale is out and ${beside}, come back, reload with reads failing: the sale that is out is not said as not made`, async ({
+    page,
+  }) => {
+    const wire: Wire[] = []
+    const never = gate()
+    const mood: Mood = { holdSold: (undo, key) => (!undo && key === '3/7' ? never.promise : null) }
+    const states = await openList(page, wire, mood)
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await expect.poll(() => sales(wire).length, 'the sale of Charizard is out').toBe(1)
+    if (beside === 'another sale waits') {
+      await page.getByRole('button', { name: 'Back to the cards' }).click()
+      await openCard(page, 'Iono')
+      await sellOpenCard(page)
+      await expect(view(page), 'the second sale does not wait').toContainText(/waits for the .*sale to save/i)
+    }
+    await leaveAndReturn(page)
+
+    // The store has the sale that was out, and the reload cannot read it.
+    states['3/7'] = 'sold'
+    mood.fail = true
+    await page.reload()
+    await settleFonts(page)
+    await expect(view(page)).toContainText('The cards did not load.')
+    if (beside === 'another sale waits') {
+      await expect(view(page).locator('.ff-receipt'), 'the sale that was never sent is said nowhere').toContainText(
+        'Nothing was saved for Iono',
+      )
+    }
+    await expect(view(page), 'a sale that was out is said as not made').not.toContainText('Nothing was saved for Charizard ex')
+
+    mood.fail = false
+    await view(page).getByRole('button', { name: 'Try Again' }).first().click()
+    await expectUnproven(page, 'Charizard ex')
+    await expect(view(page), 'a sale that was out is said as not made').not.toContainText('Nothing was saved for Charizard ex')
+    expect(sales(wire), 'the waiting sale was sent').toHaveLength(1)
+  })
+}
+
+for (const second of ['saves', 'is refused'] as const) {
+  test(`leave and come back while a sale waits: the card keeps its queued mark and words, and the sale that ${second} is said`, async ({
+    page,
+  }) => {
+    const wire: Wire[] = []
+    const first = gate()
+    const held = gate()
+    await openList(page, wire, {
+      holdSold: (undo, key) => (undo ? null : key === IONO_KEY ? held.promise : first.promise),
+      sold: (undo, key, states) =>
+        second === 'is refused' && key === IONO_KEY ? refuses('box_locked', 'Refused.') : soldModel(undo, key, states),
+    })
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await expect(view(page), 'the second sale does not wait').toContainText(/waits for the .*sale to save/i)
+
+    await leaveAndReturn(page)
+    const press = view(page).locator('.ff-action').getByRole('button', { name: /mark it sold/i })
+    await expect(press, 'the screen he came back to draws no queued mark').toHaveAttribute('data-busy', 'queued')
+    await expect(view(page), 'no words say what the sale waits for').toContainText(/waits for the .*sale to save/i)
+    await expect(saidAnywhere(page), 'a sale still out is said as not confirmed').toHaveCount(0)
+
+    first.release()
+    await expect(
+      receiptOrRow(page, 'Charizard ex').getByRole('button', { name: 'Undo' }),
+      'the sale that was out when he left has no receipt on the screen he came back to',
+    ).toBeVisible()
+    await expect.poll(() => sales(wire).length, 'the waiting sale never reached the server').toBe(2)
+    held.release()
+    if (second === 'saves') {
+      await expect(receiptOrRow(page, 'Iono').getByRole('button', { name: 'Undo' }), 'the waiting sale has no Undo').toBeVisible()
+    } else {
+      await expect(view(page), 'the refusal of the waiting sale is said nowhere').toContainText('Nothing was saved')
+      await expect(receiptOrRow(page, 'Iono'), 'a refused sale has a sold receipt').not.toContainText('Marked sold.')
+    }
+    await expect(view(page).locator('[data-busy="queued"]'), 'a queued mark outlived its write').toHaveCount(0)
+    expect(sales(wire), 'a sale was sent twice').toHaveLength(2)
+  })
+}
+
+test('a double-tap on a waiting Mark it sold selects no text, sends nothing, and the button does not move', async ({
+  page,
+}) => {
+  const wire: Wire[] = []
+  const held = gate()
+  await openList(page, wire, { holdSold: (undo, key) => (!undo && key === '3/7' ? held.promise : null) })
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  const press = view(page).locator('.ff-action').getByRole('button', { name: /mark it sold/i })
+  await expect(press).toHaveAttribute('data-busy', 'queued')
+  await settleLayout(page)
+
+  await press.scrollIntoViewIfNeeded()
+  const box = (await press.boundingBox())!
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? ''), 'the double-tap selected text').toBe('')
+  // The pointer rests on the button: a queued face takes it and neither lifts nor dips.
+  const settle = () =>
+    press.evaluate((el) =>
+      el.getAnimations().forEach((animation) => {
+        if (animation instanceof CSSTransition) animation.finish()
+      }),
+    )
+  await settle()
+  await expect(press, 'a queued button lifts under the pointer').toHaveCSS('transform', 'none')
+  await page.mouse.down()
+  await settle()
+  await expect(press, 'a queued button dips under a press').toHaveCSS('transform', 'none')
+  await page.mouse.up()
+  expect(sales(wire), 'the taps sent a sale').toHaveLength(1)
+
+  held.release()
+  await expect.poll(() => sales(wire).length, 'the queued sale never reached the server').toBe(2)
+})
+
 test('two sales that both fail: the first card\'s words move to the receipt', async ({ page }) => {
   const wire: Wire[] = []
   const first = gate()
