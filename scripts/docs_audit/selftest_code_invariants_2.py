@@ -469,6 +469,13 @@ _DAY_MADE_WRONG = {
     "scripts/a.py": ("a [:10] cut of a stamp", "def f(record):\n    return (record.placed_at or '')[:10]\n"),
     "pipeline/b.py": ("a [:10] cut of a stamp held in a name", "def f(stamp):\n    return stamp[:10]\n"),
     "server/b.py": (".date() on a parsed stamp", "def f(stamp):\n    return clock.parse(stamp).date()\n"),
+    "store/c.py": ("a [:10] cut of a key that says a time", "def f(row):\n    return row['created_at'][:10]\n"),
+    "store/d.py": ("a [:10] cut of a key that says a day", "def f(record):\n    return record['date'][:10]\n"),
+    "store/e.py": ("a [:10] cut of a .get of a time", "def f(record):\n    return record.get('sold_at')[:10]\n"),
+    "store/f.py": ("a [:10] cut of isoformat()", "def f(moment):\n    return moment.isoformat()[:10]\n"),
+    "store/g.py": ("a [:10] cut of now(), a stamp string", "def f(master):\n    return master.now()[:10]\n"),
+    "pipeline/c.py": ("a [:10] cut of when a listing was first seen",
+                      "def f(entry):\n    return entry.first_seen_live[:10]\n"),
 }
 
 _DAY_MADE_RIGHT = {
@@ -480,7 +487,12 @@ _DAY_MADE_RIGHT = {
     "server/ok_stamp.py": ("full stamps, not days",
                            "def f():\n    time.strftime('%Y%m%d-%H%M%S', time.gmtime())\n"
                            "    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')\n"),
-    "server/ok_list.py": ("the first ten of a list", "def f(missing):\n    return ', '.join(missing[:10])\n"),
+    "server/ok_list.py": ("the first ten of a list or of a hash",
+                          "def f(missing, rows, sha):\n"
+                          "    head = rows[:10]\n"
+                          "    for at, row in enumerate(rows[:10]):\n"
+                          "        print(at, row, map(str, rows[:10]))\n"
+                          "    return head, sorted(rows)[:10], sha[:10], ', '.join(missing[:10])\n"),
     "server/ok_text.py": ("the forms inside a string, a multi-line string and a comment with a lone quote",
                           'TEXT = "date.today() /* // #"\n'
                           'BLOCK = """\nstamp[:10]  # datetime.now().date() /*\n"""\n'
