@@ -3124,7 +3124,7 @@ export type MatchSweep = {
   unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */
   worker?: boolean
-  /** Cards the reader set aside for crashing it alone: out of the free queue, never paid. */
+  /** Cards the reader set aside for a fault in their own photograph or data: out of the free queue, never paid. */
   aside: number
   /** Only with `detail=`: the rows of that one count, in position order (`MatchSweepCard`). */
   cards?: MatchSweepCard[]

@@ -183,9 +183,10 @@ def refresh(args, say) -> int:
     say(f"resolves now     {len(plan.resolved)} entry(ies) leave the queue")
     if plan.resolved:
         say(
-            "                   the ladder settles these against a current catalogue, so "
-            "the card lists rather than waiting for a person."
+            "                   the ladder settles these against a current catalog, so these "
+            "cards leave Review."
         )
+        say("                   They get a product and a price when their run is joined again.")
         for change in plan.resolved[:12]:
             say(f"    {change.describe}")
         if len(plan.resolved) > 12:

@@ -1341,7 +1341,8 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     # A watcher that died leaves its file behind, naming a worker that reads nothing.
     alive = isinstance(record.get("pid"), int) and sweep.pid_alive(record["pid"])
     worker = alive and bool(record.get("worker"))
-    on, matched_keys, paid_keys, unread_keys, unhinted_keys, aside, unadopted_keys = False, [], [], [], [], 0, []
+    on, matched_keys, paid_keys, unread_keys, unhinted_keys, unadopted_keys = False, [], [], [], [], []
+    aside: set = set()
     games_of: dict = {}
     cards: Optional[list] = None
     try:
@@ -1356,18 +1357,28 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
             for at in range(0, len(named), 500):  # under SQLite's variable cap
                 chunk = named[at : at + 500]
                 marks = ",".join("?" * len(chunk))
+                # SET ASIDE COMES FIRST: a card with no product whose mark still holds is in that count and in no
+                # other, with or without a saved answer.
+                for key, capture_id in conn.execute(
+                    "select key, coalesce(capture_id, '') from cards where state in ('captured', 'identified') "
+                    f"and coalesce(sku, '') = '' and key in ({marks})", chunk
+                ):
+                    if asides.get(key) == capture_id:
+                        aside.add(str(key))
                 # MATCHED means on the card. A banked answer on a card still `captured` waits (`unadopted`).
                 for key, state in conn.execute(
                     "select i.key, c.state from identifications i left join cards c on c.key = i.key "
                     f"where json_extract(i.payload, '$.engine') = ? and i.key in ({marks})",
                     (cache_mod.ENGINE_MATCHER, *chunk),
                 ):
+                    if key in aside:
+                        continue
                     if state == "captured":
                         unadopted_keys.append(str(key))
                     else:
                         matched_keys.append(str(key))
-            # Every unidentified captured card lands in one place. Queued (the watcher's own filter): paid when tried
-            # and not accepted, unread when not, nowhere when set aside. A game the free reader does not serve: paid.
+            # Every other unidentified captured card lands in one place. Queued (the watcher's own filter): paid when
+            # tried and not accepted, unread when not. A game the free reader does not serve: paid.
             # A Pokemon card with no set hint: `unhinted`.
             queued = sweep.queued_among(conn, named)
             for at in range(0, len(named), 500):
@@ -1377,11 +1388,9 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                     "and not exists (select 1 from identifications i where i.key = c.key) "
                     f"and c.key in ({','.join('?' * len(chunk))})", chunk
                 ):
-                    if asides.get(key) == capture_id:
-                        aside += 1
+                    if key in aside:
+                        continue
                     if key in queued:
-                        if asides.get(key) == capture_id:
-                            continue
                         if seen.get(key) == capture_id:
                             paid_keys.append(key)
                         else:
@@ -1409,7 +1418,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         "down": on and not alive,
         **({"fault": fault} if (fault := sweep.fault()) else {}),
         "unadopted": len(unadopted_keys),
-        "aside": aside,
+        "aside": len(aside),
         "matched_here": len(matched_keys),
         "matched_keys": matched_keys,
         "paid": len(paid_keys),

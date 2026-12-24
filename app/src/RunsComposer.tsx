@@ -401,10 +401,12 @@ function MatchPrepare({
   const running = state.running || preparing
   const progress = state.progress
   const download = byteSize(state.model_bytes)
-  /* A Prepare that ends well can still have left sets out: their cards wait, so the screen says so. */
+  /* A Prepare that ends well can still have sets whose card list it could not read, a lost connection included. */
   const unresolved = running ? 0 : (progress?.unresolved ?? 0)
   const missed =
-    unresolved === 0 ? '' : ` ${nounCount(unresolved, 'set')} could not be found in the card catalog, so cards in ${unresolved === 1 ? 'it' : 'them'} are not matched.`
+    unresolved === 0
+      ? ''
+      : ` The card ${unresolved === 1 ? 'list' : 'lists'} for ${nounCount(unresolved, 'set')} could not be read. Press ${state.ready ? 'Refresh stock photos' : 'Prepare matching'} to try again.`
   const line =
     progress !== null && running
       ? progress.phase === 'model'

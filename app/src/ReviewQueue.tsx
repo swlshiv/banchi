@@ -3066,7 +3066,7 @@ function QueueRefresh({
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: 'Every card that could be answered has left the queue.',
+            body: 'Every card that could be placed has left Review. Each gets a product and a price when its run is joined again.',
           })
           onWrote()
         }
@@ -3138,7 +3138,8 @@ function QueueRefresh({
         </span>
         <p className="review-recheck-says">
           Re-resolves every waiting card against the current export. A card it can place
-          leaves the queue; the rest stay, often with a better reason.{' '}
+          leaves Review, and gets a product and a price when its run is joined again. The
+          rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
         </p>

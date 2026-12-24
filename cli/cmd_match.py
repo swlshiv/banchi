@@ -57,7 +57,7 @@ def _write_progress(
             "done": done,
             "total": total,
             "message": message,
-            **({"unresolved": unresolved} if unresolved else {}),  # sets the catalog did not list
+            **({"unresolved": unresolved} if unresolved else {}),  # sets whose card list could not be read
             "pid": os.getpid(),
             "started": started,
             "at": time.time(),
@@ -130,7 +130,7 @@ def prepare(
         say(f"fingerprints    {report.embedded} read, {report.skipped} already held, "
             f"{report.no_image} with no stock photo, {report.unreadable} could not be read")
         for name in report.unresolved:
-            say(f"                not found in the catalogue: {name}")
+            say(f"                card list not read this time: {name}")
         _write_progress("done", "fingerprints", 1, 1, "The free reader is ready", started, unresolved=len(report.unresolved))
         return 0
     except (match.ModelDownloadError, match.IndexError_) as exc:
