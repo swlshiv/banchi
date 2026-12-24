@@ -163,6 +163,13 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   await undo.click()
   await expect(page.getByRole('alert')).toBeVisible()
   expect(await box()).toEqual(before)
+  /* The answer opens under the receipt's presses, so it covers none of the work list above them. */
+  const gap = await page.evaluate(
+    () =>
+      document.querySelector('.shelf-answer')!.getBoundingClientRect().top -
+      document.querySelector('.shelf-receipt-actions')!.getBoundingClientRect().bottom,
+  )
+  expect(gap, 'the answer starts below the receipt’s presses').toBeGreaterThanOrEqual(0)
 })
 
 test('a failed map Undo says the map is current only after the re-read', async ({ page }) => {
@@ -190,6 +197,7 @@ test('a failed map Undo says the map is current only after the re-read', async (
 
   release()
   await expect(page.getByRole('alert')).toContainText('The map shows what the store holds now.')
+  await expect(page.getByRole('alert'), 'a move that reads as undone names no second press').not.toContainText('press Undo again')
   /* The boxes read as before the move, so it was undone: no work list is left to carry out, and no Undo. */
   await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
   await expect(page.locator('.shelf-receipt-steps')).toHaveCount(0)
@@ -217,6 +225,7 @@ for (const outcome of ['got no answer and the move stands', 'is refused as alrea
     await expect.poll(() => reads, 'the map reads the boxes again').toBeGreaterThan(0)
     if (stands) {
       await expect(page.getByRole('alert')).toContainText('did not confirm the undo')
+      await expect(page.getByRole('alert')).toContainText('If the cards are not back, press Undo again.')
       await expect(page.locator('.shelf-receipt')).toContainText('1 change to make.')
       await expect(undo).toBeVisible()
     } else {
@@ -295,6 +304,37 @@ test('a Confirm the server fails with a 5xx still re-reads the shelf', async ({ 
   await expect(page.getByRole('alert')).toContainText('did not confirm the layout')
   await expect(page.getByRole('alert')).not.toContainText('did not save')
   await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('open each box you changed')
+  /* It stands over the first box row, which it tells the person to read, so it closes. */
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+/* A FULL DISK IS CURED BY NO SECOND PRESS: a lost Confirm and a lost Undo name the disk in its place. */
+test('a Confirm and an Undo the server answers with a full disk name the disk and no second press', async ({ page }) => {
+  await openShelf(page)
+  const full = {
+    status: 507,
+    json: { error: { code: 'disk_full', message: "The Mac's disk is full. Free some space, then check what was saved and try again." } },
+  }
+  await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill(full))
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('did not confirm the layout')
+  await expect(alert).toContainText('The change may or may not be saved.')
+  await expect(alert).not.toContainText('press Layout')
+
+  await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill({ json: RESULT }))
+  await page.route(/\/boxes\/sections\/undo$/, (route) => route.fulfill(full))
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const moved = BOXES.map((entry) => ({ ...entry, content_digest: `moved-${entry.box}` }))
+  await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill({ json: { boxes: moved, facets: { games: [], sets: {}, rarities: {} } } }))
+  await page.getByRole('button', { name: /Undo/ }).click()
+  await expect(alert).toContainText('did not confirm the undo')
+  await expect(alert).toContainText('The change may or may not be saved.')
+  await expect(alert).not.toContainText('press Undo again')
 })
 
 /* THE GRIP IS A DRAG HANDLE: a real pointer drag from "Drag section <name> of <box>" onto a slot

@@ -831,6 +831,9 @@ for (const reread of ['answers', 'fails'] as const) {
       reread === 'fails' ? 'Reload the page to see what the store holds now.' : 'The strip shows what the store holds now.',
     )
     await expect(note).not.toContainText('Undid')
+    /* The strip leaves out a moved card, so U would take another one: the press that works stays. */
+    await expect(undoMove).toBeVisible()
+    if (reread === 'answers') await expect(note).toContainText('If the card is still moved, press Undo Move again.')
   })
 }
 

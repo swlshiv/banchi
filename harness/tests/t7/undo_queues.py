@@ -648,29 +648,81 @@ def _sold(index: int, undo: bool = False) -> None:
     capture_server.do_mark_sold(3, index, body)
 
 
+def _retired(index: int, undo: bool = False) -> None:
+    body = {"cid": cid_at(3, index), **({"undo": True} if undo else {"reason": "damaged"})}
+    capture_server.do_retire(3, index, body)
+
+
 def _no_offer(checks: Checks, press, label: str) -> str:
     said = _said(checks, press, f"{label} refuses")
-    checks.equal((_offered(press), "Press Undo Move" in said), (None, False), f"{label} offers no Undo Move")
+    checks.equal((_offered(press), "press undo move" in said.lower()), (None, False), f"{label} offers no Undo Move")
     return said
 
 
-def _check_press_over_a_move(checks: Checks) -> None:
-    """Undo Move is offered only where taking the moves back clears the way."""
-    remove_2 = lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
-    undo_3 = lambda: capture_server.do_delete_card(3, 3, cid_at(3, 3))
+def _offer_first(checks: Checks, press, index: int, label: str) -> str:
+    """The refusal offers the move undo of card `index`, and puts it before undoing the sale or retirement."""
+    said = _said(checks, press, f"{label} refuses")
+    checks.equal((_offered(press) or {}).get("index"), index, f"{label} offers Undo Move on card {index}")
+    checks.ok("press Undo Move first" in said, f"{label} says to press Undo Move first", said)
+    return said
 
-    with isolated_home():
-        for box in (3, 3, 3, 3, 3, 4):
-            capture_server.do_capture(capture_payload(box))
-        _sold(4)
-        _move(3, 5, 4)
-        for label, press in (("card 4 sold, card 5 moved: remove card 2", remove_2), ("and Capture undo of card 3", undo_3)):
-            said = _no_offer(checks, press, label)
-            checks.ok(bool(re.search(r"Card 4,? is sold", said)), f"{label} names the sold card", said)
-        _sold(4, undo=True)
-        checks.equal(
-            (_offered(remove_2) or {}).get("index"), 5, "once the sale is undone, the removal offers Undo Move again"
+
+def _take_offer(checks: Checks, press) -> None:
+    aim = _offered(press)
+    if aim is not None:
+        undone = {"cid": aim["cid"], "undo": True}
+        answers(
+            checks, lambda: capture_server.do_move_card(aim["box"], aim["index"], undone), "the offered press goes through"
         )
+
+
+def _check_press_over_a_move(checks: Checks) -> None:
+    """Undo Move is offered only where it starts a way that clears what stands above."""
+
+    def remove_1():
+        return capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+
+    def remove_2():
+        return capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
+
+    def undo_1():
+        return capture_server.do_delete_card(3, 1, cid_at(3, 1))
+
+    def undo_3():
+        return capture_server.do_delete_card(3, 3, cid_at(3, 3))
+
+    # A SALE UNDER A LATER MOVE. The move goes back first; the sale's undo then clears the way.
+    for first in ("the move", "the sale"):
+        with isolated_home():
+            for box in (3, 3, 3, 3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            _sold(4)
+            _move(3, 5, 4)
+            if first == "the move":
+                said = _offer_first(checks, remove_2, 5, "card 4 sold, card 5 moved: remove card 2")
+                checks.ok("sold or retired card above it" in said, "and it names the sale in the way", said)
+                said = _offer_first(checks, undo_3, 5, "card 4 sold, card 5 moved: Capture undo of card 3")
+                checks.ok(bool(re.search(r"Card 4,? is sold", said)), "and it names the sold card", said)
+                _take_offer(checks, remove_2)
+                _sold(4, undo=True)
+                answers(checks, remove_2, "then the sale is undone, and the removal goes through")
+            else:
+                _sold(4, undo=True)
+                _no_offer(checks, remove_2, "once the sale is undone first, the move is built on: remove card 2")
+
+    # A SOLD OR RETIRED CARD'S OWN REMOVAL, with a move above it.
+    for act, mark, state in (("sale", _sold, "sold"), ("retirement", _retired, "retired")):
+        with isolated_home():
+            for box in (3, 3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            mark(2)
+            _move(3, 3, 4)
+            _offer_first(checks, remove_2, 3, f"remove a {state} card with a moved card above it")
+            _take_offer(checks, remove_2)
+            said = _no_offer(checks, remove_2, f"remove the {state} card once the move is back")
+            checks.ok(f"undo the {act} first" in said, f"and it says to undo the {act} first", said)
+            mark(2, undo=True)
+            answers(checks, remove_2, f"and once the {act} is undone, the removal goes through")
 
     with isolated_home():
         for box in (3, 3, 3, 3, 3, 4):
@@ -691,8 +743,26 @@ def _check_press_over_a_move(checks: Checks) -> None:
             capture_server.do_capture(capture_payload(box))
         _sold(4)
         _move(3, 3, 4)
-        said = _no_offer(checks, undo_3, "Capture undo of a moved card under a sold card")
-        checks.ok(bool(re.search(r"Card 4,? is sold", said)), "and it names the sold card", said)
+        said = _offer_first(checks, undo_3, 3, "Capture undo of a moved card under a sold card")
+        checks.equal(
+            re.findall(r"Card (\d+),? (?:was|is) (moved|sold)", said), [("3", "moved"), ("4", "sold")],
+            "and the moved card and the sold card have two places",
+        )
+
+    # A CARD UNDO DOES NOT DELETE STANDS THERE TOO, so the way past the sale ends on Manage box.
+    with isolated_home():
+        for box in (3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _sold(2)
+        _move(4, 1, 3)
+        said = _said(checks, undo_1, "Capture undo under a sold card and a card moved in refuses")
+        checks.ok(
+            "then remove this card from Manage box" in said and "press Undo again" not in said,
+            "and its way ends on Manage box, never on a second Undo",
+            said,
+        )
+        _sold(2, undo=True)
+        answers(checks, remove_1, "and that way works: the sale undone, Manage box removes the card")
 
     # TWO ONE-CARD MOVES. Undoing the later one builds on the earlier, so a first press would leave him refused.
     with isolated_home():
