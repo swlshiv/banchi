@@ -1010,6 +1010,80 @@ def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool
     return True
 
 
+def _record_card(writable, item: Item) -> None:
+    """Record the card of a photograph the store has none for at its place."""
+    # A CARD THAT ALREADY EXISTS KEEPS ITS CLAIMS: one may have been corrected during the read.
+    if not item.capture.has_position or writable.inventory.cards.get(item.key) is not None:
+        return
+    writable.inventory.record_capture(
+        # THE CLAIM LIST IS RESTATED HERE — the fourth restatement, and the one
+        # `store/master.py:CAPTURE_CLAIM_FIELDS` cannot reach, because this
+        # builds a `Card` rather than calling `allocate_capture`. Every value is
+        # the sidecar's raw claim: `record_capture` skips a None, so a sidecar
+        # that names no game leaves the record's game alone rather than writing
+        # a Pokemon into it, which is D21's write-side-default prohibition.
+        master.Card(
+            box=item.capture.box,
+            index=item.capture.index,
+            # THE CARD'S NAME, AND THIS SITE IS THE ONE `store/master.py`
+            # CALLS "a seam to watch rather than a guarantee" (D172). A position
+            # the store has never seen is BORN here rather than at
+            # `allocate_capture` — an ordinary case — and `record_capture` refuses a nameless new card, so
+            # without this line `identify` over such a directory refuses outright.
+            #
+            # `item.photo_sha256` IS THE RIGHT VALUE AND NOT MERELY AN AVAILABLE
+            # ONE: it is `images.sha256_of(item.capture.photo)`, set for every item
+            # before the cache is consulted, which is exactly D172's definition —
+            # the sha256 of the photograph the store held when the id was issued,
+            # read off the disk. Free here; the digest is already computed.
+            cid=item.photo_sha256,
+            photo=str(item.capture.photo),
+            set_hint=item.capture.set_hint,
+            # LIST, NOT THE READER'S TUPLE, and this conversion is load-bearing
+            # rather than cosmetic. The claim is a set since D3 rung 1's
+            # amendment; `identify/sidecar.py:Capture` holds it as a tuple
+            # because that dataclass is frozen, and `store/master.py:Card` holds
+            # a LIST because `to_payload` calls `asdict` — which PRESERVES a
+            # tuple, so a tuple assigned here would be written to
+            # `inventory.json` as an array and reload as a list, leaving
+            # `to_payload` and `parse` no longer each other's inverse. Both
+            # dataclasses say so at the field. `record_capture` skips a falsy
+            # claim, so `None` still leaves the record's own claim alone.
+            metadata_finish=(
+                None
+                if item.capture.metadata_finish is None
+                else list(item.capture.metadata_finish)
+            ),
+            game=item.capture.game,
+            note=item.capture.note,
+        )
+    )
+
+
+def _record_answer(writable, item: Item, run_name: str, fingerprint: str, game: str) -> Optional[dict]:
+    """Write one answer to the cache and onto its card. Returns the disagreement with a person's
+    answer, where there is one. `game` is the game the card was sent as."""
+    clash = None
+    # THE DIGEST GATES THE CACHE WRITE, not the prepared bytes. An entry is keyed by
+    # the photograph it answers for, so a card with no digest has nothing to key on
+    # — and a card with a digest but no `prepared` cannot reach here anyway, because
+    # it was never sent and so has no `identification`. Reading the digest keeps the
+    # write's precondition and the write's payload the same fact.
+    if item.photo_sha256 is not None:
+        clash = writable.cache.put(
+            item.key,
+            item.identification,
+            item.photo_sha256,
+            fingerprint,
+            engine=item.engine,
+            second_look=_second_look_record(item),
+            game=game,
+        )
+    if item.capture.has_position and item.parsed is not None:
+        record_adopted(writable, item, run_name)
+    return clash
+
+
 def _send_record(item: Item) -> dict:
     """What the manifest keeps of a card at send time, so a resume can find that same card and
     read the photograph that was sent."""
@@ -1173,14 +1247,11 @@ def _land(inventory, item: Item) -> bool:
     return True
 
 
-_OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")
-
-
 def _set_open_counts(run_dir, read: int = 0, out: int = 0, unsent: int = 0) -> None:
     """What the screen says of a run that is still open: cards read and saved, cards sent with no
     answer yet, and cards never sent. A zero is left out, so no arguments clears all three."""
-    counts = {k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k not in _OPEN_COUNTS}
-    counts.update({k: v for k, v in zip(_OPEN_COUNTS, (read, out, unsent)) if v})
+    counts = {k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k not in runs.OPEN_COUNTS}
+    counts.update({k: v for k, v in zip(runs.OPEN_COUNTS, (read, out, unsent)) if v})
     run_dir.set(counts=counts)
 
 
@@ -1309,11 +1380,12 @@ def _no_connection(run_dir) -> Optional[str]:
     return None
 
 
-def _join_now(run_dir, say) -> Optional[str]:
+def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
     """Join this run against an export now, by the one path the screen's automatic match takes
     (`pipeline_routes.do_run_match`: the game's export, reused when it was fetched today, US Central (D166), or fetched,
     then `banchi join`). Returns None when the run is joined, else one plain sentence saying why not;
-    the run then stays at phase `join` and its match record tells the screen."""
+    the run then stays at phase `join` and its match record tells the screen. `open_read` matches what
+    is saved of a read that is not finished."""
     refused = _no_connection(run_dir)
     if refused is not None:
         return refused
@@ -1321,8 +1393,12 @@ def _join_now(run_dir, say) -> Optional[str]:
         from server import pipeline_routes
 
         say("joining         fetching the game's export (reused when fetched today), then joining the run")
+        # A match of an open read is made again, so a problem an earlier one recorded is tried again.
+        again = {"retry": True} if run_dir.manifest.get("read_open") else {}
         try:
-            outcome = pipeline_routes.do_run_match(run_dir.directory.name, {})
+            outcome = pipeline_routes.do_run_match(
+                run_dir.directory.name, again, **({"open_read": True} if open_read else {})
+            )
         except pipeline_routes.PipelineRefusal as refusal:
             return f"the join was refused ({refusal.code}): {refusal}"
     except Exception as exc:  # noqa: BLE001 - the answers are banked already; say why the join did not run
@@ -1482,6 +1558,8 @@ def _run(args, say) -> int:
         and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed)
     )
     prior_flags = (prior.get("flags") or {}) if resumed else {}
+    # `{photograph digest: first answer}` of each card saved while its second read was still out.
+    second_due = (prior.get("second_read_due") or {}) if resumed else {}
     reidentify = bool(args.reidentify_stale or prior_flags.get("reidentify_stale"))
 
     # ONE SNAPSHOT FOR THE FILTER, and a second after the hash pass for the cache, deliberately:
@@ -1619,6 +1697,7 @@ def _run(args, say) -> int:
     matcher_read = 0
     refused_cached: List[str] = []
     held_cleared: list = []
+    still_due: set = set()  # cards of `second_due`: read again from the run's batches, and held until then
     for item in items:
         # THE DIGEST, NOT THE PREPARED BYTES. This read `item.prepared.sha256` and skipped on
         # `prepared is None`; under hash-first that test would have skipped every card whose
@@ -1639,6 +1718,11 @@ def _run(args, say) -> int:
             continue
         if item.key in stale_targets:
             item.retry_reasons.append("reidentify-stale")
+            continue
+        # A FIRST ANSWER SAVED WHILE ITS SECOND READ WAS OUT is not yet the card's answer: this resume
+        # collects both and saves what the run ends with. A person's own answer stands as it is.
+        if not entry.cleared_by_human and second_due.get(item.photo_sha256) == entry.identification:
+            still_due.add(item.key)
             continue
         # A BLANK SAVED ANSWER FOR A DARK PHOTOGRAPH IS NEVER ADOPTED: it would file the empty slot
         # as `identified`. The card stays pending, and the empty-slot pass below takes it. A person's
@@ -2056,7 +2140,7 @@ def _run(args, say) -> int:
                 # THE DELIBERATE RE-READS, WHICH ARE CACHE HITS BY CONSTRUCTION. Without this
                 # the recompute would drop every `--reidentify-stale` target from the claim and
                 # the run would submit cards nothing was holding.
-                force=stale_targets | {item.key for item in unsure_items},
+                force=stale_targets | still_due | {item.key for item in unsure_items},
                 # THE RUN'S VERDICT ON A HIT: one the parser refuses is a miss, so it is claimed.
                 accepts=lambda key, entry: cached_refusal(by_key[key], entry) is None,
                 # A RESUME IS THIS RUN CONTINUING. `--run-dir` re-enters a run that already
@@ -2196,6 +2280,8 @@ def _run(args, say) -> int:
             batches_before=len(run_dir.batch_ids),
             not_sent=[],
             sending=False,
+            second_read_due={},
+            written=[],
         )
         _set_open_counts(run_dir)
     else:
@@ -2317,6 +2403,54 @@ def _run(args, say) -> int:
 
     def may_be_bought() -> List[str]:
         return [claimed_as[id(i)] for i in items if id(i) in unsure]
+
+    saved_first: Dict[str, dict] = {}  # {photograph digest: the answer a save before a retry wrote}
+    disagreements: List[dict] = []
+    released_early = 0
+
+    def read_with(item: Item) -> str:
+        """The prompt hash recorded for this card's answer: its own profile's. The default covers the
+        one answer that arrives without a strategy of its own: a reattached result for a card whose
+        sidecar no longer names one, which `_collect` parsed under the default for the same reason."""
+        return fingerprints.get(item.strategy, fingerprint)
+
+    def save_before_retry(sending: Sequence[Item]) -> None:
+        """Save every answer in hand before a retry is sent and waited on, and let go of the cards the
+        retry does not hold. The run's `identifications.json` is written once, at the end: a run reads
+        as finished once that file exists (`pipeline_routes._record_written`)."""
+        nonlocal released_early
+        again = {id(i) for i in sending}
+        due = {i.photo_sha256: i.identification for i in sending if i.identification is not None and i.photo_sha256}
+        if due:
+            run_dir.set(second_read_due={**(run_dir.manifest.get("second_read_due") or {}), **due})
+        rows: List[tuple] = []
+        done: set = set()
+        with store.write() as writable:
+            for item in items:
+                if item.stage != STAGE_PENDING or item.identification is None:
+                    continue  # no answer, or one the store already holds
+                # `_land` moves an item to where its card stands, and the retry is named by the place it
+                # was sent as, so the move is made on a copy.
+                there = replace(item)
+                if not _land(writable.inventory, there):
+                    continue
+                if saved_first.get(item.photo_sha256) != item.identification:
+                    _record_card(writable, there)
+                    clash = _record_answer(
+                        writable, there, run_dir.name, read_with(there), sent_games.get(item.key, item.game)
+                    )
+                    if clash:
+                        disagreements.append(clash)
+                    if item.photo_sha256:
+                        saved_first[item.photo_sha256] = item.identification
+                    card = _saved_identity(writable.inventory, there)
+                    rows.append((card["cid"], card["capture_id"]))
+                if id(item) not in again:
+                    done.add(there.key)
+            if claim is not None and done:
+                released_early += writable.submissions.drop_keys(done, receipt=claim.receipt)
+        written = [tuple(row) for row in run_dir.manifest.get("written") or []]
+        run_dir.set(written=list(dict.fromkeys(written + rows)))
 
     def send(cards, read_free: Sequence[Item] = (), saving: bool = False) -> bool:
         """The first paid read of `cards`. False where it did not answer. `read_free` holds the
@@ -2555,6 +2689,7 @@ def _run(args, say) -> int:
             retried.update({i.key: {"retries": i.retries, "reasons": list(i.retry_reasons)} for i in sending})
             run_dir.set(retried=retried)
 
+        save_before_retry(sending)
         run_dir.set(sending=True, in_flight=[])  # a retry is a paid create, the same as the first
         try:
             result = batch.run_batch(requests, log=say, on_submit=marking(sending, note_retry))
@@ -2601,19 +2736,27 @@ def _run(args, say) -> int:
         },
     )
 
-    disagreements: List[dict] = []
     retired_empty: List[Item] = []
-    released_keys = 0
     # A resume's send that did not answer holds two kinds: taken and uncollected, and never sent.
     unsent_places = not_sent_places()
     never_sent += [i for i in unanswered if i.key in unsent_places]
     unanswered = [i for i in unanswered if i.key not in unsent_places]
     ran = set(run_dir.manifest.get("sent_cards") or sent_before)  # the places this run's send named
     read_places: set = set()
+    out_ids = {id(i) for i in [*still_out, *unanswered, *never_sent]}
+    # A CARD WHOSE SECOND READ IS OUT IS SAVED WITH ITS FIRST ANSWER AND STILL HELD. A resume reads this
+    # list, so that answer is not taken for the card's last. Noted before the save, and cut to the
+    # cards still out after it.
+    due = {
+        i.photo_sha256: i.identification
+        for i in items
+        if id(i) in out_ids and i.identification is not None and i.photo_sha256
+    }
+    if due:
+        run_dir.set(second_read_due={**(run_dir.manifest.get("second_read_due") or {}), **due})
     with store.write() as writable:
         # ------------------------------------------- which card each answer is for, on the store as it is
         games_sent = {id(i): sent_games.get(i.key, i.game) for i in items}
-        out_ids = {id(i) for i in [*still_out, *unanswered, *never_sent]}
         banked: List[Item] = []
         lost: Dict[str, Optional[dict]] = dict(gone)
         keep: set = set()
@@ -2633,12 +2776,13 @@ def _run(args, say) -> int:
             if waiting:
                 held_unsure[sent_as] = item
             if waiting or id(item) in out_ids:
-                # A card whose answer is still out, or whose send got no reply, is not a failed read.
                 keep.add(item.key)
-            else:
-                banked.append(item)
-                if sent_as in ran and item.identification is not None:
-                    read_places.add(sent_as)
+                # A card with no answer yet, out or not confirmed, is not a failed read.
+                if item.identification is None:
+                    continue
+            elif sent_as in ran and item.identification is not None:
+                read_places.add(sent_as)
+            banked.append(item)
 
         # --------------------------------------------------------------------------- record
         payload = {
@@ -2704,7 +2848,7 @@ def _run(args, say) -> int:
             payload["no_card"] = paid_for_gone
         # What the earlier saves of this send wrote. A row is dropped once its card is gone, so this is
         # kept apart from the rows.
-        written = [tuple(row) for row in run_dir.manifest.get("written") or []] if resumed else []
+        written = [tuple(row) for row in run_dir.manifest.get("written") or []] if resumed or saved_first else []
         if resumed:
             # WHAT AN EARLIER SAVE OF THIS RUN WROTE STAYS. A resume's selection may no longer hold a card
             # that save wrote without sending it (a cache hit, an empty slot), and the join reads `cards`.
@@ -2727,51 +2871,7 @@ def _run(args, say) -> int:
         run_dir.set(written=list(dict.fromkeys(written + answered_rows)))
 
         for item in banked:
-            # A CARD THAT ALREADY EXISTS KEEPS ITS CLAIMS: one may have been corrected during the read.
-            if item.capture.has_position and writable.inventory.cards.get(item.key) is None:
-                writable.inventory.record_capture(
-                    # THE CLAIM LIST IS RESTATED HERE — the fourth restatement, and the one
-                    # `store/master.py:CAPTURE_CLAIM_FIELDS` cannot reach, because this
-                    # builds a `Card` rather than calling `allocate_capture`. Every value is
-                    # the sidecar's raw claim: `record_capture` skips a None, so a sidecar
-                    # that names no game leaves the record's game alone rather than writing
-                    # a Pokemon into it, which is D21's write-side-default prohibition.
-                    master.Card(
-                        box=item.capture.box,
-                        index=item.capture.index,
-                        # THE CARD'S NAME, AND THIS SITE IS THE ONE `store/master.py`
-                        # CALLS "a seam to watch rather than a guarantee" (D172). A position
-                        # the store has never seen is BORN here rather than at
-                        # `allocate_capture` — an ordinary case — and `record_capture` refuses a nameless new card, so
-                        # without this line `identify` over such a directory refuses outright.
-                        #
-                        # `item.photo_sha256` IS THE RIGHT VALUE AND NOT MERELY AN AVAILABLE
-                        # ONE: it is `images.sha256_of(item.capture.photo)`, set for every item
-                        # before the cache is consulted, which is exactly D172's definition —
-                        # the sha256 of the photograph the store held when the id was issued,
-                        # read off the disk. Free here; the digest is already computed.
-                        cid=item.photo_sha256,
-                        photo=str(item.capture.photo),
-                        set_hint=item.capture.set_hint,
-                        # LIST, NOT THE READER'S TUPLE, and this conversion is load-bearing
-                        # rather than cosmetic. The claim is a set since D3 rung 1's
-                        # amendment; `identify/sidecar.py:Capture` holds it as a tuple
-                        # because that dataclass is frozen, and `store/master.py:Card` holds
-                        # a LIST because `to_payload` calls `asdict` — which PRESERVES a
-                        # tuple, so a tuple assigned here would be written to
-                        # `inventory.json` as an array and reload as a list, leaving
-                        # `to_payload` and `parse` no longer each other's inverse. Both
-                        # dataclasses say so at the field. `record_capture` skips a falsy
-                        # claim, so `None` still leaves the record's own claim alone.
-                        metadata_finish=(
-                            None
-                            if item.capture.metadata_finish is None
-                            else list(item.capture.metadata_finish)
-                        ),
-                        game=item.capture.game,
-                        note=item.capture.note,
-                    )
-                )
+            _record_card(writable, item)
             # RETIRED ONLY WHEN DARK AND A WEAK MATCH AGREE, on a card `retires_as_empty_slot` allows (the same
             # rule the quote used). The event names the reason and both measures, so a wrong retirement is
             # found from the store record alone.
@@ -2792,29 +2892,13 @@ def _run(args, say) -> int:
                 continue
             if item.identification is None:
                 continue
-            # THE DIGEST GATES THE CACHE WRITE, not the prepared bytes. An entry is keyed by
-            # the photograph it answers for, so a card with no digest has nothing to key on
-            # — and a card with a digest but no `prepared` cannot reach here anyway, because
-            # it was never sent and so has no `identification`. Reading the digest keeps the
-            # write's precondition and the write's payload the same fact.
-            if item.photo_sha256 is not None:
-                clash = writable.cache.put(
-                    item.key,
-                    item.identification,
-                    item.photo_sha256,
-                    # The hash of the profile that read THIS card. The default covers the
-                    # one answer that can arrive without a strategy of its own: a
-                    # reattached result for a card whose sidecar no longer names one,
-                    # which `_collect` parsed under the default for the same reason.
-                    fingerprints.get(item.strategy, fingerprint),
-                    engine=item.engine,
-                    second_look=_second_look_record(item),
-                    game=games_sent[id(item)],
-                )
-                if clash:
-                    disagreements.append(clash)
-            if item.capture.has_position and item.parsed is not None:
-                record_adopted(writable, item, run_dir.name)
+            if item.photo_sha256 in saved_first and saved_first[item.photo_sha256] == item.identification:
+                continue  # saved before the retry, and a person may have corrected the card since
+            clash = _record_answer(
+                writable, item, run_dir.name, read_with(item), games_sent[id(item)]
+            )
+            if clash:
+                disagreements.append(clash)
 
         # C8's ledger, in the same locked session that recorded the cards it indexes.
         # TWO COPIES WITH TWO JOBS: `inventory/codes.jsonl` is the standing index the
@@ -2851,14 +2935,15 @@ def _run(args, say) -> int:
         # release control on `#/runs` is the named way out.
         #
         # THE CARDS STILL OUT STAY HELD: `keep` names them by the place each stands at now.
+        released_keys = released_early  # let go by the save before a retry
         if claim is not None and keep:
-            released_keys = writable.submissions.drop_keys(
+            released_keys += writable.submissions.drop_keys(
                 set(claim.keys) - keep, receipt=claim.receipt
             )
         elif claim is not None:
             freed = writable.submissions.release(claim.receipt, submissions.BY_RUN)
             if freed is not None:
-                released_keys = len(freed.keys)
+                released_keys += len(freed.keys)
 
     # A send with no reply stays on the record after its card stops being held: it may be billed.
     billed = set(run_dir.manifest.get("may_be_billed") or []) | (unconfirmed - set(held_unsure))
@@ -2869,9 +2954,12 @@ def _run(args, say) -> int:
     waiting_on = [i for i in unanswered if i.key in keep]
     unsent_left = [i for i in never_sent if i.key in keep]
     left_open = bool(collect_failed or still_out or held_unsure or waiting_on or unsent_left)
+    if due or run_dir.manifest.get("second_read_due"):
+        run_dir.set(second_read_due=due)
     if left_open:
         out_left = sum(1 for i in [*still_out, *waiting_on] if i.key in keep)
         _set_open_counts(run_dir, len(read_places), out_left, len(unsent_left))
+        run_dir.set(read_open=True)
     else:
         _set_open_counts(run_dir)
         run_dir.set(collected=True)
@@ -2883,10 +2971,12 @@ def _run(args, say) -> int:
     # the queues back after it: the outcomes "wait in review" and "main queue" are the join's, so they are said
     # from what the store holds, and "held until join" when it did not run.
     nothing = not left_open and _nothing_to_join(run_dir)  # a run of retired empty slots has no card to join and no export to fetch
-    if left_open:
+    # WHAT IS SAVED IS MATCHED, EVEN WHILE THE READ IS OPEN, and the match is made again once it ends.
+    tried = not left_open or any(i.identification is not None for i in banked)
+    if not tried:
         not_joined: Optional[str] = "some cards are still out"
     else:
-        not_joined = None if nothing else _join_now(run_dir, say)
+        not_joined = None if nothing else _join_now(run_dir, say, open_read=left_open)
     after_join = None if (nothing or not_joined) else store.read()
 
     def held_card_where(cards) -> str:
@@ -2970,7 +3060,9 @@ def _run(args, say) -> int:
         if lost[key] is None and key in unsent_places:
             say(f"no card         the card at {key} was removed or replaced before it was sent, so nothing was "
                 f"bought for it")
-        elif _written_before(written, sent_before.get(key) if resumed else None):
+        elif _written_before(
+            written, sent_before.get(key) if resumed else (run_dir.manifest.get("sent_cards") or {}).get(key)
+        ):
             say(f"{gone_card} after an earlier save of this run wrote its answer, so nothing more is written for it")
         elif lost[key] is not None:
             say(f"{gone_card} after it was read for this run, so its answer is written to no card. "
@@ -2993,6 +3085,9 @@ def _run(args, say) -> int:
         say(f"still out       {len(still_out)} card(s) are in a batch that has not answered: "
             f"{', '.join(sorted((i.key for i in still_out), key=submissions.by_position))}. "
             f"They stay held and this run stays open.")
+        first = sum(1 for i in still_out if i.identification is not None)
+        if first:
+            say(f"                  The first answer of {first} of them is saved. A resume reads the second.")
         say(f"                  Resume with --run-dir {run_dir.directory}")
     if waiting_on:
         say(f"no answer yet   {len(waiting_on)} card(s) are in a batch that could not be collected: "
@@ -3013,6 +3108,11 @@ def _run(args, say) -> int:
         say(f"                  {'Resume first. Then check' if still_out else 'Check'} the Anthropic console, "
             f"release the claim on #/runs, and resume with --run-dir {run_dir.directory} to send them.")
     if left_open:
+        if tried and not_joined is None:
+            say("matched so far  what is saved is matched against the game's export, and is matched again "
+                "once the read ends.")
+        elif tried:
+            say(f"not joined      {not_joined}")
         return 1
     if nothing:
         say("nothing to join  every card in this run was retired as an empty slot, so no export was fetched and the run has no join to wait for.")

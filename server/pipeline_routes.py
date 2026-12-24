@@ -2492,6 +2492,13 @@ def _phase(manifest: dict, live: bool) -> str:
     # to wait for. The marker is the one stored fact here, because the cards' retirement lives in the store.
     if manifest.get("nothing_to_join"):
         return "done"
+    # AN OPEN READ STAYS THE RUN'S STEP, though what is saved of it is matched. `cli/cmd_identify` sets
+    # `read_open` when it leaves a read open, and the join clears it once the read has ended: until
+    # then a match made over part of the read is made again.
+    if manifest.get("read_open"):
+        if not manifest.get("collected"):
+            return "identify" if manifest.get("batch_ids") else "ready"
+        return "join"
     # `joined=True` IS STRICTLY STRONGER EVIDENCE THAT IDENTIFICATION HAPPENED THAN `collected`
     # WAS EVER MEANT TO GATE ON (D188). `collected` is written only by the ordinary
     # camera->batch->collect path (`cli/cmd_identify.py`); D188 gave `join` a second entry
@@ -9915,7 +9922,7 @@ def _write_match(directory: Path, record: dict) -> None:
     )
 
 
-def do_run_match(name: str, payload: dict) -> dict:
+def do_run_match(name: str, payload: dict, *, open_read: bool = False) -> dict:
     """`POST /pipeline/runs/<name>/match` — match a run to TCGplayer once its reading is done.
 
     THE OWNER'S RULING (flow interview, Q4): matching runs BY ITSELF when the reading finishes,
@@ -9936,6 +9943,9 @@ def do_run_match(name: str, payload: dict) -> dict:
     both join. The run's `flock` is taken BEFORE the phase is read, so a caller that loses the race
     to a join that then finishes reads `not_waiting` and not a second join; the one that finds the
     lock held is answered `running` and does nothing. A process that dies releases it.
+
+    `open_read` is `cli/cmd_identify` matching what it saved of a read that is not finished, which is
+    not a run waiting at the match step. No route passes it.
     """
     directory = _open_run(name)
     with contextlib.ExitStack() as held:
@@ -9943,14 +9953,15 @@ def do_run_match(name: str, payload: dict) -> dict:
             held.enter_context(files.exclusive(directory, timeout=0, name=MATCH_LOCK))
         except files.LockTimeout:  # held by another join; any other failure to lock is not "running"
             return {"ran": False, "reason": "running", "summary": _summary(directory)}
-        return _match_locked(name, directory, payload)
+        return _match_locked(name, directory, payload, open_read)
 
 
-def _match_locked(name: str, directory: Path, payload: dict) -> dict:
+def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) -> dict:
     manifest = _manifest(directory)
-    if _phase(manifest, _live_pid(directory) is not None) != "join":
+    if not open_read and _phase(manifest, _live_pid(directory) is not None) != "join":
         return {"ran": False, "reason": "not_waiting", "summary": _summary(directory)}
-    if settle_nothing_to_join(directory):  # no export to fetch for a run of empty slots, and no problem to record
+    # An open read is never settled as nothing to join: a card of it is still out.
+    if not open_read and settle_nothing_to_join(directory):  # no export to fetch for a run of empty slots, and no problem to record
         return {"ran": False, "reason": "nothing_to_join", "summary": _summary(directory)}
     standing = _read_match(directory) or {}
     if standing.get("problem") and not bool(payload.get("retry")):

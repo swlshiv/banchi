@@ -238,6 +238,9 @@ def describe_source(path) -> Dict[str, Any]:
     }
 
 
+OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")  # the counts of a run whose read is not finished
+
+
 def in_flight(manifest: Dict[str, Any]) -> List[str]:
     """The places of a create whose end the record does not hold, so the send may have gone. Empty once
     the run noted how it ended. A record that noted no places names every place its send may have held."""
