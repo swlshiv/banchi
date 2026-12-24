@@ -5919,12 +5919,13 @@ const CAPTIONS = {
 
 async function render() {
   const hash = new URLSearchParams(location.hash.slice(1))
-  const state = STATES[hash.get('s')] ? hash.get('s') : 'sheet-refused'
+  /* Only a name from this page's own lists is written into it, never the text of the address. */
+  const state = Object.keys(STATES).find((id) => id === hash.get('s')) || 'sheet-refused'
   const card = CARD_STATES.includes(state)
-  const show = ['today', 'new', 'both'].includes(hash.get('o')) ? hash.get('o') : 'both'
+  const show = ['today', 'new', 'both'].find((id) => id === hash.get('o')) || 'both'
   const asked = Number(hash.get('w'))
   const width = card ? (SIZES[asked] ? asked : 520) : asked === 820 ? 820 : 1440
-  const theme = THEMES.includes(hash.get('t')) ? hash.get('t') : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  const theme = THEMES.find((id) => id === hash.get('t')) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   const at = themeAttrs(theme)
   document.documentElement.dataset.theme = at.theme
   if (at.palette) document.documentElement.dataset.palette = at.palette
