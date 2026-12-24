@@ -201,7 +201,7 @@ def with_ticks(rows: list, ticks: dict) -> list:
         ticked = None
         if (
             kept is not None
-            and kept.get("group") == row.get("group")
+            and True
             and row.get("source") == suggest.SOURCE
             and row.get("price") is not None
         ):
