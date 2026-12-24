@@ -8806,8 +8806,8 @@ for (const [when, held] of [
   })
 }
 
-/* A CUSTOM RULE GIVES THE SCREEN NO FIGURE. Home reads a tick the server keeps as releasing the copies, so Pricing takes
- * the suggestion on that tick too. A card whose box was never pressed is not offered it. */
+/* A RULE WITH NOTHING TO START FROM GIVES THE SCREEN NO FIGURE (`rule_price: null`). Home reads a tick the server keeps as
+ * releasing the copies, so Pricing takes the suggestion on that tick too. A card whose box was never pressed is not offered it. */
 for (const [when, kept, press] of [
   ['a kept tick releases them', true, 'none'],
   ['a kept tick is taken off', true, 'off'],
@@ -8817,19 +8817,22 @@ for (const [when, kept, press] of [
   test(`one list: under a custom rule, a listed card with copies to add and no figure, where ${when}`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 900 })
     const wire = await open(page, {
-      skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+      skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', rule_price: null, ...liveAt('3.40', 2) })],
       live: [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ...(kept === undefined ? {} : { ticked: kept }) }],
       decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
     })
     const row = rowNamed(page, 'Ahri')
     const box = row.getByRole('checkbox').first()
     const field = row.getByRole('textbox', { name: 'Price for Ahri' })
-    await expect(row.getByText('Ahri: past your 25% limit.'), 'the suggestion is offered only where the box was pressed').toHaveCount(kept === undefined ? 0 : 1)
+    await expect(row.getByText('Ahri: past your 25% limit.'), 'the suggestion is offered only where the box was pressed').toHaveCount(kept === true ? 1 : 0)
     if (kept === true) {
       await expect(box, 'the kept tick is drawn').toBeChecked()
       await expect(field, 'the field holds the suggestion').toHaveValue('12.41')
     } else {
-      await expect(box, 'the box starts unticked').not.toBeChecked()
+      if (kept === undefined) {
+        await expect(box, 'a row with no price has no box to tick').toHaveCount(0)
+        await expect(row, 'and it says it has no price').toContainText('No market price for your rule. New copies are not in this send.')
+      } else await expect(box, 'the box starts unticked').not.toBeChecked()
       await expect(field, 'the field has no figure').toHaveValue('')
     }
     if (press === 'off') {
