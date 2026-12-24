@@ -58,11 +58,13 @@
 # BUT NOT WHEN THE TREE ALREADY PASSED (D136). A PR run checks out GitHub's own merge of the
 # branch into main, so its TREE — `git rev-parse HEAD^{tree}` — is exactly the tree the merge
 # commit or the squash will carry, for as long as main has not moved. `design-check-passed`
-# below records a green PR run as an artifact named for that tree, `already-passed` looks the
-# name up on the push, and the browser matrix runs on main only when nothing is found — which
-# is precisely the case the paragraph above is about: main moved between the PR's test and
-# the merge, and the tree that landed is one no browser has seen. The `ci-check` shards, the other
-# jobs and demo.yml run on every push to main as before. What the old coverage was actually worth is
+# below records the tree of a passed matrix as an artifact named for it: with a merge queue on
+# the base the queue's run runs the matrix and records the tree, and with none a ready run
+# whose whole matrix passed records it. `already-passed` looks the name up on the push, and the
+# browser matrix runs on main only when nothing is found. With no queue that is the case the
+# paragraph above is about: main moved between the PR's test and the merge, and the tree that
+# landed is one no browser has seen. The `ci-check` shards, the other
+# jobs (the rollup aside) and demo.yml run on every push to main as before. What the old coverage was actually worth is
 # worth saying: the `concurrency` group below cancelled four main runs between 2026-09-07 and
 # 2026-09-11, every time two merges landed inside fifteen minutes, so the post-merge verdict
 # was already partial. No write to git, no commit status, nothing D42 forbids — an artifact
@@ -84,15 +86,19 @@
 # by construction. Acted on for `pull_request` only: on a push to main the classifier prints
 # its answer and the matrix runs unless D136's record says the tree passed, and a dispatch
 # always runs. The two gates never act on the same event, and a docs-only merge still pays
-# the matrix ONCE, on main, because its tree was never tested — that is the price of leaving
-# `already-passed` exactly as D136 built it.
+# the matrix ONCE: in the queue's run with a merge queue on the base. With none it pays on
+# main, because its tree was never tested, which is the price of leaving `already-passed`
+# exactly as D136 built it.
+#
+# WITH A MERGE QUEUE ON THE BASE, `browser-scope` and `design-check` skip every pull request run, so the list
+# narrows nothing there: it acts only on a ready run of a base with no queue. The queue's run runs the matrix.
 #
 # THE LIST HAS A READER, OR THE FILTER DOES NOT SHIP. A path filter that is too narrow silently
 # stops testing something, and a gate that quietly stops running is worse than no gate, because
 # the green is believed — scripts/githooks/pre-commit says the same of its own armed copy.
 # `make docs-audit`'s `browser scope` row reconciles the list against what the suite genuinely
 # depends on, in both directions, and fails the commit when they drift. AND THE GATE FAILS OPEN:
-# `design-check`'s `gate` step reads `!= 'false'`, and the job runs under `always()`, so a
+# `design-check`'s `gate` step reads `!= 'false'`, and the job runs under `!cancelled()`, so a
 # classifier that errors, a job that never ran and an empty output all RUN the matrix. Only an explicit `false` skips.
 #
 # D122's MACHINE-WIDE LOCK IS NOT A HAZARD HERE AND IS NOT DISARMED FOR IT. A runner is one
@@ -105,7 +111,7 @@
 name: checks
 
 on:
-  # A draft runs two jobs, `records` and `checks`. They hold the ready checks (`merge.readyChecks` in .github/stamp.json), and `merge --ready` reads their steps from this run, so no Mac runs them again. The other jobs' `if` skips a draft; `ready_for_review` starts the full run.
+  # A draft runs `scope` and the lint jobs: `records`, `checks`, `ci-static`, `revert-guard` and `zizmor`. `records` and `checks` hold the ready checks (`merge.readyChecks` in .github/stamp.json), and `merge --ready` reads their steps from this run, so no Mac runs them again. `ready_for_review` starts the next run: with no merge queue on the base it runs every job, and with one the heavy jobs wait for the queue's run and the lint jobs skip a head the draft run passed.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   # Main too, and not only pull requests. A merge can break what neither side broke alone —
@@ -113,7 +119,7 @@ on:
   # out without having to remember to look.
   push:
     branches: [main]
-  # THE MERGE QUEUE (claude-settings decision `main-branch-protection`): the queue builds a temporary branch (main plus the queued PRs) and waits for `all-jobs-passed` on it. No `if:` below skips it: `github.event.pull_request` is empty here, so each `!github.event.pull_request.draft` is true, as on a push. The scope hatches read `event_name != 'pull_request'`, so a merge group runs everything unscoped. A green merge group also records `design-check-pass-<tree>`: the queue lands the group's tree unchanged, so the later push to main finds it in `already-passed` and skips the browser matrix.
+  # THE MERGE QUEUE (claude-settings decision `main-branch-protection`): the queue builds a temporary branch (main plus the queued PRs) and waits for `all-jobs-passed` on it. `scope` answers `pr_full` true here with no read, so every lint and heavy job runs; `queue-deferred`, `ci-done` and `nightly-alarm` skip. The scope hatches read `event_name != 'pull_request'`, so a merge group runs everything unscoped. A green merge group also records `design-check-pass-<tree>`: the queue lands the group's tree unchanged, so the later push to main finds it in `already-passed` and skips the browser matrix.
   merge_group:
     types: [checks_requested]
   # THE NIGHTLY FULL RUN (the required-checks entry in docs/decisions/, D136). `all-jobs-passed` fails
@@ -148,15 +154,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # WHICH STAGE IS THIS RUN? The shared action answers (claude-settings decision child-ci-split), and every
+  # job's `if:` reads its outputs. It has no `if:` of its own: it runs on every event. `pr_full` is false on a
+  # draft, and on a ready run whose base has a merge queue. `draft_unqueued` is true on a draft whose base has
+  # no queue. `draft_proven` is true on the run of marking a draft ready, on a queued base, when the draft run
+  # of the same head passed. The rollup's name and this job's name are fixed: `draft_proven` reads both.
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # `draft_proven` reads the earlier run of this head
+    outputs:
+      pr_full: ${{ steps.stage.outputs.pr_full }}
+      draft_unqueued: ${{ steps.stage.outputs.draft_unqueued }}
+      draft_proven: ${{ steps.stage.outputs.draft_proven }}
+    steps:
+      - id: stage
+        uses: swlshiv/claude-settings/actions/queue-scope@stable # tracks claude-settings stable
+
+  # SAYS THIS HEAD HAD NO FULL RUN. The shared merge tool reads this job by name, and refuses a direct merge of
+  # such a head when the base has no queue. Keep the name. `all-jobs-passed` does not need it: its skip is the
+  # normal answer of a full run.
+  queue-deferred:
+    needs: [scope]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.pr_full == 'false' && needs.scope.outputs.draft_unqueued == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "queue-deferred - this head runs its full checks in the merge queue"
+
   # SIX SHARDS IN PARALLEL, MEASURED PER SHARD (D136 HOLDS THE FIGURES AND THE `timeout-minutes` CAP), AND ONE JOB NAMED `all-jobs-passed` THAT ANSWERS FOR THEM (owner's word,
   # 2026-09-28; D161, amended). The serial `make ci-check` took 600s on run 36509895299. The
-  # shards' recipes together are exactly `ci-check`'s, and `make docs-audit`'s `check registry`
-  # row fails when they are not. Each shard installs the same way and keeps D161's order, product
+  # shards' recipes and the targets with no shard are `ci-check`'s list, and `make docs-audit`'s `check registry`
+  # row fails when a target with no shard has no job step. Each shard installs the same way and keeps D161's order, product
   # first. `fail-fast: false` because a red shard is a claim about its own targets and the
   # others are still worth their verdict.
   ci-check:
     name: ci-check (${{ matrix.target }})
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 14
     strategy:
@@ -248,7 +285,8 @@ jobs:
   # static job turns the rollup red, and the matrix has already started by then. `design-check-passed` still needs it (see there).
   ci-static:
     name: ci-check (ci-check-static)
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
@@ -353,26 +391,34 @@ jobs:
           exit "$rc"
 
   # THE CHECK PROTECTION IS TO REQUIRE IS `all-jobs-passed` (claude-settings decision same-check-kinds). One check,
-  # built on the shared action: it fails when any job it `needs` failed, was cancelled or was
-  # SKIPPED, so a job that quietly does not run can never read as green. That is why every needed
-  # job below runs on every non-draft event, and says "nothing to do" from inside its steps rather
-  # than from a job-level `if:`. The `all jobs passed` row of `make docs-audit` reads this wiring:
-  # the needs list against the jobs, the ref `stable` against every claude-settings action, and the
-  # job-level `if:` of each needed job. `if: always()` because a job that `needs` a red job is
-  # otherwise skipped, and a skipped required check reads as green; the draft guard keeps the rollup
-  # off a draft, which runs `records` and `checks` alone.
-  # NOT needed, on purpose (the row's EXCLUDED list holds each reason): `nightly-alarm` (a reporter
-  # that skips unless something failed) and `ci-done` (the last job; it reads the rollup's needs and
-  # reports a red run). The pass recorder `design-check-passed` IS needed: it decides in its gate step.
+  # built on the shared action: it fails when any job it `needs` failed or was cancelled, or was skipped with no
+  # reason the action accepts. `scope-skips` names the jobs that carry the `pr_full` clause: each may skip when
+  # `pr_full` is false, and the queue's run runs it. The lint jobs may skip too, on a ready run whose head the
+  # draft run passed. `workflow:` makes the action check this file's wiring against the shared rules, which no
+  # other job here does, so the checkout comes first. The `all jobs passed` row of `make docs-audit` reads what
+  # those rules miss: the `needs` list against the jobs, the ref `stable` against every claude-settings action,
+  # and the exact job-level `if:` of each needed job and of `queue-deferred`. `always()` because a job that `needs` a red job is
+  # otherwise skipped, and a skipped required check reads as green. It never runs on a push: nothing merges on
+  # one. It runs on a by-hand run, the remedy when GitHub starts no run for a pull request, and on a draft only
+  # where the base has a merge queue.
+  # NOT needed, on purpose (the row's EXCLUDED list holds each reason): `nightly-alarm` (a reporter that skips
+  # unless something failed), `ci-done` (the last job; it reads the rollup's needs and reports a red run) and
+  # `queue-deferred` (the marker). The pass recorder `design-check-passed` IS needed.
   all-jobs-passed:
-    needs: [ci-check, ci-static, revert-guard, records, checks, zizmor, mutation-report, already-passed, browser-scope, design-check, design-check-passed]
-    if: ${{ always() && !github.event.pull_request.draft }}
+    needs: [scope, ci-check, ci-static, revert-guard, records, checks, zizmor, mutation-report, already-passed, browser-scope, design-check, design-check-passed]
+    if: ${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
       - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable # tracks claude-settings stable
         with:
           needs: ${{ toJSON(needs) }}
+          workflow: .github/workflows/checks.yml
+          scope-skips: '{"ci-check":["pr_full"],"mutation-report":["pr_full"],"already-passed":["pr_full"],"browser-scope":["pr_full"],"design-check":["pr_full"],"design-check-passed":["pr_full"]}'
 
   # D133's guard as its own check on the PR, so a refusal reads as what it is rather than as one
   # red line inside ninety seconds of `make ci-check` (which runs it too, as `revert-guard`).
@@ -381,7 +427,8 @@ jobs:
   # lands on — the two things the script compares. No venv, no node, no browser: python3 and a
   # full-depth clone, because the window is the base's last sixty first-parent commits.
   revert-guard:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -401,15 +448,17 @@ jobs:
   # claims a record's number on the pull request branch before the merge, so main never holds a
   # pending one. Mode `check` refuses a number a branch wrote by hand and, on main, any pending
   # record. `contents: read` only. It BLOCKS a merge through `all-jobs-passed`, which lists it in
-  # `needs` and fails unless it succeeded, on the owner's ruling.
+  # `needs`.
   records:
+    needs: [scope]
+    if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0   # the stamp check, the STE lint and the slug-length step diff against the base
 
       - uses: swlshiv/claude-settings/actions/stamp@stable # tracks claude-settings stable
         with:
@@ -469,17 +518,18 @@ jobs:
   # as the modules that pass --strict today. `exclude` only shrinks and names vendored or
   # generated files alone, never first-party code. Its own job and not a `scripts/checks.py`
   # entry, for the reason `design-check` gives above: it is no `make check` target. It BLOCKS a
-  # merge through `all-jobs-passed`, which lists it in `needs` and fails unless it succeeded, the
-  # same way `records` does.
+  # merge through `all-jobs-passed`, which lists it in `needs`, the same way `records` does.
   # `npm ci` because tsc reads app/'s types from app/node_modules.
   checks:
+    needs: [scope]
+    if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0   # the code check reads the base commit and origin's default branch
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -494,7 +544,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, and a draft runs them too.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
       - name: Unit tests
         run: make unit
 
@@ -504,7 +554,10 @@ jobs:
       - name: Screen freshness
         run: make screen-freshness
 
+      # This target skips when the branch touches nothing it reads. A push to main and a nightly have no branch diff, so they run it whole, as the shards do.
       - name: Screen freshness self-test
+        env:
+          BANCHI_GUARD_SCOPE: ${{ github.event_name != 'pull_request' && 'all' || '' }}
         run: make screen-freshness-selftest
 
       - name: CSS variable check
@@ -531,14 +584,17 @@ jobs:
   # THE WORKFLOWS' OWN LINT. zizmor reads `.github/workflows/` and `.github/dependabot.yml` for unpinned actions, persisted
   # checkout tokens, template injection and over-broad permissions. Pinned to one version so a
   # release cannot turn this red on its own. It is a needed job of `all-jobs-passed`, so a red
-  # zizmor blocks a merge; it passes when no workflow file changed.
+  # zizmor blocks a merge; on a pull request it passes when no workflow file changed.
   #
-  # IT RUNS ONLY WHEN A WORKFLOW FILE CHANGED, on the owner's word. The first step diffs the
+  # ON A PULL REQUEST IT LINTS ONLY WHEN A WORKFLOW FILE OR ITS CONFIG CHANGED. The first step diffs the
   # landed commit against its first parent (a PR checkout is GitHub's merge of the branch into
   # its base, so that diff is what the PR lands) and the lint step runs only on a difference.
+  # Every other event lints: a push, a queue run or a by-hand run can land more than one commit, and the
+  # last commit's diff would miss the rest.
   # A parent the shallow clone cannot read answers "changed", so the job fails toward linting.
   zizmor:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -550,14 +606,13 @@ jobs:
       - name: Did a workflow file change
         id: changed
         run: |
-          rc=0
-          git diff --quiet HEAD^1 HEAD -- .github/workflows .github/dependabot.yml || rc=$?
-          if [ "${rc}" = "0" ]; then
+          run=true
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] &&
+             git diff --quiet HEAD^1 HEAD -- .github/workflows .github/dependabot.yml .github/zizmor.yml; then
             echo "no workflow file changed — skipping zizmor"
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            run=false
           fi
+          echo "run=${run}" >> "$GITHUB_OUTPUT"
 
       - name: zizmor
         if: steps.changed.outputs.run == 'true'
@@ -565,20 +620,22 @@ jobs:
 
   # THE MUTATION REPORT. The action plants wrong edits in the lines a change adds and reports how many the suites catch. A low
   # share never fails the job. A known defect of `.github/known-defects.json` that reads MISS, UNKNOWN, MISSING or CHANGED
-  # does. The action skips itself on every event but a pull request and a dispatch. The profile builds its own venv and runs
-  # `npm ci` in `app/`.
-  # `limit` COUNTS PER PART of the profile (TypeScript, Python): two planted edits for each on a lane's branch, ten for each
+  # does. The catch share runs on a pull request and a dispatch. A merge queue run only replays the known defects, and the
+  # action skips itself on a push and a schedule. With a merge queue on the base the job skips a draft and a ready run.
+  # The profile builds its own venv and installs each part into a folder of its own, not into `app/`.
+  # `limit` COUNTS PER PART of the profile (TypeScript, Python): at most two planted edits for each on a lane's branch, at most ten for each
   # on a batch (a branch named `batch-*`). The rollup waits for this job. With ten it took 13 min in run 51338905515 and
   # 20 min in run 51343518283, and ended 6 and 11 min after every other job.
   mutation-report:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # provisional, step 5
+    timeout-minutes: 60   # above the longest run at the batch limit, 20 min
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0   # the mutation report action reads the base commit and the merge base
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -596,12 +653,13 @@ jobs:
           limit: ${{ startsWith(github.head_ref || github.ref_name, 'batch-') && '10' || '2' }}
 
   # HAS THIS TREE ALREADY PASSED? Asked on a push to main only (D136), on the owner's word. The
-  # job itself runs on every non-draft event, because `all-jobs-passed` fails on a skipped need;
+  # job itself runs wherever the matrix may, and skips with it when `pr_full` is false;
   # its steps run on a push alone. A PR or a dispatch runs no step, its `skip` output is empty,
   # and `design-check` reads an empty output as "run the matrix". `actions: read` is what
   # listing artifacts through the API needs; nothing here writes.
   already-passed:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -627,19 +685,21 @@ jobs:
             --jq '[.artifacts[] | select(.expired == false)] | length')"
           echo "tree ${tree}: ${found} unexpired pass record(s) named ${name}"
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${found}" != "0" ]; then
-            echo "push to main on a tree that already passed on a PR — skipping the browser matrix"
+            echo "push to main on a tree that already passed — skipping the browser matrix"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # DOES THE CHANGE REACH WHAT A BROWSER DRAWS? Asked on every event and ACTED ON only for a
+  # DOES THE CHANGE REACH WHAT A BROWSER DRAWS? Asked wherever the matrix may run, and ACTED ON only for a
   # pull request (the browser-scope entry in docs/decisions/) — `scripts/browser-scope.py` answers RUN for a push and a dispatch and
-  # prints what it would have said, so the mechanism is exercised on every run. `fetch-depth: 0`
+  # prints what it would have said. With a merge queue on the base a pull request run skips this job, so
+  # the answer narrows only a ready run of a base with no queue. `fetch-depth: 0`
   # because the answer is a diff from the merge-base against the PR's base, and the classifier
   # answers RUN, out loud, whenever it cannot compute one. Nothing here writes.
   browser-scope:
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope]
+    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -657,7 +717,7 @@ jobs:
         run: python3 scripts/browser-scope.py classify
 
       # THE SECOND LEVER (D-browser-spec-allow-list), asked regardless of the RUN/SKIP
-      # answer above so the mechanism is exercised on every run — `design-check`'s own `if:`
+      # answer above so the mechanism is exercised on every run — `design-check`'s `gate` step
       # is what actually skips the matrix. Never a typed list: `scripts/browser-scope.py`
       # derives which `app/tests/*.spec.ts` files the change can reach and fails open, in
       # every direction, to every spec.
@@ -687,16 +747,16 @@ jobs:
   # `fail-fast: false` because a red shard is a claim about its own cases and the others are
   # still worth their verdict.
   design-check:
-    needs: [already-passed, browser-scope]
-    # THE JOB RUNS ON EVERY NON-DRAFT EVENT AND DECIDES INSIDE, because `all-jobs-passed` fails on
-    # a skipped need (claude-settings decision same-check-kinds). `always()` replaces the implicit
-    # `success()`, so a gate job that FAILED releases the matrix instead of skipping it: a broken
-    # lookup or a broken classifier is not a reason to test less (the browser-scope entry in
-    # docs/decisions/). TWO GATES, EACH SKIPPING ONLY ON ITS OWN EXPLICIT ANSWER, computed once
+    needs: [scope, already-passed, browser-scope]
+    # THE JOB SKIPS ONLY WHEN `pr_full` IS FALSE, which `scope-skips` tells the rollup, AND OTHERWISE DECIDES
+    # INSIDE. `!cancelled()` replaces the implicit `success()`, so a `scope` or a gate job that FAILED
+    # releases the matrix instead of skipping it: a broken stage read, lookup or classifier is not a reason
+    # to test less (the browser-scope entry in docs/decisions/). Never `always()`: a draft cancelled while
+    # `scope` runs would still start every shard. TWO GATES, EACH SKIPPING ONLY ON ITS OWN EXPLICIT ANSWER, computed once
     # by the `gate` step; every later step carries it. The same answer shrinks the matrix to one
     # shard when it is "skip", so a skip starts one runner and not twelve. The matrix below spells
     # the gate out again, because a step's output cannot reach it.
-    if: ${{ always() && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
     # the long sitting (monthly, or a dispatch that asks) puts a 16-minute case on one shard
     timeout-minutes: ${{ (github.event.schedule == '47 4 1 * *' || inputs.long_sitting) && 40 || 20 }}
@@ -887,10 +947,10 @@ jobs:
           retention-days: 30
 
   # THE PASS RECORD. One job after the whole matrix — `needs` on a matrix waits for every
-  # shard, and the default `if: success()` means all three were green — uploading one tiny
+  # shard, and the gate step reads the matrix's `success`, so every shard was green — uploading one tiny
   # artifact named for the tree that passed. Not on a push to main: that run is the reader,
   # never the writer, and a record it left would only ever answer itself. Thirty days is the
-  # window: a PR that passed longer ago than that and then merges gets the full matrix, which
+  # window: a tree whose record is older than that gets the full matrix on main, which
   # is the conservative side of the bargain.
   # `needs.browser-scope.outputs.partial != 'true'` is D-browser-spec-allow-list's own
   # condition: a PARTIAL run — a narrowed spec list — never writes a pass record, because a
@@ -898,15 +958,16 @@ jobs:
   # A full run (the ordinary case: most branches touch a shared surface or an unmapped file)
   # still writes it exactly as before this landed.
   # THE MATRIX MUST HAVE REALLY RUN. `design-check` now ends green when its gate skipped every
-  # step, so its result alone proves nothing. THIS JOB IS NEEDED BY THE ROLLUP (D136), so it runs on
-  # every non-draft event and decides inside, never by a job-level `if:`: its first step, `gate`,
-  # computes `record` from the six conditions below (the ones the job-level `if:` read before it
-  # moved here), and the checkout, the tree-naming and the upload each read that answer. A skip is
+  # step, so its result alone proves nothing. THIS JOB IS NEEDED BY THE ROLLUP (D136). Its job-level
+  # `if:` is the `pr_full` clause alone, so it skips with the matrix and `scope-skips` names it. It
+  # takes no status function, so a failed need writes no record. Otherwise it decides inside: its
+  # first step, `gate`, computes `record` from the six conditions below, and the checkout, the
+  # tree-naming and the upload each read that answer. A refusal is
   # a green job that wrote nothing, and the step summary says so. The conditions pass through
   # `env:`, never into the script text (zizmor refuses an expression inside `run:`).
   design-check-passed:
-    needs: [design-check, browser-scope, already-passed, ci-static]
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [scope, design-check, browser-scope, already-passed, ci-static]
+    if: ${{ needs.scope.outputs.pr_full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -951,7 +1012,7 @@ jobs:
   # a week of red nights is one issue and not seven. `issues: write` is the whole grant: the
   # job checks nothing out and reads its verdict from `needs`. A skipped job is not a failure.
   nightly-alarm:
-    needs: [ci-check, ci-static, revert-guard, zizmor, design-check, records, checks]
+    needs: [scope, ci-check, ci-static, revert-guard, zizmor, design-check, records, checks]
     if: ${{ always() && !github.event.pull_request.draft && (github.event_name == 'schedule' || inputs.report_failure) && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -978,14 +1039,14 @@ jobs:
 
   # THE LAST JOB. A run with a red job sends no "all checks done" wake to the session that waits
   # on the pull request. This job posts one comment when any job ended red or cancelled, and that
-  # comment is the wake. It needs every other job, runs on a pull request that is not a draft,
-  # and posts nothing on a green run. `!cancelled()` and not `always()`: a superseded run is
+  # comment is the wake. It needs every other job, runs on a ready pull request run and on a draft
+  # run where the base has a merge queue, and posts nothing on a green run. `!cancelled()` and not `always()`: a superseded run is
   # cancelled and posts nothing. The action is called at `stable`, like every other
   # claude-settings action here (the `all jobs passed` row of `make docs-audit` holds that);
   # third-party actions stay pinned to a commit sha.
   ci-done:
-    needs: [ci-check, ci-static, revert-guard, records, checks, zizmor, mutation-report, already-passed, browser-scope, design-check, design-check-passed, all-jobs-passed, nightly-alarm]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    needs: [scope, queue-deferred, ci-check, ci-static, revert-guard, records, checks, zizmor, mutation-report, already-passed, browser-scope, design-check, design-check-passed, all-jobs-passed, nightly-alarm]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (!github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2   # provisional: a comment post takes seconds; the 60 default is far too long
     permissions:

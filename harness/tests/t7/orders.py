@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import io
 import json
 import hashlib
 import os
@@ -19,10 +20,14 @@ import urllib.parse
 import urllib.request
 import envfile
 
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager, redirect_stderr
+from datetime import datetime, timezone
+from email.message import Message
 from pathlib import Path
 from typing import Tuple
+from unittest import mock
 from harness.tests import Checks
+from harness.tests.home import central_clock
 from cli import resolve, runs
 from pipeline import join, orders, pricehistory, stockimages, tcgcsv
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
@@ -36,10 +41,12 @@ from store import db, files, master
 # `orders` is already `pipeline.orders` above. The store's ledger is a DIFFERENT module
 # — the resolver computes and stores nothing, this one persists — so it takes an alias
 # rather than shadowing the name half this file's order cases are written against.
+from store import clock as store_clock
 from store import orders as order_store
 from store.session import Store
 from harness.tests.t7.common import (
     cid_at,
+    fresh_hosts,
     ARTICUNO_SKU,
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
@@ -2523,7 +2530,11 @@ def check_order_ledger(checks: Checks) -> None:
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
-            modules.add(node.module)
+            # `from store import clock` names a module of the package, so each name counts.
+            if node.module in {"store", "pipeline"}:
+                modules.update(f"{node.module}.{alias.name}" for alias in node.names)
+            else:
+                modules.add(node.module)
     checks.equal(
         sorted(imported & {"urllib", "http", "socket", "requests", "subprocess", "pathlib"}),
         [],
@@ -2533,11 +2544,12 @@ def check_order_ledger(checks: Checks) -> None:
     )
     checks.equal(
         sorted(m for m in modules if m.split(".")[0] in {"store", "pipeline"}),
-        ["store.rows"],
+        ["store.clock", "store.rows"],
         "and nothing from `pipeline`, which is why OrderLine is declared twice: the edge "
         "runs the other way and a cycle is what reusing the resolver's would cost. "
-        "`store.rows` is the one package import (D88): a container with no I/O, which is "
-        "what lets the two maps be tables without this module learning what a table is",
+        "The package imports are two, neither with I/O: `store.rows` (D88), a container, "
+        "which is what lets the two maps be tables without this module learning what a "
+        "table is, and `store.clock`, the one home of the US Central day",
     )
 
     # ------------------------------------ 9. a pull on a canceled order or a stood-down line
@@ -2769,9 +2781,9 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             "press closes exactly what the preview named, never more and never less",
         )
         checks.equal(
-            sorted(pressed["closed"], key=lambda row: row["number"]),
-            [{"source": "TCGplayer", "number": "A-1"}, {"source": "TCGplayer", "number": "G-7"}],
-            "the receipt names what closed, by (source, number) — what `reopenOrders` takes",
+            sorted({(row["source"], row["number"]) for row in pressed["closed"]}),
+            [("TCGplayer", "A-1"), ("TCGplayer", "G-7")],
+            "the receipt names what closed, by (source, number)",
         )
         checks.equal(
             pressed["reason"], order_store.CLOSE_SHIPPED_ELSEWHERE,
@@ -2857,33 +2869,209 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
                 "and the refusal names itself so a client can tell it apart from "
                 "cutoff_invalid's plain formatting complaint",
             )
+
+    # THE DAY IS THE ONE THE ORDER'S ROW SHOWS, a US Central day, also in the evening when UTC is
+    # already on the next one. The default cutoff and the line "today is allowed, after today is
+    # not" are pinned on a held clock, so no run depends on the hour it starts.
+    def preview(**body):
+        return capture_server.do_order_reconcile({"preview": True, **body})
+
+    with isolated_home():
+        for wall, today, tomorrow in (
+            ("2026-12-22T20:00", "2026-12-22", "2026-12-23"),
+            ("2026-12-23T00:01", "2026-12-23", "2026-12-24"),
+            ("2026-06-23T20:00", "2026-06-23", "2026-06-24"),
+            ("2026-06-24T00:01", "2026-06-24", "2026-06-25"),
+        ):
+            with central_clock(wall, order_store, capture_server):
+                checks.equal(
+                    preview()["cutoff"], today,
+                    f"at {wall} Central, the cutoff nobody gave is {today}",
+                )
+                try:
+                    taken = preview(cutoff=today)["cutoff"]
+                except capture_server.BadRequest as refused:
+                    taken = refused.code
+                checks.equal(taken, today, f"at {wall} Central, {today} is taken as a cutoff")
+                refusal(
+                    checks, lambda day=tomorrow: preview(cutoff=day), "cutoff_in_future",
+                    f"at {wall} Central, {tomorrow} is after today and refuses",
+                )
+
+    # A pasted date is stored as a UTC stamp ending in Z, or its order is refused. A date or a time
+    # with no zone is the owner's local one, which is US Central (`store/clock.py`).
+    def dated(number, placed) -> dict:
+        return {"source": "TCGplayer", "number": number, "placed_at": placed,
+                "lines": [line(f"sku-{number}")]}
+
+    def stamps() -> dict:
+        return {o.number: o.placed_at for o in Store().read().ledger.orders.values()}
+
+    def instant(stamp):
+        moment = store_clock.parse(stamp)
+        return moment if stamp and stamp.endswith("Z") else f"not a Z stamp: {stamp!r}"
+
+    def central(*parts):
+        return datetime(*parts, tzinfo=store_clock.CENTRAL)
+
+    with isolated_home():
+        capture_server.do_order_ingest({"orders": [dated("HELD", "2026-12-20T10:00:00Z")]})
+        posted = [
+            dated("Z-FRACTION", "2026-12-22T15:04:05.100Z"),
+            dated("Z-PLAIN", "2026-12-22T15:04:05Z"),
+            dated("BARE", "2026-12-22"),
+            dated("CUTOFF-DAY", cutoff),  # bare, on the day the stand-down below names
+            dated("LOCAL-WINTER", "2026-12-22T00:30:00"),
+            dated("LOCAL-SUMMER", "2026-06-22T00:30:00"),
+            dated("OFFSET", "2026-12-22T00:30:00-06:00"),
+            dated("SLASH", "12/23/2026"),
+            dated("DAY-FIRST", "22/12/2026"),
+            dated("WORDS", "yesterday"),
+            dated("HELD", "12/23/2026"),
+        ]
+        got = answers(
+            checks,
+            lambda: capture_server.do_order_ingest({"orders": posted}),
+            "a post with dates that cannot be read is not refused whole",
+        )
+        held = stamps()
         checks.equal(
-            capture_server.do_order_reconcile({"preview": True, "cutoff": order_store.today()})["cutoff"],
-            order_store.today(),
-            "today itself is still a valid cutoff — the refusal is strictly AFTER today, "
-            "never on it",
+            (held.get("Z-FRACTION"), held.get("Z-PLAIN")),
+            ("2026-12-22T15:04:05.100Z", "2026-12-22T15:04:05Z"),
+            "control: a stamp that ends in Z is stored byte for byte",
+        )
+        bare = store_clock.parse(held.get("BARE"))
+        checks.equal(
+            (str(held.get("BARE")).endswith("Z"), bare and str(store_clock.central_day(bare))),
+            (True, "2026-12-22"),
+            "a bare date is stored as a Z stamp on that day, not the day before",
+        )
+        checks.equal(
+            (instant(held.get("LOCAL-WINTER")), instant(held.get("LOCAL-SUMMER"))),
+            (central(2026, 12, 22, 0, 30), central(2026, 6, 22, 0, 30)),
+            "a time with no zone is read as local, in winter and in summer",
+        )
+        checks.equal(
+            store_clock.parse(held.get("OFFSET")),
+            central(2026, 12, 22, 0, 30),
+            "control: a time that says its own offset keeps its instant",
+        )
+        checks.equal(
+            sorted(set(held) & {"SLASH", "DAY-FIRST", "WORDS"}), [],
+            "a date in any other shape is not stored",
+        )
+        checks.equal(
+            held.get("HELD"), "2026-12-20T10:00:00Z",
+            "and an order already held keeps the date it had",
+        )
+        said = {entry["number"]: entry for entry in (got or {}).get("unread", [])}
+        checks.equal(
+            {number: entry["held"] for number, entry in said.items()},
+            {"SLASH": False, "DAY-FIRST": False, "WORDS": False, "HELD": True},
+            "each order refused for its date is named",
+        )
+        checks.ok(
+            bool(said) and all(entry["reason"] for entry in said.values()),
+            "and each with a reason",
+            f"got {said!r}",
+        )
+        checks.equal(
+            capture_server.do_order_reconcile({"cutoff": cutoff})["moved"], 0,
+            "so standing down orders before a day closes none of the pasted orders, one dated that day included",
         )
 
-        # S4, THE OPUS REVIEW, 2026-09-25: THE BOUNDARY ITSELF, NOT A YEAR PAST IT. The
-        # `future` case above jumps a whole year ahead, which a looser mutant (a cutoff
-        # refused only past, say, 30 days out) would still pass — it never asks the one
-        # question the guard's own docstring answers ("NEVER AFTER TODAY... strictly AFTER
-        # today, never on it"): where exactly the line falls. `tomorrow`, one real UTC day
-        # past `order_store.today()`, is that line.
-        tomorrow = (
-            datetime.now(timezone.utc) + timedelta(days=1)
-        ).strftime("%Y-%m-%d")
-        caught = checks.raises(
-            capture_server.BadRequest,
-            lambda: capture_server.do_order_reconcile({"preview": True, "cutoff": tomorrow}),
-            "exactly tomorrow refuses too — the boundary is today, not 'today plus some "
-            "slack'",
+    with isolated_home():
+        # The status tells the two apart in the preview's breakdown: evening orders are
+        # "Completed - Paid", orders placed just after midnight are "Ready to Ship".
+        for number, placed, status in (
+            ("W-EVE", "2025-12-23T02:00:00.000+00:00", "Completed - Paid"),  # Dec 22, 8 PM
+            ("W-NEXT", "2025-12-23T06:01:00.000+00:00", "Ready to Ship"),  # Dec 23, 12:01 AM
+            ("S-EVE", "2026-06-24T01:00:00.000+00:00", "Completed - Paid"),  # Jun 23, 8 PM
+            ("S-NEXT", "2026-06-24T05:01:00.000+00:00", "Ready to Ship"),  # Jun 24, 12:01 AM
+        ):
+            capture_server.do_order_ingest(paste(number, line(f"sku-{number}"), placed_at=placed, status=status))
+        checks.equal(
+            preview(cutoff="2025-12-23")["breakdown"], [{"status": "Completed - Paid", "count": 1}],
+            "before Dec 23: the order placed Dec 22 at 8 PM Central, not the one placed Dec 23 at 12:01 AM",
         )
-        if caught is not None:
-            checks.equal(
-                caught.code, "cutoff_in_future",
-                "with the same refusal code as a cutoff a year out",
-            )
+        checks.equal(
+            sorted((row["status"], row["count"]) for row in preview(cutoff="2026-06-24")["breakdown"]),
+            [("Completed - Paid", 2), ("Ready to Ship", 1)],
+            "before Jun 24: the order placed Jun 23 at 8 PM Central, not the one placed Jun 24 at 12:01 AM",
+        )
+
+    def undo(closed) -> None:
+        """The receipt's `closed`, sent back: by line where its rows name a SKU, else by order."""
+        scope = "lines" if all("sku" in row for row in closed) else "orders"
+        keys = ("source", "number", "sku")
+        answers(
+            checks,
+            lambda: capture_server.do_order_close(
+                {scope: [{k: row[k] for k in keys if k in row} for row in closed], "undo": True}
+            ),
+            f"the Undo of {len(closed)} closed rows is not refused",
+        )
+
+    def reasons(number) -> dict:
+        ledger = Store().read().ledger
+        key = order_store.order_key("TCGplayer", number)
+        rows = {sku: ledger.recorded(key, sku) for sku in ("kept", "open")}
+        return {sku: row.closed_reason if row.closed else None for sku, row in rows.items()}
+
+    def refunded(number) -> None:
+        capture_server.do_order_ingest(paste(number, line("kept"), line("open")))
+        capture_server.do_order_close({
+            "lines": [{"source": "TCGplayer", "number": number, "sku": "kept"}],
+            "reason": order_store.CLOSE_NOT_SHIPPING,
+        })
+
+    stood_down = {"kept": order_store.CLOSE_NOT_SHIPPING, "open": order_store.CLOSE_SHIPPED_ELSEWHERE}
+    with isolated_home():
+        refunded("R-1")
+        pressed = capture_server.do_order_reconcile({"cutoff": cutoff})
+        checks.equal(
+            reasons("R-1"), stood_down,
+            "a backlog stand-down leaves a line closed as not shipping as it was",
+        )
+        undo(pressed["closed"])
+        checks.equal(
+            reasons("R-1"),
+            {"kept": order_store.CLOSE_NOT_SHIPPING, "open": None},
+            "and its Undo reopens only what it closed",
+        )
+
+    with isolated_home():
+        refunded("R-2")
+        pressed = capture_server.do_order_close({
+            "orders": [{"source": "TCGplayer", "number": "R-2"}],
+            "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
+        })
+        checks.equal(
+            reasons("R-2"), stood_down,
+            "standing a whole order down leaves its closed line as it was",
+        )
+        undo(pressed.get("closed") or [{"source": "TCGplayer", "number": "R-2"}])
+        checks.equal(
+            reasons("R-2"),
+            {"kept": order_store.CLOSE_NOT_SHIPPING, "open": None},
+            "and the Undo of a whole-order stand-down reopens only what it closed",
+        )
+
+    with isolated_home():
+        # More than one close press takes (200), every tenth with two lines.
+        for first in (0, 125):
+            capture_server.do_order_ingest({"orders": [
+                paste(f"MANY-{at}", *[line(f"s{n}") for n in range(2 if at % 10 == 0 else 1)])["orders"][0]
+                for at in range(first, first + 125)
+            ]})
+        pressed = capture_server.do_order_reconcile({"cutoff": cutoff})
+        checks.equal(pressed["moved"], 250, "control: the stand-down closes all 250 orders")
+        undo(pressed["closed"])
+        checks.equal(
+            len(Store().read().ledger.unfulfilled()),
+            250,
+            "UNDO REOPENS EXACTLY WHAT THE PRESS CLOSED, HOWEVER MANY",
+        )
 
 
 def check_order_line_sealed_from_title(checks: Checks) -> None:
@@ -5095,6 +5283,135 @@ def check_inventory_copies_route(checks: Checks) -> None:
         )
 
 
+ORDER_PORTAL_COOKIE = "TCGAuthTicket_Production=t7-fetch-not-a-session; other=1"
+
+
+def portal_window(statuses) -> list:
+    """One search result per status, numbered from 1, the shape the order search answers."""
+    return [
+        {
+            "orderNumber": f"A2FFC195-{at:06X}-{at % 7:05d}",
+            "orderDate": f"2026-08-{(at % 28) + 1:02d}",
+            "orderStatus": status,
+            "buyerName": "Buyer Placeholder",
+        }
+        for at, status in enumerate(statuses, start=1)
+    ]
+
+
+class _Reply:
+    """What `_open` reads off an opener: a status, headers, and a body."""
+
+    def __init__(self, payload) -> None:
+        self.status = 200
+        self.headers = {"Content-Type": "application/json"}
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def read(self, size=-1):  # noqa: ARG002 — the opener's signature
+        return self._body
+
+
+class _Canned:
+    """An opener answering search pages and details out of `window`, recording each.
+
+    `faults[number]` changes one order's detail: a dict replaces those keys of the answer, an int
+    is answered as that HTTP status, and an exception is raised as the socket would raise it."""
+
+    def __init__(self, window: list) -> None:
+        self.window = window
+        self.requests: list = []
+        self.detailed: list = []
+        self.faults: dict = {}
+
+    def open(self, request, data=None, timeout=None):  # noqa: A003, ARG002
+        self.requests.append(request)
+        url = request.full_url
+        if "/orders/search" in url:
+            body = json.loads(request.data.decode("utf-8"))
+            frm, size = int(body["from"]), int(body["size"])
+            return _Reply({"totalOrders": len(self.window), "orders": self.window[frm : frm + size]})
+        asked = url.rsplit("/", 1)[1].split("?")[0]
+        match = next(entry for entry in self.window if entry["orderNumber"] == asked)
+        fault = self.faults.get(asked)
+        if isinstance(fault, int):
+            raise urllib.error.HTTPError(url, fault, "canned", Message(), io.BytesIO(b"{}"))
+        if isinstance(fault, BaseException):
+            raise fault
+        self.detailed.append(asked)
+        answer = {
+            "orderNumber": asked,
+            "createdAt": match["orderDate"],
+            "status": match["orderStatus"],
+            "buyerName": "Buyer Placeholder",
+            "shippingAddress": {"line1": "101 Example St", "city": "Springfield"},
+            "paymentType": "Visa",
+            "products": [
+                {"skuId": 9191486, "quantity": 2, "name": "Moonfall", "unitPrice": 11.88}
+            ],
+        }
+        answer.update(fault or {})
+        return _Reply(answer)
+
+
+@contextmanager
+def order_portal(window: list):
+    """The order service for the length of the block: canned, with this block's own credential.
+
+    NO SOCKET AND NO PAUSE. `build_opener` answers from `window`, and the retry home's pause does
+    not sleep. The cookie is read through `envfile.get_live` off a temp file, so an earlier
+    `load()` over the real settings file cannot hand the stub the operator's session."""
+    dotenv = Path(tempfile.gettempdir()) / "t7-order-fetch.env"
+    dotenv.write_text(
+        f"TCGPLAYER_STORE_COOKIE={ORDER_PORTAL_COOKIE}\nBANCHI_TCG_SELLER_KEY=a2ffc195\n",
+        encoding="utf-8",
+    )
+    env_keys = (
+        "BANCHI_TCG_ORDERS_URL",
+        "TCGPLAYER_STORE_COOKIE",
+        "BANCHI_TCG_SELLER_KEY",
+        envfile.FROM_FILE_ENV,  # check_export_fetch's `keys` says why this is in the ritual
+    )
+    previous = {name: os.environ.get(name) for name in env_keys}
+    env_before = (envfile.ENV_FILE, set(envfile._from_file), envfile._loaded)
+    envfile.ENV_FILE = dotenv
+    envfile._from_file.clear()
+    os.environ.pop(envfile.FROM_FILE_ENV, None)
+    envfile._loaded = False
+    canned = _Canned(window)
+    real_opener = urllib.request.build_opener
+    fresh_hosts()
+    try:
+        for name in ("TCGPLAYER_STORE_COOKIE", "BANCHI_TCG_SELLER_KEY"):
+            os.environ.pop(name, None)
+        os.environ["BANCHI_TCG_ORDERS_URL"] = "http://127.0.0.1:1"
+        urllib.request.build_opener = lambda *args, **kwargs: canned
+        # Read once now: a case's `isolated_home` repoints the settings file, and this load is
+        # what carries the fixture credential into the block.
+        envfile.get_live("TCGPLAYER_STORE_COOKIE")
+        with mock.patch("pipeline.net._sleep", lambda seconds: None), redirect_stderr(io.StringIO()):
+            yield canned
+    finally:
+        fresh_hosts()
+        urllib.request.build_opener = real_opener
+        envfile.ENV_FILE, restore_from_file, envfile._loaded = env_before
+        envfile._from_file.clear()
+        envfile._from_file.update(restore_from_file)
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        dotenv.unlink(missing_ok=True)
+
+
+def unread_of(answer) -> dict:
+    """`{number: reason}` for the orders an answer says it could not read (`unread`)."""
+    return {
+        str(entry.get("number")): str(entry.get("reason") or "").strip()
+        for entry in (answer or {}).get("unread") or []
+    }
+
+
 def check_order_fetch_route(checks: Checks) -> None:
     """`POST /orders/fetch` in both of its bodies (D91), against canned pages and no socket.
 
@@ -5116,92 +5433,18 @@ def check_order_fetch_route(checks: Checks) -> None:
     checks.note("")
     checks.note("ORDER FETCH — POST /orders/fetch, two bodies, no socket (D91)")
 
-    cookie = "TCGAuthTicket_Production=t7-fetch-not-a-session; other=1"
-    dotenv = Path(tempfile.gettempdir()) / "t7-order-fetch.env"
-    dotenv.write_text(
-        f"TCGPLAYER_STORE_COOKIE={cookie}\nBANCHI_TCG_SELLER_KEY=a2ffc195\n",
-        encoding="utf-8",
-    )
-    env_keys = (
-        "BANCHI_TCG_ORDERS_URL",
-        "TCGPLAYER_STORE_COOKIE",
-        "BANCHI_TCG_SELLER_KEY",
-        envfile.FROM_FILE_ENV,  # check_export_fetch's `keys` says why this is in the ritual
-    )
-    previous = {name: os.environ.get(name) for name in env_keys}
-    env_before = (envfile.ENV_FILE, set(envfile._from_file), envfile._loaded)
-    envfile.ENV_FILE = dotenv
-    envfile._from_file.clear()
-    os.environ.pop(envfile.FROM_FILE_ENV, None)
-    envfile._loaded = False
-
+    cookie = ORDER_PORTAL_COOKIE
     # SIXTY ORDERS IN THREE STATUSES: three search pages of 25, and more than any cap this
     # block will set. The strings are the API's own spelling as seen on the owner's account.
-    statuses = ["Shipped"] * 40 + ["Ready to Ship"] * 15 + ["Cancelled"] * 5
-    window = [
-        {
-            "orderNumber": f"A2FFC195-{at:06X}-{at % 7:05d}",
-            "orderDate": f"2026-08-{(at % 28) + 1:02d}",
-            "orderStatus": status,
-            "buyerName": "Buyer Placeholder",
-        }
-        for at, status in enumerate(statuses, start=1)
-    ]
-    detailed: list = []
+    window = portal_window(["Shipped"] * 40 + ["Ready to Ship"] * 15 + ["Cancelled"] * 5)
 
-    class _Reply:
-        """What `_open` reads off an opener: a status, headers, and a body."""
-
-        def __init__(self, payload) -> None:
-            self.status = 200
-            self.headers = {"Content-Type": "application/json"}
-            self._body = json.dumps(payload).encode("utf-8")
-
-        def read(self, size=-1):  # noqa: ARG002 — the opener's signature
-            return self._body
-
-    class _Canned:
-        """An opener answering search pages and details out of `window`, recording each."""
-
-        def __init__(self) -> None:
-            self.requests: list = []
-
-        def open(self, request, data=None, timeout=None):  # noqa: A003, ARG002
-            self.requests.append(request)
-            url = request.full_url
-            if "/orders/search" in url:
-                body = json.loads(request.data.decode("utf-8"))
-                frm, size = int(body["from"]), int(body["size"])
-                return _Reply({"totalOrders": len(window), "orders": window[frm : frm + size]})
-            asked = url.rsplit("/", 1)[1].split("?")[0]
-            match = next(entry for entry in window if entry["orderNumber"] == asked)
-            detailed.append(asked)
-            return _Reply(
-                {
-                    "orderNumber": asked,
-                    "createdAt": match["orderDate"],
-                    "status": match["orderStatus"],
-                    "buyerName": "Buyer Placeholder",
-                    "shippingAddress": {"line1": "101 Example St", "city": "Springfield"},
-                    "paymentType": "Visa",
-                    "products": [
-                        {"skuId": 9191486, "quantity": 2, "name": "Moonfall", "unitPrice": 11.88}
-                    ],
-                }
-            )
-
-    canned = _Canned()
-    real_opener = urllib.request.build_opener
-    try:
-        for name in ("TCGPLAYER_STORE_COOKIE", "BANCHI_TCG_SELLER_KEY"):
-            os.environ.pop(name, None)
-        os.environ["BANCHI_TCG_ORDERS_URL"] = "http://127.0.0.1:1"
+    with order_portal(window) as canned:
+        detailed = canned.detailed
         checks.equal(
             envfile.get_live("TCGPLAYER_STORE_COOKIE"),
             cookie,
             "the reader answers this block's own fixture cookie and not the operator's",
         )
-        urllib.request.build_opener = lambda *args, **kwargs: canned
 
         with isolated_home():
             # ---- 1. the preview: the pages walked whole, nothing detailed, nothing written
@@ -5262,7 +5505,7 @@ def check_order_fetch_route(checks: Checks) -> None:
             )
             if fetched is not None:
                 checks.equal(
-                    sorted(fetched),
+                    sorted(set(fetched) - {"unread"}),
                     ["detailed", "matched", "names", "orders", "remaining", "skipped_known"],
                     "the fetch's key set, whole: the ingest body, the four counts and the "
                     "buyer backfill (D193)",
@@ -5652,17 +5895,460 @@ def check_order_fetch_route(checks: Checks) -> None:
                 "preview_invalid",
                 "a stringified flag is refused rather than read as true",
             )
-    finally:
-        urllib.request.build_opener = real_opener
-        envfile.ENV_FILE, restore_from_file, envfile._loaded = env_before
-        envfile._from_file.clear()
-        envfile._from_file.update(restore_from_file)
-        for name, value in previous.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
-        dotenv.unlink(missing_ok=True)
+
+        # ---- 6. a held order whose status moved to an UNTICKED one is still refreshed
+        for skip_known in (True, False):
+            how = "with skip_known" if skip_known else "with skip_known off"
+            canned.window[:] = portal_window(["Ready to Ship", "Ready to Ship"])
+            held, unchanged = (entry["orderNumber"] for entry in canned.window)
+            newcomer = "A2FFC195-0000FF-00001"
+            with isolated_home():
+                first = capture_server.do_order_fetch({"statuses": ["Ready to Ship"]})
+                capture_server.do_order_ingest({"orders": first["orders"]})
+                canned.window[0]["orderStatus"] = "Cancelled"
+                canned.window.append(
+                    dict(canned.window[0], orderNumber=newcomer, orderStatus="Cancelled")
+                )
+                body = {"statuses": ["Ready to Ship"]}
+                if skip_known:
+                    body["skip_known"] = True
+                got = answers(
+                    checks,
+                    lambda body=body: capture_server.do_order_fetch(body),
+                    f"the narrowed press answers, {how}",
+                )
+                said = {row["number"]: row["status"] for row in (got or {}).get("orders", [])}
+                checks.equal(
+                    said.get(held),
+                    "Cancelled",
+                    f"A HELD ORDER THAT MOVED TO AN UNTICKED STATUS IS READ AGAIN, {how}: else it "
+                    f"stays open to pick",
+                )
+                checks.ok(
+                    newcomer not in said,
+                    f"and a new order at an unticked status does not come in, {how}",
+                    f"got {sorted(said)!r}",
+                )
+                if skip_known:
+                    checks.ok(
+                        unchanged not in said,
+                        "and a held order that did not move is not read again",
+                        f"got {sorted(said)!r}",
+                    )
+
+        # ---- 7. with skip_known off, new orders come before the held ones are read again
+        canned.window[:] = portal_window(["Ready to Ship"] * 130)
+        with isolated_home():
+            first = capture_server.do_order_fetch({"statuses": ["Ready to Ship"]})
+            capture_server.do_order_ingest({"orders": first["orders"]})
+            held_numbers = {row["number"] for row in first["orders"]}
+            second = capture_server.do_order_fetch({"statuses": ["Ready to Ship"]})
+            said = [row["number"] for row in second["orders"]]
+            checks.equal(len(held_numbers), 100, "control: the first press takes a batch of 100")
+            checks.equal(
+                len(set(said) - held_numbers),
+                30,
+                "THE SECOND PRESS TAKES THE THIRTY NOT YET HELD: else the same 100 are read on "
+                "every press and the rest never arrive",
+            )
+            checks.ok(
+                len(said) == 100 and len(set(said) & held_numbers) == 70,
+                "and the room left under the cap re-reads held orders",
+                f"got {len(said)} orders, {len(set(said) & held_numbers)} of them held",
+            )
+
+        # ---- and a new order that did not answer is asked again, ahead of the held ones
+        canned.window[:] = portal_window(["Ready to Ship"] * 102)
+        later = canned.window[100:]
+        del canned.window[100:]
+        failed, good = (entry["orderNumber"] for entry in later)
+        body = {"statuses": ["Ready to Ship"]}  # skip_known off
+        with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+            first = capture_server.do_order_fetch(body)
+            capture_server.do_order_ingest({"orders": first["orders"]})
+            checks.equal(len(first["orders"]), 100, "control: 100 orders are held")
+            canned.window.extend(later)
+            canned.faults = {failed: TimeoutError("timed out")}
+            got = capture_server.do_order_fetch(body)
+            checks.equal(
+                unread_of(got),
+                {failed: order_transport._TRANSIENT_REFUSALS["order_unreachable"]},
+                "control: the new order does not answer once, and is named",
+            )
+            checks.equal(
+                [(entry["reason"], entry.get("remedy")) for entry in got["unread"]],
+                [("TCGplayer did not answer for it.", "Fetch again later.")],
+                "THE REMEDY IS SENT APART FROM THE CAUSE: the screen leaves it out while it "
+                "fetches again itself",
+            )
+            canned.faults = {}
+            fresh_hosts()
+            detailed.clear()
+            got = capture_server.do_order_fetch(body)
+            checks.equal(
+                detailed[:2],
+                [good, failed],
+                "THE NEXT PRESS ASKS THE FAILED NEW ORDER AGAIN, after the other new ones and "
+                "before the held ones: sorted behind 100 held orders it is past the cap for good",
+            )
+
+
+def check_order_fetch_one_bad_order(checks: Checks) -> None:
+    """One order that cannot be read or stored never takes the other orders with it.
+
+    The fetch and the ingest each answer `unread`: `[{source, number, reason}]`, the orders they
+    could not take, so the screen can name each one and say why."""
+    checks.note("")
+    checks.note("ONE BAD ORDER — the others still arrive, and the bad one is named")
+
+    line = {"skuId": 9191486, "quantity": 1, "name": "Moonfall"}
+    permanent = (
+        ("a line wanting 0 copies", {"products": [dict(line, quantity=0)]}),
+        ("a line with no skuId", {"products": [{"quantity": 1, "name": "Moonfall"}]}),
+        ("an order with no lines", {"products": []}),
+        ("a detail call answering 404", 404),
+    )
+    transient = (
+        ("a 429 partway", 429),
+        ("a 500 partway", 500),
+        ("a timeout partway", TimeoutError("timed out")),
+    )
+
+    def press():
+        return capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+
+    with order_portal(portal_window(["Ready to Ship"] * 5)) as canned:
+        numbers = [entry["orderNumber"] for entry in canned.window]
+        with isolated_home():
+            got = answers(checks, press, "control: five good orders answer")
+            checks.equal(
+                ([row["number"] for row in (got or {}).get("orders", [])], unread_of(got)),
+                (numbers, {}),
+                "control: all five arrive and none is named unread",
+            )
+        bad = numbers[2]
+        for label, fault in permanent + transient:
+            canned.faults = {bad: fault}
+            fresh_hosts()
+            with isolated_home():
+                got = answers(checks, press, f"{label}: the press is not refused")
+                if got is None:
+                    continue
+                took = [row["number"] for row in got["orders"]]
+                checks.ok(
+                    bool(unread_of(got).get(bad)),
+                    f"{label}: the bad order is named, with a reason",
+                    f"got unread {got.get('unread')!r}",
+                )
+                checks.ok(bad not in took, f"{label}: the bad order is not handed on", f"got {took!r}")
+                if (label, fault) in permanent:
+                    checks.equal(
+                        took,
+                        [number for number in numbers if number != bad],
+                        f"{label}: every good order arrives",
+                    )
+                    checks.equal(
+                        got["remaining"],
+                        0,
+                        f"{label}: an order that cannot be read is not counted as still to "
+                        f"come, or the fetch loop never ends",
+                    )
+                else:
+                    checks.ok(
+                        set(numbers[:2]) <= set(took),
+                        f"{label}: the orders already read are kept",
+                        f"got {took!r}",
+                    )
+                    checks.ok(
+                        len(took) + len(unread_of(got)) + got["remaining"] >= len(numbers),
+                        f"{label}: every other order is read, named or counted as still to come",
+                        f"got {len(took)} read, {len(unread_of(got))} named, {got['remaining']} left",
+                    )
+                stored = answers(
+                    checks,
+                    lambda got=got: capture_server.do_order_ingest({"orders": got["orders"]}),
+                    f"{label}: what was read is stored",
+                )
+                checks.equal(
+                    (stored or {}).get("added"), len(took), f"{label}: every order read lands"
+                )
+
+    def paste(number, *skus) -> dict:
+        return {
+            "source": "TCGplayer",
+            "number": number,
+            "status": "Ready to Ship",
+            "lines": [{"sku": sku, "quantity": 1} for sku in skus],
+        }
+
+    with isolated_home():
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest(
+                {"orders": [paste("GOOD-1", "1"), paste("TWICE-2", "2", "2"), paste("GOOD-3", "3")]}
+            )
+        )
+        checks.equal(
+            sorted(row["number"] for row in capture_server.do_orders()["orders"]),
+            ["GOOD-1", "GOOD-3"],
+            "an order carrying one SKU on two lines does not stop the others being stored",
+        )
+        checks.ok(
+            bool(unread_of(got).get("TWICE-2")),
+            "and the ingest names that order, with a reason",
+            f"got {got!r} {caught!r}",
+        )
+
+    # What a person reads about one order left out of a post that stores others.
+    bad_kind = paste("Kind-2", "2")
+    bad_kind["lines"][0]["kind"] = "bogus"
+    no_number = paste("", "4")
+    del no_number["number"]
+    with isolated_home():
+        capture_server.do_order_ingest({"orders": [paste("Kind-2", "2")]})
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest(
+                {"orders": [paste("Good-1", "1"), bad_kind, no_number, paste("Twice-4", "5", "5")]}
+            )
+        )
+        checks.equal(
+            sorted(row["number"] for row in capture_server.do_orders()["orders"]),
+            ["Good-1", "Kind-2"],
+            "a line kind refused, a missing number and a repeated card leave the good order stored",
+        )
+        said = unread_of(got)
+        for number, cause, label in (
+            ("Kind-2", "bogus", "a line kind refused"),
+            ("", "This order", "a missing number"),
+            ("Twice-4", "card", "a repeated card"),
+        ):
+            reason = said.get(number, "")
+            checks.ok(
+                cause in reason,
+                f"{label}: the reason says the cause, and names an order with no number",
+                f"got {reason!r} {caught!r}",
+            )
+            if number:
+                checks.ok(
+                    bool(reason) and number.casefold() not in reason.casefold(),
+                    f"{label}: the reason does not say the number again, the screen already does",
+                    f"got {reason!r}",
+                )
+                checks.ok(
+                    "Nothing from this order" not in reason,
+                    f"{label}: the reason does not read as if a held order were gone",
+                    f"got {reason!r}",
+                )
+            checks.ok(
+                "Nothing was written" not in reason,
+                f"{label}: the reason does not say that nothing was written",
+                f"got {reason!r}",
+            )
+        checks.equal(
+            {row["number"]: row["held"] for row in (got or {}).get("unread", [])},
+            {"Kind-2": True, "": False, "Twice-4": False},
+            "a refused order the store already holds answers held",
+        )
+
+    # The screen leaves a refused entry out of its post, so a place could point at another order.
+    with isolated_home():
+        _, caught = attempt(lambda: capture_server.do_order_ingest({"orders": [bad_kind]}))
+        words = str(caught)
+        checks.ok(
+            "of order Kind-2 " in words and words.endswith("Nothing was written."),
+            "a post where every order is bad is refused whole, in the words for the whole post",
+            f"got {words!r}",
+        )
+
+    # A source with a colon and a quantity that is not whole, in words a person reads.
+    colon = paste("Colon-1", "6")
+    colon["source"] = "eBay:US"
+    half = paste("Half-1", "7")
+    half["lines"][0]["quantity"] = 1.5
+    with isolated_home():
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest({"orders": [paste("Good-1", "1"), colon, half]})
+        )
+        reason = unread_of(got).get("Colon-1", "")
+        checks.ok(
+            "colon" in reason.casefold() and "separator" not in reason and "FIRST" not in reason,
+            "a source with a colon is refused in plain words, not the key's own",
+            f"got {reason!r} {caught!r}",
+        )
+        reason = unread_of(got).get("Half-1", "")
+        checks.ok(
+            "1.5" in reason and "half a card" not in reason and "paste" not in reason,
+            "a quantity refused beside stored orders says the cause, and nothing about a paste, "
+            "which a fetched order never was",
+            f"got {reason!r}",
+        )
+        _, caught = attempt(lambda: capture_server.do_order_ingest({"orders": [half]}))
+        words = str(caught)
+        checks.ok(
+            "1.5" in words and "half a card" not in words and "paste" not in words,
+            "and so does a post refused whole",
+            f"got {words!r}",
+        )
+
+    # Two bad orders and no good one: each is named.
+    first_bad, second_bad = paste("Bad-A", "1"), paste("Bad-B", "2")
+    first_bad["lines"][0]["kind"] = second_bad["lines"][0]["kind"] = "bogus"
+    with isolated_home():
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest({"orders": [first_bad, second_bad]})
+        )
+        words = f"{caught} {' '.join(unread_of(got))}"
+        checks.ok(
+            "Bad-A" in words and "Bad-B" in words,
+            "a post whose two orders are both bad names each",
+            f"got {words!r}",
+        )
+
+    # One number on two entries of a post: neither is stored over the other, and it is named.
+    def numbers_held() -> dict:
+        return {
+            key: sorted(line.sku for line in order.lines)
+            for key, order in Store().read().ledger.orders.items()
+        }
+
+    def key_of(number, source="TCGplayer") -> str:
+        return order_store.order_key(source, number)
+
+    elsewhere = paste("Dup-1", "8")
+    elsewhere["source"] = "Shop"
+    with isolated_home():
+        capture_server.do_order_ingest({"orders": [paste("Dup-1", "9")]})
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest(
+                {"orders": [paste("Dup-1", "111"), paste("Good-1", "1"), paste(" DUP-1 ", "222"),
+                            elsewhere]}
+            )
+        )
+        checks.equal(
+            numbers_held(),
+            {key_of("Dup-1"): ["9"], key_of("Good-1"): ["1"], key_of("Dup-1", "Shop"): ["8"]},
+            "a number on two entries of one post stores neither, leaves the held order as it was, "
+            "and stores the others, the same number from another source included",
+        )
+        named = [
+            entry for entry in (got or {}).get("unread", [])
+            if str(entry.get("number")).strip().casefold() == "dup-1"
+        ]
+        checks.ok(
+            bool(named) and all(entry["held"] and entry["reason"] for entry in named),
+            "and the answer names that number, as held, with a reason",
+            f"got {got!r} {caught!r}",
+        )
+        checks.ok(
+            bool(named)
+            and not any(
+                "dup-1" in entry["reason"].casefold() or "Nothing from this order" in entry["reason"]
+                for entry in named
+            ),
+            "and the reason says only the cause",
+            f"got {named!r}",
+        )
+    with isolated_home():
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest(
+                {"orders": [paste("Dup-2", "111"), paste("Dup-2", "222")]}
+            )
+        )
+        checks.equal(numbers_held(), {}, "a post that is one number twice stores nothing")
+        words = f"{caught} {' '.join(unread_of(got))}"
+        checks.ok("Dup-2" in words, "and names the number", f"got {words!r}")
+
+    # An outage that reads nothing still answers, so each order asked is named.
+    with order_portal(portal_window(["Ready to Ship"] * 5)) as canned:
+        canned.faults = {
+            entry["orderNumber"]: TimeoutError("timed out") for entry in canned.window
+        }
+        with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+            got = answers(checks, press, "AN OUTAGE THAT READS NOTHING IS NOT A REFUSAL")
+            asked = {  # `detailed` holds answered calls alone, and none answers here
+                request.full_url.rsplit("/", 1)[1].split("?")[0]
+                for request in canned.requests
+                if "/orders/search" not in request.full_url
+            }
+            checks.equal(
+                (len(asked), set(unread_of(got)), (got or {}).get("orders")),
+                (3, asked, []),
+                "an outage that reads nothing names each order it asked",
+            )
+
+
+def check_order_sync_time(checks: Checks) -> None:
+    """Only an order read moves the time the live check compares with, and a sync is recorded.
+
+    `Ledger.latest_ingest()` is what `send_routes` compares a live reading against.
+    `Ledger.last_sync()` is the last successful order sync, one that brought nothing new included."""
+    checks.note("")
+    checks.note("ORDER SYNC TIME — names leave it, a sync with nothing new is recorded")
+
+    @contextmanager
+    def at(hour):
+        moment = datetime(2031, 3, 4, hour, 0, 0, tzinfo=timezone.utc)
+        stamp = moment.isoformat(timespec="milliseconds")
+        with mock.patch.object(order_store, "now", lambda: stamp), \
+                mock.patch.object(store_clock, "now", lambda: moment):
+            yield
+
+    def last_sync():
+        read = getattr(Store().read().ledger, "last_sync", None)
+        said = read() if read else None
+        return str(said)[:13] if said else None
+
+    def moved() -> str:
+        return str(Store().read().ledger.latest_ingest())[:13]
+
+    body = {"all_statuses": True, "skip_known": True}
+    with order_portal(portal_window(["Ready to Ship"] * 2)) as canned:
+        numbers = [entry["orderNumber"] for entry in canned.window]
+        with isolated_home():
+            with at(1):
+                capture_server.do_order_fetch({"preview": True})
+            checks.equal(last_sync(), None, "control: a preview is not a sync")
+            with at(2):
+                first = capture_server.do_order_fetch(body)
+            checks.equal(
+                last_sync(), None, "control: orders read but not yet stored are not a sync"
+            )
+            with at(3):
+                capture_server.do_order_ingest({"orders": first["orders"]})
+            checks.equal(moved(), "2031-03-04T03", "control: storing orders moves the time")
+            checks.equal(
+                last_sync(), "2031-03-04T03", "a sync that brought orders is recorded once stored"
+            )
+
+            with at(4):
+                capture_server.do_order_names({"names": [
+                    {"source": "TCGplayer", "number": numbers[0], "buyer": "Another Placeholder"}
+                ]})
+            checks.equal(
+                moved(), "2031-03-04T03", "A NAMES WRITE IS NOT AN ORDER READ: it leaves the time alone"
+            )
+            with at(5):
+                capture_server._save_ship_to([(numbers[1], "Parcel Placeholder")])
+            checks.equal(
+                moved(),
+                "2031-03-04T03",
+                "A SHIPPING FILE'S NAME IS NOT AN ORDER READ: it leaves the time alone",
+            )
+
+            with at(6):
+                again = capture_server.do_order_fetch(body)
+            checks.equal(again["orders"], [], "control: the next press brings nothing new")
+            checks.equal(
+                last_sync(),
+                "2031-03-04T06",
+                "A SYNC THAT BROUGHT NOTHING NEW IS STILL RECORDED as the last successful one",
+            )
+            before = last_sync()
+            canned.faults = {}
+            os.environ["BANCHI_TCG_ORDERS_URL"] = "http://example.invalid"
+            with at(7):
+                _, caught = attempt(lambda: capture_server.do_order_fetch(body))
+            checks.ok(caught is not None, "control: the next fetch is refused")
+            checks.equal(last_sync(), before, "control: a refused fetch is not a sync")
 
 
 def check_order_reads_retry_through_the_one_home(checks: Checks) -> None:
@@ -5858,6 +6544,33 @@ def check_order_ship_to_name(checks: Checks) -> None:
             "and creates nothing. A name and a number alone mint no order",
         )
 
+    # A PASTE THAT NAMES NO STATUS OR DATE KEEPS THE HELD ONES, as it keeps the two names.
+    bare = {"source": "TCGplayer", "number": "S-CANCEL", "lines": [line("9191486", 1)]}
+    date = "2026-08-27T10:00:00.000+00:00"
+    canceled = {"status": "Canceled", "placed_at": date}
+
+    def held() -> tuple:
+        row = read_back("S-CANCEL")[0]
+        return (row["status"], row["placed_at"], row["open"])
+
+    with isolated_home():
+        for said, label in (
+            ({}, "no status and no date"),
+            ({"status": "Canceled"}, "no date"),
+            ({"placed_at": date}, "no status"),
+        ):
+            capture_server.do_order_ingest({"orders": [dict(bare, **canceled)]})
+            capture_server.do_order_ingest({"orders": [dict(bare, **said)]})
+            checks.equal(
+                held(),
+                ("Canceled", date, False),
+                f"a paste with {label} leaves a canceled order canceled and dated",
+            )
+        capture_server.do_order_ingest({"orders": [dict(bare, status="Ready to Ship")]})
+        checks.equal(
+            held()[0], "Ready to Ship", "control: a status the paste does name replaces the held one"
+        )
+
 
 CHECKS = (
     check_listing_commands,
@@ -5874,6 +6587,8 @@ CHECKS = (
     check_order_picks_tier,
     check_inventory_copies_route,
     check_order_fetch_route,
+    check_order_fetch_one_bad_order,
+    check_order_sync_time,
     check_order_reads_retry_through_the_one_home,
     check_order_ship_to_name,
 )

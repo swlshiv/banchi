@@ -1047,6 +1047,23 @@ test('an open run with one answer saved says how many cards are read and how man
   await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card read, 1 still out')
 })
 
+/* The service took a batch whose answers are not in, so the cost counted so far is not the whole bill. */
+for (const left of [
+  { what: 'a card still out', counts: { cards_read: 1, cards_out: 1 } },
+  { what: 'every card read and a batch not collected', counts: { cards_read: 2 } },
+]) {
+  test(`an open run with ${left.what} says beside its cost that more may be billed`, async ({ page }) => {
+    const partly = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a', 'msgbatch_b'], counts: left.counts, usage: { cost_usd: 0.004 } }
+    await open(page, { runs: [runRow(partly)], detail: partly })
+    await openRun(page)
+    await expect.soft(page.locator('.run-step-money')).toHaveText('More may be billed')
+    /* At 820 the head's pill is hidden, so the body has to say it. */
+    await setViewport(page, { width: 820, height: 1180 })
+    const step = await identifyStep(page)
+    await expect.soft(step.locator('.runs-kv-row').getByText(/more may be billed/).filter({ visible: true })).toHaveCount(1)
+  })
+}
+
 test('a refused send says the cards were not sent', async ({ page }) => {
   /* A refused create takes no batch, so the run reads ready. */
   const refused = { collected: false, phase: 'ready', batch_ids: [], counts: { cards_unsent: 2 }, usage: {} }
