@@ -55,19 +55,25 @@ const opener = (page: Page) => page.getByRole('button', { name: 'Refresh' })
  *  "Refresh" and this one's is "Match the store" (UX-102: one name per job). */
 const settle = (page: Page) => page.getByRole('button', { name: /^Match the store$/ })
 
-async function open(page: Page): Promise<Wire[]> {
+/** What the command says when it stops on a file it cannot read whole. */
+const REFUSAL = 'not reconciled   The live export has no Total Quantity column. Nothing was written.'
+
+/** `refuses` picks the requests the command stops on: an HTTP 200 whose `ok` is false. */
+async function open(page: Page, refuses: (write: boolean, nth: number) => boolean = () => false): Promise<Wire[]> {
   const wire: Wire[] = []
   await page.route(/\/pipeline\/reconcile-live$/, async (route) => {
     const body = route.request().postDataJSON()
     wire.push({ path: '/pipeline/reconcile-live', body })
+    const refused = refuses(Boolean(body.write), wire.length)
+    const done = body.write ? `${REPORT}\n\nsettled          393 listing(s)` : REPORT
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        ok: true,
-        exit_code: 0,
-        wrote: Boolean(body.write),
-        console: body.write ? `${REPORT}\n\nsettled          393 listing(s)` : REPORT,
+        ok: !refused,
+        exit_code: refused ? 1 : 0,
+        wrote: Boolean(body.write) && !refused,
+        console: refused ? REFUSAL : done,
       }),
     })
   })
@@ -228,6 +234,34 @@ test('the settle press sends the same bytes the preview read, and then goes away
      against a ledger the first press already moved. */
   await expect(settle(page)).toHaveCount(0)
   await expect(page.locator('.livecheck-console')).toContainText('settled')
+})
+
+test('a refused live check preview reads as a refusal, with nothing to match', async ({ page }) => {
+  await open(page, (_write, nth) => nth === 1)
+  await pick(page)
+
+  /* THE ANSWER IS ON SCREEN FIRST: Match is also absent before any answer has arrived. */
+  await expect(page.locator('.livecheck-console')).toContainText(REFUSAL)
+  await expect(panel(page)).toContainText('The check stopped, and nothing was written')
+  await expect(panel(page)).not.toContainText('Preview — nothing written yet')
+  await expect(settle(page)).toHaveCount(0)
+
+  /* AND THE NEXT FILE IS NOT HELD BY THE LAST ONE'S REFUSAL. */
+  await pick(page)
+  await expect(panel(page)).toContainText('Preview — nothing written yet')
+  await expect(settle(page)).toBeVisible()
+})
+
+test('a refused live check match is unconfirmed, never called a preview', async ({ page }) => {
+  await open(page, (write) => write)
+  await pick(page)
+  await settle(page).click()
+
+  await expect(page.locator('.livecheck-console')).toContainText(REFUSAL)
+  await expect(panel(page)).toContainText('The store did not confirm the match')
+  await expect(panel(page)).not.toContainText('nothing was written')
+  await expect(panel(page)).not.toContainText('Preview — nothing written yet')
+  await expect(settle(page)).toHaveCount(0)
 })
 
 test('the report is the command stdout, verbatim, and no row is summarised', async ({ page }) => {
