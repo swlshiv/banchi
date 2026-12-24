@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { sealEveryTest } from './shell'
+import { SAME_PICTURE, SAME_PICTURE_NEVER, SAME_PICTURE_SAID, linesSaying } from './canvasCamera'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
 import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
@@ -221,6 +222,20 @@ test('card 1 fails twice with card 2 queued: card 2 is never sent, the dealer st
   await expect(control(page, 'Start dispenser')).toBeVisible() // the dealer is stopped
   await expect(page.getByText(/Dispenser box\W+Card 1\b.*not saved|not saved.*Dispenser box\W+Card 1\b/i).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry saving' })).toBeVisible()
+})
+
+/* A refused picture wrote nothing, so card 2, already photographed, is not held behind it. The card in
+ * front of the lens has no photo, so the dispenser stops. */
+test('a picture the store already holds stops the dispenser, holds nothing, and sends the card behind it', async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, 1_500, (n) => n === 1, SAME_PICTURE)
+  await twoCards(page, wire)
+  for (const words of SAME_PICTURE_SAID) await expect(page.getByText(words).first()).toBeVisible({ timeout: 10_000 })
+  await expect.poll(wire.answered, { message: 'card 2 is sent', timeout: 10_000 }).toBe(2)
+  await expect(control(page, 'Start dispenser')).toBeEnabled({ timeout: 8_000 })
+  expect((await writes(page)).at(-1)).toBe('MOTOR:STOP')
+  await expect(page.locator('.capture-unsaved')).toHaveCount(0)
+  expect(await linesSaying(page, SAME_PICTURE_NEVER)).toBe(0)
 })
 
 test('the not-saved line names the card that failed, never "the last card"', async ({ page }) => {
