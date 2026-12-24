@@ -11463,7 +11463,8 @@ test('a sold card loses its review badge and its pane question without a reload'
 /* ux-wave1 A17. The Inventory box search writes its query into the address, so a reload restores
    what was typed. The case types a query, reads the hash, reloads, and reads the field again. */
 /* A REFUSED MOVE IS ANSWERED WHERE IT WAS PRESSED. The messages are `do_move_card`'s own refusals (`_aim_refusal`, `_move_one`,
-   `_refuse_being_read`). A final one is refused on every further press, so Move goes off; a live paid reading ends. */
+   `_refuse_being_read`, and the demo's `demo_read_only`). A final one is refused on every further press, so Move goes off. A
+   paid run's hold ends by itself or, once its read has stopped, by a release on Runs, and one sentence is true of both. */
 const PLACE = 'ME01 commons, Section 1, Card 1'
 for (const [code, status, message, said, final] of [
   ['card_changed', 409, `${PLACE} holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.`, /different card/i, true],
@@ -11471,7 +11472,8 @@ for (const [code, status, message, said, final] of [
   ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
   ['card_sold', 409, `${PLACE} is sold, so it cannot be moved. If the sale was a mistake, undo it first, then try again.`, /Undo the sale only if it was a mistake\./, true],
   ['card_retired', 409, `${PLACE} is retired, so it cannot be moved. If it is back in the box, undo the retirement first, then try again.`, /Undo that only if it is in the box\./, true],
-  ['card_being_read', 409, `${PLACE} is being read by a paid run (2026-08-29-box2-01). Move it after that reading lands. Nothing was moved.`, /paid|being read/i, false],
+  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
+  ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
 ] as const) {
   test(`a Move refused as ${code} says why in the dialog, and Move is ${final ? 'off' : 'still there to press'}`, async ({ page }) => {
     await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
