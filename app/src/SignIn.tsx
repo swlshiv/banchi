@@ -219,7 +219,11 @@ function refused(failure: Failure, source: Source): Refused {
       return { title: 'Chrome holds no TCGplayer sign-in. Nothing was saved.', body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.', presses: 'signed-out' }
     case 'profiles':
       return offered(failure).length === 1
-        ? { title: 'Is this Chrome profile the store’s? Nothing was saved.', body: 'Press the profile only if it is, to take its sign-in.', presses: 'profiles' }
+        ? {
+            title: 'Is this Chrome profile the store’s? Nothing was saved.',
+            body: `Press the profile only if it is. If it is not, sign in to TCGplayer in Chrome as the store, then press ${ACT}.`,
+            presses: 'profiles',
+          }
         : { title: 'More than one Chrome profile is signed in to TCGplayer. Which one is the store?', body: 'Press the profile to take its sign-in.', presses: 'profiles' }
     case 'keychain_refused':
       return { title: 'The Mac did not let Banchi read Chrome’s key. Nothing was saved.', body: 'Press this again, and choose Allow when the Mac asks.', presses: 'key' }
@@ -326,13 +330,22 @@ export function SignInNotice({
     const key = sheet ? null : <KeyPress signIn={signIn} />
     const presses =
       said.presses === 'profiles' ? (
-        <span className="bn-row-wrap" role="group" aria-label="Chrome profile">
-          {offered(phase.failure).map(({ label, folder }) => (
-            <Button key={folder} size="sm" onClick={() => signIn.press('chrome', folder)}>
-              {label}
-            </Button>
-          ))}
-        </span>
+        <>
+          <span className="bn-row-wrap" role="group" aria-label="Chrome profile">
+            {offered(phase.failure).map(({ label, folder }) => (
+              <Button key={folder} size="sm" onClick={() => signIn.press('chrome', folder)}>
+                {label}
+              </Button>
+            ))}
+          </span>
+          {/* The one profile offered may not be the store's: keep the ways to the store's sign-in. */}
+          {offered(phase.failure).length === 1 ? (
+            <>
+              {key}
+              <CopiedPress signIn={signIn} />
+            </>
+          ) : null}
+        </>
       ) : said.presses === 'signed-out' ? (
         <>
           <OpenTcgplayer />
