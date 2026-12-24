@@ -1161,14 +1161,13 @@ test('a cancel that lands by the download leaves that parcel out of the counts o
       body: JSON.stringify(payloadOf(orders(canceled), [])),
     })
   })
-  await serveFile(page, 'Order\n1\n', async () => {
-    canceled = true
-  })
+  await serveFile(page, 'Order\n1\n')
   await readExport(page)
   const ship = page.locator('.shipping-ship')
   await expect(ship.locator('.shipping-download-count')).toHaveText('2 orders')
   await expect(ship).toContainText('2 of 2 carry a pick location, 0 do not')
 
+  canceled = true
   await page.locator('a.shipping-download').click()
 
   await expect.soft(ship.locator('.shipping-download-count')).toHaveText('1 order')
