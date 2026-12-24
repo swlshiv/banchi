@@ -584,46 +584,66 @@ FROZEN_SEEN = "2026-08-24"
 
 
 def _refresh_names_the_held_card_first(checks: Checks) -> None:
-    """The Re-Check log: a card held for a person stands above the skipped cards and outside their
-    cap, by its place, on lines the console does not cut."""
+    """The Re-Check log: each card held for a person stands above the skipped cards and outside
+    their cap, by its place, under a sentence that fits the count, on lines the console does not cut."""
     checks.note("")
     checks.note("QUEUE REFRESH LOG — the card held for a person")
-    with isolated_home() as home:
-        for _ in range(12):
-            capture_server.do_capture(capture_payload(1))
-        export = write_export(home / "held-export.csv")
-        with Store().write() as snapshot:
-            for index in range(1, 13):
-                key = master.position_key(1, index)
-                snapshot.inventory.record_identification(
-                    key, name="Articuno", number="161", printed_total="159", confidence="high",
-                )
-                snapshot.review.upsert(entry(1, index))
-                if index < 12:
-                    snapshot.inventory.set_state(key, master.SOLD)
-            # The reading settles on Articuno, and the card already holds another product.
-            _bind(snapshot, "1/12", DUNSPARCE_SKU)
-        place = join.said_place(Store().read().inventory, 1, 12)
-        said = command(checks, "queue", "refresh", "--export", str(export))
-        lines = said.splitlines()
-        start = next((at for at, line in enumerate(lines) if line.startswith("skipped ")), len(lines))
-        block = lines[start:]
-        departed = [at for at, line in enumerate(block) if requeue.SKIP_SENTENCES[requeue.DEPARTED] in line]
-        held = [at for at, line in enumerate(block) if line.strip() == place]
-        checks.ok(len(departed) > 0, "(scope) the log lists the cards that have left", said)
-        checks.ok(
-            len(held) == 1 and len(departed) > 0 and held[0] < departed[0],
-            "the card held for a person stands first, by its place",
-            said,
-        )
-        above = block[held[0] - 1].strip() if held and held[0] else ""
-        checks.ok(
-            above.endswith("answer it on Review") and all(len(line) < 73 for line in block[1:(held or [0])[0] + 1]),
-            "the line above it says what to do, and neither line is long enough to be cut",
-            said,
-        )
-        checks.ok("1/12" not in said, "and the held card is never named by its store key", said)
-        checks.ok("... and 3 more" in said, "(control) the departed cards are still capped", said)
+    for holding, sentence in (
+        (1, "holds another product, so answer it on Review"),
+        (2, "hold another product, so answer each on Review"),
+    ):
+        with isolated_home() as home:
+            keys = [master.position_key(1, index) for index in range(1, 12 + holding)]
+            for _ in keys:
+                capture_server.do_capture(capture_payload(1))
+            export = write_export(home / "held-export.csv")
+            with Store().write() as snapshot:
+                for index, key in enumerate(keys, start=1):
+                    snapshot.inventory.record_identification(
+                        key, name="Articuno", number="161", printed_total="159", confidence="high",
+                    )
+                    snapshot.review.upsert(entry(1, index))
+                    if index < 12:
+                        snapshot.inventory.set_state(key, master.SOLD)
+                    else:
+                        # The reading settles on Articuno, and the card already holds another product.
+                        _bind(snapshot, key, DUNSPARCE_SKU)
+            inventory = Store().read().inventory
+            places = [join.said_place(inventory, 1, index) for index in range(12, 12 + holding)]
+            said = command(checks, "queue", "refresh", "--export", str(export))
+            lines = said.splitlines()
+            start = next((at for at, line in enumerate(lines) if line.startswith("skipped ")), len(lines))
+            block = lines[start:]
+            departed = [at for at, line in enumerate(block) if requeue.SKIP_SENTENCES[requeue.DEPARTED] in line]
+            held = [at for at, line in enumerate(block) if line.strip() in places]
+            checks.ok(len(departed) > 0, f"{holding} held: (scope) the log lists the cards that have left", said)
+            checks.ok(
+                len(held) == holding and len(departed) > 0 and held[-1] < departed[0],
+                f"{holding} held: the cards held for a person stand first, each by its place",
+                said,
+            )
+            above = block[held[0] - 1] if held and held[0] else ""
+            checks.ok(
+                above.strip().endswith(sentence),
+                f"{holding} held: the line above the places says what to do, in words that fit the count",
+                said,
+            )
+            checks.ok(
+                bool(held) and all(len(block[at]) - len(block[at].lstrip()) > above.find("hold") >= 0 for at in held),
+                f"{holding} held: each place is indented under its sentence",
+                said,
+            )
+            checks.ok(
+                all(len(line) < 73 for line in block[1:(held or [0])[-1] + 1]),
+                f"{holding} held: no line is long enough to be cut",
+                said,
+            )
+            checks.ok(
+                all(key not in said for key in keys[11:]),
+                f"{holding} held: a held card is never named by its store key",
+                said,
+            )
+            checks.ok("... and 3 more" in said, f"{holding} held: (control) the departed cards are still capped", said)
 
 
 def check_queue_refresh(checks: Checks) -> None:
@@ -2624,13 +2644,20 @@ def check_review_answer(checks: Checks) -> None:
             "an answer for a position that holds no card refuses — this route answers a "
             "card that exists and never creates one",
         )
-        refusal(
-            checks,
-            lambda: capture_server.do_review_answer(3, 2, dict(dict(good, cid=cid_at(3, 2)), cid=cid_at(3, 2))),
-            "not_in_queue",
+        unasked = _refusal_text(
+            lambda: capture_server.do_review_answer(3, 2, dict(good, cid=cid_at(3, 2)))
+        )
+        checks.ok(
+            unasked is not None and unasked[0] == "not_in_queue",
             "a card that is not waiting in either queue refuses in its OWN code, not as "
             "card_not_found — the position is real and the client is asking about the "
             "wrong card",
+            f"got {unasked!r}",
+        )
+        checks.ok(
+            unasked is not None and unasked[1].endswith("Reload the queue."),
+            "and the answer's refusal names the button that the screen draws",
+            f"got {unasked!r}",
         )
         caught = checks.raises(
             capture_server.BadRequest,
@@ -2982,12 +3009,19 @@ def check_review_answer(checks: Checks) -> None:
             "an undo against a position holding no card refuses as card_not_found — a "
             "position with no record has nothing to reverse ONTO",
         )
-        refusal(
-            checks,
-            lambda: capture_server.do_review_answer(3, 3, {"undo": True, "cid": cid_at(3, 3)}),
-            "not_in_queue",
+        gone = _refusal_text(
+            lambda: capture_server.do_review_answer(3, 3, {"undo": True, "cid": cid_at(3, 3)})
+        )
+        checks.ok(
+            gone is not None and gone[0] == "not_in_queue",
             "a card in NEITHER queue file refuses in its own code: the question is gone "
             "entirely, and the remedy is another card, not a retry",
+            f"got {gone!r}",
+        )
+        checks.ok(
+            gone is not None and gone[1].endswith("Reload the queue."),
+            "and the undo's refusal names the button that the screen draws",
+            f"got {gone!r}",
         )
         refusal(
             checks,

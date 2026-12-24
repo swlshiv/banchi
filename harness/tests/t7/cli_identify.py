@@ -4107,6 +4107,11 @@ def check_review_stand_down(checks: Checks) -> None:
             "`3/2` (D259)",
             f"got {second_reversal_text!r}",
         )
+        checks.ok(
+            second_reversal_text is not None and second_reversal_text[1].endswith("Nothing was changed."),
+            "and the second reversal says that nothing was changed",
+            f"got {second_reversal_text!r}",
+        )
 
         # --- THE GUARD THAT MATTERS MOST -----------------------------------------------
         # An ANSWERED card must not be reopened through this control. Observed failing

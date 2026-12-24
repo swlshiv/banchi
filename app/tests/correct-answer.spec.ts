@@ -302,6 +302,8 @@ test('a card stood down on Review says it is not sent, and Bring Back to Review 
 
   await expect(note).toContainText('This card is waiting on Review again.')
   await expect(back).toBeDisabled()
+  /* The read still says stood down, so only what the press learned can take the head's pill off. */
+  await expect(page.locator('.browse-hero-sub').getByText('Closed on Review', { exact: true }), 'the head pill stayed after Bring Back').toHaveCount(0)
   expect(sent).toEqual([{ method: 'POST', body: expect.objectContaining({ undo: true }) }])
 })
 
@@ -348,14 +350,17 @@ test('Bring Back to Review in a stale tab says that the card is no longer closed
   })
   const note = page.locator('.card-stood-down')
   const back = note.getByRole('button', { name: 'Bring Back to Review' })
+  const pill = page.locator('.browse-hero-sub').getByText('Closed on Review', { exact: true })
+  await expect(pill).toBeVisible()
 
   await back.click()
 
   await expect(note).toContainText('This card is no longer closed on Review.')
   await expect(back).toBeDisabled()
+  await expect(pill, 'the head pill stayed while the block said the card is no longer closed').toHaveCount(0)
 
   release()
 
   await expect(note).toHaveCount(0)
-  await expect(page.locator('.browse-hero-sub').getByText('Closed on Review', { exact: true })).toHaveCount(0)
+  await expect(pill).toHaveCount(0)
 })
