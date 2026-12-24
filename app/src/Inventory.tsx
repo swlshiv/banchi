@@ -1416,11 +1416,16 @@ function CopiesPanel({
 
   /* Re-ask on a write, and never on the first render. */
   const seen = useRef(reloadToken)
+  /* The card's record as a write found it. The write outdates it until the box read answers with another: a correction
+     moves the card to another SKU, so a search by the old one rightly does not return it. */
+  const [beforeWrite, setBeforeWrite] = useState<Row['card'] | null>(null)
   useEffect(() => {
     if (seen.current === reloadToken) return
     seen.current = reloadToken
+    setBeforeWrite(row.card)
     reload()
-  }, [reloadToken, reload])
+  }, [reloadToken, reload, row.card])
+  const outdated = beforeWrite === row.card
 
   /* Matched by key, not by SKU: this row's own store key is in exactly one group. */
   const group = useMemo(
@@ -1453,7 +1458,7 @@ function CopiesPanel({
   useEffect(() => {
     if (loading) askedFor.current = handle
   }, [loading, handle])
-  const gaveUp = !loading && askedFor.current === handle
+  const gaveUp = !outdated && !loading && askedFor.current === handle
 
   /* The copy the walk is pointing at, as the search knows it — or the lone copy when the
      search cannot reach it. */
@@ -1485,7 +1490,7 @@ function CopiesPanel({
     onGroup(bandGroup)
   }, [bandGroup, onGroup])
 
-  const bandPending = handle !== null && group === null && !gaveUp && (loading || !settled)
+  const bandPending = handle !== null && group === null && !gaveUp && (outdated || loading || !settled)
   /* A LAYOUT EFFECT, SO THE PARENT'S FRAME HOLDS THE COLUMN FROM THE FIRST PAINT. A passive effect
      reports this after the card has painted without its figures column, and the column then adds
      itself and moves the photograph (D313). */

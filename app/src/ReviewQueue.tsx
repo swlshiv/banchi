@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { PositionLabel } from './PositionLabel'
 import type {
   AnswerResult,
@@ -11,8 +11,10 @@ import type {
   QueueRead,
   QueueSnapshot,
   RetireReason,
+  RetireResult,
   ServerStatus,
   StandDownReason,
+  StandDownResult,
   CardAim,
 } from './types'
 import type { Failure } from './server'
@@ -21,6 +23,7 @@ import {
   answerReview,
   answerReviewGroup,
   describeFailure,
+  failureGotNoAnswer,
   getQueues,
   getRuns,
   getRecentStatus,
@@ -152,10 +155,12 @@ function candidateRarities(candidates: CandidateRow[]): string[] | null {
 }
 
 /* English for a short list, so a sentence can say "Rare or Epic" rather than printing an
- * array. Two is the common case and three is the ceiling this has ever drawn. */
-function orList(words: string[]): string {
+ * array. A list of cards takes "and". A card name can hold a comma, so such a list is parted by semicolons. */
+function orList(words: string[], last: 'or' | 'and' = 'or'): string {
   if (words.length <= 1) return words[0] ?? ''
-  return `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`
+  const head = words.slice(0, -1)
+  const tail = words[words.length - 1]
+  return words.some((word) => word.includes(',')) ? `${head.join('; ')}; ${last} ${tail}` : `${head.join(', ')} ${last} ${tail}`
 }
 
 function soleCondition(candidates: CandidateRow[]): string | null {
@@ -703,11 +708,42 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   'group_not_uniform',
   'card_changed',
   'card_departed',
+  'card_not_found',
 ])
 
 /** Whether a refusal's sentence says which card: the server's card place ends `Card <n>` (`pipeline/join.py`). */
 function namesCardPlace(message: string): boolean {
   return /\bCard \d+/.test(message)
+}
+
+/* The closing words of the server's refusal for a card that is not the one the screen holds, which it names in
+ * `data.remedy`. Its other screens reload the page; this one draws "Reload the Queue". */
+function pageRemedy(failure: Failure): string | null {
+  const remedy = (failure.data as { remedy?: unknown } | undefined)?.remedy
+  return typeof remedy === 'string' && remedy !== '' && failure.message.includes(remedy) ? remedy : null
+}
+
+/** An Undo shows none of the cards it is taking back, so an aim refusal's words that point at the screen, which the
+ *  server names in `data.on_screen`, read as "now" there. */
+function saidOfUndo(failure: Failure, message: string): string {
+  const words = (failure.data as { on_screen?: unknown } | undefined)?.on_screen
+  return typeof words === 'string' && words !== '' ? message.replace(words, 'now') : message
+}
+
+/** A refused group says in `data.stale` whether a reload can help it: a listing that is not on file is no reason to. */
+function saidStale(failure: Failure): { stale?: boolean } {
+  const stale = (failure.data as { stale?: unknown } | undefined)?.stale
+  return typeof stale === 'boolean' ? { stale } : {}
+}
+
+/** A refusal as this screen says it: its remedy names the button under it, and a sentence that names no card takes the
+ *  card's place in front. The server's own sentence goes behind "What the server said". */
+function saidHere(failure: Failure, label: string | null): Failure {
+  const remedy = pageRemedy(failure)
+  if (remedy === null) return failure
+  const words = failure.message.replace(remedy, 'Reload the queue.')
+  const placed = label !== null && namesCardPlace(label) && !namesCardPlace(words)
+  return { ...failure, message: placed ? `${label}: ${words}` : words, detail: failure.message }
 }
 
 function isStale(err: unknown): boolean {
@@ -720,8 +756,11 @@ function canTakeBack(result: AnswerResult): boolean {
   return typeof origin === 'object' && origin !== null
 }
 
+/* The card at that place is another one, or none. An Undo goes past it and says what still stands. */
+const LOST_CARD_CODES: ReadonlySet<string> = new Set(['card_changed', 'card_not_found'])
+
 /* Refusals after which the undo control comes down, because pressing again answers identically. */
-const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown', 'card_departed'])
+const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown', 'card_departed', ...LOST_CARD_CODES])
 
 function isFinalRefusal(err: unknown): boolean {
   return err instanceof ServerError && FINAL_UNDO_CODES.has(err.code)
@@ -730,7 +769,9 @@ function isFinalRefusal(err: unknown): boolean {
 /** The screen's write line (`writeLine.ts`). */
 const LINE = 'review'
 
-type UndoTarget = CardAim & { position: string; label: string }
+/** `name` is the name Inventory holds for the card, as the server sent it with the write, so its search finds
+ *  it. Null where Inventory holds none: a notice then speaks by the place and sends nobody to search. */
+type UndoTarget = CardAim & { position: string; label: string; name: string | null }
 
 type Receipt = {
   key: string
@@ -743,6 +784,10 @@ type Receipt = {
    *  outcome still shows — "left in place" or "retired" — as a description, never as a
    *  second verb competing with `said`. Unset for an answer's own receipt. */
   outcome?: string
+  /** Set on a group answer, whose Undo walks more than one card. */
+  group?: boolean
+  /** Set once an Undo has taken part of a group back and left the rest. */
+  stopped?: boolean
   /** Which session counter this write moved, so an undo can move it back. */
   counts: 'answered' | 'closed'
   reverse: (at: CardAim) => Promise<unknown>
@@ -752,8 +797,9 @@ type Receipt = {
   undoable: boolean
 }
 
-/* `stale` is set where one notice carries several refusals, so no single code says whether the queue has moved on. */
-type Refusal = { failure: Failure; at: string | null; stale?: boolean }
+/* `stale` is set where one notice carries several refusals, so no single code says whether the queue has moved on.
+ * `lines` is that notice's sentences, drawn one to a line. */
+type Refusal = { failure: Failure; at: string | null; stale?: boolean; lines?: readonly string[] }
 
 type Tally = { answered: number; closed: number; skipped: number }
 
@@ -1130,7 +1176,7 @@ export function ReviewQueue() {
           remember({
             key: position,
             reverse: how.kind === 'stand_down' ? undoStandDown : undoRetire,
-            targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
+            targets: [{ ...cardAim(row.entry), position, label: row.entry.label, name: (result as StandDownResult | RetireResult).name ?? null }],
             label: row.entry.label,
             dropped,
             at,
@@ -1141,7 +1187,7 @@ export function ReviewQueue() {
           })
         })
         .catch((err: unknown) => {
-          setRefusal({ failure: describeFailure(err), at: row.entry.label })
+          setRefusal({ failure: saidHere(describeFailure(err), row.entry.label), at: row.entry.label })
         })
         .finally(() => {
           busyRef.current = false
@@ -1187,7 +1233,7 @@ export function ReviewQueue() {
             remember({
               key: position,
               reverse: undoAnswer,
-              targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
+              targets: [{ ...cardAim(row.entry), position, label: row.entry.label, name: (result as AnswerResult).name ?? candidate.name }],
               label: row.entry.label,
               dropped,
               at,
@@ -1202,7 +1248,7 @@ export function ReviewQueue() {
         })
         .catch((err: unknown) => {
           if (!isStale(err)) restore(dropped)
-          setRefusal({ failure: describeFailure(err), at: row.entry.label })
+          setRefusal({ failure: saidHere(describeFailure(err), row.entry.label), at: row.entry.label })
         })
         .finally(() => {
           busyRef.current = false
@@ -1224,13 +1270,13 @@ export function ReviewQueue() {
       const walk = async () => {
         const reversed: string[] = []
         const finished: string[] = []
-        const failures: { label: string; failure: Failure }[] = []
+        const failures: { position: string; label: string; name: string | null; failure: Failure }[] = []
         for (const target of receipt.targets) {
           try {
             await receipt.reverse(cardAim(target))
             reversed.push(target.position)
           } catch (err: unknown) {
-            failures.push({ label: target.label, failure: describeFailure(err) })
+            failures.push({ position: target.position, label: target.label, name: target.name, failure: describeFailure(err) })
             if (isFinalRefusal(err)) {
               finished.push(target.position)
               continue
@@ -1254,12 +1300,15 @@ export function ReviewQueue() {
               const targets = standing.targets.filter((target) => !done.has(target.position))
               const first = targets[0]
               if (first === undefined) return []
+              if (targets.length === standing.targets.length) return [standing]
               return [
                 {
                   ...standing,
                   targets,
                   dropped: standing.dropped.filter((row) => !done.has(row.entry.position)),
-                  label: targets.length === 1 ? first.label : `${targets.length} still answered`,
+                  said: 'Undo stopped',
+                  stopped: true,
+                  label: targets.length === 1 ? first.label : `${targets.length} cards`,
                 },
               ]
             }),
@@ -1269,16 +1318,84 @@ export function ReviewQueue() {
              group came back, the sentence says so first, and says whose nothing it was. */
           const undone = new Set(reversed).size
           const said = (message: string) => (undone === 0 ? message : message.replace(/Nothing was (written|changed)\./, 'Nothing was $1 for that card.'))
-          const lead = undone === 0 ? '' : `${undone} ${undone === 1 ? 'answer was' : 'answers were'} undone. `
+          const cameBack = undone === 0 ? [] : [`${undone} ${undone === 1 ? 'answer was' : 'answers were'} undone.`]
+          /* A sentence that names a card's place names it as it is now. Any other sentence gets the row's own label. */
+          const placed = (label: string, message: string) => (namesCardPlace(message) ? said(message) : `${label}: ${said(message)}`)
+          const sent = failures.map(({ failure }) => failure.message).join(' ')
           const [first] = failures
-          if (first !== undefined && failures.length === 1) {
-            setRefusal({ failure: { ...first.failure, message: `${lead}${said(first.failure.message)}` }, at: first.label })
-          } else if (failures.length > 1) {
+          if (first === undefined) return
+          const one = failures.length === 1
+          if (failures.some(({ failure }) => LOST_CARD_CODES.has(failure.code))) {
+            /* What still stands is every card this walk did not take back: the refused and the never tried. A request
+               that got no answer may have written, so its card is in doubt and is said apart. */
+            const doubtful = failures.filter(({ failure }) => failureGotNoAnswer(failure))
+            const settled = new Set([...reversed, ...doubtful.map(({ position }) => position)])
+            for (const { position, failure } of failures) if (failure.code === 'not_answered') settled.add(position)
+            const still = receipt.targets.filter((target) => !settled.has(target.position))
+            const retry = receipt.targets.filter((target) => !done.has(target.position))
+            /* A card that has left the inventory takes no correction. */
+            const departed = new Set(failures.filter(({ failure }) => failure.code === 'card_departed').map(({ position }) => position))
+            const correctable = still.filter((target) => done.has(target.position) && !departed.has(target.position))
+            const calledBy = (card: { readonly name: string | null; readonly label: string }) => card.name ?? card.label
+            /* A name that several cards share is said once, with their count. */
+            const namesOf = (targets: readonly UndoTarget[], last: 'or' | 'and' = 'and') => {
+              const tally = new Map<string, number>()
+              for (const target of targets) tally.set(calledBy(target), (tally.get(calledBy(target)) ?? 0) + 1)
+              const shared = (n: number) => (last === 'or' ? `one of the ${n} cards named` : `${n} cards named`)
+              return orList([...tally].map(([name, n]) => (n === 1 ? name : `${shared(n)} ${name}`)), last)
+            }
+
+            const stands = receipt.counts === 'answered' ? 'answered' : receipt.outcome === 'retired' ? 'retired' : 'closed'
+            const several = correctable.length > 1
+            /* "That answer" reads as the card last named. A card to press Undo for is named after the ones that
+               stand, so beside one the answer is said by name. */
+            const whose =
+              correctable.length === still.length && retry.length === 0
+                ? several ? 'one of those answers is' : 'that answer is'
+                : `${several ? 'an' : 'the'} answer for ${namesOf(correctable, 'or')} is`
+            /* Inventory's search finds a card by the name it holds. A card with none is found in its box. */
+            const findIt = correctable.every((target) => target.name !== null) ? 'search for its name' : 'find it in its box'
+            const pointer =
+              stands === 'answered'
+                ? `If ${whose} wrong and the card is still in Inventory, ${findIt} there and correct it.`
+                : stands === 'retired'
+                  ? `If the card should come back and is still in Inventory, turn off In stock only there, ${findIt}, and press Bring this card back under Actions.`
+                  : `If the card should come back and is still in Inventory, ${findIt} there and press Bring Back to Review.`
+            const remedies = [
+              'Reload the queue.',
+              ...(retry.length === 0 ? [] : [`To undo ${namesOf(retry)}, press Undo.`]),
+              ...(correctable.length === 0 ? [] : [pointer]),
+            ]
+            const lines = [
+              ...cameBack,
+              /* Each line carries its card's name, which the lines below speak by. */
+              ...failures.map(({ label, name, failure }) => {
+                const remedy = pageRemedy(failure)
+                const message = remedy === null ? failure.message : failure.message.replace(` ${remedy}`, '')
+                const line = placed(label, saidOfUndo(failure, message))
+                return name === null || name === label ? line : `${name}: ${line}`
+              }),
+              /* A card can be gone from the store, so this says only that nothing took its act back. */
+              ...(still.length === 0 ? [] : [`Not undone: ${namesOf(still)}.`]),
+              ...doubtful.map((card) => `${calledBy(card)} may still be ${stands}.`),
+              remedies.join(' '),
+            ]
+            setRefusal({
+              failure: { ...first.failure, code: one ? first.failure.code : 'group_undo_incomplete', message: lines.join(' '), detail: sent },
+              at: one ? first.label : null,
+              stale: true,
+              lines,
+            })
+          } else if (one) {
+            const here = saidHere(first.failure, first.label)
+            setRefusal({ failure: { ...here, message: [...cameBack, said(here.message)].join(' ') }, at: first.label })
+          } else {
+            const each = failures.map(({ label, failure }) => placed(label, saidHere(failure, label).message))
             setRefusal({
               failure: {
                 code: 'group_undo_incomplete',
-                /* A sentence that names a card's place names it as it is now. Any other sentence gets the row's own label. */
-                message: `${lead}${failures.map(({ label, failure }) => (namesCardPlace(failure.message) ? said(failure.message) : `${label}: ${said(failure.message)}`)).join(' ')}`,
+                message: [...cameBack, ...each].join(' '),
+                detail: failures.some(({ failure }) => pageRemedy(failure) !== null) ? sent : undefined,
               },
               at: null,
               stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
@@ -1328,6 +1445,7 @@ export function ReviewQueue() {
     const positions = new Set(offer.rows.map((row) => row.entry.position))
     const labels = new Map(offer.rows.map((row) => [row.entry.position, row.entry.label]))
     const aims = new Map(offer.rows.map((row) => [row.entry.position, cardAim(row.entry)]))
+    const names = new Map(offer.rows.map((row) => [row.entry.position, row.entry.candidates[0]?.name]))
 
     busyRef.current = true
     setBusy(true)
@@ -1365,11 +1483,13 @@ export function ReviewQueue() {
               ...cardAim({ box: member.box, index: member.index, cid: aims.get(member.position)?.cid }),
               position: member.position,
               label: labels.get(member.position) ?? member.position,
+              name: member.name ?? names.get(member.position) ?? null,
             })),
             label: `${result.count} cards: ${reasonLabel(result.reason)}`,
             dropped,
             at,
             said: `Answered all ${result.count} together`,
+            group: true,
             counts: 'answered',
             undoable: reversible,
           })
@@ -1381,7 +1501,8 @@ export function ReviewQueue() {
         setReasonFilter(null)
       })
       .catch((err: unknown) => {
-        setRefusal({ failure: describeFailure(err), at: `${positions.size} cards` })
+        const failure = describeFailure(err)
+        setRefusal({ failure: saidHere(failure, null), at: `${positions.size} cards`, ...saidStale(failure) })
       })
       .finally(() => {
         busyRef.current = false
@@ -1617,7 +1738,8 @@ export function ReviewQueue() {
   const activity = busy ? 'Writing…' : loading ? 'Reading the queues…' : null
 
   /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a new refusal is
-     scrolled into view. Nothing lies over the controls. The phone's tray is already stuck in view and stays as it is.
+     scrolled into view. It lies over what is under the tray, never over the controls above, so the notice is what is
+     scrolled to and not the tray's own slot. The phone's tray is already stuck in view and stays as it is.
      A refused card comes back and its catalog is read again, so the rows land after the refusal and push the tray down:
      the scroll is made again when they have landed, and then no more for that refusal. */
   const catalogComing = showCatalog && lookupDone !== lookupKey
@@ -1627,7 +1749,7 @@ export function ReviewQueue() {
     const slot = trayRef.current
     if (refusal === null || slot === null || seenRefusal.current === refusal) return
     if (!catalogComing) seenRefusal.current = refusal
-    if (getComputedStyle(slot).position !== 'sticky') slot.scrollIntoView({ block: 'nearest' })
+    if (getComputedStyle(slot).position !== 'sticky') (slot.querySelector('.review-tray-over') ?? slot).scrollIntoView({ block: 'nearest' })
   }, [refusal, catalogComing])
 
   const tray = (
@@ -1868,53 +1990,73 @@ function Tray({
 }) {
   return (
     <div className="review-tray" ref={slot}>
-      {refusal === null ? null : <RefusalNotice refusal={refusal} onReload={onReload} onDismiss={onDismiss} disabled={disabled} />}
-      {!allSkipped ? null : (
-        <Notice tone="info" title="Every waiting card has been skipped" className="review-tray-notice">
-          Skipping again only moves this one behind the rest.{' '}
-          {/* words="word-only-control" (rule 5): a press inside a sentence. */}
-          <Button size="sm" variant="quiet" kbd={CLEAR_KEY_LABEL} onClick={onClearSkips} disabled={disabled} words="word-only-control">
-            Clear skips
-          </Button>
-        </Notice>
-      )}
-      {receipt === null ? null : (
-        <div className="bn-receipt review-note review-receipt" role="status" key={receipt.key}>
-          <Icon name="check" size={16} className="review-receipt-icon" />
-          <span className="review-receipt-text">
-            <span className="review-receipt-said">{receipt.said}</span>
-            <span className="review-receipt-label">{receipt.label}</span>
-            {/* UX-255: the outcome, as a description beside the one act-verb — never a
-                second verb competing with "Closed". */}
-            {receipt.outcome === undefined ? null : <span className="review-receipt-outcome">{receipt.outcome}</span>}
-            {/* THE WORDS OF A QUEUED UNDO (D329), inside the text span that already takes the row's spare width: the Undo keeps its
-                place (D313), and the label gives way before the words do. */}
-            {queued?.key === receipt.key && receipt.undoable ? <QueuedNote id="review-queued-note">{sayQueued(queued.ahead)}</QueuedNote> : null}
-          </span>
-          {/* NO CLOCK (UN-5): the drain bar is gone, because this row does not fade with a
-              toast and there is no window left for it to count down. */}
-          {!receipt.undoable ? null : (
-            <IconButton
-              icon="undo"
-              label="Undo"
-              size="sm"
-              kbd={UNDO_KEY_LABEL}
-              onClick={() => onUndo(receipt)}
-              busy={queued?.key === receipt.key ? 'queued' : false}
-              disabled={disabled && queued?.key !== receipt.key}
-              aria-describedby={queued?.key === receipt.key ? 'review-queued-note' : undefined}
-            />
-          )}
+      {refusal === null ? null : (
+        <div className="review-tray-over">
+          <RefusalNotice refusal={refusal} onReload={onReload} onDismiss={onDismiss} disabled={disabled} />
         </div>
       )}
+      <div className="review-tray-held">
+        {!allSkipped ? null : (
+          <Notice tone="info" title="Every waiting card has been skipped" className="review-tray-notice">
+            Skipping again only moves this one behind the rest.{' '}
+            {/* words="word-only-control" (rule 5): a press inside a sentence. */}
+            <Button size="sm" variant="quiet" kbd={CLEAR_KEY_LABEL} onClick={onClearSkips} disabled={disabled} words="word-only-control">
+              Clear skips
+            </Button>
+          </Notice>
+        )}
+        {receipt === null ? null : (
+          <div className={receipt.stopped === true ? 'bn-receipt review-note review-receipt is-stopped' : 'bn-receipt review-note review-receipt'} role="status" key={receipt.key}>
+            {/* A STOPPED UNDO IS NOT A COMPLETED ACT, so it takes no check. */}
+            <Icon name={receipt.stopped === true ? 'info' : 'check'} size={16} className="review-receipt-icon" />
+            <span className="review-receipt-text">
+              <span className="review-receipt-said">{receipt.said}</span>
+              <span className="review-receipt-label">{receipt.label}</span>
+              {/* UX-255: the outcome, as a description beside the one act-verb — never a
+                  second verb competing with "Closed". */}
+              {receipt.outcome === undefined ? null : <span className="review-receipt-outcome">{receipt.outcome}</span>}
+              {/* THE WORDS OF A QUEUED UNDO (D329), inside the text span that already takes the row's spare width: the Undo keeps its
+                  place (D313), and the label gives way before the words do. */}
+              {queued?.key === receipt.key && receipt.undoable ? <QueuedNote id="review-queued-note">{sayQueued(queued.ahead)}</QueuedNote> : null}
+            </span>
+            {/* NO CLOCK (UN-5): the drain bar is gone, because this row does not fade with a
+                toast and there is no window left for it to count down. */}
+            {!receipt.undoable ? null : (
+              <IconButton
+                icon="undo"
+                label="Undo"
+                size="sm"
+                kbd={UNDO_KEY_LABEL}
+                onClick={() => onUndo(receipt)}
+                busy={queued?.key === receipt.key ? 'queued' : false}
+                disabled={disabled && queued?.key !== receipt.key}
+                aria-describedby={queued?.key === receipt.key ? 'review-queued-note' : undefined}
+              />
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
 function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss: () => void; disabled: boolean }) {
   const stale = refusal.stale ?? STALE_CODES.has(refusal.failure.code)
+  const title =
+    refusal.lines === undefined ? (
+      refusal.failure.message
+    ) : (
+      <span className="review-refusal-lines">
+        {refusal.lines.map((line, at) => (
+          <Fragment key={at}>
+            {at === 0 ? null : ' '}
+            <span>{line}</span>
+          </Fragment>
+        ))}
+      </span>
+    )
   return (
-    <Notice tone={failureTone(refusal.failure)} title={refusal.failure.message} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
+    <Notice tone={failureTone(refusal.failure)} title={title} detail={refusal.failure.detail} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
       <span className="review-refusal-actions">
         {/* ICON-MAP (review): words, not an icon — this is the notice's own recovery, the
             one primary action beside Dismiss. words="only-primary" (rule 4). */}
@@ -1939,7 +2081,7 @@ function SessionList({ receipts, onUndo, disabled, limit }: { receipts: readonly
     <ul className="review-session-list">
       {shown.map((receipt, at) => (
         <li key={receipt.key} className="review-session-row">
-          <Icon name="check" size={14} className="review-session-icon" />
+          <Icon name={receipt.stopped === true ? 'info' : 'check'} size={14} className="review-session-icon" />
           <span className="review-session-text">
             <span className="review-session-said">{receipt.said}</span>
             <span className="review-session-label">{receipt.label}</span>
@@ -2041,6 +2183,21 @@ function LoadingCard() {
 
 // ------------------------------------------------------------------------------ the group
 
+/** The listing a group press answers its card with: the one row `answerGroup` sends. */
+function GroupListing({ listing }: { listing: CandidateRow | undefined }) {
+  if (listing === undefined) return null
+  return (
+    <span className="review-group-listing">
+      <span className="review-group-name">{listing.name}</span>
+      <span className="review-group-facts">
+        <span className="review-group-number">{listing.number}</span>
+        <span>{listing.condition}</span>
+      </span>
+      <span>{listing.set}</span>
+    </span>
+  )
+}
+
 function GroupConfirm({
   offer,
   activity,
@@ -2077,7 +2234,7 @@ function GroupConfirm({
           <p className="review-question-sub">{reasonLabel(offer.reason)}</p>
         </div>
         <p className="review-sentence">
-          Each card offers one row, for the same reason. One press answers each with its own row — the finish it was sorted and photographed as, all <span className="review-claim">Near Mint</span>, the catalogue's only grade.
+          Each card offers one row, for the same reason. One press answers each with its own row — the finish it was sorted and photographed as, all <span className="review-claim">Near Mint</span>, the catalog's only grade.
         </p>
         {/* WHAT THE PRESS IS NOT ANSWERING FOR. The group is a cluster rather than the whole
             worklist, so the operator has to be told the rest is still theirs — an unstated
@@ -2118,6 +2275,7 @@ function GroupConfirm({
                 }
               />
             )}
+            <GroupListing listing={row.entry.candidates[0]} />
             <span className="review-group-pos">
               <PositionLabel label={row.entry.label} flow="run" />
             </span>
@@ -2341,9 +2499,11 @@ function Card({
           <ClosePanel open={closing} onChoice={onCloseChoice} onClose={onClose} disabled={busy} />
         </div>
 
-        {tray}
+        <div className="review-under">
+          {tray}
 
-        <Facts row={row} />
+          <Facts row={row} />
+        </div>
       </div>
     </section>
   )
