@@ -354,16 +354,24 @@ function heldAsOnScreen(orders: readonly UnreadOrder[], ledger: readonly OrderRo
   return orders.map((one) => (one.held === undefined ? { ...one, held: known.has(keyOf(one)) } : one))
 }
 
+/** How many orders the box of unread ones names before the rest wait behind a press. */
+const UNREAD_NAMED = 3
+
 /** Each order a fetch or a paste could not take, by number, with why. One the store already holds
  *  is still there as it was, so it was not updated. An order with no number is named by `reason`.
  *  `queued`: the app is fetching again itself, so no remedy asks him to. */
 function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrder[]; readonly queued?: boolean }) {
+  const [all, setAll] = useState(false)
   if (orders.length === 0) return null
+  /* An early end names every moved order it never asked, so past the first few they are counted on one
+     press, and the box does not push what follows it off the screen. A fold of one would save no room. */
+  const folded = orders.length - UNREAD_NAMED
+  const shown = all || folded < 2 ? orders : orders.slice(0, UNREAD_NAMED)
   return (
     <div className="orders-paste-dropped orders-unread" role="status">
       <Icon name="alert" size={14} />
       <ul>
-        {orders.map((one, at) => (
+        {shown.map((one, at) => (
           <li key={`${one.number} ${at}`}>
             {one.number === '' ? null : (
               <>
@@ -375,6 +383,13 @@ function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrde
             {queued === true || one.remedy === undefined ? null : ` ${one.remedy}`}
           </li>
         ))}
+        {folded < 2 ? null : (
+          <li>
+            <Button size="sm" aria-expanded={all} onClick={() => setAll((open) => !open)}>
+              {all ? 'Show Fewer' : `Show ${countOf(folded, 'More Order')}`}
+            </Button>
+          </li>
+        )}
       </ul>
     </div>
   )
