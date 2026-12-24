@@ -7565,7 +7565,8 @@ test('a Mark Sold press in the card sheet during a re-plan sells nothing', async
   /* ALLOWED: once the plan lands, the same press sells. */
   release()
   await expect(page.locator('.orders-walk')).not.toHaveAttribute('aria-busy', 'true')
-  await expect(page.getByText('The cards to pick are still being read'), 'the note leaves once the read ends').toHaveCount(0)
+  /* A dismissed toast stays in the page, faded, while a newer one stands (D313), so the note is counted by its mark. */
+  await expect(page.locator('.bn-toast:not([data-leaving])', { hasText: 'The cards to pick are still being read' }), 'the note leaves once the read ends').toHaveCount(0)
   await sell.press('Enter')
   await expect.poll(() => pulls().length, { message: 'the landed plan sold nothing' }).toBe(2)
 })
@@ -8307,8 +8308,8 @@ test('an undo of a sale the reopened walk does not hold reads the walk plan agai
 
 /* No toast may lie on the card sheet's Mark Sold: the person is told to press it. */
 for (const [said, failing] of [['receipt', false], ['refusal', true]] as const) {
-  test(`in the card sheet the sale's ${said} toast leaves Mark Sold uncovered`, async ({ page }) => {
-    await setViewport(page, { width: 820, height: 700 })
+  for (const height of [600, 800, 1000]) test(`in the card sheet the sale's ${said} toast leaves Mark Sold uncovered, at 820 by ${height}`, async ({ page }) => {
+    await setViewport(page, { width: 820, height })
     await open(page, {
       orders: oneOpenOrder(),
       walkPlan: threeCopyPlan(),
@@ -8322,13 +8323,20 @@ for (const [said, failing] of [['receipt', false], ['refusal', true]] as const) 
     await expect(page.locator(failing ? '.bn-toast-refusal' : '.bn-toast-receipt'), 'control: the toast is up').toBeVisible()
     await expect(sheet.getByRole('button', { name: /^Mark Sold/ }).first(), 'control: a copy is still to sell').toBeVisible()
     await settleMotion(page)
-    const covered = await page.evaluate(() => {
-      const toasts = [...document.querySelectorAll('.bn-toast')].map((one) => one.getBoundingClientRect())
-      return [...document.querySelectorAll('.orders-card-sheet .card-locations-sell')].filter((button) => {
-        const b = button.getBoundingClientRect()
-        return toasts.some((t) => b.left < t.right && b.right > t.left && b.top < t.bottom && b.bottom > t.top)
-      }).length
+    /* Where the press left the sheet, and with the sheet scrolled to its end, past which no button can be moved clear. */
+    const under = () =>
+      page.evaluate(() => {
+        const toasts = [...document.querySelectorAll('.bn-toast:not([data-leaving])')].map((one) => one.getBoundingClientRect())
+        return [...document.querySelectorAll('.orders-card-sheet .card-locations-sell')]
+          .map((button) => button.getBoundingClientRect())
+          .filter((b) => toasts.some((t) => b.left < t.right && b.right > t.left && b.top < t.bottom && b.bottom > t.top))
+          .map((b) => `button ${Math.round(b.left)},${Math.round(b.top)} under a toast`)
+      })
+    const pressed = await under()
+    await page.evaluate(() => {
+      for (const node of document.querySelectorAll('.orders-card-sheet, .orders-card-sheet *')) node.scrollTop = node.scrollHeight
     })
-    expect(covered, 'Mark Sold buttons lying under a toast').toBe(0)
+    await afterPaint(page)
+    expect({ pressed, scrolledToEnd: await under() }, 'Mark Sold buttons lying under a toast').toEqual({ pressed: [], scrolledToEnd: [] })
   })
 }
