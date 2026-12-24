@@ -8,9 +8,10 @@ No item needs an owner grant.
 
 ## What the builder must know first
 
-Under a custom rule today every price field is empty, because `app/src/Pricing.tsx` `ruleFigure` answers only for a
-named rule. The fix prices each row at the current rule, and the field shows that figure. The state drawn here is what
-is left: a row that has no price for the rule to start from. Under 15% over market that is a card with no market price.
+Before the fix every price field was empty under a custom rule, because the screen worked a figure out only for a
+named rule. The fix prices each row at the current rule: the server sends the figure (`rule_price`), and
+`app/src/Pricing.tsx` `suggestionFor` puts it in the field. The state drawn here is what is left: a row that has no
+price for the rule to start from. Under 15% over market that is a card with no market price.
 
 Read from the code and not run: a rule on the lowest listing can meet a card that has a market price and no lowest
 listing. `app/src/standing.ts` `rowShare` asks only for the market price, so it counts that card as ready. It must count
