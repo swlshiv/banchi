@@ -666,7 +666,7 @@ test('a motion fire swallowed by a save still out leaves a warning that stays af
 })
 
 /* ---- A held photo that Retry saving cannot send: a claim refusal comes back every time ---- */
-test('a held photo refused for its claim names the reload way out, in the halt and after Resume', async ({ page }) => {
+test('a held photo refused for its claim names the reload way out, in the halt and after Close', async ({ page }) => {
   await ready(page, true, true)
   const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
   wire.hold() // S is pressed while this save is out, so S waits on a card that will be refused
@@ -685,8 +685,11 @@ test('a held photo refused for its claim names the reload way out, in the halt a
   await expect(page.getByText('A photo cannot be sent. Read the notice above.').first()).toBeAttached()
   await expect(page.locator('.capture-section-note'), 'the note about the S asks for a send that cannot work').toContainText('cannot be sent')
   await expect(page.getByText(/press Retry saving/i), 'a photo that cannot be sent is told to be sent again').toHaveCount(0)
-  await page.getByRole('button', { name: /^Resume captures/ }).click()
-  await expect(unsaved(page), 'Resume took the way out off the screen').toContainText('Reload the page')
+  const close = page.locator('.capture-halt').getByRole('button', { name: 'Close', exact: true })
+  await expect(close, 'the stop offers no Close').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Resume captures/ }), 'a Resume that resumes nothing').toHaveCount(0)
+  await close.click()
+  await expect(unsaved(page), 'Close took the way out off the screen').toContainText('Reload the page')
   await expect(unsaved(page).getByRole('button', { name: 'Reload Page' })).toBeVisible()
   await expect(page.getByText(/press Retry saving/i)).toHaveCount(0)
   let asked = ''
@@ -707,6 +710,38 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
   await expect(unsaved(page)).toContainText('That drops both photos')
   await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
+})
+
+/* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over such a photo. */
+test('a camera stop over a photo that cannot be sent names no resume', async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
+  wire.hold()
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await cardLanded(page, 1)
+  await sceneTo(page, CARD)
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
+  await cardLanded(page, 2)
+  // Card 2's frame grab waits, and fails after card 1 has been refused.
+  await page.evaluate(() => {
+    const scope = window as unknown as { __dropGrab?: () => void }
+    window.createImageBitmap = (() =>
+      new Promise((_, reject) => {
+        scope.__dropGrab = () => reject(new Error('No frame.'))
+      })) as typeof window.createImageBitmap
+  })
+  await sceneTo(page, CARD - 40)
+  await expect.poll(() => page.evaluate(() => '__dropGrab' in window), { message: 'card 2 was not grabbed' }).toBe(true)
+  wire.release()
+  await expect(unsaved(page)).toContainText('cannot be sent')
+  await page.evaluate(() => (window as unknown as { __dropGrab: () => void }).__dropGrab())
+  const stop = page.locator('.capture-halt')
+  await expect(stop).toContainText('no frame came from the camera')
+  await expect(stop.locator('.capture-halt-message').first(), 'the stop names a resume there is none of').toHaveText(
+    'Set aside the card at the lens and check the camera feed.',
+  )
 })
 
 /* ---- S between two cards: only a card pressed before it can stop it ---- */
