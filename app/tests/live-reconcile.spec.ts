@@ -508,18 +508,24 @@ test('the live check report sits behind What the server said, before and after t
 
 /* `live_read_at` is the store's own reading time on the answer, the field `LiveReconcile.tsx` names.
    `harness/tests/t7/emit_pricing.py` pins that the route sends it. */
-test('a store already checked is not called Not checked yet', async ({ page }) => {
-  await open(page)
-  await page.route(/\/pipeline\/reconcile-live$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: REPORT, live_read_at: '2026-09-20T10:00:00+00:00' }),
-    }),
-  )
-  await pick(page)
-  await expect(settle(page)).toBeVisible()
-  await expect(panel(page)).not.toContainText('Not checked yet')
-  await expect(panel(page)).toContainText('Last checked')
-})
+for (const answer of [
+  { name: 'a store with a recorded check says when it was', readAt: '2026-09-20T10:00:00+00:00', said: /Last checked \S/ },
+  { name: 'a store with no recorded check says no time is on record', readAt: null, said: /No time is on record for the last check\./ },
+]) {
+  test(answer.name, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pipeline\/reconcile-live$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: REPORT, live_read_at: answer.readAt }),
+      }),
+    )
+    await pick(page)
+    await expect(settle(page)).toBeVisible()
+    await expect(panel(page)).toContainText(answer.said)
+    /* A null time is not the same claim as a store never checked. */
+    await expect(panel(page)).not.toContainText('Not checked yet')
+  })
+}
 

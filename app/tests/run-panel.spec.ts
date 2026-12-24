@@ -5099,7 +5099,8 @@ test('the preview arrows wrap, and never ask for a card before the first', async
   const asked = offsets().length
   await page.getByRole('button', { name: 'The card before this one' }).click()
   await expect.poll(() => offsets().length, 'the press asked for a preview').toBeGreaterThan(asked)
-  expect(offsets().at(-1), 'left of the first card is the last card').toBe(542)
+  /* The last ask is polled: an ask for the card already shown can still arrive after the press. */
+  await expect.poll(() => offsets().at(-1), 'left of the first card is the last card').toBe(542)
   await page.getByRole('button', { name: 'The card after this one' }).click()
   await expect(page.locator('.run-preview-count')).toHaveText(/card 1 of 543/)
 })
@@ -5119,6 +5120,13 @@ test('a half-typed Max edge is not sent, and the range is said in plain words', 
   const edges = () => wire.filter((row) => row.path === '/pipeline/crop-preview').map((row) => (row.body as { max_edge: number }).max_edge)
   await expect.poll(() => edges().at(-1)).toBe(900)
   expect(edges().filter((value) => value < 256 || value > 4096), 'a Max edge outside 256 to 4096 was sent').toEqual([])
+  /* Typed key by key, so 500 is in the box on the way to 5000. */
+  await edge.fill('')
+  await edge.pressSequentially('5000')
+  await page.clock.runFor(1000)
+  await expect.soft(page.getByRole('button', { name: 'Check cost' }), 'Check cost is offered over 5000').toBeDisabled()
+  const sent = wire.map((row) => (row.body as { max_edge?: number } | null)?.max_edge)
+  expect.soft(sent.filter((value) => value === 500), 'a prefix of the typed number was sent').toEqual([])
 })
 
 test('Join again does not spin the Preview button', async ({ page }) => {
@@ -5158,7 +5166,8 @@ test('a run over no single box is never headed Whole box, and says its card coun
   const head = page.locator('.runs-detail-head')
   await expect(head).toBeVisible()
   await expect.soft(head, 'headed Whole box with no scope').not.toContainText('Whole box')
-  await expect.soft(head, 'the card count is not said').toContainText(/\b12 cards\b/)
+  /* By element: the head's parts sit side by side, so its joined text puts no space between them. */
+  await expect.soft(head.locator('.bn-eyebrow > span').first(), 'the card count is not said').toHaveText(/^12 cards$/)
 })
 
 /* INTERFACE ASSUMED for the server's answer to a run with no scope box: `boxes`, the number of boxes its cards
@@ -5169,7 +5178,7 @@ test('a run whose cards stand in several boxes says how many, in the list and th
   await expect.soft(page.locator('.run-row').first(), 'the list row').toContainText(/\b2 (boxes|drawers)\b/)
   await expect.soft(page.locator('.run-row').first()).not.toContainText('no box on record')
   await openRun(page)
-  await expect.soft(page.locator('.runs-detail-head'), 'the panel head').toContainText(/\b2 (boxes|drawers)\b/)
+  await expect.soft(page.locator('.runs-detail-h'), 'the panel head').toHaveText(/^2 (boxes|drawers)$/)
   await expect.soft(page.locator('.runs-detail-head')).not.toContainText('no box on record')
 })
 
@@ -5320,4 +5329,171 @@ test('an automatic match that got no answer never reads Matching, and is asked a
   answers = true
   await page.clock.runFor(65_000)
   await expect.poll(() => posts, 'the match that got no answer was never asked again').toBeGreaterThan(before)
+})
+
+/* ---------------------------------------------------- a run says what a press came to */
+
+const stepBody = (over: Record<string, unknown>) =>
+  JSON.stringify({ ok: false, exit_code: 1, step: 'join', run: runRow().run, console: 'the report', dry_run: false, files: [], summary: runRow(), ...over })
+
+test('a compare that ran and found differences is not said to have failed', async ({ page }) => {
+  await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/reconcile$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ step: 'reconcile', differences: true, sentence: null }) }),
+  )
+  await openRun(page)
+  await page.locator('.runs-step-head', { hasText: 'Compare' }).click()
+  await page
+    .locator('.runs-step', { hasText: 'For a file you uploaded by hand' })
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'staged.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') })
+  const result = page.locator('.run-result')
+  await expect(result).toBeVisible()
+  await expect.soft(result.locator('.runs-step-lede'), 'the sentence').toContainText(/ran and found differences/)
+  await expect.soft(result, 'a compare that ran reads as one that did not').not.toContainText(/did not finish|refused/)
+  await expect.soft(page.getByText('Compare found differences').last(), 'the toast').toBeVisible()
+  await expect.soft(page.getByText('Compare refused'), 'the toast calls it refused').toHaveCount(0)
+})
+
+const PRICES_SENTENCE = 'Typed prices are missing. See Pricing.'
+
+for (const press of [
+  { name: 'Match', said: /Match did not finish\./ },
+  { name: 'Preview', said: /The preview did not run\./ },
+]) {
+  test(`a refused ${press.name} says the server's own sentence in plain view`, async ({ page }) => {
+    const wire = await open(page)
+    await routeFetch(page, wire, { status: 200, body: fetchedBody() })
+    await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ sentence: PRICES_SENTENCE, dry_run: press.name === 'Preview' }) }),
+    )
+    await openRun(page)
+    await (press.name === 'Preview' ? page.getByRole('button', { name: 'Preview' }) : fetchButton(page)).click()
+    const said = page.locator('.run-result .runs-step-lede')
+    await expect(said).toContainText(press.said)
+    await expect.soft(said, 'the sentence that names Pricing is hidden').toContainText(PRICES_SENTENCE)
+    await expect.soft(said, 'a press that refuses the same way again is asked for').not.toContainText(/press it again/i)
+  })
+}
+
+for (const end of [
+  { name: 'refused', status: 409, body: { error: { code: 'run_busy', message: 'The server said no.' } } },
+  { name: 'cut off by a restart', status: 200, body: { ran: false, reason: 'cut_off' } },
+  { name: 'failed by the server', status: 503, body: { error: { code: 'store_unavailable', message: 'The server said no.' } } },
+]) {
+  test(`a Try again that is ${end.name} leaves the run reading Not matched`, async ({ page }) => {
+    await open(page)
+    let posts = 0
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+      posts += 1
+      /* The first ask is the one with nobody pressing, and it gets no answer. */
+      const answer = posts === 1 ? { status: 503, body: { error: { code: 'store_unavailable', message: 'The server said no.' } } } : end
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) })
+    })
+    await page.reload()
+    const row = page.locator('.run-row').first()
+    await expect(row).toContainText('Not matched')
+    await openRun(page)
+    const notice = page.locator('.run-match-problem')
+    const before = posts
+    await notice.getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => posts, 'the press reached the server').toBeGreaterThan(before)
+    await expect(row, 'the row reads Matching while nothing runs').toContainText('Not matched')
+    await expect.soft(notice, 'the notice that says it was not matched is gone').toContainText('not matched')
+    if (end.name === 'cut off by a restart') {
+      await expect.soft(page.getByText('The match stopped before it finished').first(), 'the press said nothing').toBeVisible()
+    }
+  })
+}
+
+const SAID_NO = { error: { code: 'run_busy', message: 'The server said no.' } }
+
+for (const late of [
+  { press: 'Preview', path: 'join', status: 409, said: /The preview did not run/ },
+  { press: 'fetch', path: 'export', status: 409, said: /The fetch did not run/ },
+  { press: 'match after its fetch', path: 'join', status: 503, said: /did not confirm the match/ },
+]) {
+  test(`a ${late.press} that fails after another run is opened is said, and names its run`, async ({ page }) => {
+    const first = runRow({ run: '2026-08-24-box9-01' })
+    const second = runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null } })
+    const wire = await open(page, { runs: [first, second] })
+    await routeFetch(page, wire, { status: 200, body: fetchedBody() })
+    await answerRuns(page, { [first.run]: detailOf(first), [second.run]: detailOf(second) }, () => undefined)
+    const held = gate()
+    await page.route(new RegExp(`/pipeline/runs/[^/]+/${late.path}$`), async (route) => {
+      await held.wait
+      await route.fulfill({ status: late.status, contentType: 'application/json', body: JSON.stringify(SAID_NO) })
+    })
+    await page.locator(`.run-row[title="${first.run}"]`).click()
+    await expectLive(page, 'Box 9')
+    const asked = page.waitForRequest(new RegExp(`/${late.path}$`))
+    await (late.press === 'Preview' ? page.getByRole('button', { name: 'Preview' }) : fetchButton(page)).click()
+    await asked
+    await page.locator(`.run-row[title="${second.run}"]`).click()
+    await expectLive(page, 'codes')
+    held.open()
+    await expect(page.getByText(late.said).first(), 'the failure is said nowhere').toBeVisible()
+    await expect.soft(page.getByText(/It ran on Box 9, which is not open now\./).first(), 'the run it ran on').toBeVisible()
+    await expect.soft(page.locator('.run-result'), 'the other run’s failure is drawn on this run').toHaveCount(0)
+  })
+}
+
+/** Submission records the store cannot read, answered as the server answers them: a release takes the row off the
+ *  list and a restore puts it back. -> the writes the page sent. */
+async function stuckRecords(page: Page, holders: boolean[]) {
+  const rows = holders.map((holder_alive, at) => ({ key: `bad-${at + 1}`, run: null, started_at: '2026-09-12T09:00:00+00:00', holder_alive }))
+  const gone = new Set<string>()
+  const writes: { path: string; body: unknown }[] = []
+  await open(page)
+  const answer = () =>
+    JSON.stringify({ claims: [], counts: { claims: 0, keys: 0, stale: 0 }, unreadable: rows.filter((row) => !gone.has(row.key)) })
+  await page.route(/\/pipeline\/submissions$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: answer() }))
+  await page.route(/\/pipeline\/submissions\/unreadable\/[^/]+\/(release|restore)$/, (route) => {
+    const [, key, verb] = new URL(route.request().url()).pathname.match(/unreadable\/([^/]+)\/(release|restore)$/) ?? []
+    writes.push({ path: `${key}/${verb}`, body: route.request().postDataJSON() })
+    if (verb === 'release') gone.add(key ?? '')
+    else gone.delete(key ?? '')
+    return route.fulfill({ status: 200, contentType: 'application/json', body: answer() })
+  })
+  await page.reload()
+  await expect(page.locator('.claims')).toBeVisible()
+  return writes
+}
+
+async function releaseFirstRecord(page: Page) {
+  await page.locator('.claims').getByRole('button', { name: 'Release this record' }).first().click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await expect(page.locator('.claims').getByText('Record released')).toBeVisible()
+}
+
+test('an unreadable send record is released on a confirm, put back by Undo, and not called stuck between', async ({ page }) => {
+  const writes = await stuckRecords(page, [false])
+  const panel = page.locator('.claims')
+  const heading = panel.locator('#claims-heading')
+  await expect(heading).toHaveText('A send is stuck')
+  await releaseFirstRecord(page)
+  expect(writes).toEqual([{ path: 'bad-1/release', body: { confirm: true } }])
+  await expect.soft(heading, 'headed stuck after the only record was released').toHaveText('No send is stuck')
+  await expect.soft(panel).toContainText('Sending is open again.')
+  await panel.getByRole('button', { name: 'Undo' }).click()
+  await expect.soft(panel.getByRole('button', { name: 'Release this record' }), 'the record is back').toHaveCount(1)
+  await expect.soft(heading).toHaveText('A send is stuck')
+  expect(writes.map((write) => write.path), 'Undo restores the record').toEqual(['bad-1/release', 'bad-1/restore'])
+})
+
+test('releasing one of two unreadable records does not say sending is open', async ({ page }) => {
+  await stuckRecords(page, [false, false])
+  const panel = page.locator('.claims')
+  await releaseFirstRecord(page)
+  await expect.soft(panel, 'sending is called open with a record still unreadable').not.toContainText('Sending is open again')
+  await expect.soft(panel).toContainText('sending stays stopped')
+  await expect.soft(panel.locator('#claims-heading')).toHaveText('A send is stuck')
+})
+
+test('an unreadable record whose send still runs is offered no release', async ({ page }) => {
+  await stuckRecords(page, [true])
+  const panel = page.locator('.claims')
+  await expect(panel).toContainText('cannot be read')
+  await expect.soft(panel.getByRole('button', { name: /Release/ }), 'a running send is offered a release').toHaveCount(0)
+  await expect.soft(panel).toContainText('It is still running, so wait for it to stop.')
 })
