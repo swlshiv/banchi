@@ -335,6 +335,11 @@ def lost_call(refusal: str) -> bool:
 class PriceHistoryError(RuntimeError):
     """The reader could not answer. Every refusal below is one of these."""
 
+    def __init__(self, message: str, shown: str = "") -> None:
+        super().__init__(message)
+        # The sentence a screen prints, where the message itself is a command's report line.
+        self.shown = shown or message
+
 
 class UnknownRange(PriceHistoryError):
     """A range the endpoint does not accept. See `RANGES`."""
@@ -1313,10 +1318,10 @@ class Market:
 
     def _refuse_stale_miss(self, slug: str, kind: str, wanted: str) -> None:
         """A saved list that stands in for one that never came says nothing about what it lacks:
-        raise the failed refresh's own class."""
+        raise the failed refresh's own class. A screen shows the refresh's own sentence."""
         if self.serving_stale(slug):
             why = self._stale_why[slug]
-            raise type(why)(stale_list_message(kind, wanted, str(why), new_list=kind))
+            raise type(why)(stale_list_message(kind, wanted, str(why), new_list=kind), shown=why.shown)
 
     # -------------------------------------------------------------------- the catalog
 

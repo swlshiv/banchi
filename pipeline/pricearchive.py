@@ -1028,7 +1028,9 @@ def classify_refusals(
         # `pricehistory.BLOCKED_MESSAGE` whole, by substring rather than exception type:
         # `readings_for_rows` folded `Blocked` to a plain string before this module saw it. Never
         # its opening words, which a 500's text shares (`pricehistory.STATUS_MESSAGE_PREFIX`).
-        if pricehistory.BLOCKED_MESSAGE in message:
+        # A saved list's miss (`STALE_LIST_PHRASE`) carries the 403 of that list's refresh: the
+        # catalog refused, so it is no throttle of the price reads and no reason to slow them.
+        if pricehistory.BLOCKED_MESSAGE in message and pricehistory.STALE_LIST_PHRASE not in message:
             blocked += 1
             if had_earlier_success:
                 # Only the 403's own text: another fault beside it, a lost call too, stays.

@@ -353,6 +353,8 @@ def _sweep(args, say) -> int:
         host_down = (
             not blocked_count and not buckets and len(refusals) == len(chunk)
             and not any(map(archive_review.is_identification_refusal, refusals.values()))
+            # A batch of saved-list misses only never asked the price host for anything.
+            and not all(pricehistory.STALE_LIST_PHRASE in why for why in refusals.values())
             and (lost or len({verified.get(sku, sku) for sku in chunk}) >= net.PAUSE_AFTER_FAILURES)
         )
         outage = outage or bool(lost) or host_down
