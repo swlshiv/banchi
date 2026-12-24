@@ -2415,7 +2415,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label)), from: 'add', panel: 'backlog' })
+        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label)), from: 'add' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2820,7 +2820,6 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
       <Sheet open={storeOpen} onClose={() => setStoreOpen(false)} title="Add Orders" icon="plus" className="orders-store-sheet">
         {wellOf(true)}
-        {sheetTrouble()}
         <div className="orders-signin">
           <SignInRow signIn={signIn} />
           <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
@@ -2837,6 +2836,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         {sheetTrouble('backlog')}
         <ReconcileBacklogPanel orders={open} busy={busy} onPress={onReconcileBacklog} />
         {sheetTrouble('reconcile')}
+        {sheetTrouble()}
       </Sheet>
     </Page>
   )
