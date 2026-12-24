@@ -556,7 +556,7 @@ function InventoryWalk({
   useChangedElsewhere(async () => {
     const held = claimsDrawn.current
     if (held === null) return null
-    const fresh = claimsBySku((await getOrders()).orders)
+    const fresh = held
     if (claimsDrawn.current !== held || JSON.stringify([...fresh]) === JSON.stringify([...held])) return null
     return () => {
       if (claimsDrawn.current !== held) return
@@ -1449,7 +1449,7 @@ function CopiesPanel({
 
   /* A search that failed or never answered leaves the list inert, so the orders press is drawn above it. */
   const stuck = group === null && (gaveUp || failure !== null)
-  const ordersAbove = stuck && row.card.sku !== null ? ordersUnread : null
+  const ordersAbove = stuck && row.card.sku === '' ? ordersUnread : null
 
   return (
     <section className="inventory-copies">

@@ -3975,6 +3975,11 @@ def check_mark_sold(checks: Checks) -> None:
                 "and it refuses in its own code — defaulting to `live` is the obvious guess "
                 "and is exactly what would make the reversal wrong",
             )
+            checks.ok(
+                "Nothing was changed" in str(caught) and "by hand" not in str(caught),
+                "the sale's refusal says nothing was changed, and names no repair by hand that no screen offers",
+                f"message was: {caught}",
+            )
         checks.equal(
             Store().read().inventory.get("5/1").state,
             master.SOLD,
@@ -4615,6 +4620,11 @@ def check_retire(checks: Checks) -> None:
                 getattr(caught, "code", None),
                 "retired_origin_unknown",
                 "in its own code — `sold_origin_unknown`'s twin, for the twin operation",
+            )
+            checks.ok(
+                "Nothing was changed" in str(caught) and "by hand" not in str(caught),
+                "the retirement's refusal says nothing was changed, and names no repair by hand that no screen offers",
+                f"message was: {caught}",
             )
         checks.equal(
             Store().read().inventory.get("8/1").retire_reason,

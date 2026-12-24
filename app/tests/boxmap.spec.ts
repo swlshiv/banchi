@@ -181,6 +181,49 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   await expect(said, 'an unanswered Undo claims that nothing was undone').not.toContainText('was not undone')
 })
 
+/* AN UNDO WHOSE REPLY WAS LOST MAY HAVE APPLIED, and `do_undo_section_move` then refuses the next press with `move_undone`. That
+   refusal means the layout is back, so the steps for moving real cards by hand must go. */
+for (const by of ['the Undo button', 'the U key'] as const) {
+  test(`an Undo the store already took reads as already undone, pressed again by ${by}`, async ({ page }) => {
+    await openShelf(page)
+    let reads = 0
+    await page.route(/\/boxes(\?.*)?$/, (route) => {
+      reads += 1
+      return route.fallback()
+    })
+    let asked = 0
+    await page.route(/\/boxes\/sections\/undo$/, (route) => {
+      asked += 1
+      if (asked === 1) return route.abort('connectionfailed')
+      return route.fulfill({ status: 409, json: { error: { code: 'move_undone', message: 'That move is already undone.' } } })
+    })
+    await draftOneMove(page)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    const receipt = page.locator('.shelf-receipt')
+    const undo = receipt.getByRole('button', { name: /Undo/ })
+    await expect(receipt.locator('.shelf-receipt-steps li')).toHaveCount(RESULT.receipt.steps.length)
+    const reread = page.waitForResponse(/\/boxes(\?.*)?$/)
+    await undo.click()
+    await reread
+    await expect(receipt.locator('.bn-notice-text')).toContainText('The store did not confirm the undo.')
+    await expect(undo).toBeEnabled()
+
+    const before = reads
+    if (by === 'the U key') await page.keyboard.press('u')
+    else await undo.click()
+    await expect(receipt.locator('.shelf-receipt-head'), 'an Undo the store already took does not read as undone').toHaveText(
+      'Already undone. Nothing needs to move.',
+    )
+    await expect(receipt.locator('.shelf-receipt-steps'), 'the steps for a layout that is gone are still listed').toHaveCount(0)
+    await expect(receipt).not.toContainText(RESULT.receipt.renumbered[0]!)
+    await expect(undo, 'Undo is still offered').toHaveCount(0)
+    await expect(receipt).not.toContainText('was not undone')
+    await expect.poll(() => reads, { message: 'the layout was not read again' }).toBeGreaterThan(before)
+    await page.keyboard.press('u')
+    expect(asked, 'U asked again for a move that is already undone').toBe(2)
+  })
+}
+
 test('a refused Confirm answers inside the viewport, even when the map is taller than the screen', async ({ page }) => {
   const filler = Array.from({ length: 14 }, (_, i) => box(10 + i, `Filler ${i + 1}`, [section(1, null, 20)]))
   await setViewport(page, { width: 1440, height: 600 })

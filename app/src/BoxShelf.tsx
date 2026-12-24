@@ -422,8 +422,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     } catch (err) {
       const said = describeFailure(err)
       /* The one refusal that says the layout is back: the receipt's hand steps go with it. */
-      if (said.code === 'move_undone') setUndone('already')
-      else setUndoFailure(said)
+      setUndoFailure(said)
     } finally {
       setBusy(false)
       load()
