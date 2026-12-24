@@ -1830,7 +1830,8 @@ export function CaptureScreen() {
      divider is written. It is set at the refusal itself, before the halt has rendered. */
   const sectionStopRef = useRef(false)
   /* Cards pressed so far, and the S now waiting on the ones pressed before it. A card that fails (no frame,
-   * or the section refused it) stops that S only when it was pressed before the S. */
+   * or the section refused it) stops that S only when it was pressed before the S. An S that got no answer
+   * stays here: the cards behind it wait until an S lands, another section is picked or the box changes. */
   const pressRef = useRef(0)
   const sectionWaitRef = useRef<{
     upTo: number
@@ -1841,6 +1842,8 @@ export function CaptureScreen() {
     picked: { box: number; div: string | null } | null
     /** A card was pressed behind this S: in its box, with no other section picked since. */
     cardBehind: boolean
+    /** This S, or an earlier one of this box, got no answer: its divider may or may not be written. */
+    unconfirmed: boolean
   } | null>(null)
   const cardNotRecorded = useCallback((press: number) => {
     const waiting = sectionWaitRef.current
@@ -2900,7 +2903,11 @@ export function CaptureScreen() {
       // A note about the box being left is not a fact about the next one.
       boxChangesRef.current += 1
       setSectionNote(null)
-      if (value !== box) setBehindS(0)
+      if (value !== box) {
+        setBehindS(0)
+        // The words about a lost S go with its box, so its hold on the cards goes too. An S still out keeps its own.
+        if (sectionInFlightRef.current === null) sectionWaitRef.current = null
+      }
       // Not while a photo is being taken or is still saving: its card may be bound for that last section.
       const left =
         value === box || busyRef.current || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
@@ -3099,6 +3106,7 @@ export function CaptureScreen() {
     boxChangesRef.current += 1
     setSectionNote(null)
     setBehindS(0)
+    if (sectionInFlightRef.current === null) sectionWaitRef.current = null
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
@@ -4261,22 +4269,29 @@ export function CaptureScreen() {
   }, [])
 
 
-  /** THE STRIP'S OWN LABELS, RE-READ off the sitting a mid-box S just renumbered (D58's
-   *  labels are rendered at read time, so a later section's stored string goes stale the
-   *  moment the divider ahead of it moves — subbox-capture.md §6, "Queue labels"). Patches
-   *  `label`/`section`/`card`/`section_div` by key and leaves everything else a shot carries
-   *  (its claims, its thumbnail) untouched — never a wholesale replace, which would drop a
-   *  card this browser captured moments ago and the server has not answered about yet. */
+  /** THE STRIP'S OWN LABELS, RE-READ off the sitting after a write that moved cards' places: a mid-box S,
+   *  its undo, a remove (D58's labels are rendered at read time, so a stored string goes stale the
+   *  moment a divider or a card ahead of it moves — subbox-capture.md §6, "Queue labels"). Patches
+   *  `label`/`section`/`card`/`section_div` of the same card at the same key, drops the strip's own count
+   *  (`cardNo`), and leaves everything else a shot carries (its claims, its thumbnail) untouched — never a
+   *  wholesale replace, which would drop a card this browser captured moments ago and the server has not
+   *  answered about yet. */
+  const labelReadRef = useRef(0)
   const refreshShotLabels = useCallback(async () => {
+    const asked = (labelReadRef.current += 1)
     try {
       const fresh = await getCaptureSitting()
+      // A later read is out, and this one may show the box before the write that asked for it.
+      if (asked !== labelReadRef.current) return
       const byKey = new Map(fresh.cards.map((entry) => [entry.key, entry] as const))
       setShots((prev) =>
         prev.map((shot) => {
           const updated = byKey.get(shot.card.key)
-          if (updated === undefined) return shot
+          // Another card can sit at this key now: its place is not this card's.
+          if (updated === undefined || updated.capture_id !== shot.card.capture_id) return shot
           return {
             ...shot,
+            cardNo: null,
             card: {
               ...shot.card,
               label: updated.label,
@@ -4387,33 +4402,28 @@ export function CaptureScreen() {
       setUndoNote(null)
       try {
         const result: RemoveResult = await removeCardInPlace(cardAim(target))
-        setShots((prev) =>
-          prev
-            // The removed shot itself leaves the sitting, the same filter `undoBack` uses.
-            .filter((shot) => !(shot.card.box === target.box && shot.card.index === target.index))
-            // EVERY SHOT BEHIND IT IN THE SAME BOX SLID DOWN ONE INDEX ON THE SERVER, and this
-            // sitting's own copies have to say the same thing or the next press aims at a
-            // position that moved out from under it. The rendered label is retired with it —
-            // `pipeline/join.py:Position.label` composed it against the OLD index and this
-            // screen still never composes a second one (D67) — so it falls back to the box's
-            // name, `positionText`'s own fallback for exactly this case (D259).
-            .map((shot) =>
-              shot.card.box === target.box && shot.card.index > target.index
-                ? {
-                    ...shot,
-                    cardNo: (shot.cardNo ?? placePartsOf(shot.card.label)?.card ?? null) === null
-                      ? null
-                      : (shot.cardNo ?? placePartsOf(shot.card.label)?.card ?? 1) - 1,
-                    card: {
-                      ...shot.card,
-                      index: shot.card.index - 1,
-                      key: `${shot.card.box}/${shot.card.index - 1}`,
-                      label: '',
-                    },
-                  }
-                : shot,
-            ),
-        )
+        setShots((prev) => {
+          const gone = prev.find((shot) => shot.card.box === target.box && shot.card.index === target.index)
+          return (
+            prev
+              // The removed shot itself leaves the sitting, the same filter `undoBack` uses.
+              .filter((shot) => shot !== gone)
+              // EVERY SHOT AT A HIGHER INDEX IN THE SAME BOX SLID DOWN ONE INDEX ON THE SERVER, and this
+              // sitting's own copies have to say the same thing or the next press aims at a
+              // position that moved out from under it.
+              .map((shot) => {
+                if (shot.card.box !== target.box || shot.card.index <= target.index) return shot
+                const slid = { ...shot.card, index: shot.card.index - 1, key: `${shot.card.box}/${shot.card.index - 1}` }
+                // A card number counts inside its own section, so another section's label still holds.
+                if (shot.card.section !== gone?.card.section) return { ...shot, card: slid }
+                // Its own section: the old label is retired, and the number drops by one until the read below
+                // brings the store's words. This screen composes no label of its own (D67).
+                const number = shot.cardNo ?? placePartsOf(shot.card.label)?.card ?? null
+                return { ...shot, cardNo: number === null ? null : number - 1, card: { ...slid, label: '' } }
+              })
+          )
+        })
+        void refreshShotLabels()
         setNextIndex((prev) => ({ ...prev, [String(target.box)]: result.next_index }))
         // D58, R1d: same as the undo path — the box's counted number after this remove.
         patchOnHand(target.box, result.on_hand)
@@ -4453,7 +4463,7 @@ export function CaptureScreen() {
         setRemoveBusy(false)
       }
     },
-    [patchOnHand, patchSectionCount, refuseWhileSaving],
+    [patchOnHand, patchSectionCount, refreshShotLabels, refuseWhileSaving],
   )
 
 
@@ -4484,7 +4494,8 @@ export function CaptureScreen() {
     const pressed = aimNow()
     // Every card pressed before this S, its grab included: the divider is written behind them.
     const cardsAhead = applyTail.current
-    const waiting = { upTo: pressRef.current, failed: false, dropped: false, box, picked: pickedRef.current, cardBehind: false }
+    const unconfirmed = sectionWaitRef.current?.box === box && sectionWaitRef.current.unconfirmed
+    const waiting = { upTo: pressRef.current, failed: false, dropped: false, box, picked: pickedRef.current, cardBehind: false, unconfirmed }
     sectionWaitRef.current = waiting
     const rekeyBefore = rekeyRef.current
     // THE RE-REVIEW'S FINDING 4, OTHER HALF: `sectionInFlightRef` IS SET NOW, SYNCHRONOUSLY,
@@ -4512,6 +4523,7 @@ export function CaptureScreen() {
           aim.div ?? undefined,
           aim.div === null ? undefined : aim.token,
         )
+        waiting.unconfirmed = false
         const at = nextAsk()
         takeBoxes([record], at)
         /* UX-024: `sections_detail` itself can be MISSING from the answer, not only empty —
@@ -4628,6 +4640,9 @@ export function CaptureScreen() {
         owedSRef.current = empty ? null : { box, after: pressRef.current, ahead: false }
         const dropsCard = waiting.dropped && waiting.cardBehind
         const unanswered = !empty && gotNoAnswer(err)
+        // An empty section says its divider is there. A refusal says nothing of an earlier lost S.
+        if (empty) waiting.unconfirmed = false
+        else if (unanswered) waiting.unconfirmed = true
         /* A refused section is stale for a card behind the S too, from this press or an earlier one, and pressing S
          * again repeats it: the stop asks first. */
         const owesCard = !empty && (dropsCard || behindSRef.current > 0)
@@ -4650,7 +4665,7 @@ export function CaptureScreen() {
         return null
       } finally {
         sectionBusyRef.current = false
-        sectionWaitRef.current = null
+        sectionWaitRef.current = waiting.unconfirmed ? waiting : null
         setSectionBusy(false)
         sectionInFlightRef.current = null
       }

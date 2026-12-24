@@ -233,6 +233,8 @@ it shares their trigger primitive.
 - A card pressed behind an `S` that the server did not confirm is not sent, and the viewfinder
   says to feed it again, after the `S`. An empty section is the one exception, and takes the card. Where the
   `S` was refused because the section had moved, the section stop goes up too.
+- An `S` that got no answer may have written its divider. The cards behind it wait also after the
+  answer is given up, until an `S` lands, another section is picked, the box changes or the page reloads.
 - `U` takes the divider back out while it is the last one and no card is behind it (UN-15,
   `DELETE /boxes/<box>/sections?div=<key>`). The tab keeps that undo across a reload. After that, the remedy is the dividers editor on
   `#/inventory`. A `resectioned` history line carries the layout it moved from.
