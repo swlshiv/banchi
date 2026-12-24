@@ -210,8 +210,9 @@ A card that passes is recorded, or the screen says why not:
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
   on the Section row and offers `Ask Again` there.
-- Cards pressed behind an `S` that started no section are counted until an `S` lands or the box
-  changes. The note under Section gives that number, and is never lower than the viewfinder's.
+- Cards that pass behind an `S` that started no section, pressed or declined, are counted until
+  an `S` lands or the box changes. The note under Section gives that number. The viewfinder also
+  counts cards missed before the `S`, and says to feed those first.
 
 ### 5.6 — New section
 

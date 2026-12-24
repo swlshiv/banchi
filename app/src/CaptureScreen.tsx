@@ -245,11 +245,11 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: 
 const haltCodeInfoOf = (code: string | null | undefined) =>
   code === null || code === undefined ? undefined : HALT_CODE_INFO[code]
 
-/** What to say of a held photo that Retry saving cannot send. A reload drops every held photo, so it counts them. */
+/** What to say of a held photo that cannot be sent. A reload drops every held photo, so it counts them. */
 function wayOut(way: WayOut, held: number): string {
   const one = held === 1
   return (
-    `Retry saving cannot send ${one ? 'this photo' : 'these photos'}. ${way.check ?? ''}${way.open ?? 'Reload the page'}. ` +
+    `${one ? 'This photo' : 'These photos'} cannot be sent. ${way.check ?? ''}${way.open ?? 'Reload the page'}. ` +
     `That drops ${one ? 'the photo' : held === 2 ? 'both photos' : `all ${held} photos`}. Then ${way.fix ?? ''}capture the same ` +
     `${one ? 'card' : `${held} cards`} again${one ? '' : ', in the order they were taken'}.`
   )
@@ -1760,8 +1760,8 @@ export function CaptureScreen() {
       failed?: 'refused' | 'unanswered' | 'stopped'
     }) | null
   >(null)
-  /* Cards pressed behind an S that started no section. None was saved. The count outlives the next press of S and
-   * `Set aside`: until an S lands or the box changes, each of them still goes behind that divider. */
+  /* Cards that passed behind an S that started no section, sent or not. None was saved. The count outlives the next
+   * press of S and `Set aside`: until an S lands or the box changes, each of them still goes behind that divider. */
   const [behindS, setBehindS] = useState(0)
   const behindSRef = useRef(0)
   behindSRef.current = behindS
@@ -4645,6 +4645,11 @@ export function CaptureScreen() {
   // no-wait spec proves this: it goes red on a plain `useEffect` here.
   useLayoutEffect(() => {
     fireCaptureRef.current = () => {
+      // A card declined while an S is out, or after one that started no section, passed behind its divider too.
+      const countDeclined = () => {
+        setDeclined((n) => n + 1)
+        if (sectionBusyRef.current || behindSRef.current > 0) setBehindS((n) => n + 1)
+      }
       /* In motion mode a declined fire is COUNTED, not just dropped. `doCapture` keeps its
        * own guards (they are the authority and other callers rely on them); this wrapper
        * reads the same conditions first so the drop leaves a number behind. Under a feeder
@@ -4669,7 +4674,7 @@ export function CaptureScreen() {
         if (reason !== null) {
           setSwallowed((prev) => ({ ...prev, [reason]: prev[reason] + 1 }))
           // A halt says its own count.
-          if (reason !== 'halted') setDeclined((n) => n + 1)
+          if (reason !== 'halted') countDeclined()
           return
         }
         // The fire that trips the expired-pick stop is a card with no photo too.
@@ -4680,7 +4685,7 @@ export function CaptureScreen() {
         // And the fire that finds the pick gone: no photo, so it is counted like any other.
         if (dropGonePick()) {
           setSwallowed((prev) => ({ ...prev, blocked: prev.blocked + 1 }))
-          setDeclined((n) => n + 1)
+          countDeclined()
           return
         }
       }
@@ -5213,21 +5218,25 @@ export function CaptureScreen() {
   const them = missedNow === 1 ? 'it' : 'them'
   /* A card pressed behind an S that started no section goes after the S, so the line says that order. An S that
      got no answer may have started it, a stopped one needs a section chosen, and a card ahead of the S has a step
-     of its own first: those lines send the person to the note. */
+     of its own first: those lines send the person to the note. A card declined before the S goes in front of it. */
+  const toNote =
+    sectionNote !== null &&
+    (sectionNote.cardAhead !== undefined || sectionNote.failed === 'unanswered' || sectionNote.failed === 'stopped')
+  const beforeS = behindS === 0 ? 0 : Math.max(0, declined - behindS)
   const feedAgain =
     behindS === 0
       ? `Set ${them} aside and feed ${them} again.`
       : sectionBusy
-        ? `Set ${them} aside. Feed ${them} again once the new section is saved.`
-        : sectionNote !== null &&
-            (sectionNote.cardAhead !== undefined ||
-              sectionNote.failed === 'unanswered' ||
-              sectionNote.failed === 'stopped')
-          ? `Set ${them} aside. Do what the note under Section says, then feed ${them} again.`
-          : `Set ${them} aside. Press S again first, then feed ${them} again.`
-  /* HOW MANY CARDS WAIT ON THAT S, as the note says it: never fewer than the viewfinder's own count. A reload
-     drops both, so the note says the number before it asks for one. */
-  const waitingCards = behindS > 0 || sectionNote?.cardBehind === true ? Math.max(1, behindS, missedNow) : 0
+        ? `Set ${them} aside and wait for the new section to save.`
+        : beforeS > 0
+          ? `Set ${them} aside. ${beforeS} of them passed before S. Feed ${beforeS === 1 ? 'that one' : 'those'} first, ` +
+            `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+          : toNote
+            ? `Set ${them} aside. Do what the note under Section says, then feed ${them} again.`
+            : `Set ${them} aside. Press S again first, then feed ${them} again.`
+  /* HOW MANY CARDS WAIT ON THAT S. Only those that passed behind it: the note asks for them after the S. A reload
+     drops the count, so the note says the number before it asks for one. */
+  const waitingCards = behindS > 0 ? behindS : sectionNote?.cardBehind === true ? 1 : 0
   const waitingNotSaved = waitingCards === 1 ? 'the next card was not saved' : `${waitingCards} cards were not saved`
   const waitingSaid = `${waitingNotSaved.charAt(0).toUpperCase()}${waitingNotSaved.slice(1)}.`
   const waitingThose = waitingCards === 1 ? 'that card' : 'those cards'
