@@ -1820,7 +1820,7 @@ export function Pricing() {
 
   /* ONE CARD HAS ONE PRICE (D273). A listed card with copies to add, whose own price would move nothing (it is the
      live one, or its copies wait for a tick), takes the listing's suggestion with a tick. A row whose price already
-     moves by name keeps it, and a row the rule cannot price is left alone. */
+     moves by name keeps it. A row the screen has no rule figure for takes it only once the owner has pressed its box. */
   /* `standing` is the row's answer to judge by: its own, or the one a release is about to put back (`releasedSays`). */
   const offerable = useCallback(
     (row: PricingSku, standing: unknown): LiveListing | null => {
@@ -1830,10 +1830,16 @@ export function Pricing() {
       if (isWithheld(standing) || source.locked(row.sku) !== null || rowShare(row, standing).needsPrice) return null
       const own = typeof standing === 'string' ? standing : suggestionFor(row)
       const now = liveOf(row)
-      if (own === '' || now.copies <= 0) return null
+      if (now.copies <= 0) return null
+      /* THE SCREEN CAN HAVE NO FIGURE, as under a custom rule. Home reads a tick the server keeps as releasing the copies,
+         so the row takes the suggestion on that tick. An untick keeps the box, so a second press sends the same price. */
+      if (own === '') {
+        const pressed = typeof one.ticked === 'boolean' || listedTicks[row.sku] !== undefined
+        return pressed && tickableWith(row, standing) ? one : null
+      }
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
-    [readView, source, listed, liveBySku, suggestionFor, tickableWith],
+    [readView, source, listed, liveBySku, listedTicks, suggestionFor, tickableWith],
   )
   /* WHICH ROWS TAKE THE OFFER IS DECIDED ONCE PER LOAD (D313): a price typed later never moves a row to another group. */
   const offeredAtLoad = useMemo(
@@ -4452,9 +4458,10 @@ function PricingFloat({ opener, suggestionOf }: { readonly opener: Ref<FloatOpen
 /** A listing's reason with its suggested figure, for a row whose field may show another price. The figure is on the
  *  line, ticked or not, so a tick moves nothing. */
 function ReasonWithFigure({ listing }: { readonly listing: LiveListing }) {
+  /* The server's reason may end with or without a full stop, and the figure's sentence follows it. */
   return (
     <>
-      {listing.reason} Suggested <Money value={Number(listing.price)} />.
+      {listing.reason.replace(/\.$/, '')}. Suggested <Money value={Number(listing.price)} />.
     </>
   )
 }
