@@ -62,7 +62,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from store import files
 from store.rows import Rows, payload_text
@@ -1134,8 +1134,8 @@ def _ensure_labels(
 def _add_captured_at_index(conn: sqlite3.Connection) -> None:
     """Schema 6: the `cards_captured_at` index (D192).
 
-    `Rows.top`/`SqliteSource.top` power `Inventory.newest_captured` — Home's hero deck — with
-    an `ORDER BY captured_at DESC LIMIT ?`, and without an index on that column SQLite has no
+    `Rows.descending`/`SqliteSource.descending` power `Inventory.newest_captured` — Home's hero
+    deck — with an `ORDER BY captured_at DESC`, and without an index on that column SQLite has no
     choice but to scan the whole table and sort it in a temp B-tree, which is exactly the
     O(store) cost that route exists to avoid. `_INDEXES` alone only reaches a BRAND NEW
     store's `_ensure_schema` branch; every store already stamped at a schema version takes the
@@ -2099,8 +2099,25 @@ class SqliteSource:
         self, column: str, limit: int, columns: Sequence[str]
     ) -> Iterable[Tuple[str, tuple]]:
         """`(key, column values)` for the `limit` rows with the highest `column`, descending,
-        NULLs excluded (D192/item 2 — `Inventory.newest_captured`, Home's hero deck). One
-        indexed-column ORDER BY LIMIT, never a load of every row to sort in Python."""
+        NULLs excluded. One indexed-column ORDER BY LIMIT, never a load of every row to sort
+        in Python."""
+        query, params = self._ranked(column, columns)
+        rows = self.conn.execute(f"{query} LIMIT ?", params + [limit]).fetchall()
+        return [(row[0], tuple(row[1:])) for row in rows]
+
+    def descending(
+        self, column: str, columns: Sequence[str]
+    ) -> Iterator[Tuple[str, tuple]]:
+        """`top` for a caller that passes over some rows, so cannot say how many it needs
+        (D192/item 2, Home's hero deck). One statement, stepped as the caller asks, so it
+        reads the index only as far as the caller goes."""
+        query, params = self._ranked(column, columns)
+        with contextlib.closing(self.conn.execute(query, params)) as cursor:
+            for row in cursor:
+                yield row[0], tuple(row[1:])
+
+    def _ranked(self, column: str, columns: Sequence[str]) -> Tuple[str, list]:
+        """The `(statement, parameters)` behind `top` and `descending`."""
         if column not in self.columns:
             raise KeyError(f"{self.table} has no indexed column {column!r}")
         for name in columns:
@@ -2109,11 +2126,7 @@ class SqliteSource:
         where, params = self._where({})
         where = (where + f" AND {column} IS NOT NULL") if where else f" WHERE {column} IS NOT NULL"
         wanted = ", ".join(columns)
-        rows = self.conn.execute(
-            f"SELECT key, {wanted} FROM {self.table}{where} ORDER BY {column} DESC LIMIT ?",
-            params + [limit],
-        ).fetchall()
-        return [(row[0], tuple(row[1:])) for row in rows]
+        return f"SELECT key, {wanted} FROM {self.table}{where} ORDER BY {column} DESC", params
 
     # ----------------------------------------------------------------- the writes
 
