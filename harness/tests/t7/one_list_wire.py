@@ -71,6 +71,7 @@ from harness.tests.t7.common import (
     SEAM_SKUS,
     _live_export_bytes,
     append_history,
+    cid_at,
     seam_run,
 )
 from harness.tests.t7.price_history import _network_recorder
@@ -78,7 +79,7 @@ from harness.tests.t7.read_budget import TABLE_STAMP, _write_survey
 from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal
 from cli import cmd_emit, runs
 from pipeline import corpus, pricing, readings, tcgcsv, worklist
-from server import pipeline_routes, send_routes
+from server import capture_server, pipeline_routes, send_routes
 from store import clock, db, files, master
 from store.pricearchive import RANGE_WIDTH_DAYS, Bucket
 from store.readings import Reading
@@ -1485,7 +1486,9 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
 
     The row also says the next step, and its run stays listed while the card waits: before a send
     the step is Send, which writes the Review entry, and after it the step is Review. A question a
-    person closed asks for nothing more.
+    person closed asks for nothing more. A card moved to another listing is no longer the old row's
+    copy: that row says nothing about its read, leaves a send nothing to put in Review, and holds no
+    run on the list once the card has gone.
     """
     checks.note("")
     checks.note("SEND, A DISPUTED CARD — out of the ready count, and named on the receipt")
@@ -1535,6 +1538,34 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
             checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
                           if one["run"] == run_dir.name], [False],
                          "a sold card with its question still open holds no run on the list")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: a disputed card moved to another listing"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
+        run_dir, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+        with Store().write() as writable:
+            writable.inventory.record_identification(
+                master.position_key(3, 1), name="Charizard", number="4", printed_total="102", confidence="high",
+            )
+            writable.inventory.cards[master.position_key(3, 1)].run = run_dir.name  # the correction reads its export
+
+        def old_row() -> tuple:
+            work = pipeline_routes.do_pipeline_worklist([run_dir.name])
+            row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+            return str(row.get("nothing_to_add")).startswith("Held back"), row.get("held_to_queue")
+
+        checks.equal(old_row(), (True, True), "precondition: the disputed card holds its row, with Send to queue it")
+        capture_server.do_correct_answer(3, 1, {"sku": DUNSPARCE_REVERSE_SKU, "cid": cid_at(3, 1)})
+        held_line, to_queue = old_row()
+        checks.ok(not held_line, "a moved card: the old row no longer says it is held back")
+        checks.equal(to_queue, False, "a moved card: the old row has nothing for a send to put in Review")
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the moved card went under its new listing")
+        checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
+                      if one["run"] == run_dir.name], [False],
+                     "a moved card that has gone: the old row holds no run on the list")
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:

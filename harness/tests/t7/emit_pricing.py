@@ -4737,7 +4737,8 @@ def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
 def check_batch_floor_refusal_says_why(checks: Checks) -> None:
     """A send over two batches priced at different floors is refused. The screen's sentence names the
     floor and the batch that differs, never only the console's last line. It says to send a batch on
-    its own only where that works: every other batch takes the store's floor."""
+    its own only where that works: every other batch takes the store's floor. Two batches in one box
+    are named apart, by the time each was made, and numbered where the minute is the same."""
     from cli import __main__ as entry
 
     checks.note("")
@@ -4760,17 +4761,25 @@ def check_batch_floor_refusal_says_why(checks: Checks) -> None:
         for never in ("REFUSING", "emit them separately", "no longer in the store", "`threshold`"):
             checks.ok(never not in sentence, f"the sentence never says {never!r}", sentence)
 
-    def refused(floors: Dict[int, str]) -> Tuple[str, Dict[int, str]]:
-        """One batch a box, with its own floor where `floors` names one: the sentence, and each box's shown name."""
+    def refused(floors, made_at: Tuple[str, ...] = ()) -> Tuple[str, Dict[int, str]]:
+        """One batch for each (box, floor) pair of `floors`, with its own floor where one is named, made at
+        `made_at` where given: the sentence, and each box's shown name."""
+        floors = list(floors.items()) if isinstance(floors, dict) else floors
         with isolated_home():
-            made = {box: seam_run(checks, [(box, 1, "Dunsparce", "120", "normal")])[0] for box in floors}
+            made = []
+            for at, (box, _floor) in enumerate(floors):
+                index = 1 + sum(other == box for other, _ in floors[:at])
+                made.append(seam_run(checks, [(box, index, "Dunsparce", "120", "normal")])[0])
+            for one, stamp in zip(made, made_at):
+                one.manifest["created_at"] = stamp
+                one.save()
             _set_policy(threshold="0.49", sub_threshold="floor",
-                        per_run={made[box].directory.name: {"threshold": floor}
-                                 for box, floor in floors.items() if floor})
+                        per_run={one.directory.name: {"threshold": floor}
+                                 for one, (_box, floor) in zip(made, floors) if floor})
             with quiet() as said:
-                code = entry.main(["emit", *(str(one.directory) for one in made.values())])
+                code = entry.main(["emit", *(str(one.directory) for one in made)])
             checks.equal(code, 1, f"precondition: floors {floors} refuse the send")
-            names = {box: join.said_place(Store().read().inventory, box) for box in made}
+            names = {box: join.said_place(Store().read().inventory, box) for box, _floor in floors}
             return str(send_routes._empty_send_refusal(said.getvalue(), [], "sent", code)), names
 
     sentence, names = refused({3: "1.00", 4: "3.00"})
@@ -4786,6 +4795,21 @@ def check_batch_floor_refusal_says_why(checks: Checks) -> None:
               "a batch whose own floor is the store's is not named as differing", sentence)
     checks.ok(f"send {names[4]} on its own" in sentence,
               "the one batch that differs is offered to go on its own", sentence)
+
+    # Noon UTC, so each date is the same in every US zone; the clock time is not asserted.
+    apart = ("2026-03-10T12:00:00.000+00:00", "2026-03-20T12:00:00.000+00:00")
+    sentence, names = refused([(3, "1.00"), (3, "3.00")], apart)
+    checks.ok(f"$1.00 for the {names[3]} batch from Mar 10, 2026 at " in sentence
+              and f"$3.00 for the {names[3]} batch from Mar 20, 2026 at " in sentence,
+              "two batches in one box: each floor is named with the time its batch was made", sentence)
+
+    sentence, names = refused([(3, ""), (3, "3.00")], apart)
+    checks.ok(f"send the {names[3]} batch from Mar 20, 2026 at " in sentence,
+              "one of two batches in a box differs: the sentence says which one to send on its own", sentence)
+
+    sentence, names = refused([(3, "1.00"), (3, "3.00")], (apart[0], apart[0]))
+    checks.ok("(number 1)" in sentence and "(number 2)" in sentence,
+              "two batches in one box, made in the same minute: they are numbered apart", sentence)
 
 
 def check_send_matrix(checks: Checks) -> None:
