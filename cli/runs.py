@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from pipeline import games
 from store import clock, files, photos
@@ -591,12 +591,12 @@ def made_order(name: str, created_at: Optional[str]) -> Tuple[datetime, str]:
     return (clock.parse(created_at) or datetime.min.replace(tzinfo=timezone.utc), name)
 
 
-def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
-    """The run made last (`made_order`) among the folders `pattern` names. A folder with no
-    readable manifest is passed over."""
+def made_last_first(root: Optional[Path] = None, pattern: str = "*") -> Iterator[Run]:
+    """The runs among the folders `pattern` names, from the one made last to the one made first
+    (`made_order`). A folder with no readable manifest is passed over."""
     base = Path(root) if root else files.runs_dir()
     if not base.is_dir():
-        return None
+        return
     made = []
     for directory in base.glob(pattern):
         try:
@@ -605,4 +605,10 @@ def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
             continue
         if manifest is not None:
             made.append((made_order(directory.name, manifest.get("created_at")), directory))
-    return open_run(max(made)[1]) if made else None
+    for _, directory in sorted(made, reverse=True):
+        yield open_run(directory)
+
+
+def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
+    """The first of `made_last_first`: the run made last, or None."""
+    return next(made_last_first(root, pattern), None)

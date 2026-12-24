@@ -240,13 +240,14 @@ def _bind_matched(writable, resolved) -> list:
     join read (`cid`) is skipped. A card whose newer read disagrees with the join is not bound; its
     Review entry is returned (`cli/resolve.py` `newer_read_entry` holds the rule)."""
     disputed: list = []
+    down = writable.stood_down()  # a stand-down pressed since the join read the store
     for game_join in resolved.joins.values():
         entry = games.get(game_join.game)
         for match in game_join.report.matches.values():
             for position in match.uncommitted_positions:
                 key = master.position_key(position.box, position.index)
                 card = writable.inventory.cards.get(key)
-                if card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
+                if key in down or card is None or card.sku or card.state not in (master.CAPTURED, master.IDENTIFIED):
                     continue
                 read = resolved.join_reads[key]
                 if card.cid != read.cid:
@@ -749,6 +750,8 @@ def run(args, say) -> int:
     # Named rather than dropped in silence — `CLAUDE.md`'s rule is that a card may leave the
     # pipeline unlisted, never unrecorded, and a card that has left the BOX is the one case
     # where there is no queue to record it into.
+    if resolved.stood_down:
+        say(f"closed on Review: {len(resolved.stood_down)} card(s) left out until brought back")
     if resolved.departed:
         say(
             f"skipped: {len(resolved.departed)} card(s) in this run are no longer in the box "

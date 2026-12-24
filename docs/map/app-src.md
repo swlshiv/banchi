@@ -27,7 +27,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/CardHero.css` — The listing-correction control's own spacing.
   - Decisions: `D252`, `D94`, `D313`, `D117`
 - `app/src/CardHero.tsx` — The card pane's shared pieces, lifted out of `BoxBrowse.tsx` so `#/orders`' walk can reuse them (`docs/specs/order-walk-plan.md` §`13`: "Inventory's card pane, unchanged").
-  - Decisions: `D97`, `D77`, `D252`, `D67`, `D134`, `D259`, `D313`, `D119`, `D218`, `D172`, `D83`, `D301`, `D89`, `D34`, `D28`, `D195`, `D6`, `D26`, `D31`, `D183`, `D023`
+  - Decisions: `D97`, `D77`, `D252`, `D67`, `D134`, `D259`, `D313`, `D119`, `D218`, `D172`, `D83`, `D301`, `D89`, `D34`, `D28`, `D195`, `D6`, `D26`, `D31`, `D183`, `D023`, `D37`
 - `app/src/CardLocations.css` — The group at two densities.
   - Decisions: `D218`, `D313`, `D119`, `D195`, `D41`, `D58`, `D259`, `D5`, `D7`, `D31`, `D38`, `D45`, `D115`, `D132`
 - `app/src/CardLocations.tsx` — One SKU group: every copy, its position, its bar and its sold action.
