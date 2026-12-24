@@ -5,8 +5,9 @@ and no revenue is carried, because the refund rule lives in `salesOf` in the bro
 server sum would be a second home for it. The browser pivots (`app/src/mixPivot.ts`).
 
 ONE STATEMENT, NO PER-CARD WALK. `cards` joined to `skus`, `readings` and `boxes`. The claim
-fields that live only in a card's payload are read with `json_extract` and `json_each`, a week
-start is `date()` arithmetic and the 14-day window is `julianday`. A `retired` or `moved` card left
+fields that live only in a card's payload are read with `json_extract` and `json_each`, and the
+14-day window is `julianday`. A week is the US Central week, which SQL cannot say: the raw stamps
+are selected and `_week` names the Monday. A `retired` or `moved` card left
 the stock and is never selected. No photograph and no buyer is selected, so none can reach the wire.
 """
 
@@ -16,10 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from pipeline.games import DEFAULT_GAME
-from store import Store, master
-
-# Monday of the week holding a date: back up six days, then forward to the next Monday.
-_WEEK = "date(substr({col}, 1, 10), '-6 days', 'weekday 1')"
+from store import Store, clock, master
 
 # A claim stored as a one-member string or as a list reads as its members joined with ' or '.
 # `json_extract` hands a list back as minified JSON text, so the brackets and quotes come off
@@ -41,8 +39,8 @@ SELECT cards.game,
             ELSE COALESCE(NULLIF(cards.rarity, ''), NULLIF({_JOINED.format(f='rarity_claim')}, '')) END,
        COALESCE(NULLIF(skus.condition, ''), NULLIF({_JOINED.format(f='metadata_finish')}, '')),
        cards.state, cards.sku, boxes.name, cards.box,
-       {_WEEK.format(col='cards.captured_at')},
-       {_WEEK.format(col='cards.state_at')},
+       cards.captured_at,
+       cards.state_at,
        CAST(NULLIF(readings.market, '') AS REAL),
        CASE WHEN cards.state = ? AND julianday(cards.state_at) > julianday(?) THEN 1 ELSE 0 END
 FROM cards
@@ -53,13 +51,22 @@ ORDER BY cards.box, cards.idx
 """
 
 
+def _week(stamp: Optional[str]) -> Optional[str]:
+    """The Monday of the US Central week a stamp falls in, or None for no readable stamp."""
+    moment = clock.parse(stamp)
+    if moment is None:
+        return None
+    day = clock.central_day(moment)
+    return (day - timedelta(days=day.weekday())).isoformat()
+
+
 def read(now: Optional[datetime] = None) -> dict:
     """`{asOf, cards: [...]}` over one read snapshot. `now` is the as-of time, the server clock."""
     now = now or datetime.now(timezone.utc)
     conn = Store().read().inventory.cards.source.conn
     since = (now - timedelta(days=14)).isoformat()
     cards = []
-    for game, set_name, rarity, finish, state, sku, box_name, box, cap_week, sold_week, price, recent in conn.execute(
+    for game, set_name, rarity, finish, state, sku, box_name, box, captured_at, state_at, price, recent in conn.execute(
         _SQL, (master.SOLD, since)
     ):
         if state in (master.RETIRED, master.MOVED):
@@ -72,8 +79,8 @@ def read(now: Optional[datetime] = None) -> dict:
             "finish": finish or "Unknown",
             "state": "Sold" if sold else ("On hand" if sku else "Not listed yet"),
             "box": box_name or (f"Box {box}" if box is not None else "No box"),
-            "capturedWeek": cap_week,
-            "soldWeek": sold_week if sold else None,
+            "capturedWeek": _week(captured_at),
+            "soldWeek": _week(state_at) if sold else None,
             "sku": sku or None,
             "price": price,
             "soldRecent": recent,
