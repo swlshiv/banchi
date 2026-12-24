@@ -5099,7 +5099,8 @@ test('the preview arrows wrap, and never ask for a card before the first', async
   const asked = offsets().length
   await page.getByRole('button', { name: 'The card before this one' }).click()
   await expect.poll(() => offsets().length, 'the press asked for a preview').toBeGreaterThan(asked)
-  expect(offsets().at(-1), 'left of the first card is the last card').toBe(542)
+  /* The last ask is polled: an ask for the card already shown can still arrive after the press. */
+  await expect.poll(() => offsets().at(-1), 'left of the first card is the last card').toBe(542)
   await page.getByRole('button', { name: 'The card after this one' }).click()
   await expect(page.locator('.run-preview-count')).toHaveText(/card 1 of 543/)
 })
