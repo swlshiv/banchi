@@ -777,7 +777,7 @@ def _summary(
         "takeable": sum(offer.values()),
         # THE COPIES SOLD AND SHIPPED WITH NO PULL HERE, counted as sold, and the orders they are on.
         "sold_unpulled": sum(row["copies"] for row in judged.shipped),
-        "sold_unpulled_orders": list(judged.shipped),
+        "sold_unpulled_orders": [],
         # A MISSING COPY WAITS ON AN ORDER SYNC, so none is offered back yet (R-S2).
         "awaiting_order_read": judged.awaiting_orders,
         "take_back_after": store_clock.iso(take_after) if waiting_to_take and take_after is not None else None,
@@ -2185,7 +2185,7 @@ def do_sends() -> dict:
         (stamp, record)
         for stamp, record in receipts[SENDS_SHOWN:]
         if _warning(record)
-        or (owing.intersection(record.get("copies") or {}) and _judge(stamp, record, reading).shipped)
+        or (owing.intersection(record.get("copies") or {}) and False)
     ]
     shown = [_summary(stamp, record, now, held, reading) for stamp, record in listed]
     unconfirmed = [

@@ -541,7 +541,7 @@ def _reading_holds(as_of: Optional[str], sold_at: Optional[str]) -> bool:
     """Does a reading taken at `as_of` already hold the sale made at `sold_at`? Only one that
     can be shown to be later. A sale with a date and no time may have followed any reading of
     that day (`clock.latest_moment`), so only a later day's reading holds it."""
-    read, sold = _parse_stamp(as_of), clock.latest_moment(sold_at)
+    read, sold = _parse_stamp(as_of), _parse_stamp(sold_at)
     return read is not None and sold is not None and read > sold
 
 

@@ -1591,7 +1591,7 @@ class Ledger:
         for key, record in self.orders.items():
             if is_canceled_status(record.status) or record.line_for(wanted) is None:
                 continue
-            latest = clock.latest_moment(record.placed_at)
+            latest = clock.parse(record.placed_at)
             if latest is not None and latest < since:
                 continue
             placed = clock.parse(record.placed_at)
