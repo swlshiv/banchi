@@ -4563,7 +4563,8 @@ export function CaptureScreen() {
         /* A refused section is stale for a card behind the S too, from this press or an earlier one, and pressing S
          * again repeats it: the stop asks first. */
         const owesCard = !empty && (dropsCard || behindSRef.current > 0)
-        const failed = owesCard && isSectionRefusal(err) ? 'stopped' : unanswered ? 'unanswered' : 'refused'
+        const failed: 'stopped' | 'unanswered' | 'refused' =
+          owesCard && isSectionRefusal(err) ? 'stopped' : unanswered ? 'unanswered' : 'refused'
         if (owesCard && isSectionRefusal(err))
           void sectionMismatchRef.current(err.code, describe(err).text, { box, bid: boxBid, section: priorPicked }, false)
         setSectionNote({
