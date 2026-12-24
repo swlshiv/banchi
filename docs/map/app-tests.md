@@ -132,6 +132,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D313`, `D16`, `D50`
 - `app/tests/nav.spec.ts` — The shell's keyboard, and the first test this app has had of the strip every screen sits under: D51's Cmd-arrow steps the ring in the order the nav draws it, both ends stop, and the three refusals hold — a bare arrow belongs to the screens, a held Cmd in a text field belongs to the caret, and a screen outside the ring keeps the browser's key.
   - Decisions: `D20`, `D43`, `D51`, `D70`, `D86`, `D105`, `D134`, `D192`, `D298`, `D174`, `D291`, `D109`, `D275`, `D276`, `D95`, `D5`, `D31`, `D39`, `D69`, `D100`
+- `app/tests/noticePresses.ts` — One helper, `expectPressesReach`: each press of a notice lies inside the notice and the window, and a real click at its center reaches it, because a cut button still reads as visible.
 - `app/tests/ordersFilterSheet.ts` — The Orders page's Filters sheet picks (open, close, pick a facet option, Open only, Done only), shared by `orders.spec.ts` and `order-walk.spec.ts` so neither copies them.
 - `app/tests/storeReads.ts` — The one count of the store reads a spec's wire holds after a write, shared by `order-walk.spec.ts` and `inventory.spec.ts` so neither copies it.
 - `app/tests/order-walk.spec.ts` — `OrdersWalkPane.tsx`'s OWN undo, and nothing else `tests/orders.spec.ts` already covers (that file's own docstring names this file so a reader is not sent looking for two copies of the same case).
