@@ -2976,6 +2976,27 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
         )
 
     with isolated_home():
+        # The whole-order press for a refund names a fully filled line beside an open one.
+        capture_server.do_order_ingest(paste("R-3", line("kept"), line("open")))
+        capture_server.do_order_fill({
+            "source": "TCGplayer", "number": "R-3", "sku": "kept",
+            "count": 1, "reason": order_store.FILL_SOLD_SEPARATELY,
+        })
+        both = [{"source": "TCGplayer", "number": "R-3", "sku": sku} for sku in ("kept", "open")]
+        answers(
+            checks,
+            lambda: capture_server.do_order_close({"lines": both, "reason": "order_not_shipping"}),
+            "the close route takes the reason of a whole order that is not going out",
+        )
+        checks.equal(
+            reasons("R-3"),
+            {"kept": "order_not_shipping", "open": "order_not_shipping"},
+            "and stores it on the fully filled line as on the open one",
+        )
+        undo(both)
+        checks.equal(reasons("R-3"), {"kept": None, "open": None}, "and its Undo reopens both")
+
+    with isolated_home():
         # More than one close press takes (200), every tenth with two lines.
         for first in (0, 125):
             capture_server.do_order_ingest({"orders": [
