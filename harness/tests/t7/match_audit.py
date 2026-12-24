@@ -141,6 +141,16 @@ def check_match_audit(checks: Checks) -> None:
         checks.equal({k: v for k, v in _cards(keys).items() if k in rest}, {k: v for k, v in before_cards.items() if k in rest},
                      "2. cards that agree, were not checked or sold are untouched")
         after = repr(entries[stock]) if stock in entries else ""
+
+        def shown() -> dict:  # the audit row of `stock`, as `GET /queues` serves it
+            box, index = map(int, stock.split("/"))
+            return next((r for r in capture_server.do_queues()["review"] if (r["box"], r["index"]) == (box, index)), {})
+
+        checks.equal(shown().get("filed"), {"name": "Articuno", "number": "161", "printed_total": "159"},
+                     "2. the queue serves the audit row with the card it is filed as")
+        with Store().write() as snap:
+            snap.inventory.cards[stock].name = "Zapdos"
+        checks.equal((shown().get("filed") or {}).get("name"), "Zapdos", "2. read when the queue is read, so a corrected filing shows")
         _audit(["--write"], pick)
         entries = Store().read().review.entries
         checks.ok(sorted(k for k in keys if k in entries) == sorted([stock, nosku]) and repr(entries[stock]) == after, "2. a second --write queues nothing new")

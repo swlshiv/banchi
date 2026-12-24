@@ -1520,10 +1520,12 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 // ------------------------------------------------------------- which drawer a run was over
 
 test('a run row names the drawer, and takes the name from the server', async ({ page }) => {
+  const own = runRow({ run: '2026-08-24-match-sweep-01', box: undefined, box_name: undefined, scope: null })
   await open(page, {
     runs: [
       runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', phase: 'emit' }),
       runRow(),
+      own,
     ],
   })
 
@@ -1546,6 +1548,15 @@ test('a run row names the drawer, and takes the name from the server', async ({ 
      `boxTitle`'s single name-or-number answer. */
   await expect(rowScope('2026-08-24-box12-01')).toHaveText('codes')
   await expect(rowScope('2026-08-24-box9-01')).toHaveText('Box 9')
+
+  /* The free reader's own run holds cards from any box: it is named for who made it, and its header claims no box. */
+  await page.route(/\/pipeline\/runs\/2026-08-24-match-sweep-01$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...own, console: '', files: [], manifest: {} }) }),
+  )
+  await expect(rowScope(own.run)).toHaveText('Free reader run')
+  await page.locator(`.run-row[title="${own.run}"]`).click()
+  await expect(page.locator('.runs-detail-title')).toContainText(/\S/)
+  await expect(page.locator('.runs-detail-title')).not.toContainText('Whole box')
 })
 
 test('a run over a deleted drawer says so, and the drawer on the shelf does not', async ({
@@ -4078,6 +4089,16 @@ for (const [unresolved, said] of [
     else await expect(line).toContainText(said)
   })
 }
+
+test('the sets line names the sets the card catalog does not have, with no press for them, before the failed read', async ({ page }) => {
+  await open(page, {
+    matchState: { progress: { state: 'done', phase: 'fingerprints', done: 3, total: 3, message: '', unresolved: 1, absent: ['Jumbo Cards', 'Trick or Trade'] } },
+  })
+  await atReading(page, 9, 'free')
+  await expect(page.locator('.runs-match-ready')).toContainText(
+    '2 sets are not in the card catalog, so their cards are not matched for free: Jumbo Cards, Trick or Trade. The card list for 1 set could not be read. Press Refresh stock photos to try again.',
+  )
+})
 
 test('a ready reader that is refreshing shows no one-time setup', async ({ page }) => {
   await open(page, {

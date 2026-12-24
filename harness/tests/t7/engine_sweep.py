@@ -670,6 +670,12 @@ def check_sweep_crash(checks: Checks) -> None:
         _watch(last=[0.0], clock=[1000.0], workers=[_Worker(1)], polls=1)
         checks.ok("9/8" not in sweep.tried(), "a leftover inflight file marks no card tried; it is settled after a failed worker exit")
 
+        sweep.set_aside({"9/6": ("earlier-shot", "an earlier cause")})
+        sweep.mark_inflight({"9/6": "later-shot"})
+        sweep.settle_inflight(crashed=True)
+        checks.equal((sweep.aside().get("9/6"), (sweep._crash_record().get("causes") or {}).get("9/6")), ("later-shot", None),
+                     "a card set aside by a crash does not keep the cause of an earlier mark")
+
         real_popen = subprocess.Popen
 
         def popen(_argv, **kw):
@@ -1012,6 +1018,27 @@ def check_sweep_band_aside_is_current(checks: Checks) -> None:
                 sheet = _sweep_get(port, named, "unadopted")
                 checks.equal(_keys_of(sheet), {waiting},
                              f"{reader}: the not-filed sheet lists only the card that is not set aside")
+
+        kept = _capture(game="pokemon", set_hint="sv9")
+        _matched(kept)
+        with Store().write() as snap:
+            card = snap.inventory.cards[kept]
+            card.sku, card.name, card.number, card.set_name = "9100001", "Snorlax", "051", "Mega Evolution"
+            marks[kept] = card.capture_id or ""
+        sweep._write_json(sweep.crash_path(), {"model": matchconst.MODEL_SHA256, "aside": marks, "causes": {held: "ValueError: bad claim"}})
+        with _serving() as port:
+            named = [held, reshot, identified, banked, waiting, kept]
+            answer = _sweep_get(port, named)
+            checks.equal(answer.get("aside"), 4, "a set-aside card that keeps its product is counted as set aside")
+            checks.equal(answer.get("matched_keys"), [kept], "and it stays matched")
+            sheet = _sweep_get(port, named, "aside")
+            checks.equal(_keys_of(sheet), {held, identified, banked, kept}, "the set-aside sheet lists every card set aside")
+            rows = {r.get("key"): r for r in (sheet.get("cards") or [])}
+            said = lambda key: tuple((rows.get(key) or {}).get(f) for f in ("has_product", "cause"))  # noqa: E731
+            checks.equal((said(held), said(kept)), ((False, "ValueError: bad claim"), (True, "")),
+                         "each row says whether it keeps a product, and its cause where one was kept")
+            checks.equal(tuple((rows.get(kept) or {}).get(f) for f in ("name", "set", "number")), ("Snorlax", "Mega Evolution", "051"),
+                         "and names the card")
 
 
 def _mark_tried(*keys: str) -> None:
