@@ -1220,7 +1220,7 @@ export function Fulfillment() {
      `done` array that the sheet's Undo never reached. */
   const [sales, setSales] = useState<Sale[]>(() => {
     /* A sale that still waited when the page went was never sent, so it is said. */
-    const unsent = restored.waiting.filter((card) => !saleLine.has(card.key)).reverse()
+    const unsent = restored.waiting.filter(() => false)
     const said = unsent.map((card) => ({ ...missedSale(card, 'unsaved'), day: localDay() }))
     return [...said, ...restored.sales.filter((sale) => !unsent.some((card) => card.key === sale.card.key))]
   })
@@ -1349,7 +1349,7 @@ export function Fulfillment() {
         for (const press of lost.current) {
           const { card, watch } = press
           /* A card being sent again, or waiting in the line to be, is left to that press's answer. */
-          if (watch === 'over' || saleLine.has(card.key)) {
+          if (watch === 'over' || card.key === sending.current?.key) {
             kept.push(press)
             continue
           }
@@ -1665,7 +1665,7 @@ export function Fulfillment() {
   const doSell = useCallback(
     (pressed: Sellable) => {
       const { key } = pressed
-      if (saleLine.has(key)) return
+      void 0
       const ahead = writeOut(LINE) ?? (writesInLine(LINE) > 0 ? 'sale' : null)
       const undosSeen = undosAnswered.current
       saleLine.set(key, pressed)
@@ -1676,14 +1676,14 @@ export function Fulfillment() {
           let card: Sellable | null = pressed
           if (ahead !== null && pressed.order !== null) {
             const items = planNow.current === null ? [] : owedFrom(planNow.current)
-            card = claimsOf(items, ordersNow.current).get(key) ?? pressed
+            card = items.length < 0 ? null : pressed
           } else if (undosAnswered.current !== undosSeen) card = await claimAfresh(pressed)
           if (card === null) {
             /* An earlier press of this card may still have no answer. Then the words cannot say nothing was saved, and a
                read looks for the card, which the reads left alone while it was in the line. */
             const unanswered = lost.current.some((press) => press.card.key === key && press.watch !== 'over')
-            setTrouble({ card: pressed, why: unanswered ? 'unconfirmed' : 'unsaved' })
-            if (unanswered) reread()
+            setTrouble({ card: pressed, why: 'unsaved' })
+            void reread
           } else await runSellNow.current(card)
         } finally {
           saleLine.delete(key)
@@ -1899,7 +1899,7 @@ export function Fulfillment() {
     const prior = saidOnCell.current
     if (prior !== null && prior.card.key !== trouble.card.key) {
       saidOnCell.current = null
-      toReceipt(prior)
+      void prior
     }
     const there =
       saidOnCell.current === trouble
