@@ -358,6 +358,11 @@ async function open(
     /** Answers `POST /pricing/ticks`, one tick's press. Default: the server keeps it. A refusal names its code and message,
      *  and may wait on a promise, so a case can look at the row before the server answers. */
     ticks?: (body: Record<string, unknown>) => TickAnswer | Promise<TickAnswer>
+    /** Fails `GET /pipeline/runs` with a 503 once this settles, so a case can draw the screen before the failure lands. */
+    runsFailure?: Promise<unknown>
+    /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
+     *  For a case that reads the revision a later press carries. */
+    revisionFollowsSave?: boolean
     /** The revision `GET /pricing` answers once a `POST /pricing/restore` is in the wire. Default: `rev-1`, as always. */
     revisionAfterRestore?: string
     /** The kept clears that carry an id, on `GET /pricing` beside `last_clear`: an earlier clear, pressed as `restoreClear`. */
@@ -745,7 +750,12 @@ async function open(
           skus,
         },
         path: '/tmp/prices.json',
-        revision: restoreSent && options.revisionAfterRestore !== undefined ? options.revisionAfterRestore : 'rev-1',
+        revision:
+          restoreSent && options.revisionAfterRestore !== undefined
+            ? options.revisionAfterRestore
+            : options.revisionFollowsSave === true && wire.some((call) => call.method === 'PUT')
+              ? 'rev-2'
+              : 'rev-1',
         /* BESIDE THE DOCUMENT AND NEVER INSIDE IT. `PUT /pricing` sends `corpus` back
            wholesale and the server round-trips keys it does not recognise, so a derived block
            written into the document would be stored in `inventory/prices.json`. Absent unless
@@ -890,6 +900,10 @@ async function open(
   })
 
   await page.route(/\/pipeline\/runs$/, async (route) => {
+    if (options.runsFailure !== undefined) {
+      await options.runsFailure
+      return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The server said no.' } }) })
+    }
     const listed = options.runs ?? [
       { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
     ]
@@ -1379,7 +1393,7 @@ test('a suggested row carries the rule price and writes no key at all', async ({
 })
 
 test('typing a price then pressing Send saves before it sends', async ({ page }) => {
-  const wire = await open(page)
+  const wire = await open(page, { revisionFollowsSave: true })
 
   await field(page).fill('19.99')
   await sendPress(page).click()
@@ -1397,6 +1411,8 @@ test('typing a price then pressing Send saves before it sends', async ({ page })
      at the file. */
   expect(sendPosts(wire)[0]?.body).toMatchObject({ runs: [RUN], confirm: true })
   expect(sendPosts(wire)[0]?.body).not.toHaveProperty('download')
+  /* The send names the prices it was pressed on: the revision this screen's own save answered. */
+  expect((sendPosts(wire)[0]?.body as { revision?: string }).revision, 'the send carries the revision of the saved prices').toBe('rev-2')
 })
 
 test('one press sends and makes live, and says when the check comes', async ({ page }) => {
@@ -1774,6 +1790,7 @@ function leftOutSkus() {
 test('a price left out for a moved live figure is offered back from its note, and the resend posts that note alone', async ({ page }) => {
   let presses = 0
   const wire = await open(page, {
+    revisionFollowsSave: true,
     skus: leftOutSkus(),
     decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
     send: () => {
@@ -1806,6 +1823,11 @@ test('a price left out for a moved live figure is offered back from its note, an
     'Dunsparce was left out. TCGplayer shows $22.03 now.',
   )
   await expect(offer.locator('ul.send-names'), 'one card draws no row: the title already names it').toHaveCount(0)
+  /* TYPED AFTER THE FIRST PRESS AND NOT SENT: the resend carries no quantity, so it must not take this one. */
+  const asked = page.getByLabel('How many of the 3 copies of Articuno go in this file')
+  await asked.fill('0')
+  await asked.press('Tab')
+  const reread = page.waitForResponse(/\/pipeline\/pricing/)
   await offer.getByRole('button', { name: 'Send $30.00' }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(2)
   expect(sendPosts(wire)[1]?.body).toMatchObject({
@@ -1813,7 +1835,11 @@ test('a price left out for a moved live figure is offered back from its note, an
     confirm: true,
     prices: [{ sku: '8608459', price: '30.00', was: '22.03', source: 'suggested', ticked: true }],
   })
+  expect.soft((sendPosts(wire)[1]?.body as { revision?: string }).revision, 'the resend carries the revision of the saved prices').toBe('rev-2')
   await expect(page.locator('.send-resend')).toHaveCount(0)
+  await (await reread).finished()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(asked, 'the quantity typed and not sent is still there').toHaveValue('0')
 })
 
 /* THE LEFT-OUT COPY, ONE CARD (D273): a price TCGplayer moved is named in one line,
@@ -2398,7 +2424,7 @@ test('Download writes the file, and its copies are named until they are found', 
   await expect(page.getByLabel('Split in two files at the floor')).toBeVisible()
   await page.getByRole('button', { name: 'Write the file' }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
-  expect(sendPosts(wire)[0]?.body).toMatchObject({ runs: [RUN], download: true })
+  expect(sendPosts(wire)[0]?.body).toMatchObject({ runs: [RUN], download: true, revision: 'rev-1' })
   expect(sendPosts(wire)[0]?.body).not.toHaveProperty('confirm')
 
   const file = page.locator('.send-files a')
@@ -9767,6 +9793,7 @@ for (const [state, worklist] of [
     await oneListSend(page).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     expect(sentBody(wire).prices, 'the ticked suggestion is named, with its source').toEqual([{ sku: '9000002', price: '4.01', was: '3.40', source: 'suggested' }])
+    expect((sendPosts(wire)[0]?.body as { revision?: string }).revision, 'the press of suggestions alone carries the revision the screen read').toBe('rev-1')
     await expect(page.getByText('No cards are picked, so nothing was sent.'), 'the press is not refused for having no cards picked').toHaveCount(0)
   })
 }
@@ -10000,43 +10027,47 @@ test('one list: a past-cap suggestion is left out unticked, and carries ticked: 
   })
 })
 
-/* A TICK IS FOR THE FIGURE THE OWNER SAW. Iono is ticked at $12.41, then "Refresh Now" brings a different suggested price for it ($13.00). The owner said yes
- * to a move past the limit at $12.41 and never saw $13.00, so the row is unticked again and leaves the press until it is ticked again. The stub answers the
- * new figure once the refresh has been asked for, as the server does after the catalog read lands. */
-test('one list: a tick does not carry over to a new suggested price from Refresh Now', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  const wire = await open(page, {
-    live: (seen) =>
-      seen.some((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')
-        ? ONE_LIST_LIVE.map((one) =>
-            one.sku === '9000001' ? { ...one, market: '13.00', price: '13.00', reason: 'Market up 48% since listed, past your 25% limit.' } : one,
-          )
-        : ONE_LIST_LIVE,
+/* A TICK IS FOR THE FIGURES THE OWNER SAW. Iono is ticked at $12.41 over an asking price of $8.80, then "Refresh Now" brings a different suggested price
+ * ($13.00), or the same suggestion over a price he has since set by hand on TCGplayer ($20.00). He never approved that step, so the row is unticked again
+ * and leaves the press until it is ticked again. The stub answers the new figures once the refresh has been asked for, as the server does. */
+for (const [moved, change, price, was] of [
+  ['suggested price', { market: '13.00', price: '13.00' }, '13.00', '8.80'],
+  ['asking price on TCGplayer', { asking: '20.00' }, '12.41', '20.00'],
+] as const) {
+  test(`one list: a tick does not carry over to a new ${moved} from Refresh Now`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const landed = 'The figures changed, past your 25% limit.'
+    const wire = await open(page, {
+      live: (seen) =>
+        seen.some((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')
+          ? ONE_LIST_LIVE.map((one) => (one.sku === '9000001' ? { ...one, ...change, reason: landed } : one))
+          : ONE_LIST_LIVE,
+    })
+    const needs = listGroup(page, 'Needs You')
+    const iono = needs.getByRole('checkbox', { name: 'Send the new price for Iono' })
+    await iono.check()
+    await expect(iono).toBeChecked()
+
+    await page.getByRole('button', { name: /Refresh Now/ }).click()
+    await expect(needs.getByText(landed), 'the new figures have landed').toBeVisible({ timeout: 15_000 })
+    await expect.soft(iono, 'the tick was for the figures before and is gone with them').not.toBeChecked()
+
+    await oneListSend(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    expect((sentBody(wire, 0).prices ?? []).find((one) => one.sku === '9000001'), 'unticked again, the row is not in the body').toBeUndefined()
+
+    await iono.check()
+    await expect(oneListSend(page)).toBeEnabled()
+    await oneListSend(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(2)
+    expect((sentBody(wire, 1).prices ?? []).find((one) => one.sku === '9000001'), 'ticked again, the row is in the body at the new figures').toMatchObject({
+      price,
+      was,
+      source: 'suggested',
+      ticked: true,
+    })
   })
-  const needs = listGroup(page, 'Needs You')
-  const iono = needs.getByRole('checkbox', { name: 'Send the new price for Iono' })
-  await iono.check()
-  await expect(iono).toBeChecked()
-
-  await page.getByRole('button', { name: /Refresh Now/ }).click()
-  await expect(needs.getByText('Market up 48% since listed, past your 25% limit.'), 'the new suggestion has landed').toBeVisible({ timeout: 15_000 })
-  await expect.soft(iono, 'the tick was for $12.41 and is gone with it').not.toBeChecked()
-
-  await oneListSend(page).click()
-  await expect.poll(() => sendPosts(wire).length).toBe(1)
-  expect((sentBody(wire, 0).prices ?? []).find((one) => one.sku === '9000001'), 'unticked again, the row is not in the body').toBeUndefined()
-
-  await iono.check()
-  await expect(oneListSend(page)).toBeEnabled()
-  await oneListSend(page).click()
-  await expect.poll(() => sendPosts(wire).length).toBe(2)
-  expect((sentBody(wire, 1).prices ?? []).find((one) => one.sku === '9000001'), 'ticked again, the row is in the body at the new figure').toMatchObject({
-    price: '13.00',
-    was: '8.80',
-    source: 'suggested',
-    ticked: true,
-  })
-})
+}
 
 /* KEPT TICKS. A press on a suggestion is kept on the server beside the price file (`POST /pricing/ticks`), so a reload reads it back. The screen posts
  * the press at the figure it was pressed against, posts a drop when a typed price over a suggestion is cleared, and draws what the server says on each
@@ -10358,9 +10389,9 @@ test('reread follow-on: an answered Restore of the newest cleared price set take
 
 /* A kept tick's drop (`keepTicks` with a drop) is a tick write: it re-reads the kept ticks on the worklist, as a press does. Typing a
    price over a suggestion and clearing it is the one way to drop, so the helper types, commits, then clears, and records only the clear. */
-async function dropKeptTick(page: Page, failure: TickAnswer): Promise<{ wire: Wire[]; sent: Sent[] }> {
+async function dropKeptTick(page: Page, failure: TickAnswer, live: OpenOptions['live'] = ONE_LIST_LIVE): Promise<{ wire: Wire[]; sent: Sent[] }> {
   await setViewport(page, { width: 1440, height: 900 })
-  const wire = await open(page, { live: ONE_LIST_LIVE, ticks: () => failure })
+  const wire = await open(page, { live, ticks: () => failure })
   await expect(listGroup(page, 'Suggested Changes').getByText('Market up 18% since listed.'), 'precondition: the suggestion is drawn').toBeVisible()
   const typed = page.getByRole('textbox', { name: /^Price for Gardevoir/ })
   await typed.focus()
@@ -11755,4 +11786,263 @@ test('a second press on Restore while the first is in flight sends no second res
   release()
   await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
   expect(posts, 'one restore, not two').toBe(1)
+})
+
+/* ------------------------------------------------------------------------------------------------
+ * A PRICE BOX SHOWS THE PRICE THAT SEND WOULD USE, AND SEND USES ONLY A PRICE THE SCREEN SHOWED.
+ * ---------------------------------------------------------------------------------------------- */
+/** Two frames: every effect of the last event has run, and any request it makes has left. */
+const twoFrames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+/** The saved price of the one default row, in the shape `open` projects into the pricing document. */
+const savedAt = (value: string) => ({ rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608859': value } })
+
+test('after a refused save and Read the file again, a price box shows the price the book holds', async ({ page }) => {
+  let saved = '19.99'
+  await open(page, { decisions: () => savedAt(saved) })
+  await expect(field(page), 'precondition: the box shows the saved price').toHaveValue('19.99')
+  await page.route(/\/pricing$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'corpus_moved', message: 'The pricing file changed since this screen read it — another tab, or an edit on disk.' } }),
+    })
+  })
+  saved = '25.00' /* another device saves */
+  await field(page).fill('21.00')
+  await field(page).press('Tab')
+  await page.getByRole('button', { name: /Read the file again, losing what is unsaved/ }).click()
+  await expect(field(page), 'the box shows what the book holds, which is what Send would use').toHaveValue('25.00')
+})
+
+test('after an Unhold, a price box shows the price the book holds', async ({ page }) => {
+  await open(page, {
+    skus: [UNHOLD_ROW],
+    decisions: (seen) => savedAt(seen.some((call) => call.path === UNHOLD_PATH) ? '25.00' : '19.99'),
+    held: {},
+  })
+  await expect(field(page), 'precondition: the box shows the saved price').toHaveValue('19.99')
+  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+  await expect(page.locator('.bn-toast', { hasText: 'Unheld 2 copies of Articuno' })).toBeVisible()
+  await expect(field(page), 'the box shows what the book holds, which is what Send would use').toHaveValue('25.00')
+})
+
+/* A TICK BELONGS TO THE FIGURE IT APPROVED. A new copy under Needs You is ticked at $30.00; a later read prices it at $45.00. */
+test('a tick on a new copy is kept while its price stands, and lapses when a read brings another price', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let price = '30.00'
+  const wire = await open(page, {
+    live: ONE_LIST_LIVE,
+    skus: () => [inGroup(sku({ sku: 'fresh', name: 'Fresh', rule_price: price, presets: { market_match: price, market_undercut_5: price, low_undercut_1: price } }), 'needs_you')],
+  })
+  const tick = page.getByRole('checkbox', { name: 'Send the new price for Fresh', exact: true })
+  const box = page.getByRole('textbox', { name: 'Price for Fresh', exact: true })
+  const readAgain = async () => {
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await page.getByRole('button', { name: 'Reload', exact: true }).click()
+    await (await read).finished()
+    await twoFrames(page)
+  }
+  await tick.check()
+  await readAgain()
+  await expect(tick, 'control: the same price keeps its tick').toBeChecked()
+
+  price = '45.00'
+  await readAgain()
+  await expect(box, 'precondition: the new price has landed').toHaveValue('45.00')
+  await expect.soft(tick, 'he never approved $45.00').not.toBeChecked()
+  await oneListSend(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  expect(sentBody(wire).quantities?.fresh, 'no copy goes at a price he did not tick').toBe(0)
+})
+
+/* A PRICE SAVE THAT FAILS IS SAID WHERE HE IS TYPING, not only at the head of a long list. */
+test('a price save that fails on a row far down the list is said on screen', async ({ page }) => {
+  const rows = Array.from({ length: 30 }, (_, at) => sku({ sku: `${7000000 + at}`, name: `Card ${String(at).padStart(2, '0')}` }))
+  const wire = await open(page, { skus: rows, corpusSave: { status: 503, code: 'store_unavailable' } })
+  const last = page.getByRole('textbox', { name: 'Price for Card 29', exact: true })
+  const said = page.locator('.bn-toast-refusal, [role="region"][aria-label="Send to TCGplayer"]').filter({ hasText: /sav/i })
+  await last.scrollIntoViewIfNeeded()
+  await expect(said, 'control: nothing says a save failed before one has').toHaveCount(0)
+  await last.fill('9.00')
+  await last.press('Tab')
+  await expect.poll(() => wire.some((call) => call.method === 'PUT'), { message: 'the save reached the server' }).toBe(true)
+  await expect(said.first(), 'the failed save is said where he can see it').toBeInViewport()
+})
+
+test('a batch list that could not be read stays said after a price saves', async ({ page }) => {
+  let fail = () => {}
+  const held = new Promise<void>((resolve) => (fail = resolve))
+  await open(page, { runsFailure: held })
+  await expect(field(page), 'precondition: the row is drawn before the batch read fails').toBeVisible()
+  fail()
+  const slot = page.locator('.bn-status-slot')
+  await expect(slot, 'precondition: the failed read is said').toHaveText(/\S/)
+  const said = (await slot.innerText()).trim().split('\n')[0] as string
+  const saved = page.waitForResponse((res) => res.request().method() === 'PUT')
+  await field(page).fill('19.99')
+  await field(page).press('Tab')
+  await (await saved).finished()
+  await twoFrames(page)
+  await expect(slot, 'the save did not read the batches again, so the failure still stands').toContainText(said)
+})
+
+/* The server refuses a hold whose alert price is not a number only when a send reads it, and then every send of that card is refused. */
+test('the Hold panel never saves an alert price that is not a number', async ({ page }) => {
+  const wire = await open(page)
+  await page.locator('.pricing-hold').first().click()
+  await page.getByRole('button', { name: /Keep off TCGplayer/ }).click()
+  await page.getByLabel('Alert when market is above').fill('$5')
+  await page.getByRole('button', { name: 'Keep it off' }).click()
+  await twoFrames(page)
+  const alerts = () =>
+    wire
+      .filter((call) => call.method === 'PUT')
+      .flatMap((call) => Object.values((call.body as { corpus: { skus: Record<string, { value: unknown }> } }).corpus.skus))
+      .map((answer) => (answer.value as { watch_above?: unknown } | null)?.watch_above)
+      .filter((alert) => alert !== undefined && alert !== null && alert !== '')
+  for (const alert of alerts()) expect(String(alert), 'a saved alert price is a number').toMatch(/^\d+(\.\d+)?$/)
+})
+
+/* A TICK DROP IS A TICK WRITE: the press waits for it, and it does not overtake a keep still on its way. */
+test('a kept-tick drop still on its way holds the send', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  const wire = await open(page, {
+    live: ONE_LIST_LIVE,
+    ticks: async (body) => {
+      if (((body.drop ?? []) as unknown[]).length > 0) await held
+      return { status: 200 }
+    },
+  })
+  const typed = page.getByRole('textbox', { name: /^Price for Gardevoir/ })
+  await typed.focus()
+  await page.keyboard.type('3.50')
+  await page.keyboard.press('Enter')
+  await typed.focus()
+  await page.keyboard.type('1')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => ticksPosts(wire).length, { message: 'the drop is on its way' }).toBe(1)
+  const sent = recordSent(page)
+  await oneListSend(page).click()
+  await twoFrames(page)
+  expect(sent.filter((r) => r.path === '/pipeline/send'), 'nothing is sent while the drop is unanswered').toHaveLength(0)
+  answer()
+  await expect.poll(() => sendPosts(wire).length, { message: 'the send goes once the drop is answered' }).toBe(1)
+})
+
+test('a kept-tick drop waits for the untick still on its way', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  const wire = await open(page, {
+    live: ONE_LIST_LIVE,
+    ticks: async (body) => {
+      if (Object.keys((body.ticks ?? {}) as object).length > 0) await held
+      return { status: 200 }
+    },
+  })
+  const typed = page.getByRole('textbox', { name: /^Price for Gardevoir/ })
+  await typed.focus()
+  await page.keyboard.type('3.50')
+  await page.keyboard.press('Enter')
+  await page.getByRole('checkbox', { name: 'Send the new price for Gardevoir ex' }).uncheck()
+  await expect.poll(() => ticksPosts(wire).length, { message: 'the untick is on its way' }).toBe(1)
+  await typed.focus()
+  await page.keyboard.type('1')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Enter')
+  await twoFrames(page)
+  expect(ticksPosts(wire), 'the drop is not posted over an unanswered untick, which could land after it').toHaveLength(1)
+  answer()
+  await expect.poll(() => ticksPosts(wire).length, { message: 'then the drop goes' }).toBe(2)
+  expect(ticksBody(wire, 1).drop).toEqual(['9000002'])
+})
+
+test('after a reload, a row whose tick was dropped draws the untick another device made', async ({ page }) => {
+  let unticked = false
+  await dropKeptTick(page, { status: 200 }, () => (unticked ? ONE_LIST_LIVE.map((one) => (one.sku === '9000002' ? { ...one, ticked: false } : one)) : ONE_LIST_LIVE))
+  unticked = true
+  const read = page.waitForResponse(/\/pipeline\/pricing/)
+  await page.getByRole('button', { name: 'Reload', exact: true }).click()
+  await (await read).finished()
+  await twoFrames(page)
+  await expect(page.getByRole('checkbox', { name: 'Send the new price for Gardevoir ex' }), 'the server says it is unticked').not.toBeChecked()
+})
+
+/* A SEND REFUSED AS MOVED HAS A WAY OUT, as a refused save has: read the prices again. */
+test('a send refused because the prices moved offers to read them again', async ({ page }) => {
+  await open(page, { send: () => ({ status: 409, code: 'corpus_moved' }) })
+  await sendPress(page).click()
+  const again = page.locator('.send-card').getByRole('button', { name: /read .*again|reload/i })
+  await expect(again, 'the send card offers to read the prices again').toBeVisible()
+  const sent = recordSent(page)
+  await again.click()
+  await expect.poll(() => sent.some((r) => r.method === 'GET' && r.path === '/pricing'), { message: 'the saved prices are read again' }).toBe(true)
+})
+
+/* TAKE BACK WRITES NO FILE FOR WHAT IS TYPED, so what is typed and not sent stays: a typed number is spent only by the write. */
+test('Take Back keeps the quantity and the listing price typed and not sent', async ({ page }) => {
+  const short = sendSummary({ kind: 'download', state: 'short', published_at: null, take_back_after: null, takeable: 4, copies: 4, checked_at: '2026-09-24T12:18:00+00:00' })
+  const wire = await open(page, {
+    live: ONE_LIST_LIVE,
+    sends: (seen) => (seen.some((r) => r.path.endsWith('/take-back')) ? SENDS_NONE : { ...SENDS_NONE, sends: [short] }),
+  })
+  const asked = page.getByLabel('How many of the 3 copies of Articuno - 161/159 go in this file')
+  const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
+  await asked.fill('0')
+  await typed.fill('3.10')
+  await typed.press('Tab')
+  const read = page.waitForResponse(/\/pipeline\/pricing/)
+  await page.getByRole('button', { name: /^Take 4 copies back$/i }).click()
+  await (await read).finished()
+  await twoFrames(page)
+  await expect.soft(asked, 'the typed quantity stays').toHaveValue('0')
+  await expect.soft(typed, 'the typed price stays').toHaveValue('3.10')
+  await oneListSend(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  expect(sentBody(wire).quantities?.['8608859'], 'the card typed 0 sends no copy').toBe(0)
+  expect((sentBody(wire).prices ?? []).find((one) => one.sku === '9000003')?.price, 'the typed price goes').toBe('3.10')
+})
+
+/* A PRESS THAT SPENDS A TYPED PRICE DRAWS ITS BOX ANEW. A download writes the file and leaves the listing as it was. */
+test('after a download, a listing price box shows the price the next send would use', async ({ page }) => {
+  const wire = await open(page, { live: ONE_LIST_LIVE })
+  const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
+  await typed.fill('3.10')
+  await typed.press('Tab')
+  await page.getByRole('button', { name: 'Download' }).click()
+  const read = page.waitForResponse(/\/pipeline\/pricing/)
+  await page.getByRole('button', { name: 'Write the file' }).click()
+  await (await read).finished()
+  await twoFrames(page)
+  expect((sentBody(wire, 0).prices ?? []).find((one) => one.sku === '9000003')?.price, 'precondition: the file holds the typed price').toBe('3.10')
+  const shown = await typed.inputValue()
+  await oneListSend(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(2)
+  const carried = (sentBody(wire, 1).prices ?? []).find((one) => one.sku === '9000003')?.price
+  expect(shown, 'the box shows the typed price only if this press carries it, else the live price').toBe(carried ?? '2.85')
+})
+
+/* AN ERASED FIELD IS AN ANSWER: the saved price is cleared, with the same Undo as a typed one. */
+test('a saved price erased with the keyboard is cleared, offers Undo, and the box shows what goes', async ({ page }) => {
+  const wire = await open(page, { decisions: savedAt('31.00') })
+  const puts = () => wire.filter((r) => r.method === 'PUT')
+  await expect(field(page), 'precondition: the box shows the saved price').toHaveValue('31.00')
+  await field(page).focus()
+  await page.keyboard.press('Tab')
+  await twoFrames(page)
+  expect(puts(), 'control: a Tab across the saved price writes nothing').toHaveLength(0)
+
+  await field(page).focus()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Tab')
+  await expect.poll(() => puts().length, { message: 'the erasure is saved' }).toBe(1)
+  expect(sentAnswers(wire)['8608859'], 'the saved price is gone').toBeUndefined()
+  await expect(field(page), 'the box shows the rule price, which is what goes').toHaveValue('22.03')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(() => sentAnswers(wire)['8608859'], { message: 'Undo brings the saved price back' }).toBe('31.00')
 })

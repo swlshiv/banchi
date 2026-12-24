@@ -8521,6 +8521,12 @@ def check_corpus_revision(checks: Checks) -> None:
             checks.ok(False, label, "it accepted the stale write")
         except pipeline_routes.PipelineRefusal as refused:
             checks.equal(refused.code, "corpus_moved", label)
+            # A SAVE WITH NO ANSWER MAY HAVE COMMITTED, and then this screen's own write is what moved the file.
+            checks.ok(
+                "answer" in str(refused).lower() or "confirm" in str(refused).lower(),
+                "the refusal names an earlier save that got no answer as a cause, not only another tab or a disk edit",
+                str(refused),
+            )
 
         after = pipeline_routes.do_pricing_corpus_write({"corpus": first["corpus"]})
         checks.ok(
@@ -8528,6 +8534,21 @@ def check_corpus_revision(checks: Checks) -> None:
             "and a write carrying NO revision still lands: absent means 'did not read one', "
             "which is a person editing the file by hand",
         )
+
+        # A HOLD'S ALERT PRICE THAT IS NOT A NUMBER is refused at the write: `Decisions.parse` refuses it later, and
+        # then every send of that card is refused.
+        for alert, goes in (("$5", False), ("1,50", False), ("5.00", True)):
+            held_row = {**first["corpus"], "skus": {ARTICUNO_SKU: {"value": {"withheld": "bullish", "watch_above": alert}}}}
+            on_disk = files.inventory_dir().joinpath("prices.json").read_bytes()
+            try:
+                pipeline_routes.do_pricing_corpus_write({"corpus": held_row})
+                took = True
+            except pipeline_routes.PipelineRefusal:
+                took = False
+            checks.equal(took, goes, f"a hold with the alert price {alert!r} is {'saved' if goes else 'refused'}")
+            if not goes:
+                checks.equal(files.inventory_dir().joinpath("prices.json").read_bytes(), on_disk,
+                             f"and the refused hold with {alert!r} writes nothing")
 
         # ------------------------------------- the answer is DATED, and only when it changed
         #
