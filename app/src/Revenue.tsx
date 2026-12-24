@@ -562,11 +562,9 @@ function writeUrlState(state: UrlState): void {
   if (window.location.hash !== next) window.history.replaceState(null, '', next)
 }
 
-/** The share of the card's height that sits at the window's middle (`kit` `cropStyle`). The podium's
- *  window is wider than it is tall, so it rides up to the art and the name. A board thumbnail has the
- *  card's own shape, so the card's middle shows all of it. */
-const PODIUM_FOCUS = 0.34
-const BOARD_FOCUS = 0.5
+/** The share of the card's height that sits at the window's middle (`kit` `cropStyle`). The podium's window
+ *  and a board thumbnail's both have the card's own shape, so the card's middle shows all of it. */
+const CARD_FOCUS = 0.5
 
 /** A printing's thumbnail: `photos[sku]` when the lookup answered, cropped to the card the
  *  same way every other screen crops one (D125), a plain tile otherwise — never a guess.
@@ -621,7 +619,7 @@ function RowThumb({
         size={size}
         pending={src === null && pendingSkus.has(sku)}
         crop={entry === undefined ? null : crop}
-        focus={size === 'lg' ? PODIUM_FOCUS : BOARD_FOCUS}
+        focus={CARD_FOCUS}
         className={entry === undefined ? 'revenue-thumb-stock' : undefined}
       />
     </span>
