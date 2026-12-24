@@ -10,7 +10,9 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import resource
 import shutil
+import sys
 import tempfile
 import time
 import uuid
@@ -88,6 +90,19 @@ def isolated_home(root=None):
                 os.environ.pop(files.HOME_ENV, None)
             else:
                 os.environ[files.HOME_ENV] = previous
+
+
+@contextmanager
+def full_disk(limit: int):
+    """No file grows past `limit` bytes: the kernel cuts a write partway, the way a full volume does.
+    Python ignores SIGXFSZ, so the write raises `OSError`. The limit is the whole process's."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    sys.stdout.flush()
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
 
 
 # THE RUN-FOLDER STANDARD (test-temp-standard), for a check that needs more than an empty store:
