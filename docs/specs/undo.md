@@ -11,7 +11,7 @@ it. After that, the fix is an ordinary action. A toast fades on a timer. The und
 | path | the writes it covers | how long | where it is reached |
 |---|---|---|---|
 | the fast path | the newest write on a screen | until built on | `U`, the receipt, and the screen's Undo |
-| the slow path | the sale, the retirement, the move | until built on | the card's own row on `#/inventory` |
+| the slow path | the sale, the retirement, the move, the Review stand-down | until built on | the card's own row on `#/inventory` |
 | the record's control | the hand-fill, the stand-down | for the life of the line | the line's own row |
 
 No server enforces a time limit, except on a capture sitting, which ends after `SITTING_GAP_MINUTES`
@@ -198,8 +198,8 @@ an ordinary action.
 | Sale on Cards to pull | The same as Orders. The Fulfiller keeps the fast path only (D5, D31). | The owner's press on Inventory. |
 | Retire | Its box is buried (D134). | None needed. Nothing downstream reads a retirement. |
 | Move | Either box changes: a capture, a sale, a retire or a move in either box. | A new move. |
-| Review answer | Its SKU has a listing and no copy unsent (`undo_too_late`, D147). | The card's own correction route (D252). |
-| Review close, stand-down | The card is identified by another route. | The next run asks again. |
+| Review answer | Its SKU has a listing and no copy unsent (`undo_too_late`, D147), another act has bound the card since (`not_answered`), or the card has left (`card_departed`). | The card's own correction route (D252). For a card that has left, first reverse its sale or retirement. |
+| Review close, stand-down | A correction or a confirm names the card. | None needed: that act brings the card back. Until then, Bring Back to Review on the card's own pane. |
 | Review close, retire | As for Retire. | As for Retire. |
 | Typed price | The next send carries it. | Type the price again and send. |
 | Clear typed | The next send carries any cleared SKU. A SKU typed since is kept. | Type the prices again. |
