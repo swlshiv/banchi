@@ -5976,6 +5976,12 @@ for (const { title, pulled, byHand, builtOn } of CANCELED_CASES) {
     await expect.soft(page.locator('.orders-panel .bn-pill'), 'the head pill says Canceled').toHaveText('Canceled')
 
     await openManage(page, 'overview')
+    const census = page.locator('.orders-manage-sheet .bn-set-census-cell', { hasText: 'Picked' })
+    await expect.soft(census.locator('dd'), 'Picked counts no copy of a canceled order').toHaveText('0')
+    await expect.soft(census, 'the Picked help says what the figure counts and what it leaves out').toHaveAttribute(
+      'title',
+      "Copies picked or filled by hand across this buyer's orders. Canceled orders and orders not shipping are left out.",
+    )
     const row = page.locator('.orders-manage-sheet .bn-set-op').first()
     await expect(row.getByText('Canceled', { exact: true }), 'the order row says Canceled').toBeVisible()
     await row.click()
