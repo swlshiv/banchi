@@ -1547,7 +1547,7 @@ export function Pricing() {
     const taken = typedCleared.current.get(clear ?? '')
     if (taken === undefined) return
     setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.here.includes(sku))]))
-    setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
+    
   }, [])
 
   const afterSend = useCallback(() => {
