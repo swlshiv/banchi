@@ -223,10 +223,12 @@
 /* THE MOVES LIST FOLDS AWAY (D313): closed it is one button and the panel holds that size. Open,
    the list floats over the worklist in its own scroll box under half a viewport, so nothing
    below it moves. */
-.send-moves {
+.send-moves,
+.send-older {
   position: relative;
 }
-.send-moves .send-names {
+.send-moves .send-names,
+.send-older-list {
   position: absolute;
   inset: 100% 0 auto 0;
   z-index: 5;
@@ -240,8 +242,19 @@
   border-radius: var(--bn-r-lg);
   box-shadow: var(--bn-shadow-2);
 }
-.send-moves .send-names[hidden] {
+.send-moves .send-names[hidden],
+.send-older-list[hidden] {
   display: none;
+}
+
+/* THE OLDER RECEIPTS OPEN UPWARD: their press is at the foot of a sticky bar, where a list below it
+   can run past the window and never be scrolled to. */
+.send-older-list {
+  display: grid;
+  align-content: start;
+  gap: var(--bn-2);
+  inset: auto 0 100% 0;
+  margin: 0 0 var(--bn-1);
 }
 
 /* The toggle's two labels share one box, so the wider sets the width in both states. */

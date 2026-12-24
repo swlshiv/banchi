@@ -1457,7 +1457,9 @@ export function SendCard({
   const [split, setSplit] = useState(false)
   const [takingBack, setTakingBack] = useState(false)
   /* WHAT THE LAST TAKE BACK MOVED, by the server's own count, and the cards it could not move yet. */
-  const [tookBack, setTookBack] = useState<{ readonly moved: number; readonly left: readonly string[] } | null>(null)
+  const [tookBack, setTookBack] = useState<{ readonly moved: number; readonly left: MissingRows } | null>(null)
+  /* THE RECEIPTS PAST THE NEWEST THREE, behind one press. */
+  const [olderOpen, setOlderOpen] = useState(false)
   const [dismissing, setDismissing] = useState(false)
   /* A RECORD THE SERVER CANNOT READ (DEBT59): the first press arms it, the second releases it,
      and the release stays undoable until the card is left. */
@@ -1633,6 +1635,10 @@ export function SendCard({
   const lastSend = (live.status?.sends ?? []).find((send) => send.kind === 'send') ?? null
   const blocking = lastSend !== null && lastSend.state === 'short' && !passed.includes(lastSend.stamp) ? lastSend : null
   const incomplete = blocking !== null
+  /* THE BAR STAYS SHORT ENOUGH TO SEE PAST: it draws the newest three receipts, and the one that
+     holds Send. The rest open over the screen behind one press. */
+  const drawn = open.filter((send, index) => index < 3 || send.stamp === blocking?.stamp)
+  const behind = open.filter((send) => !drawn.includes(send))
   /* EVERY RECEIPT'S COPIES SOLD AND SHIPPED WITH NO PULL, whatever its age or state, said in one line.
      It stays until those orders are marked. The line's box is held while a Fetch Orders press can
      still answer with such copies, so the answer moves nothing (D313). */
@@ -1682,7 +1688,7 @@ export function SendCard({
     setUndoFailure(null)
     try {
       const { send, moved } = await takeBackSend(stamp)
-      const left = send.taken_back_at === null ? (send.check?.missing ?? []).map((row) => row.name || row.sku) : []
+      const left = send.taken_back_at === null ? (send.check?.missing ?? []) : []
       setTookBack({ moved, left })
       /* A CARD TAKEN BACK LEAVES THE ROWS A FETCH KEPT DRAWN: kept, it would read as found. */
       setFetches((was) => {
@@ -1697,6 +1703,8 @@ export function SendCard({
       setUndoFailure({ title: failed.code === 'take_back_not_yet' ? refusalTitle(failed.code) : 'Banchi could not take these copies back.', failure: failed })
     } finally {
       setTakingBack(false)
+      /* THE ANSWER IS SAID ABOVE THE RECEIPTS, so the older ones close off it. */
+      setOlderOpen(false)
       void refreshLive()
     }
   }
@@ -1719,7 +1727,10 @@ export function SendCard({
       set({ phase: 'done', rows, locked, at: new Date().toISOString(), unread, more: batch.found.remaining > 0 })
     } catch (err) {
       await refreshLive()
-      set({ phase: 'failed', rows, locked, failure: describeFailure(err) })
+      const failure = describeFailure(err)
+      set({ phase: 'failed', rows, locked, failure })
+      /* The sign-in notice is drawn above the receipts: the older ones close off it. */
+      if (isSignInExpired(failure.code)) setOlderOpen(false)
     }
   }
   const fetching = Object.values(fetches).some((one) => one.phase === 'busy')
@@ -1958,9 +1969,22 @@ export function SendCard({
           title={`${count(tookBack.moved, 'copy', 'copies')} back on the list`}
           action={<IconButton icon="x" label="Close" onClick={() => setTookBack(null)} />}
         >
-          {tookBack.left.length === 0
-            ? `The next send offers ${tookBack.moved === 1 ? 'it' : 'them'}.`
-            : `Not taken back yet: ${tookBack.left.join(', ')}. Banchi offers Take Back again once it can tell.`}
+          {tookBack.left.length === 0 ? (
+            `The next send offers ${tookBack.moved === 1 ? 'it' : 'them'}.`
+          ) : (
+            <>
+              Not taken back yet. Banchi offers Take Back again once it can tell.
+              {/* ONE ROW A CARD: a card's name holds commas, so a joined list reads as more cards. */}
+              <ul className="send-names">
+                {tookBack.left.slice(0, 6).map((row) => (
+                  <li key={row.sku}>
+                    <span className="send-name">{row.name || row.sku}</span>
+                  </li>
+                ))}
+                {tookBack.left.length > 6 ? <li className="send-more">and {tookBack.left.length - 6} more</li> : null}
+              </ul>
+            </>
+          )}
         </Notice>
       )}
 
@@ -1976,12 +2000,25 @@ export function SendCard({
         />
       )}
 
-      {open.map((send) => (
+      {drawn.map((send) => (
         <Fragment key={send.stamp}>
           {receipt(send)}
           <PricesRefreshed send={send} />
         </Fragment>
       ))}
+      {behind.length === 0 ? null : (
+        <div className="send-older">
+          <ShowToggle open={olderOpen} onToggle={() => setOlderOpen((on) => !on)} what={count(behind.length, 'More Send')} />
+          <div className="send-older-list" hidden={!olderOpen}>
+            {behind.map((send) => (
+              <Fragment key={send.stamp}>
+                {receipt(send)}
+                <PricesRefreshed send={send} />
+              </Fragment>
+            ))}
+          </div>
+        </div>
+      )}
       {blocking === null || open.some((send) => send.stamp === blocking.stamp) || standing?.stamp === blocking.stamp ? null : (
         <>
           {receipt(blocking)}

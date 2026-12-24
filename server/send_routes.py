@@ -2406,6 +2406,17 @@ def do_take_back(stamp: str, payload: dict) -> dict:
     judged = _judge(stamp, record, _reading())
     offer = judged.offer
     if not offer:
+        # A CARD STILL SHOWING AN OLDER COUNT may press for copies that are already back. Say that
+        # first: what is held now is only the rest of the send.
+        back = sum((record.get("taken_back") or {}).values())
+        if judged.held and back:
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "not_takeable",
+                f"{back} {'copy of this send was' if back == 1 else 'copies of this send were'} "
+                "already taken back. Banchi cannot tell yet about the others. Check what is live, "
+                "or sync orders. Nothing changed.",
+            )
         if judged.held:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
