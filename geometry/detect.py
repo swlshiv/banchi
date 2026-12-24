@@ -205,6 +205,9 @@ class CardBox:
     # which one to distrust — see EDGE SEARCH below for why `fill` means something
     # slightly different on each.
     method: str = "mask"
+    # `(left, top, right, bottom)` that a cut of this box must also hold, as fractions of the frame,
+    # or None. It widens the cut alone: the card is still where the four fields above say.
+    keep: Optional[tuple] = None
 
     @property
     def width(self) -> float:

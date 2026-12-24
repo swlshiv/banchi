@@ -54,7 +54,7 @@ import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
 import { sayPlace } from './position'
-import { RETIRE_REASONS, reasonWord } from './cardState'
+import { figureWrittenAt, RETIRE_REASONS, reasonWord } from './cardState'
 import { useSearch } from './useSearch'
 import { holdUnload } from './useLeaveWarning'
 import { useChangedElsewhere } from './changedElsewhere'
@@ -1246,7 +1246,7 @@ function InventoryWalk({
       ? null
       : {
           group: heroGroup,
-          listedAt: heroGroup.sku === null ? null : (listings[heroGroup.sku]?.live_as_of ?? null),
+          listedAt: heroGroup.sku === null ? null : figureWrittenAt(listings[heroGroup.sku]),
           hidden: hiddenCopies(heroGroup, { soldKeys, hideSold, currentKey: selected.key, frozen }),
           cap: heroGroup.listable,
           /* HOW STALE THE ORDER IS, counted over the copies THIS card holds: `frozen` is the
@@ -1552,7 +1552,7 @@ function CopiesPanel({
             currentKey={shown.key}
             mark={markFor(row.card.game, row.card.rarity)}
             glint={glint}
-            listedAt={group === null || shown.group.sku === null ? null : (listings[shown.group.sku]?.live_as_of ?? null)}
+            listedAt={group === null || shown.group.sku === null ? null : figureWrittenAt(listings[shown.group.sku])}
             claims={wanted}
             onGoTo={group === null ? undefined : onGoTo}
             onSell={onSell}
