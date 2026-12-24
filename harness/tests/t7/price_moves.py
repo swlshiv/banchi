@@ -23,7 +23,8 @@ from unittest import mock
 
 from cli import cmd_pricearchive
 from harness.tests import Checks, price_refusals
-from harness.tests.t7.common import EVENING, clock_at, isolated_home
+from harness.tests.home import central_clock
+from harness.tests.t7.common import isolated_home
 from pipeline import movers, pricearchive as archive_walk, pricehistory, pricerefresh
 from pipeline.pricehistory import Bucket as HistoryBucket, Reading as HistoryReading, Series
 from server import pipeline_routes
@@ -133,7 +134,7 @@ def check_stale_history_counts_central_days(checks: Checks) -> None:
     saved = {"current": {"through": "2026-10-26"}, "old": {"through": "2026-10-25"}}
     work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}]}
     with mock.patch.object(pipeline_routes.pricerefresh, "read_trends", lambda: saved), \
-            clock_at(EVENING, pipeline_routes):
+            central_clock("2026-10-27T19:30", pipeline_routes, machine_zone="UTC"):
         stale = pipeline_routes._stale_history(work)
     checks.equal(stale, {"old", "none"}, "history saved through yesterday, Central, is not read again in the evening")
 

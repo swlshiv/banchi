@@ -20,7 +20,6 @@ import threading
 import time
 
 from contextlib import contextmanager, suppress
-from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 from pathlib import Path
@@ -39,9 +38,8 @@ from store.skus import SkuRow
 from server import capture_server, pipeline_routes, ports, send_routes
 from store import db, files, master
 from store.session import Store
+from harness.tests.home import central_clock
 from harness.tests.t7.common import (
-    EVENING,
-    clock_at,
     CANDIDATES,
     FIXTURE_EXPORT,
     card_photo,
@@ -4219,9 +4217,9 @@ def check_run_folder_named_by_central_day(checks: Checks) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         kept = Path(tmp) / "2026-10-28-box-01"
         kept.mkdir()
-        with clock_at(EVENING - timedelta(hours=7), runs):
+        with central_clock("2026-10-27T12:30", runs):
             by_day = runs.create("box", root=tmp).directory.name
-        with clock_at(EVENING, runs):
+        with central_clock("2026-10-27T19:30", runs):
             by_evening = runs.create("box", root=tmp).directory.name
         checks.equal(by_day, "2026-10-27-box-01", "a run started at 12:30 Central is named for that day")
         checks.equal(by_evening, "2026-10-27-box-02",

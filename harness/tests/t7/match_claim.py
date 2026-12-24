@@ -19,7 +19,7 @@ import numpy as np
 from unittest import mock
 
 from harness.tests import Checks
-from harness.tests.t7.common import EVENING, clock_at
+from harness.tests.home import central_clock
 from identify import match
 
 EPIC, SHOWCASE = "Epic", "Showcase"
@@ -205,7 +205,7 @@ def check_unreleased_by_the_central_day(checks: Checks) -> None:
     dated = {"Today": "2026-10-27T00:00:00", "Tomorrow": "2026-10-28T00:00:00", "Next Month": "2026-11-27T00:00:00"}
     images = mock.Mock()
     images.catalog_published.return_value = dated
-    with mock.patch.object(match, "_stock_images", lambda: images), clock_at(EVENING, match):
+    with mock.patch.object(match, "_stock_images", lambda: images), central_clock("2026-10-27T19:30", match):
         got = match.unreleased_sets("riftbound")
     checks.equal(got, {"Tomorrow", "Next Month"}, "on the eve of a release, at 19:30 Central, the set is not out")
 
