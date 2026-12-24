@@ -47,8 +47,8 @@ THE WIRE THIS GROUP PINS (the one-list-wire lane's brief names the behaviour, no
     that SKU under its top-level `held` key. `send.held` stays the receipt's own boolean.
   - The worklist's no-runs branch, with a corpus that cannot be read, answers `error:
     "corpus_unreadable"` and draws no default-policy suggestion.
-  - A live suggestion held back by the owner's limit has a reason ending "; capped at your N%",
-    N being the owner's `limit` as a percent.
+  - A live suggestion held back by the owner's limit has a reason saying "past your N% limit",
+    N being the owner's `limit` as a percent. Its price is whole, so it never says "capped".
   - `do_markdown_table(stamp)["skus"]` rows carry `group` (the worklist's own rule, read off each
     survey row's `row` cells). A corpus that cannot be read leaves `group` absent on every row.
 """
@@ -1446,18 +1446,19 @@ def check_worklist_group_follows_rule_price(checks: Checks) -> None:
 
 def check_live_capped_reason_names_the_cap(checks: Checks) -> None:
     """A live listing whose suggested move passes the owner's limit lands in `needs_you`, and its
-    reason ends by naming that limit: "; capped at your 25%".
+    reason says it is past that limit: "past your 25% limit". The price stays whole, so the reason
+    never says "capped".
 
     Dunsparce asks 3.00 at market 2.06, unsold 60 days, so the engine's price is 2.06: a 31% drop,
-    over the default 25% limit and far under the 25-dollar value line, so only the cap holds it back.
-    Only the ENDING is pinned, not the sentence before it. A second case sets the owner's limit to
-    0.20: the ending then names 20%, so the figure is the owner's setting and not a constant.
+    over the default 25% limit and far under the 25-dollar value line, so only the limit holds it back.
+    Only the limit's words are pinned, not the sentence before them. A second case sets the owner's
+    limit to 0.20: the words then name 20%, so the figure is the owner's setting and not a constant.
     """
     checks.note("")
-    checks.note("WORKLIST, CAPPED LIVE SUGGESTION — the reason names the owner's limit")
-    for label, limit, ending in (
-        ("default limit", None, "; capped at your 25%"),
-        ("limit 0.20", "0.20", "; capped at your 20%"),
+    checks.note("WORKLIST, LIVE SUGGESTION PAST THE LIMIT — the reason names the owner's limit and claims no cap")
+    for label, limit, words in (
+        ("default limit", None, "past your 25% limit"),
+        ("limit 0.20", "0.20", "past your 20% limit"),
     ):
         with run_folder() as run, isolated_home(run), _case(checks, f"worklist capped reason: {label}"):
             _write_live("20260201-000000", _live_export_priced({DUNSPARCE_SKU: 1}, {DUNSPARCE_SKU: "3.00"}))
@@ -1470,8 +1471,37 @@ def check_live_capped_reason_names_the_cap(checks: Checks) -> None:
             row = _live_row(pipeline_routes.do_pipeline_worklist([]), DUNSPARCE_SKU) or {}
             checks.equal(row.get("group"), "needs_you",
                          f"{label}: a suggested move past the limit is held for the owner")
-            checks.ok(str(row.get("reason")).endswith(ending),
-                      f"{label}: the reason ends {ending!r}", repr(row.get("reason")))
+            checks.equal(row.get("price"), "2.06", f"{label}: the suggested price is whole, nothing cut it to the limit")
+            checks.ok(words in str(row.get("reason")),
+                      f"{label}: the reason says {words!r}", repr(row.get("reason")))
+            checks.ok("capped" not in str(row.get("reason")).lower(),
+                      f"{label}: the reason never says a price was capped", repr(row.get("reason")))
+
+
+def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
+    """A card whose newer read disputes its matched row is left out of a send. So the worklist
+    offers none of its copies as ready, and the send's own answer names it (its console aside).
+    The undisputed card beside it goes: the control.
+    """
+    checks.note("")
+    checks.note("SEND, A DISPUTED CARD — out of the ready count, and named on the receipt")
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: a disputed card"):
+            run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")])
+            with Store().write() as writable:
+                writable.inventory.record_identification(
+                    master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
+                )
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+            answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            checks.equal((_pushed(ARTICUNO_SKU), _pushed(DUNSPARCE_SKU)), (1, 0),
+                         "precondition: the undisputed card went and the disputed one did not")
+            receipt = json.dumps({key: value for key, value in answer.items() if key != "console"})
+            checks.ok("Dunsparce" in receipt, "the send's answer names the card it held back", receipt[:600])
+            ready = sum(row["add_to_quantity"] for row in pipeline_routes.do_pipeline_worklist([])["skus"]
+                        if row["sku"] == DUNSPARCE_SKU)
+            checks.equal(ready, 0, "the held-back card's copy is not offered as ready")
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:
@@ -1828,6 +1858,7 @@ CHECKS = (
     check_worklist_new_copy_group,
     check_worklist_group_follows_rule_price,
     check_live_capped_reason_names_the_cap,
+    check_disputed_card_is_not_offered_and_is_named,
     check_markdown_table_carries_group,
     check_live_no_market_needs_you,
     check_send_typed_price_with_no_new_copy,
