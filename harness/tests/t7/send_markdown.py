@@ -8527,6 +8527,12 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             record["check_after"] = "2000-01-01T00:00:00+00:00"
             if record.get("published_at"):
                 record["published_at"] = "2000-01-01T00:00:00+00:00"
+            sent_at = "1999-12-31T23:00:00+00:00"  # earlier than the publish and the check
+            if state == "live":
+                record["pushed_at"] = sent_at
+            else:
+                record.pop("pushed_at", None)
+                record["unknown"]["at"] = sent_at
             pipeline_routes._write_push(directory, record)
             # BOTH FILES: with the kept copy gone alone, the check reads the import file in its place.
             for name in (cmd_reprice.SENT, cmd_reprice.IMPORT):
@@ -8536,6 +8542,11 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
                 [(row["state"], row["unchanged"], row.get("unread")) for row in send_routes.do_sends().get("markdown_outcomes") or []],
                 [(state, [], True)],
                 f"A CHECK THAT COULD NOT READ WHAT WAS SENT SAYS SO, and names no card ({label})",
+            )
+            checks.equal(
+                [row.get("sent_at") for row in send_routes.do_sends().get("markdown_outcomes") or []],
+                [sent_at],
+                f"AND IT CARRIES WHEN THE PRICES WERE SENT, not when they were checked ({label})",
             )
             record = pipeline_routes._read_push(directory) or {}
             record.setdefault("outcome", {})["at"] = "2000-01-01T00:00:00+00:00"

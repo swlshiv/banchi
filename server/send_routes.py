@@ -3398,9 +3398,7 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
             {"sku": row.get("sku"), "name": row.get("name") or row.get("sku"), "why": row.get("why"), "kept": row.get("kept")}
             for row in stayed
         ]
-        # WHEN IT WAS SENT, not when it was checked: the upload, else the hold, else the publish.
-        sent_at = record.get("pushed_at") or (record.get("unknown") or {}).get("at") or record.get("published_at")
-        out.append(dict(outcome, stamp=stamp, unchanged=unchanged, left=len(stayed), left_rows=named, sent_at=sent_at))
+        out.append(dict(outcome, stamp=stamp, unchanged=unchanged, left=len(stayed), left_rows=named))
     return sorted(out, key=lambda row: str(row.get("at")), reverse=True)
 
 

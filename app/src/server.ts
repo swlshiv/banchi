@@ -3275,15 +3275,11 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     await new Promise((resolve) => setTimeout(resolve, LIVE_READ_POLL_MS))
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
-    /* AN `idle` SERVER RESTARTED and holds no run of this press: its whole note is an earlier run's. */
-    if (now.state === 'idle') throw liveReadFailure(undefined, undefined)
-    /* A SKIPPED RUN (another refresh held the lock) READ NOTHING, and its note still holds the steps of the run before
-       it. In the note of a `done` run, a skip is another caller's, turned away while this one ran. */
-    if (now.state !== 'done' && now.note?.skipped !== undefined) throw liveReadFailure(undefined, now.note.skipped.message)
     const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
     /* A LIVE READ THAT WORKED IS USED, whatever a later step of the refresh did. */
     if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
-    if (now.state !== 'done') throw liveReadFailure(now.note?.code, now.note?.message)
+    /* A RUN THAT WAS SKIPPED (another refresh held the lock) OR FAILED NEVER HANDS BACK THE PREVIOUS RUN'S FILE. */
+    if (now.state !== 'done') throw liveReadFailure(now.note?.skipped === undefined ? now.note?.code : undefined, now.note?.skipped?.message || now.note?.message)
     throw liveReadFailure(listings?.code, listings?.message)
   }
   throw new Error('The live listings are still being read. Try again in a minute.')
