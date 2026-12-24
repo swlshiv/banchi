@@ -696,7 +696,7 @@ test('an Undo refused because the card has left says so, and the Undo comes down
 
 type Reply = { status: number; contentType: string; body: string }
 
-/** A group of three answered, and its Undo pressed. `reply` gives each card's reversal: a refusal, `lost` for a request
+/** A group of `cards` answered, and its Undo pressed. `reply` gives each card's reversal: a refusal, `lost` for a request
  *  that gets no answer, or nothing to let it through. */
 async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => Reply | 'lost' | undefined, beforeUndo?: () => Promise<void>): Promise<Sent[]> {
   const sent = await open(page, [...cards, TWO_ROW_ODD_ONE])
@@ -705,11 +705,11 @@ async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => R
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        answered: ['2/1', '2/2', '2/3'],
-        count: 3,
+        answered: cards.map((card) => card.position),
+        count: cards.length,
         reason: 'rarity_claim_mismatch',
-        results: [1, 2, 3].map((index) => ({
-          position: `2/${index}`,
+        results: cards.map(({ position, index }) => ({
+          position,
           box: 2,
           index,
           review_cleared: true,
@@ -726,7 +726,7 @@ async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => R
     await route.fulfill(given)
   })
 
-  await page.getByRole('button', { name: /Answer all 3 together/i }).click()
+  await page.getByRole('button', { name: new RegExp(`Answer all ${cards.length} together`, 'i') }).click()
   await page.locator('.review-group-confirm').click()
   await beforeUndo?.()
   await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
@@ -789,8 +789,7 @@ test('a group Undo with two refusals puts the row label in front of the one that
   const refusal = page.locator('.review-refusal')
   const departed = departedSentence(2).replace('Nothing was written.', 'Nothing was written for that card.')
   const title = refusal.locator('.bn-notice-title')
-  /* Both names hold a comma, so a semicolon parts them. */
-  await expect.soft(title).toContainText('Not undone: Ezreal, Dashing; and Ezreal, Dashing.')
+  await expect.soft(title).toContainText('Not undone: 2 cards named Ezreal, Dashing.')
   await expect(title).toContainText(`1 answer was undone. Ezreal, Dashing: ${departed} Ezreal, Dashing: ${uniform(3).label}: No card at that place in Box 2.`)
   await expect(title).toContainText('Nothing was changed for that card.')
   await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
@@ -854,13 +853,31 @@ test('a group Undo that stops in the middle keeps the cards it can still try, an
 
 test('a group Undo that stops with one card left shows that card by its place', async ({ page }) => {
   await undoGroup(page, namedCards(), (index) => {
-    if (index === 3) return 'lost'
-    return departedReply(index)
+    if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+    return index === 3 ? 'lost' : undefined
   })
 
   const receipt = page.locator('.review-receipt.is-stopped')
   await expect(receipt).toContainText('Undo stopped')
   await expect(receipt.locator('.review-receipt-label')).toHaveText(uniform(3).label)
+  /* The card to press Undo for is named last, so "that answer" would read as it and not as the card that stands. */
+  await expect(page.locator('.review-refusal .bn-notice-title')).toContainText(
+    'To undo Charlie, press Undo. If the answer for Alpha is wrong and the card is still in Inventory, search for its name there and correct it.',
+  )
+})
+
+test('a group Undo says a name that several cards share once, with their count', async ({ page }) => {
+  const named = (index: number, name: string): Entry => {
+    const card = uniform(index)
+    return { ...card, candidates: card.candidates.map((row) => ({ ...row, name })), read: { ...card.read, name } }
+  }
+  const cards = [...[1, 2, 3, 4, 5].map((index) => uniform(index)), named(6, 'Poro Herder'), named(7, 'Calm Rune')]
+  await undoGroup(page, cards, (index) => (index === 7 ? 'lost' : aimRefusal('card_changed', changedSaid(index))))
+
+  const title = page.locator('.review-refusal .bn-notice-title')
+  /* One name holds a comma, so a semicolon parts the two. */
+  await expect(title).toContainText('Not undone: 5 cards named Ezreal, Dashing; and Poro Herder.')
+  await expect(title).toContainText('If an answer for one of the 5 cards named Ezreal, Dashing; or Poro Herder is wrong')
 })
 
 /* A listing that is in no export is not a queue that has moved on, so only the server's `data.stale` can say. */
@@ -904,31 +921,44 @@ test('a refusal with no card on screen stands above the panel and covers none of
 })
 
 /* One card's Undo refused as another card, or as none: the same lines as a group, with the remedy that its own act has.
- * `close` is the key in the close panel. */
+ * `close` is the key in the close panel. `stored` is the name that the act's reply sends, which is not the name the
+ * photo was read as; null is a card that Inventory holds no name for, which no name search can find. */
 const SINGLE_UNDOS = [
   {
     act: 'an answer',
     close: null,
     url: /\/review\/2\/14\/answer$/,
+    stored: 'Munchlax',
     refused: aimRefusal('card_changed', changedSaid(14)),
-    stands: 'Not undone: Snorlax.',
+    stands: 'Not undone: Munchlax.',
     remedy: 'If that answer is wrong and the card is still in Inventory, search for its name there and correct it.',
   },
   {
     act: 'a stand-down',
     close: '1',
     url: /\/review\/2\/14\/stand-down$/,
+    stored: 'Munchlax',
     refused: aimRefusal('card_not_found', NO_CARD_SAID),
-    stands: 'Not undone: Snorlax.',
+    stands: 'Not undone: Munchlax.',
     remedy: 'If the card should come back and is still in Inventory, search for its name there and press Bring Back to Review.',
   },
   {
     act: 'a retirement',
     close: '4',
     url: /\/inventory\/2\/14\/retire$/,
+    stored: 'Munchlax',
     refused: aimRefusal('card_changed', changedSaid(14)),
-    stands: 'Not undone: Snorlax.',
+    stands: 'Not undone: Munchlax.',
     remedy: 'If the card should come back and is still in Inventory, turn off In stock only there, search for its name, and press Bring this card back under Actions.',
+  },
+  {
+    act: 'a stand-down on a card with no name',
+    close: '1',
+    url: /\/review\/2\/14\/stand-down$/,
+    stored: null,
+    refused: aimRefusal('card_not_found', NO_CARD_SAID),
+    stands: 'Not undone: Box 2 · Section 1 · Card 14.',
+    remedy: 'If the card should come back and is still in Inventory, find it in its box there and press Bring Back to Review.',
   },
 ] as const
 
@@ -938,8 +968,8 @@ for (const single of SINGLE_UNDOS) {
     await page.route(single.url, async (route) => {
       const body = route.request().postDataJSON() as { undo?: boolean }
       if (body.undo === true) return route.fulfill(single.refused)
-      if (single.close === null) return route.fallback()
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ restores_to: { state: 'identified' } }) })
+      const restores_to = single.close === null ? { sku: null, condition: null } : { state: 'identified' }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ restores_to, name: single.stored }) })
     })
 
     if (single.close === null) await page.locator('.review-candidate').first().click()
@@ -1884,6 +1914,32 @@ const TWO_ROW_ODD_ONE: Entry = {
   ]),
   read: { name: 'Leona, Radiant Dawn', number: '61/298', set: '', rarity_claim: ['Epic'] },
 }
+
+/* A notice taller than all that lies under the tray. It must add to the page's height: one that only hangs past the
+ * shell's end scrolls the page further than the shell reaches, and the nav rail leaves with the shell. */
+test('a tall refusal at 820 wide is held by the page, and the nav rail stays', async ({ page }) => {
+  await openWide(page)
+  await setViewport(page, { width: 820, height: DESK.height })
+  const error = { code: 'sku_unknown', message: 'That row is not in the SKU list yet. Nothing was written. '.repeat(150) }
+  await page.route(/\/review\/\d+\/\d+\/answer$/, (route) => route.fulfill({ ...DEPARTED, body: JSON.stringify({ error }) }))
+
+  await page.locator('.review-catalog .review-candidate').first().click()
+  const refusal = page.locator('.review-refusal')
+  await expect(refusal).toContainText('not in the SKU list')
+  await settleAnimations(page)
+  expect((await refusal.boundingBox())!.height, 'the notice is too short to reach past the card').toBeGreaterThan(DESK.height)
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const rail = (await page.locator('.bn-side').boundingBox())!
+  const probe = await page.evaluate(() => {
+    const r = (s: string) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b === undefined ? 'none' : `${Math.round(b.top)}..${Math.round(b.bottom)}` }
+    return ['.bn-shell', '.bn-side', '.bn-shell-main', '.review-under', '.review-tray-over', '.review-refusal', '.review-details', '.review-card'].map((s) => `${s} ${r(s)}`).join(' | ') + ` | scrollH ${document.documentElement.scrollHeight} scrollY ${Math.round(scrollY)} pos ${getComputedStyle(document.querySelector('.review-tray-over')!).position}`
+  })
+  expect(rail.y, `PROBE ${probe}`).toBeGreaterThanOrEqual(99999)
+  const shell = (await page.locator('.bn-shell').boundingBox())!
+  const notice = (await refusal.boundingBox())!
+  expect(notice.y + notice.height, 'the notice hangs past the shell').toBeLessThanOrEqual(shell.y + shell.height)
+})
 
 test('one two-row entry no longer suppresses the group press for every other card', async ({
   page,
