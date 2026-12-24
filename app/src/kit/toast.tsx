@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './Icon'
 import { IconButton } from './index'
 
 /* One toast stack for the whole product. Any screen may call toast(); the shell renders
-   <Toaster/> once. Receipts carry an undo; status toasts expire; refusals stay until dismissed. */
+   <Toaster/> once. Receipts carry an undo; status toasts expire; refusals stay until dismissed.
+   A layer with no free corner for the stack holds a `ToastSlot`, and the stack is drawn there. */
 
 export type ToastKind = 'receipt' | 'status' | 'ok' | 'refusal'
 export type Toast = {
@@ -180,13 +182,37 @@ export function ToastLine({ current, states }: { readonly current: string; reado
   )
 }
 
+/** The place a layer holds for the stack. */
+let slot: HTMLElement | null = null
+const slotListeners = new Set<() => void>()
+
+function setSlot(next: HTMLElement | null): void {
+  slot = next
+  for (const listener of slotListeners) listener()
+}
+
+function watchSlot(listener: () => void): () => void {
+  slotListeners.add(listener)
+  return () => {
+    slotListeners.delete(listener)
+  }
+}
+
+/** A LINE OF A LAYER'S OWN FOR THE STACK. A large dialog has controls under every corner of the screen at some
+ *  size, so a toast that stays would cover one. While this is mounted the stack is drawn here, in flow: it takes
+ *  room from the layer's scrolling part and covers nothing. One at a time. */
+export function ToastSlot() {
+  return <div className="bn-toast-slot" ref={setSlot} />
+}
+
 const ICONS: Record<ToastKind, IconName> = { receipt: 'undo', status: 'info', ok: 'check', refusal: 'alert' }
 
 export function Toaster() {
   const list = useToasts()
+  const held = useSyncExternalStore(watchSlot, () => slot)
   if (list.length === 0) return null
-  return (
-    <div className="bn-toasts" aria-live="polite">
+  const stack = (
+    <div className="bn-toasts" data-held={held === null ? undefined : 'true'} aria-live="polite">
       {list.map((t) => (
         <div key={t.id} className={`bn-toast bn-toast-${t.kind}${t.tone === 'danger' ? ' bn-toast-fault' : ''}`} role={t.kind === 'refusal' ? 'alert' : 'status'} data-leaving={t.leaving ? 'true' : undefined} aria-hidden={t.leaving ? true : undefined}>
           <Icon name={t.icon ?? ICONS[t.kind]} size={16} className="bn-toast-icon" />
@@ -216,4 +242,5 @@ export function Toaster() {
       ))}
     </div>
   )
+  return held === null ? stack : createPortal(stack, held)
 }

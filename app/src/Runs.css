@@ -199,17 +199,6 @@
   overflow: hidden;
 }
 .runs-composer:focus { outline: none; }
-/* THE TOAST STACK STEPS TO THE TOP LEFT while the composer is open. Its own corner lies over the composer's foot, where the
-   verb is pressed (Check cost, Spend), and a refusal toast stays until it is dismissed. Up there it stands over the title,
-   clear of the foot and of Close. */
-body:has(.runs-composer) .bn-toasts {
-  top: var(--bn-3);
-  right: auto;
-  bottom: auto;
-  left: var(--bn-3);
-  width: min(380px, calc(100vw - 2 * var(--bn-3)));
-  flex-direction: column;
-}
 .runs-composer-head {
   display: flex;
   align-items: center;

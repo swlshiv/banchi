@@ -28,7 +28,7 @@ import type {
   RunSummary,
 } from './types'
 import { Button, Chip, EmptyState, Icon, IconButton, Kbd, Loading, Notice, Segmented, Select } from './kit'
-import { toast } from './kit/toast'
+import { toast, ToastSlot } from './kit/toast'
 import { Dialog } from './kit/overlay'
 import { LogWell } from './RunsLog'
 import { whenLabel } from './RunsStage'
@@ -1716,6 +1716,9 @@ export function RunsComposer({
             </div>
           ) : null}
         </div>
+
+        {/* Toasts stand above the foot while this dialog is open, and cover none of its controls. */}
+        <ToastSlot />
 
         <footer className="runs-composer-foot">
           {stage === 'select' ? (
