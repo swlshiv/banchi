@@ -31,7 +31,7 @@ sheet.
 
 - **The Add Orders sheet does show the failure.** `app/src/Orders.tsx` `fetchTrouble` is drawn in
   the sheet, between the paste well and the sign-in row. It pushes the sign-in row and all below it
-  down, and its title is the server's own sentence. The fix is its place and its words.
+  down, and its title is the server's own sentence. The fix is its words.
 - **The second Already Sent It loses its button after a moment.** `app/src/afterWrite.ts`
   `afterWrite` re-reads after a refusal too. The line then reads as resolved, so
   `app/src/Orders.tsx` `LineStandDown` and its banner leave. The button is offered only until that
@@ -41,22 +41,14 @@ sheet.
 
 Each frame prints what it measured: the parts that moved, and the controls a toast covers.
 
-1. **Add Orders: the failure is the last thing in the sheet.** It sits after the old-order panels,
-   one `--bn-5` gap down.
-   - Gain: nothing moves when it appears or clears, and it covers no control.
-   - Loss: it is further from the fetch press than today's notice, and a short window can hide it.
-     With one old-order panel it is whole only in a window about 804 pixels tall or more. With both
-     panels (`app/src/Orders.tsx` `BacklogPrompt` and `ReconcileBacklogPanel`) it starts at about
-     857 pixels: at 900 tall its title shows and 72 pixels are below the fold, and in a window
-     shorter than about 857 none of it shows. A browser on a 1440 by 900 laptop gives less than 857.
-     Then a failed press looks silent until the person scrolls. At 820 by 1180 it is whole. A longer
-     list of live orders in the second panel was not measured.
+1. **Add Orders: the failure is beside the press that failed.** A fetch or a paste is answered
+   directly under the paste well, one `--bn-5` gap down, as today. A stand-down is answered directly
+   under its own panel (`app/src/Orders.tsx` `BacklogPrompt` or `ReconcileBacklogPanel`).
+   - Gain: a failed press is answered where it was pressed, in one place for fetch and paste.
+   - Loss: what is below the notice moves down when it appears.
    - No scroll is added. A scroll would move the sheet under the person's hand.
-   - Rejected: the sheet foot, because an opened "What the server said" grows upward there. A blank
-     slot held at rest, because it changes the resting sheet. An overlay, because it covers a press.
-   - Pick: the last place.
-   - Departs from: today's place between the paste well and the sign-in row (`app/src/Orders.tsx`
-     the `Sheet` titled "Add Orders").
+   - Rejected: the last place in the sheet, which the mockup still draws. A short window hides it,
+     and then a failed press looks silent.
 
 2. **Add Orders: plain words, with the server's sentence behind "What the server said".**
    - A refused fetch is titled "No orders were fetched". The body names the press that failed,
@@ -180,8 +172,6 @@ Fixed after the review:
 
 Left, with its reason:
 
-- P2: the Add Orders failure is away from the press (item 1). Every nearer place moves or covers a
-  control.
 - P2: on a narrow window the sale answer is at the top and the press is at the bottom (item 6). The
   only free room is above the sheet.
 - P3: the tint under the second Already Sent It notice has empty room (item 4). It holds the line's

@@ -1126,6 +1126,8 @@ type Trouble = Failure & {
   readonly from: 'read' | 'add' | 'manage'
   /** A fetch from TCGplayer failed. */
   readonly fetched?: boolean
+  /** The stand-down panel of the Add Orders sheet whose press failed. */
+  readonly panel?: 'backlog' | 'reconcile'
   /** The line a hand fill was refused on because it was already closed: `<order key>/<sku>`. */
   readonly closedLine?: string
 }
@@ -2413,7 +2415,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label)), from: 'add' })
+        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(rows.length, 'shipped order'), label)), from: 'add', panel: 'backlog' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2511,7 +2513,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label)), from: 'add' })
+        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label)), from: 'add', panel: 'reconcile' })
       } finally {
         if (live.current) setBusy(null)
       }
@@ -2693,6 +2695,13 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     </section>
   )
 
+  /* The page behind the Add Orders sheet is out of sight, so the sheet says a failure itself, beside the press: under
+     the well's buttons, or under the stand-down panel that was pressed. A Manage press is said in its own sheet. */
+  const sheetTrouble = (panel?: Trouble['panel']) =>
+    expired === null && failure !== null && failure.from !== 'manage' && failure.panel === panel ? (
+      <div className="orders-store-trouble">{fetchTrouble}</div>
+    ) : null
+
   /* ORDERS AND SHIPPING ARE TWO SIDEBAR ROWS, AND NO TAB STRIP JOINS THEM (UX-233,
      D274). Each route draws its own kit `Page`. The two still share
      this hub's state, so a row on one that names an order still finds it on the other. */
@@ -2811,6 +2820,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
 
       <Sheet open={storeOpen} onClose={() => setStoreOpen(false)} title="Add Orders" icon="plus" className="orders-store-sheet">
         {wellOf(true)}
+        {sheetTrouble()}
         <div className="orders-signin">
           <SignInRow signIn={signIn} />
           <SignInNotice signIn={signIn} sheet title={expired === null ? undefined : expiredTitle} code={expired?.code} detail={expired?.message} />
@@ -2824,10 +2834,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           />
         )}
         <BacklogPrompt open={open} busy={busy} onStandDown={onStandDown} />
+        {sheetTrouble('backlog')}
         <ReconcileBacklogPanel orders={open} busy={busy} onPress={onReconcileBacklog} />
-        {/* The page behind the sheet is out of sight, so a refused press is said here. It is the last thing in the
-            sheet, so nothing moves when it comes or goes. A Manage press is said in its own sheet. */}
-        {expired === null && failure?.from !== 'manage' ? <div className="orders-store-trouble">{fetchTrouble}</div> : null}
+        {sheetTrouble('reconcile')}
       </Sheet>
     </Page>
   )
