@@ -1,5 +1,5 @@
 """The migration's own classifier (`docs/specs/identity-follows-sku.md` §7, lane 2): which
-class a card lands in, whether that class derives or holds, and the three audit checks §4.3
+class a card lands in, whether that class derives or holds, and the audit checks §4.3
 asks the merged report to run.
 
 READ-ONLY AND STORE-AGNOSTIC ON PURPOSE. Every function here takes plain data — a
@@ -38,7 +38,8 @@ left exactly as it is — `bind_sku` would refuse it, so this module never propo
 
 `derives(cls)` and `held(cls)` are the two predicates every caller needs; a class is never
 both. `drifted(card, row)` is the third: a card bound by SKU whose identity no longer equals
-its row is derived again and keeps who bound it.
+its row is derived again and keeps who bound it. `left_while_held(card)` is the fourth: a
+held card that has left is left as it is, even in a deriving class.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Set, 
 from pipeline import games as games_module
 from pipeline import tcgcsv
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
-from store.master import IDENTITY_READ, IDENTITY_SKU, Card
+from store.master import IDENTITY_READ, IDENTITY_SKU, Card, is_on_hand
 
 if TYPE_CHECKING:
     # `held_review_entry`'s own return type only — its BODY imports `QueueEntry` locally
@@ -98,6 +99,12 @@ def derives(cls: str) -> bool:
 
 def held(cls: str) -> bool:
     return cls in HELD_CLASSES
+
+
+def left_while_held(card: Card | CardPlan) -> bool:
+    """A card held on its read that has left inventory. A departed card cannot be corrected,
+    so no press binds it, whatever its class. `card` is a `Card` or a `CardPlan`."""
+    return card.identity_source == IDENTITY_READ and not is_on_hand(card)
 
 
 def game_mismatch(game: str, row: SkuRow) -> Optional[str]:
@@ -508,7 +515,7 @@ class CardPlan:
         A card already bound moves only when the press changes what it draws: its row's facts
         changed since the bind. That holds in every class the press rewrites, `settled` too.
         """
-        if not (derives(self.cls) or self.cls == SETTLED):
+        if not (derives(self.cls) or self.cls == SETTLED) or left_while_held(self):
             return False
         row = self.classification.row
         if row is None:
@@ -712,7 +719,8 @@ class AuditFindings:
     """§4.3 point 2 and §5.5, the merged report's own two halves.
 
     `identity_drift`/`sku_not_in_table`/`rarity_disagreement`/`game_mismatches` are §4.3's
-    audit failures. `name_half`/`number_half` are D242's replacement (§5.5): every
+    audit failures. `departed_mismatches` are game mismatches on cards that have left: named,
+    never a failure. `name_half`/`number_half` are D242's replacement (§5.5): every
     SKU-bound card, `bound_by` not in `APPROVED_BOUND_BY`, whose READ still disputes the row it is bound to — a
     property that can change after the bind, when a newer export changes the row's own
     facts (§3.2's `sku_facts_changed`)."""
@@ -723,6 +731,7 @@ class AuditFindings:
         default_factory=list
     )
     game_mismatches: List[Tuple[str, str]] = field(default_factory=list)  # (key, why)
+    departed_mismatches: List[Tuple[str, str]] = field(default_factory=list)  # (key, why)
     compared: int = 0  # cards whose identity was checked against their SKU row
     name_half: List[str] = field(default_factory=list)
     number_half: List[str] = field(default_factory=list)
@@ -753,6 +762,7 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
     number_half: List[str] = []
     held_on_read: List[Tuple[str, str]] = []
     mismatched: List[Tuple[str, str]] = []
+    departed_mismatched: List[Tuple[str, str]] = []
     compared = 0
     for card in cards:
         if not card.sku:
@@ -766,7 +776,11 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
             continue
         why = game_mismatch(card.game or games_module.DEFAULT_GAME, row)
         if why:
-            mismatched.append((card.key, f"SKU {card.sku} is {why}"))
+            found = mismatched if is_on_hand(card) else departed_mismatched
+            found.append((card.key, f"SKU {card.sku} is {why}"))
+            # The checks below read the row through the card's game, so a wrong game
+            # would report a second fault that nothing can clear.
+            continue
         if getattr(card, "identity_source", None) != IDENTITY_SKU:
             continue
         strategy = games_module.get(card.game or games_module.DEFAULT_GAME)["join_key"]
@@ -796,6 +810,7 @@ def audit(cards: Sequence[Card], skus: Mapping[str, SkuRow], listings: Set[str])
         number_half=number_half,
         held_on_read=held_on_read,
         game_mismatches=mismatched,
+        departed_mismatches=departed_mismatched,
         compared=compared,
     )
 

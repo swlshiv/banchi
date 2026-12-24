@@ -399,7 +399,7 @@ button and never has to redraw one.**
 
 | Primitive | Use it for | Not for |
 |---|---|---|
-| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb | a link that navigates and writes nothing |
+| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb. `busy="labeled"` keeps the words of a press that runs long, with the ring where the icon was | a link that navigates and writes nothing |
 | `Chip` | choose one of a set, or filter a list. Pressed is ink-on-page, not accent | a button with a rounded corner |
 | `Pill` | a state, a count, a lane — something the row IS | anything pressable |
 | `Kbd` | the key that does this thing, owner-side only | the Fulfiller's screens, which are touch |
@@ -609,6 +609,9 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   pane    559   BoxBrowse — the photograph stops short of the full width
   pane    560   BoxBrowse — the photo/copies band splits in two
   pane    760   BoxBrowse — the fact grid goes to two columns
+  shipping-since 379  Shipping — the import card's warning holds a fourth line
+  shipping-since 539  Shipping — the import card's warning holds a third line
+  shipping-file 439   Shipping — the left-out count takes a line of its own under the file name
   orders  560   Orders — the buyer list moves beside the card and the walk
   orders  1000  Orders — the card pane moves beside the walk, sticky, and its photograph grows
   bn-page 559   Pricing — the row becomes two lines, the price on the right with Market under it

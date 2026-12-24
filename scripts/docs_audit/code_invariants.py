@@ -633,6 +633,188 @@ def check_import_layering(report: Report) -> None:
     )
 
 
+#: The folders whose Python the `calendar day` row reads.
+_DAY_FOLDERS = ("store", "server", "pipeline", "identify", "cli", "harness", "scripts")
+
+#: The days made some other way than by `store/clock.py` on purpose, and why: (file, the function or
+#: module-level name that makes it, the form). An entry that matches nothing fails.
+CALENDAR_DAY_ALLOWED: Dict[Tuple[str, str, str], str] = {
+    ("store/clock.py", "central_day", ".date()"): "the one home of the day",
+    ("pipeline/dailyprices.py", "_day_of", ".date()"): "the price source's own day, never the Central one",
+    ("pipeline/realized.py", "read_sales", "[:10]"): "the export's order date is a bare day: no zone to shift",
+    ("server/slabs_routes.py", "_day_of_seconds", ".date()"):
+        "exactly midnight, UTC or US Eastern, is a bare date; the sender's form is unmeasured",
+    ("scripts/backup-daily.py", "snapshot", "strftime"): "a dated copy's file name, by the Mac's own day",
+    ("scripts/session-cookie-selftest.py", "UTC_DATE", "strftime"):
+        "the UTC date's own bytes, which the stored file must not hold",
+    ("scripts/slabs-routes-selftest.py", "case_add", "[:10]"): "reads the day of a date the route already made",
+    ("scripts/slabs-routes-selftest.py", "case_detail", "[:10]"): "reads the day of a date the route already made",
+    ("harness/tests/home.py", "today", ".date()"):
+        "stands in for `date.today()` under a held clock, so it answers the machine's own day",
+    ("harness/tests/t7/backup.py", "check_backup_a_dated_store_copy_is_written_once_and_never_replaced", "strftime"):
+        "names the backup job's dated copy, by the Mac's own day",
+    ("harness/tests/t7/daily_prices.py", "check_daily_prices_one_pass_writes_every_row", ".date()"):
+        "the moment is a Central wall time already",
+}
+
+_DAY_DIRECTIVES = frozenset("dejxDF")
+_TIME_DIRECTIVES = frozenset("HIMSTRrcXsklpf")
+#: A name whose last words say a moment or a day: `placed_at`, `createdAt`, `"Ordered At"`, `release_date`,
+#: `isoformat`, and the store's `first_seen`, `first_seen_live`, `last_seen`, `last_sold` and `live_as_of`.
+#: Whole words only, so `format`, `candidate`, `update` and `validate` do not count.
+_SAYS_A_TIME = re.compile(
+    r"(?:^|_)(?:at|now|stamp|timestamp|date|datetime|day|today|yesterday|tomorrow|when|time|strftime|"
+    r"iso|isoformat|since|as_of|(?:first|last)_(?:seen|sold)(?:_live)?)$")
+#: The words of a name, whether `_`, a space or a capital parts them.
+_NAME_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+#: Calls that hand back the text they are given, so the name to judge is that text's.
+_SAME_TEXT = frozenset({"str", "strip", "lstrip", "rstrip", "replace"})
+
+
+def _last_name(node: ast.AST) -> str:
+    """`central_day` for `clock.central_day`, and for a bare `central_day`."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+def _is_a_time(node: ast.AST) -> bool:
+    """Whether a value is a moment or a day, by its own name or key, or by the name of the call that made it."""
+    if isinstance(node, ast.BoolOp):
+        return any(map(_is_a_time, node.values))
+    if isinstance(node, ast.IfExp):
+        return _is_a_time(node.body) or _is_a_time(node.orelse)
+    name = _last_name(node)
+    if isinstance(node, ast.Subscript):
+        name = getattr(node.slice, "value", None)
+    elif isinstance(node, ast.Call):
+        name = _last_name(node.func)
+        if name in _SAME_TEXT:
+            text = [node.func.value] if isinstance(node.func, ast.Attribute) else node.args[:1]
+            return any(map(_is_a_time, text))
+        if name == "get" and node.args:
+            name = getattr(node.args[0], "value", None)
+    return isinstance(name, str) and bool(_SAYS_A_TIME.search("_".join(_NAME_WORDS.findall(name)).lower()))
+
+
+def _days_made(tree: ast.Module) -> List[Tuple[int, str, str]]:
+    """`(line, owner, form)` for each place one module makes a calendar day without the one home."""
+    constants = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+    def day_format(node: ast.AST) -> bool:
+        """A format that names a day and no time of day."""
+        text = constants.get(node.id) if isinstance(node, ast.Name) else getattr(node, "value", None)
+        if not isinstance(text, str):
+            return False
+        found = set(re.findall(r"%[-_0^#]*([A-Za-z%])", text))
+        return bool(found & _DAY_DIRECTIVES) and not found & _TIME_DIRECTIVES
+
+    def read_back(node: ast.AST) -> bool:
+        """`strptime` of a day written with no time: the day is read, never made."""
+        return (isinstance(node, ast.Call) and _last_name(node.func) == "strptime"
+                and len(node.args) > 1 and day_format(node.args[1]))
+
+    dates = {"date", "datetime"}
+    items: Set[int] = set()  # a slice that is walked or joined is the first ten of a list
+    todays: List[Tuple[int, str, str]] = []  # judged last, once every alias of `date` is read
+    made: List[Tuple[int, str, str]] = []
+    stack: List[Tuple[ast.AST, str]] = [(tree, "")]
+    while stack:  # a parent is always judged before its children
+        node, owner = stack.pop()
+        if isinstance(node, ast.ImportFrom) and node.module == "datetime":
+            dates.update(alias.asname for alias in node.names if alias.asname)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            items.add(id(node.iter))
+        elif isinstance(node, ast.Call) and _last_name(node.func) == "join" and len(node.args) == 1:
+            items.add(id(node.args[0]))
+        for child in ast.iter_child_nodes(node):
+            name = owner
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                name = child.name
+            elif not owner and isinstance(child, ast.Assign):
+                name = _last_name(child.targets[0])
+            stack.append((child, name))
+
+        form = ""
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            attr, receiver = node.func.attr, node.func.value
+            if attr == "today":
+                todays.append((node.lineno, owner or "<module>", _last_name(receiver)))
+            elif attr == "date" and not node.args and not node.keywords and not read_back(receiver):
+                form = ".date()"
+            elif attr == "strftime" and any(map(day_format, node.args)) and not read_back(receiver) and not any(
+                    isinstance(part, ast.Call) and _last_name(part.func) in ("central_day", "day_of")
+                    for part in ast.walk(receiver)):
+                form = "strftime"
+        elif isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and id(node) not in items:
+            low, high, step = node.slice.lower, node.slice.upper, node.slice.step
+            if (isinstance(high, ast.Constant) and high.value == 10 and step is None
+                    and (low is None or (isinstance(low, ast.Constant) and low.value == 0))
+                    and _is_a_time(node.value)):
+                form = "[:10]"
+        if form:
+            made.append((node.lineno, owner or "<module>", form))
+    made += [(line, owner, "today()") for line, owner, receiver in todays if receiver in dates]
+    return sorted(made)
+
+
+def check_calendar_day(report: Report) -> None:
+    """Every calendar day Python makes is the US Central day, made by `store/clock.py`.
+
+    A day cut from a UTC clock, or from a clock with no zone, is already tomorrow from 18:00 or
+    19:00 Central, so a check run in the daytime never shows it. Four forms fail: `today()` on
+    `date` or `datetime`; `.date()` on a moment (a `strptime` of a bare day is read back and
+    passes); `strftime` with a day and no time of day, unless `central_day` or `day_of` made what
+    it formats; and a `[:10]` cut of a time (`_is_a_time`), unless the ten are walked or joined, as
+    a list's are.
+
+    WHAT IT CANNOT SEE: a day made by `date.fromtimestamp(...)`, or by `date(n.year, n.month, n.day)`
+    from a UTC moment; a `[:10]` cut of a moment held in a name that does not say so (`d`, `text`,
+    `updated`, or two words written as one, as `orderdate`), or handed back by a call whose name does
+    not say so; a format held anywhere but a literal or the module's own constant; a day cut some other way (a split on `T`, a pattern,
+    an f-string's format); and a day string that was already wrong where it arrived from.
+    """
+    paths = [path for folder in _DAY_FOLDERS for path in _walk(ROOT / folder, (".py",))]
+    findings: List[Finding] = []
+    used: Set[Tuple[str, str, str]] = set()
+    for path in paths:
+        name = rel(path)
+        try:
+            tree = ast.parse(read(path), filename=name)
+        except SyntaxError as exc:
+            findings.append(Finding(f"{name}:{exc.lineno}", "does not parse, so its days are unread"))
+            continue
+        for lineno, owner, form in _days_made(tree):
+            if (name, owner, form) in CALENDAR_DAY_ALLOWED:
+                used.add((name, owner, form))
+                continue
+            findings.append(Finding(
+                f"{name}:{lineno}",
+                f"`{owner}` makes a calendar day with `{form}`. Take it from store/clock.py "
+                f"(`central_day(now())`, or `day_of(stamp)`), or name it with its reason in "
+                f"CALENDAR_DAY_ALLOWED (scripts/docs_audit/code_invariants.py).",
+            ))
+    for name, owner, form in sorted(set(CALENDAR_DAY_ALLOWED) - used):
+        findings.append(Finding(
+            name,
+            f"the allow list names `{owner}` ({form}) in {name}, and it makes no such day: delete the entry",
+        ))
+    report.add(
+        "calendar day",
+        MECHANICAL,
+        findings,
+        f"{len(paths)} Python files, every calendar day comes from store/clock.py or is named with a reason"
+        if not findings else f"{len(findings)} calendar day finding(s)",
+        scanned=len(paths),
+    )
+
+
 def check_error_words(report: Report) -> None:
     """The refusal messages a screen prints word for word obey D196 too.
 
