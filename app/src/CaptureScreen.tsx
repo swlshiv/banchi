@@ -4288,7 +4288,6 @@ export function CaptureScreen() {
             break
           }
           did += 1
-          askAheadAgain(target)
           setShots((prev) =>
             prev.filter(
               (shot) => !(shot.card.box === target.box && shot.card.index === target.index),
