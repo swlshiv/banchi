@@ -916,6 +916,7 @@ LOOP_EXPENSIVE_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
     ("pipeline/pricehistory.py", "reading_for_row", "history"),   # one history read per range, and there are a fixed few ranges
     ("pipeline/pricehistory.py", "readings_for_rows", "history"),   # one history read per range, and there are a fixed few ranges
     ("pipeline/skus.py", "fill", "read_export"),   # one read per export file in date order, bounded by the exports kept
+    ("server/capture_server.py", "_game_export", "read_export"),   # only a file that adds a set is read, once per file version (`read_export`'s cache); bounded by the sets saved
     ("server/capture_server.py", "_require_group_answers", "Store.read"),   # runs only on the duplicate-position refusal path, once, then raises
     ("server/capture_server.py", "do_boxes", "_layout_digest"),   # one layout read per box row, so the total is one pass over the cards
     ("server/capture_server.py", "do_move_sections_batch", "_box_digest"),   # one records_in read per box the batch touched, a bounded box set
@@ -927,6 +928,7 @@ LOOP_EXPENSIVE_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
     ("server/capture_server.py", "do_undo_section_move", "_box_digest"),   # one records_in read per box the move recorded, at most three
     ("server/pipeline_routes.py", "_catalog_rows", "read_export"),   # one export read per game of one run, bounded by games
     ("server/pipeline_routes.py", "_run_live_by_sku", "read_export"),   # one export read per distinct export path across the runs asked, once per version of the file (`_EXPORT_LIVE`), bounded by the exports on disk
+    ("server/pipeline_routes.py", "_match_exports", "do_pipeline_export"),   # one export request per product line of one run, which is the act itself; bounded by the product lines
     ("server/pipeline_routes.py", "do_pipeline_worklist", "_follow_positions"),   # only for a run over a disowned drawer that still finds its cards, which is a handful; a healthy run returns before any read
     ("server/pipeline_routes.py", "do_pipeline_export", "_export_report"),   # one previous-export read per game the answers cover, bounded by games
     ("server/send_routes.py", "_claim_refusal", "_markdown_blocks"),   # the loop returns on its first pass, so the Store().read() runs once
@@ -942,7 +944,7 @@ LOOP_EXPENSIVE_ALLOWED: FrozenSet[Tuple[str, str, str]] = frozenset({
     ("store/master.py", "section_tail_key", "_respace"),   # the loop is `range(2)`, a fixed two passes
     ("store/orders.py", "record_pull", "holder_of"),   # CANDIDATE: `holder_of` walks the open orders once per capture id pulled
 })
-LOOP_EXPENSIVE_EXPECTED = 36
+LOOP_EXPENSIVE_EXPECTED = 38
 
 
 # ---------------------------------------------------------------- the package's shared state
