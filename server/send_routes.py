@@ -3343,7 +3343,7 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
         if not outcome or outcome.get("dismissed_at"):
             continue
         at = store_clock.parse(outcome.get("at"))
-        all_live = outcome.get("state") == "live" and not outcome.get("unchanged") and not outcome.get("unread")
+        all_live = outcome.get("state") == "live" and not outcome.get("unchanged")
         if all_live and at is not None and now - at > ALL_LIVE_SHOWN:
             continue
         unchanged = list(outcome.get("unchanged") or [])
