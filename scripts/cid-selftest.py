@@ -989,8 +989,7 @@ def case_the_relocation_verifies_every_file_and_resumes() -> None:
                            "it does not have")
     check(code != 0, "and the command says so in its exit status")
     check(not any("STAMPED" in line for line in lines),
-          "and `photos_relocated` is NOT stamped while a card is unaccounted for, so the "
-          "legacy address goes on being read")
+          "and the command announces no new stamp while a card is unaccounted for")
 
 
 def case_a_link_that_did_not_land_the_right_bytes_is_caught() -> None:
@@ -1289,6 +1288,8 @@ def case_a_damaged_photograph_is_named_and_can_be_accepted() -> None:
     check("3/2" in said, "and the card is named")
     check("Re-Shoot This Photo" in said, "the report says to retake the photo")
     check("--write --accept" in said, "and names `--write --accept` for a card that cannot be retaken")
+    check("cannot be removed or moved" in said,
+          "with a photograph left at an old address, the report says remove and move are held")
     try:
         capture_server.do_remove_card(3, 1, {"cid": digests["3/1"]})
         refusal = ""
@@ -1307,6 +1308,18 @@ def case_a_damaged_photograph_is_named_and_can_be_accepted() -> None:
     check("ACCEPTED" in said and "3/2" in said, "and names the card that is not at its name")
     check(damaged.is_file() and damaged.read_bytes() == photo_bytes("damaged"),
           "and deletes no file of that card")
+
+    code, said = _cards_cli("photos")
+    equal(code, 1, "a later `--write` still ends with exit 1")
+    check("3/2" in said and "Re-Shoot This Photo" in said,
+          "and names the card and says to retake its photo")
+    check("stays stamped" in said, "on a stamped store it says the stamp stays")
+    for false in ("NOT stamped", "still read", "cannot be removed or moved", "--accept"):
+        check(false not in said, f"a later `--write` on a stamped store does not say {false!r}")
+    _, said = _cards_cli("photos", limit=0)
+    check("Stopped at --limit" in said, "control: the pass stops at its limit")
+    for false in ("NOT stamped", "still read"):
+        check(false not in said, f"a `--limit` stop on a stamped store does not say {false!r}")
     try:
         capture_server.do_remove_card(3, 1, {"cid": digests["3/1"]})
         refusal = None
@@ -1329,12 +1342,15 @@ def case_accept_never_stamps_a_move_stopped_at_its_limit() -> None:
     check(photos.legacy_path(3, 4, home).is_file(), "the limit left the last card unmoved")
     check(not _relocated_now() and "STAMPED `photos_relocated`." not in said,
           "a move stopped at --limit is not stamped, `--accept` or not")
+    check("NOT stamped" in said, "and on an unstamped store the report says it is not stamped")
 
 
 def case_a_card_that_cannot_reach_its_name_is_listed_by_key() -> None:
     """A's own bytes are nowhere and its address holds B's photograph: A is counted refused and
     named, and B's photograph still reaches B's name. A card with no file at all is listed by key,
-    and a list longer than twenty says how many more there are."""
+    and a list longer than twenty says how many more there are. Nothing is then left at an old
+    address, so the unstamped store is not told that remove is held, and the server removes."""
+    from server import capture_server
     from store import photos
     from store.session import Store
 
@@ -1360,6 +1376,18 @@ def case_a_card_that_cannot_reach_its_name_is_listed_by_key() -> None:
     check("NO PHOTOGRAPH FOUND (22)" in said and any(line.strip() == "5/1" for line in said.splitlines()),
           "a card with no file at all is listed by key")
     check("and 2 more" in said, "and a long list says how many more there are")
+
+    check(not _relocated_now() and photos.first_at_legacy_address(home) is None,
+          "the store is not stamped and nothing is left at an old address")
+    check("NOT stamped" in said, "the report says the store is not stamped")
+    check("cannot be removed or moved" not in said,
+          "and does not say a card cannot be removed or moved")
+    try:
+        capture_server.do_remove_card(4, 1, {"cid": cid_b})
+        refusal = None
+    except capture_server.BadRequest as exc:
+        refusal = str(exc)
+    check(refusal is None, f"and the server removes a card from this store (got {refusal!r})")
 
 
 def case_the_move_never_says_a_rerun_verifies_contents() -> None:
@@ -1527,6 +1555,16 @@ def case_only_a_store_with_photographs_left_behind_reports_a_residue() -> None:
     check(says_residue(),
           "a store with a photograph still at the legacy address DOES report one, and names "
           "the command that finishes the move")
+    problem = capture_server.do_status().get("problem") or ""
+    check("a card cannot be removed or moved until then" in problem,
+          "and says a card cannot be removed or moved until the move is finished")
+    check("nothing is broken" not in problem, "and does not say nothing is broken meanwhile")
+    try:
+        capture_server.do_remove_card(card.box, card.index, {"cid": card.cid})
+        code = None
+    except capture_server.BadRequest as exc:
+        code = exc.code
+    equal(code, "photos_not_moved", "which is true: the server refuses a remove on this store")
 
     # AND A BOX DIRECTORY THAT IS A SYMLINK IS STILL SEEN, which the first probe was blind to.
     # `pathlib` DELIBERATELY does not follow symlinked directories when it RECURSES, and a
