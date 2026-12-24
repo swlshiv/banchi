@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Page, type Route, type Locator } from '@playwright/test'
 import { CAPTURE_PORT, DEV_PORT } from '../devPort'
 import { NO_FREE_FIELDS, stubMatchState, stubSlabs } from './routeFixtures'
 
@@ -1049,3 +1049,21 @@ export async function refsBesideItem(page: Page): Promise<string[]> {
  *  are pinned for Trend and Qty, whose content ends flush with the cell. */
 export const KEPT_LEFT_PX: Record<string, number> = { trend: 8, qty: 4, price: 13 }
 export const KEPT_RIGHT_ZERO = ['trend', 'qty']
+
+/* A small picture loads a small file: the address of a drawn photograph names the width it needs on a screen
+ * of double density. `width=480` for a picture up to 240 px wide, `width=960` up to 480 px. The big view names none. */
+export async function expectSizedPhoto(img: Locator, what: string) {
+  await expect(img, what).toHaveAttribute('src', /\/photo\//)
+  const drawnWidth = () => img.evaluate((el) => (el as HTMLImageElement).offsetWidth)
+  await expect.poll(drawnWidth, { message: `${what}: the picture is drawn` }).toBeGreaterThan(0)
+  const drawn = await drawnWidth()
+  const src = (await img.getAttribute('src'))!
+  expect(drawn, `${what}: drawn ${drawn} px wide, past the widest size the app may ask for`).toBeLessThanOrEqual(480)
+  expect(new URL(src, 'http://photo.test').searchParams.get('width'), `${what}: drawn ${drawn} px wide`).toBe(drawn <= 240 ? '480' : '960')
+}
+
+/** A picture he can enlarge, or read small print on, keeps the whole file. */
+export async function expectWholePhoto(img: Locator, what: string) {
+  await expect(img, what).toHaveAttribute('src', /\/photo\//)
+  expect(await img.getAttribute('src'), `${what}: asks for the whole file`).not.toMatch(/[?&]width=/)
+}

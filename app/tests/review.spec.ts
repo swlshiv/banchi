@@ -3,7 +3,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore } from './shell'
+import { sealEveryTest, settleAnimations, stubStore, expectSizedPhoto } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
@@ -540,6 +540,12 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
      which the next case checks by moving the pointer rather than by naming a number here. */
   const size = await inset.evaluate((el) => getComputedStyle(el).backgroundSize)
   expect(size).toBe('auto')
+
+  /* The card on screen is a small file; the glass, where he reads small print, is the whole one. */
+  await expectSizedPhoto(photo, 'the Review card')
+  const glass = await inset.evaluate((el) => getComputedStyle(el).backgroundImage)
+  expect(glass, 'the zoom asks for the whole file').toContain('/photo/')
+  expect(glass, 'the zoom asks for the whole file').not.toMatch(/[?&]width=/)
 
   /* Centred on the pointer, which is what makes it a loupe rather than a fixed inset. Within
      a few px rather than exactly: the element is positioned by its 220px content box while
@@ -1522,6 +1528,7 @@ test('the group press says what it is leaving behind', async ({ page }) => {
   /* An unstated remainder reads as "the queue is done", which is the one way this control
      can mislead now that it answers a subset. */
   await expect(page.locator('.review-group-left')).toContainText('1 more card is still in this list')
+  await expectSizedPhoto(page.locator('.review-group-photo').first(), 'the strip of Review')
 })
 
 test('a disputed name is never swept into a group, even a uniform one', async ({ page }) => {
@@ -2769,13 +2776,16 @@ test.describe('the Review band sheets', () => {
     }
   }
 
+  /** A card name shaped as the server mints it (64 hex), so the screen builds a photo address from it. */
+  const cidOf = (box: number, index: number) => `${box}${String(index).padStart(3, '0')}`.padStart(64, 'a')
+
   async function seed(page: Page, over: Partial<Wire> = {}): Promise<Wire> {
     const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, ...over }
     const keysOf = (fate: Fate, keys: string[]) => keys.filter((key) => wire.fates[key] === fate)
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
       const why = wire.why[key]
-      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
+      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: cidOf(box, index) }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
       if (fate === 'matched') return { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
       return base
@@ -2944,7 +2954,7 @@ test.describe('the Review band sheets', () => {
         await expect(margin).toContainText('Name the rarity on the card. A claim settles the printing.')
         const row = margin.getByRole('listitem').first()
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=3&card=cid-3-4/)
+        await expect(page).toHaveURL(new RegExp(`#/inventory\\?box=3&card=${cidOf(3, 4)}`))
       })
 
       test('14. the sheet holds its rows while the count moves behind it, says so, and reads once on "Show it again"', async ({ page }) => {
@@ -3014,8 +3024,9 @@ test.describe('the Review band sheets', () => {
         const row = groups.nth(1).getByRole('listitem').first()
         await expect(row).toContainText('Starter')
         await expect(row.locator('img')).toHaveCount(1)
+        await expectSizedPhoto(row.locator('img'), 'a row of the sheet')
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=4&card=cid-4-1/)
+        await expect(page).toHaveURL(new RegExp(`#/inventory\\?box=4&card=${cidOf(4, 1)}`))
       })
     })
   }

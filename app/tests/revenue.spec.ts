@@ -4,7 +4,7 @@ import { test, expect, type Page, type Route } from '@playwright/test'
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, expectSizedPhoto } from './shell'
 
 import type { OrderLineProgress, OrderLineWire, OrderRow, OrdersPayload } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -865,6 +865,17 @@ test('a sold row with no own photo draws the stock photo, not the plain tile (F2
   const thumb = page.locator('.revenue-podium .revenue-tile').first().locator('.bn-thumb')
   await expect(thumb.locator('img')).toHaveAttribute('src', STOCK_URL)
   await expect(thumb).not.toHaveAttribute('data-missing', 'true')
+})
+
+test('a sold row with his own photo asks for a file of the size the row draws', async ({ page }) => {
+  await page.route(/\/photo\//, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>' }),
+  )
+  await page.route(/\/pipeline\/crop-preview$/, (route) => json(route, {}))
+  await stub(page, generalOrders())
+  await page.route(/\/skus\/photos\?/, (route) => json(route, { photos: { '9100001': { box: 3, index: 7, cid: 'a'.repeat(64), capture_id: 'cap-7' } } }))
+  await open(page)
+  await expectSizedPhoto(page.locator('.revenue-podium .revenue-tile').first().locator('.bn-thumb img'), 'a row of Sales')
 })
 
 test('a sold row with no photo of either kind still draws the plain tile', async ({ page }) => {
