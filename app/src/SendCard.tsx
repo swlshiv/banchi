@@ -1794,7 +1794,7 @@ export function SendCard({
           <span id={whyId} className="send-why">
             Deal with your last send first.
           </span>
-        ) : Object.values(fetches).some((one) => one.locked) ? (
+        ) : Object.values(fetches).some(() => false) ? (
           /* A fetch that lifted the lock keeps the line's box, so the doors do not move. One pressed
              with no lock holds no box, since adding it would move them. */
           <Held words="Deal with your last send first." className="send-why" />
