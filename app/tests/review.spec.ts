@@ -2784,14 +2784,16 @@ test.describe('the Review summary band', () => {
     })
 
     for (const [left, after] of [
-      [3, ' To give each a product and a price, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'],
+      [3, ' Each now has its product.'],
       [0, ''],
     ] as const) {
       test(`Re-Check Every Waiting Card says which press prices what left Review, with ${left} gone`, async ({ page }) => {
         await seed(page)
+        /* made on one day and written again on another: both are old enough to be said as a date */
+        const dated = { created_at: '2025-01-05T12:00:00+00:00', updated_at: '2025-03-20T12:00:00+00:00' }
         const held = [
-          { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box' }), left: 2 },
-          { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter' }), left: 1 },
+          { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box', ...dated }), left: 2 },
+          { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter', ...dated }), left: 1 },
         ]
         await page.route(/\/queues\/refresh$/, (route) => {
           const write = (route.request().postDataJSON() as { write: boolean }).write
@@ -2801,7 +2803,8 @@ test.describe('the Review summary band', () => {
         await openReview(page)
         await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
         const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
-        await expect(recheck).toContainText('open Runs, open its run, open its Match step and press Fetch from TCGplayer.')
+        const steps = 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'
+        await expect(recheck).toContainText(steps)
         const dots = await recheck.locator('.review-recheck-body .bn-eyebrow').evaluate((el) =>
           Array.from(el.children)
             .flatMap((child) => ['::before', '::after'].map((part) => getComputedStyle(child, part).content))
@@ -2809,15 +2812,18 @@ test.describe('the Review summary band', () => {
         )
         expect(dots, 'the eyebrow draws one separator between its two words').toHaveLength(1)
         await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+        if (left > 0) await expect.soft(recheck.getByRole('link').first(), 'the run is dated by when it was made').toContainText('Jan 5')
         const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
         await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
         await expect(toast, 'the toast names no run').not.toContainText(/Band box|Starter/)
         if (left === 0) {
           await expect(toast).not.toContainText('Fetch from TCGplayer')
           await expect(recheck.getByRole('link')).toHaveCount(0)
+          await expect(recheck, 'with no run link, the sheet still says the steps').toContainText(steps)
           return
         }
-        await expect(recheck).toContainText('Open each run below, open its Match step and press Fetch from TCGplayer.')
+        await expect(recheck).toContainText('To price them, open each run below, open its Match step and press Fetch from TCGplayer.')
+        await expect(recheck, 'the line above the links holds the steps alone').not.toContainText('To price it, open Runs')
         const links = recheck.getByRole('link')
         await expect(links).toHaveCount(2)
         await expect(links.nth(0)).toContainText('Band box')
@@ -3286,9 +3292,9 @@ test.describe('the Review band sheets', () => {
         await expect(line).toBeFocused()
       })
 
-      for (const [on, next] of [
-        [true, 'The free reader then files it by itself.'],
-        [false, 'Turn on the free reader (Background Match, under Rig on Capture) to file it then.'],
+      for (const [on, needs, next] of [
+        [true, '', 'The free reader then files each card by itself.'],
+        [false, ', and the free reader on', 'Turn on the free reader (Background Match, under Rig on Capture) to file each card.'],
       ] as const) {
         test(`22. the not-filed sheet lists its cards and says what files them, with the reader ${on ? 'on' : 'off'}`, async ({ page }) => {
           await seed(page, { on, fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
@@ -3300,7 +3306,7 @@ test.describe('the Review band sheets', () => {
           await expect(sheet(page).getByRole('listitem').first()).toContainText('Snorlax')
           await expect(sheet(page).getByRole('group'), 'the group names the game that needs a price list').toHaveAccessibleName('Mega Evolution (Pokémon)')
           await expect(sheet(page).locator('.rbs-pointer')).toHaveText(
-            `Each waits for a TCGplayer price list of its whole game. Fetch each game’s list below. ${next} If the set named on a card is wrong, press its row to correct it.`,
+            `Each needs a TCGplayer price list of its whole game${needs}. Fetch a game’s list below if it is not here yet. ${next} If the set named on a card is wrong, press its row to correct it.`,
           )
           await expect(sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })).toBeEnabled()
         })
@@ -3317,11 +3323,12 @@ test.describe('the Review band sheets', () => {
       test('the not-filed sheet fetches one price list per game, says when it was not fetched, and reads the cards again', async ({ page }) => {
         const wire = await seed(page, waitingForLists)
         const sent: string[] = []
+        const refusal = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) => {
           sent.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`)
-          if (sent.length === 1) {
-            return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_rejected', message: 'TCGplayer refused that download.' } }) })
-          }
+          if (sent.length === 1) return route.fulfill(refusal(502, 'tcg_export_rejected', 'TCGplayer refused that download.'))
+          if (sent.length === 2) return route.abort()
+          if (sent.length === 3) return route.fulfill(refusal(502, 'tcg_session_expired', 'The sign-in has expired.'))
           wire.fates['3/1'] = 'matched'
           return route.fulfill(json({ ok: true, game: 'pokemon', rows: 10, reused: false }))
         })
@@ -3332,40 +3339,83 @@ test.describe('the Review band sheets', () => {
         const riftbound = sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true })
         await expect(riftbound).toBeEnabled()
         await pokemon.click()
-        await expect(sheet(page)).toContainText('The price list was not fetched.')
-        await expect(sheet(page)).toContainText('Press the button to try again.')
+        await expect(sheet(page)).toContainText('The Pokémon price list was not fetched.')
+        await expect(sheet(page)).toContainText('Press Fetch Pokémon Price List to try again.')
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The app got no answer about the Pokémon price list.')
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The TCGplayer sign-in has expired, so the Pokémon price list was not fetched.')
         const reads = wire.details.length
         await pokemon.click()
         await expect(sheet(page)).toContainText('The Pokémon price list is here.')
         await expect(sheet(page).getByRole('listitem'), 'the filed card left the sheet').toHaveCount(2)
-        await expect(sheet(page)).not.toContainText('The price list was not fetched.')
+        await expect(sheet(page)).not.toContainText('price list was not fetched.')
         await expect(pokemon).toHaveCount(0)
         await expect(riftbound).toBeEnabled()
-        expect(sent).toEqual(['POST /pipeline/games/pokemon/export', 'POST /pipeline/games/pokemon/export'])
+        expect(sent).toEqual(Array<string>(4).fill('POST /pipeline/games/pokemon/export'))
         expect(wire.details.length - reads, 'one read of the sheet after the fetch').toBe(1)
       })
 
-      test('a price list that arrives after the not-filed sheet was closed does not open it again', async ({ page }) => {
+      test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {
         await seed(page, waitingForLists)
-        let release: () => void = () => undefined
-        const held = new Promise<void>((done) => (release = done))
+        const release: Record<string, () => void> = {}
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, async (route) => {
-          await held
-          await route.fulfill(json({ ok: true, game: 'pokemon', rows: 10, reused: false }))
+          const game = new URL(route.request().url()).pathname.split('/').at(-2) ?? ''
+          await new Promise<void>((done) => (release[game] = done))
+          if (game === 'pokemon') return route.fulfill(json({ ok: true, game, rows: 10, reused: false }))
+          return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_rejected', message: 'TCGplayer refused that download.' } }) })
         })
         await openReview(page)
         await loaded(page)
-        await openCount(page, /3 matched but not filed$/i)
-        const sent = page.waitForRequest(/\/pipeline\/games\/pokemon\/export$/)
-        await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
-        await sent
-        await page.keyboard.press('Escape')
-        await expect(sheet(page)).toHaveCount(0)
+        const pokemon = sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })
+        const riftbound = sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true })
+        const open = () => openCount(page, /3 matched but not filed$/i)
+        const close = async () => {
+          await page.keyboard.press('Escape')
+          await expect(sheet(page)).toHaveCount(0)
+        }
+        /** Press one list's button, then close the sheet and open it again while the answer is still out. */
+        async function leaveAndReturn(button: Locator, game: string): Promise<void> {
+          await button.click()
+          await expect.poll(() => release[game]).toBeDefined()
+          await close()
+          await open()
+          await expect(pokemon, 'the press that is still out holds both buttons').toBeDisabled()
+          await expect(riftbound).toBeDisabled()
+          await close()
+        }
+
+        await open()
+        await leaveAndReturn(pokemon, 'pokemon')
         const read = page.waitForResponse(/detail=unadopted/)
-        release()
+        release.pokemon!()
         await (await read).finished()
         await afterPaint(page)
         await expect(sheet(page)).toHaveCount(0)
+        await open()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+
+        await leaveAndReturn(riftbound, 'riftbound')
+        const answered = page.waitForResponse(/\/pipeline\/games\/riftbound\/export$/)
+        release.riftbound!()
+        await (await answered).finished()
+        await afterPaint(page)
+        await expect(sheet(page)).toHaveCount(0)
+        await open()
+        await expect(sheet(page)).toContainText('The Riftbound price list was not fetched.')
+      })
+
+      test('a whole-game list over the download limit is not offered another press', async ({ page }) => {
+        await seed(page, waitingForLists)
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
+          route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_too_large', message: 'The download passed 32 MB and was abandoned.' } }) }),
+        )
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
+        await expect(sheet(page)).toContainText('It is larger than this app downloads, so pressing again will not help.')
+        await expect(sheet(page)).not.toContainText('to try again')
       })
 
       test('the set-aside count opens a sheet with each card, by whether it keeps a product, and the cause behind a press', async ({ page }) => {
