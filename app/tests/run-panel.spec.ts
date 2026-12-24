@@ -1,6 +1,6 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Route } from '@playwright/test'
 import { sealEveryTest, stubStore } from './shell'
 import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
@@ -3040,6 +3040,11 @@ test('a claim with no send says a release is safe, in singular words for one car
   await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
   await expect.soft(notice).not.toContainText('billed')
   await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask, 'Release acts on one click with no question').toBeVisible()
+  /* Nothing was bought for this claim, so the question names no bill. */
+  await expect.soft(ask).not.toContainText(/billed/i)
+  await ask.getByRole('button', { name: /^Release/ }).click()
   await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
 })
 
@@ -3123,11 +3128,30 @@ test('the release names its receipt and confirms, and the page does not move und
   await panel.getByRole('button', { name: /^Release 3 cards/ }).scrollIntoViewIfNeeded()
   await settled()
 
+  /* IT ASKS FIRST, because a release can buy the same cards again. One press writes nothing, and
+     Cancel writes nothing. */
+  const releases = () => wire.filter((call) => call.path.endsWith('/release'))
+  const ask = page.getByRole('alertdialog')
+  await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await expect(ask, 'Release acts on one click with no question').toBeVisible()
+  expect(releases(), 'the release was sent before the person answered').toHaveLength(0)
+  await expect(ask, 'the question does not say the cards can be bought again').toContainText(/again/i)
+  await expect(ask, 'the question does not say that it can cost money').toContainText(
+    /\b(pay|paid|bill|billed|cost|costs|buy|buys|bought|money)\b/i,
+  )
+  await expect(ask).not.toContainText(/\bsafe\b/i)
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(releases(), 'Cancel sent the release').toHaveLength(0)
+  await settled()
+
   const beforePanel = await panelHeight()
   const beforeShape = await pageShape()
   const beforeRows = await rowCount()
 
   await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await ask.getByRole('button', { name: /^Release/ }).click()
+  await expect(ask).toHaveCount(0)
 
   /* THE CONTROL BECOMES ITS OWN RESULT, IN THE SLOT IT STOOD IN (D57). */
   await expect(panel.getByText('Released 3 cards')).toBeVisible()
@@ -3150,6 +3174,17 @@ test('the release names its receipt and confirms, and the page does not move und
   expect(release.map((call) => [call.path, call.body])).toEqual([
     ['/pipeline/submissions/sub-dead-1/release', { confirm: true }],
   ])
+
+  /* A SECOND ENTER CLOSES NOTHING. The Release button that asked is gone, so the focus goes back to the Runs sheet that
+     holds the panel, and never to its Close. */
+  const sheet = page.locator('.review-runs-sheet')
+  const close = sheet.getByRole('button', { name: 'Close', exact: true })
+  await expect(close).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), 'the focus went nowhere').toBe(true)
+  await expect.soft(close, 'after the release the focus stands on the Runs sheet’s Close').not.toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  await expect(page.locator('.review-runs-sheet:not([data-leaving])'), 'a second Enter after the release closed the Runs sheet').toHaveCount(1)
 })
 
 /* THE OFFLINE BANNER LIES FOR UP TO FIFTEEN SECONDS, AND THE FIX IS NOT IN THE BANNER (D207).
@@ -3219,14 +3254,113 @@ test('a failed poll elsewhere flips the offline banner before the next status ch
  * asserted by its OWN words, never by a substring of a stub's `log`/`reason` value.
  */
 
-async function rescueStub(page: Page, wire: Wire[], answers: unknown[]): Promise<void> {
+/** A request that fails: `lost` is a reply that never arrives, a number is the server's error status. */
+type Fault = { readonly fault: 'lost' | number }
+
+async function answerFault(route: Route, { fault }: Fault): Promise<void> {
+  if (fault === 'lost') return route.abort('connectionreset')
+  await route.fulfill({
+    status: fault,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: { code: fault < 500 ? 'run_busy' : 'internal', message: 'The server said no.' } }),
+  })
+}
+
+async function rescueStub(page: Page, wire: Wire[], answers: unknown[], holdWrite?: Promise<void>): Promise<void> {
   let call = 0
   await page.route(/\/pipeline\/runs\/[^/]+\/rescue$/, async (route) => {
     const body = route.request().postDataJSON()
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body })
     const answer = answers[Math.min(call, answers.length - 1)]
     call += 1
+    if (holdWrite !== undefined && (body as { write?: boolean }).write === true) await holdWrite
+    if (typeof answer === 'object' && answer !== null && 'fault' in answer) return answerFault(route, answer as Fault)
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
+  })
+}
+
+/** What a free check of the deleted drawer's run answers when two of its cards are in Box 3. */
+const RESCUE_CHECK = {
+  ok: true,
+  exit_code: 0,
+  wrote: false,
+  run: '2026-08-24-box9-01',
+  reason: null,
+  counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+  destination: { box: 3, box_name: 'RB Epics' },
+  already_rescued: null,
+  new_run: null,
+  log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+}
+
+/* WHAT THE SHEET SAYS AFTER A WRITE THAT FAILED. A refusal wrote nothing. A lost reply or a 500 may have
+   written, so the sheet does not say that nothing was, and a second press finds the run. */
+for (const failed of [
+  { how: 'a lost reply', fault: 'lost' as const, mayHaveWritten: true },
+  { how: 'a 500', fault: 500, mayHaveWritten: true },
+  { how: 'a 409', fault: 409, mayHaveWritten: false },
+]) {
+  test(`rebind: after ${failed.how}, the notice says only what is known about the write`, async ({ page }) => {
+    const wire: Wire[] = []
+    await open(page, { detail: { box_former: true, box_bid: 1 } })
+    await rescueStub(page, wire, [RESCUE_CHECK, { fault: failed.fault }, { ...RESCUE_CHECK, already_rescued: 'box3-rescue-01' }])
+    await openRun(page)
+    await page.getByRole('button', { name: 'Rebind' }).click()
+
+    const sheet = page.locator('.rescue-sheet')
+    const rebind = sheet.getByRole('button', { name: 'Rebind these cards' })
+    await rebind.click()
+    const notice = sheet.locator('.bn-notice')
+    if (!failed.mayHaveWritten) {
+      await expect(notice, 'a refused write is not said to have written nothing').toContainText(
+        'The rebind did not run, and nothing was written',
+      )
+      return
+    }
+    await expect(notice).toBeVisible()
+    await expect.soft(notice, 'a write with no answer is said to have written nothing').not.toContainText('nothing was written')
+    await expect.soft(notice).toContainText('The store did not confirm the rebind')
+    await rebind.click()
+    await expect(sheet.getByText(/Already rebound —/), 'the second press does not find the run that was written').toBeVisible()
+  })
+}
+
+/* The free check writes nothing and knows nothing of an earlier rebind, which may have landed. */
+test('rebind: a check that fails says the check did not run, and nothing about a rebind', async ({ page }) => {
+  const wire: Wire[] = []
+  await open(page, { detail: { box_former: true, box_bid: 1 } })
+  await rescueStub(page, wire, [{ fault: 500 }])
+  await openRun(page)
+  await page.getByRole('button', { name: 'Rebind' }).click()
+
+  const notice = page.locator('.rescue-sheet .bn-notice')
+  await expect(notice).toBeVisible()
+  await expect.soft(notice, 'a failed check speaks of a rebind that did not run').not.toContainText(/rebind did not run|nothing was written/)
+  await expect(notice).toContainText('The check did not run')
+})
+
+/* THE SAME FOR A RELEASE: only a refusal says that the claim was not released. */
+for (const failed of [
+  { how: 'a lost reply', fault: 'lost' as const, mayHaveReleased: true },
+  { how: 'a 500', fault: 500, mayHaveReleased: true },
+  { how: 'a 409', fault: 409, mayHaveReleased: false },
+]) {
+  test(`release: after ${failed.how}, the toast says only what is known about the claim`, async ({ page }) => {
+    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
+    await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => answerFault(route, { fault: failed.fault }))
+    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+
+    const said = page.locator('.bn-toast')
+    if (!failed.mayHaveReleased) {
+      await expect(said, 'a refused release is not said to be refused').toContainText('That claim was not released')
+      return
+    }
+    await expect(said).toBeVisible()
+    await expect.soft(said, 'a release with no answer is said not to have happened').not.toContainText(
+      /was not released|nothing was written/,
+    )
+    await expect(said).toContainText('The store did not confirm the release')
   })
 }
 
@@ -3278,40 +3412,59 @@ test('rebind: the sheet previews on open, and Apply is absent until it answers',
 
 test('rebind: the write lands a receipt with a way back to the new run, never console', async ({ page }) => {
   const wire: Wire[] = []
+  let answer = () => {}
+  const held = new Promise<void>((done) => {
+    answer = done
+  })
   await open(page, { detail: { box_former: true, box_bid: 1 } })
-  await rescueStub(page, wire, [
-    {
-      ok: true,
-      exit_code: 0,
-      wrote: false,
-      run: '2026-08-24-box9-01',
-      reason: null,
-      counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
-      destination: { box: 3, box_name: 'RB Epics' },
-      already_rescued: null,
-      new_run: null,
-      log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
-    },
-    {
-      ok: true,
-      exit_code: 0,
-      wrote: true,
-      run: '2026-08-24-box9-01',
-      reason: null,
-      counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
-      destination: { box: 3, box_name: 'RB Epics' },
-      already_rescued: null,
-      new_run: 'box3-rescue-01',
-      log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
-    },
-  ])
+  await rescueStub(
+    page,
+    wire,
+    [
+      {
+        ok: true,
+        exit_code: 0,
+        wrote: false,
+        run: '2026-08-24-box9-01',
+        reason: null,
+        counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+        destination: { box: 3, box_name: 'RB Epics' },
+        already_rescued: null,
+        new_run: null,
+        log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+      },
+      {
+        ok: true,
+        exit_code: 0,
+        wrote: true,
+        run: '2026-08-24-box9-01',
+        reason: null,
+        counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+        destination: { box: 3, box_name: 'RB Epics' },
+        already_rescued: null,
+        new_run: 'box3-rescue-01',
+        log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+      },
+    ],
+    held,
+  )
   await openRun(page)
   await page.getByRole('button', { name: 'Rebind' }).click()
 
   const sheet = page.locator('.rescue-sheet')
-  await sheet.getByRole('button', { name: 'Rebind these cards' }).click()
+  const rebind = sheet.getByRole('button', { name: 'Rebind these cards' })
+  const sentWrites = () =>
+    wire.filter((call) => call.path.endsWith('/rescue') && (call.body as { write?: boolean }).write === true)
+  await rebind.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => sentWrites().length, 'the first Enter sends the write').toBe(1)
+  await expect(rebind, 'the button keeps the focus while the write is out').toBeFocused()
+  /* THE SECOND ENTER, with the first write still unanswered. */
+  await page.keyboard.press('Enter')
+  answer()
   await expect(sheet.getByText(/rebound into/)).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Open the new run' })).toBeVisible()
+  expect(sentWrites(), 'a second Enter while the write is out sends no second write').toHaveLength(1)
 
   const writes = wire.filter((call) => call.path.endsWith('/rescue'))
   expect(writes.map((call) => call.body)).toEqual([{ write: false }, { write: true }])
