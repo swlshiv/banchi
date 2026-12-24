@@ -36,6 +36,7 @@ from harness.tests.t7.common import (
     ARTICUNO_SKU,
     identifications_for,
     FIXTURE_EXPORT,
+    back_of,
     capture_payload,
     card_photo,
     cid_at,
@@ -618,6 +619,22 @@ def _freed_places(checks: Checks) -> None:
         checks.equal(sent()[0], sorted([first, middle, again, following]),
                      "and a send then holds the card that had been left out, with no command by hand")
 
+    with isolated_home():
+        _seed_export()
+        first, second = shoot_and_sweep(2)
+        moved, stayed = cid_of(first), cid_of(second)
+        to = capture_server.do_move_card(
+            *(int(p) for p in first.split("/")), {"cid": moved, "to_box": 9, **back_of(9)})["to"]
+        (third,) = shoot_and_sweep(1)
+        run = runs.open_run(_sweep_runs()[0])
+        checks.ok(len(_sweep_runs()) == 1 and _card(first)[0] == master.MOVED
+                  and first in (run.manifest.get("selection") or {}).get("keys"),
+                  "(scope) the run still lists the place the card moved out of, and the next card joins it")
+        checks.equal(recorded(), sorted([moved, stayed, cid_of(third)]),
+                     "a moved card: the run records its three cards and not the place the card left")
+        checks.equal(sent(), (sorted([to, second, third]), []),
+                     "and a send reads the moved card once, at its new place")
+
 
 ACCEPTABLE = {"name": "Acceptable Losses", "number": "179/298", "printed_total": None, "finish": "unknown", "confidence": "high"}
 
@@ -1103,7 +1120,8 @@ def check_card_named_mid_join(checks: Checks) -> None:
         with mock.patch.object(resolve, "load", named_mid_join):
             code1, say1 = _join_run(run_dir, export)
             disk = runs.open_run(run_dir).manifest
-            checks.ok(k2 in (disk.get("cards") or {}), "(precondition) the reader named k2 into the run mid-join",
+            named = {e["cid"] for e in (disk.get("cards") or {}).values()}
+            checks.ok(cid_at(*(int(n) for n in k2.split("/"))) in named, "(precondition) the reader named k2 into the run mid-join",
                       f"cards on disk: {sorted((disk.get('cards') or {}))}")
             checks.equal(code1, 0, "1. the press exits 0")
             checks.ok(disk.get("joined") is not True, "1. the run stays unjoined",

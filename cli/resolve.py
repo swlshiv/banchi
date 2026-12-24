@@ -2345,7 +2345,7 @@ def record_cards(run: runs.Run, keys: Sequence[str], inventory: master.Inventory
     recorded = {entry["cid"] for entry in cards.values()}
     for key in keys:
         card = inventory.cards.get(key)
-        if card is None or card.state == master.MOVED or not card.cid or card.cid in recorded:
+        if card is None or not card.cid or card.cid in recorded:
             continue
         cards[card.cid] = {"cid": card.cid, "name": card_reading(card).name or card.name or key}
     run.manifest["cards"] = cards
