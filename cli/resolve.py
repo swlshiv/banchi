@@ -818,10 +818,10 @@ def _copies_out(
 
     THE FLOOR IS THE NEWEST READING OF `live`, AND IT CANNOT BE ARGUED BELOW. D8 and D11
     put the authority in `Total Quantity`, and it keeps it — for the moment the file was
-    read. Where the store has read `live` LATER (a sale, a D34 release, a `reconcile
+    read. Where the store has set `live` LATER (a D34 release, a `reconcile
     --live` against a fresher export), the store's figure is the floor instead, and the
     older file cannot re-open the cap OR close it. `Listing.live_reading` is the one rule,
-    the store's `live_as_of` is what it reads, and `live_now` carries the figure it chose
+    the store's `live_observed_at` is what it reads, and `live_now` carries the figure it chose
     to `SkuMatch.live_out` so no sentence downstream is printed off the reading it lost.
 
     Returns `(copies_out, live_now)`: the first is what the cap subtracts, the second the
@@ -867,7 +867,7 @@ def _out_for(
     # export re-opening the cap) and opened its mirror, where a stale-HIGH stored value
     # outranked a fresh-LOW export and the SKU never refilled after a sale — T7's own
     # stale-export case went red. Both directions were a `max` over two readings nobody
-    # had dated. `Listing.live_as_of` dates the store's, the file's mtime dates the
+    # had dated. `Listing.live_observed_at` dates the store's, the file's mtime dates the
     # export's, and `Listing.live_reading` picks the newer: the D59 hazard ("after a
     # reconcile nothing is standing") is closed by time rather than by trusting either
     # side, and the mirror cannot come back because an older store reading loses.

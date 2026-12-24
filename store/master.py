@@ -1211,7 +1211,7 @@ class Listing:
     before that run was emitted, carried a blank `Total Quantity` for every SKU it had just
     listed, and a re-join with it — the ordinary "Join again" on `#/runs` — took the store
     from 1,072 live copies over 406 SKUs to 700 over 266, overwriting D87's settlement.
-    `observe_live` is the one rule, and `live_as_of` is what it arbitrates on.
+    `observe_live` is the one rule, and `live_observed_at` is what it arbitrates on.
     """
 
     sku: str
@@ -1223,8 +1223,9 @@ class Listing:
     staged_at: Optional[str] = None
     # WHEN THE `live` READING WAS TAKEN — not when this record was touched. The export
     # file's mtime for `join` and `reconcile --live` (a fetch's mtime is its fetch time, an
-    # upload's is the file's own), and `now()` for a sale's ±1 and a D34 release, which are
-    # observations this process makes itself. `at` is stamped by every writer of every
+    # upload's is the file's own), and `now()` for a settled take-off, which this process read
+    # itself. A sale and a D34 release read nothing, so neither moves it: `sale` asks whether
+    # this reading holds it. `at` is stamped by every writer of every
     # field and reads as "last touched", which is why it is not overloaded to carry this:
     # a `set(STAGED, …)` would then forge a fresher live observation than anything made.
     # None means NO READING YET — a record `emit` created and nothing has read `live` for —
@@ -1234,6 +1235,10 @@ class Listing:
     # whose `at` IS the settlement time. The two are told apart at the parse and nowhere
     # else: absent is legacy, null is unread.
     live_as_of: Optional[str] = None
+    # WHEN A D34 RELEASE LAST LOWERED `live`, kept apart from the reading's time. An export older
+    # than the release must not put those copies back (`live_observed_at`), and the release holds
+    # no sale, so `sale` never reads it.
+    released_at: Optional[str] = None
     # COPIES SOLD HERE SINCE THAT READING — A DELTA THIS PROCESS MADE, NEVER A READING.
     # `live` above is what TCGplayer's export said and `live_as_of` is when it said it; this
     # is what has left the building since, and `live_estimate` is the two together.
@@ -1343,8 +1348,12 @@ class Listing:
 
     @property
     def live_observed_at(self) -> Optional[str]:
-        """When the stored `live` was read. None is a record nothing has read `live` for
-        — see the field, and `from_record` for why a legacy row's `at` is not read here."""
+        """When the stored `live` was last set: the reading, or a D34 release after it. It is
+        what an export must be newer than. None is a record nothing has read `live` for and
+        nothing has released — see the field, and `from_record` for why a legacy row's `at` is
+        not read here."""
+        if self.live_as_of is None or newer_stamp(self.released_at, self.live_as_of) is True:
+            return self.released_at
         return self.live_as_of
 
     def live_reading(self, quantity: Optional[int], as_of: Optional[str]) -> int:
@@ -1437,6 +1446,7 @@ class Listing:
             return KEPT
         self.live = quantity
         self.live_as_of = as_of
+        self.released_at = None
         self._keep_sales(survivors)
         self.at = now()
         return ADOPTED
@@ -1585,8 +1595,8 @@ class Listing:
         Separate from `bump` so that a caller has to say which of the two it means, and so
         neither has to re-stamp `at` by hand. `join` and `reconcile --live` do NOT come
         through here for `live` any more: they hold a reading with its own time and go
-        through `observe_live`. Setting `live` here is an observation THIS PROCESS is making
-        now — D34's release path, a fixture — so it is dated now.
+        through `observe_live`. Setting `live` here states what this process just read (a settled
+        take-off, a fixture), so it is dated now.
         """
         if stage not in LISTING_STAGES:
             raise UnknownState(f"{stage!r} not in {LISTING_STAGES}")
@@ -1611,7 +1621,7 @@ class Listing:
         `live` with it is how the next session puts the defect back, so it raises instead.
 
         `set(LIVE, …)` STAYS, and the asymmetry is deliberate: that one states a figure
-        outright and is what a fixture and D34's release path use, where "this process is
+        outright and is what a fixture and a settled take-off use, where "this process is
         asserting a quantity" is exactly what is meant.
         """
         if stage == LIVE:
@@ -1707,10 +1717,9 @@ class Listing:
         if gave:
             self.at = now()
             if gave.get(LIVE):
-                # A D34 release that reached `live` is an observation made now, like a sale.
-                # One that stopped at `pushed` or `staged` learned nothing about `live` and
-                # leaves its stamp where the last reading put it.
-                self.live_as_of = self.at
+                # A release that reached `live` outranks an older export. It is no reading from
+                # TCGplayer, so `live_as_of` stays.
+                self.released_at = self.at
         return gave
 
 

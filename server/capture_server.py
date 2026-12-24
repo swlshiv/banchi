@@ -9612,18 +9612,15 @@ def _give_back_listing(
     `Listing.release` (D34) is the primitive `do_correct_answer` spends when it gives up the
     old SKU's copy; this is that spend running backwards, through the SAME record's own
     public writers rather than a second direct-`setattr` path — `bump` for `pushed`/`staged`,
-    `set` for `live`. `bump` REFUSES `live` on purpose (D115): a reclaimed live copy is an
-    observation made now, not a delta on an old reading, which is the exact posture D34's own
-    `release` takes when it is the one reaching `live`.
+    `set` for `live`, since `bump` REFUSES `live` on purpose (D115). Only an older line holds a
+    released live copy: `_sent_copy_listing` refuses one now.
 
-    `stamps` PUTS `staged_at`/`live_as_of` BACK TOO, AFTER THE COUNTS, so the round trip is
-    exact and not merely equal in number. `release()` restamps both on its way out — `staged_at`
-    when `staged` reaches zero, `live_as_of` whenever it reaches `live` — and `bump`/`set` above
-    restamp them AGAIN on the way back, to now, which is wrong twice over: it is not when the
-    stage was really touched, and a correction-then-undo would otherwise read as fresher than
-    the record ever was — hiding exactly the staleness `staged_stale` and `reprice` exist to
-    catch. Restored VERBATIM, including a `None` either one held before the release, which is
-    what "back to exactly what it was" means for a stamp that was never set.
+    `stamps` PUTS `staged_at` BACK TOO, AFTER THE COUNTS, so the round trip is exact and not
+    merely equal in number: `release()` clears it when `staged` reaches zero and `bump` stamps it
+    again on the way back, which would hide the staleness `staged_stale` exists to catch.
+    Restored VERBATIM, including a `None`. `live_as_of` is put back only where `live` was given
+    back, because `set` dates it now. Nothing else moves it, so a reading taken after the
+    correction keeps its time.
     """
     if not released:
         return
@@ -9638,7 +9635,8 @@ def _give_back_listing(
             entry.bump(stage, count)
     if stamps is not None:
         entry.staged_at = stamps.get("staged_at")
-        entry.live_as_of = stamps.get("live_as_of")
+        if released.get(master.LIVE):
+            entry.live_as_of = stamps.get("live_as_of")
 
 
 def _give_back_unsold(

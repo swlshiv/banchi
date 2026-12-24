@@ -958,8 +958,8 @@ class Ledger:
         exactly the orders that would NOT be unchanged, but a hand-built list or a race with
         a concurrent fetch can still repeat one, and a repeat must cost nothing.
 
-        A NAME WRITE DOES NOT STAMP `changed_at`: that is when an order was read, and the live
-        check compares a reading with it (`latest_ingest`). A name is not an order read.
+        A NAME WRITE DOES NOT STAMP `changed_at`: that is when an order was read, and a name is
+        not an order read.
         """
         return self._name_field(source, number, "buyer", buyer)
 
@@ -1576,6 +1576,8 @@ class Ledger:
         stood-down line owes nothing, and a pulled copy is already sold (`outstanding` counts it
         off), so no copy is counted twice."""
         wanted = str(sku).strip()
+        # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each open order costs a statement.
+        list(self.fulfilment)
         return sum(
             self.outstanding(key, wanted)
             for key, record in self.orders.items()
@@ -1603,6 +1605,8 @@ class Ledger:
         wanted = str(sku).strip()
         owing: List[Tuple[OrderRecord, Optional[datetime], int]] = []
         filled = 0
+        # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each order costs a statement.
+        list(self.fulfilment)
         for key, record in self.orders.items():
             if is_canceled_status(record.status) or record.line_for(wanted) is None:
                 continue
@@ -1641,12 +1645,6 @@ class Ledger:
             for line in record.lines
             if self.outstanding(key, line.sku) > 0 and not self.recorded(key, line.sku).closed
         }
-
-    def latest_ingest(self) -> Optional[str]:
-        """When the newest order the feed taught this ledger was added or changed, or None for
-        an empty ledger. Only an order read moves it. A sync that learns nothing stamps nothing,
-        so this can read older than `last_sync`."""
-        return max((record.changed_at for record in self.orders.values() if record.changed_at), default=None)
 
     def last_sync(self) -> Optional[str]:
         """When the last complete order sync ended, one that brought nothing new included, or
