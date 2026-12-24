@@ -816,7 +816,7 @@ function wordsSeen(key: string): boolean {
     const box = words.getBoundingClientRect()
     return (
       box.top >= top &&
-      box.bottom <= window.innerHeight &&
+      box.bottom <= window.innerHeight - 300 &&
       floats.every(
         (over) => box.bottom <= over.top || box.top >= over.bottom || box.right <= over.left || box.left >= over.right,
       )
