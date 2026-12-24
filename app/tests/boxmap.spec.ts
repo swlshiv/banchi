@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { BoxRecord, SectionDetail, SectionMoveBatchResult } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { settleMotion } from './motionSettled'
+import { afterPaint, settleMotion } from './motionSettled'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 
@@ -163,6 +163,33 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   await undo.click()
   await expect(page.getByRole('alert')).toBeVisible()
   expect(await box()).toEqual(before)
+})
+
+test('a failed map Undo says the map is current only after the re-read', async ({ page }) => {
+  await openShelf(page)
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const undo = page.getByRole('button', { name: /Undo/ })
+  await expect(undo).toBeVisible()
+
+  await page.route(/\/boxes\/sections\/undo$/, (route) =>
+    route.fulfill({ status: 500, json: { error: { code: 'server_error', message: 'The server failed.' } } }),
+  )
+  let release = (): void => {}
+  const held = new Promise<void>((done) => (release = done))
+  let asked = 0
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    asked += 1
+    await held
+    await route.fallback()
+  })
+  await undo.click()
+  await expect.poll(() => asked, 'the map reads the boxes again').toBeGreaterThan(0)
+  await afterPaint(page)
+  await expect(page.getByRole('alert'), 'no answer is drawn while the re-read is out').toHaveCount(0)
+
+  release()
+  await expect(page.getByRole('alert')).toContainText('The map shows what the store holds now.')
 })
 
 test('a refused Confirm answers inside the viewport, even when the map is taller than the screen', async ({ page }) => {
