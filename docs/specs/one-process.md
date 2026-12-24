@@ -199,10 +199,10 @@ things keyed by origin in Chrome reset once:
 
 - **The camera grant.** D108 measured that the grant lives in the profile's content settings,
   keyed by origin. The first open at the capture port prompts again. It is one press.
-- **Every `localStorage` key** (D27), ten in all: `banchi.capture.deviceId`, `banchi.capture.rotation`,
+- **Every `localStorage` key** (D27), eleven in all: `banchi.capture.deviceId`, `banchi.capture.rotation`,
   `banchi.theme`, `banchi.rail`, `banchi.orders.fetch-filter`, `banchi.orders.last-check`,
-  `banchi.inventory.hide-sold`, `banchi.box-recency`, `banchi.capture.setup` and
-  `banchi.capture.sections`. All ten reset once. The rig re-picks its camera and rotation. The theme
+  `banchi.inventory.hide-sold`, `banchi.box-recency`, `banchi.capture.setup`, `banchi.capture.sections`
+  and `banchi.shipping.saved-orders`. All eleven reset once. The rig re-picks its camera and rotation. The theme
   and the rail return to their defaults. There is no migration, because a fallback across origins
   is impossible.
 

@@ -237,6 +237,8 @@ const RECORDED = {
     'getHoldingsValue',
     // The capture strip's sitting, read back off the store (undo.md UN-2).
     'getCaptureSitting',
+    // The held shipping export's import file, fetched by its Download press.
+    'fetchShippingFile',
     // `#/revenue`'s thumbnail lookup (D298): the first on-hand,
     // photographed copy of each named SKU. A plain read, called on arrival like
     // `getHoldingsValue` above rather than gated behind a press.
@@ -360,6 +362,8 @@ const RECORDED = {
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.
     'cardAim',
+    // The sentence for what "This card is still here" did to its order, off the server's answer. A string, no request.
+    'stillHereOrderNote',
   ],
 }
 

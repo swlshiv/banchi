@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { THEMES } from '../src/deviceMemory'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
+import { attrsFor } from './themeAttrs'
 
 sealEveryTest({ store: true, cards: 4 })
 
@@ -17,10 +18,6 @@ test.beforeEach(async ({ page }) => {
 
 /* THEMES is the one list; this spec reads it and keeps no copy of its own. */
 const ORDER = THEMES.map((t) => t.id)
-const attrsFor = (id: string) => {
-  const entry = THEMES.find((t) => t.id === id)
-  return { theme: id === 'light' ? null : 'dark', palette: entry && 'palette' in entry ? entry.palette : null }
-}
 
 test('the pre-paint script in index.html lists exactly the ids in THEMES', () => {
   const html = readFileSync(fileURLToPath(new URL('../index.html', import.meta.url)), 'utf8')

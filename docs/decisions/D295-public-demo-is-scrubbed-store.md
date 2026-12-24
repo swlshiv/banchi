@@ -9,6 +9,7 @@
 - The mirror refreshes on demand (`make demo-mirror`), and weekly once the hold on the weekly job lifts (`docs/notes/demo-mirror-frozen.md`).
 - When the recorded wire digest differs from the tree's, the workflow holds the last good demo and publishes nothing.
 - The mechanism is option 1, below.
+- No code card's code goes out, and no code card's photograph. A code is redeemed by whoever reads it, and the page is public.
 - A CI check on every name and address costs more than it protects. So there is NO CI scrub check. The build itself blanks every address. It ends with one plain assert.
 
 **The mechanism (the owner's "option 1").** A `make` target builds the scrubbed mirror
@@ -38,6 +39,9 @@ output — the recorded bundle and the QR-cleared photographs — is committed, 
     QR-checked at full resolution before it is cropped, because a live code card is a
     bearer instrument (D70). A QR refusal is dropped silently rather than published,
     exactly as `demo-photos.py` and `demo-extra-real.py` already do.
+  - **Code cards.** Their photographs, numbers and read numbers are left out, with their paid
+    answers and queue entries. A code in a copied run record, side file or history line is blanked,
+    and the code lists are removed.
 - `record()` runs the ordinary `demo-record.py`, in a new `--offline` mode. The server's
   own socket `connect` is patched before its first import to refuse anything not
   loopback. A mirror holds every SKU the owner ever stocked. `#/product`'s history route
@@ -48,8 +52,9 @@ output — the recorded bundle and the QR-cleared photographs — is committed, 
   invented demo already follows for price histories.
 - `assert_scrubbed()` is THE ONE CHECK, per the owner's ruling above. Every
   address-shaped field in the recorded bundle, and Address1, Address2, City, State and
-  PostalCode in the shipping export, must be blank. It checks no name. It never prints a
-  bad value: a failure here may be a real person's address.
+  PostalCode in the shipping export, must be blank. The bundle must hold none of the snapshot's
+  code values, and nothing in the printed code layout (`scripts/githooks/code_layout.py`). It
+  checks no name. It never prints a bad value: a failure here may be a real address or a live code.
 - `commit_output()` copies the built bundle and photographs into the tracked
   `demo-assets/mirror/`. It refuses if the photographs are over the 512 MB cap.
 - `--install` is CI's only mode. It copies the committed `demo-assets/mirror/` into

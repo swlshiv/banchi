@@ -216,6 +216,30 @@ def test_near_duplicate_name():
         "a same-name near-miss in a DIFFERENT set is never flagged",
     )
 
+    def flagged(*names):
+        """{name: detail} for the flags over `names`, all in one set."""
+        return {names[int(f.key)]: f.detail for f in flag_near_duplicate_names(
+            [CardRecord(key=str(n), name=name, set_name="Origins") for n, name in enumerate(names)])}
+
+    for what, pair in (("case", ("Sword at the Ready", "Sword At The Ready")),
+                       ("punctuation", ("Kai'Sa, Survivor", "KaiSa Survivor"))):
+        got = flagged(*pair)
+        ok(not got, f"two names that differ only in {what} are not near duplicates", str(got))
+    got = flagged("Charizard ex", "Charizard")
+    ok(not got, "a name that is the start of the other is not counted", str(got))
+    # Unlike names that only a score with punctuation or spacing stripped lifts over the cutoff.
+    for what, pair in (("a short title beside another champion's full name", ("Vex, Gloomist", "Gloomist")),
+                       ("two unlike names", ("Zaun Punk", "Zagen, Punk"))):
+        got = flagged(*pair)
+        ok(not got, f"{what} are not near duplicates", str(got))
+    got = flagged("KAI'SA, SURVIVOR", "Kai'Sa Survivour")
+    ok(len(got) == 2, "control: a misread letter is still flagged when the case differs too",
+       str(got))
+    got = flagged("Shadow Strike", "Shadow-Strike", "Shadbow Strlke")
+    detail = got.get("Shadow Strike", "")
+    ok("Shadbow Strlke" in detail and "Shadow-Strike" not in detail,
+       "a punctuation twin does not hide the misread beside it", detail or "not flagged")
+
 
 def test_near_duplicate_name_measured_case():
     print("class 4 — the doc's own resolved-fine case is flagged too, honestly")
@@ -322,18 +346,23 @@ def bind(snapshot, key: str, sku: str, bound_by: str) -> None:
         expected_product_line=entry["product_line"])
 
 
-def listed_under(lines: List[str], label: str) -> List[str]:
-    """The first word of each line indented under the line that holds `label`."""
+def block_under(lines: List[str], label: str) -> List[str]:
+    """The line that holds `label`, then each line indented under it."""
     for at, line in enumerate(lines):
         if label in line:
             depth = len(line) - len(line.lstrip())
-            names = []
+            block = [line]
             for below in lines[at + 1:]:
                 if not below.strip() or len(below) - len(below.lstrip()) <= depth:
                     break
-                names.append(below.split()[0].rstrip(":,"))
-            return names
+                block.append(below)
+            return block
     return []
+
+
+def listed_under(lines: List[str], label: str) -> List[str]:
+    """The first word of each line indented under the line that holds `label`."""
+    return [line.split()[0].rstrip(":,") for line in block_under(lines, label)[1:]]
 
 
 def verdict_line(lines: List[str]) -> str:
@@ -489,6 +518,9 @@ def a_game_mismatch_stops_only_its_own_card() -> None:
     ok(keys["mismatched"] in named, "the mismatched card is named",
        f"{keys['mismatched']} not in {named}")
     ok(code == 1, "and the run fails", f"exit {code}")
+    advice = " ".join(line.strip() for line in block_under(lines, "game disagrees with its SKU"))
+    ok("game" in advice.lower() and "listing" in advice.lower(),
+       "the report names both ways on, the card's game or its listing", advice)
 
 
 def a_mismatched_card_is_left_as_it_is() -> None:
@@ -534,6 +566,167 @@ def a_mismatched_card_is_left_as_it_is() -> None:
         ok(not changed, f"{state}: the card is unchanged, its read included", str(changed))
         ok(entry_after is None, f"{state}: and no review entry is opened",
            str(getattr(entry_after, "reason", entry_after)))
+
+    a_departed_mismatch_does_not_fail_the_run()
+    a_wrong_game_is_not_also_counted_as_drift()
+    a_departed_held_card_is_left_alone()
+    a_card_changed_after_the_preview_is_not_written()
+
+
+def a_departed_mismatch_does_not_fail_the_run() -> None:
+    print("cards identity — a card that has left, with the wrong game, does not fail the run")
+    from store import master
+    from store.session import Store
+
+    skus = {f"CR-{n}": (f"Listed Card {n}", f"R0{n}", "Vendetta") for n in range(1, 3)}
+    for state in (master.SOLD, master.RETIRED):
+        fresh_home()
+        keys = seed_read_cards(skus, [("good", "CR-1", "Listed Card 1"),
+                                      ("gone", "CR-2", "Listed Card 2")])
+        with Store().write() as snapshot:
+            for seed, sku in (("good", "CR-1"), ("gone", "CR-2")):
+                bind(snapshot, keys[seed], sku, "confirm")
+            card = snapshot.inventory.cards[keys["gone"]]
+            card.state, card.game = state, "pokemon"
+        before = asdict(Store().read().inventory.cards[keys["gone"]])
+        for write in (False, True):
+            press_name = "the press" if write else "the preview"
+            code, lines, raised = press(write=write)
+            ok(code == 0 and "fail" not in verdict_line(lines),
+               f"{state}: {press_name} does not fail for it",
+               f"exit {code}, verdict {verdict_line(lines)!r} {raised}")
+            ok(any(keys["gone"] in line for line in lines),
+               f"{state}: {press_name} still names it", keys["gone"])
+        ok(asdict(Store().read().inventory.cards[keys["gone"]]) == before,
+           f"{state}: and the card is unchanged")
+
+
+def a_wrong_game_is_not_also_counted_as_drift() -> None:
+    print("cards identity — a card whose game alone is wrong is not also counted as drifted")
+    fresh_home()
+    from store.session import Store
+
+    # A number with a slash is what the two games store differently.
+    skus = {f"CR-{n}": (f"Listed Card {n}", f"00{n}/298", "Vendetta") for n in range(1, 3)}
+    keys = seed_read_cards(skus, [("game", "CR-1", "Listed Card 1"),
+                                  ("drift", "CR-2", "Listed Card 2")])
+    with Store().write() as snapshot:
+        for seed, sku in (("game", "CR-1"), ("drift", "CR-2")):
+            bind(snapshot, keys[seed], sku, "confirm")
+        snapshot.inventory.cards[keys["game"]].game = "pokemon"
+        snapshot.skus.fold("CR-2", sku_row("Renamed Card", "002/298", "Vendetta", stamp=2))
+
+    _code, lines = run_cards("identity", write=False)
+    mismatched = listed_under(lines, "game disagrees with its SKU")
+    drifted = listed_under(lines, "identity drift")
+    ok(keys["game"] in mismatched, "the card is named for its game", str(mismatched))
+    ok(keys["game"] not in drifted, "and is not also counted as drifted", str(drifted))
+    ok(keys["drift"] in drifted,
+       "control: a card with the right game and a changed row is still drifted", str(drifted))
+
+
+def a_departed_held_card_is_left_alone() -> None:
+    print("cards identity --write — a held card that has left is never bound, and is listed apart")
+    fresh_home()
+    from store import master
+    from store.session import Store
+
+    # A "-disputed" card's read still disputes its listing at the second press, so it stays in
+    # a held class. The others' reads agree by then, so they land in a deriving class.
+    states = {"retired": master.RETIRED, "sold": master.SOLD, "on-hand": None,
+              "sold-disputed": master.SOLD, "on-hand-disputed": None}
+    skus = {f"CR-{n}": (f"Listed Card {n}", f"R0{n}", "Vendetta") for n in range(1, 6)}
+    keys = seed_read_cards(skus, [(seed, f"CR-{n}", "Entirely Different")
+                                  for n, seed in enumerate(states, start=1)])
+    run_cards("identity", write=True)
+    cards = Store().read().inventory.cards
+    held = [seed for seed in states if cards[keys[seed]].identity_source == master.IDENTITY_READ]
+    ok(len(held) == len(states), "the first press holds all five, so the case can fail", str(held))
+
+    with Store().write() as snapshot:
+        for n, (seed, state) in enumerate(states.items(), start=1):
+            card = snapshot.inventory.cards[keys[seed]]
+            if not seed.endswith("-disputed"):
+                card.read_name = f"Listed Card {n}"  # a later read agrees with the listing
+            if state:
+                card.state = state
+
+    departed = ("retired", "sold", "sold-disputed")
+    before = {seed: asdict(Store().read().inventory.cards[keys[seed]]) for seed in states}
+    _code, lines = run_cards("identity", write=True)
+    after = {seed: asdict(Store().read().inventory.cards[keys[seed]]) for seed in states}
+    for seed in departed:
+        changed = {field: (value, after[seed][field])
+                   for field, value in before[seed].items() if after[seed][field] != value}
+        ok(not changed, f"{seed}: the press leaves the card as it was", str(changed))
+    ok(after["on-hand"]["identity_source"] == master.IDENTITY_SKU,
+       "control: the held card still on hand, whose read now agrees, is bound",
+       str(after["on-hand"]["identity_source"]))
+
+    left = listed_under(lines, "HELD CARDS THAT HAVE LEFT")
+    still_held = listed_under(lines, "HELD CARDS:")
+    want = sorted(keys[seed] for seed in departed)
+    ok(sorted(left) == want,
+       "every held card that has left is listed as left, in a held class too", f"{left} != {want}")
+    ok(not set(still_held) & set(want),
+       "and none of them is listed again with the cards still held", str(still_held))
+    ok(keys["on-hand-disputed"] in still_held,
+       "control: a held card still on hand stays with the cards still held", str(still_held))
+    summary = [line.strip() for line in lines if " derive, " in line]
+    wanted = "1 derive, 1 held (1 identified, 0 sold), 3 held and left"
+    ok(summary == [wanted], "the summary counts every card that left apart",
+       f"{summary}, wanted {wanted!r}")
+
+
+def a_card_changed_after_the_preview_is_not_written() -> None:
+    print("cards identity --write — a card confirmed or re-read after the preview is left alone")
+    from unittest import mock
+
+    from pipeline import identity_binding
+    from server import capture_server
+    from store import master
+    from store.session import Store
+
+    def confirm(key):
+        card = Store().read().inventory.cards[key]
+        capture_server.do_confirm_identity(card.box, card.index, {"cid": card.cid})
+
+    def reread(key):
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[key].read_name = "Entirely Different"
+
+    skus = {f"CR-{n}": (f"Listed Card {n}", f"R0{n}", "Vendetta") for n in range(1, 3)}
+    # (what happens in between, the read the preview plans from)
+    for what, act, read in (("confirmed", confirm, "Entirely Different"),
+                            ("re-read", reread, "Listed Card 1")):
+        fresh_home()
+        keys = seed_read_cards(skus, [("changed", "CR-1", read), ("still", "CR-2", read.replace(
+            "Listed Card 1", "Listed Card 2"))])
+        real = identity_binding.plan_migration
+        seen: List[dict] = []
+
+        def plan_then_act(*args, act=act, key=keys["changed"], seen=seen, real=real):
+            plan = real(*args)
+            if not seen:
+                act(key)
+                seen.append(asdict(Store().read().inventory.cards[key]))
+            return plan
+
+        with mock.patch.object(identity_binding, "plan_migration", plan_then_act):
+            _code, _lines, raised = press(write=True)
+        ok(bool(seen) and not raised, f"{what}: the change lands between preview and write", raised)
+        store = Store().read()
+        card = asdict(store.inventory.cards[keys["changed"]])
+        changed = {field: (value, card[field])
+                   for field, value in (seen[0] if seen else {}).items() if card[field] != value}
+        ok(not changed, f"{what}: the press leaves the card as the change left it", str(changed))
+        ok(keys["changed"] not in store.review.entries,
+           f"{what}: and opens no question about it")
+        still = store.inventory.cards[keys["still"]]
+        want = master.IDENTITY_READ if what == "confirmed" else master.IDENTITY_SKU
+        ok(still.identity_source == want,
+           f"{what} control: the card nobody touched is written as planned",
+           str(still.identity_source))
 
 
 def second_write_keeps_what_a_person_said() -> None:

@@ -332,8 +332,8 @@ export function isFinalUndoRefusal(failure: Failure): boolean {
 /** The codes a second press can clear: nothing answered, or the store was mid-write. */
 const RETRY_CODES: ReadonlySet<string> = new Set(['unreachable', 'bad_response', 'store_busy'])
 
-/** ONE RULE FOR "THE SERVER BROKE": a 5xx. `failureKind` and `failureTone` both read it. */
-const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
+/** ONE RULE FOR "THE SERVER BROKE": a 5xx. */
+export const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
 
 /** DID THE WRITE GET NO ANSWER (a 5xx, a lost connection, a body that did not parse)? Such a write may still have
  *  committed, because the server can fail after it writes. A 4xx is the server's "no": it wrote nothing. */
@@ -1008,8 +1008,8 @@ export function writeMark(): number | null {
 }
 
 /** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
- *  is never shared, since two of them to one path may carry two bodies. */
-function request(path: string, init?: RequestInit, reads = false): Promise<unknown> {
+ *  is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
+function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
   if (method !== 'GET' && reads) return send(path, init)
@@ -1036,7 +1036,7 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
     return held.promise
   }
   const open: OpenRead = { controller: new AbortController(), scopes: new Set([path === '/status' ? SHELL_SCOPE : owner()]), promise: Promise.resolve() }
-  open.promise = send(path, { ...init, signal: open.controller.signal }).finally(() => {
+  open.promise = send(path, { ...init, signal: open.controller.signal }, asFile).finally(() => {
     allReads.delete(open)
     if (openReads.get(path) === open) openReads.delete(path)
   })
@@ -1045,7 +1045,8 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
   return open.promise
 }
 
-async function send(path: string, init?: RequestInit): Promise<unknown> {
+/** `asFile`: a good answer is a file, handed back as a `Blob`. A refusal is read as any other is. */
+async function send(path: string, init?: RequestInit, asFile = false): Promise<unknown> {
   /* THE ONE SEAM. Every client function in this module funnels through here, so this branch
    * is the whole of what makes a published demo possible — no screen, no hook and no kit
    * component knows which of the two it is talking to. Folded away entirely when DEMO is
@@ -1127,6 +1128,7 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
 
   let text: string
   try {
+    if (asFile && response.ok) return await response.blob()
     text = await response.text()
   } catch {
     if (init?.signal?.aborted === true) throw new DOMException('The read was dropped.', 'AbortError')
@@ -1247,6 +1249,9 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `skus` MAY NOT BE EMPTY — the route refuses `skus_required` on one, so callers gate on a
  *  non-empty set themselves rather than round-tripping to learn that.
  *
+ *  `captures` NAMES SOLD CARDS TO ANSWER TOO, by capture id: the copies pulled for a canceled order,
+ *  which `Orders.tsx` lists to put back. Every other sold card stays left out.
+ *
  *  WRITE-SHAPED BUT WRITES NOTHING: a POST because the SKU list is too big for a query
  *  string, exactly `fetchOrders`'s own reason. `do_inventory_copies` opens `Store().read()`,
  *  never `Store().write()` — no `screen-freshness.mjs` re-read or invalidation is owed.
@@ -1257,11 +1262,12 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `Record<string, Listing>` shape `#/inventory` already threads into `CardDetailsSection`. */
 export async function getInventoryCopies(
   skus: readonly string[],
+  captures: readonly string[] = [],
 ): Promise<Pick<Inventory, 'cards' | 'listings'>> {
   return (await request('/inventory/copies', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ skus }),
+    body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
   })) as Pick<Inventory, 'cards' | 'listings'>
 }
 
@@ -1870,6 +1876,13 @@ export function undoSale(at: CardAim): Promise<SaleResult> {
  */
 export function saleStillHere(at: CardAim): Promise<SaleResult> {
   return sale(at, true, true)
+}
+
+/** What `saleStillHere` did to the order, as the sentence that follows "is back in stock": the server's own
+ *  answer (`order_effect`), never a guess. Empty for a card no order held. */
+export function stillHereOrderNote(effect: SaleResult['order_effect']): string {
+  if (effect === 'filled_by_hand') return ' The order it was pulled for is now marked filled by hand.'
+  return effect === 'released' ? ' The order it was pulled for no longer counts it.' : ''
 }
 
 // ---------------------------------------------------------------------------- retire, both ways
@@ -4369,6 +4382,10 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
   })) as IngestResult
 }
 
+/** The most orders one `fetchOrders` call details: a copy of `server/order_transport.py` `MAX_ORDERS`, which no
+ *  reply carries. The screen names it where more are left than one call takes. */
+export const ORDER_FETCH_CAP = 100
+
 /**
  * Ask TCGplayer for this account's own orders, instead of pasting them (D69).
  *
@@ -4769,15 +4786,26 @@ export async function readShippingExport(upload: CsvUpload): Promise<ShippingBat
 /**
  * Where a batch's import CSV can be downloaded — the file that goes into Pirate Ship.
  *
- * A URL RATHER THAN A FETCH, because the browser's own download is what the operator wants.
- * The same idiom as `runFileUrl` above and for the same argument: a CSV in a text area is
- * not a file anybody can import.
+ * The link's address, the same idiom as `runFileUrl` above. The press on it goes through
+ * `fetchShippingFile`.
  *
- * The server answers it to the Mac only. A browser shows nothing for a refused download, so a
- * screen offers this link only where `file.downloads_here` is not false.
+ * The server answers it to the Mac only, so a screen offers this link only where
+ * `file.downloads_here` is not false.
  */
 export function shippingFileUrl(batch: string, file: string): string {
-  return `${base}/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+  return `${base}${shippingFilePath(batch, file)}`
+}
+
+function shippingFilePath(batch: string, file: string): string {
+  return `/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+}
+
+/**
+ * The same file as bytes, for the Download press. A browser shows nothing for a download the
+ * server refused, so the press fetches it and a refusal is thrown with its code.
+ */
+export async function fetchShippingFile(batch: string, file: string): Promise<Blob> {
+  return (await request(shippingFilePath(batch, file), NO_CACHE, false, true)) as Blob
 }
 
 /**
@@ -4859,9 +4887,9 @@ export async function getSession(): Promise<SessionStatus> {
 
 /**
  * Take the TCGplayer sign-in from Chrome on the Mac, or from a header copied on the Mac, and save it.
- * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; two signed-in
- * profiles list their names in `data.profiles`. No client timeout: the Mac's Keychain may be waiting
- * for a person.
+ * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; a choice of
+ * profile lists them in `data.profiles` (`SessionProfile`), and `profile` sends one's folder back.
+ * No client timeout: the Mac's Keychain may be waiting for a person.
  */
 export async function saveSession(source: 'chrome' | 'clipboard', profile?: string): Promise<SessionSaved> {
   return (await request('/session/save', {
