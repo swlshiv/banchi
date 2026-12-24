@@ -1310,7 +1310,7 @@ test('the shelf sits in its own row, so the totals and bars leave no empty band 
   expect(tallest).toBeGreaterThan(80)
 })
 
-test('only leading low-coverage readings are trimmed, so a later thin reading stays on the line (fix round)', async ({ page }) => {
+test('only leading and trailing partial readings are trimmed, so a thin reading between them stays on the line', async ({ page }) => {
   await stub(page, generalOrders())
   await stubShelf(page, {
     totals: [
@@ -1318,12 +1318,14 @@ test('only leading low-coverage readings are trimmed, so a later thin reading st
       { start: '2026-08-22', value: '100.00', priced_names: 9, unpriced_names: 1, gap_before: false },
       { start: '2026-08-23', value: '50.00', priced_names: 4, unpriced_names: 6, gap_before: false },
       { start: '2026-08-24', value: '110.00', priced_names: 9, unpriced_names: 1, gap_before: false },
+      { start: '2026-08-25', value: '20.00', priced_names: 3, unpriced_names: 7, gap_before: false },
     ],
   })
   await open(page, '?period=all')
   const points = await page.locator('.revenue-spark polyline').getAttribute('points')
   expect(points?.trim().split(/\s+/)).toHaveLength(3)
-  await expect(page.locator('.revenue-shelf')).toContainText(/1 early reading left off because too few of your cards had prices/)
+  await expect(page.locator('.revenue-shelf')).toContainText('1 early and 1 recent readings left off because too few of your cards had prices.')
+  await expect(page.locator('.revenue-shelf'), 'a line that stops short names its last day').toContainText('Daily, 3 days ending Aug 24, 2026')
   await expect(page.locator('.revenue-shelf')).toContainText('9 of 10 priced')
 })
 
@@ -1581,6 +1583,15 @@ test('the Breakdown\'s Normal figure leaves out what the view hides', async ({ p
   await open(page, '?period=all')
   const normal = page.locator('.revenue-mix-legend > span', { hasText: 'Normal' })
   await expect(normal, 'Singles: the plain single alone').toContainText('$5.00')
+
+  await open(page, '?period=all&view=all')
+  await expect(normal, 'All: the sealed $100.00 is not Normal').toContainText('$5.00')
+  await expect(page.locator('.revenue-mix-split'), 'and the bar says the same').toHaveAttribute('aria-label', 'Foil $10.00, normal $5.00')
+
+  await open(page, '?period=all&view=sealed')
+  await expect(page.locator('.revenue-mix'), 'Sealed: the tile is drawn').toContainText('Sealed')
+  await expect(page.locator('.revenue-mix-split'), 'with no finish split').toHaveCount(0)
+  await expect(page.locator('.revenue-mix-legend'), 'and no finish legend').toHaveCount(0)
 })
 
 test('a sale with no recorded finish has its own share, never Normal', async ({ page }) => {

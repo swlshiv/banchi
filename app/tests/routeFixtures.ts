@@ -789,7 +789,15 @@ export async function priceScale(chart: Locator): Promise<(price: number) => num
 /** Every vertex of the market line, in the chart's own units. */
 export async function marketVertices(chart: Locator): Promise<{ x: number; y: number }[]> {
   const runs = await chart.locator('polyline.producthistory-market-line').evaluateAll((els) => els.map((el) => el.getAttribute('points') ?? ''))
-  return runs.flatMap((run) => run.trim().split(/\s+/).map((pair) => ({ x: Number(pair.split(',')[0]), y: Number(pair.split(',')[1]) })))
+  return runs.flatMap((run) =>
+    run
+      .trim()
+      .split(/\s+/)
+      .map((pair) => {
+        const [x, y] = (pair.match(/[^,]+/g) ?? []).map(Number)
+        return { x: x!, y: y! }
+      }),
+  )
 }
 
 /** THE FLOATING PRICE-HISTORY CARD'S TWO READS, which every price-field focus on `#/pricing` opens on first use:

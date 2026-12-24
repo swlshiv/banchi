@@ -991,7 +991,8 @@ function quarterOf(days: readonly string[]): ProductHistoryPayload {
   }
 }
 
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string) {
+/** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`). */
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string, marketNow: string | null = null) {
   await page.clock.setFixedTime(ON)
   await setViewport(page, SIZES[0])
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
@@ -1000,7 +1001,7 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
       contentType: 'application/json',
       body: JSON.stringify({
         sku: 'GALLERY-1', name: 'Gardevoir ex', at: Date.parse(readingAt) / 1000, through: null,
-        prices: { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null }, shelf: null, days: [], facts: {},
+        prices: { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null }, market_now: marketNow, shelf: null, days: [], facts: {},
       }),
     }),
   )
@@ -1012,12 +1013,13 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
 const marketFact = (page: Page) => card(page).locator('.hfloat-facts div', { hasText: /^Market/ }).locator('dd')
 
 test('the Market figure is the reading when it is newer than the archive', async ({ page }) => {
-  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z')
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z', '2.72')
   await expect(marketFact(page)).toContainText('$2.72')
 })
 
 test('the Market figure is the archive when it is newer than the reading', async ({ page }) => {
-  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-08-01T12:00:00Z')
+  // The history ends at $12.00 and the reading is $2.72, so only `market_now` can say $11.00.
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29', '2026-09-01']), '2026-08-01T12:00:00Z', '11.00')
   await expect(marketFact(page)).toContainText('$11.00')
 })
 
