@@ -562,8 +562,9 @@ function writeUrlState(state: UrlState): void {
   if (window.location.hash !== next) window.history.replaceState(null, '', next)
 }
 
-/** The share of the card's height that sits at the window's middle (`kit` `cropStyle`). The podium's window
- *  and a board thumbnail's both have the card's own shape, so the card's middle shows all of it. */
+/** The share of the card's height that sits at the window's middle (`kit` `cropStyle`). A board thumbnail's window
+ *  has the card's own shape, and so has the podium's from 640 px up, so the card's middle shows all of it. Narrower,
+ *  the podium's window is taller than the card, and the rest of the photograph shows above and below it alike. */
 const CARD_FOCUS = 0.5
 
 /** A printing's thumbnail: `photos[sku]` when the lookup answered, cropped to the card the
