@@ -5295,6 +5295,10 @@ def check_queue_refresh_command(checks: Checks) -> None:
     Six open entries, four kinds: three refresh in place, one the catalogue settles (it
     leaves on `--write`), one sold card (skipped by name, kept) and one with no reading
     recorded (skipped, kept). Six open before, five after, and the one that goes is named.
+
+    THE PRICES FILE COMES WITH THE BIND (`cmd_prices.start_new_store_prices_file`,
+    `cmd_prices.lost_prices`): a write in a new store leaves one, and a store that has lost its
+    own keeps every card in Review.
     """
     from types import SimpleNamespace
 
@@ -5325,6 +5329,8 @@ def check_queue_refresh_command(checks: Checks) -> None:
         for _ in READINGS:
             capture_server.do_capture(capture_payload(1))
         export = write_export(home / "command-export.csv")
+        # The sold card below holds a SKU, so this store has priced before and keeps its file.
+        corpus.Corpus().write()
 
         with Store().write() as snapshot:
             for index, reading in READINGS.items():
@@ -5460,6 +5466,81 @@ def check_queue_refresh_command(checks: Checks) -> None:
             "and the open entries after it are the same five",
         )
 
+    # ------------------------------------------------- the typed prices go with the bind
+    for lost in (False, True):
+        with isolated_home() as home:
+            for _ in range(4):
+                capture_server.do_capture(capture_payload(1))
+            export = write_export(home / "prices-export.csv")
+            with Store().write() as snapshot:
+                for key, name, number in (
+                    ("1/1", "Articuno", "161"),
+                    ("1/2", "Articuno", "161"),
+                    ("1/3", "Dunsparce", "120"),
+                ):
+                    snapshot.inventory.record_identification(
+                        key, name=name, number=number, printed_total="159", confidence="high",
+                    )
+                    snapshot.review.upsert(entry(1, int(key.split("/")[1])))
+                if lost:  # a card with a product and no file: this store has lost its typed prices
+                    _bind(snapshot, "1/4", DUNSPARCE_SKU, condition="Near Mint")
+            checks.ok(not files.prices_path().is_file(), "(precondition) the store holds no prices.json")
+
+            def refresh(write: bool, export=export):
+                lines: list = []
+                code = cmd_queue.run(
+                    SimpleNamespace(queue_command="refresh", export=[str(export)], write=write),
+                    lines.append,
+                )
+                return code, "\n".join(lines)
+
+            def held() -> tuple:
+                snap = Store().read()
+                return (
+                    sorted(e.position for e in snap.review.open_entries),
+                    [snap.inventory.cards[key].sku for key in ("1/1", "1/2")],
+                )
+
+            if not lost:
+                code, _ = refresh(write=True)
+                checks.equal(
+                    (code, held()),
+                    (0, (["1/3"], [ARTICUNO_SKU, ARTICUNO_SKU])),
+                    "control, a new store: the two settled cards leave Review with their product",
+                )
+                checks.ok(
+                    files.prices_path().is_file(),
+                    "a new store's first Re-Check write leaves a prices.json, so a later join "
+                    "does not call it lost",
+                )
+                continue
+
+            for write in (False, True):
+                press = "--write" if write else "the preview"
+                code, said = refresh(write=write)
+                checks.ok(
+                    "prices.json" in said and "prices defaults" in said,
+                    f"{press} over a lost prices.json says the file is missing and the way out",
+                    said[-700:],
+                )
+                checks.ok(
+                    "leaves Review with its product" not in said and "leave the queue" not in said,
+                    f"{press} over a lost prices.json never says that a card leaves Review",
+                    said[-700:],
+                )
+                if write:
+                    checks.ok(code != 0, "the refused write exits non-zero, so no screen reads it as done", f"exit {code}")
+                    checks.ok(
+                        any(re.search(r"\b2\b", line) for line in said.splitlines()),
+                        "and it says how many cards could be settled",
+                        said[-700:],
+                    )
+            checks.equal(
+                held(),
+                (["1/1", "1/2", "1/3"], [None, None]),
+                "over a lost prices.json every card stays in Review and gets no product",
+            )
+            checks.ok(not files.prices_path().is_file(), "and no default prices.json is written over the lost one")
 
 CHECKS = (
     check_undo,
