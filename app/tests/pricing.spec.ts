@@ -2928,7 +2928,7 @@ test('finding #6 (the delta review round) — focusing an ALREADY-WRITTEN cut-of
     skus: [sku({ sku: '1', bucket: 'sub_threshold', snap: { market: '0.12', direct_low: null, low: '0.10', low_with_shipping: '1.10', now: null } })],
     decisions: { rule: 'match', basis: 'market', threshold: '0.49', sub_threshold: { flat: '0.49' }, overrides: {} },
   })
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const cut = page.getByLabel('Floor', { exact: true })
   await expect(cut).toHaveValue('0.49')
 
@@ -3574,7 +3574,7 @@ test('a preset writes the rule and the basis, which is what the pipeline reads',
 }) => {
   const wire = await open(page)
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: 'Market −5%' }).click()
   await expect.poll(() => wire.filter((row) => row.method === 'PUT').length).toBeGreaterThan(0)
 
@@ -3635,7 +3635,7 @@ for (const scope of ['store', 'run'] as const) test(`a rule pressed after a ${sc
 
   await answerSavedCorpus(page, wire)
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
   if (scope === 'run') await sheet.getByRole('button', { name: 'Give this run its own floor' }).click()
   const cut = sheet.getByLabel(scope === 'store' ? 'Floor' : 'Floor for this batch', { exact: true })
@@ -3716,7 +3716,7 @@ test('the chip says which rule is live, and it is derived rather than remembered
 }) => {
   await open(page)
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const match = page.getByRole('button', { name: 'Match market, in force' })
   const under = page.getByRole('button', { name: 'Market −5%' })
 
@@ -3739,7 +3739,7 @@ test('a hand-typed rule lights no chip rather than a stale one', async ({ page }
   await open(page, {
     decisions: { rule: 'markup:100', basis: 'market', sub_threshold: null, overrides: {} },
   })
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
 
   for (const label of ['Match market', 'Market −5%', 'TCG Low −1%']) {
     await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible()
@@ -4107,7 +4107,7 @@ test('the standing policy is on the multi-run landing, and one press writes it o
      floor's own number. What the case is FOR is unchanged and is the reason it survived the
      rewrite: the store's policy must be reachable on the landing the screen opens on, which is
      every open run and not a single picked one. */
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const cut = page.getByLabel('Floor', { exact: true })
   await expect(cut).toBeVisible()
   await cut.fill('0.40')
@@ -4160,7 +4160,7 @@ test('a store still holding two figures says so, and one press makes them agree'
     decisions: { rule: 'match', basis: 'market', threshold: '0.40', sub_threshold: { flat: '0.24' }, overrides: {} },
   })
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const stranded = page.locator('.pricing-stranded')
   await expect(stranded).toBeVisible()
   await expect(stranded).toContainText('$0.24')
@@ -5529,7 +5529,7 @@ test('the screen is on its own route, on the kit page, and draws the run it was 
   const line = page.locator('.pricing-rule-line')
   await expect(line).toContainText('New cards list at market')
   await expect(line.locator('.bn-money')).toHaveText('$0.40')
-  await expect(line.getByRole('button', { name: 'Change' })).toBeVisible()
+  await expect(line.getByRole('button', { name: 'Change', exact: true })).toBeVisible()
 })
 
 test('the rows that need the owner come first, each with its reason, and the rest by value', async ({ page }) => {
@@ -5639,7 +5639,7 @@ test('a hold taken now keeps its row where it is, and the next load files it beh
   await expect(page.locator('.pricing-name')).toHaveText(['Articuno', 'Dunsparce', 'Wattrel'])
   await expect.poll(() => sentAnswers(wire)).toEqual({ '2': { withheld: 'keeping' } })
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const cut = page.getByRole('dialog', { name: 'Pricing rule' }).getByLabel('Floor', { exact: true })
   await cut.fill('0.14')
   await cut.press('Enter')
@@ -6101,7 +6101,7 @@ test('finding #6 (the Opus review round) — Enter commits once, not twice on th
    * the old code fired `onCommit` from Enter, then again from the blur Enter itself
    * triggers, stacking two "Cut-off changed" toasts for one keystroke. */
   await open(page)
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const cut = page.getByLabel('Floor', { exact: true })
   await cut.fill('0.45')
   await cut.press('Enter')
@@ -6112,7 +6112,7 @@ test('finding #9/#15 (the Opus review round) — a cut-off change gets its own "
   page,
 }) => {
   const wire = await open(page)
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const cut = page.getByLabel('Floor', { exact: true })
   await cut.fill('0.45')
   await cut.press('Enter')
@@ -6152,7 +6152,7 @@ test('the rule sheet writes the cut-off to both keys, and says how many cards it
       sku({ sku: '3', bucket: 'listable', snap: { market: '0.41', direct_low: null, low: '0.38', low_with_shipping: '1.38', now: null } }),
     ],
   })
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
   /* THE SERVER'S OWN FIGURE FOR A STORE THAT NEVER SET ONE (D99): $0.40, not a prettier default. */
   const cut = sheet.getByLabel('Floor', { exact: true })
@@ -6169,7 +6169,7 @@ test('the rule sheet writes the cut-off to both keys, and says how many cards it
 
 test('rule panel: a rule pick gets a receipt, and Undo puts the old rule back', async ({ page }) => {
   const wire = await open(page)
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
   await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
   const receipt = page.locator('.bn-toast', { hasText: 'Pricing rule changed' })
@@ -6182,7 +6182,7 @@ test('rule panel: a rule pick gets a receipt, and Undo puts the old rule back', 
 
 test('rule panel: a run cut-off change gets a receipt, and Undo hands the run back to the store', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
   await sheet.getByRole('button', { name: 'Give this run its own floor' }).click()
   const receipt = page.locator('.bn-toast', { hasText: 'Floor changed for this run' })
@@ -6202,7 +6202,7 @@ for (const [market, listed] of [['4.00', '3.80'], ['10.00', '9.50']] as [string,
         }),
       ],
     })
-    await page.getByRole('button', { name: 'Change' }).click()
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
     const row = sheet.locator('.pricing-rule-row', { hasText: 'Market −5%' })
     await expect(row).toContainText(`Articuno - 161/159 at $${market}`)
@@ -6213,7 +6213,7 @@ for (const [market, listed] of [['4.00', '3.80'], ['10.00', '9.50']] as [string,
 
 test('rule panel: the Overview and the checked row agree, also after Custom is pressed before typing', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
   const overview = sheet.locator('.bn-set-census-cell', { hasText: 'Rule' }).first()
   await sheet.getByRole('button', { name: 'Custom', exact: true }).click()
@@ -6227,7 +6227,7 @@ test('rule panel: the Overview and the checked row agree, also after Custom is p
 
 test('rule panel: undoing a custom rule closes Custom and clears its draft', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
   await sheet.getByRole('button', { name: 'Custom', exact: true }).click()
   const pct = sheet.getByLabel('Percentage')
@@ -6243,7 +6243,7 @@ test('rule panel: undoing a custom rule closes Custom and clears its draft', asy
 
 test('rule panel: a newer rule change retires the older toast, so Undo cannot clobber it', async ({ page }) => {
   const wire = await open(page)
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
   await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
   await sheet.getByRole('button', { name: 'TCG Low −1%', exact: true }).click()
@@ -6323,7 +6323,7 @@ async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?
 
 /** The Market −5% example line in the rule panel, read from the one list's rule line, then the panel closed. */
 async function ruleExample(page: Page): Promise<string> {
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Pricing rule' })
   const says = await dialog.locator('.pricing-rule-row', { hasText: 'Market −5%' }).locator('.pricing-rule-says').innerText()
   await page.keyboard.press('Escape')
@@ -8820,7 +8820,8 @@ for (const [when, kept, press] of [
     await setViewport(page, { width: 1440, height: 900 })
     const wire = await open(page, {
       skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', rule_price: null, ...liveAt('3.40', 2) })],
-      live: [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ...(kept === undefined ? {} : { ticked: kept }) }],
+      /* THE SERVER SENDS `ticked: null` for a card whose box was never pressed (`pipeline/worklist.py`). */
+      live: [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ticked: kept ?? null }],
       decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
     })
     const row = rowNamed(page, 'Ahri')
@@ -8853,6 +8854,234 @@ for (const [when, kept, press] of [
       goes ? [{ price: '12.41', was: '3.40', source: 'suggested', ticked: true }] : [],
     )
     expect(sentBody(wire).quantities?.['9000006'], goes ? 'its copies are not held out' : 'its copies are held out').toBe(goes ? undefined : 0)
+  })
+}
+
+/* ONE TABLE OF ACTS ON AN OFFERED ROW, each in the same visit with no reload: after the act the field holds what the press
+ * then posts for the card. A price is named in the body or saved in the store; with neither, the press sends the rule's own
+ * price, and only then does the field show the rule's figure, which a custom rule does not have. The card has copies to add,
+ * a price saved on an earlier visit (the live one) and a kept tick, so it is offered its suggestion at load. */
+type OfferedAct = {
+  act: string
+  /** The field after the act. */
+  want: string
+  /** The store starts with no saved price, and an earlier clear is offered back. */
+  cleared?: true
+  press: (page: Page, wire: Wire[], custom: boolean) => Promise<void>
+}
+const ahriBox = (page: Page) => rowNamed(page, 'Ahri').getByRole('checkbox', { name: 'Send the new price for Ahri' }).first()
+const ahriField = (page: Page) => rowNamed(page, 'Ahri').getByRole('textbox', { name: 'Price for Ahri' })
+async function clearTyped(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true }).getByRole('button', { name: /^Clear 1 / }).click()
+  await expect(page.locator('.bn-toast', { hasText: '1 typed price cleared' })).toBeVisible()
+}
+const OFFERED_ACTS: readonly OfferedAct[] = [
+  { act: 'Clear Typed Prices', want: '12.41', press: (page) => clearTyped(page) },
+  {
+    act: 'Restore of an earlier clear',
+    want: '12.41',
+    cleared: true,
+    press: async (page) => {
+      await page.getByRole('button', { name: 'Restore 1 cleared' }).click()
+      await expect(page.locator('.bn-toast', { hasText: '1 price undone' })).toBeVisible()
+    },
+  },
+  {
+    act: 'the Undo of the clear toast',
+    want: '12.41',
+    press: async (page) => {
+      await clearTyped(page)
+      await page.locator('.bn-toast', { hasText: '1 typed price cleared' }).getByRole('button', { name: 'Undo' }).click()
+      await expect(page.locator('.bn-toast', { hasText: '1 price undone' })).toBeVisible()
+    },
+  },
+  {
+    /* The new floor moves the suggestion, so the tick made at the old figure drops and the saved price is what stands. */
+    act: 'a floor save',
+    want: '3.40',
+    press: async (page, wire) => {
+      await saveLowFloor(page, wire)
+      await expect(ahriBox(page), 'the read after the floor save dropped the tick').not.toBeChecked()
+    },
+  },
+  {
+    act: 'a rule save',
+    want: '12.41',
+    press: async (page, wire, custom) => {
+      await page.getByRole('button', { name: 'Change', exact: true }).click()
+      const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+      if (custom) {
+        await sheet.getByLabel('Percentage').fill('20')
+        await sheet.getByLabel('Percentage').press('Enter')
+      } else await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
+      await expect.poll(() => sentPolicy(wire).rule).toBe(custom ? 'markup:20' : 'undercut:5')
+      await page.keyboard.press('Escape')
+      await expect(sheet).toHaveCount(0)
+    },
+  },
+  {
+    /* A release puts the saved price on the card now, so it beats the kept suggestion. */
+    act: 'a hold and its release',
+    want: '3.40',
+    press: async (page) => {
+      await keepOff(page, 'Ahri')
+      await page.getByRole('button', { name: 'Release Ahri', exact: true }).click()
+      await expect(page.locator('.bn-toast', { hasText: 'Released Ahri' })).toBeVisible()
+    },
+  },
+  {
+    act: 'an untick',
+    want: '3.40',
+    press: async (page) => {
+      await ahriBox(page).uncheck()
+      await expect(ahriBox(page)).not.toBeChecked()
+    },
+  },
+  {
+    act: 'an untick and a tick',
+    want: '12.41',
+    press: async (page) => {
+      await ahriBox(page).uncheck()
+      await expect(ahriBox(page)).not.toBeChecked()
+      await ahriBox(page).check()
+      await expect(ahriBox(page)).toBeChecked()
+    },
+  },
+  {
+    act: 'the field erased and left',
+    want: '12.41',
+    press: async (page, wire) => {
+      /* Only a typed character marks a field as the owner's to commit. */
+      await ahriField(page).focus()
+      await page.keyboard.type('1')
+      await page.keyboard.press('Backspace')
+      await page.keyboard.press('Tab')
+      await expect.poll(() => sentAnswers(wire), 'the saved answer is removed from the store').not.toHaveProperty('9000006')
+    },
+  },
+]
+
+for (const [ruled, rule, figure] of [
+  ['a custom rule', 'markup:15', ''],
+  ['a ready-made rule', 'match', '22.03'],
+] as const) {
+  for (const { act, want, cleared, press } of OFFERED_ACTS) {
+    test(`offered row, under ${ruled}: the field and the press agree after ${act}`, async ({ page }) => {
+      await setViewport(page, { width: 1440, height: 900 })
+      const custom = rule !== 'match'
+      const store: Record<string, { value: string }> = cleared ? {} : { '9000006': { value: '3.40' } }
+      let policy: Record<string, unknown> = { rule, basis: 'market', threshold: '0.40', sub_threshold: { flat: '0.40' } }
+      const wire = await open(page, {
+        skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+        /* At the low floor the server suggests another figure, and the tick kept at the old one no longer holds. */
+        live: (seen) => {
+          const low = sentPolicy(seen).threshold === '0.14'
+          return [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', low ? '12.00' : '12.41'), ticked: low ? null : true }]
+        },
+        decisions: { ...policy, overrides: Object.fromEntries(Object.entries(store).map(([id, row]) => [id, row.value])) },
+        ...(cleared ? { lastClear: { count: 1, at: 1_790_000_000 } } : { clearable: { days: { '9000006': 5 }, holds: 0, unknown: 0 } }),
+      })
+      /* A STORE THAT MOVES: a save, a clear and a restore each change what the next read answers. */
+      await page.route(/(?<!pipeline)\/pricing$/, async (route) => {
+        if (route.request().method() === 'PUT') {
+          const { corpus } = route.request().postDataJSON() as { corpus: { policy: Record<string, unknown>; skus: Record<string, { value: string }> } }
+          policy = corpus.policy
+          for (const id of Object.keys(store)) delete store[id]
+          Object.assign(store, corpus.skus)
+          return route.fallback()
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            corpus: { version: 1, policy, skus: store },
+            path: '/tmp/prices.json',
+            revision: 'rev-live',
+            ...(store['9000006'] === undefined ? {} : { clearable: { days: { '9000006': 5 }, holds: 0, unknown: 0 } }),
+          }),
+        })
+      })
+      await page.route(/\/pricing\/clear$/, async (route) => {
+        const gone = { '9000006': store['9000006'] }
+        delete store['9000006']
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, cleared: gone, count: 1, holds: 0, unknown: 0, undated: 0, answers: 0, revision: 'rev-cleared' }),
+        })
+      })
+      await page.route(/\/pricing\/restore$/, async (route) => {
+        store['9000006'] = { value: '3.40' }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, restored: ['9000006'], skipped: [], revision: 'rev-restored' }),
+        })
+      })
+      await expect(ahriField(page), 'precondition: the row is offered its suggestion').toHaveValue('12.41')
+
+      await press(page, wire, custom)
+      await expect(ahriField(page), 'the field after the act').toHaveValue(want)
+      const shown = await ahriField(page).inputValue()
+
+      await page.getByRole('button', { name: /^Send .*to TCGplayer$|^Send .*Live Cop/i }).click()
+      await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
+      const named = sentPrices(wire).find((one) => one.sku === '9000006')
+      const goes = named?.price ?? store['9000006']?.value
+      expect(shown, `the field shows what the press sends for the card (body ${JSON.stringify(named ?? null)})`).toBe(goes ?? figure)
+      const moves = (sentBody(wire) as { moves?: { sku: string; price: string }[] }).moves ?? []
+      for (const move of moves.filter((one) => one.sku === '9000006')) expect(move.price, 'the live copies move to the same figure').toBe(shown)
+    })
+  }
+}
+
+/* A FLOOR SAVE WRITES A SAVED PRICE'S FIELD ONCE AT MOST: the new suggestion is never written and then taken back. */
+for (const [when, tickedOnServer, writes] of [
+  ['its value does not change', false, []],
+  ['the tick drops and the saved price comes back', true, ['9.00']],
+] as const) {
+  test(`a floor save on a listed card with a saved price flashes its field once at most: ${when}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, {
+      skus: [sku(), atCap('9000004', 'Smite')],
+      live: (seen) => {
+        const low = sentPolicy(seen).threshold === '0.14'
+        return [{ ...listing('9000004', 'Smite', 'needs_you', '3.40', low ? '12.00' : '12.41'), ticked: tickedOnServer && !low ? true : null }]
+      },
+      decisions: { rule: 'match', basis: 'market', threshold: '0.40', sub_threshold: { flat: '0.40' }, overrides: { '9000004': '9.00' } },
+    })
+    await answerSavedCorpus(page, wire)
+    await expect(smiteField(page), 'precondition: the field before the save').toHaveValue(tickedOnServer ? '12.41' : '9.00')
+    const input = await smiteField(page).elementHandle()
+    await input!.evaluate((node) => {
+      const field = node as HTMLInputElement
+      const host = field.closest('.pricing-price')!
+      const seen = { flashes: 0, writes: [] as string[] }
+      ;(window as unknown as { seen: typeof seen }).seen = seen
+      const add = host.classList.add.bind(host.classList)
+      host.classList.add = (...names: string[]) => {
+        if (names.includes('is-flash')) seen.flashes += 1
+        add(...names)
+      }
+      const value = Object.getOwnPropertyDescriptor(field, 'value') ?? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!
+      Object.defineProperty(field, 'value', {
+        configurable: true,
+        get: () => value.get!.call(field) as string,
+        set: (next: string) => {
+          seen.writes.push(String(next))
+          value.set!.call(field, next)
+        },
+      })
+    })
+
+    await saveLowFloor(page, wire)
+    await expect(rowNamed(page, 'Smite').getByText(/Suggested \$12\.00\./), 'the read after the floor save is laid on the row').toBeVisible()
+    await expect(smiteField(page)).toHaveValue('9.00')
+    expect(await input!.evaluate((node) => node.isConnected), 'precondition: the watched field is the one drawn').toBe(true)
+    const seen = await page.evaluate(() => (window as unknown as { seen: { flashes: number; writes: string[] } }).seen)
+    expect(seen.writes, 'the values written into the field').toEqual([...writes])
+    expect(seen.flashes, 'the flashes of the field').toBe(writes.length)
   })
 }
 
@@ -9203,7 +9432,7 @@ test('one list: with no live listing the three groups still draw, an empty one w
   const heads = page.getByRole('heading', { name: /^(Needs You|Suggested Changes|Going at the Rule)\b/ })
   await expect(heads).toHaveCount(3)
   await expect(heads.nth(0)).toHaveText(/^Needs You\s*0\s*Nothing here goes until you tick it or type a price\.$/)
-  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows go with the next send\. Untick one to keep its live price\.$/)
+  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows and typed prices go with the next send\. Untick a row to keep its live price\.$/)
   await expect(heads.nth(2)).toHaveText(/^Going at the Rule\s*1\s*These go at your rule, at the floor, or at a price you typed\.$/)
   /* "Needs You" is the one list's own first heading (Chicago Title Case), so only the tabbed screen's "Ready" can say the tabs are back; `heads` above is exactly three, so a second "Needs You" would fail there. */
   await expect(page.getByRole('heading', { name: /^Ready\b/ }), 'the tabbed screen heading is gone').toHaveCount(0)

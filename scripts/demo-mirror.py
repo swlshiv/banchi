@@ -25,6 +25,11 @@ store at all, so this script WRITES one for the mirror's open orders, with every
 blank. One plain assert covers the finished bundle, that file and the label table, so a buyer's
 address that reaches any of the three stops the mirror before it is published.
 
+NO CODE CARD'S CODE EITHER. A code is redeemed by whoever reads it, so `build` leaves out every
+code card's photograph, number and read number, and blanks its code wherever a copied file
+holds it. The same assert compares the bundle with the snapshot's own code values, and refuses
+the printed code layout.
+
 NOTHING HERE CONTACTS A NETWORK OR SPENDS MONEY. The recorder runs its server `--offline`.
 """
 
@@ -39,14 +44,17 @@ import json
 import os
 import shutil
 import sqlite3
+import re
 import subprocess
 import sys
 from decimal import Decimal
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
+
+from codes.products import GAME as CODE_GAME  # noqa: E402
 
 SNAPSHOT = REPO_ROOT / "demo-mirror"          # gitignored: the owner's real data
 OUT = REPO_ROOT / "demo-assets" / "mirror"    # tracked: the scrubbed output only
@@ -99,7 +107,8 @@ def snapshot(source: Path) -> None:
         reader.backup(writer)
     reader.close()
     writer.close()
-    for name in SIDE_FILES:
+    # The code ledger is read for its values, so the check knows them. `build` removes it.
+    for name in SIDE_FILES + ("codes.jsonl",):
         if (source / "inventory" / name).is_file():
             shutil.copyfile(source / "inventory" / name, SNAPSHOT / "inventory" / name)
     for name in SIDE_DIRS:
@@ -153,6 +162,94 @@ def write_shipping_export(home: Path, orders) -> int:
     return len(rows)
 
 
+# -------------------------------------------------------------------------------- the codes
+
+# The printed layout is four groups and three separators, so a shorter string cannot hold it.
+LAYOUT_MIN_CHARS = 16
+
+# A code is matched by its letters and digits alone. A shorter value on a code card is a set
+# number typed by hand, and matching it would blank and refuse ordinary numbers.
+CODE_MIN_CHARS = 10
+_NOT_CODE_CHARS = re.compile(r"[^A-Za-z0-9]")
+_TOKEN = re.compile(rb"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
+
+
+def _plain(text: str) -> str:
+    return _NOT_CODE_CHARS.sub("", text).upper()
+
+
+def code_values(source: Path) -> Set[str]:
+    """Every real code under `source` (a snapshot), as plain letters and digits. Never printed.
+
+    From each code card's number and read number, each history line of a code card, the code
+    ledger, and each run's code list.
+    """
+    values: List[object] = []
+    if (source / "inventory" / "store.sqlite").is_file():
+        from store import Store
+
+        store = Store(directory=source / "inventory")
+        for card in store.read().inventory.cards.values():
+            if card.game == CODE_GAME:
+                values += [card.number, card.read_number]
+        # A card of a deleted box is only its history line, which holds the whole record.
+        values += [line.get("number") for line in store.history() if line.get("game") == CODE_GAME]
+    for listing in [source / "inventory" / "codes.jsonl", *source.glob("runs/**/codes.jsonl")]:
+        if listing.is_file():
+            values += [json.loads(line).get("code") for line in listing.read_text("utf-8").splitlines() if line]
+    plain = {_plain(value) for value in values if isinstance(value, str)}
+    return {value for value in plain if len(value) >= CODE_MIN_CHARS}
+
+
+def holds_code(text: str, codes: Set[str]) -> bool:
+    """Whether `text` holds one of `codes`, in any case and with any separators."""
+    plain = _plain(text)
+    return any(
+        plain[at:at + size] in codes
+        for size in {len(code) for code in codes}
+        for at in range(len(plain) - size + 1)
+    )
+
+
+def scrub_codes(home: Path, codes: Set[str]) -> None:
+    """No code in the mirror home's copied files or history: the code lists go, and a code
+    elsewhere is blanked."""
+    for listing in [home / "inventory" / "codes.jsonl", *home.glob("runs/**/codes.jsonl")]:
+        listing.unlink(missing_ok=True)
+    if not codes:
+        return
+
+    def blank(match):
+        return b"" if _plain(match.group().decode("ascii")) in codes else match.group()
+
+    conn = sqlite3.connect(str(home / "inventory" / "store.sqlite"))
+    with conn:
+        for row, payload in conn.execute("SELECT id, payload FROM events").fetchall():
+            after = _TOKEN.sub(blank, payload.encode("utf-8")).decode("utf-8")
+            if after != payload:
+                conn.execute("UPDATE events SET payload = ? WHERE id = ?", (after, row))
+    conn.close()
+
+    for folder in (home / "runs", home / "inventory"):
+        for path in folder.rglob("*"):
+            if not path.is_file() or path.name.startswith("store.sqlite"):
+                continue
+            before = path.read_bytes()
+            after = _TOKEN.sub(blank, before)
+            if after != before:
+                path.write_bytes(after)
+
+
+def _code_layout():
+    """The printed code layout's one home, `githooks/code_layout.py`, loaded by path."""
+    spec = importlib.util.spec_from_file_location(
+        "code_layout_module", REPO_ROOT / "scripts" / "githooks" / "code_layout.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
+
+
 # ------------------------------------------------------------------------ the photographs
 
 
@@ -199,9 +296,13 @@ def build(home: Path, jobs: int) -> None:
     if (SNAPSHOT / MARKET_CACHE_DEST).is_dir():
         shutil.copytree(SNAPSHOT / MARKET_CACHE_DEST, home / MARKET_CACHE_DEST)
 
+    codes = code_values(SNAPSHOT)
+    scrub_codes(home, codes)
+
     os.environ["BANCHI_HOME"] = str(home)
     from store import Store, photos
 
+    code_cards = 0
     with Store().write() as snap:
         shipped = write_shipping_export(home, snap.ledger.orders.values())
         # D193: the ship-to name is a second person's real name, which D295 never kept. The mirror
@@ -228,6 +329,15 @@ def build(home: Path, jobs: int) -> None:
                     card.cid, card.box, card.index, relocated=relocated, home=source,
                 )
             card.photo = None
+            if card.game == CODE_GAME:
+                # Nothing that was read off a code card goes out, the paid answer included.
+                code_cards += 1
+                card.read_number = None
+                if card.number:
+                    snap.inventory.restore_identity(card.key, {"number": None}, event="code_withheld")
+                for entries in (snap.cache.entries, snap.review.entries, snap.parked.entries):
+                    entries.pop(card.key, None)
+                continue
             if found is not None:
                 work.append((card.key, str(found), str(photos.path(card.cid, home))))
 
@@ -252,6 +362,7 @@ def build(home: Path, jobs: int) -> None:
             card.photo = str(Path(target).relative_to(home))
 
     print("shipping  %d Ready to Ship order(s), every address field blank" % shipped)
+    print("codes     %d code card(s), no photograph and no number" % code_cards)
     print("photos    %d kept, %.1f MB, %d over the cap, %d refused for a QR"
           % (kept, spent / 1048576.0, over, len(refused)))
     for key in refused:
@@ -339,8 +450,9 @@ def drop_stale_positions(bundle: Path, home: Path) -> int:
 
 
 def assert_scrubbed(bundle: Path, shipping: Path, home: Optional[Path] = None) -> None:
-    """THE ONE CHECK: every address field, in the bundle and the shipping export, is blank, and the
-    demo store at `home` holds no label row (D326)."""
+    """THE ONE CHECK: every address field, in the bundle and the shipping export, is blank, the
+    demo store at `home` holds no label row (D326), and the bundle holds none of the snapshot's
+    codes and nothing in the printed code layout."""
     bad: List[str] = []
     if home is not None:
         os.environ["BANCHI_HOME"] = str(home)
@@ -352,9 +464,17 @@ def assert_scrubbed(bundle: Path, shipping: Path, home: Optional[Path] = None) -
         if any(record.ship_to for record in ledger.orders.values()):
             bad.append("ship-to name")
 
+    codes, layout = code_values(SNAPSHOT), _code_layout()
+
     def walk(value) -> None:
-        if isinstance(value, dict):
+        if isinstance(value, str):
+            if codes and len(value) >= CODE_MIN_CHARS and holds_code(value, codes):
+                bad.append("code card value")
+            if len(value) >= LAYOUT_MIN_CHARS and layout.find(value):
+                bad.append("code layout")
+        elif isinstance(value, dict):
             for key, item in value.items():
+                walk(key)
                 lowered = str(key).lower()
                 if lowered in ADDRESS_KEYS and item not in (None, ""):
                     bad.append(lowered)
@@ -369,7 +489,7 @@ def assert_scrubbed(bundle: Path, shipping: Path, home: Optional[Path] = None) -
             for column in ("Address1", "Address2", "City", "State", "PostalCode"):
                 if row[column]:
                     bad.append("shipping " + column)
-    # The values are never printed: a failure here may be a real person's address.
+    # The values are never printed: a failure here may be a real address or a live code.
     assert not bad, "refusing: %d field(s) are not the scrubbed form: %s" % (
         len(bad), ", ".join(sorted(set(bad))))
 
