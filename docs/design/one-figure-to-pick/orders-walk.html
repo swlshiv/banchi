@@ -4780,9 +4780,10 @@ body { margin: 0; background: var(--bn-surface-2); color: var(--bn-ink); }
   const root = document.documentElement
   const read = () => {
     const h = new URLSearchParams(location.hash.slice(1))
-    const s = STATES[h.get('s')] ? h.get('s') : 'a'
-    const w = SIZES[h.get('w')] ? h.get('w') : innerWidth < 1000 ? '820' : '1440'
-    const t = THEMES[h.get('t')] ? h.get('t') : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    const own = (list, key) => Object.keys(list).find((id) => id === h.get(key))
+    const s = own(STATES, 's') ?? 'a'
+    const w = own(SIZES, 'w') ?? (innerWidth < 1000 ? '820' : '1440')
+    const t = own(THEMES, 't') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     return { s, w, t, picked: h.get('p') === '1', closed: h.get('p') === '2' && (s === 'a' || s === 'a2'), long: h.get('long') === '1' }
   }
   const go = (patch) => {
