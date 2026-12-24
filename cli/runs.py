@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from pipeline import games
 from store import clock, files, photos
@@ -250,6 +250,17 @@ def in_flight(manifest: Dict[str, Any]) -> List[str]:
     if places is None:
         places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
     return sorted(places)
+
+
+def written_before(written: Sequence, record: Optional[Dict[str, Any]]) -> bool:
+    """Whether a save of this run wrote an answer for the card a send record names (`sent_cards`).
+    `written` is the manifest's list of `(cid, capture_id)`, one for each row saved with an answer."""
+    if record is None:
+        return False
+    rows = {tuple(row) for row in written or []}
+    if "cid" in record:
+        return (record["cid"], record["capture_id"]) in rows
+    return any(cid == record["digest"] for cid, _ in rows)
 
 
 def _merge(base: Any, new: Any, disk: Any) -> Any:

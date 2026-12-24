@@ -170,11 +170,13 @@ joins with.
 Every first answer is saved before a retry is sent, and that save lets go of each card the retry does not
 hold. A retry batch that was taken and has not answered leaves the run open and holds only its cards. What
 is saved is matched while the run is open (`read_open` in the manifest), the run still reads as unfinished,
-and the match is made again once the read ends.
+and the match is made again once the read ends. The run records its open counts at that save and at each
+create, so a run stopped in a wait says what is read, out and not sent.
 
 A create that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the
 claim and says the send is not confirmed. So does a process stopped inside a create: the manifest names the
-places in it (`in_flight`), and no resume sends them unasked. Only a definite refusal releases the claim: a
+places in it (`in_flight`), and no resume sends them unasked. That holds for a second send into a
+collected run too, which is out again. Only a definite refusal releases the claim: a
 4xx, a missing key, or a connection that was refused or never opened. After a later part is refused, the
 report says to resume first, because a release before that buys the earlier part again.
 

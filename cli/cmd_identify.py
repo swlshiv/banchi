@@ -1163,16 +1163,6 @@ def _run_captures(sent: Dict[str, dict], captures: list, inventory, variant_defa
     return missing
 
 
-def _written_before(written: list, record: Optional[dict]) -> bool:
-    """Whether an earlier save of this run wrote an answer for the card a send record names.
-    `written` holds the `(cid, capture_id)` of each row a save wrote with an answer."""
-    if record is None:
-        return False
-    if "cid" in record:
-        return (record["cid"], record["capture_id"]) in written
-    return any(cid == record["digest"] for cid, _ in written)
-
-
 def _out_ids(batch_ids: Sequence[str], manifest: dict) -> List[str]:
     """The batches of the run's latest send. A second send into a used run starts after the older ids,
     whose answers belong to the cards as they were then."""
@@ -1554,7 +1544,8 @@ def _run(args, say) -> int:
     unconfirmed = set() if args.force_resubmit else set(prior.get("unconfirmed") or []) | flying
     resumed = bool(
         not args.force_resubmit
-        and not prior.get("collected")
+        # A create that never ended puts the run out again, though an earlier send of it was collected.
+        and (not prior.get("collected") or flying)
         # A run whose lost send was released is still that run, with its engine and its own cards.
         and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed or prior.get("may_be_billed"))
     )
@@ -2288,7 +2279,11 @@ def _run(args, say) -> int:
         )
         _set_open_counts(run_dir)
     else:
-        run_dir.set(unconfirmed=sorted(unconfirmed), may_be_billed=sorted(billed_before), sending=False)
+        run_dir.set(
+            unconfirmed=sorted(unconfirmed), may_be_billed=sorted(billed_before), sending=False,
+            # A collected run is resumed only for a create that never ended, and it is out again.
+            **({"collected": False} if run_dir.collected else {}),
+        )
         mine = {id(i) for i in own.values()}
         others = [i for i in items if i.stage == STAGE_PENDING and id(i) not in mine]
         for item in others:
@@ -2380,14 +2375,33 @@ def _run(args, say) -> int:
         run_dir.set(in_flight=[])  # this create was answered: its cards are in the batch
         reopen()
 
+    def open_counts() -> List[int]:
+        """Cards read, out and not sent, as the run records them now."""
+        counts = run_dir.manifest.get("counts") or {}
+        return [counts.get(name, 0) for name in runs.OPEN_COUNTS]
+
     def marking(cards: Sequence[Item], on_submit):
-        """`on_submit`, which also notes before each create the places it is for (`runs.in_flight`)."""
+        """`on_submit` for one send of `cards`, which keeps the record true wherever the process stops:
+        it notes the places of each create (`runs.in_flight`), and moves the open counts with them."""
+        chunk: List[Item] = []
+
         def creating(custom_ids) -> None:
             going = set(custom_ids)
-            run_dir.set(in_flight=sorted(i.key for i in cards if _custom_id(i.key) in going))
+            chunk[:] = [i for i in cards if _custom_id(i.key) in going]
+            run_dir.set(in_flight=sorted(i.key for i in chunk))
+            # A card with no answer is no longer "not sent": a create that never ends is not confirmed.
+            read, out, unsent = open_counts()
+            _set_open_counts(run_dir, read, out, max(0, unsent - sum(i.identification is None for i in chunk)))
 
-        on_submit.creating = creating
-        return on_submit
+        def taken(batch_id: str) -> None:
+            on_submit(batch_id)
+            # A card sent for a second read is counted as out until that read is in.
+            read, out, unsent = open_counts()
+            again = sum(i.identification is not None for i in chunk)
+            _set_open_counts(run_dir, max(0, read - again), out + len(chunk), unsent)
+
+        taken.creating = creating
+        return taken
 
     def out_now() -> List[str]:
         return _out_ids(run_dir.batch_ids, run_dir.manifest)
@@ -2454,6 +2468,16 @@ def _run(args, say) -> int:
                 released_early += writable.submissions.drop_keys(done, receipt=claim.receipt)
         written = [tuple(row) for row in run_dir.manifest.get("written") or []]
         run_dir.set(written=list(dict.fromkeys(written + rows)))
+        # THE RETRY IS WAITED ON WITH THE RUN OPEN, so the record says what is read before it goes out.
+        ran = set(run_dir.manifest.get("sent_cards") or sent_before)
+        unsent = not_sent_places() | {i.key for i in sending}
+        _set_open_counts(
+            run_dir,
+            read=sum(1 for i in items if i.key in ran and i.identification is not None),
+            out=sum(1 for i in unanswered if i.key not in unsent),  # taken by a resume's send, not collected
+            unsent=sum(1 for i in items if i.key in unsent and i.identification is None),
+        )
+        run_dir.set(read_open=True)
 
     def send(cards, read_free: Sequence[Item] = (), saving: bool = False) -> bool:
         """The first paid read of `cards`. False where it did not answer. `read_free` holds the
@@ -2466,6 +2490,7 @@ def _run(args, say) -> int:
         read_before = (run_dir.manifest.get("counts") or {}).get("cards_read", 0)
         # True from here until the outcome is recorded: a process killed during the create leaves it.
         run_dir.set(sending=True, in_flight=[])
+        _set_open_counts(run_dir, read_before, open_counts()[1], len(cards))
         try:
             result = batch.run_batch(
                 _requests(cards, with_crops=False, say=say),
@@ -3063,7 +3088,7 @@ def _run(args, say) -> int:
         if lost[key] is None and key in unsent_places:
             say(f"no card         the card at {key} was removed or replaced before it was sent, so nothing was "
                 f"bought for it")
-        elif _written_before(
+        elif runs.written_before(
             written, sent_before.get(key) if resumed else (run_dir.manifest.get("sent_cards") or {}).get(key)
         ):
             say(f"{gone_card} after an earlier save of this run wrote its answer, so nothing more is written for it")
