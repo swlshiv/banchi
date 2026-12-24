@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Tuple
 
-from cli import cmd_emit, cmd_reprice, runs
+from cli import cmd_reprice, runs
 from pipeline import join, livecheck, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from store import master
@@ -72,16 +72,21 @@ def _gone_since(offered, hand, inventory, as_of: str) -> Dict[str, int]:
     longer holds (`livecheck.Row.gone`): sold since the reading, or already dropped by a newer
     store reading (`Listing.live_reading`). Only a SKU that reads above its shelf is worked out.
 
-    AN UNDERCOUNT IS THE SAFE SIDE: the report never tells the person to lower a real copy."""
+    A SALE COUNTS AS SINCE THE READING UNLESS IT IS DATED BEFORE IT, `phantom_worklist`'s way: one
+    that cannot be dated must not have the report tell the person to lower a real copy.
+    `cmd_emit._sold_since` counts the other way, because it sizes a take-off."""
     gone = {}
     for sku, live in offered.items():
         listing = inventory.listings.get(sku)
         if listing is None or live <= hand.get(sku, 0):
             continue
-        still = listing.live_reading(live, as_of) - cmd_emit._sold_since(
-            inventory, sku, listing.reading_taken_at(live, as_of)
+        taken = listing.reading_taken_at(live, as_of)
+        since = sum(
+            1
+            for card in inventory.positions_for_sku(sku)
+            if card.state == master.SOLD and master.newer_stamp(taken, card.state_at) is not True
         )
-        gone[sku] = max(0, live - still)
+        gone[sku] = max(0, live - (listing.live_reading(live, as_of) - since))
     return gone
 
 
