@@ -429,19 +429,20 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
             <div key={at}>{line}</div>
           ))}
         >
-          {failedCheckReason(quote.console)} Nothing was spent. Press Photos to check again.
+          {failedCheckReason(quote.console)} Nothing was spent. Press Photos, then check again.
         </Refusal>
       </div>
     </div>
   )
 }
 
-/** A RUN'S ROW IN THE PICKER: its box, the cards it holds and the time it was made, so two runs of one
- *  box and one day read apart. The box is named, never the run's directory (D196); the directory name
- *  still narrows a typed search. A run not yet joined counts no card, and the row then states none. */
+/** A RUN'S ROW IN THE PICKER: its box, its cards and the time it was made, so two runs of one box and one
+ *  day read apart. The box is named, never the run's directory (D196); the directory name still narrows a
+ *  typed search. The count is `answered`, the cards picking the row selects. A run with no answers file
+ *  gives the join's count, and before a join the row states none. */
 function runOption(row: RunSummary) {
   const box = runBoxLabel(row) ?? 'No box'
-  const cards = row.counts?.cards_in
+  const cards = row.answered ?? row.counts?.cards_in
   const facts = [
     typeof cards === 'number' ? nounCount(cards, 'card') : null,
     toDate(row.created_at) === null ? null : atClockTime(row.created_at),
@@ -629,8 +630,9 @@ export function RunsComposer({
   const [runs, setRuns] = useState<readonly RunSummary[] | null>(null)
   const [runsTrouble, setRunsTrouble] = useState<string | null>(null)
 
-  /* WHAT WOULD ACTUALLY BE SENT, in the shape `server.ts` puts on the wire. One derivation feeds
-     the preflight, the preview, the confirm and the void key below. */
+  /* WHAT THE SHEET ASKS ABOUT, in the shape `server.ts` puts on the wire. One derivation feeds the
+     preflight, the preview and the void key below. The Start sends it too, with the quote's own
+     `keys` as its selection (`doStart`). */
   const send = useMemo(
     () => ({
       selection,
@@ -1712,7 +1714,11 @@ export function RunsComposer({
                 </Notice>
               ) : quote.total.to_send === 0 ? (
                 <Notice tone="ok" title="Nothing to send">
-                  All {nounCount(quote.total.cards, 'card')} in this selection are already answered — nothing to spend.
+                  {/* AN EMPTY SLOT OR A PHOTOGRAPH THAT CANNOT BE READ IS NOT SENT EITHER, so "already answered" is
+                      said only where the count above covers every card. */}
+                  {(quote.total.cache_hits ?? 0) >= quote.total.cards
+                    ? `All ${nounCount(quote.total.cards, 'card')} in this selection are already answered — nothing to spend.`
+                    : 'No card in this selection will be sent to be read — nothing to spend.'}
                 </Notice>
               ) : (
                 <>

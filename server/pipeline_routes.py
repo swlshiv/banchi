@@ -716,14 +716,12 @@ def _resolve_send(payload: dict) -> Send:
 
 
 def _default_label(selection: selection_mod.Selection) -> str:
-    """What a run is CALLED when the press did not say — and it is still `boxN` where it can be.
+    """What a run is CALLED when the press did not say.
 
-    `runs.create` slugs this into `<date>-<slug>-<nn>`, so it is the operator's own handle on
-    the run for the rest of its life and it is worth being the same string it has always been.
-    A press over one drawer is `box3`, exactly as `_one_leg` named it; a press over a state is
-    named for the state; a press over everything is `store`. Nothing reads the name back —
-    `_run_box` reads the manifest's scope block and no longer parses this — so it is a label
-    for a person and is allowed to be short.
+    `runs.create` slugs this into `<date>-<slug>-<nn>`. A send by box, drawer, run, game or state is
+    named for that term, and a send over everything is `store`. A send that names its cards, as a
+    screen's Start does, is `cards<N>`. Nothing reads the name back (`_run_box` reads the manifest's
+    scope block), so it is a label for a person and is allowed to be short.
     """
     if selection.box:
         return f"box{selection.box}"
@@ -2453,6 +2451,23 @@ def _read_pricing(table: Path) -> dict:
     return out
 
 
+# HOW MANY CARDS EACH RUN ANSWERED, counted once per version of its `identifications.json`: the file can be
+# megabytes and the run list is polled. Only the number is held.
+_ANSWERED_COUNTS = files.FileMemo()
+
+
+def _answered_count(directory: Path) -> Optional[int]:
+    """How many cards `--run <name>` selects from this run's own answers (`Run.answered_keys`), a card that
+    failed before the join included. None where the run has no answers file it can read."""
+    try:
+        return _ANSWERED_COUNTS.get(
+            directory / run_files.IDENTIFICATIONS,
+            lambda path: len(json.loads(path.read_text("utf-8")).get("cards") or {}),
+        )
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
 def _own_entry(entry):
     if not isinstance(entry, dict):
         return entry
@@ -2613,6 +2628,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "photographed": (
             len(manifest["submitted"]) if isinstance(manifest.get("submitted"), list) else None
         ),
+        # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
+        # failed before the join, and `photographed` a card answered from the store.
+        "answered": _answered_count(directory),
         "usage": _usage(manifest),
         # WHAT STOPPED THE AUTOMATIC MATCH, while the run still waits for one (Q4). Null when
         # nothing did, and null once the run has moved on: a problem is the run's next step

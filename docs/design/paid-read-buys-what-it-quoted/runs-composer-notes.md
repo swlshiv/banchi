@@ -15,7 +15,7 @@ The screen is `app/src/RunsComposer.tsx` `RunsComposer`. There is one version pe
    drops "(quoted for exactly these cards)". Gain: nothing on the step reads as a quote. Loss: the run does not name the
    selection in the body; the footer still does. Pick: gate the block on `quote.ok`, not only the button.
 2. **The kit's `Refusal`** (`app/src/kit/index.tsx`), title "The check failed.", with no button of its own. The
-   sentence names the press: "Press Photos to check again." Gain: amber, the tone for a server that declined (D269,
+   sentence names the press: "Press Photos, then check again." Gain: amber, the tone for a server that declined (D269,
    machine words hide behind a disclosure), and no new control beside the money gate. Loss: a fault that would pass
    takes two presses to try again. `Retry` was not used: the screen cannot tell from an exit code whether a second try
    helps, and on "Nothing to identify" it changes nothing. Pick: `Refusal`.
@@ -37,8 +37,9 @@ The screen is `app/src/RunsComposer.tsx` `RunsComposer`. There is one version pe
    from the failed quote is in it. It must not carry `.runs-quote-money` or `.run-button-money`, which tests count:
    add `.runs-quote-money-space` as a second selector on the money rule in `app/src/Runs.css`. For the paid read, leave
    out the copy's two free-read lines, as the answered layout does. Pick: hold the box.
-5. **The notice sits at the top of that room.** Gain: opening "What the server said" grows it downward, and the title
-   stays put. Loss: the room is all below. Pick: top.
+5. **The notice sits at the top of that room**, out of the cell's flow (`position: absolute`, at most the room's
+   height). Gain: opening "What the server said" grows it downward, and the title stays put. Loss: the room is all
+   below, and a long text scrolls inside it. The mockup's own frames do not scroll. Pick: top.
 
 ## Run picker rows ("A previous run's cards")
 
@@ -46,8 +47,8 @@ The screen is `app/src/RunsComposer.tsx` `RunsComposer`. There is one version pe
    `atClockTime`, which already says today, yesterday, days ago or a date. Gain: rows from one box and one day differ,
    and the picked trigger carries the same words. Loss: two runs of one box, one count and one minute still read alike.
    Pick: box, count, time.
-7. **The count is `run.counts.cards_in`**, the cards the join took from the run's own answers. It is already on
-   `RunSummary`, so the server does not change. Where it is absent (a run not yet joined), the row shows no count, never
+7. **The count is `run.answered`**, the cards that picking the row selects, a card that failed before the join
+   included. A run with no answers file gives `run.counts.cards_in`, and before a join the row shows no count, never
    0. `app/src/Home.tsx` `runCards` falls back to `scope.cards` and `photographed`; this row does not, because
    `photographed` is what was sent, which can be fewer than the press takes, or none. The count is written "68 cards" in
    the label, not as a bare number in the kit's count column, where it could read as a box number and the trigger would
