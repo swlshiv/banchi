@@ -177,7 +177,7 @@ refuse any other value. The answer is a JPEG that shows that wide, scaled down a
 the photo or, with `crop=card`, of its crop. Two answers are stopgaps. A busy or failed finder
 answers the whole photo, scaled to the width. A scaling that fails answers the whole photo
 unscaled (`identify/images.py` `scaled_jpeg`). By card with `?v=`, a stopgap is cached for 15
-seconds (`server/capture_server.py` `_photo_by_card`).
+seconds (`server/capture_server.py` `CaptureHandler`'s `_photo_by_card`).
 
 **`GET /inventory` and `PUT /inventory/<box>/<position>`.** `GET` returns the card map. `PUT`
 is per position and never a whole-document replace. A replace would rebuild every card from a
