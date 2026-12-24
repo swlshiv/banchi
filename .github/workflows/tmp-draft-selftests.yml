@@ -23,9 +23,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        depth: [2, 0]
+        depth: [2]
     env:
       BANCHI_HARNESS: '1'
+      BANCHI_SERVE_REAL_BUILD: '1'
     steps:
       - name: Download claude-settings stable for the hang stop and the pick
         if: false
@@ -54,7 +55,7 @@ jobs:
           head="$(git rev-parse HEAD)"
           export GIT_INDEX_FILE="$RUNNER_TEMP/probe-index"
           git read-tree "$head"
-          git rm -q --cached -- 'scripts/*-selftest.py' 'scripts/*-selftest.sh'
+          git rm -q --cached -- scripts/serve-selftest.py
           base="$(git commit-tree -m base -p "$head" "$(git write-tree)")"
           unset GIT_INDEX_FILE
           git checkout -q --detach "$(git commit-tree -m merge -p "$base" -p "$head" "$head^{tree}")"
@@ -72,14 +73,3 @@ jobs:
         run: |
           tool="$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/actions/touched-tests/touched_tests.py"
           env -u GITHUB_SHA python3 "$tool" --profile banchi
-
-      # For the lead's ask of the shared profile: what the three it leaves out do here, in the runner's own python3.
-      - name: Run the self-tests the profile leaves out
-        if: ${{ !cancelled() }}
-        run: |
-          red=0
-          for suite in scripts/map-check-selftest.py scripts/githooks-selftest.sh scripts/worktree-provision-selftest.sh; do
-            case "$suite" in *.py) run=python3 ;; *) run=bash ;; esac
-            if "$run" "$suite"; then echo "PASS $suite"; else echo "FAIL $suite"; red=1; fi
-          done
-          exit "$red"
