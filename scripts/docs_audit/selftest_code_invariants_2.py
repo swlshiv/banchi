@@ -476,6 +476,10 @@ _DAY_MADE_WRONG = {
     "store/g.py": ("a [:10] cut of now(), a stamp string", "def f(master):\n    return master.now()[:10]\n"),
     "pipeline/c.py": ("a [:10] cut of when a listing was first seen",
                       "def f(entry):\n    return entry.first_seen_live[:10]\n"),
+    "store/h.py": ("a [:10] cut of when a listing was first seen, with no live",
+                   "def f(row):\n    return row.first_seen[:10]\n"),
+    "store/i.py": ("a [:10] cut of a key for when it was last seen", "def f(row):\n    return row['last_seen'][:10]\n"),
+    "store/j.py": ("a [:10] cut of the moment a price is as of", "def f(listing):\n    return listing.live_as_of[:10]\n"),
 }
 
 _DAY_MADE_RIGHT = {
@@ -493,6 +497,9 @@ _DAY_MADE_RIGHT = {
                           "    for at, row in enumerate(rows[:10]):\n"
                           "        print(at, row, map(str, rows[:10]))\n"
                           "    return head, sorted(rows)[:10], sha[:10], ', '.join(missing[:10])\n"),
+    "server/ok_words.py": ("the first ten of a name whose last letters only spell date",
+                           "def f(candidate, update, validate):\n"
+                           "    return candidate[:10], update[:10], validate[:10]\n"),
     "server/ok_text.py": ("the forms inside a string, a multi-line string and a comment with a lone quote",
                           'TEXT = "date.today() /* // #"\n'
                           'BLOCK = """\nstamp[:10]  # datetime.now().date() /*\n"""\n'

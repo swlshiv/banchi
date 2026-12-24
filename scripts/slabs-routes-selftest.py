@@ -813,6 +813,9 @@ def case_money_and_dates(routes):
         raw_sale("s-east-winter", calendar.timegm((2026, 1, 15, 5, 0, 0)), 10),  # midnight Eastern
         raw_sale("s-east-summer", calendar.timegm((2026, 7, 15, 4, 0, 0)), 10),  # midnight Eastern
         raw_sale("s-late", calendar.timegm((2026, 1, 16, 4, 0, 0)), 10),  # 23:00 Eastern, no midnight
+        raw_sale("s-iso-eve", "2026-09-30T00:30:00Z", 10),  # the same moment as s-eve, written as text
+        raw_sale("s-iso-bare", "2026-09-30T00:00:00Z", 10),
+        raw_sale("s-iso-nozone", "2026-09-30T00:30:00", 10),
     ]))
     add(routes, CERT3)
     days = {x.id: x.date for x in slabs_now().sales_for(CERT3, "psa")}
@@ -822,6 +825,9 @@ def case_money_and_dates(routes):
     same("exactly midnight US Eastern in summer keeps its own date", days.get("s-east-summer"), "2026-07-15")
     same("an hour that is midnight Eastern only in summer counts by its Central day in winter",
          days.get("s-late"), "2026-01-15")
+    same("ISO sale text with a zone counts on its US Central day, as seconds do", days.get("s-iso-eve"), "2026-09-29")
+    same("ISO text at exactly midnight UTC keeps its own date", days.get("s-iso-bare"), "2026-09-30")
+    same("ISO text with no zone keeps its written day", days.get("s-iso-nozone"), "2026-09-30")
 
 
 def case_sale_merge(routes):
