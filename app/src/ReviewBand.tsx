@@ -180,8 +180,8 @@ export function ReviewBand({
     ] as const
   ).filter(([, n]) => n > 0)
 
-  /* THE SHEETS. One read when a count is pressed, one more on "Show it again", and none when the poll ticks (D313). Matched rows
-     leave out a card that also waits on a review row, as the figure does. */
+  /* THE SHEETS. One read when a count is pressed, one more on "Show it again" or after a price list is fetched, and none when
+     the poll ticks (D313). Matched rows leave out a card that also waits on a review row, as the figure does. */
   const [sheet, setSheet] = useState<(BandSheetData & { sig: string; on: boolean }) | null>(null)
   const [shown, setShown] = useState(false)
   const [again, setAgain] = useState(false)
