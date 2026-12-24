@@ -1889,6 +1889,46 @@ test('a sale the server answers with a 5xx says the store did not confirm it onc
   ).toHaveCount(1)
 })
 
+/* A FULL DISK AND A DAMAGED STORE NAME THEIR CAUSE on a write that got no answer: the server's sentence stands where the body says
+   what to press, after the card. The write may still have committed, so the body says that too. */
+const DISK_FULL = { status: 507, code: 'disk_full', message: "The Mac's disk is full. Free some space, then check what was saved and try again." }
+const STORE_DAMAGED = { status: 500, code: 'store_damaged', message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup." }
+const faultBody = (fault: { message: string }, whose?: string): string =>
+  `${whose === undefined ? '' : `${whose}. `}The change may or may not be saved. ${fault.message}`
+
+for (const fault of [DISK_FULL, STORE_DAMAGED]) {
+  test(`a sale that got no answer names the cause once, in the walk toast: ${fault.code}`, async ({ page }) => {
+    await open(page, { pullFailure: fault, walkPlan: walkPlanOf([walkPlanStop()]) })
+    await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+    const toast = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: SALE_TITLE }) })
+    await expect(toast.locator('.bn-toast-body'), 'the body names the card, says the sale may be saved, and names the cause').toHaveText(
+      faultBody(fault, `Volcanion, ${PLACE}`),
+    )
+    await expect(page.getByText(fault.message, { exact: false }), 'the cause is said once').toHaveCount(1)
+  })
+}
+
+test('a sale undo that got no answer names a damaged store', async ({ page }) => {
+  const wire = await open(page, { walkPlan: walkPlanOf([walkPlanStop()]) })
+  await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, STORE_DAMAGED)
+  await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  const toast = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: UNDO_TITLE }) })
+  await expect(toast.locator('.bn-toast-body'), 'the body names the card, says the undo may be saved, and names the cause').toHaveText(
+    faultBody(STORE_DAMAGED, `Volcanion, ${PLACE}`),
+  )
+})
+
+test('a list press that got no answer names a full disk', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  await answerWhen(page, wire, /\/orders\/fill$/, (body) => body?.undo !== true, DISK_FULL)
+  await openManage(page)
+  await page.locator('.orders-standdown').first().getByRole('button', { name: /shipped/i }).click()
+  await expectSaidInNotice(page, { title: FILL_NOT_CONFIRMED.title, body: faultBody(DISK_FULL) }, 'a full disk answered the hand shipment')
+})
+
 test('a sale whose walk Undo the server answers with a 5xx after it committed says the store did not confirm the undo', async ({
   page,
 }) => {

@@ -9267,6 +9267,18 @@ test('a price save the server answers with a 5xx after it committed says the sto
   }).toBe(true)
 })
 
+test('a price save that got no answer names a damaged store', async ({ page }) => {
+  const message = "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."
+  await open(page, { corpusSave: { status: 500, code: 'store_damaged', message } })
+  await field(page).fill('19.99')
+  await field(page).press('Tab')
+  await expect(page.getByText('The store did not confirm the price save', { exact: true }).first()).toBeVisible()
+  await expect(
+    page.getByText(`The change may or may not be saved. ${message}`, { exact: true }).first(),
+    'the body names the cause in place of what to change',
+  ).toBeVisible()
+})
+
 test('a price save the server refuses keeps the server sentence', async ({ page }) => {
   await open(page, { corpusSave: { status: 409, code: 'revision_moved', message: 'The file moved under this screen.' } })
   await field(page).fill('19.99')

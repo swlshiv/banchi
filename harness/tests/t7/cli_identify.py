@@ -7908,6 +7908,13 @@ def check_match_cut_off_by_a_restart_is_tried_again(checks: Checks) -> None:
                 checks.equal(
                     (second.get("ran"), joined.call_count), (True, 2),
                     "and the next automatic match joins it again")
+                with mock.patch.object(pipeline_routes, "do_pipeline_export", return_value={"file": "live.csv"}), \
+                        mock.patch.object(pipeline_routes, "do_pipeline_step", return_value=step):
+                    refreshed = pipeline_routes.do_prices_refresh(history=None)
+                checks.equal(
+                    ((refreshed.get("steps") or {}).get("join") or {}).get("message"),
+                    "A match was stopped before it finished. Banchi tries it again.",
+                    "the refresh says a stopped match is tried again")
             else:
                 checks.equal(
                     (second.get("reason"), joined.call_count), ("problem_stands", 1),

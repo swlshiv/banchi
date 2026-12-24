@@ -1929,6 +1929,20 @@ def check_server_routes(checks: Checks) -> None:
             "and /status still answers, reporting the problem rather than raising",
         )
 
+        # A failed install names no cause it did not read, and says what to do.
+        with isolated_home() as home:
+            owed = Path(home).resolve().joinpath(*files.PIP_OWED_PATH)
+            owed.parent.mkdir(parents=True, exist_ok=True)
+            owed.write_text("failed", "utf-8")
+            with mock.patch.object(files, "REPO_ROOT", Path(home).resolve()):
+                said = capture_server.do_status().get("problem") or ""
+        checks.equal(
+            said,
+            "A newer part of the server could not be installed, so it runs on the older one. "
+            "Restart the app on the Mac to try again.",
+            "a failed install says what to do and blames no network",
+        )
+
         broken_inventory = capture_server.do_inventory()
         checks.ok(
             "label" not in broken_inventory["cards"]["3/1"],
