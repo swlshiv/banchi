@@ -942,7 +942,7 @@ def adopt(
             continue
         if replace:
             for key in ("rule", "basis", "sub_threshold"):
-                if payload.get(key) is not None:
+                if payload.get(key) is None:
                     setattr(out, key, payload[key])
         for table in ("overrides", "no_market_data"):
             for sku, value in (payload.get(table) or {}).items():
