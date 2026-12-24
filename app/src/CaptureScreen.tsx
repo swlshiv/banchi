@@ -3894,9 +3894,9 @@ export function CaptureScreen() {
           // window from now rather than from whenever the pick was first made.
           if (aim.div !== null) touchSectionPick(aim.div, aim.token ?? null)
           // A held pick the box row still lags: this card moves its next number.
-          const held = aheadRef.current
-          if (held !== null && held.box === card.box && held.div === card.section_div)
-            aheadRef.current = { ...held, ...sectionSaid(card) }
+          const lagged = aheadRef.current
+          if (lagged !== null && lagged.box === card.box && lagged.div === card.section_div)
+            aheadRef.current = { ...lagged, ...sectionSaid(card) }
         }
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
