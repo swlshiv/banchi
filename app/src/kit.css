@@ -1685,6 +1685,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-flash { position: absolute; inset: 0; background: var(--bn-flash); opacity: 0; pointer-events: none; animation: bn-flash var(--bn-t-flash) var(--bn-ease-out) backwards; }
 
 /* ---- toast stack ------------------------------------------------------------------------- */
+body:has(.bn-dialog) .bn-toasts { left: 16px; right: auto; }
 .bn-toasts {
   position: fixed;
   z-index: 80;
