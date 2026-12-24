@@ -591,6 +591,38 @@ test('leaving a box keeps the section when the server answers 409, and shows no 
   await expect(page.locator('.capture-opt').filter({ hasText: /Section 3 of 3/ })).toBeVisible()
 })
 
+for (let i = 0; i < 24; i += 1) {
+  test(`probe clear undo ${i}`, async ({ page }) => {
+    test.setTimeout(120_000)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: i < 4 ? 1 : i < 14 ? 6 : 14 })
+    await page.addInitScript(() => {
+      const log: string[] = ((window as unknown as { __log: string[] }).__log = [])
+      for (const type of ['pointerdown', 'click', 'keydown'])
+        document.addEventListener(type, (e) => {
+          const t = e.target as HTMLElement
+          log.push(`${type[0]}${(e as KeyboardEvent).key ?? ''}:${(t.closest('button')?.textContent ?? t.className ?? '').toString().slice(0, 12)}`)
+        }, true)
+    })
+    await open(page, { six: 'undeclared' })
+    const val = () => page.locator('.capture-box-val').textContent()
+    const at = [await val()]
+    const clear = page.getByRole('button', { name: 'Clear' })
+    await expect(clear).toBeEnabled()
+    at.push(await val())
+    await clear.click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
+    const receipt = page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })
+    await expect(receipt).toBeVisible()
+    at.push(await val())
+    await receipt.getByRole('button', { name: 'Undo' }).click()
+    await page.waitForTimeout(2000)
+    at.push(await val())
+    const log = await page.evaluate(() => (window as unknown as { __log: string[] }).__log.join(' '))
+    expect((at[3] ?? '').includes('Sub-box'), `AT ${at.map((v) => (v ?? '').slice(0, 7)).join('|')} LOG ${log.slice(-130)}`).toBe(true)
+  })
+}
+
 test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change after Undo does', async ({ page }) => {
   const wire = await open(page, { six: 'undeclared' })
   const clear = page.getByRole('button', { name: 'Clear' })
