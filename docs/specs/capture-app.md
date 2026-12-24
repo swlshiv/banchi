@@ -224,7 +224,9 @@ A card that passes is recorded, or the screen says why not:
   the lines then ask only for the cards not fed yet. Once the `S` lands, it says to feed
   again the cards not fed yet and then press `Set aside`. While a stop banner is up, it states
   one total for its own cards and the viewfinder's, and the viewfinder warning is not drawn.
-  When the banner goes, its cards join that warning's count.
+  When the banner goes, its cards join that warning's count. While an `S` has no answer and no
+  counted card waits behind it, the viewfinder and a stop banner say to do what the note says
+  first, because that `S` may have written its divider.
 
 ### 5.6 — New section
 
