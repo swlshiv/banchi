@@ -479,15 +479,26 @@ class Run:
     # --------------------------------------------------------------- run-local files
 
     @property
+    def _names_store_cards(self) -> bool:
+        """A sweep or `join --keys` run: its keys name cards already identified in the store.
+
+        An `identify` press records `selection.keys` too, but its answers go to its own
+        `identifications.json`. Until that file lands it holds no card, though the paid batch may be
+        out and billed. `started_by` (the app, before the child starts) and `submitted` (the command,
+        before any send) mark such a run.
+        """
+        if "started_by" in self.manifest or "submitted" in self.manifest:
+            return False
+        return bool((self.manifest.get("selection") or {}).get("keys"))
+
+    @property
     def store_backed(self) -> bool:
-        """No frozen `identifications.json`, but a key selection: its cards live in the store."""
-        keys = (self.manifest.get("selection") or {}).get("keys")
-        return bool(keys) and not self.path(IDENTIFICATIONS).exists()
+        """No frozen `identifications.json`: the run's cards live in the store."""
+        return self._names_store_cards and not self.path(IDENTIFICATIONS).exists()
 
     def read_identifications(self) -> Dict[str, Any]:
         payload = files.read_json(self.path(IDENTIFICATIONS))
-        keys = (self.manifest.get("selection") or {}).get("keys")
-        if payload is None and keys:
+        if payload is None and self._names_store_cards:
             # A store-backed run (sweep, `join --keys`) holds no frozen copy: read the store's
             # CURRENT cards for its keys (D65). Lazy import: `cli.resolve` imports this module.
             from cli import resolve

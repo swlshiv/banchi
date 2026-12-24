@@ -8943,8 +8943,8 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
     try:
         cards = run.read_identifications().get("cards") or {}
     except run_files.RunError as caught:
-        if not (run.manifest.get("selection") or {}).get("keys"):
-            cards = {}  # no file and no keys: nothing identified, the refusal below
+        if not run.store_backed:
+            cards = {}  # an `identify` run with no answers yet: the refusal below
         else:  # keys only, or every card gone: the run's own refusal sentence
             raise PipelineRefusal(HTTPStatus.CONFLICT, "export_refused", str(caught)) from caught
     if not cards:
