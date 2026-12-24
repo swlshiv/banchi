@@ -1847,6 +1847,12 @@ export function Pricing() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
     [landed, book === null],
   )
+  /* A FIELD THAT FOLLOWS ITS ROW: on a listed card a run holds, and on a row offered its suggestion at load, the field
+     shows what `shownOn` says, else the rule's figure. One effect writes it, so no press writes it by hand. */
+  const fieldFollows = useCallback(
+    (sku: string): boolean => (listed.has(sku) && backed.has(sku)) || (!readView && offeredAtLoad.has(sku)),
+    [listed, backed, readView, offeredAtLoad],
+  )
   /** The offer a row still holds: taken at load, still open, and nothing typed on it this visit. */
   const offerOf = useCallback(
     (row: PricingSku): LiveListing | null => (offeredAtLoad.has(row.sku) && !typedHere.has(row.sku) ? offerable(row, answerFor(row)) : null),
@@ -2457,7 +2463,7 @@ export function Pricing() {
       ? [{ head: titleCase('Kept off', true), lede: 'Not in this send. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
-          { head: titleCase('Suggested changes', true), lede: 'Ticked rows go with the next send. Untick one to keep its live price.', rows: suggested },
+          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and typed prices go with the next send. Untick a row to keep its live price.', rows: suggested },
           { head: titleCase('Going at the rule', true), lede: 'These go at your rule, at the floor, or at a price you typed.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
@@ -2591,7 +2597,7 @@ export function Pricing() {
         )
         for (const row of copyRows) {
           const input = inputs.current.get(row.sku)
-          if (input && priceAnswer(row) === undefined && row.bucket !== 'sub_threshold') {
+          if (input && !fieldFollows(row.sku) && priceAnswer(row) === undefined && row.bucket !== 'sub_threshold') {
             const next = row.presets[key] ?? ''
             if (input.value !== next) {
               input.value = next
@@ -2656,7 +2662,7 @@ export function Pricing() {
         },
       })
     },
-    [rows, copyRows, table, answerFor, priceAnswer, source, book, recordUndo],
+    [rows, copyRows, table, answerFor, priceAnswer, source, book, recordUndo, fieldFollows],
   )
 
   /** The live rows a floor press would move: under the line, and nobody answered them. */
@@ -2815,7 +2821,7 @@ export function Pricing() {
       )
       setBook((current) => (current === null ? current : { ...current, policy: { ...current.policy, rule, basis: draft.basis } }))
       for (const row of copyRows) {
-        if (row.bucket === 'sub_threshold' || priceAnswer(row) !== undefined) continue
+        if (row.bucket === 'sub_threshold' || fieldFollows(row.sku) || priceAnswer(row) !== undefined) continue
         const input = inputs.current.get(row.sku)
         if (!input || input.value === '') continue
         input.value = ''
@@ -2823,7 +2829,7 @@ export function Pricing() {
       }
       setNote(null)
     },
-    [doc, copyRows, priceAnswer, book, recordUndo],
+    [doc, copyRows, priceAnswer, book, recordUndo, fieldFollows],
   )
 
   /** Reverses one entry, whichever kind it is — shared by `undoLast` (`U`, the toolbar) and
@@ -2855,7 +2861,7 @@ export function Pricing() {
         const was = PRESETS.find((p) => p.rule === top.before.rule && p.basis === top.before.basis)
         for (const row of copyRows) {
           const input = inputs.current.get(row.sku)
-          if (!input || priceAnswer(row) !== undefined || row.bucket === 'sub_threshold') continue
+          if (!input || fieldFollows(row.sku) || priceAnswer(row) !== undefined || row.bucket === 'sub_threshold') continue
           const next = was === undefined ? '' : (row.presets[was.key] ?? '')
           if (input.value !== next) {
             input.value = next
@@ -2896,8 +2902,7 @@ export function Pricing() {
       for (const w of top.writes) {
         const row = rows.find((one) => one.sku === w.sku)
         const input = inputs.current.get(w.sku)
-        /* A listed card a run holds is drawn again from the store, by the effect that follows it. */
-        if (row !== undefined && input && !(listed.has(w.sku) && backed.has(w.sku))) {
+        if (row !== undefined && input && !fieldFollows(w.sku)) {
           const before = listed.has(w.sku) ? w.typed : w.before?.value
           input.value = typeof before === 'string' ? before : suggestionFor(row)
           flash(input)
@@ -2905,7 +2910,7 @@ export function Pricing() {
         touched.current.delete(w.sku)
       }
     },
-    [rows, copyRows, suggestionFor, priceAnswer, listed, backed],
+    [rows, copyRows, suggestionFor, priceAnswer, listed, backed, fieldFollows],
   )
 
   /* THE NEWEST, AND ONLY THE NEWEST (`U` and the toolbar's own Undo): `docs/specs/undo.md`
@@ -2937,8 +2942,8 @@ export function Pricing() {
   undoByIdRef.current = undoById
 
   /* AN UNANSWERED FIELD FOLLOWS THE FLOOR on a run: the field shows what the send will write. A cheap row shows the floor.
-     Another row under a ready-made rule, and a live listing alone under any rule, follows only when its figure moves, so a
-     field the owner cleared stays clear until then. */
+     Another row under a ready-made rule, and a listing with no run row under any rule, follows only when its figure moves,
+     so a field the owner cleared stays clear until then. A row of `fieldFollows` is the next effect's alone. */
   const figureSeen = useRef(new Map<string, string>())
   useEffect(() => {
     if (!source.proposes) return
@@ -2949,7 +2954,7 @@ export function Pricing() {
       figureSeen.current.set(row.sku, figure)
       const moved = was !== undefined && was !== figure
       if (listed.has(row.sku) ? !moved : row.bucket !== 'sub_threshold' && !(readyMade && moved)) continue
-      if (touched.current.has(row.sku)) continue
+      if (fieldFollows(row.sku) || touched.current.has(row.sku)) continue
       const standing = priceAnswer(row)
       if (typeof standing === 'string' || isWithheld(standing)) continue
       const input = inputs.current.get(row.sku)
@@ -2957,13 +2962,13 @@ export function Pricing() {
       input.value = figure
       flash(input)
     }
-  }, [rows, listed, priceAnswer, source, doc, suggestionFor])
+  }, [rows, listed, priceAnswer, source, doc, suggestionFor, fieldFollows])
 
-  /* A FIELD ON A LISTED CARD A RUN HOLDS FOLLOWS THE STORE: a tick, a clear, a restore or an undo changes what the card
+  /* A FIELD THAT FOLLOWS ITS ROW (`fieldFollows`): a tick, a rule, a clear, a restore or an undo changes what the card
      goes at, and the field shows that. A field being typed in is left alone. */
   useEffect(() => {
     for (const row of rows) {
-      if (!listed.has(row.sku) || !backed.has(row.sku) || touched.current.has(row.sku)) continue
+      if (!fieldFollows(row.sku) || touched.current.has(row.sku)) continue
       const standing = shownOn(row)
       const figure = typeof standing === 'string' ? standing : suggestionFor(row)
       const input = inputs.current.get(row.sku)
@@ -2971,7 +2976,7 @@ export function Pricing() {
       input.value = figure
       flash(input)
     }
-  }, [rows, listed, backed, shownOn, suggestionFor])
+  }, [rows, fieldFollows, shownOn, suggestionFor])
 
   const openHold = useCallback((sku: PricingSku) => {
     holdAnchor.current = holdButtons.current.get(sku.sku) ?? null
@@ -3312,7 +3317,8 @@ export function Pricing() {
       for (const sku of back.restored) {
         const input = inputs.current.get(sku)
         const was = held.corpus.skus?.[sku]
-        if (input === undefined || was === undefined) continue
+        /* A field that follows its row keeps its typing mark, so one being typed in stays alone. */
+        if (input === undefined || was === undefined || fieldFollows(sku)) continue
         touched.current.delete(sku)
         /* A LISTED ROW IS DRAWN FROM WHAT IT GOES AT, never from the stored figure: that one may ride no press. */
         if (listed.has(sku)) continue
@@ -3333,7 +3339,7 @@ export function Pricing() {
           : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: trouble.message },
       )
     }
-  }, [takeRevision, listed])
+  }, [takeRevision, listed, fieldFollows])
 
   /** A clear landed: drop those answers, clear the fields, re-read, and offer the way back. */
   const onCleared = useCallback(
@@ -3350,7 +3356,7 @@ export function Pricing() {
       takeRevision(result.revision)
       for (const sku of gone) {
         const input = inputs.current.get(sku)
-        if (input === undefined) continue
+        if (input === undefined || fieldFollows(sku)) continue
         touched.current.delete(sku)
         /* A listed row is never emptied: with its price gone it still goes at something, and its field says what. */
         if (listed.has(sku)) continue
@@ -3383,7 +3389,7 @@ export function Pricing() {
                 for (const sku of back.restored) {
                   const input = inputs.current.get(sku)
                   const was = result.cleared[sku]
-                  if (input === undefined || was === undefined || listed.has(sku)) continue
+                  if (input === undefined || was === undefined || listed.has(sku) || fieldFollows(sku)) continue
                   input.value = typeof was.value === 'string' ? was.value : String(was.value ?? '')
                   flash(input)
                 }
@@ -3401,7 +3407,7 @@ export function Pricing() {
         },
       })
     },
-    [takeRevision, listed],
+    [takeRevision, listed, fieldFollows],
   )
 
   const activePreset = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis) ?? null

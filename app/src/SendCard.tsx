@@ -59,7 +59,8 @@ function carried(copies: number, prices: number): string {
 function pressCarries(skus: number, copies: number, prices: number): string {
   const parts = [
     copies > 0 || prices === 0 ? (skus === 1 ? '1 SKU' : `All ${skus} SKUs`) : null,
-    prices > 0 ? count(prices, 'Price Change', 'Price Changes') : null,
+    /* A no-break space: the button never wraps between the two words. */
+    prices > 0 ? count(prices, 'Price\u00a0Change', 'Price\u00a0Changes') : null,
   ].filter((part): part is string => part !== null)
   return parts.join(' and ')
 }
