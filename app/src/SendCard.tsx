@@ -992,6 +992,9 @@ function SendStanding({
   readonly sendAnyway?: (stamp: string) => void
 }) {
   const copies = carried(send.copies, send.prices)
+  /* A receipt that only takes held cards off carries no copy and no price, so it counts the copies coming off. */
+  const takeOffOnly = send.copies === 0 && send.prices === 0 && send.taken_off > 0
+  const off = count(send.taken_off, 'copy', 'copies')
   const safeAfter = send.take_back_after ? `You can take them back after ${clockTime(send.take_back_after)}, once Banchi has checked.` : null
   const action =
     send.takeable > 0 ? (
@@ -1013,23 +1016,36 @@ function SendStanding({
       )
     case 'unknown':
       return (
-        <Notice tone="warn" compact className="send-standing send-unknown" title={`TCGplayer has not confirmed ${copies}.`}>
+        <Notice
+          tone="warn"
+          compact
+          className="send-standing send-unknown"
+          title={takeOffOnly ? `TCGplayer has not confirmed the take-off of ${off}.` : `TCGplayer has not confirmed ${copies}.`}
+        >
           {/* A PRESS THAT STOPPED BEFORE IT SENT (the round-2 review, F1) is still held until the
               check, and says so plainly rather than "they may be live". */}
           {send.staged
             ? STAGED_WARNING
             : send.unknown?.stage === 'deciding'
               ? 'Banchi stopped partway through this send.'
-              : 'They may be live.'}{' '}
-          {send.held
+              : takeOffOnly
+                ? 'It may have gone.'
+                : 'They may be live.'}{' '}
+          {send.held && !takeOffOnly
             ? `Until Banchi checks, after ${clockTime(send.check_after)}, they stay out of every send.`
-            : `Banchi checks after ${clockTime(send.check_after)}.`}{' '}
-          Any not found can come back then.
+            : `Banchi checks after ${clockTime(send.check_after)}.`}
+          {takeOffOnly ? null : ' Any not found can come back then.'}
         </Notice>
       )
     case 'written':
       return (
-        <Notice tone="warn" compact className="send-standing send-unconfirmed" title={`${copies} written, not confirmed at TCGplayer`} action={action}>
+        <Notice
+          tone="warn"
+          compact
+          className="send-standing send-unconfirmed"
+          title={takeOffOnly ? `A file that takes ${off} off is written, not confirmed at TCGplayer` : `${copies} written, not confirmed at TCGplayer`}
+          action={action}
+        >
           {safeAfter}
         </Notice>
       )
@@ -1042,15 +1058,28 @@ function SendStanding({
         )
       }
       return (
-        <Notice tone="ok" compact className="send-standing" title={`${copies} went live at ${clockTime(send.published_at)}.`}>
+        <Notice
+          tone="ok"
+          compact
+          className="send-standing"
+          title={
+            takeOffOnly
+              ? `TCGplayer accepted: ${off} ${send.taken_off === 1 ? 'is' : 'are'} off.`
+              : `${copies} went live at ${clockTime(send.published_at)}.`
+          }
+        >
           Banchi checks TCGplayer again after {clockTime(send.check_after)}.
         </Notice>
       )
     case 'checked':
       if (send.check === null) return null
       return (
-        <Notice tone="ok" compact className="send-standing" title="Your last send is live.">
-          {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+        <Notice tone="ok" compact className="send-standing" title={takeOffOnly ? 'Banchi checked TCGplayer after your last take-off.' : 'Your last send is live.'}>
+          {takeOffOnly ? null : (
+            <>
+              {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+            </>
+          )}
           <StagedWarning send={send} />
         </Notice>
       )

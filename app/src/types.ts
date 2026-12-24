@@ -4989,8 +4989,9 @@ export type MarkdownOutcome = {
   unchanged: { sku: string; name: string; live: string | null; was?: string | null; sent?: string | null }[]
   /** How many cards of the press never went: refused by the file, or left out of the send. */
   left?: number
-  /** Those cards, each with why (`pipeline/reprice.py`, `pipeline/sendguard.py`). */
-  left_rows?: { sku: string; name: string; why: string }[]
+  /** Those cards, each with why (`pipeline/reprice.py`, `pipeline/sendguard.py`). `kept` is the later price
+   *  a `priced_after` card keeps, null where the row has none. */
+  left_rows?: { sku: string; name: string; why: string; kept?: string | null }[]
   staged: boolean
   at?: string
 }

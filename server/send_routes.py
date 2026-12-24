@@ -1920,6 +1920,16 @@ def _took_rows(accepted: Any, refused: Callable[[str, str], NoReturn]) -> None:
         refused("tcg_nothing_accepted", NONE_TAKEN)
 
 
+def _held_first(stage: str, what: str) -> str:
+    """The first sentence of a held press, by the stage it stopped at. A listing send (`what` is its copies)
+    and a price change (its prices) say the same one."""
+    if stage in ("publish", "error"):
+        return f"TCGplayer did not say whether these {what} went live."
+    if stage == "deciding":
+        return "Banchi stopped partway through this send, after it counted the copies."
+    return "TCGplayer did not finish this send."
+
+
 def _publish(
     upload_id: str,
     refused: Callable[[str, str], NoReturn],
@@ -2113,15 +2123,9 @@ def _unknown(
         if waits
         else ""
     )
-    if stage == "publish" or stage == "error":
-        first = "TCGplayer did not say whether these copies went live."
-    elif stage == "deciding":
-        first = "Banchi stopped partway through this send, after it counted the copies."
-    else:
-        first = "TCGplayer did not finish this send."
     message = (
-        f"{first}{staged} Do not send them again: Banchi checks what is live after {wait} and "
-        f"says what happened."
+        f"{_held_first(stage, 'copies')}{staged} Do not send them again: Banchi checks what is "
+        f"live after {wait} and says what happened."
     )
     raise PipelineRefusal(HTTPStatus.CONFLICT, "send_unknown", message)
 
@@ -3270,7 +3274,7 @@ def _markdown_hold(
     raise PipelineRefusal(
         HTTPStatus.CONFLICT,
         "send_unknown",
-        f"TCGplayer did not say whether these prices went live.{warning} Do not send them again: "
+        f"{_held_first(stage, 'prices')}{warning} Do not send them again: "
         f"Banchi checks what is live after {clock(now + _lag())} and says what happened.",
         data={"left": list(record.get("left") or [])},
     )
@@ -3352,7 +3356,11 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
             # A DAMAGED LIST NAMES NOTHING, and never takes the status read with it.
             refused = []
         stayed = refused + list(record.get("left") or [])
-        named = [{"sku": row.get("sku"), "name": row.get("name") or row.get("sku"), "why": row.get("why")} for row in stayed]
+        # `kept` is the later price a `priced_after` row keeps: the screen names it.
+        named = [
+            {"sku": row.get("sku"), "name": row.get("name") or row.get("sku"), "why": row.get("why"), "kept": row.get("kept")}
+            for row in stayed
+        ]
         out.append(dict(outcome, stamp=stamp, unchanged=unchanged, left=len(stayed), left_rows=named))
     return sorted(out, key=lambda row: str(row.get("at")), reverse=True)
 

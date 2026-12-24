@@ -89,7 +89,8 @@ The press follows D100's phantom take-off exactly:
 - **One outstanding per SKU**, as the hold take-off has it: until a live check settles it, the
   press is absent and the receipt says the take-off is on its way.
 - **It writes a receipt** naming the card, the copies taken off and whether TCGplayer accepted
-  them. A failed push leaves the retirement standing and says nothing went live.
+  them. A failed push leaves the retirement standing. One TCGplayer refused says nothing went live.
+  One TCGplayer did not answer says it was not confirmed and may have gone.
 - **Undoing the retirement does not put the listing back.** The copy is on hand again and goes
   out on the next ordinary send after the take-off settles. No gate holds it back: until the live
   check settles, the copy still counts as sent, so a send in between adds nothing for it.

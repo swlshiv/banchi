@@ -40,8 +40,10 @@ export type PressResult = {
   readonly moved?: boolean
 }
 
-const money = (value: string | null | undefined): ReactNode =>
-  value === null || value === undefined || value === '' ? 'no price' : <Money value={Number(value)} />
+/** A figure the server sent. An unknown one is left out of its sentence, never worded as a price. */
+const known = (value: string | null | undefined): value is string => value !== null && value !== undefined && value !== ''
+
+const money = (value: string | null | undefined): ReactNode => (known(value) ? <Money value={Number(value)} /> : null)
 
 /** Why one card's price did not go, in the owner's words. Never the server's sentence or code. */
 function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null): ReactNode {
@@ -53,20 +55,22 @@ function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: stri
     case 'unchanged':
       return 'TCGplayer already shows this price'
     case 'below_floor':
-      return floor === null ? 'under the floor' : <>under the {money(floor)} floor</>
+      return known(floor) ? <>under the {money(floor)} floor</> : 'under the floor'
     case 'held':
       return 'kept off TCGplayer after this read'
     case 'priced_after':
-      return <>priced after this read, {money(row.kept)} kept</>
+      return known(row.kept) ? <>priced after this read, {money(row.kept)} kept</> : 'priced after this read'
     case 'price_cleared':
       return 'its saved price was cleared after this read'
     case 'earlier_lower':
       return 'a lower price from an earlier visit'
     case 'live_moved':
-      return (
+      return known(row.live) ? (
         <>
-          TCGplayer shows {money(row.live)} now, not {money(row.shown)}
+          TCGplayer shows {money(row.live)} now{known(row.shown) ? <>, not {money(row.shown)}</> : null}
         </>
+      ) : (
+        'TCGplayer changed its price'
       )
     case 'unreadable':
       return 'the saved price is not a price'
@@ -252,7 +256,7 @@ function checkWords(outcome: MarkdownOutcome): ReactNode {
           ) : shownOther(one) ? (
             <>
               {' '}
-              shows {money(one.live)} at TCGplayer, not {money(one.sent)}.
+              shows {money(one.live)} at TCGplayer{known(one.sent) ? <>, not {money(one.sent)}</> : null}.
             </>
           ) : (
             <> did not change, still {money(one.live)}.</>

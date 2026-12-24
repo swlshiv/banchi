@@ -45,8 +45,9 @@ function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutc
 export function refused(failure: Failure): TakeOffOutcome {
   if (failure.code === 'take_off_outstanding') return { view: 'onway', taken: 0, checkAfter: null, failure }
   if (failure.code === 'take_off_no_session') return { view: 'nosession', taken: 0, checkAfter: null, failure }
-  /* A take-off goes by the send's own route out, so the send's reading of "no answer" is its reading too. */
-  if (sendGotNoAnswer(failure)) return { view: 'unconfirmed', taken: 0, checkAfter: null, failure }
+  /* A take-off goes by the send's own route out, so the send's reading of "no answer" is its reading too. `send_unknown`
+     is the server saying TCGplayer did not answer. */
+  if (failure.code === 'send_unknown' || sendGotNoAnswer(failure)) return { view: 'unconfirmed', taken: 0, checkAfter: null, failure }
   return { view: 'failed', taken: 0, checkAfter: null, failure }
 }
 

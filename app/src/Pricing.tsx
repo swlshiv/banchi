@@ -149,7 +149,7 @@ import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
-import { count } from './kit/dataRules'
+import { boxTitle, count } from './kit/dataRules'
 import { refusalTitle, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
@@ -921,7 +921,7 @@ function readFailedTitle(code: string): string {
 function SkippedNotice({ skipped, runs }: { readonly skipped: NonNullable<PricingWorklist['skipped']>; readonly runs: readonly RunSummary[] }) {
   const named = skipped.map((entry) => {
     const run = runs.find((one) => one.run === entry.run)
-    const label = run?.box_name ?? (run?.box === undefined || run.box === null ? null : `Box ${run.box}`)
+    const label = run?.box === undefined || run.box === null ? (run?.box_name ?? null) : boxTitle(run.box_name, run.box)
     return { ...entry, label }
   })
   const one = named.length === 1 ? named[0] : undefined
@@ -1279,9 +1279,11 @@ export function Pricing() {
     if (hashStamp !== null) {
       setPressTroubles((all) => without(all, hashStamp))
       setFilesWritten((all) => without(all, hashStamp))
+      /* The list of reads says whether this one is held, and a read of it that failed left the old answer. */
+      void refreshList()
     }
     reload()
-  }, [hashStamp, reload])
+  }, [hashStamp, reload, refreshList])
 
   /* The load, and the read opened by its stamp: a stamp on the hash swaps the rows before its own load lands. */
   const loadKey = `${landed}:${stamp ?? ''}`
@@ -2107,20 +2109,22 @@ export function Pricing() {
   const heldRead = push === 'idle' && publishedAt === null && (sendHeld || recordHeld || word === 'unknown' || word === 'sending')
   const closed: 'published' | 'held' | null = publishedAt !== null ? 'published' : heldRead ? 'held' : null
   const stagedHeld = readPushed?.unknown?.staged === true
-  /* A SEND ANOTHER PAGE STARTED (a reload, a second tab) IS FOLLOWED TO ITS END: once the status says it landed, the list
-     of reads and the rows are read again. */
+  /* A SEND ANOTHER PAGE STARTED OR LEFT UNCONFIRMED (a reload, a second tab) IS FOLLOWED TO ITS END: once the status says
+     it landed or did not, the list of reads and the rows are read again. A list that holds a read the status has settled is
+     older than the status and keeps the read closed, so it is read again too. */
   const following = useRef<string | null>(null)
   useEffect(() => {
     if (stamp === null || word === undefined) return
-    if (word === 'sending') {
+    if (word === 'sending' || word === 'unknown') {
       if (push === 'idle' && !sendHeld) following.current = stamp
       return
     }
-    if (following.current !== stamp) return
+    const followed = following.current === stamp
+    if (!followed && !recordHeld) return
     following.current = null
     void refreshList()
-    void load(picked, hashStamp)
-  }, [word, stamp, push, sendHeld, refreshList, load, picked, hashStamp])
+    if (followed) void load(picked, hashStamp)
+  }, [word, stamp, recordHeld, push, sendHeld, refreshList, load, picked, hashStamp])
   /* The hold now drawn, read after a check's wait: a person who left it gets no toast for it. */
   const drawnHold = useRef<SendHold | null>(null)
   useEffect(() => {
