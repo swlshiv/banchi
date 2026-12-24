@@ -666,8 +666,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="fold the run files OVER answers the corpus already holds — the file's answer "
-        "wins where they differ. Never needed to retire files whose answers the corpus "
-        "already has.",
+        "wins where they differ. The store's price rule, basis and cheap-card price stay. "
+        "Never needed to retire files whose answers the corpus already has.",
     )
     show = prices_sub.add_parser("show", help="what the corpus holds")
     show.add_argument("--held", action="store_true", help="list every card held back")
