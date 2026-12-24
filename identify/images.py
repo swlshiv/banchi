@@ -377,7 +377,7 @@ def _guarded_box(path, aspect):
     """`(box, refused)`: `box` is the one guarded card box or None; `refused` is a model box
     that `crop_refusal` refused and `detect_card` could not replace (None otherwise)."""
     box = geometry.locate_card(path, aspect=aspect)
-    if box is None or box.method != "dfine" or crop_refusal(path, box, aspect=aspect) is None:
+    if box is None or box.method != "dfine":
         return box, None
     fallback = geometry.detect_card(path, aspect=aspect)
     return (fallback, None) if fallback is not None else (None, box)
