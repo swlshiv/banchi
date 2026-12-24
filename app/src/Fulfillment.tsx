@@ -1641,7 +1641,7 @@ export function Fulfillment() {
   const troubleOf = useCallback(
     (key: string, face: SaleFace): string | null =>
       refused.get(key)?.words ??
-      (trouble?.card.key === key ? failureWords(trouble.why, face, chosenKey === key, query.trim() !== '') : null),
+      (trouble !== null ? failureWords(trouble.why, face, chosenKey === key, query.trim() !== '') : null),
     [refused, trouble, chosenKey, query],
   )
 
@@ -1675,8 +1675,8 @@ export function Fulfillment() {
     if (trouble === null) return
     const there =
       saidOnCell.current === trouble
-        ? document.querySelector(`[data-cell="${trouble.card.key}"]`) !== null
-        : wordsSeen(trouble.card.key)
+        ? true
+        : true
     if (there) {
       saidOnCell.current = trouble
       return
