@@ -1285,14 +1285,15 @@ def _sweep_state() -> dict:
     return {"on": on, "running": sweep.running(), "blocked": None if matchconst.runtime_importable() else "runtime_missing", "matched": _swept_count(), "aside": len(sweep.aside())}
 
 
-_SHEETS = ("paid", "unread", "matched", "unhinted", "unadopted")
+_SHEETS = ("paid", "unread", "matched", "unhinted", "unadopted", "aside")
 
 
 def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> list:
     """The rows of ONE band count, for its sheet (`docs/specs/identify-engine-pick.md`, 10.2): one `cards` select per 500 keys,
     one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). The box name and
     the slot only: no layout walk. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
-    serve, and None for a mark made before reasons were kept."""
+    serve, and None for a mark made before reasons were kept. A set-aside card carries the cause kept
+    for it ("" where none was), whether it has a product, and its name where it has one."""
     found: dict = {}
     said: dict = {}
     for at in range(0, len(keys), 500):
@@ -1310,6 +1311,16 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
                 f"from identifications i join cards c on c.key = i.key where i.key in ({marks})", chunk
             ):
                 said[str(key)] = {"name": name or "", "set": set_name or set_ or "", "number": number or "", "accept": rule or "baseline"}
+    causes: dict = {}
+    if detail == "aside":
+        causes = sweep.aside_causes()
+        for at in range(0, len(keys), 500):
+            chunk = keys[at : at + 500]
+            for key, name, number, set_name, sku in conn.execute(
+                "select key, coalesce(name, ''), coalesce(number_display, number, ''), coalesce(set_name, ''), "
+                f"coalesce(sku, '') from cards where key in ({','.join('?' * len(chunk))})", chunk
+            ):
+                said[str(key)] = {"name": name, "set": set_name, "number": number, "has_product": bool(sku)}
     boxes = sorted({v[0] for v in found.values()})
     names = (
         {int(b): str(n or "") for b, n in conn.execute(f"select box, name from boxes where box in ({','.join('?' * len(boxes))})", boxes)}
@@ -1327,6 +1338,8 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
                 row.update(code=reason.get("code"), candidates=list(reason.get("candidates") or []))
         elif detail in ("matched", "unadopted"):
             row.update(said.get(key, {"name": "", "set": "", "number": "", "accept": "baseline"}))
+        elif detail == "aside":
+            row.update(said.get(key, {}), cause=causes.get(key, ""))
         rows.append(row)
     return rows
 
@@ -1342,7 +1355,8 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     alive = isinstance(record.get("pid"), int) and sweep.pid_alive(record["pid"])
     worker = alive and bool(record.get("worker"))
     on, matched_keys, paid_keys, unread_keys, unhinted_keys, unadopted_keys = False, [], [], [], [], []
-    aside: set = set()
+    aside: set = set()  # set aside with no product: in no other count
+    set_aside: list = []  # every card set aside, one that keeps a product included
     games_of: dict = {}
     cards: Optional[list] = None
     try:
@@ -1358,13 +1372,15 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                 chunk = named[at : at + 500]
                 marks = ",".join("?" * len(chunk))
                 # SET ASIDE COMES FIRST: a card with no product whose mark still holds is in that count and in no
-                # other, with or without a saved answer.
-                for key, capture_id in conn.execute(
-                    "select key, coalesce(capture_id, '') from cards where state in ('captured', 'identified') "
-                    f"and coalesce(sku, '') = '' and key in ({marks})", chunk
+                # other, with or without a saved answer. One with a product is named there too, and stays matched.
+                for key, capture_id, sku in conn.execute(
+                    "select key, coalesce(capture_id, ''), coalesce(sku, '') from cards where state in ('captured', 'identified') "
+                    f"and key in ({marks})", chunk
                 ):
                     if asides.get(key) == capture_id:
-                        aside.add(str(key))
+                        set_aside.append(str(key))
+                        if not sku:
+                            aside.add(str(key))
                 # MATCHED means on the card. A banked answer on a card still `captured` waits (`unadopted`).
                 for key, state in conn.execute(
                     "select i.key, c.state from identifications i left join cards c on c.key = i.key "
@@ -1403,7 +1419,8 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                     games_of.setdefault(key, game)
             if detail in _SHEETS:  # the sheet's one read, when it opens. The poll never sends `detail`.
                 cards = _sweep_rows(
-                    conn, {"paid": paid_keys, "unread": unread_keys, "matched": matched_keys, "unhinted": unhinted_keys, "unadopted": unadopted_keys}[detail],
+                    conn, {"paid": paid_keys, "unread": unread_keys, "matched": matched_keys, "unhinted": unhinted_keys,
+                           "unadopted": unadopted_keys, "aside": set_aside}[detail],
                     detail, sweep.why() if detail == "paid" else {}, games_of,
                 )
         finally:
@@ -1418,7 +1435,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         "down": on and not alive,
         **({"fault": fault} if (fault := sweep.fault()) else {}),
         "unadopted": len(unadopted_keys),
-        "aside": len(aside),
+        "aside": len(set_aside),
         "matched_here": len(matched_keys),
         "matched_keys": matched_keys,
         "paid": len(paid_keys),

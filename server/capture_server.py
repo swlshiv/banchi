@@ -2651,6 +2651,17 @@ class _Places:
         for key in keys:
             self._claimed[key] = tuple(column.get(key) for column in columns)
 
+    def filed(self, box, index) -> Optional[dict]:
+        """The name and number the card at this position is filed as, None when no card is there."""
+        card = self._inventory.cards.get(master.position_key(int(box), int(index)))
+        if card is None:
+            return None
+        return {
+            "name": card.name or card.read_name,
+            "number": card.number or card.read_number,
+            "printed_total": card.printed_total or card.read_printed_total,
+        }
+
     def claims(self, box, index) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """`(game, cid, capture_id)` of the card at this position, None for each when no card is there."""
         key = master.position_key(int(box), int(index))
@@ -7360,6 +7371,10 @@ def _queue_row(
     load one, and `GET /photo/<box>/<index>` is D6's route and the only way to show it.
     """
     row = asdict(entry)
+    # A `match audit` warning says the photograph is another card, so the screen names the filed one.
+    # Joined at read time: the card's filing can be corrected after the warning was written.
+    if places is not None and entry.reason == routing.FREE_READER_DISAGREES:
+        row["filed"] = places.filed(entry.box, entry.index)
     # A ROW WITH NO SKU IS EVIDENCE AND NOT A CHOICE: no answer can name it. With none left the
     # screen opens the catalog search, which `do_review_answer` accepts.
     row["candidates"] = [c for c in row["candidates"] if c.get("sku")]

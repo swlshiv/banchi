@@ -1193,7 +1193,8 @@ class BuildReport:
     no_image: int = 0
     unreadable: int = 0
     skipped: int = 0
-    unresolved: List[str] = field(default_factory=list)
+    unresolved: List[str] = field(default_factory=list)  # sets whose card list could not be read
+    absent: List[str] = field(default_factory=list)  # set names the card catalog does not have
 
 
 def build_index(
@@ -1235,7 +1236,10 @@ def build_index(
     for game, set_name in targets:
         listed = stock.catalog_products(game, set_name)
         if listed is None:
-            report.unresolved.append(f"{game} | {set_name}")
+            if not stock.catalog_lacks(game, set_name):
+                report.unresolved.append(f"{game} | {set_name}")
+            elif set_name not in report.absent:
+                report.absent.append(set_name)
             continue
         products, unnumbered = listed
         canonical = canonical_set(stock, game, set_name)
@@ -1408,8 +1412,8 @@ def recheck_no_photo(
     record = {"state": "running", "phase": "recheck", "done": 0, "total": 0, "message": "Checking printings with no photo", "pid": os.getpid(), "at": time.time()}
     before = store_files.read_json(progress_path(), None)
     before = before if isinstance(before, dict) else {}
-    if before.get("unresolved"):
-        record["unresolved"] = before["unresolved"]  # the sets the last Prepare could not read are still unread
+    # What the last Prepare said about the sets it did not read still holds.
+    record.update({name: before[name] for name in ("unresolved", "absent") if before.get(name)})
     if not old:
         if before.get("phase") == "recheck" and before.get("state") == "running" and prepare_pid() is None:
             store_files.write_json(progress_path(), {**before, "state": "done", "at": time.time()})  # a look that died

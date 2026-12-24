@@ -28,7 +28,7 @@ import signal
 import sqlite3
 import time
 from functools import partial
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Sequence
 
 from pathlib import Path
 
@@ -47,7 +47,8 @@ SWEEP_CHUNK = 8
 
 
 def _write_progress(
-    state: str, phase: str, done: int, total: int, message: str = "", started: Optional[float] = None, unresolved: int = 0
+    state: str, phase: str, done: int, total: int, message: str = "", started: Optional[float] = None, unresolved: int = 0,
+    absent: Sequence[str] = (),
 ) -> None:
     store_files.write_json(
         match.progress_path(),
@@ -58,6 +59,7 @@ def _write_progress(
             "total": total,
             "message": message,
             **({"unresolved": unresolved} if unresolved else {}),  # sets whose card list could not be read
+            **({"absent": list(absent)} if absent else {}),  # sets the card catalog does not have
             "pid": os.getpid(),
             "started": started,
             "at": time.time(),
@@ -131,7 +133,12 @@ def prepare(
             f"{report.no_image} with no stock photo, {report.unreadable} could not be read")
         for name in report.unresolved:
             say(f"                card list not read this time: {name}")
-        _write_progress("done", "fingerprints", 1, 1, "The free reader is ready", started, unresolved=len(report.unresolved))
+        for name in report.absent:
+            say(f"                not in the card catalog: {name}")
+        _write_progress(
+            "done", "fingerprints", 1, 1, "The free reader is ready", started,
+            unresolved=len(report.unresolved), absent=report.absent,
+        )
         return 0
     except (match.ModelDownloadError, match.IndexError_) as exc:
         say(str(exc))
@@ -431,9 +438,15 @@ def _write_chunk(store, game: str, results, meta, noted, *, adopt: bool, session
                     if not stops:
                         raise
                     rest = [k for k in session.keys if k not in stops] + adopted
-                    resolved = join_over(run, rest) if rest else None
-                    _set_run_cards_aside(session, stops, snap.inventory, say)
-                    session.recover = session.recover and bool(session.keys)
+                    if rest:
+                        resolved = join_over(run, rest)
+                        _set_run_cards_aside(session, stops, snap.inventory, say)
+                        session.recover = session.recover and bool(session.keys)
+                    else:
+                        # Nothing is left to join, so nothing shows the fault is the cards' own and not
+                        # the export's. The run keeps them and waits for a card that can show it.
+                        say(f"sweep           {len(stops)} card(s) wait to join: each stops the join alone, "
+                            "and no other card shows whose fault it is")
             if resolved is not None:
                 book, _added, _written, choice = cmd_join.seed_corpus(run, resolved, write=False)
                 skus_snap = store.read().skus

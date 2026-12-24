@@ -130,6 +130,13 @@ def aside() -> Dict[str, str]:
     return {str(k): str(v) for k, v in keys.items()} if isinstance(keys, dict) else {}
 
 
+def aside_causes() -> Dict[str, str]:
+    """`{key: cause}` of the set-aside cards whose cause was kept. A card set aside after the reader
+    stopped on it has none."""
+    causes = _crash_record().get("causes")
+    return {str(k): str(v) for k, v in causes.items()} if isinstance(causes, dict) else {}
+
+
 def set_aside(cards: Dict[str, Tuple[str, str]]) -> None:
     """`{key: (capture id, cause)}`: add to `aside`, keeping each cause beside its mark."""
     record = _crash_record()
@@ -600,6 +607,9 @@ def settle_inflight(crashed: bool = False) -> int:
         pass
     elif len(settled) == 1:
         record["aside"] = {**aside(), **settled}
+        # This mark has no cause. One kept for an earlier mark on the same key is not about it.
+        if isinstance(record.get("causes"), dict):
+            record["causes"] = {k: v for k, v in record["causes"].items() if k not in settled}
         record.pop("chunk", None)
     elif settled:
         record["chunk"] = max(1, len(settled) // 2)

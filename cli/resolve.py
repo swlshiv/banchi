@@ -2935,6 +2935,9 @@ def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
             "rarity_claim": (
                 None if card.rarity_claim is None else list(card.rarity_claim)
             ),
+            # The free reader matched a picture and read no number, so the screen says that and not
+            # "misread". Absent for every other card.
+            **({"free_reader": True} if card.one_signal else {}),
             # THE FREE READER'S TOP PICK, on a card whose paid answer is held for review. Absent
             # for every other card, so no entry written before the flow existed changes.
             **(
