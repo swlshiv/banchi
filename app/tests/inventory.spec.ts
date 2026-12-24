@@ -4195,6 +4195,27 @@ test('a ticked card keeps the cid it was ticked on: a card that changed under th
   await expect(page.locator('.boxops-receipt'), 'nothing was written, so no receipt').toHaveCount(0)
 })
 
+for (const [stepped, more] of [[239, 231], [8, 0]] as const) {
+  test(`a box claim that stepped over ${stepped} cards and names 8 says how many more`, async ({ page }) => {
+    const skipped = Array.from({ length: 8 }, (_, at) => ({ index: at + 1, state: 'sold' }))
+    await open(page, BOXES, STORE, () => PRICING, SALE, {
+      boxClaims: (box) => ({
+        status: 200,
+        body: { box, eligible: 2, applied: 2, unchanged: 0, skipped_terminal: stepped, skipped, sidecars_rewritten: 2 },
+      }),
+    })
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Claims/ }).click()
+    await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+    await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+    await page.getByRole('button', { name: /^Apply to/ }).click()
+    const receipt = page.locator('.boxops-receipt')
+    await expect(receipt).toContainText('Stepped over: #1 sold')
+    if (more === 0) await expect(receipt).not.toContainText(/\bmore\b/)
+    else await expect(receipt).toContainText(new RegExp(`\\b${more} more\\b`))
+  })
+}
+
 test('Claims can fix one departed card alone, and Move never lists it', async ({ page }) => {
   const wire = await open(page)
   await openBoxOps(page)
@@ -5017,6 +5038,21 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   /* The receipt names the keys, which is the only evidence left: the bytes are gone. */
   await expect(page.locator('.boxops-receipt')).toContainText('Reclaimed 2 photographs from ME01 commons')
   await expect(page.locator('.boxops-receipt')).toContainText('2/3, 2/7')
+})
+
+test('a reclaim that had to keep a photograph it could not read says so', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) =>
+    route.fulfill({
+      json: { box: 2, reclaimed: 1, bytes: 1_800_000, keys: ['2/3'], already_reclaimed: 0, unreadable: ['2/7'] },
+    }),
+  )
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt).toContainText('Reclaimed 1 photograph from ME01 commons')
+  await expect(receipt).toContainText(/\b(1|one) (photograph|photo)\b[^.]*(could not be read|not be read|unreadable)/i)
 })
 
 test('a reclaimed photograph is drawn as reclaimed, not as a photo the store lost', async ({
