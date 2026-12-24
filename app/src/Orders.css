@@ -368,8 +368,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 .orders-walk-done p { display: flex; align-items: center; gap: var(--bn-2); }
 .orders-walk-done .bn-icon { color: var(--bn-ok); }
-/* A canceled order is no success: a plain ground. */
-.orders-walk-done.is-canceled { background: var(--bn-surface-2); }
+/* Nothing sold and nothing shipped is no success: a plain ground. */
+.orders-walk-done.is-plain { background: var(--bn-surface-2); }
 .orders-walk-tools {
   display: flex;
   align-items: center;
@@ -1374,3 +1374,13 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 
 /* ---- a stood-down order says so ---- */
 .orders-order-stood { display: flex; align-items: center; gap: var(--bn-1); margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+
+/* The cards pulled for lines that are not going out, one row each: name, the place it left, the press. */
+.orders-putback { display: flex; flex-direction: column; gap: var(--bn-2); }
+.orders-putback-says { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.orders-putback-list { display: flex; flex-direction: column; gap: var(--bn-2); margin: 0; padding: 0; list-style: none; }
+.orders-putback-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--bn-2); }
+.orders-putback-name { flex: 1 1 auto; font-weight: 600; }
+.orders-putback-place { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* A row that asks whether the card is here says why on its own line. */
+.orders-putback-asks { flex-basis: 100%; }

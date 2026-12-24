@@ -714,7 +714,8 @@ Inventory never has to: what does this buyer get.
   then the opened spares. They do nothing while a read is out (`OrderWalk.held`).
 - **The strip** is `WalkStrip` in `OrdersWalkPane.tsx`. It draws one photograph per card (one SKU) in walk
   order, with the count still to pick from every section. It rings the card the walk stands on, ticks a card once it asks
-  for no more copies, and ends with "N not in boxes". A press shows the card's first section that still has a copy to pick. A one-card
+  for no more copies, and ends with "N not in boxes". A sale counts for the pick it was pressed at, and one past that pick's
+  count fills the next section still short (`pickedByOf`). A press shows the card's first section that still has a copy to pick. A one-card
   order with nothing missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
   sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
 - **The missing cards** are `OrdersMissing.tsx`: one row per SKU that is not in boxes (section 14), so the rows add up

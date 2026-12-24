@@ -1058,7 +1058,42 @@ test('a sold spare counts for one line: rows, badge and head agree through a ret
   await agree('after its undo', /Picked/, /^Pick 1/, ['1', '1'], 2)
 })
 
-test('takes of 2 and 1 filled as 1 and 2 tick the card', async ({ page }) => {
+test('a sold spare does not tick the strip while another copy is still to pick', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  await openGrouped(page, groupedPlan({ ...ONE_AND_ONE, spare: true }))
+
+  await page.getByRole('button', { name: /more elsewhere$/ }).click()
+  await sellInPane(page, 'd')
+
+  await expect(page.locator(`${STRIP_CARD}.is-done`), '1 of 2 sold: a spare counts once, so no tick').toHaveCount(0)
+  await expect(page.locator(STRIP_CARD)).toHaveCount(1)
+  await expectOnlyFirstStopPicked(page)
+  await page.locator(STRIP_CARD).click()
+  await expect.soft(page.locator('img.browse-photo'), 'the strip goes to the stop still to pick').toHaveAttribute('src', new RegExp(cidOf('e')))
+  await expect.soft(page.locator('.orders-pick-chip .orders-pick-live'), 'the chip there still reads Pick').toHaveText(/^Pick /)
+})
+
+/** One sale pressed at stop 1 picks stop 1 and leaves stop 2 to pick. */
+async function expectOnlyFirstStopPicked(page: Page): Promise<void> {
+  const figures = page.locator('.orders-walk-line .orders-walk-pick')
+  await expect.soft(figures.nth(0), 'the stop the sale was pressed at reads Picked').toHaveText(/^Picked/)
+  await expect.soft(figures.nth(1), 'the other stop is still to pick').toHaveText(/^Pick /)
+}
+
+test('another stop\'s copy sold from a stop\'s fold counts against the stop it was pressed at', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  await openGrouped(page, groupedPlan({ first: { wanted: 1, here: ['a'] }, last: { wanted: 1, here: ['e', 'f'] } }))
+
+  await page.getByRole('button', { name: /more elsewhere$/ }).click()
+  await sellInPane(page, 'e')
+
+  await expectOnlyFirstStopPicked(page)
+  await page.locator(STRIP_CARD).click()
+  await expect.soft(page.locator('img.browse-photo'), 'the strip goes to the stop still to pick').toHaveAttribute('src', new RegExp(cidOf('f')))
+  await expect.soft(page.locator('.orders-pick-chip .orders-pick-live'), 'the chip there still reads Pick').toHaveText(/^Pick /)
+})
+
+test('takes of 2 and 1 filled as 1 and 2 tick the card only when every line of it reads picked', async ({ page }) => {
   await openGrouped(page, groupedPlan({ first: { wanted: 2, here: ['a', 'b'] }, last: { wanted: 1, here: ['e', 'f'] } }))
 
   await sellInPane(page, 'a')
@@ -1066,8 +1101,10 @@ test('takes of 2 and 1 filled as 1 and 2 tick the card', async ({ page }) => {
   await sellInPane(page, 'e')
   await sellInPane(page, 'f')
 
-  await expect(page.locator(`${STRIP_CARD}:not(.is-done)`), '3 distinct copies sold of 3 wanted: the card is ticked').toHaveCount(0)
-  await expect(page.locator(`${STRIP_CARD}.is-done`)).toHaveCount(1)
+  await expect(page.locator('.orders-walk-line'), 'control: the card has a line at each stop').toHaveCount(2)
+  /* A sale past the second take's count fills the first take, which is one short. */
+  await expect(page.locator('.orders-walk-line:not(.is-done)'), 'three copies sold of three wanted: no line asks for another').toHaveCount(0)
+  await expect(page.locator(`${STRIP_CARD}.is-done`), 'the strip ticks the card by the same count').toHaveCount(1)
 })
 
 test('the strip rings the card while the walk stands on any of its takes', async ({ page }) => {
@@ -1103,6 +1140,7 @@ test('a strip press goes to the first unsold copy of the first unpicked take, el
   await expect(photo).toHaveAttribute('src', new RegExp(cidOf('c')))
   await card.click()
   await expect(photo, 'every take is picked, so the press goes to the first row').toHaveAttribute('src', new RegExp(cidOf('a')))
+  await expect(page.locator(`${STRIP_CARD}.is-done`), 'every line of the first card is picked, so it is ticked').toHaveCount(1)
 })
 
 /* ------------------------------------------------- a shipped order that still owes copies
