@@ -752,13 +752,16 @@ export function isMovedCid(cid: string | null | undefined): boolean {
 /** THE ONE SENTENCE FOR A CARD WHOSE NAME IS NO PHOTOGRAPH'S (`photoUrl` gives it no address).
  *  A moved card lives on elsewhere with its photograph, so it says where it went, by box name
  *  (D259) and never the digits, and never "never photographed". Every view that draws a photo
- *  calls this, so no view words the case itself. `movedTo` is the tombstone's `"box/index"`. */
+ *  calls this, so no view words the case itself. `movedTo` is the tombstone's `"box/index"`, null
+ *  where the server cleared the link because the moved card was deleted, and undefined where the
+ *  caller does not hold the record. */
 export function noPhotoSentence(
   cid: string | null | undefined,
   movedTo: string | null | undefined,
   boxes: readonly BoxRecord[] = [],
 ): string {
   if (!isMovedCid(cid)) return 'This card was never photographed.'
+  if (movedTo === null) return 'This card moved, and was deleted afterwards.'
   const boxN = Number(movedTo?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
   return `This card moved to ${typeof name === 'string' && name.trim() !== '' ? name : 'another box'}.`

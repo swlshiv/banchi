@@ -2697,7 +2697,7 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
   }
 
   if (entry.photo === null) {
-    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={entry} />
+    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={entry} />
   }
 
   /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
@@ -2707,7 +2707,7 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
 
   if (src === null) {
     return (
-      <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={isMovedCid(entry.cid) ? undefined : entry} />
+      <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={isMovedCid(entry.cid) ? undefined : entry} />
     )
   }
 

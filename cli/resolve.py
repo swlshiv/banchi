@@ -975,18 +975,15 @@ def _out_for(
     # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
     # over the rows the caller read once, instead of three separate per-SKU
     # store reads each time the SKU is visited.
+    # `Inventory.sale_stamps` over the rows already read: the sold rows, and the sales a box
+    # delete buried on the listing.
+    stamps = [row.state_at for row in rows if row.state == master.SOLD]
+    stamps += entry.buried_sales if entry is not None else []
     if read > 0:
-        # `len(positions_for_sku(sku)) - len(copies_not_sold(sku))` — every row of this
-        # SKU that is SOLD, without building either list twice.
-        sold = sum(1 for row in rows if row.state == master.SOLD)
+        sold = len(stamps)
     else:
-        # `sales_before(sku, read_at)` exactly: SOLD, and strictly before the reading.
-        sold = sum(
-            1
-            for row in rows
-            if row.state == master.SOLD
-            and master.newer_stamp(read_at, row.state_at) is True
-        )
+        # `sales_before(sku, read_at)` exactly: strictly before the reading.
+        sold = sum(1 for at in stamps if master.newer_stamp(read_at, at) is True)
     return max(live, claim - sold), live
 
 

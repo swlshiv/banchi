@@ -994,6 +994,9 @@ export type DepartedCard = {
   left_at: string | null
   how: 'sold' | 'retired'
   box: number
+  /** The box's own never-reused id (D145): a number is handed to a later box. Null on a record
+   *  buried before the line carried it. */
+  bid?: number | null
   index: number
   box_name: string | null
   name: string | null

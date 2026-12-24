@@ -1289,6 +1289,10 @@ class Listing:
     # counts them as out. The live check (`server/send_routes._live_check`) writes it; the
     # absent key of a row written before this field reads as zero.
     held_copies: int = 0
+    # WHEN EACH SOLD COPY WHOSE CARD RECORD A BOX DELETE REMOVED HAD SOLD (D134). The sale
+    # still happened, so it counts against what was sent exactly as while the card stood.
+    # `Inventory.sale_stamps` reads these beside the sold cards.
+    buried_sales: List[Optional[str]] = field(default_factory=list)
 
     @classmethod
     def from_record(cls, record: dict) -> "Listing":
@@ -4108,11 +4112,15 @@ class Inventory:
         """
         if not as_of:
             return 0
-        return sum(
-            1
-            for card in self.positions_for_sku(sku)
-            if card.state == SOLD and newer_stamp(as_of, card.state_at) is True
-        )
+        return sum(1 for at in self.sale_stamps(sku) if newer_stamp(as_of, at) is True)
+
+    def sale_stamps(self, sku: str) -> List[Optional[str]]:
+        """When each sold copy of this SKU sold: the sold cards, and the sales a box delete
+        buried (`Listing.buried_sales`). THE ONE COUNT of what has sold, so a delete cannot
+        change a figure built on it."""
+        entry = self.listings.get(sku)
+        buried = list(entry.buried_sales) if entry is not None else []
+        return [c.state_at for c in self.positions_for_sku(sku) if c.state == SOLD] + buried
 
     def listing_counts(self) -> Dict[str, int]:
         """Copies at each TCGplayer stage, summed across every SKU."""

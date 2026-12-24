@@ -4589,6 +4589,36 @@ def _clear_move_links(pointing: Dict[str, List[master.Card]], key: str) -> None:
         tomb.moved_to = None
 
 
+def _unlink_moves_into(inventory: master.Inventory, gone: Mapping[str, master.Card]) -> None:
+    """A box delete's half of `_clear_move_links`: `gone` is every record it takes, by key.
+
+    A link into `gone` follows that record's own link onward, when it was itself a tombstone,
+    to a card that still stands. It is cleared when the card it named is deleted. Either way no
+    link is left naming a position that another card can take."""
+    for key, tombs in _move_links(inventory).items():
+        onward: Optional[str] = key
+        seen: Set[str] = set()
+        while onward in gone and onward not in seen:
+            seen.add(onward)
+            through = gone[onward]
+            onward = through.moved_to if through.state == master.MOVED else None
+        if onward == key:
+            continue
+        for tomb in tombs:
+            if tomb.key not in gone:
+                tomb.moved_to = onward
+
+
+def _moved_marker_words(inventory: master.Inventory, box: int, index: int, card: master.Card, then: str) -> str:
+    """What a refusal says about a card's old place after a move. `then` is what to press on the
+    card where it stands now. A link that was cleared means that card was deleted, so there is
+    no place to name and nothing to press on it."""
+    where = join.said_place(inventory, box, index)
+    if not card.moved_to:
+        return f"{where} was moved, and the card was deleted afterwards. This place keeps only the record of the move."
+    return f"{where} was moved to {card.moved_to}. {then}"
+
+
 def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
     """Undo one capture: the record, the queue entries and the paid answer, then the files.
 
@@ -4901,8 +4931,10 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                f"{join.said_place(inventory, box, index)} was moved to {card.moved_to}, and its place stays reserved. "
-                f"Delete the card at {card.moved_to} instead.",
+                _moved_marker_words(
+                    inventory, box, index, card,
+                    f"Its place stays reserved. Delete the card at {card.moved_to} instead.",
+                ),
             )
         held = _listing_hold(inventory, card)
         if held:
@@ -5216,7 +5248,7 @@ def _move_one(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "card_moved",
-            f"{join.said_place(inventory, box, index)} was already moved to {card.moved_to}. Use the card at {card.moved_to} instead.",
+            _moved_marker_words(inventory, box, index, card, f"Use the card at {card.moved_to} instead."),
         )
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
@@ -5345,7 +5377,9 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
     inventory = snapshot.inventory
     key = master.position_key(box, index)
     card = inventory.cards[key]
-    if card.state != master.MOVED or not card.moved_to:
+    if card.state == master.MOVED and not card.moved_to:
+        raise BadRequest(HTTPStatus.CONFLICT, "move_built_on", _moved_marker_words(inventory, box, index, card, ""))
+    if card.state != master.MOVED:
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "not_moved",
@@ -7029,7 +7063,13 @@ def do_delete_box(box: int) -> dict:
         buried = 0
         box_name = registered.name if registered is not None else None
         holders = _holder_map(snapshot.ledger)  # once, not one ledger walk per card (D88)
+        _unlink_moves_into(inventory, {card_key: card for _at, card_key, card in holds})
         for at, card_key, card in holds:
+            # A SALE OUTLIVES ITS CARD RECORD (`Listing.buried_sales`): it still counts against
+            # what was sent, so no copy is offered or held back because its drawer went.
+            listing = inventory.listings.get(card.sku) if card.sku and card.state == master.SOLD else None
+            if listing is not None:
+                listing.buried_sales = [*listing.buried_sales, card.state_at]
             photo = photo_for(inventory, card)
             if card.state in master.TERMINAL_STATES:
                 # THE CARD'S NAME IS THE DIGEST, SO THIS RARELY READS A FILE ANY MORE. The
@@ -7151,6 +7191,7 @@ def _departed_row(
     left_at,
     how,
     box,
+    bid,
     index,
     box_name,
     name,
@@ -7178,6 +7219,8 @@ def _departed_row(
         "left_at": left_at,
         "how": how,
         "box": box,
+        # THE DRAWER'S OWN ID (D145): the number beside it is handed to a later drawer.
+        "bid": bid,
         "index": index,
         "box_name": box_name,
         "name": name,
@@ -7264,6 +7307,7 @@ def do_graveyard(buried_only: bool = False) -> dict:
                     left_at=card.state_at,
                     how=card.state,
                     box=int(card.box),
+                    bid=registered.bid if registered is not None else None,
                     index=int(card.index),
                     box_name=registered.name if registered is not None else None,
                     name=card.name,
@@ -7294,6 +7338,7 @@ def do_graveyard(buried_only: bool = False) -> dict:
                 left_at=event.get("state_at"),
                 how=event.get("state"),
                 box=event.get("box"),
+                bid=event.get("bid"),
                 index=event.get("index"),
                 box_name=event.get("box_name"),
                 name=event.get("name"),
@@ -10933,7 +10978,7 @@ def _sell(snapshot, box: int, index: int, undo: bool, still_here: bool = False) 
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                f"{join.said_place(snapshot.inventory, box, index)} was moved to {card.moved_to}. Mark the card at {card.moved_to} sold instead.",
+                _moved_marker_words(snapshot.inventory, box, index, card, f"Mark the card at {card.moved_to} sold instead."),
             )
         restored = master.SOLD
 
@@ -11281,7 +11326,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
                 raise BadRequest(
                     HTTPStatus.CONFLICT,
                     "card_moved",
-                    f"{join.said_place(snapshot.inventory, box, index)} was moved to {card.moved_to}. Retire the card at {card.moved_to} instead.",
+                    _moved_marker_words(snapshot.inventory, box, index, card, f"Retire the card at {card.moved_to} instead."),
                 )
             # `Inventory.retire` is the state write, the reason write and the history line
             # in one method — see its docstring for why the three must not come apart. The
@@ -11401,7 +11446,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                f"{join.said_place(inventory, box, index)} was moved to {card.moved_to}. Re-shoot the card at {card.moved_to} instead.",
+                _moved_marker_words(inventory, box, index, card, f"Re-shoot the card at {card.moved_to} instead."),
             )
 
         holder = inventory.card_by_capture_id(capture_id)
