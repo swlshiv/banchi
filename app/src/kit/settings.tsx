@@ -58,7 +58,7 @@ export function SettingsTrouble({ failure, compact, children }: { failure: Failu
   /* `Notice` draws its body block for any truthy `children`, and an array is always truthy: an empty body would still take a box. */
   const hasBody = said.body !== null || (children !== undefined && children !== null && children !== false)
   return (
-    <Notice tone={failureTone(failure)} title={said.title} code={failure.code} compact={compact}>
+    <Notice tone={failureTone(failure)} title={said.title} code={failure.code} detail={failure.detail} compact={compact}>
       {hasBody ? (
         <>
           {said.body}

@@ -303,6 +303,8 @@ export type Failure = {
   message: string
   /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
   title?: string
+  /** The server's own words, where `message` is a screen's sentence in their place. Drawn behind "What the server said". */
+  detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
    *  same press will get again. Optional, so a failure a screen builds by hand still types. */
@@ -4349,8 +4351,9 @@ export async function walkPlan(keys: readonly string[], cost?: string): Promise<
  * being stored with the extra fields trimmed.
  *
  * A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE and answers `wrote_nothing: true`.
- * Each order is stored on its own: one carrying a SKU on two lines is named in `unread` and the
- * rest are stored. Refusals worth branching on: `orders_required` (an empty list, which is not the
+ * Each order is stored on its own: one that cannot be read or held (a SKU on two lines, a date
+ * that is not one, a number on two entries) is named in `unread` and the rest are stored.
+ * Refusals worth branching on: `orders_required` (an empty list, which is not the
  * same answer as "learned nothing"), `too_many_orders`, and
  * `order_key_invalid`, whose only real cause is a colon in the SOURCE.
  */
@@ -4857,9 +4860,9 @@ export async function getSession(): Promise<SessionStatus> {
 
 /**
  * Take the TCGplayer sign-in from Chrome on the Mac, or from a header copied on the Mac, and save it.
- * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; two signed-in
- * profiles list their names in `data.profiles`. No client timeout: the Mac's Keychain may be waiting
- * for a person.
+ * `POST /session/save`. A refusal wrote nothing and names its state in `data.state`; a choice of
+ * profile lists them in `data.profiles` (`SessionProfile`), and `profile` sends one's folder back.
+ * No client timeout: the Mac's Keychain may be waiting for a person.
  */
 export async function saveSession(source: 'chrome' | 'clipboard', profile?: string): Promise<SessionSaved> {
   return (await request('/session/save', {
