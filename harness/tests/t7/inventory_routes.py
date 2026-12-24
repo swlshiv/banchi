@@ -8,18 +8,21 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import itertools
 import json
 import sqlite3
 
 from http import HTTPStatus
+from unittest import mock
 from harness.tests import Checks
 from cli import resolve
-from pipeline import join
+from pipeline import join, setnames
 from server import capture_server
 from store import db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
     _as_http,
+    answers,
     cid_at,
     QuietHandler,
     _spawn_server,
@@ -1692,6 +1695,42 @@ def check_box_claims(checks: Checks) -> None:
             "that makes the selection strictly additive to the route that shipped without it",
         )
 
+    # A SET ON A WHOLE BOX IS LOOKED UP ONCE FOR EACH GAME IN IT, and outside the store's lock.
+    for games_in_box in (["pokemon"] * 6, ["pokemon"] * 3 + ["riftbound"] * 3):
+        with isolated_home():
+            for game in games_in_box:
+                capture_server.do_capture(capture_payload(3, game=game))
+            held: list = []
+            asked: list = []
+            real_write = Store.write
+
+            @contextlib.contextmanager
+            def tracked(self, *args, _real=real_write, _held=held, **kwargs):
+                with _real(self, *args, **kwargs) as snapshot:
+                    _held.append(1)
+                    try:
+                        yield snapshot
+                    finally:
+                        _held.pop()
+
+            def looked(game, _asked=asked, _held=held):
+                _asked.append((game, bool(_held)))
+                return (f"Scarlet {game}",)
+
+            with mock.patch.object(Store, "write", tracked), mock.patch.object(setnames, "known_sets", looked):
+                receipt = capture_server.do_put_box_claims(3, {"set_hint": "scarlet"})
+            label = "one game" if len(set(games_in_box)) == 1 else "two games"
+            checks.equal(receipt["applied"], 6, f"a box of {label} takes the set on all six cards")
+            checks.equal(
+                sorted(asked), [(game, False) for game in sorted(set(games_in_box))],
+                f"a box of {label} looks the set up once per game, with the store's lock not held",
+            )
+            checks.equal(
+                [card.set_hint for _, card in sorted(Store().read().inventory.cards.items())],
+                [f"Scarlet {game}" for game in games_in_box],
+                f"and every card of a box of {label} takes its own game's set",
+            )
+
 
 def check_place_neighbors(checks: Checks) -> None:
     """D58's digital half on the wire: `neighbors` and `section_gaps` in the place block.
@@ -2043,6 +2082,7 @@ def check_place_neighbors(checks: Checks) -> None:
             "coerce has always been, so `positionLabel` answers null and no screen is "
             "handed a number from the numbering system this change replaced",
         )
+
 
 # ---------------------------------------------------- D58: the numbers count the cards
 
@@ -2725,6 +2765,50 @@ def check_section_names(checks: Checks) -> None:
             ({}, {"2": "Rares"}),
             "the event carries both maps, by ordinal, so the trail says what a section was called",
         )
+
+    # ONE DIVIDER ADDED OR REMOVED LEAVES EVERY OTHER SECTION ITS NAME. A sold card makes the starts the
+    # screen sends differ from the stored dividers. In the first box the card just in front of B and of C is sold.
+    # In the second, all of C is sold too, so C is empty and shares its start with D.
+    def _named() -> dict:
+        inventory = Store().read().inventory
+        names = inventory.section_names_for(3)
+        return {
+            divider: names[ordinal]
+            for ordinal, divider in enumerate(inventory.sections_for(3), start=1)
+            if ordinal in names
+        }
+
+    for (label, edit, gone), (shape, sold) in itertools.product(
+        (
+            ("removing one divider", lambda a, b, c, d: [a, c, d], {4}),
+            ("adding one divider", lambda a, b, c, d: [a, 2, b, c, d], set()),
+            ("removing one divider and adding another behind the last", lambda a, b, c, d: [a, c, d, d + 1], {4}),
+        ),
+        (("with the card in front of a divider sold", (3, 6)), ("with an empty section", (2, 7, 8, 9))),
+    ):
+        with isolated_home():
+            capture_server.do_create_box({"box": 3})
+            for _ in range(12):
+                capture_server.do_capture(capture_payload(3))
+            capture_server.do_put_box(3, {"sections": [1, 4, 7, 10]})
+            capture_server.do_put_box(3, {"section_names": {"1": "A", "2": "B", "3": "C", "4": "D"}})
+            for index in sold:
+                capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
+            before = _named()
+            checks.equal(sorted(before.values()), ["A", "B", "C", "D"], "the fixture: four named sections")
+            starts = [d["start"] for d in capture_server.do_boxes()["boxes"][0]["sections_detail"]]
+            kept = {divider: name for divider, name in before.items() if divider not in gone}
+            if answers(
+                checks,
+                lambda edit=edit, starts=starts: capture_server.do_put_box(3, {"sections": edit(*starts)}),
+                f"{label} saves, {shape}",
+            ) is None:
+                continue
+            after = _named()
+            checks.equal(
+                {divider: after.get(divider) for divider in kept}, kept,
+                f"after {label} {shape}, every divider that stayed keeps its own section's name",
+            )
 
 
 def check_open_section(checks: Checks) -> None:
