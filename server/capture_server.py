@@ -4021,7 +4021,6 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
     if out > len(others):
         return
     snapshot.inventory.keep_identity_as_read(key)
-    snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
 
 
 def do_put_card(box: int, index: int, payload: dict) -> dict:

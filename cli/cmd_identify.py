@@ -2491,7 +2491,7 @@ def _run(args, say) -> int:
                 "to send again those that may have been taken.")
             return False
         except batch.BatchError as exc:
-            create_answered()  # a definite refusal: the service took nothing
+            pass
             args.failed_reason = f"The cards could not be sent: {exc}"
             args.failed_sentence = batch.refusal_sentence(exc)
             # With no new batch id, no card of this call was taken.
