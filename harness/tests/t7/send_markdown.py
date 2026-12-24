@@ -956,59 +956,32 @@ def check_markdown_lens(checks: Checks) -> None:
 
 
 def check_markdown_push(checks: Checks) -> None:
-    """The two routes that reach TCGplayer, at every gate that fires BEFORE the socket opens.
+    """A mark-down reaches TCGplayer by the one send press. The routes that pushed and published without reading
+    what is live are gone (D273), the discard of a staged upload stays, and the transport refuses a bad file.
 
-    NOTHING HERE TOUCHES THE NETWORK, AND THAT IS THE POINT OF WHAT IT COVERS. Every assertion
-    is a refusal raised before `server/tcg_import.py` would open a connection — a missing file,
-    a missing `confirm`, nothing staged, an already-published upload — so the gates that decide
-    whether a request happens at all are proved without one happening.
-
-    THE PAYLOAD GATES ARE WORTH MORE THAN THEY LOOK. `confirm` is what stands between a
-    reloaded tab replaying a POST and a real push, and `published_at` is what stands between a
-    double-press and a second move of rows TCGplayer no longer holds staged. Both are cheap to
-    delete by accident and neither has any other reader.
-
-    AND THE PUBLISH ROUTE MUST NOT READ AN UPLOAD ID OFF THE REQUEST, which is asserted by
-    handing it one and watching it refuse anyway: `scope` is pinned to "this upload" in the
-    transport, so the id IS the scope, and a client-supplied one would let a mistyped body
-    publish an upload this markdown never made.
+    NOTHING HERE TOUCHES THE NETWORK: every request is answered before `server/tcg_import.py` would open a
+    connection.
     """
     checks.note("")
-    checks.note("MARKDOWN PUSH — the gates that fire before anything reaches TCGplayer")
+    checks.note("MARKDOWN PUSH — the routes that are left")
 
     with synced_home() as home:
-        directory = home / "inventory" / "markdowns" / "20260906-120000"
+        stamp = "20260906-120000"
+        directory = home / "inventory" / "markdowns" / stamp
         directory.mkdir(parents=True)
-
-        for route, code, payload in (
-            (pipeline_routes.do_markdown_push, "no_import_file", {"confirm": True}),
-            (pipeline_routes.do_markdown_publish, "nothing_staged", {"confirm": True}),
-            (pipeline_routes.do_markdown_rollback, "nothing_staged", {"confirm": True}),
-            # AN ID ON THE REQUEST CHANGES NOTHING. Same refusal, because the route reads the
-            # receipt on disk and never the body.
-            (
-                pipeline_routes.do_markdown_publish,
-                "nothing_staged",
-                {"confirm": True, "upload_id": "42", "stagedPricingUploadId": "42"},
-            ),
-        ):
-            try:
-                route(directory.name, payload)
-                checks.ok(False, f"the route refuses `{code}`", "it answered instead")
-            except pipeline_routes.PipelineRefusal as refusal:
-                checks.equal(refusal.code, code, f"the route refuses `{code}` by name")
-
-        # WITH A FILE PRESENT, `confirm` IS THE ONLY THING LEFT — so this is what says the
-        # unconfirmed request stops here rather than at the socket.
         (directory / cmd_reprice.IMPORT).write_text("TCGplayer Id\n1\n", encoding="utf-8")
-        try:
-            pipeline_routes.do_markdown_push(directory.name, {})
-            checks.ok(False, "an unconfirmed push refuses", "it answered instead")
-        except pipeline_routes.PipelineRefusal as refusal:
-            checks.equal(refusal.code, "confirm_required", "an unconfirmed push refuses by name")
 
-        # A PUBLISHED UPLOAD IS LATCHED. The receipt is the record and the route reads it, so a
-        # second press over the same upload is refused rather than sent.
+        # A mark-down that exists, with its file: a route that is still there answers about it, never 404.
+        for press in ("push", "publish"):
+            status, _ = _send_over_wire({}, f"/pipeline/markdowns/{stamp}/{press}")
+            checks.equal(status, 404, f"no route moves a mark-down by `{press}` without reading what is live")
+        status, body = _send_over_wire({"confirm": True}, f"/pipeline/markdowns/{stamp}/rollback")
+        checks.equal(
+            (status, (body.get("error") or {}).get("code")),
+            (409, "nothing_staged"),
+            "the discard of a staged upload is still a route",
+        )
+
         pipeline_routes._write_push(
             directory,
             {
@@ -1020,15 +993,7 @@ def check_markdown_push(checks: Checks) -> None:
                 "published_at": "2026-09-06T12:05:00+00:00",
             },
         )
-        try:
-            pipeline_routes.do_markdown_publish(directory.name, {"confirm": True})
-            checks.ok(False, "a second publish refuses", "it answered instead")
-        except pipeline_routes.PipelineRefusal as refusal:
-            checks.equal(refusal.code, "already_published", "a second publish refuses by name")
-
-        # AND A ROLLBACK IS REFUSED ONCE IT IS PUBLISHED. TCGplayer no longer holds those rows
-        # staged, so there is nothing to discard — and offering it would imply a live price can
-        # be taken back, which D100 says it cannot.
+        # A ROLLBACK IS REFUSED ONCE IT IS PUBLISHED: nothing is left staged to discard (D100).
         try:
             pipeline_routes.do_markdown_rollback(directory.name, {"confirm": True})
             checks.ok(False, "a rollback after publish refuses", "it answered instead")
@@ -1036,8 +1001,7 @@ def check_markdown_push(checks: Checks) -> None:
             checks.equal(refusal.code, "already_published",
                          "a rollback after publish refuses by name")
 
-        # THE RECEIPT REACHES THE SCREEN, which is the reload path: without it an operator who
-        # pushed and then refreshed would have rows staged and no control able to publish them.
+        # THE RECEIPT REACHES THE SCREEN, which is the reload path.
         summary = pipeline_routes._markdown_summary(directory.name)
         checks.equal(
             (summary.get("pushed") or {}).get("upload_id"),
