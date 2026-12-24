@@ -121,7 +121,7 @@ const STALE_PICK_NOTE: Record<'gone', string> = {
 }
 /** A pick pressed while the box row lags moves nothing. It stands until the next pick or capture, so a read that
  *  lands after the press does not take the word away. */
-const UNREAD_PICK_NOTE = 'Not changed'
+const UNREAD_PICK_NOTE = 'Section Not changed'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -2544,7 +2544,7 @@ export function CaptureScreen() {
   /* A read that shows the pick is gone takes the unread word down: the row then says what to do. */
   const pickGone = pickUndrawn && aheadNow === null
   useLayoutEffect(() => {
-    if (pickGone) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
+    if (pickGone && box === -1) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
   }, [pickGone])
 
   const pickedIsLast = pickedSection !== null && lastSection !== null && pickedSection.section === lastSection.section
