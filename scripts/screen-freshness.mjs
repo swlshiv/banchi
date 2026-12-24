@@ -219,8 +219,8 @@ const RECORDED = {
     // The claims panel's free count (D174): what a live send is holding.
     // It is the step that comes BEFORE the release below, which is why it is a read at all.
     'getSubmissions',
-    // `#/revenue`'s "then against now" (D225): the price-history archive first,
-    // `readings` (D189) as its fallback, no run and no on-hand inventory in the walk — a
+    // `#/revenue`'s "then against now" (D225): the newer of the price-history archive and
+    // `readings` (D189), no run and no on-hand inventory in the walk — a
     // plain read, unlike `getPriceHistory`/`getPriceTrends` above, so its "no boot
     // subscription needed" answer is the same read-only shape as every other entry here.
     'getSoldPrices',
