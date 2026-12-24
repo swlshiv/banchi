@@ -896,7 +896,7 @@ export function RunsComposer({
     if (free && !matchReady) return
     const mine = ++checks.current
     /* A LATE ANSWER OR ERROR IS DROPPED: only the newest check, of the send still on screen, lands. */
-    const wanted = () => mine === checks.current && sendKeyNow.current === sendKey
+    const wanted = () => mine === checks.current
     setChecking(sendKey)
     setTrouble(null)
     try {
