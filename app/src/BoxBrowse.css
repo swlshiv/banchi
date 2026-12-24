@@ -16,6 +16,11 @@
   min-width: 0;
 }
 .browse-body[data-rail='collapsed'] { grid-template-columns: 52px minmax(0, 1fr); }
+/* A boxes read that never landed: the notice over the loading shape, which keeps the area's size, unseen. */
+.browse-unread { display: grid; }
+.browse-unread > * { grid-area: 1 / 1; min-width: 0; }
+.browse-unread > .bn-notice { align-self: start; z-index: 1; }
+.browse-unread > .browse-body { visibility: hidden; }
 @media (max-width: 1279px) {
   .browse-body { grid-template-columns: 268px minmax(0, 1fr); gap: var(--bn-4); }
 }

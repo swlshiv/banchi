@@ -2526,6 +2526,24 @@ test('a paste the server refuses with a 4xx on an empty store keeps the server s
   await expect(page.getByText(PASTE_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
+/* The server's refusal of a source with a colon is written about the store's key. The headline is for the person. */
+test('a paste refused for a colon in the order source says so plainly, with the server\u2019s words behind What the server said', async ({ page }) => {
+  const server =
+    "Source 'eBay:US' contains ':', which is the key separator \u2014 the key is split on the FIRST one, so a source " +
+    'carrying it makes two different orders share a record. An order NUMBER may contain it.'
+  const wire = await open(page, { orders: payloadOf([], []) })
+  await answerWhen(page, wire, /\/orders\/ingest$/, () => true, { status: 400, code: 'order_key_invalid', message: server })
+  await readPaste(page, wire)
+
+  const notice = page.locator('.bn-notice').filter({ hasText: 'What the server said' })
+  await expect(notice, 'control: the refusal is on the screen').toBeVisible()
+  const headline = await notice.locator('.bn-notice-title').innerText()
+  expect.soft(headline, 'the headline says what is wrong').toContain('colon')
+  expect.soft(headline, 'the headline is not the server\u2019s own words').not.toMatch(/separator|FIRST/)
+  await notice.getByText('What the server said').click()
+  await expect(notice.locator('.bn-notice-said-body'), 'the server\u2019s words are kept').toContainText('key separator')
+})
+
 /* -------------------------------------------------------------------------------------- 6 */
 
 test('a pooled copy is drawn as pooled rather than as a position (D24)', async ({ page }) => {
@@ -2634,6 +2652,41 @@ test('a paste is projected before it is sent, and what was dropped is named', as
   await expect(dropped).not.toContainText('buyerName')
   await expect(dropped).toContainText('shippingAddress')
   await expect(dropped).toContainText('email')
+
+  /* TCGPLAYER'S OWN FIELD NAMES ARE OTHER NAMES FOR OURS, with the same list of what may cross. */
+  await page.locator('textarea.orders-paste-box').fill(
+    JSON.stringify([
+      {
+        orderNumber: 'TCG-1',
+        createdAt: '2026-12-22T15:04:05Z',
+        status: 'Ready to Ship',
+        buyerName: 'Ada Lovelace',
+        shippingAddress: { addressOne: '1 Analytical Way' },
+        products: [{ skuId: Number(SKU), quantity: 1, name: 'Volcanion', unitPrice: 11.88, url: 'x' }],
+      },
+      { orderNumber: 'TCG-2', orderDate: '2026-12-21T15:04:05Z', orderStatus: 'Processing', products: [{ skuId: SKU, quantity: 2 }] },
+    ]),
+  )
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  const ingests = () => wire.filter((one) => one.path.endsWith('/orders/ingest'))
+  await expect.poll(() => ingests().length, { message: 'an order in TCGplayer\u2019s field names is sent' }).toBe(2)
+  expect(ingests()[1]?.body).toEqual({
+    orders: [
+      {
+        source: 'TCGplayer',
+        number: 'TCG-1',
+        placed_at: '2026-12-22T15:04:05Z',
+        status: 'Ready to Ship',
+        buyer: 'Ada Lovelace',
+        lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }],
+      },
+      { source: 'TCGplayer', number: 'TCG-2', placed_at: '2026-12-21T15:04:05Z', status: 'Processing', lines: [{ sku: SKU, quantity: 2 }] },
+    ],
+  })
+  await expect(dropped, 'control: the address is still named as dropped').toContainText('shippingAddress')
+  for (const renamed of ['orderNumber', 'createdAt', 'orderDate', 'orderStatus', 'products']) {
+    await expect(dropped, 'a field read under another name is not said to be dropped').not.toContainText(renamed)
+  }
 })
 
 /* The screen refuses an unreadable order itself and never sends it, so only the ledger on screen says
@@ -2654,7 +2707,11 @@ test('a pasted order the screen cannot read says whether the store already holds
   const unread = page.locator('.orders-unread li')
   await expect(unread.filter({ hasText: held }), 'an order the store holds is still there as it was').toContainText(`Order ${held} was not updated.`)
   await expect(unread.filter({ hasText: 'UNKNOWN-2' }), 'control: an order the store does not hold').toContainText('Order UNKNOWN-2 was not stored.')
-  await expect(unread.filter({ hasText: held }), 'the empty list is named').toContainText(`Order ${held} has an empty lines list.`)
+  await expect(unread.filter({ hasText: held }), 'the empty list is named').toContainText('empty lines list')
+  for (const number of [held, 'UNKNOWN-2']) {
+    const said = await unread.filter({ hasText: number }).innerText()
+    expect.soft(said.split(number).length - 1, `one refused order says its number once: ${said}`).toBe(1)
+  }
   await expect(unread.filter({ hasText: held }), 'a held order is not said to have nothing to pull').not.toContainText('nothing to pull')
   await expect(box, 'a refused order keeps the pasted text').toHaveValue(pasted)
   const [first, second] = await Promise.all([unread.nth(0).boundingBox(), unread.nth(1).boundingBox()])
@@ -2673,6 +2730,19 @@ test('a pasted order the screen cannot read says whether the store already holds
   await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
   await expect(page.getByText('No order added.').first(), 'control: the second ingest answered').toBeVisible()
   await expect(box, 'an order the server left unread keeps the pasted text').toHaveValue(sent)
+
+  /* Two bad orders and no good one: nothing is sent, and each is named. */
+  const ingests = () => wire.filter((one) => one.path.endsWith('/orders/ingest')).length
+  const before = ingests()
+  const bad = JSON.stringify([{ number: 'BAD-FIRST', lines: [] }, { number: 'BAD-SECOND' }])
+  await box.fill(bad)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  /* The note and the list of refused orders, never the box, which holds both numbers already. */
+  const said = async () => (await page.locator('.orders-paste-note, .orders-unread').allInnerTexts()).join(' ')
+  await expect.poll(said, { message: 'control: the first bad order is named' }).toContain('BAD-FIRST')
+  await expect.poll(said, { message: 'the second bad order is named too' }).toContain('BAD-SECOND')
+  await expect(box, 'a refused paste keeps its text').toHaveValue(bad)
+  expect(ingests(), 'a paste with no readable order sends nothing').toBe(before)
 })
 
 /* A buyer with nothing on hand is hidden at rest. Standing the order down closes it, and the Undo reopens it: it is hidden again. */

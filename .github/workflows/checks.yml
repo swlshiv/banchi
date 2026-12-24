@@ -186,8 +186,8 @@ jobs:
 
   # SIX SHARDS IN PARALLEL, MEASURED PER SHARD (D136 HOLDS THE FIGURES AND THE `timeout-minutes` CAP), AND ONE JOB NAMED `all-jobs-passed` THAT ANSWERS FOR THEM (owner's word,
   # 2026-09-28; D161, amended). The serial `make ci-check` took 600s on run 36509895299. The
-  # shards' recipes together are exactly `ci-check`'s, and `make docs-audit`'s `check registry`
-  # row fails when they are not. Each shard installs the same way and keeps D161's order, product
+  # shards' recipes and the targets with no shard are `ci-check`'s list, and `make docs-audit`'s `check registry`
+  # row fails when a target with no shard has no job step. Each shard installs the same way and keeps D161's order, product
   # first. `fail-fast: false` because a red shard is a claim about its own targets and the
   # others are still worth their verdict.
   ci-check:
@@ -544,7 +544,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. The shards run the same targets; these are the pull request's pre-ready copy, and a draft runs them too.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
       - name: Unit tests
         run: make unit
 
@@ -554,7 +554,10 @@ jobs:
       - name: Screen freshness
         run: make screen-freshness
 
+      # This target skips when the branch touches nothing it reads. A push to main and a nightly have no branch diff, so they run it whole, as the shards do.
       - name: Screen freshness self-test
+        env:
+          BANCHI_GUARD_SCOPE: ${{ github.event_name != 'pull_request' && 'all' || '' }}
         run: make screen-freshness-selftest
 
       - name: CSS variable check
@@ -714,7 +717,7 @@ jobs:
         run: python3 scripts/browser-scope.py classify
 
       # THE SECOND LEVER (D-browser-spec-allow-list), asked regardless of the RUN/SKIP
-      # answer above so the mechanism is exercised on every run — `design-check`'s own `if:`
+      # answer above so the mechanism is exercised on every run — `design-check`'s `gate` step
       # is what actually skips the matrix. Never a typed list: `scripts/browser-scope.py`
       # derives which `app/tests/*.spec.ts` files the change can reach and fails open, in
       # every direction, to every spec.
@@ -944,7 +947,7 @@ jobs:
           retention-days: 30
 
   # THE PASS RECORD. One job after the whole matrix — `needs` on a matrix waits for every
-  # shard, and the default `if: success()` means all three were green — uploading one tiny
+  # shard, and the gate step reads the matrix's `success`, so every shard was green — uploading one tiny
   # artifact named for the tree that passed. Not on a push to main: that run is the reader,
   # never the writer, and a record it left would only ever answer itself. Thirty days is the
   # window: a tree whose record is older than that gets the full matrix on main, which
