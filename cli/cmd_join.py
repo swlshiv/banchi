@@ -511,6 +511,13 @@ def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = Non
     ) or []
 
 
+def _say_unusable(exc: Exception, say) -> None:
+    """A price settings file this join cannot use, and the way out where its own words name none."""
+    say(f"{corpus.FILENAME} is unusable: {exc}")
+    if files.ACCEPT_DEFAULTS not in str(exc):
+        say(f"Fix it, or move it aside and accept the default price settings with {files.ACCEPT_DEFAULTS}.")
+
+
 def run(args, say) -> int:
     # ------------------------------------------------------------ store-backed, or a run dir
     #
@@ -615,8 +622,7 @@ def run(args, say) -> int:
         pricing.UnknownBasis,
         pricing.InvalidThreshold,
     ) as exc:
-        say(f"{corpus.FILENAME} is unusable: {exc}")
-        say(f"Fix it, or move it aside and accept the default price settings with {cmd_prices.ACCEPT_DEFAULTS}.")
+        _say_unusable(exc, say)
         return 1
     try:
         threshold = pricing.check_threshold(book.policy_for(run_dir.name)["threshold"])
@@ -886,8 +892,7 @@ def run(args, say) -> int:
         pricing.UnknownBasis,
         pricing.InvalidThreshold,
     ) as exc:
-        say(f"{corpus.FILENAME} is unusable: {exc}")
-        say(f"Fix it, or move it aside and accept the default price settings with {cmd_prices.ACCEPT_DEFAULTS}.")
+        _say_unusable(exc, say)
         return 1
 
     say(f"prices           {written}")

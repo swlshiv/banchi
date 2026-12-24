@@ -181,8 +181,11 @@ class Corpus:
         if payload is None:
             return cls()
         if not isinstance(payload, dict):
+            from store import files  # local: `pipeline/` must not import `store/` at module scope
+
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. Restore it from a backup."
+                f"The store's price settings file ({Path(FILENAME).name}) does not hold a set of settings. "
+                f"{files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}"
             )
         policy = payload.get("policy") or {}
         answers: Dict[str, Answer] = {}
@@ -286,7 +289,8 @@ class Corpus:
             return cls.parse(json.loads(target.read_text("utf-8")))
         except json.JSONDecodeError as exc:
             raise decisions_mod.MalformedDecisions(
-                f"The store's price settings file ({target.name}) is damaged and could not be read. Restore it from a backup."
+                f"The store's price settings file ({target.name}) is damaged and could not be read. "
+                f"{files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}"
             ) from exc
 
     # ------------------------------------------------------------------------ writing
@@ -542,6 +546,19 @@ def read_last_clear() -> Optional[dict]:
 def drop_clear(ident: str) -> None:
     """Remove one kept clear, by id. The others stay."""
     _write_clears([row for row in read_clears() if row["id"] != ident])
+
+
+def drop_unrun_clears(before: "Corpus") -> None:
+    """Forget every kept clear whose rows are all still in `before`, the file as a writer found it.
+
+    A kill between a clear's two writes leaves one. Only its untouched rows tell it apart from a
+    clear that ran: once each row is edited or emptied, it would be offered for prices it never
+    cleared. So every writer that changes or removes a row asks first, inside the corpus lock.
+    """
+    clears = read_clears()
+    ran = [row for row in clears if kept_rows(before, row["cleared"]) != row["cleared"]]
+    if len(ran) != len(clears):
+        _write_clears(ran)
 
 
 # ------------------------------------------------------------------ the kept ticks

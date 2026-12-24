@@ -29,8 +29,8 @@ from pipeline import corpus, decisions, pricing
 from store import files
 from store.session import Store
 
-#: The one way to accept the default price settings where the file is gone.
-ACCEPT_DEFAULTS = "./banchi prices defaults --write"
+#: What the run panel draws for a join the lost file stopped, whole and with no file name.
+LOST_JOIN_LINE = "Your typed prices are missing, so nothing was matched."
 
 
 class PricesLost(RuntimeError):
@@ -44,17 +44,14 @@ def lost_prices() -> Optional[str]:
     releases every held card in any other. ASK BEFORE EVERY WRITE OF THE FILE, since a new one
     ends this refusal, and before a command's own store write, since a join changes the answer.
     A join then calls `start_prices_file` before that write.
-
-    It names no `make restore`: that rolls the store back, and only brings the file back where
-    the backup holds one.
     """
     if files.prices_path().is_file() or not _priced_before(Store()):
         return None
-    # THE WAY OUT COMES FIRST: a run panel draws one line of this and cuts off the rest.
+    # THE WAY OUT COMES FIRST: a narrow panel draws one line of this and cuts off the rest.
     return (
-        f"{corpus.FILENAME} is missing. Restore that file from a copy of it, or accept the "
-        f"default price settings with {ACCEPT_DEFAULTS}. Nothing was written: this store has "
-        "priced cards before, so every held card would go out at the default price."
+        f"{corpus.FILENAME} is missing. {files.BACKUP_HOLDS_IT} Or accept the default price "
+        f"settings with {files.ACCEPT_DEFAULTS}. Nothing was written: this store has priced "
+        "cards before, so every held card would go out at the default price."
     )
 
 
@@ -216,7 +213,9 @@ def _adopt(args, say) -> int:
         say("DRY RUN — nothing written. Re-run with --write to adopt.")
         return 0
 
-    written = folded.write()
+    with files.exclusive(files.inventory_dir()):
+        corpus.drop_unrun_clears(corpus.Corpus.read())  # before `--force` changes a row
+        written = folded.write()
     say("")
     say(f"written          {written}")
     for name in retire:

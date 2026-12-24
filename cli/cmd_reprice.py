@@ -1009,6 +1009,7 @@ def _apply(args, say) -> int:
             for edit in application.edits:
                 book.answers[edit.sku] = corpus.Answer(value=str(edit.now))
             corpus.stamp_answers(before, book, stamp)
+            corpus.drop_unrun_clears(before)  # while the file still shows which clears never ran
             book.write()
         except Exception as exc:
             # NOTHING LANDED YET: the corpus write either never ran or never completed

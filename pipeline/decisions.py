@@ -277,8 +277,10 @@ class Decisions:
     @classmethod
     def parse(cls, payload: dict) -> "Decisions":
         if not isinstance(payload, dict):
+            from store import files  # local: `pipeline/` must not import `store/` at module scope
+
             raise MalformedDecisions(
-                "The pricing settings are not a set of named settings. Restore them from a backup."
+                f"The pricing settings are not a set of named settings. {files.BACKUP_HOLDS_IT}"
             )
 
         overrides: Dict[str, object] = {}

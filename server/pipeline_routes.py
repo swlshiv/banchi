@@ -6493,7 +6493,8 @@ def _read_corpus() -> corpus.Corpus:
         raise PipelineRefusal(HTTPStatus.CONFLICT, "corpus_unreadable", str(said)) from None
     except ValueError:
         raise PipelineRefusal(
-            HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
+            HTTPStatus.CONFLICT, "corpus_unreadable",
+            f"The price settings file could not be read. {files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}",
         ) from None
 
 
@@ -6708,6 +6709,7 @@ def do_pricing_corpus_write(payload: dict) -> dict:
             previous = corpus.Corpus.read()
         corpus.stamp_answers(previous, book, master.now())
 
+        corpus.drop_unrun_clears(previous)  # while the file still shows which clears never ran
         written = book.write()
     return {
         "ok": True,
@@ -10019,6 +10021,10 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv.append(str(_store_upload(directory, staged, "staged-")))
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
+    # THE RUN PANEL CUTS A LONG LINE OFF, so a join a lost price file stopped says it short there.
+    # The command keeps its whole refusal for a terminal.
+    if step == "join" and code != 0 and (lost := cmd_prices.lost_prices()) and lost in text:
+        text = cmd_prices.LOST_JOIN_LINE
     return {
         "ok": code == 0,
         "exit_code": code,
