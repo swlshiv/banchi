@@ -44,14 +44,17 @@ function readTitle(name: string, set: string | null) {
   return { set: body.slice(0, cut), product: tail[1]!, number: tail[2] || null, condition: tail[3] ?? null }
 }
 
-/** `counts` is `copiesBySku` over the walked orders. A card's picture, facts and reason are read off the first open
- *  line that the resolver could not fill, or the first open line where the shortage is only the shared one. */
+/** `counts` is `copiesBySku` over the walked orders, with the walk plan's shortage (`withShorts`). A card's picture, facts
+ *  and reason are read off the first open line that the resolver could not fill, or the first open line where the
+ *  shortage is only the shared one. `onHandNow` names the cards the plan knows are shorter than the orders read says, with
+ *  the copies still on hand: that line's own counts are older, so its reason is said from these alone. */
 export function missingCards(
   counts: ReadonlyMap<string, CopyCounts>,
   keys: ReadonlySet<string>,
   groups: readonly BuyerGroup[],
   answers: ReadonlyMap<string, ResolvedOrder>,
   manyBuyers: boolean,
+  onHandNow: ReadonlyMap<string, number>,
 ): MissingCard[] {
   const wanting = new Map<string, { group: BuyerGroup; order: OrderRow; line: ResolvedLine }[]>()
   for (const group of groups) {
@@ -77,6 +80,7 @@ export function missingCards(
     const title = name === null ? null : readTitle(name, set)
     const condition = row?.condition ?? line.line.condition ?? title?.condition ?? null
     const buyers = [...new Set(wants.map((one) => buyerLabel(one.group)))]
+    const newer = onHandNow.get(sku)
     out.push({
       sku,
       name: title?.product ?? name,
@@ -86,14 +90,17 @@ export function missingCards(
       imageUrl: row?.image_url ?? null,
       pending: row?.image_pending === true,
       count,
-      reason: missingReason(lineReason(order, line), {
-        sealed: condition === 'Unopened',
-        onHand: line.on_hand,
-        sold: line.sold,
-        retired: line.retired,
-        /* "Already sold to this buyer" is one buyer's fact, so it is said only where one buyer wants the card. */
-        recorded: buyers.length > 1 ? 0 : wants.reduce((sum, one) => sum + (one.order.progress.find((p) => p.sku === sku)?.recorded ?? 0), 0),
-      }),
+      reason:
+        newer !== undefined
+          ? missingReason('short', { sealed: false, onHand: newer, sold: 0, retired: 0, recorded: 0 })
+          : missingReason(lineReason(order, line), {
+              sealed: condition === 'Unopened',
+              onHand: line.on_hand,
+              sold: line.sold,
+              retired: line.retired,
+              /* "Already sold to this buyer" is one buyer's fact, so it is said only where one buyer wants the card. */
+              recorded: buyers.length > 1 ? 0 : wants.reduce((sum, one) => sum + (one.order.progress.find((p) => p.sku === sku)?.recorded ?? 0), 0),
+            }),
       buyer: manyBuyers ? `Wanted by ${buyers.join(', ')}` : null,
     })
   }

@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace, placeWithoutCardOf } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, liveLinesOf, openOrdersWanting, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, type BuyerGroup, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -3965,8 +3965,8 @@ function PullStage({
 
      WHAT THE WALK STILL WANTS, per SKU over the walked orders. "To pick" and "not in boxes" are said of open
      orders alone (D63): a shipped order's unmarked cards are walked where they are in boxes, said apart and never
-     called missing. The head, the chip, the strip and the missing list count from `walkedCounts`; each row's "Short"
-     is the walk plan's (`useWalkShorts`). */
+     called missing. The head, the chip, the strip and the missing list count from `saidCounts`, which is `walkedCounts`
+     with the walk plan's shortage (`useWalkShorts`), the figure each row's "Short" says. */
   const [owedBySku, walkedCounts] = useMemo(() => {
     const out = new Map<string, number>()
     const walked = [...shownKeys].flatMap((key) => ordersByKey.get(key) ?? [])
@@ -3979,6 +3979,7 @@ function PullStage({
     return [out, copiesBySku(walked, answers)] as const
   }, [shownKeys, ordersByKey, answers])
   const shortBySku = useWalkShorts(walk.plan, walkedCounts, ordersByKey)
+  const saidCounts = useMemo(() => withShorts(walkedCounts, shortBySku), [walkedCounts, shortBySku])
   const shownWalking = useHeld(walking, walk.pending)
   const shownGroup = allGroups.find((group) => group.key === shownKey) ?? null
   const walkHeld = walk.held
@@ -3987,7 +3988,16 @@ function PullStage({
     (group) => group.key === shownKey || shownTicked.has(group.key),
   )
   const openShownKeys = new Set([...shownKeys].filter((key) => ordersByKey.get(key)?.open === true))
-  const missing = missingCards(walkedCounts, shownKeys, walkedGroups, answers, walkedGroups.length > 1)
+  /* For each card the plan knows is shorter than the orders read says: the copies the walk still holds of it. */
+  const onHandNow = new Map(
+    [...saidCounts]
+      .filter(([sku, one]) => one.notInBoxes > (walkedCounts.get(sku)?.notInBoxes ?? 0))
+      .map(([sku]) => {
+        const copies = walk.plan?.stops.flatMap((stop) => stop.takes).find((take) => take.sku === sku)?.copies ?? []
+        return [sku, copies.filter((copy) => !walk.soldKeys.has(copy.key)).length] as const
+      }),
+  )
+  const missing = missingCards(saidCounts, shownKeys, walkedGroups, answers, walkedGroups.length > 1, onHandNow)
   const latePictures = useLatePictures(missing)
 
   /* THE SKIP LINK'S LANDING SPOT (interaction review, "32 tab stops"). A Tab-only pass has to
@@ -4298,12 +4308,12 @@ function PullStage({
 
   /* ---------------------------------------------------------------------- the walk */
 
-  const { toPick: owedToPick, notInBoxes, shipped: onShipped } = totalCopies(walkedCounts)
-  /* The walk plan may know of missing copies the orders read does not: the strip never says fewer than the rows. */
-  const stripNotInBoxes = [...shortBySku].reduce((sum, [sku, short]) => sum + Math.max(0, short - (walkedCounts.get(sku)?.notInBoxes ?? 0)), notInBoxes)
+  const { toPick: owedToPick, notInBoxes, shipped: onShipped } = totalCopies(saidCounts)
+  /* The copies the plan knows are missing and the orders read does not: the buyer's panel, read off the orders, adds them. */
+  const unboxed = notInBoxes - totalCopies(walkedCounts).notInBoxes
   /* The orders read lags the walk's own sales, and a return reads the plan alone. For a card a copy of which is sold or
      gone, the walk head counts no more than the walk still asks of it. */
-  const behind = [...askedSinceRead(walk)].reduce((sum, [sku, asked]) => sum + Math.max(0, (walkedCounts.get(sku)?.toPick ?? 0) - asked), 0)
+  const behind = [...askedSinceRead(walk)].reduce((sum, [sku, asked]) => sum + Math.max(0, (saidCounts.get(sku)?.toPick ?? 0) - asked), 0)
   const cardsToPull = owedToPick - behind
 
   /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
@@ -4342,7 +4352,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} behind={behind} onManage={() => setManageKey(shownGroup.key)} />
+      <OrderPanel group={shownGroup} answers={answers} status={statusByGroup.get(shownGroup.key) ?? 'done'} behind={behind} unboxed={unboxed} onManage={() => setManageKey(shownGroup.key)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -4480,7 +4490,7 @@ function PullStage({
               the press asks the width once, in `openCardSheet`. At 560px of column and up the pane
               is its usual sticky column beside the walk. */}
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
-            <WalkStrip walk={walk} notInBoxes={stripNotInBoxes} holds={holdsStrip} />
+            <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={holdsStrip} />
             {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
             <OrderPickPane walk={walk} owedBySku={owedBySku} shortBySku={shortBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
           </div>
@@ -4913,6 +4923,7 @@ function OrderPanel({
   answers,
   status,
   behind,
+  unboxed,
   onManage,
 }: {
   readonly group: BuyerGroup
@@ -4920,10 +4931,14 @@ function OrderPanel({
   readonly status: Status
   /** The copies the walk no longer asks for that the orders read still counts to pick. */
   readonly behind: number
+  /** The copies the walk plan knows are missing and the orders read still counts to pick. */
+  readonly unboxed: number
   readonly onManage: () => void
 }) {
   const figures = figuresOf(group, answers)
-  const pill = statusPill(status, group, answers)
+  const short = Math.min(figures.owed, figures.short + unboxed)
+  /* "Ready" says every copy owed is in the boxes (D296), so a copy the plan knows is missing takes it away. */
+  const pill = statusPill(status === 'ready' && unboxed > 0 ? 'short' : status, group, answers)
   const single = group.orders.length === 1 ? group.orders[0]!.number : null
   /* The name on the parcel, only where one order makes it unambiguous. A buyer with several orders
      can ship to several people, so each order's own name is drawn on that order (`OrderDetail`). */
@@ -4958,8 +4973,8 @@ function OrderPanel({
               same two words the headline uses. Then what was already sold to this buyer. */}
           {isShippedOnly(group) ? null : (
             <>
-              <Stat size="sm" value={Math.max(0, figures.owed - figures.short - behind)} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
-              <Stat size="sm" value={figures.short} label="not in boxes" valueClassName="bn-live-count bn-live-count-start" />
+              <Stat size="sm" value={Math.max(0, figures.owed - short - behind)} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
+              <Stat size="sm" value={short} label="not in boxes" valueClassName="bn-live-count bn-live-count-start" />
               {figures.shipped === null ? null : (
                 <Stat size="sm" value={figures.shipped} label="on shipped orders" valueClassName="bn-live-count bn-live-count-start" />
               )}

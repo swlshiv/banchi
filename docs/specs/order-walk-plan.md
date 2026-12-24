@@ -297,7 +297,7 @@ walk.
 copies and their order. It takes each card's place from the answer, matched by card id (D172), and
 the `owed` and listing figures. Once nothing owes a card the answer names no copy of it, and the
 places come from `POST /inventory/copies`, with their neighbors from each of those boxes
-(`readOnHand`). A sold copy lowers what its take still wants. A copy taken
+(`readOnHand`). A sold copy lowers what its take still asks for. A copy taken
 elsewhere counts as picked only as far as the orders owe that much less. A sale taken back on another
 screen raises it, and that copy is offered again. A card the walk never listed joins its take as a
 spare. A copy moved to another box or section no longer covers its stop, and becomes a spare at its
@@ -366,11 +366,16 @@ write refuses a full line.
   The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
   (`useWalkShorts`). It leaves out what only shipped orders want, so shipped orders are never short
   (D63). A sale in the walk leaves it as it is. The orders read can only lower it: after a stand-down
-  or a hand fill. The pane's chip reads the same figure.
+  or a hand fill. The pane's chip reads the same figure. So do "not in boxes" in the buyer's panel, the
+  strip and the missing cards, and "to pick" loses those copies (`withShorts`). A buyer with one reads
+  no "Ready".
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
-  it, less what was waived. A sold copy counts for one line and no more (`pickedByOf`): the line it was
+  it, less what was waived. A sold copy counts for one line and no more (`askedNow`): the line it was
   pressed at, whichever stop's copy it was. A sale past what that line has room for counts for the
-  card's next line that is still short, in the walk's order. The list row's `N`, the pane, the strip's badge, the
+  card's next line that is still short, in the walk's order. **A line's share moves at once**: where a
+  sale or a copy gone leaves a line's stop without the copies it still asks for, a line of the card that
+  holds them takes them on, so that line can read Not needed. The walk works this from the plan as first
+  drawn each time, so an undo gives back what the sale moved. The list row's `N`, the pane, the strip's badge, the
   next place and the walk head read it, and a card's badge is the sum of its lines. A card that asks
   for nothing more shows a check in the strip, with no number. A
   return does not read the orders, so for a card with a copy sold or gone, `M` follows the held plan
@@ -718,12 +723,13 @@ Inventory never has to: what does this buyer get.
 - **The strip** is `WalkStrip` in `OrdersWalkPane.tsx`. It draws one photograph per card (one SKU) in walk
   order, with the count still to pick from every section. It rings the card the walk stands on, ticks a card once it asks
   for no more copies, and ends with "N not in boxes". A sale counts for the pick it was pressed at, and one past that pick's
-  count fills the next section still short (`pickedByOf`). A press shows the card's first section that still has a copy to pick. A one-card
+  count fills the next section still short (`askedNow`). A press shows the card's first section that still has a copy to pick. A one-card
   order with nothing missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
   sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
 - **The missing cards** are `OrdersMissing.tsx`: one row per SKU that is not in boxes (section 14), so the rows add up
-  to "N not in boxes". Both count open orders only (D063). The strip alone can say more: after a return, the walk plan
-  can know of a missing copy that the orders read does not, and the strip never says fewer than the rows. A row has the line's stock picture, name, set, number, condition, the count and a short reason, and who
+  to "N not in boxes". Both count open orders only (D063). After a return, the walk plan can know of a missing copy that
+  the orders read does not. The rows, the strip and the buyer's panel all count it (`withShorts`), and such a row
+  says its reason from the copies still on hand. A row has the line's stock picture, name, set, number, condition, the count and a short reason, and who
   wants it where the walk holds more than one buyer. The walk's sections pick the place, never the copies left to pick. With no
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
   last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. The walk

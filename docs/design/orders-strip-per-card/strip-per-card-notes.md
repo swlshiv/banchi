@@ -33,7 +33,7 @@ There is one design, because the brief settles it. `Today` draws main's strip on
 ## For the builder
 
 - **No CSS changes.** The strip in the mockup uses main's `.orders-strip*` rules as they are. The change is the grouping only.
-- **A sold copy counts for one take.** Every take lists every copy on hand, so `pickedByOf` in `app/src/OrdersWalkPane.tsx` gives each sold copy to
+- **A sold copy counts for one take.** Every take lists every copy on hand, so `askedNow` in `app/src/OrdersWalkPane.tsx` gives each sold copy to
   one take. The picture's count is the sum of the takes' counts.
 - **The strip and the walk list say one figure.** A picture is ticked only when every row of its card reads Picked.
 - **All picked keeps its strip only while the order is open.** State `all` has a missing card for that reason. When the last sale closes a
