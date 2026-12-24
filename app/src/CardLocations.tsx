@@ -683,8 +683,9 @@ function isPooled(copy: SearchCopy): boolean {
  *   2. Nothing is preselected and nothing is recommended. The row the walk stands on carries a
  *      quiet `Viewing` marker and a neutral rail — a statement of where you are, not a nudge —
  *      and it keeps its own controls like every other row.
- *   3. A copy an open order has already named is MARKED, never hidden and never disabled: this
- *      is also where a walk-in sale is recorded, and `Mark sold` stays on every live row.
+ *   3. Every copy still in its box of a SKU that an open order owes is MARKED, never hidden and
+ *      never disabled: this is also where a walk-in sale is recorded, and `Mark sold` stays on
+ *      every live row.
  *
  * The position lens is on every row: "how far into the box" is the thing the owner opened the
  * screen to learn, and every bar on screen at once is the feature.

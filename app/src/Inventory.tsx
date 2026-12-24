@@ -45,7 +45,7 @@ import {
 import { BoxBrowse, scrollWithin, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
 import { useViewParam } from './kit/viewState'
-import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
+import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
 import { claimsBySku, type CopyClaim } from './orderBuyers'
 import { inTopTenth, useMarketRead, type HeroFigures } from './CardHero'
 import { InventorySets } from './InventorySets'
@@ -530,9 +530,12 @@ function InventoryWalk({
   const [ordersFailed, setOrdersFailed] = useState(false)
   const [ordersAsked, setOrdersAsked] = useState(0)
   const [ordersBusy, setOrdersBusy] = useState(false)
+  /* The claims a read last drew, for the return read to compare with. Null before one lands and after one fails. */
+  const claimsDrawn = useRef<ReadonlyMap<string, CopyClaim> | null>(null)
   useEffect(() => {
     let live = true
     const settle = (claims: ReadonlyMap<string, CopyClaim>, failed: boolean) => {
+      claimsDrawn.current = failed ? null : claims
       setWanted(claims)
       setOrdersFailed(failed)
       setOrdersBusy(false)
@@ -548,6 +551,19 @@ function InventoryWalk({
       live = false
     }
   }, [reloads, ordersAsked])
+  /* THE RETURN READ of the orders, beside the copies' own (`changedElsewhere.tsx`, D313): without it a copy that an
+     order fetched elsewhere wants reads as free. */
+  useChangedElsewhere(async () => {
+    const held = claimsDrawn.current
+    if (held === null) return null
+    const fresh = claimsBySku((await getOrders()).orders)
+    if (claimsDrawn.current !== held || JSON.stringify([...fresh]) === JSON.stringify([...held])) return null
+    return () => {
+      if (claimsDrawn.current !== held) return
+      claimsDrawn.current = fresh
+      setWanted(fresh)
+    }
+  })
   const askOrders = useCallback(() => {
     setOrdersBusy(true)
     setOrdersAsked((n) => n + 1)
@@ -1431,9 +1447,14 @@ function CopiesPanel({
     )
   }
 
+  /* A search that failed or never answered leaves the list inert, so the orders press is drawn above it. */
+  const stuck = group === null && (gaveUp || failure !== null)
+  const ordersAbove = stuck && row.card.sku !== null ? ordersUnread : null
+
   return (
     <section className="inventory-copies">
       {failure === null ? null : <FailureNotice failure={failure} title="The search did not answer." onRetry={reload} busy={loading} retryLabel="Try Again" />}
+      {ordersAbove === null ? null : <OrdersUnreadNotice unread={ordersAbove} compact />}
 
       {/* D313: a press changes what is on screen, never where the rest of it is. A re-read
           after `Mark sold` (`doSell`'s `afterWrite`) keeps `group` standing from the old
@@ -1481,7 +1502,7 @@ function CopiesPanel({
             glint={glint}
             listedAt={group === null || shown.group.sku === null ? null : (listings[shown.group.sku]?.live_as_of ?? null)}
             claims={wanted}
-            ordersUnread={ordersUnread}
+            ordersUnread={ordersAbove === null ? ordersUnread : null}
             onGoTo={group === null ? undefined : onGoTo}
             onSell={onSell}
             busyKey={busyKey}

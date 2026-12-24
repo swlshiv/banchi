@@ -81,7 +81,8 @@ No item needs the owner.
 
 8. **The read's life.** While the first read is out, the line is empty. A later read that fails replaces the marks with
    the unread state, so no old claim reads as current. "Try Again" reads the orders only, and turns busy. A good read
-   draws the marks. A second failure leaves the same sentence.
+   draws the marks. A second failure leaves the same sentence. A return to the window reads the orders too: a changed
+   answer waits for "Show it again", and a return read that fails says nothing and leaves the marks (D313).
    Gain: one true state at a time. Loss: a mark that was right a moment ago goes.
    Pick: replace the marks.
 
