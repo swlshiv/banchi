@@ -604,6 +604,54 @@ def check_free_match_against_claim_goes_to_review(checks: Checks) -> None:
                   f"was {sku!r}, now {left(bound)!r}")
 
 
+def check_game_price_list_with_no_run(checks: Checks) -> None:
+    """A card with a free answer and no run waits on its game's whole price list, which one route fetches."""
+    from server import pipeline_routes
+
+    checks.note("")
+    checks.note("PRICE LIST WITH NO RUN: the not-filed sheet's press fetches a game's list, and the reader files the cards")
+
+    def press(port: int, game: str) -> tuple:
+        status, body, _ = engine_sweep.request(port, "POST", f"/pipeline/games/{game}/export", payload={})
+        try:
+            said = json.loads(body)
+        except ValueError:
+            said = {}
+        return status, said, (said.get("error") or {}).get("code")
+
+    def kept(game: str) -> list:
+        return sorted(p.name for p in (files.inventory_dir() / files.EXPORTS_DIRNAME / game).glob("*.csv"))
+
+    with isolated_home():
+        a, b = _shoot(ARTICUNO), _shoot(DUNSPARCE)
+        answer = _results((a, b), {a: ARTICUNO, b: DUNSPARCE})
+        _sweep(answer)
+        checks.equal((_card(a)[0], _sweep_runs()), (master.CAPTURED, []), "(precondition) the card waits, and it is in no run")
+        rows = pipeline_routes.do_pipeline_match_sweep(f"{a},{b}", "unadopted").get("cards") or []
+        checks.equal({row.get("game_id") for row in rows}, {"pokemon"}, "1. the not-filed sheet's row names the game to press for")
+        with _portal() as asked, engine_sweep._serving() as port:
+            status, said, code = press(port, "pokemon")
+            checks.equal((status, code, said.get("reused")), (200, None, False), "2. the press fetches the game's list with no run")
+            checks.equal(asked, [(3, [])], "2. the whole category, narrowed to no set")
+            checks.ok(bool(said.get("rows")), "2. and says how many rows it holds", repr(said))
+            _sweep(answer)
+            checks.equal((_card(a)[0], _card(b)[0]), (master.IDENTIFIED, master.IDENTIFIED), "3. the free reader then files the waiting cards")
+            status, said, _code = press(port, "pokemon")
+            checks.equal((status, said.get("reused"), len(asked)), (200, True, 1), "4. a second press the same day reuses the file and asks nothing")
+
+    with isolated_home():
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", lambda _scope: Path(FIXTURE_EXPORT).read_bytes()), \
+                engine_sweep._serving() as port:
+            status, _said, code = press(port, "riftbound")
+            checks.equal((status, code), (409, "export_wrong_game"), "5. another game's file is refused")
+            checks.equal(kept("riftbound"), [], "5. and is not kept")
+            status, _said, code = press(port, "nosuchgame")
+            checks.equal((status, code), (400, "export_no_category"), "6. a game with no category is refused")
+        with _portal(refuse=(89,)), engine_sweep._serving() as port:
+            status, _said, code = press(port, "riftbound")
+            checks.equal((status, code), (502, "tcg_export_rejected"), "7. a refused download keeps its own code")
+
+
 def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
     """A queue refresh reads the ladder again over every open entry. A free match stays one signal there."""
     mismatch = "rarity_claim_mismatch"
@@ -622,19 +670,37 @@ def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
                 position=paid, box=card.box, index=card.index, label="seeded", photo="p.jpg",
                 read={"name": "Articuno", "number": "161"}, confidence="high", reason=mismatch, market=None, candidates=[],
             ))
-        held = sorted([(free, mismatch), (paid, mismatch)])
-        checks.equal(_review((free, paid)), held, "(precondition) both cards wait in Review")
+        more = [_shoot(ARTICUNO, rarity_claim=["Common"]) for _ in range(2)]  # two more paid reads that leave
+        with Store().write() as snap:
+            for key in more:
+                snap.cache.put(key, dict(ARTICUNO), f"sha-{key}", "fp", engine=HAIKU)
+                snap.inventory.record_identification(key, name="Articuno", number="161", printed_total="159", confidence="high", run=None)
+                card = snap.inventory.cards[key]
+                snap.review.upsert(QueueEntry(
+                    position=key, box=card.box, index=card.index, label="seeded", photo="p.jpg",
+                    read={"name": "Articuno", "number": "161"}, confidence="high", reason=mismatch, market=None, candidates=[],
+                ))
+        cards = (free, paid, *more)
+        held = sorted((key, mismatch) for key in cards)
+        checks.equal(_review(cards), held, "(precondition) all four cards wait in Review")
 
         preview = _refresh(export)
-        checks.equal(_counted_as(preview, "resolves now"), 1, "1. the preview counts one entry leaving: the paid read's, not the free match")
-        checks.equal(_review((free, paid)), held, "1. and writes nothing")
+        checks.equal(_counted_as(preview, "resolves now"), 3, "1. the preview counts three entries leaving: the paid reads, not the free match")
+        checks.ok("open its run, open its Match step and press Fetch from TCGplayer." in " ".join(line.strip() for line in preview),
+                  "1. and says which step of the run prices them", "\n".join(preview))
+        checks.equal(_review(cards), held, "1. and writes nothing")
 
+        from cli import runs
         from server import pipeline_routes
 
         run = Store().read().inventory.cards[free].run
-        with Store().write() as snap:  # the card that leaves is held by a run the screen can name
+        other = runs.create("t7-other-run")
+        other.save("collected")
+        with Store().write() as snap:  # the cards that leave are held by two runs the screen can link
             snap.inventory.cards[paid].run = run
-        checks.ok(bool(run), "(precondition) the card that leaves is in a run")
+            snap.inventory.cards[more[0]].run = run
+            snap.inventory.cards[more[1]].run = other.directory.name
+        checks.ok(bool(run) and run != other.directory.name, "(precondition) the cards that leave are in two runs")
 
         def in_process(argv, _timeout):
             _refresh(export, write="--write" in argv)
@@ -643,8 +709,9 @@ def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
         with mock.patch.object(pipeline_routes, "_run_sync", in_process):
             answer = pipeline_routes.do_queue_refresh({"write": True})
             again = pipeline_routes.do_queue_refresh({"write": True})
-        checks.equal((answer.get("left"), [row["run"] for row in answer.get("runs") or []]), (1, [run]),
-                     "2. the write answers how many cards left Review, and the run that holds them")
+        checks.equal((answer.get("left"), sorted((row["run"], row.get("left")) for row in answer.get("runs") or [])),
+                     (3, sorted([(run, 2), (other.directory.name, 1)])),
+                     "2. the write answers how many cards left Review, and each run that holds them with its own count")
         checks.equal((again.get("left"), again.get("runs")), (0, []), "2. a second write answers that none left")
         checks.equal(_review((free,)), [(free, mismatch)], "2. after --write the free match is still held for Review")
         checks.equal(Store().read().inventory.cards[free].sku, None, "2. and bound to nothing")
@@ -1394,6 +1461,7 @@ def check_removed_run_stays_gone(checks: Checks) -> None:
 
 
 CHECKS = (
+    check_game_price_list_with_no_run,
     check_free_match_identifies,
     check_press_after_sweep,
     check_sweep_one_lock_per_chunk,
