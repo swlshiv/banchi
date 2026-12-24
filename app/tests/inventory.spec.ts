@@ -4409,7 +4409,9 @@ test('a claim over the whole box, and never sends an empty list', async ({
 test('a set-valued finish claim renders as its members, never as an array coerced to text', async ({
   page,
 }) => {
-  await open(page)
+  /* Card 2/1 has no SKU here: the claim is drawn only for a card with none. */
+  const cards: Cards = { ...CARDS, '2/1': { ...CARDS['2/1']!, sku: null } }
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
 
   /* D3 rung 1's claim is a SET since 2026-08-23, and `server/capture_server.py:_card_row`
      ships `asdict(card)` straight to the browser — so a real JSON array arrives on a field
@@ -8843,7 +8845,15 @@ test('the card carries what its run said the market was, and how old that readin
      sub-threshold and withheld card in the store. */
   await open(page, BOXES, PRICED_STORE)
 
-  const market = page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')
+  /* THE PRICE IS THE LAST MATCH'S, often months after the capture, so the row says so. Found by its figure, never by its label. */
+  const priced = page.locator('.browse-fact').filter({ has: page.locator('.browse-fact-live', { hasText: '$5.47' }) }).locator('dt')
+  await expect(priced, 'the price of the last match is labeled as the price at capture').toHaveText('At last match')
+  expect(
+    await priced.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).fontSize) * 1.6),
+    'the label does not fit its column on one line',
+  ).toBe(true)
+
+  const market = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
   /* THE FIGURE AND ITS AGE, IN THE SAME ROW — drawn as the listed row above it draws its own
      now (one `ReadingAge`, one weight), so the compact `· read 2d` is a spelt-out age instead.
      Both halves are still asserted, and separately: the price, and that the age names the
@@ -8867,7 +8877,7 @@ test('the card carries what its run said the market was, and how old that readin
   await expandAll(page)
   await page.locator('.browse-row').nth(1).click()
   await expect(page.locator('.browse-fact', { hasText: 'Number' })).toBeVisible()
-  const second = page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')
+  const second = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
   await expect(second.locator('.bn-tnum')).toHaveText('$5.47')
   await expect(second).toContainText('read 2 days ago')
 
@@ -8880,14 +8890,14 @@ test('the card carries what its run said the market was, and how old that readin
      to nothing against the `no_market_data` block `GET .../pricing` serves, which is where a
      card in this state is actually priced. */
   await page.locator('.browse-row').nth(3).click()
-  await expect(page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')).toHaveText(
+  await expect(page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')).toHaveText(
     'no_market_data',
   )
 
   /* A POSITION THE TABLE DOES NOT HOLD IS A CARD THE JOIN MATCHED NO ROW FOR, which is a
      different fact again from a blank cell and gets a different sentence. */
   await page.locator('.browse-row').nth(4).click()
-  await expect(page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')).toHaveText(
+  await expect(page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')).toHaveText(
     'no row in this run',
   )
 })
@@ -8981,7 +8991,7 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
   await expect(bandMarket(page)).toHaveText('$7.31')
 })
 
-test("the band's figure is labelled Market, and the Details row names its figure At capture", async ({
+test("the band's figure is labelled Market, and the Details row names its figure At last match", async ({
   page,
 }) => {
   await open(page, BOXES, PRICED_STORE, () => ({ ...PRICING, held_market_readings: LATEST }))
@@ -8989,7 +8999,7 @@ test("the band's figure is labelled Market, and the Details row names its figure
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
   /* ONE ASSERTION, TWO LABELS. Each figure has one label (lane ruling: one label per figure). The
      band keeps `Market` for the store's latest reading; the Details row names the run's own
-     snapshot `At capture`. Polled, so a row that is still drawing is waited for. */
+     snapshot `At last match`. Polled, so a row that is still drawing is waited for. */
   await expect
     .poll(() =>
       page.evaluate(() => ({
@@ -8999,20 +9009,20 @@ test("the band's figure is labelled Market, and the Details row names its figure
             ?.querySelector('.bn-label')?.textContent ?? null,
         details:
           [...document.querySelectorAll('.browse-fact')]
-            .find((row) => /^At capture/.test(row.querySelector('dt')?.textContent ?? ''))
+            .find((row) => /^At last match/.test(row.querySelector('dt')?.textContent ?? ''))
             ?.querySelector('dt')?.textContent ?? null,
       })),
     )
-    .toEqual({ band: 'Market', details: 'At capture' })
+    .toEqual({ band: 'Market', details: 'At last match' })
 })
 
 /** How many lines the Market row's value actually draws, measured rather than inferred from the
  *  string. A wrapped value is the defect this guards, and it is invisible from the text. The row
- *  is the Details fold's, labelled `At capture`; the band's `Market` is another figure. */
+ *  is the Details fold's, labelled `At last match`; the band's `Market` is another figure. */
 async function marketLines(page: Page): Promise<number> {
   return page.evaluate(() => {
     const dd = [...document.querySelectorAll('.browse-fact')]
-      .find((row) => row.querySelector('dt')?.textContent === 'At capture')
+      .find((row) => row.querySelector('dt')?.textContent === 'At last match')
       ?.querySelector('dd') as HTMLElement
     const line = parseFloat(getComputedStyle(dd).lineHeight)
     return Math.round(dd.getBoundingClientRect().height / line)
@@ -9042,7 +9052,7 @@ test('the market row draws on one line at the width the owner works at', async (
      fixed. */
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, BOXES, PRICED_STORE)
-  await expect(page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')).toBeVisible()
+  await expect(page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')).toBeVisible()
   expect(await marketLines(page)).toBe(1)
 
   await expandAll(page)
@@ -9069,7 +9079,7 @@ test('Reload re-reads the price, because a join is what a reload is pressed afte
   let at = PRICED_AT
   await open(page, BOXES, PRICED_STORE, () => ({ ...PRICING, written_at: at }))
 
-  const market = page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')
+  const market = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
   /* THE FIGURE AND ITS AGE, IN THE SAME ROW — drawn as the listed row above it draws its own
      now (one `ReadingAge`, one weight), so the compact `· read 2d` is a spelt-out age instead.
      Both halves are still asserted, and separately: the price, and that the age names the
@@ -9102,7 +9112,7 @@ test('the market row is drawn even for a card no run has read', async ({
      indistinguishable, which is the defect those two were added to fix. So every way there is no
      figure gets a sentence instead of an absence. */
   await open(page)
-  await expect(page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')).toHaveText(
+  await expect(page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')).toHaveText(
     'not joined yet',
   )
 })
@@ -9124,7 +9134,7 @@ test('a run with no pricing table names the remedy rather than reading as an unp
   )
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, BOXES, { cards: stale, search: (query) => searchAnswer(query, stale) })
-  await expect(page.locator('.browse-fact', { hasText: 'At capture' }).locator('dd')).toHaveText(
+  await expect(page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')).toHaveText(
     'join this run',
   )
 
@@ -12165,4 +12175,222 @@ test('ux-wave1: the Inventory search query is in the hash and survives a reload'
   await expect.poll(() => page.evaluate(() => location.hash), { message: 'the query reaches the hash' }).toContain('Thievul')
   await page.reload()
   await expect(page.getByRole('searchbox').first(), 'the query is restored after a reload').toHaveValue('Thievul')
+})
+
+/* CARD DETAILS SAY TRUE FACTS. A card with a SKU is the printing its SKU names: the server sends it as `listing.printing`
+ * beside the listing's name and number (`_listing_decoration`). The finish claim speaks only for a card with no SKU. */
+const skuPrinting = (key: '2/1', finish: string | null, printing: string | null): Cards[string] =>
+  ({
+    ...CARDS[key]!,
+    metadata_finish: finish,
+    listing: { name: 'Thievul', number: '090', printed_total: '132', printing },
+    listing_differs: false,
+    reading_differs: false,
+  }) as unknown as Cards[string]
+
+const finishFact = (page: Page) => page.locator('.browse-fact').filter({ has: page.locator('dt', { hasText: /^Finish$/ }) }).locator('dd')
+
+test('a card whose SKU is a Foil printing says Foil, though no finish was claimed', async ({ page }) => {
+  const cards: Cards = { ...CARDS, '2/1': skuPrinting('2/1', null, 'Foil') }
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+  await expect(page.locator('.browse-fact', { hasText: /^SKU/ }), 'control: the card has its SKU').toContainText('8937370')
+
+  await expect(page.locator('.browse-hero-sub').getByText('Foil', { exact: true }), 'the head draws no Foil pill').toBeVisible()
+  await expect(finishFact(page), 'Details says no finish is recorded for a Foil SKU').toHaveText('Foil')
+})
+
+test('a finish claim that the SKU does not bear out is not said of a card with a SKU', async ({ page }) => {
+  const cards: Cards = { ...CARDS, '2/1': skuPrinting('2/1', 'reverse_holo', null) }
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+  await expect(page.locator('.browse-fact', { hasText: /^SKU/ }), 'control: the card has its SKU').toContainText('8937370')
+
+  await expect(page.locator('.browse-hero-sub').getByText('Reverse Holo', { exact: true }), 'the head draws the claim as the finish').toHaveCount(0)
+  await expect(finishFact(page), 'Details says the claim as the finish').not.toContainText('Reverse Holo')
+
+  /* The allowed case: the card with no SKU still says its claim. */
+  await expandAll(page)
+  await page.locator('.browse-row').nth(1).click()
+  await expect(page.locator('.browse-hero-sub').getByText('Reverse Holo', { exact: true })).toBeVisible()
+})
+
+/* `_copy_row` sends `place: null` for a copy whose place will not render (a box whose stored sections do not validate),
+ * and keeps the copy in the answer. */
+for (const placed of [true, false]) {
+  test(`the list of copies draws every copy, when a search copy ${placed ? 'has its place' : 'has no place'}`, async ({ page }) => {
+    const search = (query: string) => {
+      const answer = searchAnswer(query)
+      if (placed) return answer
+      const groups = answer.groups.map((group) => ({
+        ...group,
+        copies: group.copies.map((copy) => (copy.key === '2/3' ? { ...copy, has_photo: false, place: null } : copy)),
+      }))
+      return { ...answer, groups } as unknown as ReturnType<typeof searchAnswer>
+    }
+    await open(page, BOXES, { cards: CARDS, search })
+    await expect(page.locator('.card-locations-owner .card-locations-row'), 'the two copies are not both listed').toHaveCount(2)
+    await expect(page.locator('.browse-hero-name')).toHaveText('Thievul')
+    await expect(page.locator('.card-locations-owner')).not.toContainText(/\bnull\b|\bundefined\b|\bNaN\b/)
+  })
+}
+
+/** Forty copies of one card in one section, so the list of copies is many times its own height. */
+const MANY: Cards = Object.fromEntries(
+  Array.from({ length: 40 }, (_, at) => [
+    `2/${at + 1}`,
+    {
+      ...card({ index: at + 1, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 40, boxTotal: 40 }),
+      cid: `cid-many-${at + 1}`,
+    } as Cards[string],
+  ]),
+)
+const MANY_STORE: Store = { cards: MANY, search: (query) => searchAnswer(query, MANY) }
+const pageHeight = (page: Page) => page.evaluate(() => document.documentElement.scrollHeight)
+
+test('walking to a copy far down the list does not stretch the page into blank space', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, BOXES, MANY_STORE)
+  await expandAll(page)
+  const current = page.locator('.card-locations-row.is-current')
+  await expect(current.locator('.card-locations-identity')).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
+  await settled(page)
+  const first = await pageHeight(page)
+  const list = page.locator('.inventory-detail .card-locations-rows')
+  expect(await list.evaluate((el) => el.scrollHeight > 3 * el.clientHeight), 'the list is short, so this proves nothing').toBe(true)
+
+  await page.locator('.browse-row').nth(39).click()
+  await expect(current.locator('.card-locations-identity')).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 40')
+  await settled(page)
+  expect(await pageHeight(page), 'the page grew past what it draws').toBeLessThanOrEqual(first + 2)
+})
+
+test('a press on a card on By Set leaves that card’s row whole in the window', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 1000 })
+  const sets = {
+    at: '2026-09-25T00:00:00+00:00',
+    groups: [
+      {
+        game: 'pokemon',
+        set_name: 'ME01',
+        cards: [{ sku: '8937370', cid: 'cid-many-30', box: 2, name: 'Thievul', number_display: '090/132', qty: 40, image_url: null, printing: null }],
+      },
+    ],
+    no_set: [],
+  }
+  await page.route(/\/pipeline\/sets$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sets) }))
+  await page.route(/\/pipeline\/price-now/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"prices":{}}' }))
+  await open(page, BOXES, MANY_STORE)
+  await page.getByRole('button', { name: 'Sets', exact: true }).click()
+  await expect(page.locator('.browse')).toHaveCount(0)
+
+  await page.locator('.sets-tile', { hasText: 'Thievul' }).click()
+  const row = page.locator('.card-locations-row.is-current')
+  await expect(row.locator('.card-locations-identity'), 'the walk did not open on the card').toHaveAttribute('aria-label', 'Box 2, Section 1, Card 30')
+  await settled(page)
+  await expect(row, 'the card’s row is cut by the window’s foot').toBeInViewport({ ratio: 1 })
+})
+
+/* A TOAST NAMES A CARD BY ITS NAME AND ITS PLACE, never by its store key or a field's own name. */
+async function openCorrectClaims(page: Page) {
+  await openCardOps(page)
+  await page.getByRole('menuitem', { name: 'Correct' }).click()
+  await expect(page.locator('.boxops-claims')).toBeVisible()
+}
+
+test('the claims receipt names the card and its place, in the editor’s own words', async ({ page }) => {
+  await open(page)
+  /* `do_put_card` answers with the card's summary; the screen reads the card again and takes nothing from it. */
+  await page.route(/\/inventory\/2\/1$/, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, key: '2/1' }) })
+      : route.fallback(),
+  )
+  await openCorrectClaims(page)
+  await page.locator('.boxops-claim-row', { hasText: 'Set Hint' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: 'Set Hint' }).fill('ME02')
+  await page.getByRole('button', { name: /^Apply/ }).click()
+
+  const said = page.locator('.bn-toast')
+  await expect(said, 'the receipt does not name the card').toContainText('Thievul')
+  await expect(said, 'the receipt does not name the place').toContainText('Card 1')
+  await expect(said, 'the receipt shows the store key').not.toContainText(/\b2\/1\b/)
+  await expect(said, 'the receipt shows a field’s internal name').not.toContainText(/setHint|rarityClaim/)
+})
+
+const pickPhoto = (page: Page) =>
+  page.locator('.browse-claims-photo input[type="file"]').setInputFiles({ name: 'again.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) })
+
+test('the new-photo receipt names the card and its place', async ({ page }) => {
+  await open(page)
+  await page.route(/\/inventory\/2\/1\/photo$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, key: '2/1' }) }),
+  )
+  await openCorrectClaims(page)
+  await pickPhoto(page)
+
+  const said = page.locator('.bn-toast')
+  await expect(said, 'the receipt does not name the card').toContainText('Thievul')
+  await expect(said, 'the receipt does not name the place').toContainText('Card 1')
+  await expect(said, 'the receipt shows the store key').not.toContainText(/\b2\/1\b/)
+})
+
+test('a refused new photo is said once, beside the button that was pressed', async ({ page }) => {
+  await open(page)
+  const refusal = 'The card at that place is not this one. Nothing was written.'
+  await page.route(/\/inventory\/2\/1\/photo$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'card_changed', message: refusal } }) }),
+  )
+  await openCorrectClaims(page)
+  await pickPhoto(page)
+
+  await expect(page.locator('.browse-claims-photo'), 'the refusal is not said beside the button').toContainText(refusal)
+  await settled(page)
+  await expect(page.getByText(refusal), 'the refusal is drawn twice').toHaveCount(1)
+})
+
+test('the Set Hint field does not take typing that Apply would ignore', async ({ page }) => {
+  const wire = await open(page)
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  const toggle = page.locator('.boxops-claim-row', { hasText: 'Set Hint' }).getByRole('switch')
+  const field = page.getByRole('textbox', { name: 'Set Hint' })
+  await expect(field).toBeVisible()
+  await expect(toggle, 'control: the switch starts off').not.toBeChecked()
+
+  /* Either the field is off with its switch, or typing in it turns the switch on. */
+  if (await field.isEditable()) {
+    await field.fill('ME02')
+    await expect(toggle, 'the field took typing and its switch stayed off').toBeChecked()
+  }
+  await toggle.check()
+  await field.fill('ME02')
+  await page.getByRole('button', { name: /^Apply to/ }).click()
+  await expect.poll(() => wire.find((sent) => sent.method === 'PUT')?.body).toEqual({ setHint: 'ME02' })
+})
+
+/* PROBE ONLY: the light panel seen in pictures after a refused undo of a move in the dark theme. */
+test('PROBE dark refused undo', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, null)
+  await answerMoves(page, (_path, body) => (body.undo === true ? BUSY_UNDO : null))
+  const light = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.inventory-detail, .inventory-detail *')]
+        .filter((el) => {
+          const box = el.getBoundingClientRect()
+          const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)
+          if (m === null || box.width * box.height < 8000 || el.tagName === 'IMG') return false
+          const [r, g, b, a = 1] = m.map(Number)
+          return a > 0.5 && 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 140
+        })
+        .map((el) => `${el.className} ${getComputedStyle(el).backgroundColor}`),
+    )
+  expect(await page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe('dark')
+  const moved = await moveFromSectionTwo(page)
+  expect(await light(), 'light before the undo').toEqual([])
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast', { hasText: 'busy' })).toBeVisible()
+  expect(await light(), 'light right after the refusal').toEqual([])
+  await settled(page)
+  expect(await light(), 'light once settled').toEqual([])
 })

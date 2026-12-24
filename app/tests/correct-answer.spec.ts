@@ -254,7 +254,9 @@ test('the listing-correction control is reachable on #/inventory for a card not 
 
   // The control sits beside the card's identity, inside the Details disclosure this file's
   // sibling already asserts is on screen without a click at desktop width.
-  const wrongCard = page.getByRole('button', { name: 'Correct' })
+  /* D252's words. The card's own menu already has a control named Correct, and two controls never share one name. */
+  await expect(page.getByRole('button', { name: 'Correct', exact: true }), 'the listing button shares its name with the card menu item').toHaveCount(0)
+  const wrongCard = page.getByRole('button', { name: /^wrong card\?$/i })
   await expect(wrongCard).toBeVisible()
   await wrongCard.click()
 
@@ -272,6 +274,8 @@ test('the listing-correction control is reachable on #/inventory for a card not 
   await expect(toast).toBeVisible()
   await expect(toast).toContainText('8937370')
   await expect(toast).toContainText('8925897')
+  /* The panel reads the card again by itself, and the screen has no button named reload. */
+  await expect(page.locator('main'), 'the panel still tells the person to reload').not.toContainText(/\breload\b/i)
 
   await toast.getByRole('button', { name: 'Undo' }).click()
 

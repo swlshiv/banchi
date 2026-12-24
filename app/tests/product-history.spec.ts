@@ -452,6 +452,40 @@ test.describe('#/product — the per-product view', () => {
     })
   }
 
+  /* "No sale of this card is in the file" is false for a card with no saved market: nothing was compared. The route says
+     which with `no_saved_market`. */
+  for (const saved of [false, true]) {
+    test(`an empty sales comparison says ${saved ? 'no sale of this condition, for a card with a saved market' : 'there is no saved market yet, not that the file holds no sale'}`, async ({ page }) => {
+      await page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) =>
+        json(route, {
+          sku: SKU,
+          configured: true,
+          file: 'sales.csv',
+          product_id: saved ? 4242 : null,
+          ...(saved ? {} : { no_saved_market: true }),
+          left_out: { not_a_sale: 0, not_usd: 0, unreadable: 0 },
+          rows: [],
+          other_conditions: saved ? 2 : 0,
+          units: 0,
+          refunded: 0,
+          no_market: 0,
+          realized_avg: null,
+          market_avg: null,
+        }),
+      )
+      await page.goto(VIEW_ROUTE)
+      const section = page.locator('.producthistory-realized')
+      await expect(section.getByRole('heading', { name: 'What You Got' })).toBeVisible()
+      if (saved) {
+        await expect(section).toContainText('No sale of this exact condition and finish')
+        await expect(section).not.toContainText(/saved market/i)
+      } else {
+        await expect(section, 'the section does not say there is no saved market').toContainText(/no saved market/i)
+        await expect(section, 'the section says the file holds no sale of this card').not.toContainText(/No sale of this/i)
+      }
+    })
+  }
+
   test('a card with no price catalogue offers no retry', async ({ page }) => {
     const said = 'Vilemaw is not in a product line Banchi has a catalogue for, so there is no price history to look up.'
     await page.route(HISTORY_URL, (route) => refuse(route, 409, 'not_catalogued', said))
