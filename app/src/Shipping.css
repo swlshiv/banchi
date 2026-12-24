@@ -368,7 +368,7 @@
 .shipping-ship > .shipping-file-text { container-type: inline-size; container-name: shipping-file; }
 .shipping-left-room { display: contents; }
 @container shipping-file (max-width: 439px) {
-  .shipping-left-room { display: flex; flex: 0 0 100%; min-block-size: 1lh; font-size: var(--bn-fs-sm); line-height: 1.45; }
+  .shipping-left-room { display: flex; flex: 0 0 100%; font-size: var(--bn-fs-sm); line-height: 1.45; }
 }
 
 /* A count on an order that is not waiting on a pull: neither the accent (to do) nor the green (all done). */
