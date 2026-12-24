@@ -3411,9 +3411,11 @@ function render() {
   if (t === 'light' || t === 'dark') delete el.dataset.palette
   else el.dataset.palette = t
   const state = STATES.find((s) => s.id === Q().get('s')) || STATES[0]
-  const w = Q().get('w') || '1440'
-  const size = SIZES[w] || w.split('x').map(Number)
-  const view = ['both', 'new', 'today'].includes(Q().get('v')) ? Q().get('v') : 'both'
+  /* What the page writes back is its own text or a number, never the address's own words. */
+  const asked = String(Q().get('w')).split('x').map(Number)
+  const w = Object.keys(SIZES).find((id) => id === Q().get('w')) || (asked.length === 2 && asked.every(Boolean) ? asked.join('x') : '1440')
+  const size = SIZES[w] || asked
+  const view = ['both', 'new', 'today'].find((id) => id === Q().get('v')) || 'both'
   const link = (over) => {
     const p = { s: state.id, w, t, v: view, ...over }
     return `#s=${p.s}&w=${p.w}&t=${p.t}&v=${p.v}`
