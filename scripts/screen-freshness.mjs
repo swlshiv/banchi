@@ -219,8 +219,8 @@ const RECORDED = {
     // The claims panel's free count (D174): what a live send is holding.
     // It is the step that comes BEFORE the release below, which is why it is a read at all.
     'getSubmissions',
-    // `#/revenue`'s "then against now" (D225): the price-history archive first,
-    // `readings` (D189) as its fallback, no run and no on-hand inventory in the walk — a
+    // `#/revenue`'s "then against now" (D225): the newer of the price-history archive and
+    // `readings` (D189), no run and no on-hand inventory in the walk — a
     // plain read, unlike `getPriceHistory`/`getPriceTrends` above, so its "no boot
     // subscription needed" answer is the same read-only shape as every other entry here.
     'getSoldPrices',
@@ -284,6 +284,7 @@ const RECORDED = {
     'closeOrders', 'closeLines', 'reopenLines',   // D113, the stand-down and its inverse
     'fillShippingStamps',                                         // order-pipeline.md §3 T2b
     'releaseSubmission',                                          // D174, the stuck claim's way out
+    'collectRun',                                                 // a sent read's answers, saved later
     'nameOrders',                            // D193, the all-statuses
                                               // backfill naming a buyer the fetch found unnamed
     'reconcileBacklog',                      // D203, the one-time
@@ -367,6 +368,8 @@ const RECORDED = {
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.
     'cardAim',
+    // The words for a Move whose section closed or filled. A string, no request.
+    'sectionGoneLine',
     // The sentence for what "This card is still here" did to its order, off the server's answer. A string, no request.
     'stillHereOrderNote',
   ],

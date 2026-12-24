@@ -129,7 +129,8 @@ Undo, on `U` or the receipt's Undo button (named "Undo this layout"), reverses t
 touched. The tombstones come back at their old indices. The moved records go. The dividers, the names
 and the order keys go back to each box's state from before the draft's first move reached it. A box
 the draft created goes too, if it holds no card. The receipt then reads "Put back. Nothing needs to
-move." Undo is allowed only while nothing else has written to a touched box since Confirm. It compares
+move." An Undo that the store had already taken, such as one whose reply was lost, answers
+`move_undone`. The receipt then reads "Already undone. Nothing needs to move." Undo is allowed only while nothing else has written to a touched box since Confirm. It compares
 each touched box's records with the hash that Confirm wrote, and reads no clock. A capture, a sale, a
 rename or another move in a touched box refuses it (`box_changed_since`), and so does a paid run
 reading a card it would move back (`card_being_read`). After another write, the way back is a new move.

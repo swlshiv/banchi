@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { Button, FailureNotice, Icon, IconButton, Refusal, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
+import { Button, EmptyState, FailureNotice, Icon, IconButton, Refusal, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
 import { cardAim, describeFailure, failureGotNoAnswer, getBoxes, getInventoryBox, moveSectionsBatch, storeFaultSentence, undoSectionMove, unconfirmedLine, unconfirmedSaid, unconfirmedWrite } from './server'
@@ -131,25 +131,45 @@ function blockStyle(count: number, fullest: number): CSSProperties {
   return { '--shelf-share': share.toFixed(3) } as CSSProperties
 }
 
+/** A card read for one box. `cards` is null while it is out and after it failed: a failed read is never a box
+ *  that holds no cards. */
+type BoxCards = {
+  readonly cards: readonly InventoryCard[] | null
+  readonly failure: Failure | null
+  readonly busy: boolean
+  readonly retry: () => void
+}
+
 /** One box's cards, read when a lift or a destination needs them — only ever a box the draft
  *  has not touched yet (`dirtied`), so the live list agrees with what the shelf shows. */
-function useBoxCards(box: number | null, reload: number): readonly InventoryCard[] | null {
-  const [read, setRead] = useState<{ box: number; cards: InventoryCard[] } | null>(null)
+function useBoxCards(box: number | null, reload: number): BoxCards {
+  const [read, setRead] = useState<{ box: number; cards: InventoryCard[] | null; failure: Failure | null } | null>(null)
+  const [asked, setAsked] = useState(0)
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (box === null) return
     let live = true
     getInventoryBox(box)
       .then((inv) => {
-        if (live) setRead({ box, cards: Object.values(inv.cards) })
+        if (!live) return
+        setRead({ box, cards: Object.values(inv.cards), failure: null })
+        setBusy(false)
       })
-      .catch(() => {
-        if (live) setRead({ box, cards: [] })
+      .catch((err: unknown) => {
+        if (!live) return
+        setRead({ box, cards: null, failure: describeFailure(err) })
+        setBusy(false)
       })
     return () => {
       live = false
     }
-  }, [box, reload])
-  return read !== null && read.box === box ? read.cards : null
+  }, [box, reload, asked])
+  const retry = useCallback(() => {
+    setBusy(true)
+    setAsked((n) => n + 1)
+  }, [])
+  const held = read !== null && read.box === box ? read : null
+  return { cards: held?.cards ?? null, failure: held?.failure ?? null, busy, retry }
 }
 
 /** A queued range move keeps the section it left and the section it landed in, resolved once
@@ -268,7 +288,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   /* Undo's own refusal, shown by the Undo it answers (inside the receipt), not up in the toolbar. */
   const [undoFailure, setUndoFailure] = useState<Failure | null>(null)
   const [receipt, setReceipt] = useState<SectionMoveBatchResult | null>(null)
-  const [undone, setUndone] = useState(false)
+  /* 'already' is an Undo the store had taken before this press, such as one whose reply was lost. */
+  const [undone, setUndone] = useState<'now' | 'already' | null>(null)
   /* Each box the last Confirm took cards from, with its digest from before it. `unansweredUndo` is
      up while an Undo got no answer: a read that shows those digests again shows it was undone. */
   const movedFrom = useRef<readonly (readonly [number, string])[]>([])
@@ -279,6 +300,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   /* A click on the grip that did not drag answers in the verdict line, in place of a row (D313). */
   const [gripHint, setGripHint] = useState(false)
 
+  const [rereading, setRereading] = useState(false)
+  /* Answers true when the read shows that an Undo with no answer put the cards back. */
   const load = useCallback(
     () =>
       getBoxes(undefined, { withDigest: unansweredUndo.current })
@@ -287,15 +310,26 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           setReadFailure(null)
           const asBefore = ([box, digest]: readonly [number, string]) =>
             summary.boxes.find((r) => r.box === box)?.content_digest === digest
-          if (unansweredUndo.current && movedFrom.current.every(asBefore)) {
+          const settled = unansweredUndo.current && movedFrom.current.every(asBefore)
+          if (settled) {
             unansweredUndo.current = false
-            setUndone(true)
+            setUndone('now')
+            setUndoFailure(null)
           }
+          return settled
         })
-        .catch((err: unknown) => setReadFailure(describeFailure(err))),
+        .catch((err: unknown) => {
+          setReadFailure(describeFailure(err))
+          return false
+        })
+        .finally(() => setRereading(false)),
     [],
   )
   useEffect(() => {
+    void load()
+  }, [load])
+  const readAgain = useCallback(() => {
+    setRereading(true)
     void load()
   }, [load])
 
@@ -308,8 +342,10 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const liftedName = liftedDetail === undefined ? '' : sectionName(liftedDetail)
   const cardMode = lifted?.scope === 'cards'
 
-  const sourceCards = useBoxCards(cardMode && lifted !== null ? lifted.box : null, cardsReload)
-  const destCards = useBoxCards(cardMode && typeof dest === 'number' ? dest : null, cardsReload)
+  const sourceRead = useBoxCards(cardMode && lifted !== null ? lifted.box : null, cardsReload)
+  const destRead = useBoxCards(cardMode && typeof dest === 'number' ? dest : null, cardsReload)
+  const sourceCards = sourceRead.cards
+  const destCards = destRead.cards
   const sectionCards = useMemo(
     () => (sourceCards === null || lifted === null ? [] : (bySection(sourceCards).get(lifted.section) ?? [])),
     [sourceCards, lifted],
@@ -336,11 +372,12 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     getBoxes(undefined, { withDigest: true })
       .then((summary) => {
         setRecords(summary.boxes)
+        setReadFailure(null)
         setDigests(Object.fromEntries(summary.boxes.map((r) => [String(r.box), r.content_digest ?? ''])))
         setMoves([])
         setDirtied(new Set())
         setReceipt(null)
-        setUndone(false)
+        setUndone(null)
         setCardsReload((n) => n + 1)
         setMode('edit')
       })
@@ -386,7 +423,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       unansweredUndo.current = false
       setReceipt(saved)
       setUndoFailure(null)
-      setUndone(false)
+      setUndone(null)
       setMode('view')
       setDigests(null)
       setMoves([])
@@ -394,7 +431,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       putDown()
     } catch (err) {
       const failed = describeFailure(err)
-      if (failureGotNoAnswer(failed)) {
+      /* A busy store is a 5xx too, but it never took the write lock: nothing was saved, so the draft stays. */
+      if (failureGotNoAnswer(failed) && failed.code !== 'store_busy') {
         /* The draft goes with it: a second Confirm over a saved one would be refused as stale,
            and would say that nothing in the draft was applied. */
         cancelEdit()
@@ -409,27 +447,27 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   }, [busy, moves, digests, cancelEdit, putDown, load])
 
   const undo = useCallback(async () => {
-    if (receipt === null || undone || busy) return
+    if (receipt === null || undone !== null || busy) return
     setBusy(true)
     setUndoFailure(null)
     let failure: Failure | null = null
     try {
       await undoSectionMove(receipt.move)
-      setUndone(true)
+      unansweredUndo.current = false
+      setUndone('now')
     } catch (err) {
       failure = describeFailure(err)
-      /* "Already undone" says the cards are back, so the receipt says so and no refusal is drawn. */
+      unansweredUndo.current = failureGotNoAnswer(failure)
+      /* The one refusal that says the layout is back: the receipt's hand steps go with it. */
       if (failure.code === 'move_undone') {
-        setUndone(true)
+        setUndone('already')
         failure = null
-      } else {
-        unansweredUndo.current = failureGotNoAnswer(failure)
       }
     }
-    /* A refusal is drawn after the re-read, because its title may say the map is current. A read
-       that fails replaces the page's body until Try Again reads it. */
-    await load()
-    setUndoFailure(failure)
+    /* A refusal is drawn after the re-read, so it never stands beside a map read before the press. An
+       Undo with no answer that the read shows as done has nothing left to say. */
+    const settled = await load()
+    setUndoFailure(settled ? null : failure)
     setBusy(false)
   }, [receipt, undone, busy, load])
 
@@ -633,9 +671,24 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
          never squeezed in beside the h1 (D275, R2). */
       actions={editing ? null : <ShelfSwitch view="shelf" onView={onView} />}
       loading={records === null && readFailure === null}
+      /* TWO THINGS REPLACE THE MAP. No box is nothing to lay out, so it says what fills it and draws no Layout
+         press. A map never read says so. A failed re-read replaces nothing: the boxes, the receipt and its Undo stay,
+         and the failure is said beside them. */
       empty={
-        readFailure === null ? null : (
-          <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Try Again" onRetry={load}>
+        records !== null && records.length === 0 ? (
+          <div className="bn-panel">
+            <EmptyState
+              icon="box"
+              title="No boxes yet, so capture a card to make one."
+              actions={
+                <Button variant="primary" icon="camera" onClick={() => (window.location.hash = '#/capture')}>
+                  Capture a Card
+                </Button>
+              }
+            />
+          </div>
+        ) : readFailure === null || records !== null ? null : (
+          <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Try Again" busy={rereading} onRetry={readAgain}>
             {storeFaultSentence(readFailure)}
           </Retry>
         )
@@ -656,16 +709,30 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             Layout
           </Button>
         )}
-        {failure === null ? null : (
-          /* It stands over the first box row, which it may tell the person to read, so it closes. */
+        {failure === null && readFailure === null ? null : (
           <Answer>
-            <Refusal
-              title={failure.unconfirmed ? unconfirmedLayoutTitle(failure) : failureTitle(failure.code)}
-              code={failure.code}
-              detail={failure.message}
-              action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
-              compact
-            />
+            {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It stands
+                over the first box row, which it may tell the person to read, so it closes. */}
+            {failure === null ? null : (
+              <Answered
+                failure={failure}
+                title={failure.unconfirmed ? unconfirmedLayoutTitle(failure) : failureTitle(failure, editing ? 'confirm' : 'layout')}
+                action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
+              />
+            )}
+            {readFailure === null ? null : (
+              <Retry
+                title="Could not read your boxes again, so this map may be out of date."
+                code={readFailure.code}
+                detail={readFailure.message}
+                retryLabel="Try Again"
+                busy={rereading}
+                onRetry={readAgain}
+                compact
+              >
+                {storeFaultSentence(readFailure)}
+              </Retry>
+            )}
           </Answer>
         )}
       </div>
@@ -699,15 +766,21 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       ) : null}
 
       {editing && cardMode && dest === null ? (
-        <CardPicker
-          cards={sectionCards}
-          loading={sourceCards === null}
-          picked={picked}
-          onPick={(at) =>
-            setPicked((was) => (was === null || was.from !== was.to ? { from: at, to: at } : { from: was.from, to: at }))
-          }
-        />
+        sourceRead.failure !== null ? (
+          <CardsUnread read={sourceRead} />
+        ) : (
+          <CardPicker
+            cards={sectionCards}
+            loading={sourceCards === null}
+            picked={picked}
+            onPick={(at) =>
+              setPicked((was) => (was === null || was.from !== was.to ? { from: at, to: at } : { from: was.from, to: at }))
+            }
+          />
+        )
       ) : null}
+
+      {editing && cardMode && dest !== lifted?.box && destRead.failure !== null ? <CardsUnread read={destRead} /> : null}
 
       {records === null ? null : pairReady && source !== null && range !== null ? (
         <div className="shelf-pair" aria-label="The two boxes, side by side">
@@ -724,8 +797,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             cardGaps={dest === source.box && cardMode ? sourceCards : null}
             skip={chosen.map((c) => c.index)}
           />
+          {/* A card range lands between cards, so the far box offers no gap until its cards are read. */}
           {dest === source.box ? null : (
-            <BoxRow record={destRecord} fullest={fullest} gaps={gaps} editing={editing} cardGaps={cardMode ? destCards : null} />
+            <BoxRow record={destRecord} fullest={fullest} gaps={cardMode && destCards === null ? undefined : gaps} editing={editing} cardGaps={cardMode ? destCards : null} />
           )}
         </div>
       ) : (
@@ -764,11 +838,25 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   )
 }
 
-/** The one sentence the owner reads when a drop is refused. `draft_stale`: a box the draft
- *  saw changed since Edit layout was pressed (a capture, a sale, an S on the rig, another
- *  device's edit), so nothing in the draft was applied, and the map has read the boxes
- *  again. Every other refusal keeps the plain title, with the server's words behind it. */
-function failureTitle(code: string): string {
+/** The one sentence the owner reads when a press fails, by the press: opening the layout saves nothing, and an
+ *  undo is not a save. `store_busy` never took the write lock, so nothing was written. `draft_stale`: a box the
+ *  draft saw changed since Edit layout was pressed (a capture, a sale, an S on the rig, another device's edit), so
+ *  nothing in the draft was applied, and the map has read the boxes again. An undo that got no answer may have
+ *  applied, and a full disk or a damaged store is named there in place of the next press. Every other failure keeps
+ *  the plain title, with the server's words behind it. */
+function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo'): string {
+  const { code } = failure
+  if (press === 'layout') return 'Could not open the layout.'
+  if (code === 'store_busy') {
+    return press === 'undo'
+      ? 'Another save is still running, so nothing was undone. Press Undo again.'
+      : 'Another save is still running, so nothing was moved. Press Confirm again.'
+  }
+  if (press === 'undo') {
+    return failureGotNoAnswer(failure)
+      ? unconfirmedLine(unconfirmedSaid(failure, () => unconfirmedWrite('undo', 'Check the boxes before you press Undo again.')))
+      : 'The move was not undone.'
+  }
   return code === 'draft_stale' || code === 'section_gone'
     ? "A box's cards changed since Edit layout was pressed, so nothing in the draft was applied. The map shows it as it is now."
     : 'That layout did not save.'
@@ -787,13 +875,22 @@ function unconfirmedLayoutTitle(failure: Failure): string {
   )
 }
 
-/** The same for a refused Undo, which saves nothing and names its own act. A press with no answer
- *  may have gone through, so it says what the map now shows, and names the next press while the
- *  cards still read as moved. */
-function undoFailureTitle(failure: Failure, undone: boolean): string {
-  if (!failureGotNoAnswer(failure)) return 'That layout was not put back.'
-  const press = undone ? '' : ' If the cards are not back, press Undo again.'
-  return unconfirmedLine(unconfirmedSaid(failure, () => unconfirmedWrite('undo', `The map shows what the store holds now.${press}`)))
+/** A refused press's own notice. A full disk and a damaged store stand in sight (`storeFaultSentence`), once: a title
+ *  for a write with no answer already holds the sentence. */
+function Answered({ failure, title, action }: { readonly failure: Failure; readonly title: string; readonly action?: ReactNode }) {
+  const fault = storeFaultSentence(failure)
+  return (
+    <Refusal title={title} code={failure.code} detail={failure.message} action={action} compact>
+      {fault === null || title.includes(fault) ? null : fault}
+    </Refusal>
+  )
+}
+
+/** The cards of a box could not be read: said where they would have been, with the press that reads them again. */
+function CardsUnread({ read }: { readonly read: BoxCards }) {
+  return read.failure === null ? null : (
+    <FailureNotice failure={read.failure} title="Could not read the cards." onRetry={read.retry} busy={read.busy} retryLabel="Try Again" compact />
+  )
 }
 
 function LiftBar({
@@ -1151,7 +1248,7 @@ function MoveReceipt({
   onDone,
 }: {
   readonly result: SectionMoveBatchResult
-  readonly undone: boolean
+  readonly undone: 'now' | 'already' | null
   readonly busy: boolean
   readonly failure: Failure | null
   readonly onUndo: () => void
@@ -1159,8 +1256,10 @@ function MoveReceipt({
 }) {
   return (
     <section className="shelf-receipt" aria-label="What to do with your hands">
-      <h2 className="shelf-receipt-head">{undone ? 'Put back. Nothing needs to move.' : result.receipt.heading}</h2>
-      {undone ? null : (
+      <h2 className="shelf-receipt-head">
+        {undone === null ? result.receipt.heading : `${undone === 'already' ? 'Already undone' : 'Put back'}. Nothing needs to move.`}
+      </h2>
+      {undone !== null ? null : (
         <>
           <ol className="shelf-receipt-steps">
             {result.receipt.steps.map((step, i) => (
@@ -1184,11 +1283,11 @@ function MoveReceipt({
         </>
       )}
       <div className="shelf-receipt-actions">
-        {undone ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
+        {undone !== null ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
         <Button onClick={onDone}>Done</Button>
         {failure === null ? null : (
           <Answer>
-            <FailureNotice failure={failure} title={undoFailureTitle(failure, undone)} compact />
+            <Answered failure={failure} title={failureTitle(failure, 'undo')} />
           </Answer>
         )}
       </div>

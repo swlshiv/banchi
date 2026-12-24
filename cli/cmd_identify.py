@@ -42,7 +42,7 @@ import os
 import signal
 import sys
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
@@ -469,6 +469,25 @@ def _estimate(items: List[Item]) -> Decimal:
     # `server/pipeline_routes.py:_ESTIMATE` is a regex over `^estimated cost\s+\$([0-9.]+)$`
     # and `app/tests/run-panel.spec.ts`'s fixture is that exact layout.
     return cost.usd(total_input, OUTPUT_TOKENS * len(items)).quantize(Decimal("0.01"))
+
+
+def _ceiling(items: List[Item], retry_budget: int) -> Decimal:
+    """The most a press over `items` is quoted to cost: one send, then every retry round with every
+    card cropped (the whole frame again, the card and each band at the largest edge) and on the larger
+    answer cap. Rounded up."""
+    region = int(Decimal(images.MAX_EDGE * images.MAX_EDGE) / PIXELS_PER_TOKEN)
+    total_input = total_output = 0
+    for item in items:
+        sized = _sized(item)
+        if sized is None:
+            continue
+        width, height = sized[0]
+        frame = int(Decimal(width * height) / PIXELS_PER_TOKEN) + SYSTEM_TOKENS
+        bands = len(item.entry["crop_bands"]) if item.entry is not None else 0
+        total_input += frame + region * (1 + bands)
+        total_output += prompt.RETRY_MAX_TOKENS
+    retries = cost.usd(total_input * retry_budget, total_output * retry_budget)
+    return (_estimate(items) + retries).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
 
 
 def _custom_id(key: str) -> str:
@@ -986,6 +1005,11 @@ def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool
     # the existing search. For a Pokemon card the values differ from the raw
     # keys only by the parser's own hygiene (strip, `#`-removal, case fold
     # on confidence), which is what the join reads anyway.
+    set_code = item.parsed.set_code or None
+    if set_code is None and item.engine == cache_mod.ENGINE_MATCHER:
+        # THE FREE READER'S ANSWER HAS NO SET CODE, so it says nothing about the one a paid read stored.
+        card = writable.inventory.cards.get(item.key)
+        set_code = None if card is None else card.read_set_code or None
     writable.inventory.record_identification(
         item.key,
         name=item.parsed.name,
@@ -1002,7 +1026,7 @@ def record_adopted(writable, item: Item, run_name: Optional[str] = None) -> bool
         # whitelist in a second place; `_detected` applies it at the point of
         # use and this line stores the raw answer unchanged.
         detected_finish=(item.identification or {}).get("finish"),
-        set_code=item.parsed.set_code or None,
+        set_code=set_code,
         read_disputes=_read_disputes_for(
             writable, item.key, item.parsed.name
         ),
@@ -1055,6 +1079,10 @@ def _record_card(writable, item: Item) -> None:
                 else list(item.capture.metadata_finish)
             ),
             game=item.capture.game,
+            rarity_claim=(
+                None if item.capture.rarity_claim is None else list(item.capture.rarity_claim)
+            ),
+            product=item.capture.product,
             note=item.capture.note,
         )
     )
@@ -1163,12 +1191,6 @@ def _run_captures(sent: Dict[str, dict], captures: list, inventory, variant_defa
     return missing
 
 
-def _out_ids(batch_ids: Sequence[str], manifest: dict) -> List[str]:
-    """The batches of the run's latest send. A second send into a used run starts after the older ids,
-    whose answers belong to the cards as they were then."""
-    return list(batch_ids)[int(manifest.get("batches_before") or 0):]
-
-
 def _same_cards(items: List[Item], sent: Dict[str, dict]) -> Dict[str, Item]:
     """The items that are still the cards a run sent, keyed by the place each was sent under. A card
     is matched by its `cid` and `capture_id`, wherever it stands now. A photograph sent with no card
@@ -1267,7 +1289,7 @@ def _give_back_unspent(claim, run_dir, store, say, may_be_bought: Sequence[str] 
     Call it only for a send that was definitely not taken: `batch.UnconfirmedSend` keeps the claim.
 
     THE ONE PLACE A CLAIM IS RELEASED WITHOUT ITS ANSWERS BEING BANKED, and it needs both halves:
-    the send was definitely not taken, and this send has no batch id (`_out_ids`). `batch.run_batch`
+    the send was definitely not taken, and this send has no batch id (`runs.out_ids`). `batch.run_batch`
     records every batch id through `on_submit` AS IT SUBMITS, so an id means a chunk is in flight.
     No id alone is not proof: a create whose reply was lost records none.
 
@@ -1285,7 +1307,7 @@ def _give_back_unspent(claim, run_dir, store, say, may_be_bought: Sequence[str] 
     """
     if claim is None:
         return False
-    out = _out_ids(run_dir.batch_ids, getattr(run_dir, "manifest", {}))
+    out = runs.out_ids(run_dir.batch_ids, getattr(run_dir, "manifest", {}))
     if out:
         # Something WAS submitted. The claim stands, and the run is resumable — which is the
         # case `--run-dir` exists for, and `claim_or_refuse`'s `resuming` lets it re-claim.
@@ -1370,6 +1392,11 @@ def _no_connection(run_dir) -> Optional[str]:
     return None
 
 
+# The two answers of `_join_now` after which the run does not wait for anyone to join it.
+NOT_WAITING = "the run is not waiting for a join: it is already joined or still being read"
+JOINING_ELSEWHERE = "another join of this run is already in progress"
+
+
 def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
     """Join this run against an export now, by the one path the screen's automatic match takes
     (`pipeline_routes.do_run_match`: the game's export, reused when it was fetched today, US Central (D166), or fetched,
@@ -1403,9 +1430,9 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
     if reason == "cut_off":
         return "the join was stopped before it finished"
     if reason == "running":
-        return "another join of this run is already in progress"
+        return JOINING_ELSEWHERE
     if reason == "not_waiting":
-        return "the run is not waiting for a join: it is already joined or still being read"
+        return NOT_WAITING
     if reason == "problem_stands":
         standing = (outcome.get("summary") or {}).get("match_problem") or {}
         return f"an earlier join problem stands: {standing.get('message') or 'see the run'}"
@@ -1459,10 +1486,22 @@ def run(args, say) -> int:
     previous = None
     if marker is not None:
         previous = signal.signal(signal.SIGTERM, lambda _signo, _frame: sys.exit(143))
-    say = _also_to_run_log(args, say)
+    logged = _also_to_run_log(args, say)
+    last: List[str] = []
+
+    def say(line: str = "") -> None:
+        logged(line)
+        if line.strip():
+            last[:] = [line.strip()]
+
+    code = None
     try:
-        return _run(args, say)
+        code = _run(args, say)
+        return code
     except store_files.LockTimeout as exc:
+        code = 1
+        args.failed_reason = "The store was busy, so this press could not write to it."
+        args.failed_sentence = f"{args.failed_reason} Press Identify Again."
         store_files.log_cause("identify store lock", exc)
         run_dir = getattr(args, "made_run_dir", None) or getattr(args, "run_dir", None)
         say("stopped: the store is busy, so this press could not write to it.")
@@ -1470,10 +1509,65 @@ def run(args, say) -> int:
             " Answers already paid for are kept by the service for 29 days."
             + (f" Resume with --run-dir {run_dir}" if run_dir else " Then press again."))
         return 1
+    except SystemExit:
+        args.stopped = True
+        args.failed_reason = "The read was stopped."
+        args.failed_sentence = "The read was stopped. Press Identify Again."
+        raise
+    except Exception as exc:
+        args.failed_reason = f"The read stopped with an error: {exc}"
+        args.failed_sentence = "The read stopped with an error. Press Identify Again."
+        raise
     finally:
+        if code != 0:
+            _record_failed(args, getattr(args, "failed_reason", None) or (last[0] if last else None))
         if marker is not None:
             marker.unlink(missing_ok=True)
             signal.signal(signal.SIGTERM, previous or signal.SIG_DFL)
+
+
+def _record_failed(args, why: Optional[str]) -> None:
+    """Keep why a run that sent nothing ended, for the screen to read. A run with a batch out, an
+    unconfirmed send or saved answers says what became of it already, and a collect sends nothing."""
+    run_dir = getattr(args, "made_run_dir", None) or getattr(args, "run_dir", None)
+    if not run_dir or getattr(args, "dry_run", False) or getattr(args, "collect_only", False):
+        return
+    try:
+        run = runs.open_run(run_dir)
+        manifest = run.manifest
+        flying = runs.in_flight(manifest)
+        if flying:
+            # A CREATE THAT NEVER ENDED MAY HAVE BEEN TAKEN, so the run did not fail unspent. A process told
+            # to stop records the lost reply while it still can; a killed one leaves `in_flight` to say it.
+            if getattr(args, "stopped", False):
+                run.set(unconfirmed=sorted(set(manifest.get("unconfirmed") or []) | set(flying)))
+            return
+        if (runs.out_ids(run.batch_ids, manifest) or manifest.get("unconfirmed")
+                or manifest.get("collected") or manifest.get("joined")):
+            return
+        # `failed_reason` is what was raised or printed; `failed_sentence` is what the screen says.
+        run.set(failed_reason=why, failed_sentence=getattr(args, "failed_sentence", None))
+    except (runs.RunError, OSError, ValueError) as exc:
+        store_files.log_cause("identify failed reason", exc)
+
+
+def _nothing_to_collect(args, prior: dict) -> Optional[str]:
+    """Why a collect of this run has nothing to do, or None. A collect is `--run-dir` naming no cards."""
+    if args.force_resubmit:
+        return "refused: a collect sends nothing, so it takes no --force-resubmit. Name the cards to send them again."
+    if not prior:
+        return f"refused: there is no run to collect at {args.run_dir}."
+    flying = runs.in_flight(prior)  # a create that never ended puts a collected run out again
+    if prior.get("collected") and not flying:
+        return "this run's answers are already saved. Nothing was sent."
+    if not runs.out_ids(prior.get("batch_ids") or [], prior):
+        if prior.get("unconfirmed") or flying:
+            return ("send not confirmed: this run's send got no usable reply, so there is nothing to collect. "
+                    "Check the Anthropic console for the batch, then release the claim on #/runs.")
+        return "this run sent no batch, so there is nothing to collect. Nothing was sent."
+    if not runs.names_cards(prior):
+        return "refused: this run records no card list. Name its cards with --run-dir to resume it."
+    return None
 
 
 def _also_to_run_log(args, say):
@@ -1520,7 +1614,10 @@ def _run(args, say) -> int:
     except selection_mod.SelectionError as exc:
         say(f"refused: {exc}")
         return 1
-    if not selection.named and not getattr(args, "all", False):
+    # A RUN DIRECTORY AND NO CARDS IS A COLLECT: the run's own cards, its sent batches, and nothing new.
+    collect = bool(getattr(args, "run_dir", None)) and not selection.named and not getattr(args, "all", False)
+    args.collect_only = collect
+    if not collect and not selection.named and not getattr(args, "all", False):
         # THE TERMINAL DEFAULT IS REFUSE-AND-NAME-THE-FLAG, and the route's is not, which is
         # argued in `Selection.named`. `./banchi identify "$DIR"` with `$DIR` unset used to be
         # an argparse error; under a list positional it is an empty selection, and the one thing
@@ -1549,18 +1646,29 @@ def _run(args, say) -> int:
         # A create that never ended puts the run out again, though an earlier send of it was collected.
         and (not prior.get("collected") or flying)
         # A run whose lost send was released is still that run, with its engine and its own cards.
-        and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed or prior.get("may_be_billed"))
+        and (runs.out_ids(prior.get("batch_ids") or [], prior) or unconfirmed or prior.get("may_be_billed"))
     )
     prior_flags = (prior.get("flags") or {}) if resumed else {}
     # `{photograph digest: first answer}` of each card saved while its second read was still out.
     second_due = (prior.get("second_read_due") or {}) if resumed else {}
     reidentify = bool(args.reidentify_stale or prior_flags.get("reidentify_stale"))
 
+    if collect:
+        why = _nothing_to_collect(args, prior)
+        if why is not None:
+            say(why)
+            return 1
+        if not prior.get("sent_cards"):
+            # A run that recorded no card identities: its cards are the ones at the places it sent.
+            selection = selection_mod.Selection(keys=tuple(prior["submitted"]))
+            roots = selection.roots(store_files.home())
+
     # ONE SNAPSHOT FOR THE FILTER, and a second after the hash pass for the cache, deliberately:
     # the cache consult must see the store as it is when the send list is decided.
     strays: list = []
     try:
-        captures, scanned = selection_mod.resolve(
+        # AN EMPTY SELECTION IS THE WHOLE STORE, so a collect with card identities resolves nothing.
+        captures, scanned = ([], 0) if collect and prior.get("sent_cards") else selection_mod.resolve(
             selection,
             store_files.home(),
             read_inventory=lambda: store.read().inventory,
@@ -1589,7 +1697,7 @@ def _run(args, say) -> int:
         )
         captures, scanned = captures + mine, scanned + len(mine)
 
-    if not captures:
+    if not captures and not collect:  # a collect whose cards are all gone still takes its answers
         try:
             selection_mod.refuse_empty(selection, scanned, store_files.home())
         except selection_mod.SelectionError as exc:
@@ -1795,7 +1903,7 @@ def _run(args, say) -> int:
         # photograph, but the cards it cannot accept go to the paid second look in this same
         # press and need the prepared bytes. Preparing all of them costs a decode per card and
         # saves the restructure that would prepare only the unaccepted ones.
-        if item.stage != STAGE_PENDING:
+        if item.stage != STAGE_PENDING or collect:
             continue
         if args.dry_run:
             # NO DECODE: a quote needs the size bound, not the bytes (115 ms a photograph).
@@ -1846,7 +1954,7 @@ def _run(args, say) -> int:
     # runs here, before the send list is taken. `unread` carries the reason `cli/resolve.py` reads.
     # THE READS RUN ON A THREAD POOL (`match.luminance_p99_all`), and the answer rides on the item so the free
     # reader's `match.read` does not decode the same frame again (`Request.p99`).
-    unchecked = [i for i in items if i.stage == STAGE_PENDING]
+    unchecked = [i for i in items if i.stage == STAGE_PENDING and not collect]
     for item, p99 in zip(unchecked, match.luminance_p99_all([Path(i.capture.photo) for i in unchecked])):
         item.p99 = p99
         if p99 is not None and p99 < match.EMPTY_SLOT_P99:
@@ -1888,7 +1996,9 @@ def _run(args, say) -> int:
         # the screen can show what the ask covers before it is turned on.
         say(f"matcher-read    {matcher_read} card(s) the free reader answered "
             f"({'being read again' if reread_matcher else 'skipped'} by this press)")
-    say(f"to send         {len(to_send)}")
+    if collect:
+        say("collect         this run's sent cards. Nothing new is sent and nothing more is paid.")
+    say(f"to send         {0 if collect else len(to_send)}")
     say(f"payload         {payload_bytes / 1_000_000:.1f} MB in {chunks} batch chunk(s)")
     # THE MATCHER-FIRST QUOTE (D180: money is named before it is spent). When the free reader is
     # prepared this is a MEASURED pass over the selection: the same read the press repeats, free
@@ -1928,10 +2038,10 @@ def _run(args, say) -> int:
             f"{len(empties) - len(retiring)} stay in the main queue")
     if uncounted:
         say("second look     counted when the run starts")
-        # THE CEILING IS CERTAIN: no card can cost more than going to the second look. It is a maximum, not a share.
-        ceiling = _estimate(to_send)
+        # A MAXIMUM, NOT A SHARE: every card goes to the second look and takes every retry it may.
+        ceiling = _ceiling(to_send, args.retry_budget)
         say(f"at most         ${ceiling}  if every card went to the second look")
-    else:
+    elif not collect:
         say(f"estimated cost  ${second_cost if free else _estimate(to_send)}")
     if free:
         # FREE FIRST, PAID ONLY ON THE LOW-CONFIDENCE CARDS. The pool rules refuse some cards
@@ -2064,7 +2174,9 @@ def _run(args, say) -> int:
     if held_cleared:
         _queue_held(store, held_cleared, say)
 
-    if free and to_send and not ready:
+    if free and to_send and not ready and not collect:
+        args.failed_reason = "Matching is not prepared on this Mac. Press Prepare on the runs sheet first."
+        args.failed_sentence = "Matching is not prepared on this Mac. Press Prepare on the runs sheet, then Identify Again."
         say("refused: the free reader is not prepared. Press Prepare on the runs sheet first: it "
             "downloads the model file and builds the fingerprints, once.")
         return 1
@@ -2098,7 +2210,7 @@ def _run(args, say) -> int:
             if prior.get("submitted") is None or item.key in prior["submitted"]
         }
         own = _same_cards(items, sent_before)
-    # Places a send got no reply for whose card has since got an answer: not held, and maybe billed.
+    # Places a send got no reply for that this run no longer holds, answered or released: each may be billed.
     settled_unsure: set = set()
     if resumed and unconfirmed:
         # A PLACE STOPS BEING UNCONFIRMED when the store has its answer, or when the operator released
@@ -2162,6 +2274,9 @@ def _run(args, say) -> int:
                 # NOTHING WAS WRITTEN, so leaving the block commits nothing — `Rows.changes()`
                 # finds no diff. The refusal is the answer and the run is not created: a press
                 # refused here has cost a preflight and not a run directory.
+                args.failed_reason = (f"Another send already holds these cards. "
+                                      f"{submissions.conflict_sentence(conflicts)}")
+                args.failed_sentence = "Another send already holds these cards. Watch that run, then press Identify Again."
                 say("")
                 say("refused: these cards are already claimed by a live submission.")
                 say(f"  {submissions.conflict_sentence(conflicts)}")
@@ -2241,13 +2356,14 @@ def _run(args, say) -> int:
     # THE SCOPE, WITH THE BOX'S TRUE INDEX IN IT (D145). Written before anything is
     # submitted, so a run that dies mid-batch still records which drawer it was over.
     scope = _scope_for(items, snapshot.inventory)
-    if scope is not None:
+    if scope is not None and not collect:
         run_dir.set(scope=scope)
     # AND WHAT WAS ASKED FOR, BESIDE WHAT WAS FOUND. `scope` answers which drawer this run's
     # cards are in and is derived from the cards; this answers what the press named, which no
     # reader can reconstruct — a press over the store that swept up only box 3 and a press aimed
     # at box 3 leave the same `scope` and different selections.
-    run_dir.set(selection=selection.describe())
+    if not collect:
+        run_dir.set(selection=selection.describe())
     # AND WHAT WAS ACTUALLY SUBMITTED FOR IDENTIFICATION, BESIDE BOTH OF THOSE. `selection`
     # is the query and `scope` is the drawer it turned out to touch; neither says which
     # position keys were actually SENT to the model this run — a cache-hit-heavy selection
@@ -2268,6 +2384,9 @@ def _run(args, say) -> int:
     billed_before = set(run_dir.manifest.get("may_be_billed") or []) | settled_unsure
     if args.force_resubmit:
         billed_before |= set(prior.get("unconfirmed") or [])
+        # So is a batch that was taken and never saved: this send drops it, and it was paid for.
+        if set(runs.out_ids(prior.get("batch_ids") or [], prior)) - set(prior.get("banked") or []):
+            billed_before |= set(prior.get("sent_cards") or prior.get("submitted") or [])
     if not resumed:
         billed_before |= flying
     free_answers: Dict[int, batch.Outcome] = {}
@@ -2281,8 +2400,13 @@ def _run(args, say) -> int:
             may_be_billed=sorted(billed_before),
             retried={},
             batches_before=len(run_dir.batch_ids),
+            batched=0,  # how many of `sent_cards` a batch holds
+            failed_reason=None,
+            failed_sentence=None,
             not_sent=[],
             sending=False,
+            resent=[],  # places in `may_be_billed` that a batch of this send has taken since
+            left_waiting=[],  # places a collect gave back with no answer
             second_read_due={},
             written=[],
         )
@@ -2315,7 +2439,7 @@ def _run(args, say) -> int:
             if item.capture.has_position:
                 box, index = key.split("/")
                 item.capture = replace(item.capture, box=int(box), index=int(index))
-    run_dir.set(
+    record_send = {} if collect else dict(
         capture_dir=_recorded_dir(roots),
         prompt_fingerprint=fingerprint,
         retry_fingerprint=prompt.retry_fingerprint(),
@@ -2331,6 +2455,7 @@ def _run(args, say) -> int:
             "reread_matcher": reread_matcher,
         },
     )
+    run_dir.set(**record_send)
     say(f"run             {run_dir.directory}")
     args.made_run_dir = str(run_dir.directory)
 
@@ -2379,9 +2504,11 @@ def _run(args, say) -> int:
         if run_dir.collected:
             run_dir.set(collected=False)  # a second send of a finished run is out again
 
-    def note_batch(batch_id: str) -> None:
-        run_dir.add_batch_id(batch_id)
-        run_dir.set(in_flight=[])  # this create was answered: its cards are in the batch
+    got: List[str] = []  # the batches whose answers this process holds
+
+    def note_batch(batch_id: str, **counted) -> None:
+        # ONE WRITE: a stop between two would leave a batch whose cards read as never sent.
+        run_dir.add_batch_id(batch_id, in_flight=[], **counted)  # this create was answered
         reopen()
 
     def open_counts() -> List[int]:
@@ -2403,7 +2530,15 @@ def _run(args, say) -> int:
             _set_open_counts(run_dir, read, out, max(0, unsent - sum(i.identification is None for i in chunk)))
 
         def taken(batch_id: str) -> None:
-            on_submit(batch_id)
+            # A place this batch takes no longer waits, and one that may be billed is now in a batch.
+            places = {i.key for i in chunk}
+            counted: Dict[str, List[str]] = {}
+            billed_again = places & set(run_dir.manifest.get("may_be_billed") or [])
+            if billed_again:
+                counted["resent"] = sorted(billed_again | set(run_dir.manifest.get("resent") or []))
+            if run_dir.manifest.get("left_waiting"):
+                counted["left_waiting"] = sorted(set(run_dir.manifest["left_waiting"]) - places)
+            on_submit(batch_id, **counted)
             # A card sent for a second read is counted as out until that read is in.
             read, out, unsent = open_counts()
             again = sum(i.identification is not None for i in chunk)
@@ -2413,7 +2548,7 @@ def _run(args, say) -> int:
         return taken
 
     def out_now() -> List[str]:
-        return _out_ids(run_dir.batch_ids, run_dir.manifest)
+        return runs.out_ids(run_dir.batch_ids, run_dir.manifest)
 
     def under() -> str:
         return f" under {claim.receipt}" if claim is not None else ""
@@ -2501,11 +2636,17 @@ def _run(args, say) -> int:
         run_dir.set(sending=True, in_flight=[])
         _set_open_counts(run_dir, read_before, open_counts()[1], len(cards))
         try:
-            result = batch.run_batch(
-                _requests(cards, with_crops=False, say=say),
-                log=say,
-                on_submit=marking(cards, note_batch),
-            )
+            requests = _requests(cards, with_crops=False, say=say)
+            sizes = batch.chunk_sizes(requests)
+
+            def note_chunk(batch_id: str, **counted) -> None:
+                if sizes:
+                    counted["batched"] = int(run_dir.manifest.get("batched") or 0) + sizes.pop(0)
+                note_batch(batch_id, **counted)
+
+            first = len(run_dir.batch_ids)
+            result = batch.run_batch(requests, log=say, on_submit=marking(cards, note_chunk))
+            got.extend(run_dir.batch_ids[first:])
         except batch.UnconfirmedSend as exc:
             out = note_unconfirmed(cards, exc)
             never = note_not_sent(cards, exc.never_sent)
@@ -2527,11 +2668,14 @@ def _run(args, say) -> int:
                     f"Resume first with --run-dir {run_dir.directory}: it saves them and lets them go. "
                     f"Releasing the claim before that lets a press pay for them again.")
             if never:
-                say(f"                  {len(never)} card(s) were never sent. A resume sends them.")
+                say(f"                  {len(never)} card(s) were never sent. "
+                    f"A resume that names the cards sends them.")
             say("                  Check the Anthropic console for the batch, then release the claim on #/runs "
                 "to send again those that may have been taken.")
             return False
         except batch.BatchError as exc:
+            args.failed_reason = f"The cards could not be sent: {exc}"
+            args.failed_sentence = batch.refusal_sentence(exc)
             # With no new batch id, no card of this call was taken.
             taken = len(run_dir.batch_ids) > rounds
             never = note_not_sent(cards, exc.never_sent if taken else [_custom_id(i.key) for i in cards])
@@ -2593,6 +2737,7 @@ def _run(args, say) -> int:
                 if custom in items_by_key and not items_by_key[custom].cached:
                     items_by_key[custom].engine = cache_mod.ENGINE_HAIKU
             _apply(items_by_key, result)
+            got.append(batch_id)
             answered_ids.update(result.outcomes)
             usage_in += result.usage.input_tokens
             usage_out += result.usage.output_tokens
@@ -2641,6 +2786,22 @@ def _run(args, say) -> int:
             never_sent = [i for i in waited if i.key in not_sent_places()]
             still_out = [i for i in waited if i.key not in not_sent_places()]
             rest = []
+        elif collect and rest:
+            # WHAT WAS NEVER SENT IS NOT BOUGHT HERE. It is left unread and its claim goes with the save.
+            for item in rest:
+                item.stage = STAGE_OTHER
+            run_dir.set(left_waiting=sorted(
+                {i.key for i in rest} | set(run_dir.manifest.get("left_waiting") or [])))
+            # A released card had a send with no reply: nothing shows that the service did not take it.
+            taken = {id(own[key]) for key in billed_before if key in own}
+            maybe = sum(1 for item in rest if id(item) in taken)
+            if maybe:
+                say(f"not confirmed   {maybe} card(s) of this run were sent with no reply, so they may be billed. "
+                    f"They are waiting again, and a new press reads them.")
+            if len(rest) > maybe:
+                say(f"never sent      {len(rest) - maybe} card(s) of this run were never sent. They are waiting "
+                    f"again, and a new press reads them.")
+            rest = []
         saving = bool(answered_ids or read_free)
         if rest and not send(rest, read_free, saving):
             if not saving:
@@ -2679,7 +2840,7 @@ def _run(args, say) -> int:
 
     # --------------------------------------------------------------------- retry rounds
     no_crop: set = set()
-    for attempt in range(1, 1 if collect_failed else args.retry_budget + 1):
+    for attempt in range(1, 1 if (collect or collect_failed) else args.retry_budget + 1):
         wanted = []
         crop_asked = set()
         for item in items:
@@ -2721,8 +2882,8 @@ def _run(args, say) -> int:
         note_sent(sending)
         rounds = len(run_dir.batch_ids)
 
-        def note_retry(batch_id: str, sending: List[Item] = sending) -> None:
-            note_batch(batch_id)
+        def note_retry(batch_id: str, sending: List[Item] = sending, **counted) -> None:
+            note_batch(batch_id, **counted)
             retried.update({i.key: {"retries": i.retries, "reasons": list(i.retry_reasons)} for i in sending})
             run_dir.set(retried=retried)
 
@@ -2730,6 +2891,7 @@ def _run(args, say) -> int:
         run_dir.set(sending=True, in_flight=[])  # a retry is a paid create, the same as the first
         try:
             result = batch.run_batch(requests, log=say, on_submit=marking(sending, note_retry))
+            got.extend(run_dir.batch_ids[rounds:])
         except batch.UnconfirmedSend as exc:
             out = note_unconfirmed(sending, exc)
             run_dir.set(sending=False)
@@ -2758,6 +2920,7 @@ def _run(args, say) -> int:
 
     # `collected` IS SET AFTER THE ANSWERS ARE IN THE STORE, never here: until then a resume has
     # to reattach to the batch that was paid for.
+    model = run_dir.manifest.get("model")
     run_dir.set(
         usage={
             "input_tokens": usage_in,
@@ -2769,7 +2932,7 @@ def _run(args, say) -> int:
             # figure. `server/pipeline_routes.py:_usage` fills this in for a run that
             # predates the field, and never over one that carries it: a recorded figure is
             # evidence and a computed one is an opinion about evidence.
-            "cost_usd": cost.recorded(usage_in, usage_out),
+            "cost_usd": cost.recorded(usage_in, usage_out, model),
         },
     )
 
@@ -2990,6 +3153,7 @@ def _run(args, say) -> int:
         run_dir.set(may_be_billed=sorted(billed))
     if unconfirmed:
         run_dir.set(unconfirmed=sorted(held_unsure))
+    run_dir.set(banked=got)  # the batches whose answers are now saved: none of them is left to collect
     waiting_on = [i for i in unanswered if i.key in keep]
     unsent_left = [i for i in never_sent if i.key in keep]
     left_open = bool(collect_failed or still_out or held_unsure or waiting_on or unsent_left)
@@ -3016,7 +3180,9 @@ def _run(args, say) -> int:
         not_joined: Optional[str] = "some cards are still out"
     else:
         not_joined = None if nothing else _join_now(run_dir, say, open_read=left_open)
-    after_join = None if (nothing or not_joined) else store.read()
+    elsewhere = not_joined in (NOT_WAITING, JOINING_ELSEWHERE)
+    joined_already = not_joined == NOT_WAITING
+    after_join = None if (nothing or (not_joined and not joined_already)) else store.read()
 
     def held_card_where(cards) -> str:
         return "held until join" if after_join is None else _held_now(after_join, cards)
@@ -3036,8 +3202,12 @@ def _run(args, say) -> int:
     # THE RATES ARE NAMED ON THE LINE so the figure explains itself and nobody reads it as an
     # invoice. It cannot collide with the preflight's own line, which `_ESTIMATE` anchors at
     # `^estimated cost`.
-    say(f"cost            ${cost.usd(usage_in, usage_out).quantize(Decimal('0.01'))} "
-        f"at ${cost.INPUT_PER_MTOK}/${cost.OUTPUT_PER_MTOK} per MTok")
+    per = cost.rates(model)
+    if per is None:
+        say(f"cost            not known: there is no price here for {model}")
+    else:
+        say(f"cost            ${cost.usd(usage_in, usage_out, model).quantize(Decimal('0.01'))} "
+            f"at ${per[0]}/${per[1]} per MTok")
     if billed or held_unsure:
         say("                  a send that was not confirmed may be billed on top of this")
     if ledger_lines:
@@ -3139,13 +3309,14 @@ def _run(args, say) -> int:
         say(f"not sent yet    {len(unsent_left)} card(s) were never sent: "
             f"{', '.join(sorted((i.key for i in unsent_left), key=submissions.by_position))}. "
             f"They stay held and this run stays open. A resume sends them{after}.")
-        say(f"                  Resume with --run-dir {run_dir.directory}")
+        say(f"                  Resume, naming the cards, with --run-dir {run_dir.directory}")
     if held_unsure:
         say(f"not confirmed   {len(held_unsure)} card(s) have no answer and may have been taken by the service: "
             f"{', '.join(sorted((i.key for i in held_unsure.values()), key=submissions.by_position))}. "
             f"They stay held and this run stays open.")
         say(f"                  {'Resume first. Then check' if still_out else 'Check'} the Anthropic console, "
-            f"release the claim on #/runs, and resume with --run-dir {run_dir.directory} to send them.")
+            f"release the claim on #/runs, and resume, naming the cards, with --run-dir {run_dir.directory} "
+            f"to send them.")
     if left_open:
         if tried and not_joined is None:
             say("matched so far  what is saved is matched against the game's export, and is matched again "
@@ -3157,6 +3328,8 @@ def _run(args, say) -> int:
         say("nothing to join  every card in this run was retired as an empty slot, so no export was fetched and the run has no join to wait for.")
     elif not_joined is None:
         say(f"joined          this run is joined against the game's export. next: banchi emit {run_dir.directory}")
+    elif elsewhere:
+        say(f"not joined      {not_joined}")
     else:
         say(f"not joined      {not_joined}")
         say(f"                  the run waits at join. next: banchi join {run_dir.directory} --export <filtered-export.csv>")
