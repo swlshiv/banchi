@@ -4290,6 +4290,10 @@ export type CardAim = { readonly box: number; readonly index: number; readonly c
 /** One copy coming out of a box, in both directions. */
 export type PullTarget = CardAim
 
+/** One card a Move from the box sheet took: its store key before the move, and the `cid` the screen saw there, `''`
+ *  where it never read one. */
+export type MovedCard = { readonly key: string; readonly cid: string }
+
 /** A position the caller is still DRAWING and is not pulling — `POST /orders/pull`'s own
  *  `refresh` list. No `cid`: nothing is aimed at and nothing is written. */
 export type PullRefresh = { box: number; index: number }

@@ -393,10 +393,12 @@ export function unconfirmedCopyMove(name: string, place: string | null): Unconfi
 }
 
 /** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
- *  press, so a touch screen has one. `place` is where the move put the card. */
-export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
+ *  press, so a touch screen has one. `place` is where the move put the card. `canPress` is false once the screen that
+ *  holds the receipt is gone: the toast then has no press, so it says where to look. */
+export function unconfirmedMoveUndo(name: string, place: string, canPress = true): Unconfirmed {
   const whose = `${name}, ${place}`
-  return { ...unconfirmedWrite('undo', `${whose}. Press Try Again. A card that already went back is not moved twice.`), whose }
+  const next = canPress ? 'Press Try Again. A card that already went back is not moved twice.' : 'Search for the card to see where it is.'
+  return { ...unconfirmedWrite('undo', `${whose}. ${next}`), whose }
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
