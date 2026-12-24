@@ -11,7 +11,9 @@ Governs: D18
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import sys
 from pathlib import Path
 
@@ -175,6 +177,26 @@ def main() -> int:
         still_logged = [e for e in Store().history() if e.get("event") == "game_backfilled"]
         ok(len(still_logged) == 1,
            "and a --write with nothing to repair logs no second event", str(still_logged))
+
+        # ---------------------------------------------- a folder with no store in it
+        # `--home` wants the inventory folder. Given the data root above it, the repair refuses
+        # instead of making an empty store there and reporting nothing to repair.
+        print("\n  -- --home given the data root --")
+        for extra in ([], ["--write"]):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                try:
+                    code = repair.main(["--home", str(home), *extra])
+                except SystemExit as exc:
+                    code = exc.code
+            form = " ".join(["--home <data root>", *extra])
+            ok(code not in (0, None), f"{form}: refused", f"exit {code!r}")
+            made = sorted(p.name for p in home.glob("store.sqlite*"))
+            ok(not made, f"{form}: and no store is made there", str(made))
+            ok("Nothing to repair" not in said.getvalue(),
+               f"{form}: and it does not say there is nothing to repair")
+            for stray in home.glob("store.sqlite*"):
+                stray.unlink()
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0

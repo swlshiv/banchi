@@ -465,6 +465,12 @@ def build_parser() -> argparse.ArgumentParser:
         "card is linked, re-hashed at its new name, and only then unlinked at the old one.",
     )
     cards_photos.add_argument(
+        "--accept",
+        action="store_true",
+        help="with --write: stamp the move as done although some cards are not at their name. "
+        "Each is named, and no file of theirs is deleted.",
+    )
+    cards_photos.add_argument(
         "--limit",
         type=_non_negative_int,
         help="stop after this many photographs are moved (0 moves none). For a first pass "
