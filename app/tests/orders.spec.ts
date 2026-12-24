@@ -2892,7 +2892,9 @@ const BAD_ORDER = 'A2FFC195-0000BD-00BAD'
 const BAD_REASON = 'One line asks for no copies.'
 const UNREAD = [{ source: 'TCGplayer', number: BAD_ORDER, reason: BAD_REASON }]
 
-for (const from of ['the fetch of every status', 'the narrowed fetch', 'the ingest'] as const) {
+/* A fetch that ends early names every order it never asked, so a long list names three and counts the
+ * rest on one press. Four or fewer are all drawn: a fold of one would save no room. */
+for (const [from, many] of [['the fetch of every status', 100], ['the narrowed fetch', 4], ['the ingest', 1]] as const) {
   test(`an order that could not be read from ${from} is named on the receipt, with why`, async ({ page }) => {
     if (from === 'the narrowed fetch') await remember(page, ['Ready to Ship'])
     const good = {
@@ -2906,7 +2908,10 @@ for (const from of ['the fetch of every status', 'the narrowed fetch', 'the inge
     /* The ingest can only refuse an order it was sent: this one carries one SKU on two lines. */
     const twice = { ...good, number: BAD_ORDER, lines: [good.lines[0], good.lines[0]] }
     const sent = from === 'the ingest' ? [good, twice] : [good]
-    const reply = { orders: sent, matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : UNREAD }
+    const unread = Array.from({ length: many }, (_, at) =>
+      at === 0 ? UNREAD[0]! : { source: 'TCGplayer', number: `A2FFC195-${String(at).padStart(6, '0')}-00BAD`, reason: 'It was never asked for.' },
+    )
+    const reply = { orders: sent, matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : unread }
     const wire = await open(page, { allStatuses: reply, fetched: reply })
     if (from === 'the ingest') {
       await page.route(/\/orders\/ingest$/, async (route) => {
@@ -2926,6 +2931,24 @@ for (const from of ['the fetch of every status', 'the narrowed fetch', 'the inge
     expect(wire.filter((one) => one.path.endsWith('/orders/ingest')), 'control: the good order is stored').toHaveLength(1)
     await expect(receipt, 'the order that could not be read is named').toContainText(BAD_ORDER)
     await expect(receipt, 'and why it could not').toContainText(BAD_REASON)
+
+    const box = receipt.locator('.orders-unread')
+    const numbers = box.locator('li .bn-mono')
+    const every = unread.map((one) => one.number)
+    if (many <= 4) {
+      await expect(numbers, 'a short list is drawn whole').toHaveText(every)
+      await expect(box.getByRole('button'), 'and nothing is left to show').toHaveCount(0)
+      return
+    }
+    await expect(numbers, 'a long list names the first three').toHaveText(every.slice(0, 3))
+    const more = box.getByRole('button', { name: `Show ${many - 3} More Orders` })
+    await expect(more, 'the rest are counted on one closed press').toHaveAttribute('aria-expanded', 'false')
+    await more.click()
+    await expect(numbers, 'the press shows every order, none dropped').toHaveText(every)
+    const fewer = box.getByRole('button', { name: 'Show Fewer' })
+    await expect(fewer, 'the press reads as open').toHaveAttribute('aria-expanded', 'true')
+    await fewer.click()
+    await expect(numbers, 'a second press folds the list again').toHaveText(every.slice(0, 3))
   })
 }
 
