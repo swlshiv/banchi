@@ -2958,7 +2958,9 @@ const takeRefusals: [string, string, unknown, string][] = [
   ['nothing_to_take_off', 'nothing_to_take_off', undefined, 'Nothing was sent. TCGplayer shows no held card for sale, so there is nothing to take off.'],
   ['nothing_to_take_off beside a card no send can file', 'nothing_to_take_off', { unfiled: true }, 'Nothing was sent. TCGplayer shows no held card for sale that Banchi can take off.'],
   ['runs_required', 'runs_required', undefined, 'Nothing was sent. There is nothing to take off.'],
-  ['prices_stale', 'prices_stale', undefined, 'These prices are from an earlier day and could not be refreshed, so nothing was sent. 3 copies are still for sale.'],
+  ['prices_stale', 'prices_stale', undefined, 'Old catalog prices could not be refreshed, so nothing was sent. 3 copies are still for sale.'],
+  ['send_held', 'send_held', { take: true }, 'The take-off waits on a send TCGplayer has not confirmed, so nothing was sent.'],
+  ['price_change_held', 'price_change_held', { take: true }, 'The take-off waits on a price change TCGplayer has not confirmed, so nothing was sent.'],
   ['copies_in_file', 'copies_in_file', { take: true }, 'Nothing was sent. The take-off is in a file written earlier.'],
 ]
 for (const [what, code, data, says] of takeRefusals) {
@@ -2972,6 +2974,13 @@ for (const [what, code, data, says] of takeRefusals) {
     await expect(page.locator('.send-failure .bn-notice-title')).toHaveText(says)
   })
 }
+
+/* THE SERVER MARKS A REFUSAL THAT WAITS ON A TAKE-OFF (`data.take`), a press with copies too. */
+test('a press with copies that waits on a take-off is titled for the take-off', async ({ page }) => {
+  await open(page, { send: () => ({ status: 409, code: 'send_held', data: { take: true } }) })
+  await sendPress(page).click()
+  await expect(page.locator('.send-failure .bn-notice-title')).toHaveText('The take-off waits on a send TCGplayer has not confirmed, so nothing was sent.')
+})
 
 test('a held card of a game with no list is named apart, to be taken off by hand', async ({ page }) => {
   await open(page, { ...NOTHING_LOADED, heldUnfiled: [{ sku: '9000001', name: 'Black Lotus', copies: 2 }] })
@@ -3005,6 +3014,7 @@ for (const [when, over, title, goes] of doubted) {
     const card = page.locator('.send-card')
     await expect(card).toContainText(title)
     await expect(card).toContainText(`Any held copies still for sale go with your ${goes}.`)
+    await expect(card, 'no check names a take-off row').not.toContainText('names the rest')
     await expect(card).not.toContainText(/cop(y|ies) came off/i)
     await expect(card).not.toContainText('Your last send is live.')
   })
@@ -3215,8 +3225,10 @@ test('a hold writes a reason and a watch, and never a price', async ({ page }) =
   await page.locator('.pricing-hold').first().click()
   await expect(page.locator('.pricing-holdpanel')).toBeVisible()
   await expect(page.locator('.pricing-holdpanel-says'), 'the panel says what a send does to copies for sale').toHaveText(
-    'Until you release it, no send lists this card. A send takes off its copies for sale, unless Banchi says to take them off yourself.',
+    'Until you release it, no send lists this card. A send takes off its copies for sale, unless Banchi tells you to take them off yourself.',
   )
+  const panel = await page.locator('.pricing-holdpanel').boundingBox()
+  expect(panel!.width, 'the sentence wraps, so the panel does not cover the rows').toBeLessThanOrEqual(430)
 
   /* LETTERS AND NOT DIGITS in this panel, and the reason is specific rather than borrowed:
      the digits on this screen are price entry, so a digit inside a panel raised from a
@@ -6797,7 +6809,7 @@ test('the keyboard sheet lists the keys the rows answer, and nothing the screen 
   await expect(sheet).toContainText("Open this card's prices and sales") /* spec 7b, Item 14: T opens the card's prices and sales */
   await expect(sheet).toContainText('Put the lowest price in this card')
   await expect(sheet.getByText('Save this price and go to the next card')).toHaveCount(1)
-  await expect(sheet.getByText('Hold this card off sale, or release it'), 'the H key says off sale, not out of every file').toHaveCount(1)
+  await expect(sheet.getByText('Hold this card so no send lists it, or release it'), 'the H key promises only what every held card gets').toHaveCount(1)
   await expect(sheet).not.toContainText('Low with shipping')
   await expect(sheet).not.toContainText(/direct low/i)
   await expect(sheet).not.toContainText('Hold to read')
