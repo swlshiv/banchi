@@ -439,6 +439,10 @@ export type InventoryCard = {
    *  it became. Absent on a route mock and null on every other card. */
   moved_to?: string | null
 
+  /** On a tombstone with a `moved_to`: `"box/index"` where the card stands now, however many moves
+   *  on. Null where the links lead to no card. Absent on a route mock. */
+  stands_at?: string | null
+
   /** THE CATALOGUE'S OWN SET (D213), ALREADY ON THIS WIRE AND NEVER TYPED HERE UNTIL NOW.
    *  `server/capture_server.py:_card_row` and `do_inventory` both ship `asdict(card)`
    *  raw — `store/master.py:Card.set_name` has carried this field since schema 8, and it

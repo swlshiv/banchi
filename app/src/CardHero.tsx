@@ -752,9 +752,9 @@ export function isMovedCid(cid: string | null | undefined): boolean {
 /** THE ONE SENTENCE FOR A CARD WHOSE NAME IS NO PHOTOGRAPH'S (`photoUrl` gives it no address).
  *  A moved card lives on elsewhere with its photograph, so it says where it went, by box name
  *  (D259) and never the digits, and never "never photographed". Every view that draws a photo
- *  calls this, so no view words the case itself. `movedTo` is the tombstone's `"box/index"`, null
- *  where the server cleared the link because the moved card was deleted, and undefined where the
- *  caller does not hold the record. */
+ *  calls this, so no view words the case itself. `movedTo` is the `"box/index"` the card stands at
+ *  now, null where the server cleared the move link because the moved card was deleted, and
+ *  undefined where the caller does not know the place. */
 export function noPhotoSentence(
   cid: string | null | undefined,
   movedTo: string | null | undefined,
@@ -876,9 +876,13 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
      here, so the panel says where the card went and offers no re-shoot. Ahead of the empty-`photo`
      test, which such a record also meets. */
   if (isMovedCid(row.card.cid)) {
+    /* The end of the move links where the server sends it, never the first hop. Links that lead
+       to no card name no box. */
+    const { moved_to: next, stands_at: end } = row.card
+    const at = next === null || end === undefined ? next : (end ?? undefined)
     return (
       <div className="bn-photo browse-absent">
-        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)} icon="arrowRight" />
+        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, at, boxes)} icon="arrowRight" />
       </div>
     )
   }

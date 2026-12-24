@@ -36,6 +36,7 @@ import {
   removeCardInPlace,
   undoCapture,
   undoMove,
+  moveInTheWay,
   gotNoAnswer,
   unconfirmedLine,
   unconfirmedWrite,
@@ -662,12 +663,6 @@ function readSessionCaptureIds(): string[] {
 class SaveHeld extends Error {}
 /** `letGo` hands back the card number a held frame took, when it is dropped and takes no card. */
 type HeldSave = { id: string; label: string; run: () => Promise<void>; letGo: () => void }
-
-/** The move a capture undo's refusal names, where the server says its undo still goes through. */
-function moveInTheWay(err: unknown): CardAim | null {
-  if (!(err instanceof ServerError)) return null
-  return (err.data as { undo_move?: CardAim } | null | undefined)?.undo_move ?? null
-}
 
 function describe(err: unknown): Note {
   // The server's own message, unchanged. docs/DESIGN.md's copy rules already reach these
@@ -1571,8 +1566,8 @@ export function CaptureScreen() {
        * closed it, or the card was moved) — and it names the box the fix-after link goes to.
        * Null otherwise, including for every other refusal, which keeps its plain sentence. */
       builtOnBox?: number | null
-      /** The move that stands above the card `U` reached for, while its undo still goes through.
-       *  "Undo Move" takes it back from here: Inventory keeps a move's Undo only while it stays open. */
+      /** The move that stands above the card `U` or a remove reached for, while its undo still goes
+       *  through. "Undo Move" takes it back from here: Inventory keeps a move's Undo only while it stays open. */
       moveInTheWay?: CardAim | null
     }) | null
   >(null)
@@ -3260,7 +3255,8 @@ export function CaptureScreen() {
     getInventoryBox(box)
       .then((read) => {
         const card = read.cards[`${box}/${serverNewest}`]
-        if (live) setHead(card === undefined ? null : { box, card })
+        /* A moved card's old place is no capture: it has no photo, and no undo can delete it. */
+        if (live) setHead(card === undefined || card.state === 'moved' ? null : { box, card })
       })
       .catch(() => {
         if (live) setHead(null)
@@ -3959,32 +3955,46 @@ export function CaptureScreen() {
     await undoBack(1)
   }, [undoBack, undoDivider, sitting])
 
-  /** The move in the way of `U`, taken back here. The card returns to its number, so the strip, the
-   *  counts and the next number are read again, whether or not the store answered the press. */
+  /** The move in the way of `U` or a remove, taken back here. The card returns to its number, so the
+   *  strip, the counts and the next number are read again, whether or not the store answered the
+   *  press. The note is drawn after that read, and calls the strip current only when the read
+   *  succeeded. It counts no captures (`did` equals `want`): the press undoes a move, and one
+   *  with no answer may have undone it. */
   const undoTheMove = useCallback(
     async (aim: CardAim) => {
       if (refuseWhileSaving()) return
       busyRef.current = true
       setBusy(true)
+      let failure: unknown = null
       try {
         await undoMove(aim)
-        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 1, want: 1 })
       } catch (err) {
-        const said = gotNoAnswer(err)
-          ? { text: unconfirmedLine(unconfirmedWrite('undo', 'The strip shows what the store holds now.')), code: null }
-          : describe(err)
-        setUndoNote({ done: false, position: null, did: 0, want: 1, ...said })
+        failure = err
       }
+      let read = false
       try {
         const [fresh, answer] = await Promise.all([getCaptureSitting(), getBoxes()])
         drawSitting(undoable(fresh), answer.boxes, drawnShots.current.shots)
-        setHeadRead((read) => read + 1)
+        setHeadRead((asked) => asked + 1)
+        read = true
       } catch {
         // The strip stays as it was drawn until the next read.
-      } finally {
-        busyRef.current = false
-        setBusy(false)
       }
+      if (failure === null) {
+        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0 })
+      } else {
+        const said = gotNoAnswer(failure)
+          ? {
+              text: unconfirmedLine(
+                unconfirmedWrite('undo', read ? 'The strip shows what the store holds now.' : 'Reload the page to see what the store holds now.'),
+              ),
+              code: null,
+            }
+          : describe(failure)
+        setUndoNote({ done: false, position: null, did: 0, want: 0, ...said })
+      }
+      busyRef.current = false
+      setBusy(false)
     },
     [drawSitting, refuseWhileSaving],
   )
@@ -4060,6 +4070,7 @@ export function CaptureScreen() {
           did: 0,
           want: 1,
           ...describe(err),
+          moveInTheWay: moveInTheWay(err),
         })
       } finally {
         setRemoveConfirm(null)

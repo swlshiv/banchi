@@ -3252,6 +3252,11 @@ def _decorate_card(
     if skus is not None and record.get("sku"):
         record.update(_listing_decoration(SimpleNamespace(**record), skus))
     try:
+        # A CARD MOVES MORE THAN ONCE, and `moved_to` names only the next place. `stands_at` is the
+        # end of the links, which is where to look for it, or None where they lead to no card.
+        if record.get("state") == master.MOVED and record.get("moved_to"):
+            here = f"{record['box'] if box is None else box}/{record['index'] if index is None else index}"
+            record["stands_at"] = run_resolve.follow_moved(places.inventory, here)[0]
         place = places.of(record["box"] if box is None else box, record["index"] if index is None else index)
     except (KeyError, TypeError, ValueError, master.BadSections):
         return record
@@ -4683,9 +4688,10 @@ def _moved_marker_words(inventory: master.Inventory, box: int, index: int, card:
     leads to no card means the card was deleted, so there is no place to name and nothing to
     press on it."""
     where = join.said_place(inventory, box, index)
-    at = _moved_card_stands_at(inventory, box, index)
-    if at is None:
+    end = _moved_card_stands_at(inventory, box, index)
+    if end is None:
         return f"{where} was moved, and the card was deleted afterwards. This place keeps only the record of the move."
+    at = join.said_place(inventory, *(int(part) for part in end.split("/")))
     return f"{where} was moved to {at}. {then.format(at=at)}"
 
 
@@ -4996,10 +5002,14 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
     }
 
 
-def _blocked_remedy(store: Store, inventory: master.Inventory, above: List[master.Card]) -> str:
-    """What to do about the cards that stop a mid-box remove. A sale or a retirement has its own
-    undo. A moved card's old place frees only while its move can still be undone."""
+def _blocked_remedy(
+    store: Store, inventory: master.Inventory, above: List[master.Card]
+) -> Tuple[str, Optional[dict]]:
+    """What to do about the cards that stop a mid-box remove, and the refusal's data. A sale or a
+    retirement has its own undo. A moved card's old place frees only while its move can still be
+    undone, and then the data aims that undo, so the screen that pressed can offer it."""
     said = []
+    data = None
     if any(other.state in (master.SOLD, master.RETIRED) for other in above):
         said.append(
             "A sold or retired card above it keeps its place on record. Undo a mistaken sale or "
@@ -5009,12 +5019,12 @@ def _blocked_remedy(store: Store, inventory: master.Inventory, above: List[maste
     if moved:
         top = max(moved, key=lambda other: int(other.index))
         said.append("A moved card above it keeps its old place on record.")
-        said.append(
-            "Undo that move first, on Inventory. If its Undo is gone from there, leave this card in place."
-            if _move_still_undoable(store, inventory, top)
-            else "That move cannot be undone from here, so this card stays. Retire it if it is leaving the box."
-        )
-    return " ".join(said)
+        if _move_still_undoable(store, inventory, top):
+            said.append("Press Undo Move to undo that move first.")
+            data = _move_undo_aim(top)
+        else:
+            said.append("That move cannot be undone from here, so this card stays. Retire it if it is leaving the box.")
+    return " ".join(said), data
 
 
 def do_remove_card(box: int, index: int, payload: dict) -> dict:
@@ -5149,11 +5159,13 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             blockers.sort()
             named = "; ".join(text for _, text in blockers[:8])
             more = f"; and {len(blockers) - 8} more" if len(blockers) > 8 else ""
+            remedy, data = _blocked_remedy(store, inventory, [other for _at, _key, other in movers])
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "renumber_blocked",
                 f"Deleting {join.said_place(inventory, box, index)} would renumber every higher card in the box, and that is blocked: {named}{more}. "
-                f"{_blocked_remedy(store, inventory, [other for _at, _key, other in movers])}",
+                f"{remedy}",
+                data=data,
             )
         movers.sort()
         # The removed card and every card that would slide must be out of every paid read.

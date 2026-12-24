@@ -276,11 +276,11 @@ T7's `check_undo_until_built_on` proves each one.
   card at a time, and only its last card is the newest.
   A move's tombstone above a card blocks that card's capture undo and its mid-box remove. Each refusal names
   the move, says to undo it only while that undo still works, and otherwise says that the card stays.
-  Inventory keeps a move's Undo only while it stays open, so while the move undo still works the capture
-  undo's refusal carries its aim, and Capture draws Undo Move under the refusal. A capture undo aimed at a
-  card that has since moved is told of the move the same way. That press takes back one card, so only a
-  one-card move is offered it: a move of several cards, or a Map move, counts as one that cannot be undone
-  from the refusal.
+  Inventory keeps a move's Undo only while it stays open, so while the move undo still works each of those
+  refusals carries its aim, and Capture and Inventory's delete dialog draw Undo Move under it. A capture
+  undo aimed at a card that has since moved is told of the move the same way. That press takes back one
+  card, so only a one-card move is offered it: a move of several cards, or a Map move, counts as one that
+  cannot be undone from the refusal. After a reload Capture offers no tile for a moved card's old place.
 - **A chain of moves undoes one link.** Move a card from A to B, then from B to C. Undo the second move, and the
   card is back at B. The first move is then built on, because box B changed. Its fix is an ordinary move back to A.
 - **The move undo restores the order key too (D294).** The card comes home at its own index and at its own place

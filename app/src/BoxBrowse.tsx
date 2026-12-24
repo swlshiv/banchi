@@ -9,6 +9,7 @@ import { SectionTitle } from './SectionTitle'
 import type {
   BoxRecord,
   BoxSummary,
+  CardAim,
   FacetCell,
   Inventory,
   InventoryCard,
@@ -43,6 +44,11 @@ import {
   failureTone,
   SALE_BUILT_ON,
   cardAim,
+  undoMove,
+  moveInTheWay,
+  gotNoAnswer,
+  unconfirmedLine,
+  unconfirmedWrite,
 } from './server'
 import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
@@ -3386,6 +3392,28 @@ function CardOps({
     }
   }
 
+  /* The move a refused delete names as in the way, taken back from the same dialog: a move made on
+     another device left no Undo on this one. */
+  const undoTheMove = async (aim: CardAim) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await afterWrite(() => undoMove(aim))
+      setTrouble(null)
+      toast({ kind: 'ok', icon: 'undo', title: 'Move undone' })
+    } catch (err) {
+      const failure = describeFailure(err)
+      setTrouble(
+        gotNoAnswer(err)
+          ? { ...failure, message: unconfirmedLine(unconfirmedWrite('undo', 'Reload the page to see what the store holds now.')) }
+          : failure,
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  const blockingMove = moveInTheWay(trouble)
+
   /* THE SLOW PATH: bring a departed card back, exactly where it was. No confirm — this route
    * IS the reversal, and `docs/DESIGN.md` bans a confirm on an action that already is one.
    * One press: the state goes back (D10, D58 — the stored index never moved, so nothing here
@@ -3635,6 +3663,12 @@ function CardOps({
             </p>
             <p className="bn-muted">Refused if a card after it was sold, retired or listed.</p>
             {trouble === null ? null : <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />}
+            {blockingMove === null ? null : (
+              /* words="word-only-control" (rule 5): the refusal above names this press by its words. */
+              <Button variant="ghost" size="sm" icon="undo" busy={busy} disabled={busy} onClick={() => void undoTheMove(blockingMove)} words="word-only-control">
+                Undo Move
+              </Button>
+            )}
           </div>
           <div className="inv-dialog-foot">
             <Button variant="ghost" onClick={() => setOpen(null)} data-autofocus="">

@@ -274,15 +274,19 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   /* A click on the grip that did not drag answers in the verdict line, in place of a row (D313). */
   const [gripHint, setGripHint] = useState(false)
 
-  const load = useCallback(() => {
-    getBoxes()
-      .then((summary) => {
-        setRecords(summary.boxes)
-        setReadFailure(null)
-      })
-      .catch((err: unknown) => setReadFailure(describeFailure(err)))
-  }, [])
-  useEffect(load, [load])
+  const load = useCallback(
+    () =>
+      getBoxes()
+        .then((summary) => {
+          setRecords(summary.boxes)
+          setReadFailure(null)
+        })
+        .catch((err: unknown) => setReadFailure(describeFailure(err))),
+    [],
+  )
+  useEffect(() => {
+    void load()
+  }, [load])
 
   const working = useMemo(() => (records === null ? [] : applyDraft(baseWorking(records), moves)), [records, moves])
   const byBox = useMemo(() => new Map(working.map((r) => [r.box, r])), [working])
@@ -386,15 +390,18 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     if (receipt === null || undone || busy) return
     setBusy(true)
     setUndoFailure(null)
+    let failure: Failure | null = null
     try {
       await undoSectionMove(receipt.move)
       setUndone(true)
     } catch (err) {
-      setUndoFailure(describeFailure(err))
-    } finally {
-      setBusy(false)
-      load()
+      failure = describeFailure(err)
     }
+    /* A refusal is drawn after the re-read, because its title may say the map is current. A read
+       that fails replaces the page's body until Try Again reads it. */
+    await load()
+    setUndoFailure(failure)
+    setBusy(false)
   }, [receipt, undone, busy, load])
 
   /* One drop, whichever input made it. A section lands in front of a section or at the end;

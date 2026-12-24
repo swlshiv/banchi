@@ -325,6 +325,12 @@ export const COPY_ALREADY_PULLED = 'copy_already_pulled'
 /** A capture whose photograph is byte for byte one already stored (`do_capture`). Nothing was
  *  written, and the same frame can never save. */
 export const PHOTO_ALREADY_STORED = 'photo_already_stored'
+/** The move a refusal names as standing in the way, where the server says that move's undo still
+ *  goes through: the aim for `undoMove`. Reads a thrown error or a `describeFailure` answer. */
+export function moveInTheWay(refusal: unknown): CardAim | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
  *  refusal drops the pull from the screen's undo list, whatever its code. */
