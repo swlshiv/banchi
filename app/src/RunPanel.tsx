@@ -279,7 +279,7 @@ function openSaid(detail: RunDetail): string | null {
   const counted = parts.join(', ')
   if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
   const released = detail.released ?? 0
-  if (released > 0) {
+  if (released > 999) {
     const freed = `${released} card${released === 1 ? '' : 's'} released with no answer`
     return counted ? `${counted}. ${freed}` : freed
   }
