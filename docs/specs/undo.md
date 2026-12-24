@@ -244,10 +244,14 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 box's sections changed, it uses the section that holds the card's old place now. When the store names no section, the
 screen says that the card stays, offers Show Card to reach it and use Move there, and the receipt goes. A move's Undo
 that did not go through and can still be pressed keeps the receipt, and its toast carries Try Again: no answer, a boxes
-read that failed, or a card that is sold, retired or being read (`moveUndoFailed`). When the card has already left where
-the move put it, the screen follows the store's `moved_to` records and says where the card is now, or that it could not
-find it (`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
-(`WalkTo`'s `from`). A moved record's row offers no write. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
+read that failed, a card being read, or a card sold or retired from this screen, whose row holds that Undo
+(`moveUndoFailed`). A card sold or retired elsewhere also keeps the receipt, and `U` still reaches it, but its toast
+carries Show Card and names Bring this card back under Actions (`leftSentence`). A Move, Retire or Mark Sold refused for
+the same reason says the same. When the card has already left where the move put it, the screen follows the store's
+`moved_to` records and says where the card is now, that it was sold or retired there, or that it could not find it
+(`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
+(`WalkTo`'s `from`). A moved record's row offers no write: the row and the photo pane say where the card is now and lead
+there (`useMovedWhere`). `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
 It spends every receipt of a card that it takes (`sheetMoved` in `app/src/Inventory.tsx`), so no Undo, Try Again or `U` takes that move back.
 
 When a delete of a lower card took the card's number down, the move back aims at the new number (`slidTo`). It follows

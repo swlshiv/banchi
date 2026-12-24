@@ -5240,6 +5240,35 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
 
+def _refuse_move_of_departed(inventory: master.Inventory, key: str, box: int, index: int) -> None:
+    """A card that left (sold, retired or moved) does not move.
+
+    A move route asks this BEFORE it reads the section it aims at: "that section is gone" reads as a card
+    that stays where it is, and a card that left is not there.
+    """
+    card = inventory.cards[key]
+    if card.state == master.SOLD:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_sold",
+            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
+            "If the sale was a mistake, undo it first, then try again.",
+        )
+    if card.state == master.RETIRED:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_retired",
+            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
+            "If it is back in the box, undo the retirement first, then try again.",
+        )
+    if card.state == master.MOVED:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_moved",
+            f"{join.said_place(inventory, box, index)} was already moved to {card.moved_to}. Use the card at {card.moved_to} instead.",
+        )
+
+
 def _move_one(
     snapshot,
     inventory: master.Inventory,
@@ -5253,7 +5282,7 @@ def _move_one(
     lifted out so `do_move_cards` can call it in a loop inside ONE `Store.write()` — the
     same reason `_sell` is snapshot-only rather than opening its own session.
 
-    THE STATE CHECKS ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
+    THE STATE CHECKS (`_refuse_move_of_departed`) ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
     `do_remove_card`'s three-way check rather than leaning on the generic `CardDeparted`
     that method itself raises as a backstop. The reason is the same one every other
     terminal-state refusal in this file gives: a person reading `card_sold` knows to send
@@ -5279,27 +5308,7 @@ def _move_one(
     remainder: this takes the box out of the photograph's address and leaves it in the
     queues' key, which `docs/specs/stable-card-id.md` §4 says is not this PR's to move.
     """
-    card = inventory.cards[key]
-    if card.state == master.SOLD:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_sold",
-            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
-            "If the sale was a mistake, undo it first, then try again.",
-        )
-    if card.state == master.RETIRED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_retired",
-            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
-            "If it is back in the box, undo the retirement first, then try again.",
-        )
-    if card.state == master.MOVED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_moved",
-            f"{join.said_place(inventory, box, index)} was already moved to {card.moved_to}. Use the card at {card.moved_to} instead.",
-        )
+    _refuse_move_of_departed(inventory, key, box, index)
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
@@ -5525,6 +5534,7 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
     with Store().write() as snapshot:
         inventory = snapshot.inventory
         inventory.aimed_card(box, index, payload.get("cid"))
+        _refuse_move_of_departed(inventory, key, box, index)
         result = _move_one(
             snapshot, inventory, key, box, index, to_box,
             slot=_section_slots(inventory, to_box, aim, 1)[0],
@@ -5607,6 +5617,8 @@ def do_move_cards(box: int, payload: dict) -> dict:
             )
         # IN THE BOX'S ORDER (D294), so the cards land at the destination as they stood.
         wanted = sorted(wanted, key=inventory.box_order(box).of)
+        for at in wanted:
+            _refuse_move_of_departed(inventory, master.position_key(box, at), box, at)
         # THE TAIL IS READ ONCE, and each card takes the next slot, so they land in the
         # order sent and the lock is held for one read of the box, not one per card.
         slots = _section_slots(inventory, to_box, aim, len(wanted))

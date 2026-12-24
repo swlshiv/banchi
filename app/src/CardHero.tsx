@@ -774,19 +774,58 @@ export function isMovedCid(cid: string | null | undefined): boolean {
   return typeof cid === 'string' && cid.startsWith('moved:')
 }
 
+/** The name of the card a tombstone was left for: `moved:<name>`, with `@<its own key>` on a later one. */
+export function movedName(cid: string): string {
+  return cid.replace(/^moved:/, '').replace(/@\d+\/\d+$/, '')
+}
+
+/** Where a moved record's card is now, as `Inventory.tsx` reads it off the `moved_to` records. `of` is the record's
+ *  store key. `held`, `sold` and `retired` say how the card stands, at `key`. */
+export type MovedWhere = { readonly of: string } & (
+  | { readonly at: 'reading' }
+  | { readonly at: 'unread'; readonly retry: () => void }
+  | { readonly at: 'held' | 'sold' | 'retired'; readonly key: string; readonly card: InventoryCard; readonly show: () => void }
+  | { readonly at: 'gone' }
+)
+
 /** THE ONE SENTENCE FOR A CARD WHOSE NAME IS NO PHOTOGRAPH'S (`photoUrl` gives it no address).
  *  A moved card lives on elsewhere with its photograph, so it says where it went, by box name
  *  (D259) and never the digits, and never "never photographed". Every view that draws a photo
- *  calls this, so no view words the case itself. `movedTo` is the tombstone's `"box/index"`. */
+ *  calls this, so no view words the case itself. `movedTo` is the tombstone's `"box/index"`.
+ *  `where` is a moved record's own trail, from a screen that read it: it outranks `movedTo`. */
 export function noPhotoSentence(
   cid: string | null | undefined,
   movedTo: string | null | undefined,
   boxes: readonly BoxRecord[] = [],
+  where?: MovedWhere,
 ): string {
-  if (!isMovedCid(cid)) return 'This card was never photographed.'
-  const boxN = Number(movedTo?.split('/')[0])
+  if (where === undefined && !isMovedCid(cid)) return 'This card was never photographed.'
+  if (where?.at === 'reading') return 'This card moved.'
+  if (where?.at === 'unread') return 'This card moved. Where it is now could not be read.'
+  if (where?.at === 'gone') return 'This card moved, and no box holds it now.'
+  const boxN = Number((where === undefined ? movedTo : where.key)?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
-  return `This card moved to ${typeof name === 'string' && name.trim() !== '' ? name : 'another box'}.`
+  const to = typeof name === 'string' && name.trim() !== '' ? name : 'another box'
+  if (where?.at === 'sold' || where?.at === 'retired') return `This card moved to ${to}. It was ${where.at} there.`
+  /* The photo is named only where the card at the destination is known to have one. */
+  return `This card${where !== undefined && where.card.photo !== null ? ' and its photo' : ''} moved to ${to}.`
+}
+
+/** The press under a moved record's sentence: the way to the card, or the read again. None where no box holds it. */
+function MovedPress({ where }: { readonly where: MovedWhere }) {
+  if (where.at === 'gone') return null
+  if (where.at === 'unread') {
+    return (
+      <Button size="sm" icon="refresh" onClick={where.retry}>
+        Try Again
+      </Button>
+    )
+  }
+  return (
+    <Button size="sm" icon="arrowUpRight" busy={where.at === 'reading'} disabled={where.at === 'reading'} onClick={where.at === 'reading' ? undefined : where.show}>
+      Show Card
+    </Button>
+  )
 }
 
 /** What every screen says when the file is gone. */
@@ -803,17 +842,19 @@ export function AbsentPhotoNote({
   icon = 'image',
   reshoot,
   at = null,
+  className,
 }: {
   sentence: string
   icon?: 'image' | 'alert' | 'check' | 'arrowRight'
   reshoot?: ReactNode
   at?: { box: number; cid?: string | null } | null
+  className?: string
 }) {
   const cid = at?.cid
   const card = typeof cid === 'string' && cid !== '' && !isMovedCid(cid) ? `&card=${encodeURIComponent(cid)}` : ''
   const href = at === null || at.box < 1 ? null : `#/inventory?box=${at.box}${card}`
   return (
-    <div className="absent-photo">
+    <div className={className === undefined ? 'absent-photo' : `absent-photo ${className}`}>
       <Icon name={icon} size={28} />
       <p>{sentence}</p>
       {reshoot ??
@@ -842,6 +883,8 @@ export type PhotoPanelProps = {
   /** A record whose box was deleted: the sentence for a photograph that went with it, drawn with
    *  no re-shoot link, since there is no box to shoot into. */
   gone?: string
+  /** A moved record's trail to its card. Without one, the pane says where `moved_to` points and offers no press. */
+  moved?: MovedWhere
 }
 
 /** A sold card's photograph, reclaimed on purpose (D89). With a stock image (D301) it draws that
@@ -878,7 +921,7 @@ function ReclaimedPhoto({ row, stockImage }: { row: Row; stockImage: string | nu
  *  (D89), or claimed and not on disk — each a card-shaped placeholder. `reshoot` is optional
  *  by the caller's own choice: `#/orders` passes `null`, since re-shooting a card mid-walk is
  *  an Inventory-only correction. */
-export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = null, onZoom, reshoot, boxes = [], gone }: PhotoPanelProps) {
+export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = null, onZoom, reshoot, boxes = [], gone, moved }: PhotoPanelProps) {
   /* D218: `label` is the server's `Position.label`, and this panel only ever speaks it —
      the paragraph below and the photo's own `alt` are plain text and an accessible name,
      where there is no CSS to draw the ` · ' with, so `sayPlace` reads it as a sentence
@@ -890,6 +933,20 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     return (
       <div className="bn-photo browse-absent">
         <AbsentPhotoNote sentence={gone} />
+      </div>
+    )
+  }
+
+  /* A move's own record holds no photograph: the card and its photo are where it went, and no photo goes on the record. */
+  if (row.card.state === 'moved') {
+    return (
+      <div className="bn-photo browse-absent">
+        <AbsentPhotoNote
+          className="is-moved"
+          sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes, moved)}
+          icon={moved?.at === 'unread' ? 'alert' : 'arrowRight'}
+          reshoot={moved === undefined ? null : <MovedPress where={moved} />}
+        />
       </div>
     )
   }
