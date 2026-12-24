@@ -2321,7 +2321,7 @@ def history(conn: sqlite3.Connection) -> List[dict]:
             out.append(json.loads(text))
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
     return out
 
@@ -2346,7 +2346,7 @@ def events_named(conn: sqlite3.Connection, event: str) -> List[dict]:
             out.append(json.loads(text))
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
     return out
 
@@ -2359,7 +2359,7 @@ def newest_event(conn: sqlite3.Connection, matches: Callable[[dict], bool]) -> O
             event = json.loads(text)
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
         if matches(event):
             return event
@@ -2420,7 +2420,7 @@ def events_at(conn: sqlite3.Connection, key: str, exact: bool = False) -> List[d
             out.append(json.loads(text))
         except ValueError as exc:
             raise files.StoreError(
-                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup."
+                f"History entry {row_id} in the store could not be read. Nothing was changed. Restore the store from a backup with make restore."
             ) from exc
     return out
 

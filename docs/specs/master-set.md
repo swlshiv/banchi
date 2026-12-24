@@ -82,7 +82,8 @@ in the existing outbound log (`inventory/sends/<stamp>/`, `server/send_routes.py
 The press follows D100's phantom take-off exactly:
 
 - **It reads live first**, through `server/tcg_export.fetch_live`, and sizes the row as live
-  minus on hand, less copies sold since that read, never above live. At 0 or below it sends
+  minus on hand, less copies sold since that read, never above live. A stood-down card is not
+  counted on hand (D37). At 0 or below it sends
   nothing and says the listing already matches.
 - **One row**: `Add to Quantity` minus that excess, price unchanged, through
   `server/tcg_import.push_to_staged` with `listing=True` and a `take_off` mapping of exactly that

@@ -563,6 +563,10 @@ export type InventoryCard = {
   bound_by?: string | null
   bound_at?: string | null
 
+  /** `true` on a card stood down on Review and not brought back, so it is not sent (D37). Sent by
+   *  `GET /inventory/<box>` alone, and absent on every other card. */
+  stood_down?: boolean
+
   /** `pipeline/join.name_disputes(read_name, [identity name])` (§3.1), computed by the
    *  server at every write that changes either side and stored rather than joined live —
    *  `#/inventory` is a polled route. Gates the "Read as" line in Details (§5.4): a card
@@ -1051,7 +1055,8 @@ export type ListingStages = Partial<Record<'pushed' | 'staged' | 'live', number>
 /** One SKU on `GET /boxes/<box>/listings`, and the same row echoed back by the release.
  *
  *  THE BUDGET IS THE SHORTFALL (D34, D147). Each SKU gives up only what the copies in other
- *  boxes cannot cover, and at most `copies_here`. Where more stays out than those boxes hold,
+ *  boxes cannot cover, and at most `copies_here` plus what a stood-down copy elsewhere cannot
+ *  back. Where more stays out than those boxes hold,
  *  the box stays refused. That is the intended outcome, not a failure, and `still_held` is
  *  what says so BEFORE the press. */
 export type BoxListingRow = {
@@ -1339,8 +1344,8 @@ export type StandDownResult = {
    *  a reversal, which is about the stand-down and not about the question. */
   queue_reason?: string
 
-  /** Always true on the recording direction: a stand-down writes nothing downstream, so
-   *  nothing downstream can hold it. Typed anyway so this reads like `AnswerResult`. */
+  /** Always true on the recording direction: a stand-down writes no SKU and no listing count, so
+   *  no listing hold can stand on it. Typed anyway so this reads like `AnswerResult`. */
   reversible?: boolean
 }
 
@@ -5064,6 +5069,8 @@ export type PriceFacts = {
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
+  /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
+  sales_read?: boolean
   facts: SalesFacts
 }
 

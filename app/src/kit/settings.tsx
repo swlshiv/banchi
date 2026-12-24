@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 
 import { Icon, type IconName } from './Icon'
 import { Button, Notice, Segmented, useTip } from './index'
-import { describeFailure, failureParts, failureTone, type Failure } from '../server'
+import { describeFailure, failureParts, failureTone, screenLine, type Failure } from '../server'
 
 /* THE SETTINGS SHEET'S PARTS (D275, every screen inherits the scaffold; the owner: "Kit first").
  * Manage box was the first sheet built as rows of one-line settings that each open an editor, and
@@ -69,6 +69,11 @@ export function SettingsTrouble({
     if (failure !== null) at.current?.scrollIntoView({ block: 'nearest' })
   }, [failure])
   if (failure === null) return null
+  /* A REFUSAL WITH ITS OWN SCREEN WORDS (`screenLine`) draws them; the server's sentence sits behind "What the server said". */
+  const line = screenLine(failure)
+  if (line !== failure.message) {
+    return <Notice tone={failureTone(failure)} title={line} code={failure.code} detail={failure.message} compact={compact} />
+  }
   const said = failureParts(failure)
   /* `Notice` draws its body block for any truthy `children`, and an array is always truthy: an empty body would still take a box. */
   const hasBody = said.body !== null || (children !== undefined && children !== null && children !== false)
