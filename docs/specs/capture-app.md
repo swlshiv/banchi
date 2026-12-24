@@ -200,7 +200,8 @@ A card that passes is recorded, or the screen says why not:
   photo, a halt and a missing box or game already stand on screen in their own words.
 - A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
   fire under a halt is counted on the halt instead, or on that warning where the halt draws no
-  banner. While a photo is held, the motion chip names what captures wait for. A fire the dispenser refuses is neither:
+  banner. While a photo is held, the motion chip says `Paused`, and the notice and the Setup block
+  say why. A fire the dispenser refuses is neither:
   before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
   already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
@@ -215,8 +216,10 @@ A card that passes is recorded, or the screen says why not:
   nothing, and the row says `Not changed` until the next pick or capture, or until a read shows
   that the pick is gone. The last section can still be picked then, with its next card as `?`.
 - Cards that pass behind an `S` that started no section, pressed or declined, are counted until
-  an `S` lands, the box changes or a card is saved there without one. The note under Section gives
-  that number. The viewfinder also counts cards missed before the `S`, and says to feed those
+  an `S` lands or the box changes. The note under Section gives that number. A card saved there
+  without the `S` does not end the count: the note then says where the saved cards are, and the
+  viewfinder and a stop banner say to do what it says before they feed the counted cards again.
+  The viewfinder also counts cards missed before the `S`, and says to feed those
   first. Once the `S` lands, it says to feed again the cards not fed yet and then press
   `Set aside`. While a stop banner is up, it states one total for its own cards and the
   viewfinder's, and the viewfinder warning is not drawn. When the banner goes, its cards join
