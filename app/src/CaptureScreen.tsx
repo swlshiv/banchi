@@ -1728,12 +1728,18 @@ export function CaptureScreen() {
        *  photographed again by a section stop's answer. Its sentence is written at render, from what is
        *  true then. */
       cardAhead?: 'held' | 'lost' | 'retaken'
-      /** A card pressed behind this S was not sent, so the words for it say what comes first. */
+      /** A card pressed behind this S was not sent. The words for it are written at render, with the count then. */
       cardBehind?: boolean
-      /** The S got no answer: its divider may be written, so no line says to press S again. */
-      unanswered?: boolean
+      /** Why no section was started. A refused S wrote nothing. One with no answer may have written its divider,
+       *  so no line says to press S again. A stopped one waits for a section to be chosen. */
+      failed?: 'refused' | 'unanswered' | 'stopped'
     }) | null
   >(null)
+  /* Cards pressed behind an S that started no section. None was saved. The count outlives the next press of S and
+   * `Set aside`: until an S lands or the box changes, each of them still goes behind that divider. */
+  const [behindS, setBehindS] = useState(0)
+  const behindSRef = useRef(0)
+  behindSRef.current = behindS
   const [sectionBusy, setSectionBusy] = useState(false)
   /** Captures saved since this box was chosen, and whether 10 seconds have passed since the last one.
    *  A capture sets the first and clears the second, so the ask comes back at the next pause. */
@@ -2836,6 +2842,7 @@ export function CaptureScreen() {
       // A note about the box being left is not a fact about the next one.
       boxChangesRef.current += 1
       setSectionNote(null)
+      if (value !== box) setBehindS(0)
       // Not while a photo is being taken or is still saving: its card may be bound for that last section.
       const left =
         value === box || busyRef.current || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
@@ -3046,6 +3053,7 @@ export function CaptureScreen() {
     const before: CaptureSetup = { box, bid: boxBid, game, setHint, finish, rarityClaim, product }
     boxChangesRef.current += 1
     setSectionNote(null)
+    setBehindS(0)
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
@@ -3945,6 +3953,7 @@ export function CaptureScreen() {
           settleCaptureId(captureId)
           cardNotRecorded(press)
           setDeclined((n) => n + 1)
+          setBehindS((n) => n + 1)
           setSectionNote((note) => (note === null ? note : { ...note, cardBehind: true }))
           return
         }
@@ -4458,6 +4467,7 @@ export function CaptureScreen() {
             : null
         // A new section is a fresh count: the old section's Not Now no longer applies.
         setAskSnooze(null)
+        setBehindS(0)
         setSectionNote({
           done: true,
           // The act's own name, kept through the flow (docs/DESIGN.md's copy rule), with what
@@ -4530,43 +4540,27 @@ export function CaptureScreen() {
         /* No divider is confirmed, so a card pressed behind this S is not sent: it would file in front of the
          * divider the hand has placed. An empty section is the one refusal that takes the card anyway. */
         if (!empty) waiting.dropped = true
+        // An empty section has its divider already, so no card waits on an S any more.
+        if (empty) setBehindS(0)
         const dropsCard = waiting.dropped && pressRef.current > waiting.upTo
         const unanswered = !empty && gotNoAnswer(err)
-        // A refused section is stale for that card too, and pressing S again repeats it: the stop asks first.
-        const stopped = dropsCard && isSectionRefusal(err)
-        if (dropsCard && isSectionRefusal(err))
+        /* A refused section is stale for a card behind the S too, from this press or an earlier one, and pressing S
+         * again repeats it: the stop asks first. */
+        const owesCard = !empty && (dropsCard || behindSRef.current > 0)
+        const failed = owesCard && isSectionRefusal(err) ? 'stopped' : unanswered ? 'unanswered' : 'refused'
+        if (owesCard && isSectionRefusal(err))
           void sectionMismatchRef.current(err.code, describe(err).text, { box, bid: boxBid, section: priorPicked }, false)
         setSectionNote({
           done: false,
           place: null,
           renumbered: null,
           quiet: empty,
-          unanswered,
           ...(empty
             ? {
                 text: `${priorPicked === null && priorLast === null ? 'This section' : `Section ${(priorPicked ?? priorLast)!.section}`} is still empty. Capture a card first.`,
                 code: null,
               }
-            : stopped
-              ? {
-                  text: 'No section was started, and the next card was not saved. Choose a section, press S, then capture that card.',
-                  code: null,
-                }
-              : unanswered
-              ? {
-                  text: unconfirmedLine(
-                    unconfirmedWrite(
-                      'new section',
-                      dropsCard
-                        ? 'The next card was not saved. Reload the page. Pick the new section if it is there, or press S if it is not. Then capture that card.'
-                        : 'Reload the page. Pick the new section if it is there, or press S if it is not.',
-                    ),
-                  ),
-                  code: null,
-                }
-              : dropsCard
-                ? { ...describe(err), text: `${describe(err).text} The next card was not saved. Press S, then capture that card.` }
-                : describe(err)),
+            : { ...describe(err), cardBehind: dropsCard, failed }),
         })
         return null
       } finally {
@@ -5193,14 +5187,41 @@ export function CaptureScreen() {
   const missedNow = stalledNow + declined
   const them = missedNow === 1 ? 'it' : 'them'
   /* A card pressed behind an S that started no section goes after the S, so the line says that order. An S that
-     got no answer may have started it, and a card ahead of the S has a step of its own first: those lines send
-     the person to the note. */
+     got no answer may have started it, a stopped one needs a section chosen, and a card ahead of the S has a step
+     of its own first: those lines send the person to the note. */
   const feedAgain =
-    declined === 0 || sectionNote?.cardBehind !== true
+    behindS === 0
       ? `Set ${them} aside and feed ${them} again.`
-      : sectionNote.cardAhead !== undefined || sectionNote.unanswered === true
-        ? `Set ${them} aside. Do what the note under Section says, then feed ${them} again.`
-        : `Set ${them} aside. Press S again first, then feed ${them} again.`
+      : sectionBusy
+        ? `Set ${them} aside. Feed ${them} again once the new section is saved.`
+        : sectionNote !== null &&
+            (sectionNote.cardAhead !== undefined ||
+              sectionNote.failed === 'unanswered' ||
+              sectionNote.failed === 'stopped')
+          ? `Set ${them} aside. Do what the note under Section says, then feed ${them} again.`
+          : `Set ${them} aside. Press S again first, then feed ${them} again.`
+  /* HOW MANY CARDS WAIT ON THAT S, as the note says it: never fewer than the viewfinder's own count. A reload
+     drops both, so the note says the number before it asks for one. */
+  const waitingCards = behindS > 0 || sectionNote?.cardBehind === true ? Math.max(1, behindS, missedNow) : 0
+  const waitingNotSaved = waitingCards === 1 ? 'the next card was not saved' : `${waitingCards} cards were not saved`
+  const waitingSaid = `${waitingNotSaved.charAt(0).toUpperCase()}${waitingNotSaved.slice(1)}.`
+  const waitingThose = waitingCards === 1 ? 'that card' : 'those cards'
+  const sectionNoteSaid = (note: NonNullable<typeof sectionNote>): string => {
+    if (cardAheadSaid !== null) {
+      const after = waitingCards === 0 ? '' : ` ${waitingSaid} Capture ${waitingCards === 1 ? 'it' : 'them'} after that S.`
+      return `No section was started: ${cardAheadSaid}${after}`
+    }
+    if (note.failed === 'stopped')
+      return `No section was started, and ${waitingNotSaved}. Choose a section, press S, then capture ${waitingThose}.`
+    if (note.failed === 'unanswered') {
+      const look = 'Reload the page. Pick the new section if it is there, or press S if it is not.'
+      const body = waitingCards === 0 ? look : `${waitingSaid} ${look} Then capture ${waitingThose}.`
+      return unconfirmedLine(unconfirmedWrite('new section', body))
+    }
+    if (note.failed === 'refused' && waitingCards > 0)
+      return `${note.text} ${waitingSaid} Press S, then capture ${waitingThose}.`
+    return note.text
+  }
 
   /* WHILE THE DISPENSER DEALS THE RECENT RAIL SHOWS ONLY THE NEWEST `DEALING_RAIL_TILES` (D316):
    * a capture then costs a constant, not one tile per card in the sitting. When dealing ends the
@@ -5977,9 +5998,8 @@ export function CaptureScreen() {
                 <p className="capture-refused">
                   {declined === 0
                     ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed. ${feedAgain}`
-                    : stalledNow === 0
-                      ? `${count(declined, 'card')} passed while no photo could be taken. ${feedAgain}`
-                      : `${count(missedNow, 'card')} were not photographed. ${feedAgain}`}
+                    // A declined card may be a photo that was taken and then dropped, so the words are about saving.
+                    : `${count(missedNow, 'card')} passed and ${missedNow === 1 ? 'was' : 'were'} not saved. ${feedAgain}`}
                 </p>
                 <Button
                   size="sm"
@@ -6644,9 +6664,7 @@ export function CaptureScreen() {
               {sectionNote === null ? null : (
                 <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
                   {sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
-                  {cardAheadSaid === null
-                    ? sectionNote.text
-                    : `No section was started: ${cardAheadSaid}${sectionNote.cardBehind === true ? ' The next card was not saved. Capture it after that S.' : ''}`}
+                  {sectionNoteSaid(sectionNote)}
                   {sectionNote.place === null ? null : (
                     <>
                       {' '}
