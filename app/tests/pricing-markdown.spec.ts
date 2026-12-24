@@ -2557,11 +2557,12 @@ const refreshEnded = (state: string, note: Record<string, unknown>) => ({ state,
 
 for (const run of [
   { what: 'was skipped', status: refreshEnded('failed', { skipped: { at: 1, message: SKIP_SAYS }, steps: OLDER_STEPS }), says: SKIP_SAYS },
-  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The live listings could not be read.' },
+  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The server restarted during the read.', ownWords: true },
   {
     what: 'is still running when the wait ends',
     status: { state: 'running', step: 'listings', done: 0, total: 1, note: { steps: OLDER_STEPS } },
     says: 'The live listings are still being read. Try again in a minute.',
+    ownWords: true,
   },
 ]) {
   test(`a live read that ${run.what} hands on no file from an earlier run`, async ({ page }) => {
@@ -2575,6 +2576,14 @@ for (const run of [
     const reads = await stubRead(page, run.status)
     await page.getByRole('button', { name: 'Read Again' }).click()
     await expect.poll(() => outsideList(page), { message: 'the screen says why nothing was read', timeout: 90_000 }).toContain(run.says)
+    /* THE APP'S OWN SENTENCE IS IN THE OPEN. The server's words stay behind their disclosure, which the app's never use. */
+    const serverSaid = page.getByText('What the server said')
+    if (run.ownWords) {
+      await expect(page.getByText(run.says).filter({ visible: true }).first(), 'the sentence is in the open').toBeVisible()
+      await expect(serverSaid, 'the server is not said to have said it').toHaveCount(0)
+    } else {
+      await expect(serverSaid, 'the server\u2019s words are behind their disclosure').not.toHaveCount(0)
+    }
     expect(reads, 'no read is made of the older file').toEqual([])
   })
 }
@@ -2868,6 +2877,21 @@ test('check results for two reads count every card not sent once, and list each 
   await expect(zapdos, 'the card both reads left out is listed once').toHaveCount(1)
   await expect(zapdos.locator('.send-figure')).toHaveText('priced after this read, $25.00 kept')
   await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })).toBeVisible()
+})
+
+/* ONE UNCHANGED PRICE AND ONE LEFT-OUT CARD, from two reads: the newer one, with only a card left out, is not hidden. */
+test('a left-out card beside an unchanged price is counted and listed with its reason', async ({ page }) => {
+  await open(page, {
+    route: '/#/pricing',
+    sends: () => ({
+      ...SENDS_CLEAN,
+      markdown_outcomes: [stayedResult(OTHER, [pricedAfter('Moltres ex - 201/165', null, '999998')]), checked('11.60', '11.60')],
+    }),
+  })
+  await expect.poll(() => outsideList(page)).toContain('Zapdos ex - 202/165 did not change, still $11.60. 1 card was not sent.')
+  await page.getByRole('button', { name: 'Show 2 Cards' }).click()
+  await expect(page.locator('.send-names li', { hasText: 'Zapdos ex - 202/165' }).locator('.send-figure')).toHaveText('still $11.60')
+  await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' }).locator('.send-figure')).toHaveText('priced after this read')
 })
 
 test('a read from an earlier day still shows another read\u2019s warning', async ({ page }) => {
