@@ -99,8 +99,14 @@ SEND_RECEIPT = "send.json"
 PUBLISH_LAG_S = 15 * 60
 
 
-def published_recently(now: Optional[datetime] = None, window_s: int = PUBLISH_LAG_S) -> Dict[str, str]:
+def published_recently(
+    now: Optional[datetime] = None, window_s: int = PUBLISH_LAG_S, price_changes_only: bool = False
+) -> Dict[str, str]:
     """SKUs published to TCGplayer inside the window, mapped to when.
+
+    `price_changes_only` keeps the SKUs whose PRICE a publish changed: every row of a mark-down, and
+    a send's price-only rows (`prices`) and moves of live copies (`moves`). A send that only added
+    copies at the live price is left out.
 
     WHY THIS EXISTS. `Export From Live` is not read-your-writes (D273, measured): after a
     confirmed publish it goes on serving the OLD price for a while. `reconcile --live` writes
@@ -149,7 +155,11 @@ def published_recently(now: Optional[datetime] = None, window_s: int = PUBLISH_L
         # A SEND NAMES ITS OWN FILE (a game's import can be `import-<game>.csv`); a markdown's
         # is the one its press kept (`sent_rows`).
         named = [str(name) for name in (record.get("files") or [sent_rows(directory).name])]
-        for sku in (sku for name in named for sku in _skus_in(directory / name)):
+        skus = [sku for name in named for sku in _skus_in(directory / name)]
+        if price_changes_only and receipt.name == SEND_RECEIPT:
+            changed = {*(record.get("prices") or {}), *(str(m.get("sku")) for m in record.get("moves") or [])}
+            skus = [sku for sku in skus if sku in changed]
+        for sku in skus:
             # NEWEST PUBLISH WINS, so a SKU published twice reports the stamp that matters.
             if sku not in recent or stamp > recent[sku]:
                 recent[sku] = str(stamp)

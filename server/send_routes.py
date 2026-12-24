@@ -376,12 +376,27 @@ def _found_all(record: dict) -> bool:
 RECHECK_LIMIT = 3
 
 
+def _take_only(record: dict) -> bool:
+    """Does this receipt only take copies off: no copy to list and no price to change?"""
+    return bool(record.get("taken_off")) and not record.get("copies") and not record.get("prices")
+
+
+def _take_waits(record: dict) -> bool:
+    """A check past the wait has run and could not yet say whether a take-off landed (`_settle_takes`)."""
+    return _checked_past_wait(record) and bool(_outstanding_takes([("", record)]))
+
+
 def _polled(record: dict, now: Optional[datetime] = None) -> bool:
     """Does the live check still read this receipt again by itself, once per lag (`_next_check`)?
-    A file not yet found, and a send that came up short, whose copies may simply show late, until
-    `RECHECK_LIMIT` re-reads found no change."""
+    A file not yet found, a send that came up short, whose copies may simply show late, until
+    `RECHECK_LIMIT` re-reads found no change, and a take-off not yet judged. A judged take-off
+    with nothing else on it has nothing left to read."""
+    if _take_waits(record):
+        return True
     state = state_of(record, now)
-    return state == "written" or (state == "short" and int(record.get("rechecks") or 0) < RECHECK_LIMIT)
+    return state == "written" or (
+        state == "short" and not _take_only(record) and int(record.get("rechecks") or 0) < RECHECK_LIMIT
+    )
 
 
 def state_of(record: dict, now: Optional[datetime] = None) -> str:
@@ -397,6 +412,9 @@ def state_of(record: dict, now: Optional[datetime] = None) -> str:
     - `waiting`     live, and the check has not run: before the wait, or since.
     - `checked`     the check found every copy.
     - `short`       the check ran and some copies were not found.
+
+    A receipt that only takes copies off reads `waiting` (a file, `written`) until a check can say
+    whether it landed. A downloaded one that did not land reads `short`.
     """
     if record.get("taken_back_at"):
         return "failed" if record.get("failure") else "taken_back"
@@ -404,6 +422,11 @@ def state_of(record: dict, now: Optional[datetime] = None) -> str:
     phase = record.get("phase") or PHASE_DONE
     if phase in IN_FLIGHT and not record.get("checked_at") and _press_running(record):
         return "sending"
+    if _take_only(record) and _checked_past_wait(record):
+        if _take_waits(record):
+            return "written" if record.get("kind") == KIND_DOWNLOAD else "waiting"
+        if record.get("kind") == KIND_DOWNLOAD:
+            return "short" if record.get("take_lapsed") else "checked"
     uncertain = _uncertain(record)
     if record.get("kind") == KIND_DOWNLOAD and not uncertain:
         # A FILE OF PRICE CHANGES ONLY counts as found once its prices are live: it has no
@@ -687,6 +710,38 @@ def _warning(record: dict) -> Optional[str]:
     return None
 
 
+def _still_for_sale(stamp: str, record: dict, reading: Reading) -> Dict[str, int]:
+    """SKU -> the copies a take-off of this receipt did not remove and TCGplayer still lists.
+
+    None for a SKU a later press takes off again, one whose listing no longer holds them, and one
+    wanted listed again: a hold that was lifted, or a master-set pull that was undone."""
+    lapsed = record.get("take_lapsed") or []
+    if not lapsed or record.get("failure"):
+        return {}
+    receipts, store, _ = reading
+    mine = _press_order(stamp, record)
+    again = {
+        sku
+        for name, other in receipts
+        if not other.get("failure") and not other.get("taken_back_at") and _press_order(name, other) > mine
+        for sku in other.get("taken_off") or {}
+    }
+    pulled = bool(record.get("take_off_for"))
+    held = set() if pulled else set(corpus.Corpus.read().for_run(None).withheld())
+    out: Dict[str, int] = {}
+    for sku in lapsed:
+        if sku in again or not (pulled or sku in held):
+            continue
+        listing = store.inventory.listings.get(sku)
+        listed = int(listing.live) if listing is not None else 0
+        if pulled:
+            listed -= len(store.inventory.copies_on_hand(sku))
+        left = min(int((record.get("taken_off") or {}).get(sku, 0)), listed)
+        if left > 0:
+            out[sku] = left
+    return out
+
+
 def _summary(
     stamp: str,
     record: dict,
@@ -695,8 +750,12 @@ def _summary(
     reading: Optional[Reading] = None,
 ) -> dict:
     """One receipt as the screen reads it. A caller listing many passes one `reading`."""
-    record, offer, _ = _judge(stamp, record, _reading() if reading is None else reading)
+    reading = _reading() if reading is None else reading
+    record, offer, _ = _judge(stamp, record, reading)
     state = state_of(record, now)
+    still = _still_for_sale(stamp, record, reading)
+    # A PRESS THAT DIED AFTER `emit` COUNTED named its copies only on the claim.
+    copies = int(record.get("copies_total") or 0) or sum(_copies_of(stamp, record, reading[1].send_claims).values())
     pushed = record.get("pushed") or {}
     rows = pushed.get("rows") if pushed.get("rows") is not None else len(record.get("copies") or {})
     accepted = pushed.get("accepted")
@@ -708,7 +767,7 @@ def _summary(
         "kind": record.get("kind"),
         "state": state,
         "at": record.get("at"),
-        "copies": int(record.get("copies_total") or 0),
+        "copies": copies,
         # THE PRICE-ONLY ROWS: how many, and what the check past the wait found of them.
         "prices": len(record.get("prices") or {}),
         "price_check": record.get("price_check"),
@@ -735,6 +794,12 @@ def _summary(
         "held": stamp in held,
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
+        # THE TAKE-OFFS THAT DID NOT LAND: whether any did not (`take_missed`), what is still for sale
+        # because of it, and whether a master-set pull pressed it (`take_master`).
+        "take_missed": bool(record.get("take_lapsed")),
+        "take_lapsed": sum(still.values()),
+        "take_lapsed_names": [(record.get("names") or {}).get(sku) or sku for sku in sorted(still)],
+        "take_master": bool(record.get("take_off_for")),
         "takeable": sum(offer.values()),
         "take_back_after": store_clock.iso(take_after) if waiting_to_take and take_after is not None else None,
         "files": record.get("files") or [],
@@ -919,6 +984,12 @@ def _sold_by_sku(skus) -> Dict[str, int]:
         sku: sum(1 for card in inventory.positions_for_sku(sku) if card.state == master.SOLD)
         for sku in skus
     }
+
+
+def _open_by_sku(skus) -> Dict[str, int]:
+    """Copies open orders still owe, per named SKU, now. TCGplayer has already taken these off its live figure."""
+    ledger = Store().read().ledger
+    return {sku: ledger.open_quantity(sku) for sku in skus}
 
 
 def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:
@@ -1791,6 +1862,7 @@ def _write_and_send(
             "names": names,
             "live_before": {sku: live_before.get(sku, 0) for sku in copies},
             "sold_before": _sold_by_sku(copies),
+            "open_before": _open_by_sku(taken_off),
             "guard": guard,
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
@@ -1919,7 +1991,7 @@ def _end_press(settle: Callable[[Exception], None], may_be_live: Callable[[], bo
     raise PipelineRefusal(
         HTTPStatus.CONFLICT,
         "send_unknown",
-        f"Banchi could not finish recording this send, so it may be live. Do not send it again: "
+        f"Banchi could not finish recording this, so TCGplayer may have taken it. Do not press it again: "
         f"Banchi checks what is live after {clock(store_clock.now() + _lag())} and says what happened.",
     ) from caught
 
@@ -2101,16 +2173,19 @@ def _unknown(
         if waits
         else ""
     )
+    take = _take_only(record)
     if stage == "publish" or stage == "error":
-        first = "TCGplayer did not say whether these copies went live."
+        first = (
+            "TCGplayer did not say whether the take-off went through, so the copies may still be for sale."
+            if take
+            else "TCGplayer did not say whether these copies went live."
+        )
     elif stage == "deciding":
         first = "Banchi stopped partway through this send, after it counted the copies."
     else:
-        first = "TCGplayer did not finish this send."
-    message = (
-        f"{first}{staged} Do not send them again: Banchi checks what is live after {wait} and "
-        f"says what happened."
-    )
+        first = f"TCGplayer did not finish this {'take-off' if take else 'send'}."
+    again = "Do not press it again" if take else "Do not send them again"
+    message = f"{first}{staged} {again}: Banchi checks what is live after {wait} and says what happened."
     raise PipelineRefusal(HTTPStatus.CONFLICT, "send_unknown", message)
 
 
@@ -2132,12 +2207,15 @@ def do_sends() -> dict:
     receipts = _receipts()
     store = Store().read()  # ONE READ per call: the held stamps and the snapshot both use it
     held = _held_stamps(store)
-    # A RECEIPT STILL CARRYING A WARNING IS LISTED WHATEVER ITS AGE: the warning goes when the
-    # owner dismisses it, never because twenty newer sends pushed it off the list.
-    listed = receipts[:SENDS_SHOWN] + [
-        (stamp, record) for stamp, record in receipts[SENDS_SHOWN:] if _warning(record)
-    ]
     reading = (receipts, store, {})
+    # A RECEIPT STILL CARRYING A WARNING IS LISTED WHATEVER ITS AGE, never pushed off the list by twenty
+    # newer sends: the warning goes when the owner dismisses it, and the copies a take-off left listed when
+    # they are gone.
+    listed = receipts[:SENDS_SHOWN] + [
+        (stamp, record)
+        for stamp, record in receipts[SENDS_SHOWN:]
+        if _warning(record) or _still_for_sale(stamp, record, reading)
+    ]
     shown = [_summary(stamp, record, now, held, reading) for stamp, record in listed]
     unconfirmed = [
         (stamp, record)
@@ -2730,26 +2808,100 @@ def _outstanding_takes(receipts: Optional[Sequence[Tuple[str, dict]]] = None) ->
     return out
 
 
-def _settle_takes(record: dict, live_now: Dict[str, int]) -> Dict[str, int]:
+def _sold_after_press(record: dict, sku: str, inventory, ledger) -> int:
+    """Copies of `sku` TCGplayer sold that the press's live figure still counted: sales recorded
+    since, and copies open orders owe, less those already owed at the press (`open_before`)."""
+    sold_now = sum(1 for card in inventory.positions_for_sku(sku) if card.state == master.SOLD)
+    sold = _sold_since(record, sku, {sku: sold_now}, lambda: inventory)
+    owed = (record.get("open_before") or {}).get(sku)
+    opened = ledger.open_quantity(sku) - int(owed) if owed is not None else 0
+    return max(0, sold + opened)
+
+
+def _sent_after(
+    stamp: str, record: dict, sku: str, receipts, sent_by: Dict[str, Dict[str, int]], now: datetime
+) -> Tuple[int, int]:
+    """(copies surely live, copies that may be live) of `sku` from presses after this one."""
+    sure = may = 0
+    mine = _press_order(stamp, record)
+    for name, other in receipts:
+        if sku not in sent_by.get(name, {}) or _press_order(name, other) <= mine:
+            continue
+        sent = _kept(dict(other, copies=sent_by[name]), sku)
+        pushed = other.get("pushed") or {}
+        turned_away = int(pushed.get("accepted") or 0) < int(pushed.get("rows") or 0)
+        wait = _wait_until(other)
+        if other.get("published_at") and not _uncertain(other) and not turned_away and wait is not None and wait <= now:
+            sure, may = sure + sent, may + sent
+        elif other.get("check") is not None and _take_back_ready(other):
+            found = min(sent, _credited(other, sku, sent))
+            sure, may = sure + found, may + found
+        else:
+            may += sent
+    return sure, may
+
+
+def _orders_synced(ledger) -> Optional[datetime]:
+    """The newest moment the ledger is known to hold TCGplayer's sales up to, or None."""
+    moments = [store_clock.parse(ledger.latest_ingest()), store_clock.parse(ledger.last_sync())]
+    return max((moment for moment in moments if moment is not None), default=None)
+
+
+def _settle_takes(
+    stamp: str,
+    record: dict,
+    receipts,
+    sent_by: Dict[str, Dict[str, int]],
+    live_now: Dict[str, int],
+    store,
+    read_at: datetime,
+) -> Dict[str, int]:
     """A check past the wait that finds a take-off's copies gone lowers `pushed` and sets `live`.
 
-    GONE MEANS TCGPLAYER NOW SHOWS NO MORE THAN IT SHOWED AT THE PRESS LESS THE TAKE (`live_seen`
-    is the press's own baseline). Each SKU settles once (`take_settled`); a take that never
-    landed stays unsettled and the next send re-reads live and takes it again, so the same
-    copies are never counted off twice."""
+    GONE MEANS TCGPLAYER NOW SHOWS NO MORE THAN IT SHOWED AT THE PRESS (`live_seen`) LESS THE TAKE,
+    once the copies later presses sent are added (`_sent_after`) and the copies sold since are taken
+    off (`_sold_after_press`). NOT GONE means it shows more than that even if every later copy landed.
+    Between the two the check cannot tell, and judges nothing. A figure that reads as gone while any
+    copy is still listed may be a sale not synced yet, so it waits for an order sync at least as new
+    as the reading (D273 R-S2): `take_seen` keeps that reading, and it stands when the sync brings no
+    further sale. A downloaded file is not judged not landed before its second check, since the
+    owner may not have uploaded it.
+
+    Each SKU is judged once (`take_settled`, `take_lapsed`). A take that never landed is taken
+    again by the next send, off a fresh read, so the same copies are never counted off twice."""
     done = list(record.get("take_settled") or [])
     lapsed = list(record.get("take_lapsed") or [])
-    gone = {}
+    seen = dict(record.get("take_seen") or {})
+    synced = _orders_synced(store.ledger)
+    may_lapse = record.get("kind") != KIND_DOWNLOAD or _take_back_ready(record)
+    gone: Dict[str, int] = {}
     for sku, n in (record.get("taken_off") or {}).items():
         if sku in done or sku in lapsed:
             continue
-        if live_now.get(sku, 0) <= max(0, int((record.get("live_seen") or {}).get(sku, 0)) - int(n)):
+        sold = _sold_after_press(record, sku, store.inventory, store.ledger)
+        base = int((record.get("live_seen") or {}).get(sku, 0)) - int(n) - sold
+        sure, may = _sent_after(stamp, record, sku, receipts, sent_by, read_at)
+        live = live_now.get(sku, 0)
+        earlier = seen.get(sku)
+        covered = (
+            earlier is not None
+            and earlier["sold"] == sold
+            and synced is not None
+            and synced >= store_clock.parse(earlier["at"])
+        )
+        if covered or (live <= max(0, base + sure) and (live <= 0 or (synced is not None and synced >= read_at))):
             gone[sku] = int(n)
-        else:
-            # STILL LIVE PAST THE WINDOW: it never landed, and only now may a new one be sized.
+        elif live <= max(0, base + sure):
+            seen[sku] = {"at": store_clock.iso(read_at), "sold": sold}
+            continue
+        elif live > max(0, base + may) and may_lapse:
             lapsed.append(sku)
+        else:
+            continue
+        seen.pop(sku, None)
     record["take_settled"] = sorted(done + list(gone))
     record["take_lapsed"] = sorted(lapsed)
+    record["take_seen"] = seen
     return gone
 
 
@@ -2796,6 +2948,7 @@ def _live_check(force: bool) -> dict:
         return {"ran": False, "check_at": status["check_at"], "checked": []}
 
     name, path = _fetch_live("checked")
+    read_at = store_clock.now()
     # THE SKUS `reconcile --live` KEEPS ITS STORED FIGURE FOR (inside the publish window), read
     # on its own clock before and after it runs, so a SKU that crossed the window's edge mid-run
     # counts as kept. A kept figure is no reading, and `check.reading` leaves it out.
@@ -2872,14 +3025,27 @@ def _live_check(force: bool) -> dict:
             # THE FIRST CHECK PAST THE WAIT, KEPT: a downloaded file's copies come back only
             # after a second one, one wait later (`_second_check`).
             record["first_checked_at"] = store_clock.iso(now)
-        if _checked_past_wait(record):
-            for sku, n in _settle_takes(record, live_now).items():
-                lowered.setdefault(sku, n)
         finish.append((stamp, record))
+
+    # EVERY TAKE-OFF NOT YET JUDGED AND PAST ITS WAIT, due or not, oldest first: one that waited for
+    # an order sync is settled by whichever check runs next. After the loop above, so a later send's
+    # own check is already on it.
+    judged: List[Tuple[str, dict]] = []
+    store = Store().read()
+    for stamp, record in reversed(receipts):
+        if not _take_waits(record):
+            continue
+        before = (record.get("take_settled") or [], record.get("take_lapsed") or [], record.get("take_seen") or {})
+        for sku, n in _settle_takes(stamp, record, receipts, sent_by, live_now, store, read_at).items():
+            lowered.setdefault(sku, n)
+        if stamp not in due_stamps and (record["take_settled"], record["take_lapsed"], record["take_seen"]) != before:
+            judged.append((stamp, record))
 
     # THE STORE FIRST, THEN THE RECEIPTS: a settle persisted before the store write that lowers
     # `pushed` would, on a failed write, never be retried.
     _lower_takes(lowered, live_now)
+    for stamp, record in judged:
+        _write(sends_dir() / stamp, record)
     for stamp, record in finish:
         _write(sends_dir() / stamp, record)
         # A CHECK PAST THE WAIT RESOLVES A HOLD: what is live is now known, and what is not can
@@ -3516,6 +3682,17 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "A take-off of this card is already on its way to TCGplayer. Nothing was sent again; "
             "the live check says when it landed.",
         )
+    # A TAKE-OFF ROW CARRIES THE PRICE THE EXPORT SHOWS, and the export lags a price change (D273): under a
+    # claim, or a price published inside the lag, that row could put the old price back. Refused before the
+    # receipt, so the card stays owed.
+    _refuse_unreadable_claim()
+    if Store().read().send_claims.overlap([sku]) or sku in cmd_reprice.published_recently(price_changes_only=True):
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "take_off_price_change",
+            "TCGplayer may not show this card's newest price yet, so a take-off now could put the old price "
+            "back. Nothing was sent. Try again later.",
+        )
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
@@ -3566,6 +3743,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "names": {sku: card_name},
             "live_before": {},
             "sold_before": {},
+            "open_before": _open_by_sku([sku]),
             "guard": {},
             "gone": [],
             "pushed": None,
