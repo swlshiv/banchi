@@ -3186,13 +3186,15 @@ const KEY_MISSING = {
   message:
     "The seller key is missing from the Mac's settings file (the .env file in the app's folder). Without it the order service refuses every request. Nothing was fetched.",
 }
-for (const where of ['a fetch in the sheet', 'the status count', "an empty store's fetch"] as const) {
+for (const where of ['a fetch in the sheet', 'the status count', "an empty store's fetch", 'a fetch with no buyer listed'] as const) {
   test(`a missing seller key met by ${where} is said without a file name, with the server's sentence behind What the server said`, async ({
     page,
   }) => {
     const empty = where === "an empty store's fetch"
     const counted = where === 'the status count'
-    const wire = await open(page, { orders: empty ? payloadOf([], []) : unseenLineOrder() })
+    const unlisted = where === 'a fetch with no buyer listed'
+    const done = order({ open: false, wanted: 1, recorded: 1, status: 'Shipped', terminal: true, progress: progressOf({ wanted: 1, recorded: 1 }) })
+    const wire = await open(page, { orders: empty ? payloadOf([], []) : unlisted ? payloadOf([done], []) : unseenLineOrder() })
     await answerWhen(page, wire, /\/orders\/fetch$/, (body) => (body?.preview === true) === counted, KEY_MISSING)
     if (empty) await page.locator('.orders-stage').getByRole('button', { name: 'Fetch from TCGplayer', exact: true }).click()
     else {
@@ -3202,12 +3204,22 @@ for (const where of ['a fetch in the sheet', 'the status count', "an empty store
 
     const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: KEY_MISSING.code }) })
     await expect(notice, 'the refusal is on the screen').toHaveCount(1)
+    if (unlisted) {
+      await page.keyboard.press('Escape')
+      await expect(page.locator('[data-bn-overlay="sheet"]'), 'scope: the sheet is closed, so the list says it').toHaveCount(0)
+      await expect(notice, 'the list with no buyer on it still says the refusal').toBeVisible()
+    }
     await expect(notice.locator('.bn-notice-title'), 'the screen says it in its own words').toHaveText(
       'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.',
     )
     await expect(notice, 'no file name is on show').not.toContainText('.env', { useInnerText: true })
     await expect(notice.locator('.bn-notice-said-body'), "the server's sentence is kept").toContainText('.env file')
-    if (empty) await expect(notice.getByRole('button', { name: 'Fetch from TCGplayer' }), 'the notice keeps its fetch button').toBeVisible()
+    const again = { name: 'Fetch from TCGplayer', exact: true } as const
+    if (empty) {
+      await expect(page.locator('.orders-empty').getByRole('button', again), "the page's own fetch button is there to press again").toBeEnabled()
+      await expect(notice.getByRole('button', again), 'the notice draws no second fetch button').toHaveCount(0)
+    }
+    if (unlisted) await expect(notice.getByRole('button', again), 'the notice carries its own fetch button').toBeVisible()
   })
 }
 
