@@ -1555,7 +1555,8 @@ def _run(args, say) -> int:
     resumed = bool(
         not args.force_resubmit
         and not prior.get("collected")
-        and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed)
+        # A run whose lost send was released is still that run, with its engine and its own cards.
+        and (_out_ids(prior.get("batch_ids") or [], prior) or unconfirmed or prior.get("may_be_billed"))
     )
     prior_flags = (prior.get("flags") or {}) if resumed else {}
     # `{photograph digest: first answer}` of each card saved while its second read was still out.
@@ -2117,7 +2118,9 @@ def _run(args, say) -> int:
             f"sent again. When this run has ended, check the Anthropic console, release the claim on #/runs "
             f"and resume once more to send them.")
     candidates = {item.key: item.photo_sha256 for item in to_send + unsure_items}
-    if candidates:
+    # A RESUME WITH NOTHING LEFT TO CLAIM still comes through here: its own old claim is let go, and a
+    # process that still runs it is still refused.
+    if candidates or resumed:
         with store.write() as claiming:
             # A card undone or re-shot while this press prepared is not the card that was read: not bought.
             changed = [
