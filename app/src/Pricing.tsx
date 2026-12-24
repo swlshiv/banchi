@@ -1572,8 +1572,9 @@ export function Pricing() {
   /* THE PRICES THE OWNER TYPED ON THIS WORKLIST, THIS VISIT (round 6). Only these may ride a send
      as a price change. Remembered nowhere, and spent by a send. */
   const [typedHere, setTypedHere] = useState<ReadonlySet<string>>(() => new Set())
-  /* THE MARKS A CLEAR TOOK, by the clear's id, so its Restore or Undo puts them back as they were. */
-  const typedCleared = useRef(new Map<string, readonly string[]>())
+  /* THE MARKS A CLEAR TOOK, by the clear's id, so its Restore or Undo puts them back as they were: a new copy's
+     (`typedHere`), and a listed card's (`listedTyped`). */
+  const typedCleared = useRef(new Map<string, { here: readonly string[]; listed: Readonly<Record<string, string>> }>())
   const forgetTyped = useCallback(() => {
     setTypedHere(new Set())
     typedCleared.current.clear()
@@ -1581,7 +1582,8 @@ export function Pricing() {
   const retype = useCallback((clear: string | undefined, restored: readonly string[]) => {
     const taken = typedCleared.current.get(clear ?? '')
     if (taken === undefined) return
-    setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.includes(sku))]))
+    setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.here.includes(sku))]))
+    setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
   }, [])
 
   const afterSend = useCallback(() => {
@@ -1917,16 +1919,29 @@ export function Pricing() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
     [landed, book === null],
   )
-  /* A FIELD THAT FOLLOWS ITS ROW: on a listed card a run holds, and on a row offered its suggestion at load, the field
-     shows what `shownOn` says, else the rule's figure. One effect writes it, so no press writes it by hand. */
-  const fieldFollows = useCallback(
-    (sku: string): boolean => (listed.has(sku) && backed.has(sku)) || (!readView && offeredAtLoad.has(sku)),
-    [listed, backed, readView, offeredAtLoad],
+  /* A PRICE SAVED BEFORE THE LOAD CAN KEEP A ROW FROM ITS OFFER. Where the server holds a tick and the row would take
+     the offer with no price on it, clearing or erasing that price gives the row its offer in this visit, as the next
+     load would. The row stays in the group the load gave it. */
+  const offeredWhenBare = useMemo(
+    () => new Set(book === null ? [] : partitioned.filter((row) => liveBySku.get(row.sku)?.ticked === true && offerable(row, undefined) !== null).map((row) => row.sku)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
+    [landed, book === null],
   )
-  /** The offer a row still holds: taken at load, still open, and nothing typed on it this visit. */
+  /** The rows drawn with an offer now. */
+  const offerRows = useMemo(
+    () => new Set([...offeredAtLoad, ...partitioned.filter((row) => offeredWhenBare.has(row.sku) && answerFor(row) === undefined).map((row) => row.sku)]),
+    [offeredAtLoad, offeredWhenBare, partitioned, answerFor],
+  )
+  /* A FIELD THAT FOLLOWS ITS ROW: on a listed card a run holds, and on a row that is or may be offered its suggestion,
+     the field shows what `shownOn` says, else the rule's figure. One effect writes it, so no press writes it by hand. */
+  const fieldFollows = useCallback(
+    (sku: string): boolean => (listed.has(sku) && backed.has(sku)) || (!readView && (offeredAtLoad.has(sku) || offeredWhenBare.has(sku))),
+    [listed, backed, readView, offeredAtLoad, offeredWhenBare],
+  )
+  /** The offer a row still holds: drawn on it, still open, and nothing typed on it this visit. */
   const offerOf = useCallback(
-    (row: PricingSku): LiveListing | null => (offeredAtLoad.has(row.sku) && !typedHere.has(row.sku) ? offerable(row, answerFor(row)) : null),
-    [offeredAtLoad, typedHere, offerable, answerFor],
+    (row: PricingSku): LiveListing | null => (offerRows.has(row.sku) && !typedHere.has(row.sku) ? offerable(row, answerFor(row)) : null),
+    [offerRows, typedHere, offerable, answerFor],
   )
   /** The kept suggestion a row goes at, or null. Its tick is the one the server keeps, so a suggestion past the
    *  limit never goes on a tick the server does not hold. Copies that wait are released by the same tick. */
@@ -1949,7 +1964,7 @@ export function Pricing() {
     },
     [offerPrice, shownOn, suggestionFor, source],
   )
-  const oneList = listed.size > 0 || offeredAtLoad.size > 0
+  const oneList = listed.size > 0 || offeredAtLoad.size > 0 || offeredWhenBare.size > 0
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
@@ -2541,8 +2556,8 @@ export function Pricing() {
       ? [{ head: titleCase('Kept off', true), lede: 'Not in this send. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
-          { head: titleCase('Suggested changes', true), lede: 'Ticked rows, and prices typed on this visit, go with the next send.', rows: suggested },
-          { head: titleCase('Going at the rule', true), lede: 'These go at your rule or the floor, unless you typed a price.', rows: ready },
+          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
+          { head: titleCase('Going at the rule', true), lede: 'New copies go at your rule, the floor or a price you chose.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
@@ -3007,7 +3022,7 @@ export function Pricing() {
       if (share.needsPrice) return 'It needs a price before it can go out.'
       const asked = askedByHand(row.sku)
       /* AN OFFERED ROW TAKES ITS OFFER BACK when no typed price is put back (`offerOf`), so its tick is the offer's. */
-      const offer = !typed && offeredAtLoad.has(row.sku) ? offerable(row, restored) : null
+      const offer = !typed && (offeredAtLoad.has(row.sku) || offeredWhenBare.has(row.sku)) ? offerable(row, restored) : null
       const offered = offer !== null && tickedOf(row.sku) ? moneyField(offer.price) : null
       /* A tick sends the copies asked for, so it is asked for only when there are any. */
       if (Math.min(asked ?? share.ready, share.ready) > 0) {
@@ -3020,7 +3035,7 @@ export function Pricing() {
       const reprices = price !== null && (row.at_cap || asked === 0) && now.copies > 0 && (now.price === null || Number(price) !== Number(now.price))
       return reprices ? goes : stays
     },
-    [readView, readStale, source, askingOf, listed, backed, tickedOf, canTick, freshTick, askedByHand, offeredAtLoad, offerable],
+    [readView, readStale, source, askingOf, listed, backed, tickedOf, canTick, freshTick, askedByHand, offeredAtLoad, offeredWhenBare, offerable],
   )
 
   const toggleHold = useCallback(
@@ -3361,9 +3376,13 @@ export function Pricing() {
         savedBook.current = next
         setBook(next)
       }
-      /* A CLEARED PRICE IS NO LONGER A TYPED ONE, so an offered row takes its offer back (`offerOf`). */
-      typedCleared.current.set(result.clear_id ?? '', gone.filter((sku) => typedHere.has(sku)))
+      /* A CLEARED PRICE IS NO LONGER A TYPED ONE, so an offered row takes its offer back (`offerOf`), and a listed
+         card's saved price reads as saved if an older clear puts it back. A listing no run holds keeps its price: the
+         store never held it, so the clear did not take it. */
+      const listedGone = Object.fromEntries(Object.entries(listedTypedNow.current).filter(([sku]) => sku in result.cleared && backed.has(sku)))
+      typedCleared.current.set(result.clear_id ?? '', { here: gone.filter((sku) => typedHere.has(sku)), listed: listedGone })
       setTypedHere((held) => new Set([...held].filter((sku) => !(sku in result.cleared))))
+      setListedTyped((held) => Object.fromEntries(Object.entries(held).filter(([sku]) => !(sku in listedGone))))
       takeRevision(result.revision)
       for (const sku of gone) {
         const input = inputs.current.get(sku)
@@ -3419,7 +3438,7 @@ export function Pricing() {
         },
       })
     },
-    [takeRevision, listed, fieldFollows, typedHere, retype],
+    [takeRevision, listed, backed, fieldFollows, typedHere, retype],
   )
 
   const activePreset = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis) ?? null
@@ -4199,9 +4218,9 @@ export function Pricing() {
                   </h2>
                 )}
                 {group.rows.map((sku, index) => {
-                  /* The listing this row prices from, or whose suggestion it was offered at load. */
+                  /* The listing this row prices from, or whose suggestion it is offered. */
                   const own = listed.get(sku.sku)
-                  const offer = offeredAtLoad.has(sku.sku) ? liveBySku.get(sku.sku) : undefined
+                  const offer = offerRows.has(sku.sku) ? liveBySku.get(sku.sku) : undefined
                   const offered = offerPrice(sku)
                   const standing = offered === null ? shownOn(sku) : undefined
                   return (
@@ -4427,7 +4446,7 @@ function fieldState(
     const label = reason === 'keeping' ? '' : ((HOLD_SHORT as Record<string, string>)[reason] ?? '')
     return label === '' ? null : { text: label, tone: 'quiet', title: `withheld: ${reason}` }
   }
-  if (unsent) return { text: 'Saved, not sent', tone: 'quiet', title: 'Type the price again to send it.' }
+  if (unsent) return { text: 'Not sent. Retype it.', tone: 'quiet', title: 'Type the saved price again to send it.' }
   if (asking !== undefined && asking !== null && typeof standing === 'string') {
     const now = Number(standing)
     const was = Number(asking)

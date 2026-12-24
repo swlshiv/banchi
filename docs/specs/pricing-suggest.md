@@ -66,13 +66,14 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
   that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field,
-  says "Saved, not sent" under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. So
+  says "Not sent. Retype it." under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. So
   a price typed over a ticked box forgets the tick, and a tick over a typed price puts the suggestion in the field
   instead of it. A release puts back the price a hold replaced for the next send, and forgets the tick. A restore of
   cleared prices draws each as saved, or as typed where it was typed this visit. On a later visit, a saved price that
   is TCGplayer's or the suggestion's changes nothing. So D168 (typed prices clear by press) is untouched: a tick is no answer, the mass-clear does not reach it, and it
   lapses by price drift and never by a clock. A new copy of a listed card that shows the suggestion takes
-  the same kept tick. Not covered: the tick on a new copy under Needs you with no suggestion to hold it against,
+  the same kept tick. A price saved on such a copy can keep it from the suggestion. Where a tick is kept, a clear or an
+  erase of that price gives the suggestion back in the same visit, in the group the row is in. Not covered: the tick on a new copy under Needs you with no suggestion to hold it against,
   which is held for the visit, and only while the figure on its row is the one it was pressed against.
 - A suggestion may raise a price, up to the cap. The owner reopened D107 (a typed price goes
   either direction, and only the rule never proposes a raise) for it: section 5, step 4.

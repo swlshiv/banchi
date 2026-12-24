@@ -81,6 +81,18 @@ The sizes are 1440 and 820. The repo's device list answered unknown.
    copies stays as it is.
    Gain: he can read every price before the press. Loss: about 340 lines is a long scroll. Pick: one
    list in page order, with no search. The rows themselves have the filter and the search.
+9. **Two group ledes speak about new copies.** Suggested Changes: "Ticked rows and prices typed on this
+   visit go. New copies go, ticked or not." A row there can have no Send box and still send its new
+   copies. Going at the Rule: "New copies go at your rule, the floor or a price you chose." A listed
+   card with no copy to add and no suggestion sits there, and nothing goes for it. The mockup does not
+   draw Going at the Rule.
+10. **A saved price that no press carries says "Not sent. Retype it."** under the field. The mockup does
+   not draw this row. The words are on the screen because a touch screen shows no hover title, and they
+   fit the one line the price cell keeps.
+11. **A reason line can end with "Suggested $x."**, on a listed card that had a saved price and on a card
+   with copies to add that is offered the suggestion. The mockup's rows do not draw this sentence. The field shows the same figure while the row is ticked. The
+   sentence stays so that the figure is still on the row when the box is unticked, and a tick moves
+   nothing.
 
 ## What moves
 
