@@ -2821,11 +2821,17 @@ def _sold_after_press(record: dict, sku: str, inventory, ledger) -> int:
 def _sent_after(
     stamp: str, record: dict, sku: str, receipts, sent_by: Dict[str, Dict[str, int]], now: datetime
 ) -> Tuple[int, int]:
-    """(copies surely live, copies that may be live) of `sku` from presses after this one."""
+    """(copies surely live, copies that may be live) of `sku` from presses after this one.
+
+    AFTER BY THE MOMENT EACH TOOK ITS STAMP (`pressed_ns`), which no later edit of `at` moves; the
+    receipt list's order (`_press_order`) for a receipt without one."""
     sure = may = 0
     mine = _press_order(stamp, record)
+    taken = int(record.get("pressed_ns") or 0)
     for name, other in receipts:
-        if sku not in sent_by.get(name, {}) or _press_order(name, other) <= mine:
+        pressed = int(other.get("pressed_ns") or 0)
+        after = pressed > taken if pressed and taken else _press_order(name, other) > mine
+        if sku not in sent_by.get(name, {}) or not after:
             continue
         sent = _kept(dict(other, copies=sent_by[name]), sku)
         pushed = other.get("pushed") or {}
@@ -2889,12 +2895,14 @@ def _settle_takes(
             and synced is not None
             and synced >= store_clock.parse(earlier["at"])
         )
-        if covered or (live <= max(0, base + sure) and (live <= 0 or (synced is not None and synced >= read_at))):
+        # A TAKE-OFF STOPS AT 0 (D100), so sales past the baseline cancel no copy a later press sent.
+        looks_gone = live <= max(0, base) + sure
+        if covered or (looks_gone and (live <= 0 or (synced is not None and synced >= read_at))):
             gone[sku] = int(n)
-        elif live <= max(0, base + sure):
+        elif looks_gone:
             seen[sku] = {"at": store_clock.iso(read_at), "sold": sold}
             continue
-        elif live > max(0, base + may) and may_lapse:
+        elif live > max(0, base) + may and may_lapse:
             lapsed.append(sku)
         else:
             continue
@@ -3045,7 +3053,10 @@ def _live_check(force: bool) -> dict:
     # `pushed` would, on a failed write, never be retried.
     _lower_takes(lowered, live_now)
     for stamp, record in judged:
-        _write(sends_dir() / stamp, record)
+        # ONLY THE TAKE-OFF'S OWN KEYS, onto the receipt as it is now: a Take Back or a Dismiss may
+        # have written it while TCGplayer was being read.
+        kept_keys = {key: record[key] for key in ("take_settled", "take_lapsed", "take_seen")}
+        _write(sends_dir() / stamp, dict(_read(sends_dir() / stamp), **kept_keys))
     for stamp, record in finish:
         _write(sends_dir() / stamp, record)
         # A CHECK PAST THE WAIT RESOLVES A HOLD: what is live is now known, and what is not can

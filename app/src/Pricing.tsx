@@ -3385,6 +3385,14 @@ export function Pricing() {
   const owedTakeOffs = useOwedTakeOffs()
   /* THE WORKLIST, OR THE OWED LIST, IS STILL IN FLIGHT on the one list. */
   const barLoading = !readView && ((loading && table === null) || owedTakeOffs.loading)
+  /* COPIES A TAKE-OFF LEFT FOR SALE KEEP THE BAR TOO. With nothing to send and nothing owed, no card is drawn
+     and nothing reads the send status, so it is read here. */
+  const stillListed = (useSendState().status?.sends ?? []).some((send) => (send.take_lapsed ?? 0) > 0)
+  const nothingWaits = !readView && !barLoading && loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0
+  useEffect(() => {
+    if (nothingWaits) void refreshLive()
+  }, [nothingWaits])
+  const barKept = owedTakeOffs.owed.length > 0 || stillListed
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
@@ -3459,7 +3467,7 @@ export function Pricing() {
      will be and the list lands under it, not over it. */
   /* A READ OLDER THAN A DAY OFFERS READ AGAIN IN PLACE OF SEND: on a read opened by its stamp, and on the
      one list when no new copy waits to go and nothing is owed (a new copy can always be sent). */
-  const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
+  const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && !barKept))
 
   const startPress = (press: 'sending' | 'writing') => {
     setLinkHeld(wroteUpload)
@@ -3521,7 +3529,7 @@ export function Pricing() {
     ) : null
 
   const bar =
-    !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || owedTakeOffs.owed.length > 0) ? (
+    !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || barKept) ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send to TCGplayer" aria-busy={barLoading ? 'true' : undefined}>
         {figures === null ? tally : null}
         {barLoading || figures === null ? null : (
@@ -3762,8 +3770,8 @@ export function Pricing() {
       status={hasStatus ? status : undefined}
       loading={loading && table === null && !barLoading}
       empty={
-        showList || empty === null || owedTakeOffs.owed.length === 0 ? (showList ? undefined : empty) : (
-          /* A TAKE-OFF OWED KEEPS THE BAR, even with nothing else to send: the empty state sits under it. */
+        showList || empty === null || !barKept ? (showList ? undefined : empty) : (
+          /* A TAKE-OFF OWED, OR ONE THAT DID NOT LAND, KEEPS THE BAR with nothing else to send: the empty state sits under it. */
           <div className="pricing-body">
             {bar}
             {empty}
