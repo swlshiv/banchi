@@ -380,6 +380,12 @@
   font-size: var(--bn-fs-sm);
 }
 .runs-batch { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
+/* ONE HELD PLACE: every state shares the cell, and the ones not shown keep their size. */
+.runs-became-block { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
+.runs-became { display: grid; align-self: stretch; }
+.runs-became > * { grid-area: 1 / 1; align-self: start; }
+.runs-became > [data-off] { visibility: hidden; }
+.runs-became-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
 .run-actions {
   display: flex;
   flex-wrap: wrap;

@@ -6,6 +6,7 @@ import {
   cropPreview,
   describeFailure,
   getGames,
+  gotNoAnswer,
   getMatchState,
   getRuns,
   photoUrl,
@@ -400,7 +401,7 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
   const cacheLine = quote.selection.state !== 'captured'
   return (
     <div className="runs-composer-stage runs-quote run-quote">
-      <div className="runs-quote-held">
+      <div className="runs-check-held">
         <div className="runs-quote-sizer" aria-hidden="true" inert>
           <div className="runs-quote-figure">
             <span className="bn-label">&nbsp;</span>
@@ -609,6 +610,12 @@ export function RunsComposer({
   const [checking, setChecking] = useState<string | null>(null)
   const checks = useRef(0)
   const [trouble, setTrouble] = useState<Failure | null>(null)
+  /* The spend press that got no answer: it may have started, so a free check takes the press's place. */
+  const [lost, setLost] = useState<Failure | null>(null)
+  const checkAgain = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (lost !== null) checkAgain.current?.querySelector('button')?.focus()
+  }, [lost])
   const [partial, setPartial] = useState<RunStartFailure[] | null>(null)
   const [started, setStarted] = useState<{
     readonly runs: RunStartedRun[]
@@ -906,6 +913,7 @@ export function RunsComposer({
     try {
       const answer = await preflightRun(send)
       if (!wanted()) return
+      setLost(null)
       setQuote(answer)
       setTicket(sendKey)
       setShowPreflight(false)
@@ -979,7 +987,14 @@ export function RunsComposer({
          drop and so buy the whole store. */
       const quoted = { ...send, selection: sendOfKeys(quote.keys).selection }
       /* THE RUNS LIST IS RE-READ WHATEVER THE START CAME TO (`afterWrite`, D73): a start the server failed may still have started a run. `RunPanel` registers that read. */
-      const answer = await afterWrite(() => startRun(quoted))
+      let answer: Awaited<ReturnType<typeof startRun>>
+      try {
+        answer = await afterWrite(() => startRun(quoted))
+      } catch (err) {
+        if (!gotNoAnswer(err)) throw err
+        setLost(describeFailure(err))
+        return
+      }
       const paid = paidCards(quote.total, answer.started.reduce((sum, row) => sum + row.cards, 0))
       setStarted({
         runs: answer.started,
@@ -1707,12 +1722,18 @@ export function RunsComposer({
                   tone="warn"
                   /* The count is on the line (D174): two cards is a double-click, four hundred is a
                      different mistake. */
-                  title={`${nounCount(quote.claimed.cards, 'card')} already being paid for`}
+                  /* A read that is only starting holds no claim yet: nothing is bought, and none can be released. */
+                  title={`${nounCount(quote.claimed.cards, 'card')} ${
+                    quote.claimed.receipts.length > 0 ? 'already being paid for' : 'in a read that is starting'
+                  }`}
                   /* Which runs or receipts hold them are machine names (D196), so they sit
                      behind "What the server said" (D269). */
                   detail={quote.claimed.runs.length > 0 ? quote.claimed.runs.join(', ') : quote.claimed.receipts.join(', ')}
                 >
-                  {quote.claimed.sentence}. Watch that run, or release its claim if its holder is gone.
+                  {/* The title already counts a starting read's cards. */}
+                  {quote.claimed.receipts.length > 0
+                    ? `${quote.claimed.sentence}. Watch that run, or release its claim if its holder is gone.`
+                    : 'Watch that run.'}
                 </Notice>
               ) : quote.total.to_send === 0 ? (
                 <Notice tone="ok" title="Nothing to send">
@@ -1725,6 +1746,9 @@ export function RunsComposer({
               ) : (
                 <>
                   <div className="runs-quote-confirm">
+                    {/* ONE CELL FOR THE SPEND PRESS AND ONE FOR WHAT IS UNDER IT, each holding both states. */}
+                    <div className="runs-quote-held">
+                    <div {...(lost === null ? {} : { 'data-off': '', inert: true })}>
                     <Button
                       variant="primary"
                       size="xl"
@@ -1742,7 +1766,24 @@ export function RunsComposer({
                           : `Match ${count(quote.total.to_send)} cards, then spend ${money(quote.total.estimate_usd)} on the second look`
                         : `Spend ${money(quote.total.estimate_usd)} and identify ${count(quote.total.to_send)} cards`}
                     </Button>
-                    <span className="runs-quote-fine">{spendFine(free)}</span>
+                    </div>
+                    <div ref={checkAgain} {...(lost === null ? { 'data-off': '', inert: true } : {})}>
+                      <Button size="xl" busy={quoting} disabled={starting || quoting} onClick={() => void doQuote()}>
+                        Check Cost Again
+                      </Button>
+                    </div>
+                    </div>
+                    <div className="runs-quote-held">
+                    <span className="runs-quote-fine" {...(lost === null ? {} : { 'data-off': '', inert: true })}>
+                      {spendFine(free)}
+                    </span>
+                    <div {...(lost === null ? { 'data-off': '', inert: true } : {})}>
+                      <Notice tone="warn" title="The store did not confirm the start" code={lost?.code ?? 'unreachable'}>
+                        The cards may have been sent and billed. Check the cost again to see what is already being
+                        paid for.
+                      </Notice>
+                    </div>
+                    </div>
                   </div>
                 </>
               )}

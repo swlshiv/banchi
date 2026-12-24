@@ -21,7 +21,11 @@ of the window. The manifest is the only durable store, and this is what writes i
 
 from __future__ import annotations
 
+import re
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Dict, Optional, Tuple
+
+from identify import prompt
 
 # Claude Haiku 5.5 Batch API price, from Anthropic's pricing page, for prompts up to 100,000
 # tokens (over 100K it is $0.25 / $1.25; every paid read here is far under 100K):
@@ -42,6 +46,10 @@ from decimal import ROUND_HALF_UP, Decimal
 INPUT_PER_MTOK = Decimal("0.05")
 OUTPUT_PER_MTOK = Decimal("0.25")
 
+# What an older model that still has runs on disk cost, in and out, per MTok, on the Batch API.
+# A model named here nowhere and not in use has no rate, so no figure is computed for it.
+OLDER_PER_MTOK: Dict[str, Tuple[Decimal, Decimal]] = {"claude-haiku-4-5": (Decimal("0.50"), Decimal("2.50"))}
+
 MILLION = Decimal(1_000_000)
 
 # SIX PLACES, WHICH IS FINER THAN A CENT ON PURPOSE. A run that spent a third of a cent is a
@@ -52,15 +60,33 @@ MILLION = Decimal(1_000_000)
 PLACES = Decimal("0.000001")
 
 
-def usd(input_tokens: int, output_tokens: int) -> Decimal:
-    """What those tokens cost at the rates above. Exact; the caller quantizes for its use."""
-    return (
-        Decimal(int(input_tokens)) * INPUT_PER_MTOK
-        + Decimal(int(output_tokens)) * OUTPUT_PER_MTOK
-    ) / MILLION
+def _family(model: str) -> str:
+    """A model id without its release date."""
+    return re.sub(r"-\d{8}$", "", model)
 
 
-def recorded(input_tokens: int, output_tokens: int) -> float:
+def is_current(model: Optional[str]) -> bool:
+    """Whether a press now reads with `model`. A run that names no model counts as current."""
+    return model is None or _family(str(model)) == _family(prompt.MODEL)
+
+
+def rates(model: Optional[str]) -> Optional[Tuple[Decimal, Decimal]]:
+    """(input, output) per MTok for `model`, or None where this file holds no rate for it."""
+    if is_current(model):
+        return INPUT_PER_MTOK, OUTPUT_PER_MTOK
+    return OLDER_PER_MTOK.get(_family(str(model)))
+
+
+def usd(input_tokens: int, output_tokens: int, model: Optional[str] = None) -> Optional[Decimal]:
+    """What those tokens cost at `model`'s rates. Exact; the caller quantizes for its use.
+    None where the model has no rate here; never None for the model in use."""
+    per = rates(model)
+    if per is None:
+        return None
+    return (Decimal(int(input_tokens)) * per[0] + Decimal(int(output_tokens)) * per[1]) / MILLION
+
+
+def recorded(input_tokens: int, output_tokens: int, model: Optional[str] = None) -> Optional[float]:
     """The figure as a manifest holds it and a screen reads it.
 
     ONE FUNCTION FOR THE WRITE AND FOR THE BACKFILL, so a run whose figure the server filled
@@ -70,4 +96,5 @@ def recorded(input_tokens: int, output_tokens: int) -> float:
     A FLOAT AND NOT A `Decimal`, because `store/files.py:write_json` is a bare `json.dumps`
     with no `default=` — a `Decimal` raises `TypeError` at the flush.
     """
-    return float(usd(input_tokens, output_tokens).quantize(PLACES, rounding=ROUND_HALF_UP))
+    exact = usd(input_tokens, output_tokens, model)
+    return None if exact is None else float(exact.quantize(PLACES, rounding=ROUND_HALF_UP))

@@ -650,15 +650,18 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
   min-width: min(100%, 320px);
   box-shadow: var(--bn-shadow-accent);
 }
+.runs-quote-held { display: grid; justify-items: center; align-self: stretch; }
+.runs-quote-held > * { grid-area: 1 / 1; }
+.runs-quote-held > [data-off] { visibility: hidden; }
 .runs-quote-fine { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); text-align: center; }
 .runs-quote-cache { align-self: center; text-align: center; }
 /* A FAILED CHECK HOLDS THE BOX OF AN ANSWERED ONE: the notice and an invisible copy of the answered
    layout sit in one grid cell, so the dialog's head and foot stay put. The notice sits at the top and
    takes no part in the cell's height, so opening what the server said grows it downward, then scrolls,
    and moves nothing. */
-.runs-quote-held { display: grid; position: relative; }
-.runs-quote-held > * { grid-area: 1 / 1; min-width: 0; }
-.runs-quote-held > .runs-check-failed { position: absolute; inset: var(--bn-4) 0 auto; max-height: calc(100% - var(--bn-4)); overflow-y: auto; }
+.runs-check-held { display: grid; position: relative; }
+.runs-check-held > * { grid-area: 1 / 1; min-width: 0; }
+.runs-check-held > .runs-check-failed { position: absolute; inset: var(--bn-4) 0 auto; max-height: calc(100% - var(--bn-4)); overflow-y: auto; }
 .runs-quote-sizer { display: flex; flex-direction: column; gap: var(--bn-4); visibility: hidden; }
 .runs-disclose {
   display: inline-flex;
