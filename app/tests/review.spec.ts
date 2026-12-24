@@ -2098,14 +2098,16 @@ for (const size of [
 }
 
 /* Headless Chromium starts with `--hide-scrollbars`, so a scrollbar there takes no width and no case above can see one
- * arrive. This one launches its own browser without the flag, and lets the app's own wide bar draw. */
+ * arrive. This one launches its own browser without the flag, and lets the app's own wide bar draw. Chromium ignores
+ * `::-webkit-scrollbar` while either standard scrollbar property is set, and a standard bar takes no width on a Mac that
+ * overlays them, so both are reset. */
 test('where scrollbars take width, standing toasts move no control of the Identify dialog', async ({ playwright, baseURL }) => {
   const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
   try {
     const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 }, timezoneId: 'America/Chicago', locale: 'en-US' })
     await sealPage(page)
     const composer = await openIdentify(page)
-    await page.addStyleTag({ content: '* { scrollbar-width: auto !important }' })
+    await page.addStyleTag({ content: '* { scrollbar-width: auto !important; scrollbar-color: auto !important }' })
     const barWidth = await page.evaluate(() => {
       const probe = document.createElement('div')
       probe.style.cssText = 'position: fixed; width: 100px; height: 100px; overflow: scroll'
