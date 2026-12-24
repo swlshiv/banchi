@@ -914,7 +914,8 @@ def _primary_checkout(home: Path, head: str) -> Path:
 
 def check_daily_job_off_main_writes_nothing(checks: Checks) -> None:
     """A primary checkout that is off main: the job tries one sync, then reads and writes nothing but
-    a note Pricing shows (D158, D176). On main, and with `BANCHI_SERVE_MAIN=off`, it runs.
+    a note Pricing shows (D158, D176). On main, and with `BANCHI_SERVE_MAIN=off`, it runs. The note
+    is left only when a refresh was due: after today's finished one, no price read is skipped.
 
     THE CHECKOUT IS A THROWAWAY FOLDER and `primary_sync.sync` is a recorder, so no git command moves
     anything. `serve.off_main` itself is the real one, reading that folder.
@@ -954,6 +955,46 @@ def check_daily_job_off_main_writes_nothing(checks: Checks) -> None:
                 "main" in said.lower(),
                 "%s: the note Pricing reads says the job was skipped, and names main" % label, "note: %s" % note,
             )
+    _off_main_after_the_day_finished(checks, synced)
+
+
+def _off_main_after_the_day_finished(checks: Checks, synced: mock.Mock) -> None:
+    """Today's refresh finishes on main, then the checkout leaves main: a login start, then a press."""
+    manual = _make_price_refresh_argv()
+    checks.ok(manual is not None, "`make price-refresh` runs the daily job script, the argv this check reads", str(manual))
+    if manual is None:
+        return
+    with isolated_home() as home, mock.patch.dict(os.environ), \
+            mock.patch.object(serve.primary_sync, "sync", synced), mock.patch.object(scripts_sync, "sync", synced):
+        os.environ.pop(serve.SERVE_MAIN_ENV, None)
+        os.environ.pop(serve.primary_sync.SYNC_ENV, None)
+        _seed_sweep_store(SWEEP_SKUS[:3])
+        root = _primary_checkout(home, "main")
+        _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, _Host(), refresh=_refresh_stub(), root=root)
+        checks.equal((error, refreshed), (None, 1), "the day's refresh finishes on main")
+        (root / ".git" / "HEAD").write_text("ref: refs/heads/claude/unfinished\n")
+
+        synced.reset_mock()
+        host = _Host()
+        _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, host, refresh=_refresh_stub(), root=root)
+        checks.equal(
+            (error, refreshed, bool(host.asked), synced.call_count), (None, 0, False, 1),
+            "off main after the day finished: one sync is tried, and no refresh or sweep runs",
+        )
+        note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+        checks.equal(
+            note.get("skipped"), None,
+            "off main after the day finished: Pricing is not told a price read was skipped",
+        )
+
+        _, error, refreshed = _run_main(home, manual[0], _Host(), manual[1], refresh=_refresh_stub(), root=root)
+        checks.equal((error, refreshed), (None, 0), "`make price-refresh` off main refreshes nothing")
+        note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+        checks.equal(
+            (note.get("skipped") or {}).get("message"),
+            "The price read was skipped because this Mac was not on main.",
+            "`make price-refresh` off main leaves a note, and it does not call the press nightly",
+        )
 
 
 def check_manual_price_refresh_still_refreshes_after_the_day_finished(checks: Checks) -> None:

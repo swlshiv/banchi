@@ -197,8 +197,12 @@ def _refresh(work: Path):
         (vendor / rel).parent.mkdir(parents=True, exist_ok=True)
         (vendor / rel).write_text(text)
 
+    # The upstream name is the tool's own: a root file named here as a string would make the harness
+    # gate read this repo's copy of it (`scripts/guard-scope.py` `harness_subjects`).
+    readme = next(src for src, dst in tool.COPY_ITEMS if dst == "UPSTREAM-README.md")
+
     def clone(dest: Path) -> str:
-        for rel, text in (("cards/en/new.json", "[]"), ("sets/en.json", "[2]"), ("README.md", "new")):
+        for rel, text in (("cards/en/new.json", "[]"), ("sets/en.json", "[2]"), (readme, "new")):
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)
             (dest / rel).write_text(text)
         return "f" * 40
