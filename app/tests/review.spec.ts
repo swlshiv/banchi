@@ -2071,16 +2071,41 @@ test('the press names the waiting count and this store’s own past cost per car
   await expect(press(page).locator('.bn-money')).toHaveText('$0.04')
 })
 
-test('a store with no recorded spend draws the press with no figure rather than a guess', async ({ page }) => {
-  await waiting(page, 1)
-  await runsReads(
+/* NO RUN OF THE MODEL IN USE HAS A RECORDED SPEND, as after a change of model. The press still names its cost:
+ * the free check's figure over the same cards the press then sends (`identify/cost.py`, the model's own rates). */
+test('with no recorded spend on the model in use, the press takes the free check’s figure', async ({ page }) => {
+  await waiting(page, 12)
+  const { asked } = await runsReads(
     page,
     [runRow({ usage: {} }), runRow({ run: 'old', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } })],
-    keysOf(1),
+    keysOf(12),
   )
-  await paidWait(page, keysOf(1))
+  await page.route(/\/pipeline\/preflight$/, (route) => {
+    asked.push({ path: '/pipeline/preflight', body: route.request().postDataJSON() as Record<string, unknown> })
+    return route.fulfill(
+      routeJson({
+        ok: true,
+        exit_code: 0,
+        selection: { keys: keysOf(12) },
+        sentence: '12 cards',
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: 'estimated cost $0.07\n',
+        claimed: null,
+        total: { photographs: 12, cache_hits: 0, to_send: 12, estimate_usd: 0.07, cards: 12, ...NO_FREE_FIELDS },
+      }),
+    )
+  })
+  const spends = await spendRoute(page, { cards: 12 })
+  await paidWait(page, keysOf(12))
   await open(page)
-  await expect(press(page)).toHaveText(/^Read the 1 left$/i)
+  await expect(press(page), 'the press names a price, and says it is an estimate').toHaveText(/^Read the 12 left, about \$0\.07$/i)
+  await expect(press(page).locator('.bn-money')).toHaveText('$0.07')
+  expect(spends, 'a price is read with no spend').toHaveLength(0)
+  const checked = asked.filter((call) => call.path === '/pipeline/preflight').at(-1)
+  await press(page).click()
+  await expect.poll(() => spends.length).toBe(1)
+  expect(checked?.body?.keys, 'the figure is for the cards the press sends').toEqual(spends[0]?.body.keys)
 })
 
 /* A REFUSED COUNT IS SAID, NOT SWALLOWED. The server refuses `/pipeline/waiting` over a claim it
