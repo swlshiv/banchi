@@ -16,11 +16,11 @@ const root = document.getElementById('root')
 if (root === null) throw new Error('index.html has no #root to mount into')
 
 createRoot(root).render(
-  <StrictMode>
+  <>
     <AppBoundary>
       <App />
     </AppBoundary>
-  </StrictMode>,
+  </>,
 )
 
 // DEV ONLY: Agentation, the click-an-element-and-leave-a-note toolbar the owner critiques screens

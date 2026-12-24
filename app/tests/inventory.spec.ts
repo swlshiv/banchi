@@ -12344,6 +12344,43 @@ for (const placed of [true, false]) {
     await expect(page.locator('.card-locations-owner .card-locations-row'), 'the two copies are not both listed').toHaveCount(2)
     await expect(page.locator('.browse-hero-name')).toHaveText('Thievul')
     await expect(page.locator('.card-locations-owner')).not.toContainText(/\bnull\b|\bundefined\b|\bNaN\b/)
+    await expect(copyRow(page, CARD_1).locator('.position-bar'), 'control: a placed copy draws its bar').toHaveCount(1)
+    if (!placed) {
+      const lost = page.locator('.card-locations-owner .card-locations-row[data-copy-key="2/3"]')
+      await expect.soft(lost, 'the row with no place does not say so').toContainText('Place unknown')
+      await expect.soft(lost.locator('.position-bar'), 'a copy that stands in no box draws a bar').toHaveCount(0)
+    }
+  })
+}
+
+/* A sale or a retirement of a copy with no place says the place is unknown. It is not a pooled card. */
+for (const act of ['sale', 'retirement'] as const) {
+  test(`the ${act} receipt of a copy with no place says place unknown, never pooled`, async ({ page }) => {
+    const search = (query: string) => {
+      const answer = searchAnswer(query)
+      const groups = answer.groups.map((group) => ({
+        ...group,
+        copies: group.copies.map((copy) => (copy.key === '2/3' ? { ...copy, has_photo: false, place: null } : copy)),
+      }))
+      return { ...answer, groups } as unknown as ReturnType<typeof searchAnswer>
+    }
+    await open(page, BOXES, { cards: CARDS, search }, () => PRICING, SALE, {
+      retire: () => ({
+        status: 200,
+        body: { position: '2/3', box: 2, index: 3, undone: false, state: 'retired', previous_state: 'identified', reason: 'damaged', restores_to: 'identified', listing: null, card: null },
+      }),
+    })
+    const lost = page.locator('.card-locations-owner .card-locations-row[data-copy-key="2/3"]')
+    if (act === 'sale') {
+      await lost.getByRole('button', { name: /^Mark Sold/ }).click()
+    } else {
+      await lost.getByRole('button', { name: 'Retire' }).click()
+      await page.locator('.inventory-retire-reason').first().click()
+    }
+
+    const said = receiptToast(page)
+    await expect(said, 'the receipt does not say the place is unknown').toContainText(/place unknown/i)
+    await expect(said, 'the receipt calls a boxed copy pooled').not.toContainText(/pooled/i)
   })
 }
 
@@ -12435,22 +12472,81 @@ test('a refused new photo is said once, beside the button that was pressed', asy
   await expect(page.getByText(refusal), 'the refusal is drawn twice').toHaveCount(1)
 })
 
-test('the Set Hint field does not take typing that Apply would ignore', async ({ page }) => {
-  const wire = await open(page)
-  await openBoxOps(page)
-  await page.getByRole('button', { name: /^Claims/ }).click()
-  const toggle = page.locator('.boxops-claim-row', { hasText: 'Set Hint' }).getByRole('switch')
-  const field = page.getByRole('textbox', { name: 'Set Hint' })
-  await expect(field).toBeVisible()
-  await expect(toggle, 'control: the switch starts off').not.toBeChecked()
+for (const [label, key] of [['Set Hint', 'set_hint'], ['Note', 'note']] as const) {
+  test(`the ${label} field does not take typing that Apply would ignore`, async ({ page }) => {
+    const wire = await open(page)
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Claims/ }).click()
+    const toggle = page.locator('.boxops-claim-row', { hasText: label }).getByRole('switch')
+    const field = page.getByRole('textbox', { name: label })
+    await expect(field).toBeVisible()
+    await expect(toggle, 'control: the switch starts off').not.toBeChecked()
 
-  /* Either the field is off with its switch, or typing in it turns the switch on. */
-  if (await field.isEditable()) {
+    /* Either the field is off with its switch, or typing in it turns the switch on. */
+    if (await field.isEditable()) {
+      await field.fill('ME02')
+      await expect(toggle, 'the field took typing and its switch stayed off').toBeChecked()
+    }
+    await toggle.check()
     await field.fill('ME02')
-    await expect(toggle, 'the field took typing and its switch stayed off').toBeChecked()
-  }
-  await toggle.check()
-  await field.fill('ME02')
-  await page.getByRole('button', { name: /^Apply to/ }).click()
-  await expect.poll(() => wire.find((sent) => sent.method === 'PUT')?.body).toEqual({ set_hint: 'ME02' })
+    await page.getByRole('button', { name: /^Apply to/ }).click()
+    await expect.poll(() => wire.find((sent) => sent.method === 'PUT')?.body).toEqual({ [key]: 'ME02' })
+  })
+}
+
+/* The sheet can be shut while the photo is on its way, so the button that would say the refusal is gone. */
+test('a new photo refused after its sheet is shut is said in a toast that names the card', async ({ page }) => {
+  await open(page)
+  const refusal = 'The card at that place is not this one. Nothing was written.'
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/inventory\/2\/1\/photo$/, async (route) => {
+    await held
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'card_changed', message: refusal } }) })
+  })
+  await openCorrectClaims(page)
+  const sent = page.waitForRequest(/\/inventory\/2\/1\/photo$/)
+  await pickPhoto(page)
+  await sent
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.browse-claims-photo'), 'control: the sheet is shut').toHaveCount(0)
+  release()
+
+  const said = page.locator('.bn-toast')
+  await expect(said, 'the refusal is not said').toContainText(refusal)
+  await expect(said, 'the refusal does not name the card').toContainText('Thievul')
+  await expect(said, 'the refusal does not name the place').toContainText('Card 1')
 })
+
+test('a picked photo that cannot be read says so, and that nothing was written', async ({ page }) => {
+  const wire = await open(page)
+  await openCorrectClaims(page)
+  await page.evaluate(() => {
+    FileReader.prototype.readAsDataURL = function (this: FileReader) {
+      setTimeout(() => this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>))
+    }
+  })
+  await pickPhoto(page)
+
+  await expect(page.locator('.browse-claims-photo'), 'the unread photo has no sentence of its own').toContainText(
+    'The picked photo could not be read. Nothing was written. Pick it again.',
+  )
+  expect(wire.filter((call) => call.path.endsWith('/photo'))).toEqual([])
+})
+
+/* On a phone the box sheet has two openers. The press named Search lands in the field; the box chip does not. */
+for (const opener of ['Search', 'box chip'] as const) {
+  test(`the phone ${opener} press ${opener === 'Search' ? 'opens the box sheet at the search field' : 'opens the box sheet without taking the search field'}`, async ({ page }) => {
+    await setViewport(page, { width: 390, height: 844 })
+    await open(page, BOXES, STORE, () => PRICING, SALE, { settle: '.card-locations-owner' })
+    await (opener === 'Search' ? page.getByRole('button', { name: 'Search', exact: true }) : page.locator('.browse-boxchip')).click()
+    const sheet = page.locator('.browse-railsheet')
+    await expect(sheet).toBeVisible()
+    await settled(page)
+
+    const field = sheet.getByPlaceholder('Search')
+    await expect(field).toBeVisible()
+    if (opener === 'Search') await expect(field, 'the Search press does not focus the field').toBeFocused()
+    else await expect(field).not.toBeFocused()
+  })
+}
