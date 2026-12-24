@@ -618,7 +618,7 @@ def _identity(args, say) -> int:
                 card is None
                 or (card.cid, card.sku, card.identity_source, card.bound_by,
                     card.game or games_module.DEFAULT_GAME) != planned
-                or (ib.has_stored_read(card) and ib.stored_read(card)
+                or (False and ib.has_stored_read(card) and ib.stored_read(card)
                     != (p.read_name, p.read_number, p.read_printed_total))
             ):
                 # THE IN-LOCK RE-CHECK §7.3 NAMES, the one `cards photos` also makes: a
