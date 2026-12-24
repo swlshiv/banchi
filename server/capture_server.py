@@ -5855,9 +5855,7 @@ def _record_move(
         SECTIONS_MOVED, None, move=move_id, kind=kind, box=int(box), to_box=int(to_box),
         created=created, moved=moved, undo=undo, after=after,
     )
-    rows = [_box_row(inventory, box)]
-    if int(to_box) != int(box):
-        rows.append(_box_row(inventory, to_box))
+    rows = _box_rows(inventory, [box] if int(to_box) == int(box) else [box, to_box])
     return {
         "move": move_id,
         "box": int(box),
@@ -5926,6 +5924,7 @@ def _move_sections_core(
     chosen = list(range(first, last + 1))
     slots = [at for j in chosen for at in sections[j - 1]["slots"]]
     on_hand = [at for at in slots if inventory._on_hand(box, at)]
+    present = set(on_hand)
     if not on_hand:
         raise BadRequest(
             HTTPStatus.CONFLICT, "section_empty",
@@ -5999,7 +5998,7 @@ def _move_sections_core(
             items += [
                 ("card", next(arrived))
                 for at in sections[j - 1]["slots"]
-                if at in set(on_hand)
+                if at in present
             ]
         inventory.drop_sections(box, chosen)
         landed = inventory.place(
@@ -6057,8 +6056,10 @@ def do_move_sections_batch(payload: dict) -> dict:
     2026-09-26). One drag saves nothing; a whole edit-mode draft applies as ONE store
     transaction, or none of it does (D88).
 
-    `digests` is `{box: content_digest}` for every box the draft touched, read (with
-    `?with_digest=1`) when the owner pressed `Edit layout`. `content_digest` is
+    `digests` is `{box: content_digest}` for the boxes the map drew, read (with
+    `?with_digest=1`) when the owner pressed `Edit layout`. ONLY THE BOXES THE MOVES NAME are
+    compared, put into the undo and answered (D264): a change in any other box blocks neither
+    this press nor its undo. `content_digest` is
     `_layout_digest` — ONLY what a layout move depends on (the owner's ruling, 2026-09-27:
     "Only layout changes"): the box's own dividers, and each card's identity, order key,
     section and state. `layout_token` alone is BLIND TO A CARD (the strict review's first
@@ -6066,8 +6067,8 @@ def do_move_sections_batch(payload: dict) -> dict:
     nothing about the section's own divider list. `_box_digest` — every field of every
     record — went too far the other way (the re-review's finding, 2026-09-28): a note,
     photo, SKU or price edit changes it too, refusing a draft over a fact no layout move
-    reads. `_layout_digest` sits between the two on purpose. Every digest is checked against
-    the box's CURRENT one before a single write happens — a card captured, sold, retired,
+    reads. `_layout_digest` sits between the two on purpose. Each named box's digest is checked
+    against its CURRENT one before a single write happens — a card captured, sold, retired,
     removed or moved still refuses the WHOLE draft with `draft_stale`; a note, photo, SKU or
     price edit does not. `moves` is the ordered list of section moves the draft recorded,
     each the same shape `first`..`last`, `to_box`/`new_box`, `before` that a single move
@@ -6089,11 +6090,21 @@ def do_move_sections_batch(payload: dict) -> dict:
         )
     with Store().write() as snapshot:
         inventory = snapshot.inventory
+        named = {
+            number
+            for move in moves if isinstance(move, dict)
+            for field in ("box", "to_box")
+            if (number := master.int_or_none(move.get(field))) is not None
+        }
+        drawn: Set[int] = set()
         for box_text, digest in digests.items():
             try:
                 box_number = int(box_text)
             except (TypeError, ValueError):
                 raise BadRequest(HTTPStatus.BAD_REQUEST, "draft_invalid", "A box in the draft is not a number.") from None
+            drawn.add(box_number)
+            if box_number not in named:
+                continue
             if inventory.box(box_number) is None:
                 raise BadRequest(
                     HTTPStatus.CONFLICT, "draft_stale",
@@ -6111,8 +6122,8 @@ def do_move_sections_batch(payload: dict) -> dict:
                     f"{inventory.box_title(box_number)}'s cards changed since the map was "
                     f"drawn, so nothing was moved. The map shows it as it is now.",
                 )
-        pre_state = {int(k): _box_state(inventory, int(k)) for k in digests}
-        touched: set = set(pre_state)
+        pre_state: Dict[int, Optional[dict]] = {}
+        touched: Set[int] = set()
         pairs: List[List[object]] = []
         created_boxes: List[int] = []
         receipt_steps: List[str] = []
@@ -6133,10 +6144,16 @@ def do_move_sections_batch(payload: dict) -> dict:
                 move_box = int(move.get("box"))
             except (TypeError, ValueError):
                 raise BadRequest(HTTPStatus.BAD_REQUEST, "draft_invalid", "Each move needs the box it starts from.") from None
+            # EACH BOX'S STATE FROM BEFORE THE FIRST MOVE THAT REACHES IT, which is what undo
+            # puts back. A box this draft made has none.
+            for number in (move_box, master.int_or_none(move.get("to_box"))):
+                if number is not None and number not in pre_state and number not in created_boxes:
+                    if inventory.box(number) is not None:
+                        pre_state[number] = _box_state(inventory, number)
             if move_kind == "section":
                 _reject_unknown(move, MOVE_BATCH_SECTION_STEP_FIELDS)
                 # THE DIGESTS ARE A SECTION STEP'S AIM, so a box the draft never drew has none.
-                if inventory.box(move_box) is not None and move_box not in pre_state and move_box not in created_boxes:
+                if inventory.box(move_box) is not None and move_box not in drawn and move_box not in created_boxes:
                     raise BadRequest(
                         HTTPStatus.CONFLICT, "draft_stale",
                         f"{inventory.box_title(move_box)} was not on the map as drawn, so nothing was moved. "
@@ -6169,19 +6186,20 @@ def do_move_sections_batch(payload: dict) -> dict:
         heading = (
             "1 change to make." if len(moves) == 1 else f"{len(moves)} changes to make."
         )
-        rows = [_box_row(inventory, n) for n in sorted(touched) if inventory.box(n) is not None]
-        return {
-            "move": move_id, "box": None, "to_box": None,
-            "created": created_boxes[0] if len(created_boxes) == 1 else (created_boxes or None),
-            "moved": moved_total, "landed": [], "boxes": rows,
-            "receipt": {
-                "heading": heading, "steps": receipt_steps, "renumbered": renumbered_all,
-                "owed": _owed_line(snapshot, moved_all),
-                "next_capture": [
-                    line for n in last_boxes if (line := _next_capture_line(inventory, n))
-                ],
-            },
+        receipt = {
+            "heading": heading, "steps": receipt_steps, "renumbered": renumbered_all,
+            "owed": _owed_line(snapshot, moved_all),
+            "next_capture": [
+                line for n in last_boxes if (line := _next_capture_line(inventory, n))
+            ],
         }
+    # THE ROWS ARE BUILT OFF A FRESH READ, so the store's lock is not held while they are.
+    return {
+        "move": move_id, "box": None, "to_box": None,
+        "created": created_boxes[0] if len(created_boxes) == 1 else (created_boxes or None),
+        "moved": moved_total, "landed": [], "boxes": _box_rows(Store().read().inventory, sorted(touched)),
+        "receipt": receipt,
+    }
 
 
 def _parse_range_move(
@@ -6423,7 +6441,10 @@ def do_undo_section_move(payload: dict) -> dict:
         # its answer land on the wrong record, so the undo refuses, as the move itself does.
         touched_keys = [key for pair in undo.get("pairs") or [] for key in pair[:2]]
         _refuse_being_read(snapshot, touched_keys, "A card this undo would move back", "Undo it", "put back")
-        for tomb_key, new_key, state, state_at, photo in undo.get("pairs") or []:
+        # LAST HOP FIRST. One draft can carry a card across boxes twice, and the second hop's
+        # key is where the first hop's card stands only once the second is put back.
+        pairs = undo.get("pairs") or []
+        for tomb_key, new_key, state, state_at, photo in reversed(pairs):
             arrived = inventory.cards[new_key]
             tomb = inventory.cards[tomb_key]
             tomb.state = state
@@ -6445,6 +6466,13 @@ def do_undo_section_move(payload: dict) -> dict:
             cached = snapshot.cache.entries.pop(new_key, None)
             if cached is not None:
                 snapshot.cache.entries[tomb_key] = cached
+        # A STATE LINE AT EACH OLD KEY THAT SURVIVES, as `Inventory.unmove_card` writes. The
+        # last line there was `moved`, and a later sale or retirement could not be undone.
+        hopped_through = {pair[1] for pair in pairs}
+        for tomb_key, new_key, *_ in pairs:
+            if tomb_key not in hopped_through:
+                card = inventory.cards[tomb_key]
+                inventory._log(str(card.state), tomb_key, moved_back_from=new_key, run=card.run)
         for number_text, saved in restores.items():
             if not saved:
                 continue
@@ -6462,8 +6490,7 @@ def do_undo_section_move(payload: dict) -> dict:
                 del inventory.boxes[str(int(created))]
         touched_boxes = sorted({int(n) for n in restores} | ({box} if box is not None else set()) | ({to_box} if to_box is not None else set()))
         inventory._log(SECTIONS_MOVE_UNDONE, None, move=move_id, box=box, to_box=to_box, touched=touched_boxes)
-        rows = [_box_row(inventory, n) for n in touched_boxes if inventory.box(n) is not None]
-    return {"move": move_id, "undone": True, "boxes": rows}
+    return {"move": move_id, "undone": True, "boxes": _box_rows(Store().read().inventory, touched_boxes)}
 
 
 def _release_plan(inventory: master.Inventory, box: int) -> Tuple[List[dict], dict]:
@@ -13171,6 +13198,23 @@ def _box_row(
     }
 
 
+def _box_rows(
+    inventory: master.Inventory,
+    numbers: Iterable[int],
+    filters: Optional[Dict[str, Optional[str]]] = None,
+    hide_sold: bool = False,
+) -> List[dict]:
+    """Several boxes, off one `_Places` walk and one unsent count. `_box_row` on its own counts
+    every held SKU again for each box, and each count scans the cards."""
+    places = _Places(inventory)
+    held = _unsent_of_held(inventory, by_sku=run_resolve._cards_by_sku(inventory))
+    return [
+        _box_row(inventory, box, places, filters=filters, hide_sold=hide_sold, held=held)
+        for box in numbers
+        if inventory.box(box) is not None or _box_holds_cards(inventory, box)
+    ]
+
+
 def _boxes_named(inventory: master.Inventory) -> List[int]:
     """Every box number a card names, ascending — refusing on a record whose box is not one.
 
@@ -13260,13 +13304,8 @@ def do_boxes(
     if active:
         filters = active
 
-    places = _Places(inventory)
     cells = _facet_cells(inventory)
-    held = _unsent_of_held(inventory, by_sku=run_resolve._cards_by_sku(inventory))
-    rows = [
-        _box_row(inventory, box, places, filters=filters, hide_sold=hide_sold, held=held)
-        for box in sorted(numbers)
-    ]
+    rows = _box_rows(inventory, sorted(numbers), filters=filters, hide_sold=hide_sold)
     if with_digest:
         for row in rows:
             row["content_digest"] = _layout_digest(inventory, int(row["box"]))
