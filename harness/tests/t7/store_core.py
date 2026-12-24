@@ -932,14 +932,14 @@ def check_store_of_record(checks: Checks) -> None:
         )
 
         # --------------------------------------------------- one transaction, or nothing
-        real_upsert = db.SqliteSource.upsert
+        real_upsert = db.SqliteSource.upsert_many
 
-        def torn(self, key, columns, payload):
-            if self.table == "queues":
+        def torn(self, rows):
+            if self.table == "queues" and rows:
                 raise RuntimeError("deliberate: the queue write fails after the card write")
-            return real_upsert(self, key, columns, payload)
+            return real_upsert(self, rows)
 
-        db.SqliteSource.upsert = torn
+        db.SqliteSource.upsert_many = torn
         try:
             with Store().write() as snapshot:
                 snapshot.inventory.allocate_capture(3, capture_id="torn", cid=fake_cid("torn"))
@@ -947,7 +947,7 @@ def check_store_of_record(checks: Checks) -> None:
         except RuntimeError:
             pass
         finally:
-            db.SqliteSource.upsert = real_upsert
+            db.SqliteSource.upsert_many = real_upsert
         after = Store().read()
         checks.equal(
             after.inventory.next_index(3),
@@ -2262,10 +2262,16 @@ def check_boxes_and_listings(checks: Checks) -> None:
         "stamp where the last reading put it",
     )
     releasing.release(3)
-    checks.ok(
-        releasing.live == 0 and releasing.live_as_of == releasing.at
-        and releasing.live_as_of != "2020-01-01T00:00:00+00:00",
-        "and one that reached `live` dates the reading now — an observation like a sale",
+    checks.equal(
+        (releasing.live, releasing.live_as_of, releasing.released_at, releasing.live_observed_at),
+        (0, "2020-01-01T00:00:00+00:00", releasing.at, releasing.at),
+        "one that reached `live` is no reading from TCGplayer: `live_as_of` stays, and the "
+        "release has its own stamp",
+    )
+    checks.equal(
+        (releasing.observe_live(2, "2021-01-01T00:00:00+00:00"), releasing.live),
+        (master.KEPT, 0),
+        "AN EXPORT OLDER THAN THE RELEASE is still KEPT out, though it is newer than the reading",
     )
     checks.raises(
         master.UnknownState,

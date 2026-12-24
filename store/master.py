@@ -72,7 +72,7 @@ import hashlib
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import (
-    TYPE_CHECKING, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union,
+    TYPE_CHECKING, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
 )
 
 # `Skus` (`store/skus.py`) IS A TYPE-CHECKING-ONLY IMPORT, NEVER A RUNTIME ONE.
@@ -264,6 +264,8 @@ IDENTITY_READ = "read"
 # `check_bound_by` below refuses one the way `check_retire_reason` already refuses a bad
 # `retire_reason`.
 BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
+# The acts where a person chose the card's row.
+PERSON_BOUND_BY = ("answer", "group_answer", "correction", "confirm")
 
 # docs/specs/identity-follows-sku.md §4.3 (lane 7): THE ALLOW LIST `make docs-audit`'s
 # `identity writers` row reads — a CONSTANT THIS MODULE EXPORTS, never a copy of it typed
@@ -1211,7 +1213,7 @@ class Listing:
     before that run was emitted, carried a blank `Total Quantity` for every SKU it had just
     listed, and a re-join with it — the ordinary "Join again" on `#/runs` — took the store
     from 1,072 live copies over 406 SKUs to 700 over 266, overwriting D87's settlement.
-    `observe_live` is the one rule, and `live_as_of` is what it arbitrates on.
+    `observe_live` is the one rule, and `live_observed_at` is what it arbitrates on.
     """
 
     sku: str
@@ -1223,8 +1225,9 @@ class Listing:
     staged_at: Optional[str] = None
     # WHEN THE `live` READING WAS TAKEN — not when this record was touched. The export
     # file's mtime for `join` and `reconcile --live` (a fetch's mtime is its fetch time, an
-    # upload's is the file's own), and `now()` for a sale's ±1 and a D34 release, which are
-    # observations this process makes itself. `at` is stamped by every writer of every
+    # upload's is the file's own), and `now()` for a settled take-off, which this process read
+    # itself. A sale and a D34 release read nothing, so neither moves it: `sale` asks whether
+    # this reading holds it. `at` is stamped by every writer of every
     # field and reads as "last touched", which is why it is not overloaded to carry this:
     # a `set(STAGED, …)` would then forge a fresher live observation than anything made.
     # None means NO READING YET — a record `emit` created and nothing has read `live` for —
@@ -1234,6 +1237,10 @@ class Listing:
     # whose `at` IS the settlement time. The two are told apart at the parse and nowhere
     # else: absent is legacy, null is unread.
     live_as_of: Optional[str] = None
+    # WHEN A D34 RELEASE LAST LOWERED `live`, kept apart from the reading's time. An export older
+    # than the release must not put those copies back (`live_observed_at`), and the release holds
+    # no sale, so `sale` never reads it.
+    released_at: Optional[str] = None
     # COPIES SOLD HERE SINCE THAT READING — A DELTA THIS PROCESS MADE, NEVER A READING.
     # `live` above is what TCGplayer's export said and `live_as_of` is when it said it; this
     # is what has left the building since, and `live_estimate` is the two together.
@@ -1343,8 +1350,12 @@ class Listing:
 
     @property
     def live_observed_at(self) -> Optional[str]:
-        """When the stored `live` was read. None is a record nothing has read `live` for
-        — see the field, and `from_record` for why a legacy row's `at` is not read here."""
+        """When the stored `live` was last set: the reading, or a D34 release after it. It is
+        what an export must be newer than. None is a record nothing has read `live` for and
+        nothing has released — see the field, and `from_record` for why a legacy row's `at` is
+        not read here."""
+        if self.live_as_of is None or newer_stamp(self.released_at, self.live_as_of) is True:
+            return self.released_at
         return self.live_as_of
 
     def live_reading(self, quantity: Optional[int], as_of: Optional[str]) -> int:
@@ -1437,6 +1448,7 @@ class Listing:
             return KEPT
         self.live = quantity
         self.live_as_of = as_of
+        self.released_at = None
         self._keep_sales(survivors)
         self.at = now()
         return ADOPTED
@@ -1585,8 +1597,8 @@ class Listing:
         Separate from `bump` so that a caller has to say which of the two it means, and so
         neither has to re-stamp `at` by hand. `join` and `reconcile --live` do NOT come
         through here for `live` any more: they hold a reading with its own time and go
-        through `observe_live`. Setting `live` here is an observation THIS PROCESS is making
-        now — D34's release path, a fixture — so it is dated now.
+        through `observe_live`. Setting `live` here states what this process just read (a settled
+        take-off, a fixture), so it is dated now.
         """
         if stage not in LISTING_STAGES:
             raise UnknownState(f"{stage!r} not in {LISTING_STAGES}")
@@ -1611,7 +1623,7 @@ class Listing:
         `live` with it is how the next session puts the defect back, so it raises instead.
 
         `set(LIVE, …)` STAYS, and the asymmetry is deliberate: that one states a figure
-        outright and is what a fixture and D34's release path use, where "this process is
+        outright and is what a fixture and a settled take-off use, where "this process is
         asserting a quantity" is exactly what is meant.
         """
         if stage == LIVE:
@@ -1650,9 +1662,9 @@ class Listing:
         nothing for this SKU" is a claim about TCGplayer and therefore cannot be scoped to one
         box. The owner overruled it, and the reason is better than the argument it replaced:
         **a release reached from box 1 must never be able to give up commitments that only
-        box 3's copies could account for.** A budget of the calling box's copies makes that
-        structurally impossible rather than merely unlikely — the caller cannot release more
-        than the cards it is actually removing could ever have backed.
+        box 3's copies could account for.** So the caller's budget is the shortfall the calling
+        box leaves (`server/capture_server.py` `_release_plan`): at most that box's copies, plus
+        what a stood-down copy elsewhere cannot back (D37).
 
         The cost is real and is not hidden: where a SKU is shared, the remainder stays and the
         box stays held. That is the honest state — TCGplayer really is still holding copies of
@@ -1707,10 +1719,9 @@ class Listing:
         if gave:
             self.at = now()
             if gave.get(LIVE):
-                # A D34 release that reached `live` is an observation made now, like a sale.
-                # One that stopped at `pushed` or `staged` learned nothing about `live` and
-                # leaves its stamp where the last reading put it.
-                self.live_as_of = self.at
+                # A release that reached `live` outranks an older export. It is no reading from
+                # TCGplayer, so `live_as_of` stays.
+                self.released_at = self.at
         return gave
 
 
@@ -2465,13 +2476,13 @@ class Inventory:
             return
         self._write_layout(box, kept)
 
-    def newest_captured(self, limit: int) -> List[Tuple[str, int, int, Optional[str]]]:
-        """`(key, box, index, cid)` of the `limit` most recently captured cards, newest
-        first, for Home's hero deck (D192/item 2). Column values only — no `Card` built —
-        because the deck over-fetches and filters (state, name, photo) on the small
-        surviving set, never on the full result."""
-        rows = self.cards.top("captured_at", limit, ("box", "idx", "cid"))
-        return [(key, int(box), int(idx), cid) for key, (box, idx, cid) in rows]
+    def newest_captured(self) -> Iterator[Tuple[str, str, Optional[str]]]:
+        """`(key, state, name)` of every captured card, newest first and one at a time, for
+        Home's hero deck (D192/item 2). Column values only, no `Card` built, so the deck
+        passes over unread and departed cards without loading them and stops when it has
+        enough."""
+        for key, (state, name) in self.cards.descending("captured_at", ("state", "name")):
+            yield key, state, name
 
     def capture_history(self) -> List[Tuple[str, str, int, str]]:
         """`(key, captured_at, box, state)` of every captured card, newest first. Column

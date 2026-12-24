@@ -43,7 +43,8 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   readonly icon?: IconName
   readonly iconRight?: IconName
   readonly kbd?: string
-  readonly busy?: Busy
+  /** `'labeled'` is running with the words kept: the ring takes the icon's place. For a press that runs long. */
+  readonly busy?: Busy | 'labeled'
   readonly block?: boolean
   readonly pill?: boolean
   readonly iconOnly?: boolean
@@ -71,6 +72,8 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const queued = busy === 'queued'
+  const labeled = busy === 'labeled'
+  const iconSize = size === 'sm' ? 14 : size === 'xl' ? 20 : 16
   const classes = [
     'bn-btn',
     variant !== 'default' ? `bn-btn-${variant}` : '',
@@ -86,9 +89,10 @@ export function Button({
     <button
       type={type}
       className={classes}
-      data-busy={queued ? 'queued' : busy ? 'true' : undefined}
+      data-busy={queued ? 'queued' : labeled ? 'labeled' : busy ? 'true' : undefined}
       {...rest}
       {...(queued ? { 'aria-busy': 'true', 'aria-disabled': 'true' } : null)}
+      {...(labeled ? { 'aria-busy': 'true' } : null)}
       disabled={queued ? undefined : disabled}
       /* A queued press is refused here, so Enter and Space on the focused button queue nothing either. `preventDefault`
          keeps a submit button from submitting the form it sits in. */
@@ -96,7 +100,7 @@ export function Button({
     >
       {/* First, so the label stays the last child. Inline, not a shared part: the unit tier lifts `Button` alone, with only `Icon` and `Kbd` in reach. */}
       {queued ? <span className="bn-queued-mark" aria-hidden="true"><Icon name="queued" size={12} /></span> : null}
-      {icon ? <Icon name={icon} size={size === 'sm' ? 14 : size === 'xl' ? 20 : 16} /> : null}
+      {labeled ? <span className="bn-btn-ring" style={{ width: iconSize, height: iconSize }} aria-hidden="true" /> : icon ? <Icon name={icon} size={iconSize} /> : null}
       {iconOnly ? <span className="bn-sr">{children}</span> : children}
       {iconRight ? <Icon name={iconRight} size={size === 'sm' ? 14 : 16} /> : null}
       {kbd ? <Kbd>{kbd}</Kbd> : null}
@@ -836,6 +840,21 @@ export function EmptyState({
 }
 
 /* ---- Notice ---------------------------------------------------------------------------- */
+/** "What the server said": the machine's own words and code, closed until pressed. `Notice` draws
+ *  it for its `code` and `detail`. A notice whose failure belongs to one line of its body draws it
+ *  in that line. */
+export function ServerSaid({ code, detail }: { readonly code?: string; readonly detail?: ReactNode }) {
+  return code || detail ? (
+    <details className="bn-notice-said">
+      <summary>What the server said</summary>
+      <div className="bn-notice-said-body">
+        {detail ? <div>{detail}</div> : null}
+        {code ? <code className="bn-notice-code">{code}</code> : null}
+      </div>
+    </details>
+  ) : null
+}
+
 /** A refusal, a warning, a standing condition. The sentence is the person's; the machine's own
  *  words — the `code`, and any server text with a path or a command in it (`detail`) — sit
  *  behind "What the server said", closed by default (D269, amends D196). They are
@@ -866,7 +885,6 @@ export function Notice({
   /* A read the app dropped itself (`describeFailure`'s `aborted`) has nothing to say: no Notice, for any caller. */
   if (code === 'aborted') return null
   const icon: IconName = tone === 'danger' ? 'alert' : tone === 'warn' ? 'alert' : tone === 'ok' ? 'check' : 'info'
-  const said = code || detail
   return (
     <div
       className={['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact ? 'bn-notice-compact' : '', className ?? ''].filter(Boolean).join(' ')}
@@ -877,15 +895,7 @@ export function Notice({
         {title ? <div className="bn-notice-title">{title}</div> : null}
         {children ? <div className="bn-notice-body">{children}</div> : null}
       </div>
-      {said ? (
-        <details className="bn-notice-said">
-          <summary>What the server said</summary>
-          <div className="bn-notice-said-body">
-            {detail ? <div>{detail}</div> : null}
-            {code ? <code className="bn-notice-code">{code}</code> : null}
-          </div>
-        </details>
-      ) : null}
+      <ServerSaid code={code} detail={detail} />
       {action ? <div className="bn-notice-action">{action}</div> : null}
     </div>
   )
@@ -933,6 +943,7 @@ export function Retry({
   busy,
   disabled,
   retryLabel = 'Try again',
+  retryTabIndex,
   compact,
   className,
 }: {
@@ -945,6 +956,8 @@ export function Retry({
   /** The press is off without being busy: something else holds it, and says why. */
   readonly disabled?: boolean
   readonly retryLabel?: string
+  /** `-1` where the surface takes no tab stop (the history card a price field opened). */
+  readonly retryTabIndex?: number
   readonly compact?: boolean
   readonly className?: string
 }) {
@@ -957,7 +970,7 @@ export function Retry({
       compact={compact}
       className={['bn-retry', className].filter(Boolean).join(' ')}
       action={
-        <Button size="sm" icon="refresh" busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        <Button size="sm" icon="refresh" tabIndex={retryTabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
           {retryLabel}
         </Button>
       }
@@ -978,6 +991,7 @@ export function FailureNotice({
   busy,
   compact,
   retryLabel,
+  retryTabIndex,
   className,
 }: {
   readonly failure: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' }
@@ -986,14 +1000,27 @@ export function FailureNotice({
   readonly busy?: boolean
   readonly compact?: boolean
   readonly retryLabel?: string
+  readonly retryTabIndex?: number
   readonly className?: string
 }) {
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} className={className} />
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className} />
     )
   }
   return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className} />
+}
+
+/** A part that could not be read, said in one line with its press, where a notice would move what is under it. */
+export function UnreadLine({ words, onRetry, busy, tabIndex }: { readonly words?: ReactNode; readonly onRetry: () => void; readonly busy?: boolean; readonly tabIndex?: number }) {
+  return (
+    <span className="bn-unread" role="status">
+      {words === undefined ? null : <span className="bn-unread-words">{words}</span>}{' '}
+      <button type="button" className="bn-filtercount-clear" tabIndex={tabIndex} data-busy={busy ? 'true' : undefined} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        Try Again
+      </button>
+    </span>
+  )
 }
 
 /* ---- Reload ---------------------------------------------------------------------------------- */
@@ -1582,7 +1609,7 @@ export function applyTheme(theme: Theme): void {
    is how a new screen inherits every other screen's frame (D272). */
 export { Page, PageRouteContext, usePageRoute, Verdict, Toolbar, StatusSlot, Loading, Skeleton, SkeletonText, Section } from './Page'
 export type { PageProps, PageRoute } from './Page'
-export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
+export { Sheet, Modal, Popover, ConfirmSheet, SheetHost, useFocusTrap, useReturnFocus, useOverlayLayer, overlayOpen, layersFull, useInOverlay, listenScreenKeys, useScreenKeys, type OwnLayer, type ScreenKeyRules } from './overlay'
 export type { OverlayLayerOptions } from './overlay'
 
 /* ---- the data primitives and the sheet registry (kit-data) ---------------------------------

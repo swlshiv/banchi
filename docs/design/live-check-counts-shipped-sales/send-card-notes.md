@@ -20,11 +20,11 @@ measured moves: the Send button, Prices as of, and the press beside Send.
 ## Choices
 
 1. **Shipped copies: the receipt turns green and says what is left to do.** `#s=a`. The check counts
-   them as sold, so nothing is missing: "Your last send is live." and Send is open. The line under
-   the found count reads "3 copies were sold and shipped, and are not marked pulled here."
-   Gain: no press offers a sold card back. Loss: a green notice carries a task. Pick: green,
-   because the send is whole. When other copies are really missing, the same line sits in the amber
-   receipt beside "Take N Copies Back".
+   them as sold, so nothing is missing: "Your last send is live." and Send is open. One line under
+   the card's receipts reads "3 copies were sold and shipped, and are not marked pulled here."
+   Gain: no press offers a sold card back. Loss: the line does not say which send. Pick: a green
+   receipt, because the send is whole. The mockup draws the line inside the receipt. The card draws
+   it under the receipts, once.
 2. **The sentence says "copies", not "of these".** The sold copies can be ones that were live before
    the send, so "3 of these" can be false. The words "marked pulled" are the lane brief's. Orders
    names the same act "Mark Sold". Gain: the sentence is true in every case. Loss: two words for one
@@ -38,7 +38,7 @@ measured moves: the Send button, Prices as of, and the press beside Send.
    and chevron. Gain: opening it adds no height, no change to Orders. Loss: each order is a separate visit, because Orders has no address for a
    set of orders. Pick: this.
 4. **A copy that waits on orders says why.** `#s=b`. "Your orders have not all been fetched since
-   this check, so a missing copy may have sold." "All" keeps it true after a narrowed fetch. No time
+   TCGplayer was last read, so a missing copy may have sold." "All" keeps it true after a narrowed fetch. No time
    is printed, because there may be no last sync.
    No count is printed, because the reply says only that copies wait. The words "held" and "held
    back" are not used here: this card already gives each of them another meaning. Pick: this.
@@ -55,19 +55,19 @@ measured moves: the Send button, Prices as of, and the press beside Send.
    An unread order: "1 order could not be read, so a missing copy may have sold." More orders
    remain: "Press Fetch Orders again." No answer or a server fault: "Banchi could not finish
    fetching your orders. Press Fetch Orders again.", with
-   the server text behind "What the server said". An expired TCGplayer sign-in uses the card's own
-   `SignInNotice`, as a send does. Pick: this.
-7. **Both at once: one amber notice, two lines, one press first.** `#s=c`. Fetch Orders comes first,
+   the server text behind "What the server said", in the same line. A missing or refused seller key,
+   or no usable saved sign-in, says what to fix, since another press cannot. An expired TCGplayer
+   sign-in uses the card's own `SignInNotice`, as a send does. Pick: this.
+7. **Both at once: one amber notice and the line under it, one press first.** `#s=c`. Fetch Orders comes first,
    because it can change both figures. Each card is in one line only: a card whose whole gap is
    shipped copies is not in the missing list. Pick: this.
-8. **Nothing moves, because the boxes are there first.** A waiting or checked receipt keeps one line
-   for the orders sentence. A short receipt keeps two. The hidden line holds its own words and
-   button, so no pixel height is typed (the `.send-owed-cell` pattern). "Fetch Orders" and "Take N Copies Back"
-   each keep a held box, since a receipt can offer both. Gain: the state appears, changes and clears with 0px of movement, as the captions
-   measure. Loss: a receipt with nothing to add stands taller than today. By the CSS, a live one
-   gains 32px and a short one 56px with a mouse, and 44px and 68px on a touch screen (unmeasured).
-   A settled receipt shows blank room until the screen is left. Pick: keep the room. The lane
-   brief rules that nothing moves, and `ux-answer-at-press` puts the answer where the press was.
+8. **Nothing moves, because the boxes are there first.** A receipt that waits on orders, or was
+   fetched for, keeps one line for the orders sentence. The card keeps the shipped-copies line while
+   a fetch can still answer with such copies. The hidden line holds its own words and button, so no
+   pixel height is typed (the `.send-owed-cell` pattern). "Fetch Orders" and "Take N Copies Back"
+   each keep a held box, since a receipt can offer both, and the take box is as wide as all of the
+   receipt's copies. A receipt with nothing to say holds no room. `ux-answer-at-press` puts the
+   answer where the press was.
 9. **An older receipt that waits says it is older.** `#s=b-older`. The red cases keep it drawn
    behind a newer send. Its title is "An earlier send is not all there yet.", because "Your last
    send" would be false there. It has no "Send Anyway", because it does not lock Send. Gain: two
@@ -77,11 +77,10 @@ measured moves: the Send button, Prices as of, and the press beside Send.
 10. **One move remains, and it is today's.** A receipt that arrives where no receipt was, and a
    waiting receipt that turns short with its card list, grow as they do now, under the Send button.
    The Send button holds (`app/tests/pricing.spec.ts` pins that). Pick: leave it.
-11. **One line for the sends that are not drawn.** An earlier receipt is drawn only when it offers a
-   press. The shipped copies of every receipt the card does not draw are one line under it, with one
-   "Show N Orders" list, one row per order. Gain: the bar stays compact and the worklist stays in
-   view. Loss: the line does not say which send. Pick: this. The mockup shows one receipt and not
-   this line.
+11. **One line for every send.** An earlier receipt is drawn only when it offers a press. The shipped
+   copies of every receipt are one line under the card, with one total and one "Show N Orders" list,
+   one row per order. Gain: one figure, the bar stays compact and the worklist stays in view. Loss:
+   the line does not say which send. Pick: this.
 
 ## For the builder
 

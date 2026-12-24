@@ -13,6 +13,7 @@ import io
 import json
 import os
 import socket
+import sqlite3
 import tempfile
 import threading
 import urllib.error
@@ -24,8 +25,9 @@ from pathlib import Path
 from unittest import mock
 from typing import List, Optional
 from harness.tests import Checks
-from server import capture_server, ports
-from store import photos
+from pipeline import corpus
+from server import capture_server, pipeline_routes, ports
+from store import files, photos
 from store.session import Store
 from harness.tests.t7.common import (
     cid_at,
@@ -1349,7 +1351,101 @@ def check_bind_hung_reverse_lookup_still_listens(checks: Checks) -> None:
             worker.join(10)
 
 
+def check_a_full_disk_is_named(checks: Checks) -> None:
+    """A write that meets a full disk says so, over a real socket through `_dispatch`.
+
+    It does not promise that nothing was saved: an act that writes several files can be half done.
+    """
+    checks.note("")
+    checks.note("FULL DISK — the refusal names it")
+
+    with isolated_home(), allowed_origins_env(None):
+        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+        port = httpd.server_address[1]
+        thread = _spawn_server(httpd)
+
+        def answer(fault):
+            with mock.patch.object(capture_server, "do_capture", side_effect=fault):
+                status, body, _ = request(port, "POST", "/capture", payload=capture_payload(3))
+            return status, error_code(body), (json.loads(body)["error"].get("message") or "")
+
+        try:
+            for name, fault in (
+                ("a file write", OSError(errno.ENOSPC, "No space left on device")),
+                ("a store write", sqlite3.OperationalError("database or disk is full")),
+            ):
+                status, code, message = answer(fault)
+                low = message.lower()
+                checks.ok(status >= 500, f"{name} on a full disk: a server failure", str(status))
+                checks.ok("disk is full" in low, f"{name}: says the disk is full", message)
+                checks.ok("free" in low and "space" in low, f"{name}: says to free space", message)
+                checks.ok("check" in low and "try again" in low, f"{name}: says to check, then try again", message)
+                checks.ok(
+                    "nothing was" not in low and "nothing has been" not in low,
+                    f"{name}: does not promise that nothing was saved",
+                    message,
+                )
+                checks.ok("restart" not in low, f"{name}: does not send him to restart the app", message)
+
+            for name, fault in (
+                ("another file error", OSError(errno.EACCES, "Permission denied")),
+                ("another store error", sqlite3.OperationalError("database is locked")),
+            ):
+                status, code, message = answer(fault)
+                checks.equal((status, code), (500, "server_error"), f"{name} keeps the general answer")
+                checks.ok("disk is full" not in message.lower(), f"{name} is not called a full disk", message)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+
+
+def check_damaged_file_messages_name_the_restore(checks: Checks) -> None:
+    """Every message that says to restore a damaged file from a backup names `make restore` and says
+    what goes back with it. One that offers the default price settings says what they drop."""
+    checks.note("")
+    checks.note("DAMAGED FILE — the message names the restore command")
+
+    with isolated_home():
+        folder = files.inventory_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+
+        def said(data: bytes, name: str, read) -> str:
+            path = folder / name
+            path.write_bytes(data)
+            try:
+                read(path)
+            except Exception as refused:  # noqa: BLE001 - the class differs per door; the words are the claim
+                return str(refused)
+            finally:
+                path.unlink(missing_ok=True)
+            return ""
+
+        for label, message in (
+            ("a damaged JSON file", said(b"{", "any.json", files.read_json)),
+            ("a damaged line", said(b"{}\n{\n", "any.jsonl", files.read_jsonl)),
+            ("a damaged prices.json", said(b"{", corpus.FILENAME, corpus.Corpus.read)),
+            ("a prices.json that holds no settings", said(b"[]", corpus.FILENAME, corpus.Corpus.read)),
+            (
+                "Clear Prices over unreadable prices",
+                said(b"\xff\xfe", corpus.FILENAME, lambda _: pipeline_routes.do_pricing_clear({})),
+            ),
+        ):
+            checks.ok("make restore" in message, f"{label}: the message names make restore", message)
+            checks.ok(
+                "the whole store goes back to that backup" in message and "newer store is kept aside" in message,
+                f"{label}: the message says the whole store goes back and the newer one is kept", message,
+            )
+            if "prices defaults" in message:
+                checks.ok(
+                    "drops every typed price and releases every card you keep off TCGplayer" in message,
+                    f"{label}: the message says what the defaults drop", message,
+                )
+
+
 CHECKS = (
+    check_a_full_disk_is_named,
+    check_damaged_file_messages_name_the_restore,
     check_concurrency,
     check_origin_gate,
     check_photo_cache,

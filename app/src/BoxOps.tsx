@@ -35,7 +35,7 @@ import {
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
-import { readingAgo, readingBound } from './cardState'
+import { figureWrittenAt, readingAgo, readingBound } from './cardState'
 import {
   Button, CardPicker, type PickOption, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
@@ -1524,7 +1524,7 @@ function ReleaseListings({
           )}
         </Notice>
         {receipt.listings.map((row) => (
-          <ListingLine key={row.sku} row={row} at={listings[row.sku]?.live_as_of} boxes={boxes} />
+          <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
         ))}
       </div>
     )
@@ -1559,7 +1559,11 @@ function ReleaseListings({
           {plan === null ? null : (
             <>
               <Notice tone={plan.frees_box ? 'info' : 'warn'}>
-                Each SKU gives up at most the copies this box holds.{' '}
+                Each SKU gives up only what other boxes cannot cover.{' '}
+                {/* A SKU gives up more than this box holds only where a copy elsewhere is closed on Review. */}
+                {plan.listings.some((row) => Object.values(row.releases).reduce<number>((sum, n) => sum + (n ?? 0), 0) > row.copies_here)
+                  ? 'A copy closed on Review covers no listing. '
+                  : null}
                 {plan.frees_box ? (
                   <>This releases {record.name ?? UNNAMED_BOX} completely.</>
                 ) : (
@@ -1575,7 +1579,7 @@ function ReleaseListings({
               </Notice>
               <div className="boxops-lines">
                 {plan.listings.map((row) => (
-                  <ListingLine key={row.sku} row={row} at={listings[row.sku]?.live_as_of} boxes={boxes} />
+                  <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
                 ))}
               </div>
             </>

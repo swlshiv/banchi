@@ -80,10 +80,10 @@ export type SearchState = {
   failure: Failure | null
 }
 
-export function useSearch(options: { debounceMs?: number } = {}): SearchState {
-  const { debounceMs = SEARCH_DEBOUNCE_MS } = options
+export function useSearch(options: { debounceMs?: number; initialQuery?: string } = {}): SearchState {
+  const { debounceMs = SEARCH_DEBOUNCE_MS, initialQuery = '' } = options
 
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [results, setResults] = useState<SearchResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)

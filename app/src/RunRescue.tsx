@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, rescueRun, type Failure, failureTone } from './server'
+import { describeFailure, noAnswerFailure, rescueRun, unconfirmedWrite, type Failure, failureTone } from './server'
 import type { RescueResult } from './types'
 import { Button, Notice, Sheet, Stat } from './kit'
 import { boxTitle } from './kit/data'
@@ -53,8 +53,16 @@ export function RunRescue({
   const [result, setResult] = useState<RescueResult | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
 
+  /* ONE WRITE AT A TIME. `busy` on the button stops the pointer alone, so a second Enter still
+     reaches it. This ref refuses that press, and the button keeps the focus. */
+  const writing = useRef(false)
+
   const send = useCallback(
     async (write: boolean) => {
+      if (write) {
+        if (writing.current) return
+        writing.current = true
+      }
       setBusy(true)
       setFailure(null)
       try {
@@ -68,8 +76,16 @@ export function RunRescue({
           })
         }
       } catch (err) {
-        setFailure(describeFailure(err))
+        /* A write with no answer may have landed. A later press finds a run that was written, and writes no second one. */
+        setFailure(
+          write
+            ? noAnswerFailure(err, () =>
+                unconfirmedWrite('rebind', 'Press Rebind these cards again. If the rebind went through, that press says Already rebound.'),
+              )
+            : describeFailure(err),
+        )
       } finally {
+        if (write) writing.current = false
         setBusy(false)
       }
     },
@@ -126,7 +142,12 @@ export function RunRescue({
           )}
 
           {failure === null ? null : (
-            <Notice tone={failureTone(failure)} title="The rebind did not run, and nothing was written" code={failure.code}>
+            /* With no `result`, the request that failed is the check, which says nothing about an earlier rebind. */
+            <Notice
+              tone={failureTone(failure)}
+              title={failure.title ?? (result === null ? 'The check did not run' : 'The rebind did not run, and nothing was written')}
+              code={failure.code}
+            >
               {failure.message}
             </Notice>
           )}
