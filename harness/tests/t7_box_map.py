@@ -816,6 +816,27 @@ def check_undo_keeps_paid_answers(checks: Checks) -> None:
             "and nothing was undone: the four cards are still there",
         )
 
+    # ONE CARD'S MOVE UNDONE IS THE SAME ACT: it takes the card off its new key (D262).
+    with isolated_home():
+        _shelf()
+        cid = cid_at(1, 2)
+        capture_server.do_move_card(1, 2, {"cid": cid, "to_box": 2, **back_of(2)})
+        moved = next(k for k, c in Store().read().inventory.cards.items() if c.cid == cid and c.state != master.MOVED)
+        with Store().write() as snapshot:
+            snapshot.submissions.entries["r-one"] = claims.Submission(
+                receipt="r-one", pid=os.getpid(), started_at=master.now(),
+                keys=[moved], state=claims.STATE_LIVE,
+            )
+        refusal(
+            checks, lambda: capture_server.do_move_card(1, 2, {"undo": True, "cid": cid}),
+            "card_being_read",
+            "the undo of one card's move refuses while a paid reading holds that card",
+        )
+        checks.equal(
+            getattr(Store().read().inventory.cards.get(moved), "cid", None), cid,
+            "and the card stays where the paid answer will land",
+        )
+
 
 def check_front_of_box(checks: Checks) -> None:
     """R3 review, item 3: one rule for the front of a box, so a far-back placement reads.

@@ -48,6 +48,21 @@ function cardCount(n: number): string {
   return `${n} card${n === 1 ? '' : 's'}`
 }
 
+/** The held cards a bill may exist for. `mixed` says other held cards were never bought. */
+function billSentence(cards: number, mixed: boolean): string {
+  const one = cards === 1
+  const who = mixed ? cardCount(cards) : one ? 'It' : 'They'
+  return `${who} may have already been billed, and answers are kept for 29 days. Look in the Anthropic console before a release, because releasing ${one ? 'it' : 'them'} risks buying ${one ? 'that card' : 'those cards'} again.`
+}
+
+/** The held cards no send was taken for. */
+function freeSentence(cards: number, mixed: boolean): string {
+  const them = cards === 1 ? 'it' : 'them'
+  return mixed
+    ? `Nothing was bought for the other ${cardCount(cards)}, so releasing ${them} is safe.`
+    : `Nothing was bought for ${them}, so a release is safe.`
+}
+
 export function SubmissionClaims() {
   const [claims, setClaims] = useState<readonly SubmissionClaim[] | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -143,7 +158,7 @@ export function SubmissionClaims() {
             ? {
                 kind: 'receipt',
                 title: `Released ${cardCount(answer.cards)}`,
-                body: `${answer.run ?? answer.receipt} no longer holds them. Another send may buy them now.`,
+                body: `${answer.run ?? answer.receipt} no longer holds ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
                 icon: 'unlock',
               }
             : {
@@ -180,6 +195,12 @@ export function SubmissionClaims() {
      what the headline figure says. So the block leaves on the same poll that removes the row,
      away from the finger. */
   const staleDrawn = claims.filter((claim) => !claim.holder_alive)
+  /* The server says when nothing was bought. Without that word a bill may exist. */
+  const unbought = staleDrawn.filter((claim) => claim.nothing_bought === true)
+  const staleCards = staleDrawn.reduce((sum, claim) => sum + claim.cards, 0)
+  const unboughtCards = unbought.reduce((sum, claim) => sum + claim.cards, 0)
+  const boughtCards = staleCards - unboughtCards
+  const mixed = unboughtCards > 0 && boughtCards > 0
 
   return (
     <section className="claims bn-panel" aria-labelledby="claims-heading">
@@ -205,8 +226,10 @@ export function SubmissionClaims() {
           {staleDrawn.length === 1
             ? 'One of these sends is'
             : `${staleDrawn.length} of these sends are`}{' '}
-          no longer running but stay held — already been billed, answers keep 29 days. Watch
-          that run, or releasing it risks buying those cards again.
+          no longer running, and {staleDrawn.length === 1 ? 'its' : 'their'}{' '}
+          {staleCards === 1 ? 'card stays' : 'cards stay'} held.
+          {boughtCards > 0 ? ` ${billSentence(boughtCards, mixed)}` : null}
+          {unboughtCards > 0 ? ` ${freeSentence(unboughtCards, mixed)}` : null}
         </Notice>
       ) : null}
 
@@ -217,6 +240,8 @@ export function SubmissionClaims() {
               <span className="claims-who">{claim.run ?? 'Starting up'}</span>
               <span className="claims-meta">
                 {cardCount(claim.cards)} (started {started(claim.started_at)})
+                {/* With both kinds drawn, the row says which one the notice calls safe. */}
+                {mixed && !claim.holder_alive && claim.nothing_bought === true ? ', nothing bought' : null}
               </span>
               {/* Enough of the positions to recognise which selection this is — two or three
                   is what tells a double-click from a drawer you had forgotten about. */}
