@@ -44,6 +44,7 @@ import {
   undoRetire,
   undoSale,
   failureTone,
+  storeFaultSentence,
   SALE_BUILT_ON,
   cardAim,
   undoMove,
@@ -1692,6 +1693,7 @@ export function BoxBrowse({
         kind: 'refusal',
         tone: failureTone(oldList),
         title: 'Could not read your boxes.',
+        body: storeFaultSentence(oldList) ?? undefined,
         keep: true,
         extra: <OldBoxList onRetry={readBoxes} />,
       })
@@ -3002,7 +3004,7 @@ export function BoxBrowse({
       {failure === null ? null : (
         <Notice tone={failureTone(failure)} title={failure.message} code={failure.code}>
           <Button size="sm" icon="refresh" onClick={() => setReloads((n) => n + 1)}>
-            Try again
+            Try Again
           </Button>
         </Notice>
       )}
@@ -3011,7 +3013,7 @@ export function BoxBrowse({
       {buriedFailure === null || unread !== null ? null : (
         <Notice tone={failureTone(buriedFailure)} title={`The records from deleted boxes could not be read. ${buriedFailure.message}`} code={buriedFailure.code}>
           <Button size="sm" icon="refresh" onClick={retryBuried}>
-            Try again
+            Try Again
           </Button>
         </Notice>
       )}
@@ -3027,7 +3029,9 @@ export function BoxBrowse({
             retryLabel="Try Again"
             busy={boxesBusy}
             onRetry={() => setReloads((n) => n + 1)}
-          />
+          >
+            {storeFaultSentence(unread)}
+          </Retry>
         </div>
       ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape

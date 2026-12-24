@@ -101,7 +101,7 @@ repository states reached different ways, and one predicate covering both is wor
 for anything the supervisor imports. It is also in `SELF_FILES`, because a supervisor that had
 re-read `serve.py` but not the module it decides with would be running half of one version.
 
-- **`scripts/serve.py`'s four adoption moments** — spawn, reload, re-exec, build. D158 (refuse where the damage is) made these
+- **`scripts/serve.py`'s five adoption moments** — spawn, reload, re-exec, build, crash respawn. D158 (refuse where the damage is) made these
   refuse; they **sync first and refuse only if the sync declines**. The refusal is not weakened:
   every D158 arm is still green, because that fixture has no `origin` to sync to and the module
   answers `not-subject` for a clone with none.
@@ -109,7 +109,8 @@ re-read `serve.py` but not the module it decides with would be running half of o
   asked by the image already running, which is main's, so a branch still cannot ship the code
   that disables the guard against it. One attempt per distinct branch, memoised — this loop ticks
   once a second, and a sync retried every tick would run `git switch` at somebody's tree sixty
-  times a minute.
+  times a minute. While no server runs, the sync is tried again every `serve.SYNC_RETRY_SECONDS`
+  (5 minutes), and a success starts the server with what was owed.
 - **`scripts/worktree-guard.sh`**, the SessionStart hook, which said a hook moving the branch
   would be *"deciding for the operator, and `git switch` is theirs to type"*.
   **That is the ceiling the owner reopened**, and it is gone. The ahead/behind/dirty report under
