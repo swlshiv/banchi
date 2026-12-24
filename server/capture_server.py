@@ -4799,7 +4799,11 @@ def _above_a_capture(
     if departed:
         act = "retirement" if blocker.state == master.RETIRED else "sale"
         # A card Undo does not delete stands there too, so the way ends on the other route.
-        last = "remove this card from Manage box" if past else "press Undo again"
+        # Undo deletes the newest capture first, the card whose sale he has just undone too.
+        last = (
+            "delete this card on Inventory" if past
+            else "press Undo again. Each press deletes one card, the newest first and this one last"
+        )
         if moved or moves:
             # Undoing a sale or a retirement changes the box, so the move is undone first or never.
             way = (
@@ -4845,7 +4849,7 @@ def _not_newest(snapshot, store: Store, box: int, index: int, newest: int) -> Ba
         if why == "past":
             code, said = "capture_built_on", f"{fact} {way}"
         elif why == "departed":
-            said = f"{fact} {way} If not, this capture stays: retire this card if it is leaving the box."
+            said = f"{fact} {way} If it was no mistake, this capture stays: retire this card if it is leaving the box."
             data = _move_undo_aim(moves[0]) if moves else None
         else:
             said = f"{fact} This capture stays: retire this card if it is leaving the box."
@@ -5138,8 +5142,8 @@ def _blocked_remedy(
         return (
             "A sold or retired card above it keeps its place on record, so this card stays unless "
             "every such sale or retirement was a mistake. If so, press Undo Move first, because a "
-            "moved card above it keeps its old place too. Then undo each sale or retirement, and "
-            "delete this card again. Undo a sale or retirement first and the move can never be undone."
+            "moved card above it keeps its old place too. Then undo each sale or retirement on "
+            "Inventory, and try this again. Undo a sale or retirement first and the move can never be undone."
         ), _move_undo_aim(moves[0])
     if departed:
         return (
