@@ -1061,7 +1061,6 @@ def server_ask(command: str, cwd: str) -> str:
     for placed in shell_parse.read(command).placed:
         moved = _cd_operand(placed.stage.argv)
         if moved is not None:
-            here = _absolute(moved, here) if moved and here else ""
             continue
         words = _past_runners(placed.stage.argv)
         if not words or os.path.basename(words[0]) not in _MAKES:
