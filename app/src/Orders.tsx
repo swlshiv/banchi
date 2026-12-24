@@ -4710,7 +4710,7 @@ function figuresOf(
   for (const order of group.open) {
     for (const line of answers.get(order.key)?.lines ?? []) short += line.outstanding
   }
-  const sold = soldCopiesOf(group.orders)
+  const sold = group.orders.reduce((sum, order) => sum + order.recorded, 0)
   /* Only beside an open order: a buyer walked for shipped orders alone says no to-pick count. */
   const walkable = walkableOf(group)
   const mixed = group.open.length > 0 && walkable.some((order) => !order.open)

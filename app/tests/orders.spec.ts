@@ -6124,7 +6124,10 @@ for (const { title, besideCanceled, reason, lines } of STOOD_CASES) {
       await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
     }
     if (pulled.length === 0) return
-    await openManage(page)
+    await openManage(page, 'overview')
+    const picked = page.locator('.orders-manage-sheet .bn-set-census-cell', { hasText: 'Picked' }).locator('dd')
+    await expect.soft(picked, 'Picked counts the copies that still ship, and no copy of an order stood down').toHaveText(ships ? '2' : '0')
+    await page.locator('.orders-manage-sheet .bn-set-op').first().click()
     const opened = page.locator('.orders-manage-sheet .orders-order')
     await expect(opened.locator('.orders-order-stood'), 'the order says why it was stood down').toHaveText('Stood down, cancelled or refunded')
     if (ships) {
