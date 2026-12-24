@@ -603,7 +603,7 @@ function InventoryWalk({
       })
       .catch((err: unknown) => {
         const why = describeFailure(err)
-        if (live && why.code !== 'aborted') settle(NOBODY, why)
+        if (live && why.code !== 'aborted') settle(claimsDrawn.current ?? NOBODY, why)
       })
     return () => {
       live = false
