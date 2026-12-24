@@ -158,7 +158,7 @@ jobs:
               exit 1
             fi
           done
-          args=("${files[@]}" --workers=2)
+          args=("${files[@]}" --workers=2 --repeat-each=5)
           if [ -n "$GREP" ]; then args+=("--grep=$GREP"); fi
           npm --prefix app run design-check -- "${args[@]}"
 
