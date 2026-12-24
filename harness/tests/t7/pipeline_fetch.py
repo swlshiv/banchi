@@ -48,6 +48,7 @@ from harness.tests.t7.common import (
     SEAM_SKUS,
     _spawn_server,
     attempt,
+    cid_at,
     error_code,
     fresh_hosts,
     identifications_for,
@@ -3402,6 +3403,9 @@ def check_scope_preview_reads_identifications_once(checks: Checks) -> None:
 
     `games` is asserted non-empty: with no game to ask for, `_scope_for_run` is never entered and
     the count is one for the wrong reason.
+
+    A CARD WHOSE GAME CHANGED AFTER ITS READ is not in the fetch, unless no other card is left:
+    then its new game's export lets the join file it in Review.
     """
     checks.note("")
     checks.note("SCOPE PREVIEW — the identifications are read once")
@@ -3425,6 +3429,20 @@ def check_scope_preview_reads_identifications_once(checks: Checks) -> None:
         len(reads), 1,
         f"one scope preview reads the run's identifications once, not once per counter: {reads}",
     )
+
+    with isolated_home():
+        run, _ = seam_run(checks, [(1, 1, "Dunsparce", "120", None), (1, 2, "Articuno", "161", None)], join=False)
+        payload = run.read_identifications()
+        for record in payload["cards"].values():
+            record.update(game="pokemon", cid=cid_at(1, record["index"]))
+        run.write_identifications(payload)
+        for index, label, want in (
+            (2, "one card of two changed game: only the unchanged card is asked for", [("pokemon", 1)]),
+            (1, "every card changed game: the new game is asked for", [("riftbound", 2)]),
+        ):
+            capture_server.do_put_card(1, index, {"game": "riftbound", "cid": cid_at(1, index)})
+            answer = pipeline_routes.do_pipeline_scope(run.name, {})
+            checks.equal([(g["game"], g["cards"]) for g in answer["games"]], want, label)
 
 
 @contextmanager
