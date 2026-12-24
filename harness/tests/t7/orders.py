@@ -5200,6 +5200,37 @@ def check_inventory_copies_route(checks: Checks) -> None:
             "an unrecognised field is refused by name",
         )
 
+        # --------------------------------------------------------------- `captures`
+        #
+        # The sold copies pulled for an order that is not going out are named by capture id,
+        # so they can be put back. `b1c2` is the sold copy above, `b2c1` a sold copy of the
+        # SKU not asked for, and `b3c1` a retired copy of the one that is.
+        capture_server.do_mark_sold(2, 1, {"cid": cid_at(2, 1)})
+        capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "damaged"})
+        for captures, want, why in (
+            (["b1c2"], ["1/1", "1/2"], "a sold copy named by its capture id is answered"),
+            (["nobody"], ["1/1"], "a sold copy the request does not name stays out"),
+            (["b2c1"], ["1/1"], "a named sold copy of a SKU not asked for stays out"),
+            (["b3c1"], ["1/1"], "a named retired copy stays out: only a sold one is put back"),
+        ):
+            named = answers(
+                checks,
+                lambda captures=captures: capture_server.do_inventory_copies(
+                    {"skus": ["9191486"], "captures": captures}
+                ),
+                f"POST /inventory/copies with captures {captures} answers",
+            )
+            checks.equal(sorted((named or {}).get("cards", {})), want, why)
+        for bad in ("b1c2", [1]):
+            refusal(
+                checks,
+                lambda bad=bad: capture_server.do_inventory_copies(
+                    {"skus": ["9191486"], "captures": bad}
+                ),
+                "captures_invalid",
+                f"captures sent as {bad!r} is refused rather than read as no captures",
+            )
+
 
 ORDER_PORTAL_COOKIE = "TCGAuthTicket_Production=t7-fetch-not-a-session; other=1"
 

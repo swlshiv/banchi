@@ -588,10 +588,13 @@ async function open(
      fallback header it draws before this read answers. Empty by default, matching every case
      that never asks. */
   await page.route(/\/inventory\/copies$/, async (route) => {
+    /* As the server does: a sold card is answered only when the body's `captures` names it. */
+    const named = (route.request().postDataJSON() as { captures?: string[] }).captures ?? []
+    const cards = Object.entries(options.inventoryCards ?? {}).filter(([, card]) => card.state !== 'sold' || named.includes(card.capture_id ?? ''))
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ cards: options.inventoryCards ?? {}, listings: options.inventoryListings ?? {} }),
+      body: JSON.stringify({ cards: Object.fromEntries(cards), listings: options.inventoryListings ?? {} }),
     })
   })
 
@@ -5919,14 +5922,18 @@ test('the pick header draws the catalogue rarity once, once the copy has been re
 })
 
 /* A canceled order owes nothing: Manage says Canceled and asks for no sale, and a copy already pulled for it is still named. */
-for (const pulled of [0, 1]) {
-  const title =
-    pulled === 0
-      ? 'a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"'
-      : 'a canceled order with a pulled copy still names that copy, and names none to mark sold'
+const CANCELED_CASES = [
+  { title: 'a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"', pulled: 0, byHand: 0, builtOn: false },
+  { title: 'a canceled order with a pulled copy still names that copy, and names none to mark sold', pulled: 1, byHand: 0, builtOn: false },
+  { title: 'a canceled order with a hand-filled copy reads "Closed by Hand", never "Already Sold"', pulled: 0, byHand: 1, builtOn: false },
+  { title: 'Put Back refused as built on asks whether the card is here, and only that press says it is', pulled: 1, byHand: 0, builtOn: true },
+]
+for (const { title, pulled, byHand, builtOn } of CANCELED_CASES) {
   test(title, async ({ page }) => {
     test.slow() // each soft assert waits out its own timeout on a red run
-    const wanted = pulled + 1
+    const recorded = pulled + byHand
+    const wanted = recorded + 1
+    const said = byHand > 0 ? 'Closed by Hand' : 'Already Sold'
     const canceled = order({
       key: `TCGplayer:${OTHER_ORDER}`,
       number: OTHER_ORDER,
@@ -5935,9 +5942,9 @@ for (const pulled of [0, 1]) {
       open: false,
       terminal: true,
       wanted,
-      recorded: pulled,
+      recorded,
       lines: [{ ...line().line, quantity: wanted }],
-      progress: [{ ...order().progress[0]!, wanted, recorded: pulled, outstanding: wanted - pulled, copies: pulled === 0 ? [] : ['cap-a'] }],
+      progress: [{ ...order().progress[0]!, wanted, recorded, by_hand: byHand, outstanding: wanted - recorded, copies: pulled === 0 ? [] : ['cap-a'] }],
     })
     await open(page, {
       orders: payloadOf([order(), canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
@@ -5950,7 +5957,7 @@ for (const pulled of [0, 1]) {
 
     const done = page.locator('.orders-walk-done')
     await expect(done.locator('p'), 'the walk head says canceled, and how many were sold').toHaveText(
-      pulled === 0 ? 'Order Canceled' : 'Order Canceled, 1 Already Sold',
+      recorded === 0 ? 'Order Canceled' : `Order Canceled, 1 ${said}`,
     )
     await expect.soft(done.locator('.bn-icon'), 'a canceled order wears no tick').toHaveCount(0)
     await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
@@ -5963,7 +5970,7 @@ for (const pulled of [0, 1]) {
     const opened = page.locator('.orders-manage-sheet .orders-order')
     await expect(opened.locator('.orders-order-side').getByText('Canceled', { exact: true }), 'the opened order says Canceled').toBeVisible()
     await expect(opened, 'no copy is named to mark sold').not.toContainText(/not marked sold|remaining/)
-    await expect(opened.locator('.orders-order-figure'), 'the head names only what was pulled').toHaveText(pulled === 0 ? [] : ['1 already sold'])
+    await expect(opened.locator('.orders-order-figure'), 'the head names only what was recorded, and how').toHaveText(recorded === 0 ? [] : [`1 ${said.toLowerCase()}`])
     await expect.soft(opened.getByRole('progressbar'), 'a canceled order draws no bar toward a count it will never reach').toHaveCount(0)
     const putBack = /put[^.]{0,40}back|still (here|in)/i
     if (pulled === 0) {
@@ -5972,19 +5979,37 @@ for (const pulled of [0, 1]) {
     } else {
       await expect.soft(opened, 'the pulled card is named').toContainText('Volcanion')
       await expect.soft(opened, 'the pulled card is listed to put back').toContainText(putBack)
-      /* The press may reverse the pull (`/orders/pull` with `undo`) or say the card is still here (`/sold`). */
+      /* The first press is the plain reversal of the pull (`/orders/pull` with `undo`). Only the press that follows a
+         refusal says the card is still here (`/sold` with `still_here`). */
       const reversed: string[] = []
       await page.route(/\/orders\/pull$|\/inventory\/3\/21\/sold$/, async (route) => {
         const body = route.request().postDataJSON() as { undo?: boolean; still_here?: boolean; cid?: string; targets?: { box: number; index: number; cid: string }[] }
         const path = new URL(route.request().url()).pathname
-        if (path.endsWith('/sold')) reversed.push(body.still_here === true ? `3/21 ${body.cid}` : `not a still-here write to ${path}`)
-        else reversed.push(body.undo === true ? (body.targets ?? []).map((at) => `${at.box}/${at.index} ${at.cid}`).join(',') : `not an undo sent to ${path}`)
+        const pull = path.endsWith('/pull')
+        if (!pull) reversed.push(body.still_here === true ? `still-here 3/21 ${body.cid}` : `not a still-here write to ${path}`)
+        else reversed.push(body.undo === true ? `undo ${(body.targets ?? []).map((at) => `${at.box}/${at.index} ${at.cid}`).join(',')}` : `not an undo sent to ${path}`)
+        if (pull && builtOn) {
+          await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'sale_built_on', message: 'This order was shipped.' } }) })
+          return
+        }
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ undone: true, sales: [], places: [], refreshed: [] }) })
       })
       const press = opened.getByRole('button', { name: putBack })
-      await expect(press, 'there is a press that puts the pulled card back').toBeEnabled()
+      await expect(press, 'there is a press that puts the pulled card back: the store read names its capture').toBeEnabled()
       await press.click()
-      await expect.poll(() => reversed, { message: 'the press reverses the sale of that one copy' }).toEqual(['3/21 cap-a'])
+      await expect.poll(() => reversed, { message: 'the first press reverses the pull of that one copy, and nothing else' }).toEqual(['undo 3/21 cap-a'])
+      const stillHere = opened.getByRole('button', { name: /^This Card Is Still Here/ })
+      if (!builtOn) {
+        await expect(page.getByText('Card put back'), 'the receipt says the card went back').toBeVisible()
+        await expect(stillHere, 'a plain reversal asks nothing').toHaveCount(0)
+        return
+      }
+      await expect(stillHere, 'the refused row asks whether the card is here').toBeEnabled()
+      await expect(opened, 'the row says why it asks').toContainText('may have left already')
+      await expect(opened, 'the list asks for only the cards that are still here').toContainText('each card that is still here')
+      expect(reversed, 'nothing says the card is here before that press').toEqual(['undo 3/21 cap-a'])
+      await stillHere.click()
+      await expect.poll(() => reversed, { message: 'the second press says the card is still here' }).toEqual(['undo 3/21 cap-a', 'still-here 3/21 cap-a'])
     }
   })
 }
@@ -6005,17 +6030,23 @@ test('a buyer whose two orders were both canceled reads "Orders Canceled", never
   await expect(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
 })
 
-for (const besideCanceled of [false, true]) {
-  const title = besideCanceled
-    ? 'a canceled order with a pulled copy beside a stood-down one never reads "All 1 Sold", and offers no Shipping'
-    : 'a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"'
+const STOOD_CASES = [
+  { title: 'a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"', besideCanceled: false, pulled: 0 },
+  { title: 'a canceled order with a pulled copy beside a stood-down one never reads "All 1 Sold", and offers no Shipping', besideCanceled: true, pulled: 0 },
+  { title: 'a stood-down order with a pulled copy reads "Not Shipping", offers no Shipping, and lists the card to put back', besideCanceled: false, pulled: 1 },
+]
+for (const { title, besideCanceled, pulled } of STOOD_CASES) {
   test(title, async ({ page }) => {
     /* Several soft asserts each wait out their own timeout on a red run. */
     test.slow()
     /* A stand-down writes the line's `closed_reason`, not the feed's status: the feed still says
        Ready to ship, and `open` and `terminal` stay false. The done line must read the operator's close. */
-    const stood = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, open: false, terminal: false, recorded: 0 })
-    stood.progress = [{ ...stood.progress[0]!, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' }]
+    /* A stand-down closes a line that still owes a copy, so the pulled line wants two and holds one. */
+    const wanted = pulled + 1
+    const stood = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, open: false, terminal: false, wanted, recorded: pulled, lines: [{ ...line().line, quantity: wanted }] })
+    stood.progress = [
+      { ...stood.progress[0]!, wanted, recorded: pulled, outstanding: 1, copies: pulled === 0 ? [] : ['cap-a'], closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' },
+    ]
     const number = 'C52B1D8E-0002B3-00422'
     const canceled = order({
       buyer: 'Grace Hopper',
@@ -6032,13 +6063,16 @@ for (const besideCanceled of [false, true]) {
         besideCanceled ? [order(), stood, canceled] : [order(), stood],
         [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
       ),
+      inventoryCards: pulled === 0 ? {} : { '3/21': inventoryCard({ photo: null, state: 'sold', capture_id: 'cap-a', cid: 'cap-a', name: 'Volcanion' }) },
     })
     await pickFacet(page, 'Show', /^Open/)
     await pickFacet(page, 'Show', /^Done/)
     await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
 
     const done = page.locator('.orders-walk-done')
-    if (besideCanceled) {
+    if (pulled > 0) {
+      await expect.soft(done.locator('p'), 'the pulled copy is named apart, not counted as a sale to ship').toHaveText('Not Shipping, 1 Already Sold')
+    } else if (besideCanceled) {
       await expect.soft(done, 'the canceled order and its sold copy are named').toContainText(/cancel/i)
       await expect.soft(done, 'the canceled copy is not counted as a sale to ship').not.toContainText(/all 1 sold/i)
     } else {
@@ -6058,6 +6092,11 @@ for (const besideCanceled of [false, true]) {
     expect.soft(grounds.own, 'a buyer with nothing to ship stands on a plain ground').not.toBe(grounds.ok)
     await expect.soft(done.locator('.bn-icon'), 'nothing was sold to ship, so no tick').toHaveCount(0)
     await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
+    if (pulled === 0) return
+    await openManage(page)
+    const opened = page.locator('.orders-manage-sheet .orders-order')
+    await expect(opened, 'the list says why the card goes back').toContainText('Stood down as not shipping. Put each card')
+    await expect(opened.getByRole('button', { name: 'Put Back: Volcanion' }), 'the pulled card can be put back').toBeEnabled()
   })
 }
 
