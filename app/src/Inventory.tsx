@@ -35,6 +35,7 @@ import {
   ALREADY_SOLD,
   gotNoAnswer,
   sectionGoneLine,
+  storeFaultSentence,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
@@ -55,7 +56,7 @@ import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
 import { sayPlace } from './position'
-import { figureWrittenAt, RETIRE_REASONS, reasonWord } from './cardState'
+import { figureWrittenAt, isGone, RETIRE_REASONS, reasonWord } from './cardState'
 import { useSearch } from './useSearch'
 import { holdUnload } from './useLeaveWarning'
 import { useChangedElsewhere } from './changedElsewhere'
@@ -167,20 +168,10 @@ const NOBODY: ReadonlyMap<string, CopyClaim> = new Map()
    its presses act on that screen's receipts and walk, so it goes with the screen. */
 const placeToasts = new Map<number, { readonly key: string; readonly cid: string; readonly here: boolean }>()
 
-/* The three states `store/master.py:TERMINAL_STATES` names — gone from the box, permanently.
-   `moved` is one of them and is not a retire reason: the card is fully sellable at a new key.
-
-   TAKES A NULLABLE STATE because a record may carry none, and an unknown state is not a
-   departure. */
-const GONE: ReadonlySet<string> = new Set(['sold', 'retired', 'moved'])
-function gone(state: string | null): boolean {
-  return state !== null && GONE.has(state)
-}
-
 /* A MOVE THE SERVER REFUSED, AS THE DIALOG SAYS IT. `final` is one every further press gets, `pick` is cleared by
-   choosing a section, and `wait` lasts as long as a paid run holds the card. The server's own sentence sits behind
-   "What the server said". */
-type MoveRefusal = { readonly kind: 'final' | 'pick' | 'wait'; readonly said: string; readonly failure: Failure }
+   choosing a section, and `again` is one a later press can clear: a paid run's hold, or any code not known to be
+   final. The server's own sentence sits behind "What the server said". */
+type MoveRefusal = { readonly kind: 'final' | 'pick' | 'again'; readonly said: string; readonly failure: Failure }
 
 const PICK_A_SECTION = 'Choose a section, then press Move.'
 const ALREADY_MOVED = 'This card was already moved. Press Cancel, then pick it where it is now.'
@@ -192,6 +183,8 @@ const FINAL_MOVE: Readonly<Record<string, string>> = {
   card_changed: 'This place holds a different card now. Press Cancel, then find it again.',
   card_not_found: 'That card is gone from this place. Press Cancel, then find it again.',
   box_not_found: 'That box is gone. Press Cancel, then press Move again.',
+  sections_invalid: 'That box\'s sections cannot be read. Press Cancel, then fix that box under Manage.',
+  cid_required: 'This screen did not say which card to move. Press Cancel, then reload the page.',
   /* The command that moves the photos is in the server's own sentence, so this one points to it and names none (D196). */
   photos_not_moved:
     'No card can move until the photos are moved once on the Mac. The command is under What the server said. Run it in Terminal on the Mac, then press Cancel and try again.',
@@ -204,10 +197,13 @@ function moveRefusal(failure: Failure, section: string): MoveRefusal {
     return { kind: 'pick', said: PICK_A_SECTION, failure }
   }
   /* One code covers a live read and a stopped one, which ends only when its claim is released on Runs. */
-  if (failure.code === 'card_being_read') return { kind: 'wait', said: 'A paid run holds this card. Press Move once it ends or you release it on Runs.', failure }
+  if (failure.code === 'card_being_read') return { kind: 'again', said: 'A paid run holds this card. Press Move once it ends or you release it on Runs.', failure }
   /* The published demo refuses every Move, and its own sentence is the whole answer. */
   if (failure.code === 'demo_read_only') return { kind: 'final', said: failure.message, failure }
-  return { kind: 'final', said: FINAL_MOVE[failure.code] ?? 'The store did not move this card. Press Cancel, then try again.', failure }
+  /* Move goes off only where a second press can never work. */
+  const dead = FINAL_MOVE[failure.code]
+  if (dead !== undefined) return { kind: 'final', said: dead, failure }
+  return { kind: 'again', said: 'The store did not move this card. Press Move to try again.', failure }
 }
 
 /** Whether the write just recorded can be taken back, out of the server's own answer. Absent
@@ -257,7 +253,7 @@ function loneCopy(row: Row): SearchCopy | null {
  *  drawing that sentence instead (`CardLocations.tsx:OwnerRows`, keyed off `sku === null`),
  *  which fixes the SKU-less bag on the search path in the same move. */
 function loneGroup(row: Row, copy: SearchCopy): SearchGroup {
-  const held = gone(row.card.state) ? 0 : 1
+  const held = isGone(row.card.state) ? 0 : 1
   return {
     sku: null,
     /* `skuOrName` proved the name is null or blank, and `_distinct` over one blank is empty. */
@@ -393,7 +389,7 @@ async function followMoves(from: string, cid: string): Promise<{ key: string; bo
       key = record.moved_to
       continue
     }
-    if (record === undefined || record.cid !== cid || gone(record.state)) return null
+    if (record === undefined || record.cid !== cid || isGone(record.state)) return null
     return { key, box, label: record.place?.label ?? null, hops: hop }
   }
   return null
@@ -618,7 +614,10 @@ function InventoryWalk({
   useChangedElsewhere(async () => {
     const held = claimsDrawn.current
     if (held === null) return null
-    const fresh = claimsBySku((await getOrders()).orders)
+    /* A failed orders read says nothing and leaves the marks. A throw here would hide a change the other reads found. */
+    const payload = await getOrders().catch(() => null)
+    if (payload === null) return null
+    const fresh = claimsBySku(payload.orders)
     if (claimsDrawn.current !== held || JSON.stringify([...fresh]) === JSON.stringify([...held])) return null
     return () => {
       if (claimsDrawn.current !== held) return
@@ -1546,10 +1545,16 @@ function CopiesPanel({
   const stuck = group === null && (gaveUp || failure !== null)
   const ordersAbove = stuck && row.card.sku !== null ? ordersUnread : null
 
+  /* ONE CAUSE, SAID ONCE. A full disk or a damaged store fails the search and the orders read with one sentence, so
+     one notice names both reads and one press reads both. It lies on the dimmed copy, under the place line, so
+     nothing moves (D313). */
+  const fault = failure === null ? null : storeFaultSentence(failure)
+  const bothOrders = fault !== null && ordersAbove !== null && storeFaultSentence(ordersAbove.failure) === fault ? ordersAbove : null
+
   return (
     <section className="inventory-copies">
-      {failure === null ? null : <FailureNotice failure={failure} title="The search did not answer." onRetry={reload} busy={loading} retryLabel="Try Again" />}
-      {ordersAbove === null ? null : <OrdersUnreadNotice unread={ordersAbove} compact />}
+      {failure === null || bothOrders !== null ? null : <FailureNotice failure={failure} title="The search did not answer." onRetry={reload} busy={loading} retryLabel="Try Again" />}
+      {ordersAbove === null || bothOrders !== null ? null : <OrdersUnreadNotice unread={ordersAbove} compact />}
 
       {/* D313: a press changes what is on screen, never where the rest of it is. A re-read
           after `Mark sold` (`doSell`'s `afterWrite`) keeps `group` standing from the old
@@ -1582,36 +1587,52 @@ function CopiesPanel({
         <Loading rows={1} className="inventory-looking" label="Reading this card's copies" />
       ) : null}
 
-      {shown === null ? null : (
-        <div
-          className={group === null ? 'inventory-held' : 'inventory-list'}
-          aria-busy={group === null && !gaveUp ? 'true' : undefined}
-          inert={group === null}
-        >
-          <CardLocations
-            group={shown.group}
-            persona="owner"
-            sections={layouts}
-            currentKey={shown.key}
-            mark={markFor(row.card.game, row.card.rarity)}
-            glint={glint}
-            listedAt={group === null || shown.group.sku === null ? null : figureWrittenAt(listings[shown.group.sku])}
-            claims={wanted}
-            ordersUnread={ordersAbove === null ? ordersUnread : null}
-            onGoTo={group === null ? undefined : onGoTo}
-            onSell={onSell}
-            busyKey={busyKey}
-            soldKeys={soldKeys}
-            /* EVERY row draws its own controls, the copy the walk is standing on included —
-               and since D119 there is no second place they could be drawn. `false` is the row
-               form: a quiet `Mark sold` and an icon-only `Retire`. The `true` form survives at
-               one call site, the phone's sticky action bar, and is phone-only from here. */
-            renderAction={(copy) => renderAction(copy, false)}
-            hideSold={hideSold}
-            frozen={frozen}
+      {/* The wrapper stands in every state, so the list is never remounted when the one notice lies on it. */}
+      <div className={bothOrders === null ? 'inventory-slot' : 'inventory-stuck bn-narrow-column'}>
+        {failure === null || bothOrders === null ? null : (
+          <FailureNotice
+            failure={failure}
+            title="The search did not answer. Could not read your orders."
+            onRetry={() => {
+              reload()
+              bothOrders.onRetry()
+            }}
+            busy={loading || bothOrders.busy}
+            retryLabel="Try Again"
+            compact
           />
-        </div>
-      )}
+        )}
+        {shown === null ? null : (
+          <div
+            className={group === null ? 'inventory-held' : 'inventory-list'}
+            aria-busy={group === null && !gaveUp ? 'true' : undefined}
+            inert={group === null}
+          >
+            <CardLocations
+              group={shown.group}
+              persona="owner"
+              sections={layouts}
+              currentKey={shown.key}
+              mark={markFor(row.card.game, row.card.rarity)}
+              glint={glint}
+              listedAt={group === null || shown.group.sku === null ? null : figureWrittenAt(listings[shown.group.sku])}
+              claims={wanted}
+              ordersUnread={ordersAbove === null ? ordersUnread : null}
+              onGoTo={group === null ? undefined : onGoTo}
+              onSell={onSell}
+              busyKey={busyKey}
+              soldKeys={soldKeys}
+              /* EVERY row draws its own controls, the copy the walk is standing on included —
+                 and since D119 there is no second place they could be drawn. `false` is the row
+                 form: a quiet `Mark sold` and an icon-only `Retire`. The `true` form survives at
+                 one call site, the phone's sticky action bar, and is phone-only from here. */
+              renderAction={(copy) => renderAction(copy, false)}
+              hideSold={hideSold}
+              frozen={frozen}
+            />
+          </div>
+        )}
+      </div>
     </section>
   )
 }

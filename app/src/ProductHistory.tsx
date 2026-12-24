@@ -423,15 +423,17 @@ export function historyFailureTitle(code: string): string {
 export function ProductHistoryView(props: { readonly sku: string; readonly onSwitchSku: (sku: string) => void }) {
   /* ONE ANSWER TO "DID THIS SELL": when the block above shows sales, the older notice below stays out. */
   const [sold, setSold] = useState(false)
+  /* One cause, said once: a full disk or a damaged store is said by the first notice that meets it. */
+  const [saidAbove, setSaidAbove] = useState<string | null>(null)
   return (
     <div className="producthistory-body">
-      <PriceFactsBlock sku={props.sku} onSales={setSold} />
-      <HistoryBody {...props} hasSales={sold} />
+      <PriceFactsBlock sku={props.sku} onSales={setSold} onFault={setSaidAbove} />
+      <HistoryBody {...props} hasSales={sold} saidAbove={saidAbove} />
     </div>
   )
 }
 
-function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; readonly onSwitchSku: (sku: string) => void; readonly hasSales: boolean }) {
+function HistoryBody({ sku, onSwitchSku, hasSales, saidAbove }: { readonly sku: string; readonly onSwitchSku: (sku: string) => void; readonly hasSales: boolean; readonly saidAbove: string | null }) {
   /* TWO READS, EACH WITH ITS OWN FAILURE: the history still draws when only the sales cannot be read. */
   const history = useRead(() => getProductHistory(sku.trim()), sku.trim())
   const sales = useRead(async () => (await getOrders()).orders, sku.trim())
@@ -461,7 +463,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
   if (history.failure !== null) {
     return (
       <div className="producthistory-wait">
-        <FailureNotice failure={history.failure} title={historyFailureTitle(history.failure.code)} onRetry={history.retry} busy={history.busy} retryLabel="Try Again" />
+        <FailureNotice failure={history.failure} title={historyFailureTitle(history.failure.code)} onRetry={history.retry} busy={history.busy} retryLabel="Try Again" saidAbove={saidAbove} />
       </div>
     )
   }
@@ -541,17 +543,17 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
         </section>
       ) : null}
 
-      <RealizedSection sku={payload.sku} />
+      <RealizedSection sku={payload.sku} saidAbove={saidAbove} />
     </div>
   )
 }
 
 /** What this seller got against the market on each sale date (DEBT70). Its own fetch, so a
  *  missing export never blocks the chart. Read-only. */
-function RealizedSection({ sku }: { readonly sku: string }) {
+function RealizedSection({ sku, saidAbove }: { readonly sku: string; readonly saidAbove: string | null }) {
   const { data: payload, failure, busy, retry } = useRead<RealizedPayload>(() => getProductRealized(sku), sku)
 
-  if (failure !== null) return <FailureNotice failure={failure} title="Your sales comparison could not be read." onRetry={retry} busy={busy} retryLabel="Try Again" />
+  if (failure !== null) return <FailureNotice failure={failure} title="Your sales comparison could not be read." onRetry={retry} busy={busy} retryLabel="Try Again" saidAbove={saidAbove} />
   if (payload === null) return <Loading shape="rows" rows={1} label="Reading your sales" />
   if (!payload.configured) {
     return (

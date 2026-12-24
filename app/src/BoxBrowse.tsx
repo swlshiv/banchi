@@ -67,7 +67,7 @@ import {
   type Row,
 } from './CardHero'
 import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
-import { stateLabel } from './cardState'
+import { isGone, stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
@@ -2889,7 +2889,9 @@ export function BoxBrowse({
                       <ul className="browse-group-rows">
                         {section.rows.map((row) => {
                           const departed = hasDeparted(row.card)
-                          const claim = departed || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
+                          /* Only a copy still in the box is wanted. The state is asked too: a pooled card has no
+                             place to have departed from. */
+                          const claim = departed || isGone(row.card.state) || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
                           return (
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}

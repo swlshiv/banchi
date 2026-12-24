@@ -972,7 +972,7 @@ export function Retry({
       className={['bn-retry', className].filter(Boolean).join(' ')}
       action={
         <Button size="sm" icon="refresh" tabIndex={retryTabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
-          {retryLabel}
+          <span className="bn-notice-word">{retryLabel}</span>
         </Button>
       }
     >
@@ -985,7 +985,8 @@ export function Retry({
  *  own text is NEVER the title (D196, D269): the title is a plain sentence, the one
  *  passed, or a default that says only whether trying again can help. The server's words and its
  *  code sit behind "What the server said". A full disk and a damaged store are the exception: their
- *  sentence says what to do, so it stands in sight (`storeFaultSentence`), once. */
+ *  sentence says what to do, so it stands in sight (`storeFaultSentence`), once. `saidAbove` is the fault sentence an
+ *  earlier notice on the same panel already draws: this one then draws its title and press alone. */
 export function FailureNotice({
   failure,
   title,
@@ -995,8 +996,10 @@ export function FailureNotice({
   retryLabel,
   retryTabIndex,
   className,
+  saidAbove,
 }: {
   readonly failure: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' }
+  readonly saidAbove?: string | null
   readonly title?: ReactNode
   readonly onRetry?: () => void
   readonly busy?: boolean
@@ -1006,7 +1009,7 @@ export function FailureNotice({
   readonly className?: string
 }) {
   const fault = storeFaultSentence(failure)
-  const said = fault === title ? null : fault
+  const said = fault === title || fault === saidAbove ? null : fault
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
       <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className}>

@@ -98,16 +98,15 @@ function SetCardTile({ card, market, claim }: { readonly card: SetGroupCard; rea
   return (
     <button type="button" className="sets-tile" onClick={() => openInWalk(card)}>
       <SetCardImage url={card.image_url} />
-      {/* THE MARK HAS ITS OWN LINE, THE HEIGHT OF A PILL, ON EVERY TILE: a tile with no mark keeps
-          the empty line, so a tile's height never depends on its mark (D313). */}
-      {/* A waiting buyer comes first: the tile has one mark, and this one changes what a hand does. */}
+      {/* TWO MARK LINES, EACH THE HEIGHT OF A PILL, ON EVERY TILE: a tile with fewer marks keeps the empty room, so a
+          tile's height never depends on its marks (D313). Last Copy or In Master Set takes the first line, and Wanted
+          the next free one, so a wanted tile says both. */}
       <span className="sets-tile-mark">
-        {claim !== null ? (
+        {mark === null ? null : <Pill tone={mark.tone}>{mark.word}</Pill>}
+        {claim === null ? null : (
           <Pill tone="warn" icon="cart" title={`Wanted. ${claim.said}`}>
             Wanted <WantedWho claim={claim} className="sets-wanted-buyer" />
           </Pill>
-        ) : mark === null ? null : (
-          <Pill tone={mark.tone}>{mark.word}</Pill>
         )}
       </span>
       <span className="sets-tile-number bn-mono">{card.number_display ?? '—'}</span>
@@ -321,6 +320,7 @@ export function InventorySets({
               busy={pricesUnread.busy}
               retryLabel="Try Again"
               compact
+              className="bn-notice-tight"
             />
           ) : null}
         </div>

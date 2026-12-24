@@ -98,6 +98,7 @@ export function OrdersUnreadNotice({
     <Notice
       tone="warn"
       compact={compact}
+      className="bn-notice-tight"
       title={prices ? 'Could not read your orders or prices.' : 'Could not read your orders.'}
       detail={prices?.failure.message}
       code={prices?.failure.code}
@@ -107,12 +108,13 @@ export function OrdersUnreadNotice({
           icon="refresh"
           busy={busy}
           disabled={busy}
+          title="Try Again"
           onClick={() => {
             unread.onRetry()
             prices?.onRetry()
           }}
         >
-          Try Again
+          <span className="bn-notice-word">Try Again</span>
         </Button>
       }
     >
