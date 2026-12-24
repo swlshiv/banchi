@@ -89,6 +89,10 @@ export type Route = {
    phone, so a toggle would change nothing on screen and still be stored for the wide window. */
 const NO_RAIL_CHOICE = '(max-width: 1023px)'
 
+/** The shell's phone width. A phone has no keyboard, so the sheet offers it no key that reloads a screen. */
+const PHONE_WIDTH = '(max-width: 767px)'
+const hasKeyboard = (): boolean => !window.matchMedia(PHONE_WIDTH).matches
+
 /* ---- each screen's own keys ---------------------------------------------------------------
    THE SHEET IS COMPLETE OR IT IS NOTHING: every binding, read out of the screen that owns it.
    Each block is registered on its screen's `ROUTES` row below, so a new screen brings its keys
@@ -133,7 +137,7 @@ const REVIEW_KEYS: ScreenKeys = {
     { keys: ['1', '2', '3', '4', '5', '6', '7'], seq: true, does: 'Pick the reason it is closed', when: 'while the close panel is up' },
     { keys: ['L'], does: 'Look this card up' },
     { keys: ['Esc'], does: 'Leave the lookup, the close panel or the queue drawer' },
-    { keys: ['R'], does: 'Reload the queue' },
+    { keys: ['R'], does: 'Reload the queue', works: hasKeyboard },
     { keys: ['U'], does: 'Undo the newest answer' },
     /* From the runs fold (D291): the same two rows RUNS_KEYS carried
        on its own route, now read while the "Past runs" sheet is open instead. */
@@ -144,7 +148,7 @@ const REVIEW_KEYS: ScreenKeys = {
 const PRICING_KEYS: ScreenKeys = {
   where: '',
   rows: [
-    { keys: ['R'], does: 'Reload the worklist' },
+    { keys: ['R'], does: 'Reload the worklist', works: hasKeyboard },
     { keys: ['T'], does: "Open this card's prices and sales" },
     { keys: ['M'], does: 'Put the market price in this card' },
     { keys: ['L'], does: 'Put the lowest price in this card' },

@@ -3201,6 +3201,7 @@ export function BoxBrowse({
                       that one resets a MENU, not a fetch. */}
                   <CardPane
                     row={panelRow}
+                    boxRows={rows ?? undefined}
                     game={game}
                     /* REVIEW, PR #407: `pointer-events: none` (BoxBrowse.css) blocks the
                      * mouse alone. Tab still reached `CardOps`' "Card actions" button and

@@ -704,8 +704,13 @@ export function Home() {
 
   const boxCount = boxes.state === 'ready' ? boxes.value.length : null
   const sold = boxes.state === 'ready' ? boxes.value.reduce((n, b) => n + b.sold, 0) : null
-  const review = status.state === 'ready' ? status.value.queues.review : null
-  const parked = status.state === 'ready' ? status.value.queues.parked : null
+  /* The card counts the Review tile draws. None while they are read, a second time too, and none after a read that
+     failed, so an old figure never stands without a word. */
+  const statusNow = ranked(status)
+  const statusReading = status.state === 'loading' || status.busy
+  const counts = !statusReading && statusNow.state === 'ready' ? statusNow.value : null
+  const review = counts === null ? null : counts.queues.review
+  const parked = counts === null ? null : counts.queues.parked
   /* The tile's headline is #/review's own headline: `review + parked`, the same total
      `ReviewQueue.tsx`'s `total = everyone.length + done` reaches in steady state, where
      `apply_run` (`store/queues.py`) keeps a position out of both files at once. The transient
@@ -719,7 +724,7 @@ export function Home() {
      `states.captured`. Runs folded into Review (the owner's ruling, 2026-09-24): the spine no
      longer gives Runs its own tile, so the Review tile surfaces this the moment its own queue
      is empty, which is the one case a missing Runs tile would otherwise hide. */
-  const captured = status.state === 'ready' ? (status.value.states.captured ?? 0) : null
+  const captured = counts === null ? null : (counts.states.captured ?? 0)
 
   /* Orders: the figure is open orders; the note is the PULL BACKLOG the Orders screen itself
      draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. The resolver's
@@ -757,13 +762,13 @@ export function Home() {
   const settled = [status, orders, runs].every((r) => r.state !== 'loading') && (!counting || matching || drawn.current)
   /* A failed read being tried again keeps its own sentence and its press, so it is not one of these. */
   const rereading = counting || [status, runs, pricing, book].some((r) => r.busy && r.failure === null)
-  const statusNow = ranked(status)
   const pricingNow = ranked(pricing)
   const runsNow = ranked(runs)
   const bookNow = ranked(book)
   const say = !settled ? null : standing({
     matching,
     rereading,
+    statusRereading: status.busy && status.failure === null,
     status: statusNow.state === 'ready' ? statusNow.value : null,
     statusFailed: statusNow.state === 'failed',
     orders: orders.state === 'ready' ? orders.value : null,
@@ -842,9 +847,11 @@ export function Home() {
             ? `${count(captured, 'card')} to identify`
             : reviewTotal === 0
               ? 'nothing waiting'
-              : status.state === 'failed'
-                ? 'status not read'
-                : '',
+              : statusReading
+                ? 'reading the count…'
+                : statusNow.state === 'failed'
+                  ? 'status not read'
+                  : '',
       tone:
         (reviewTotal !== null && reviewTotal > 0) || (captured !== null && captured > 0)
           ? 'warn'

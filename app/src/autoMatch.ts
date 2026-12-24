@@ -71,41 +71,43 @@ export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummar
   )
 }
 
-/** Asks each of `runs` once and answers the ones someone else holds. A refused call is not
- *  retried here: the run's next read says what happened. */
-async function askEach(runs: readonly RunSummary[]): Promise<readonly RunSummary[]> {
-  const held: RunSummary[] = []
-  for (const row of runs) {
-    try {
-      if ((await matchRun(row.run)).reason === 'running') held.push(row)
-    } catch {
-      /* The row says what happened on its next read. */
-    }
+/* How many matches are asked at once. The server runs four changes at a time (`WRITE_SLOTS`), so one stays free for
+ * the person's own press, and one slow match holds no other. */
+const MATCHES_AT_ONCE = 3
+
+/** Asks one run's match. True where someone else holds it. A refused call is not retried here: the run's next read says
+ *  what happened. */
+async function heldElsewhere(row: RunSummary): Promise<boolean> {
+  try {
+    return (await matchRun(row.run)).reason === 'running'
+  } catch {
+    return false
   }
-  return held
 }
 
-async function waitOut(held: readonly RunSummary[]): Promise<void> {
-  while (held.length > 0) {
+async function waitOut(held: RunSummary): Promise<void> {
+  do {
     await new Promise((done) => setTimeout(done, HELD_ASK_MS))
-    held = await askEach(held)
-  }
+  } while (await heldElsewhere(held))
 }
 
-/** Match every run `waitingForMatch` names.
- *  Resolves true when at least one was asked, so the caller knows to read the list again. It does
- *  not wait for a held run: that one stays counted as out by itself. */
-export async function matchWaiting(runs: readonly RunSummary[]): Promise<boolean> {
+/** Match every run `waitingForMatch` names. `onAnswer` hears each run's first answer, so the caller reads the list
+ *  again without waiting for the other runs. A held run stays counted as out by itself. */
+export async function matchWaiting(runs: readonly RunSummary[], onAnswer?: () => void): Promise<void> {
   const waiting = waitingForMatch(runs)
-  if (waiting.length === 0) return false
+  if (waiting.length === 0) return
   for (const row of waiting) {
     asked.add(row.run)
     asks.set(row.run, (asks.get(row.run) ?? 0) + 1)
   }
-  await whileMatching(async () => {
-    const held = await askEach(waiting)
-    /* Counted before this count ends, so the matches out never read none between the two. */
-    if (held.length > 0) void whileMatching(() => waitOut(held))
-  })
-  return true
+  const queue = [...waiting]
+  const askNext = async (): Promise<void> => {
+    for (let row = queue.shift(); row !== undefined; row = queue.shift()) {
+      const held = row
+      /* Counted before this count ends, so the matches out never read none between the two. */
+      if (await heldElsewhere(held)) void whileMatching(() => waitOut(held))
+      onAnswer?.()
+    }
+  }
+  await whileMatching(() => Promise.all(Array.from({ length: Math.min(MATCHES_AT_ONCE, queue.length) }, askNext)))
 }

@@ -800,12 +800,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      screen sees waiting for a match is matched once, with nobody pressing (`autoMatch.ts`). A
      problem comes back recorded on the run and is its next step. */
   useEffect(() => {
-    void (async () => {
-      if (!(await matchWaiting(runs))) return
+    const reread = async () => {
       setAnsweredMatch(null)
       await loadRuns()
       if (openRun !== null) setDetail(await getRun(openRun))
-    })()
+    }
+    void matchWaiting(runs, () => void reread())
   }, [runs, loadRuns, openRun, setDetail])
 
   const retryMatch = () =>
@@ -816,6 +816,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
       const answer = await afterWrite(() => whileMatching(() => matchRun(openRun, true)))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
+      /* Another tab or a price refresh holds this run's match, so this press took nothing. */
+      else if (answer.reason === 'running') {
+        toast({ kind: 'status', icon: 'refresh', title: 'Already Matching', body: 'This run is being matched now.', ttlMs: 4000 })
+      }
     })
 
   const firstReload = useRef(true)

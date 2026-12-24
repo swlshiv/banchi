@@ -15,12 +15,15 @@
  * size is the same while the history loads: the chart box and the four prices are held, and a
  * dash stands in for a figure not read yet.
  *
+ * NO PRICE IN THE LAST 90 DAYS still draws the window: the asking line, the suggestion and the sales, with words over
+ * them that give the day of the last price. A window too short for any chart says so on the heading line.
+ *
  * THE FOUR PRICES. Market is `market_now` off `getPriceFacts`, the server's newer of the reading
  * and the archive (the figure Sales compares against); where the store holds neither, or that read
  * failed, the history just read answers. The history route carries no listing price, so Lowest,
  * Lowest shipped and Direct Low come off `getPriceFacts` too (the figures the product sheet's
- * "Prices Now" draws). A Market that is not the saved reading's own figure has its day under it, by
- * `PriceFacts.tsx:marketDay`; the history's figure is dated by its own point. A price no reading
+ * "Prices Now" draws). Market has its day under it: by `PriceFacts.tsx:marketDay` where it is not the saved
+ * reading's own figure, the reading's read day where it is, and the history's figure by its own point. A price no reading
  * carries shows "not carried", a card nobody has read shows "not read yet", and a read that failed
  * shows a dash. The chart draws the last 90 days of the 90-day range.
  *
@@ -44,8 +47,8 @@ import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, t
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { bucketDays, GUTTER_B, historyFailureTitle, ProductChart, rangeSince, type Fill } from './ProductHistory'
-import { dayDate, localDay } from './dates'
+import { bucketDays, GUTTER_B, historyFailureTitle, latestPriceDay, ProductChart, rangeSince, type Fill } from './ProductHistory'
+import { absoluteDate, dayDate, localDay, monthDay } from './dates'
 import { marketDay } from './PriceFacts'
 import './HistoryFloat.css'
 
@@ -57,6 +60,8 @@ const EDGE = 8
  * width, and the plot height (`.hfloat-chart`'s height less the chart's 20px date gutter). The
  * narrow card is shorter, so it fits above a row in the middle of a 900px viewport. */
 const PLOT = { wide: { w: 416, h: 160 }, narrow: { w: 240, h: 120 } } as const
+/** The plot height under which the empty window's words stand alone: a chart box under 90px. */
+const WORDS_ONLY_PLOT = 60
 const WIDE_QUERY = '(min-width: 1100px)'
 
 function useWide(): boolean {
@@ -81,12 +86,15 @@ function latestMarketDay(payload: ProductHistoryPayload | null): string | null {
   return at ? dayDate(at) : null
 }
 
+/** The first day of the 90-day window. */
+const windowStart = (now: Date): string => localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90))
+
 /** `sourceRange`, cut to the last 90 days and to where the history begins. The source's buckets
  * reach further back than the heading says. */
 function pickRange(payload: ProductHistoryPayload, now: Date = new Date()): ProductHistoryRange | null {
   const range = sourceRange(payload)
   if (range === undefined) return null
-  const span = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90))
+  const span = windowStart(now)
   const begins = payload.history_begins
   return rangeSince(range, begins !== null && begins > span ? begins : span)
 }
@@ -99,15 +107,30 @@ const NAMED_SPAN: Record<string, { readonly days: number; readonly words: string
   annual: { days: 365, words: 'Last year' },
 }
 const DAY_MS = 86_400_000
+/** A history whose last bucket ended longer ago than this is headed by its dates, not as the last days. */
+const ENDED_DAYS = 14
 
-function spanWords(range: ProductHistoryRange): string {
+/** The heading names the span the chart draws. `begins` is the history's own begin day. */
+function spanWords(range: ProductHistoryRange, begins: string | null, now: Date = new Date()): string {
   /* `pickRange` cuts to 90 days, so a longer window is never the one drawn. */
   const own = NAMED_SPAN[range.range]
   const named = own !== undefined && own.days > 90 ? NAMED_SPAN.quarter! : own
-  if (range.points.length === 0) return NAMED_SPAN.quarter!.words
-  const days = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + (bucketDays(range) ?? 1) : 0
-  if (named !== undefined && days <= named.days * 1.1) return named.words
-  if (days === 0) return 'Price history'
+  const at = range.points.flatMap((p) => (p.at ? [p.at] : []))
+  const first = at[0]
+  const last = at[at.length - 1]
+  if (first === undefined || last === undefined) return NAMED_SPAN.quarter!.words
+  const width = bucketDays(range) ?? 1
+  const today = Date.parse(localDay(now))
+  /* `at` is a bucket's first day. */
+  if (today - (Date.parse(last) + width * DAY_MS) > ENDED_DAYS * DAY_MS) {
+    return first === last ? dayDate(first) : `${monthDay(`${first}T12:00:00`)} to ${dayDate(last)}`
+  }
+  const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + width
+  if (named !== undefined && days <= named.days * 1.1) {
+    /* A history that begins inside the window draws less than the window. */
+    const held = begins === null ? named.days : Math.max(1, Math.round((today - Date.parse(begins)) / DAY_MS))
+    return held >= named.days * 0.9 ? named.words : `Last ${held} ${held === 1 ? 'day' : 'days'}`
+  }
   return days < 60 ? `Last ${days} days` : `Last ${Math.round(days / 30.4)} months`
 }
 
@@ -115,6 +138,14 @@ function spreadWords(range: ProductHistoryRange | null): string {
   const width = range === null ? null : bucketDays(range)
   if (width === null) return 'Low to high'
   return `Low to high, each ${width === 1 ? 'day' : width === 7 ? 'week' : `${width} days`}`
+}
+
+/** The day under the card's Market. `marketDay` leaves the saved reading's own figure undated, since the product sheet
+ * says its read time on a line of its own; this card has no such line, so it gives the reading's day. */
+function cardMarketDay(facts: PriceFacts): string | null {
+  const day = marketDay(facts)
+  if (day !== null || facts.at === null) return day
+  return facts.market_now_source === 'live' && facts.market_now === facts.prices?.market ? absoluteDate(facts.at * 1000) : null
 }
 
 /** What the gallery draws where its made-up cards have nothing to read. */
@@ -174,7 +205,7 @@ export function HistoryFloat({
         .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeReadFailure(error) }))
       getFloatPriceFacts(sku)
         /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
-        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: marketDay(f), prices: f.prices ?? sample?.prices ?? null, failed: false }))
+        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: cardMarketDay(f), prices: f.prices ?? sample?.prices ?? null, failed: false }))
         .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, marketNowDay: null, prices: sample.prices, failed: false } : { sku, again, marketNow: null, marketNowDay: null, prices: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
@@ -192,6 +223,15 @@ export function HistoryFloat({
   const read = mine !== null && facts?.sku === sku
   const prices = read ? facts.prices : null
   const pricesFailed = read && facts.failed
+  /* No price of any kind in the window: it is drawn as a window, with words over it. */
+  const empty = range !== null && range.points.every((p) => p.market === null && p.low === null && p.high === null)
+  const frame = useMemo(() => {
+    if (!empty) return undefined
+    const now = new Date()
+    /* The last instant of today, so a price posted today is on the line. */
+    return { fromMs: Date.parse(windowStart(now)), toMs: Date.parse(localDay(now)) + DAY_MS - 1 }
+  }, [empty])
+  const lastDay = empty && payload !== null ? latestPriceDay(payload) : null
   const market = read ? (facts.marketNow ?? range?.latest_market) : null
   const marketDayShown = !read || !market ? null : facts.marketNow == null ? latestMarketDay(payload) : facts.marketNowDay
   const historyBusy = mine !== null && mine.again !== again
@@ -321,7 +361,9 @@ export function HistoryFloat({
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
       <div className="hfloat-headline">
-        <h3 className="hfloat-h">{range === null ? null : spanWords(range)}</h3>
+        <h3 className="hfloat-h">{range === null ? null : empty ? NAMED_SPAN.quarter!.words : spanWords(range, payload?.history_begins ?? null)}</h3>
+        {/* Drawn only while the card is too short for any chart (`data-chart`, set by `move`), in the heading's place. */}
+        {range === null ? null : <p className="hfloat-short">No room for the chart</p>}
         {unread === null ? null : <UnreadLine words={unread} onRetry={retry} busy={unreadBusy} tabIndex={tabStop} />}
       </div>
       <p className="hfloat-legend">
@@ -331,11 +373,22 @@ export function HistoryFloat({
         <span><i className="hfloat-sw hfloat-sw-sale" />Your sale</span>
         <span><i className="hfloat-sw hfloat-sw-sug" />Suggested</span>
       </p>
-      <div className="hfloat-chart" data-read={mine?.failure ? 'failed' : undefined}>
+      <div className="hfloat-chart" data-read={mine?.failure ? 'failed' : undefined} data-empty={empty ? '' : undefined}>
         {mine?.failure ? (
           <FailureNotice compact failure={mine.failure} title={historyFailureTitle(mine.failure.code)} onRetry={retry} busy={historyBusy} retryLabel="Try Again" retryTabIndex={tabStop} />
         ) : range === null ? (
-          state === 'ready' ? <p className="hfloat-none">No sales are on record for this card.</p> : null
+          /* A failed read of the sales is never "no sales": the heading line says it. */
+          state === 'ready' ? <p className="hfloat-none">{salesFailed ? 'No price history for this card.' : 'No sales are on record for this card.'}</p> : null
+        ) : empty ? (
+          <>
+            {plotRoom !== null && plotRoom < WORDS_ONLY_PLOT ? null : (
+              <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} frame={frame} />
+            )}
+            <p className="hfloat-none hfloat-over">
+              <span>No price history in the last 90 days.</span>
+              {lastDay === null ? null : <span>The last price in it is from {lastDay}.</span>}
+            </p>
+          </>
         ) : (
           <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} />
         )}

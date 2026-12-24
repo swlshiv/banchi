@@ -48,7 +48,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getOrders, getProductHistory, getProductRealized, search, failureTone } from './server'
 import { useRead } from './useRead'
-import type { AskingPosting, OrderLineWire, OrderRow, ProductHistoryRange, RealizedPayload, SearchGroup } from './types'
+import type { AskingPosting, OrderLineWire, OrderRow, ProductHistoryPayload, ProductHistoryRange, RealizedPayload, SearchGroup } from './types'
 import {
   Chip, DidYouMean, EmptyState, FailureNotice, IconButton, Loading, Money, MONEY_CLASS, Notice, Page, Pill, Sep, Sheet, UnreadLine,
   registerSheet, sheetHref, type SheetHostProps, type SheetProps,
@@ -149,8 +149,32 @@ function askingStep(postings: readonly AskingPosting[], fromMs: number, toMs: nu
   return { d: `${d} H${x(toMs).toFixed(1)}`, now: (later.pop() ?? first).price }
 }
 
-export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestion }: { range: ProductHistoryRange; fills: readonly Fill[]; w?: number; h?: number; asking?: readonly AskingPosting[]; suggestion?: number | null }) {
+/** The day of the newest market price in any range of the answer, or null where no range has one. */
+export function latestPriceDay(payload: ProductHistoryPayload): string | null {
+  const at = payload.ranges.flatMap((r) => r.points.flatMap((p) => (p.market !== null && p.at ? [p.at] : []))).sort().pop()
+  return at === undefined ? null : dayDate(at)
+}
+
+/** `frame` is the window to draw where the range holds no price: the asking line, the suggestion and the sales in it,
+ *  on the lower part of the plot, so words can sit above them. Null is drawn where the window has none of them.
+ *  `lastDay` dates the last price under the words of an empty chart. */
+export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestion, frame, lastDay }: { range: ProductHistoryRange; fills: readonly Fill[]; w?: number; h?: number; asking?: readonly AskingPosting[]; suggestion?: number | null; frame?: { readonly fromMs: number; readonly toMs: number }; lastDay?: string | null }) {
   const parsed = useMemo(() => {
+    if (frame !== undefined) {
+      const { fromMs, toMs } = frame
+      const relevant = fills.filter((f) => f.at.getTime() >= fromMs && f.at.getTime() <= toMs)
+      /* The postings `askingStep` draws: the one in force at the left edge, and each later one. */
+      const postings = [...(asking ?? [])].sort((a, b) => a.at - b.at)
+      const inForce = postings.filter((p) => p.at * 1000 <= fromMs).pop()
+      const drawn = [...(inForce === undefined ? [] : [inForce]), ...postings.filter((p) => p.at * 1000 > fromMs && p.at * 1000 < toMs)]
+      const prices = [...relevant.map((f) => f.unitPrice), ...drawn.map((p) => Number(p.price)), ...(suggestion == null ? [] : [suggestion])].filter((v) => Number.isFinite(v))
+      if (prices.length === 0) return null
+      const lo = Math.min(...prices)
+      const hi = Math.max(...prices)
+      const span = hi - lo || 1
+      const y = (price: number) => h - 4 - ((price - lo) / span) * (h * 0.45)
+      return { fromMs, toMs, x: timeScale(fromMs, toMs, w), y, relevant, lo, hi }
+    }
     const starts = range.points.map((p) => (p.at ? new Date(p.at).getTime() : null))
     const knownStarts = starts.filter((v): v is number => v !== null)
     if (knownStarts.length === 0) return null
@@ -174,13 +198,22 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
     const x = timeScale(fromMs, toMs, w)
     const y = (price: number) => h - ((price - lo) / span) * (h - 8) - 4
     return { fromMs, toMs, x, y, relevant, lo, hi }
-  }, [range, fills, w, h, asking, suggestion])
+  }, [range, fills, w, h, asking, suggestion, frame])
 
   if (parsed === null) {
-    return <div className="producthistory-chart-empty">No prices in this period.</div>
+    if (frame !== undefined) return null
+    return lastDay ? (
+      <div className="producthistory-chart-empty producthistory-chart-words">
+        <span>No price history in this period.</span>
+        <span>The last price in it is from {lastDay}.</span>
+      </div>
+    ) : (
+      <div className="producthistory-chart-empty">No prices in this period.</div>
+    )
   }
   const { x, y, relevant, lo, hi, fromMs, toMs } = parsed
-  const priceTicks = [lo, (lo + hi) / 2, hi]
+  /* One price alone draws one tick. */
+  const priceTicks = [...new Set([lo, (lo + hi) / 2, hi])]
   const dateTicks = [fromMs, (fromMs + toMs) / 2, toMs]
   const step = asking ? askingStep(asking, fromMs, toMs, x, y) : null
   const gutterR = asking || suggestion != null ? GUTTER_R : 0
@@ -298,7 +331,7 @@ export function bucketDays(range: ProductHistoryRange): number | null {
   return gaps.length === 0 ? null : Math.min(...gaps)
 }
 
-function RangeSection({ range, fills, live }: { range: ProductHistoryRange; fills: readonly Fill[]; live: boolean }) {
+function RangeSection({ range, fills, live, lastDay }: { range: ProductHistoryRange; fills: readonly Fill[]; live: boolean; lastDay: string | null }) {
   const label = RANGE_LABEL[range.range] ?? range.range
   const width = bucketDays(range)
   return (
@@ -315,7 +348,7 @@ function RangeSection({ range, fills, live }: { range: ProductHistoryRange; fill
           ) : null}
         </span>
       </header>
-      <ProductChart range={range} fills={fills} />
+      <ProductChart range={range} fills={fills} lastDay={lastDay} />
       <p className="producthistory-note">
         Reported precision decays over time for a fixed sale — the same sale sits in a finer
         bucket today than it will in a few months. This range currently reads at{' '}
@@ -412,6 +445,7 @@ export function historyFailureTitle(code: string): string {
   if (code === 'history_unresolved') return 'Banchi could not match this card to a price listing.'
   if (code === 'sku_unknown') return 'No card in this store has this SKU.'
   if (code === 'not_catalogued') return 'This card has no price history.'
+  if (code === 'demo_not_recorded') return 'This price history is not in this demo.'
   return 'Price history could not be read.'
 }
 
@@ -445,10 +479,12 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
   const through = useMemo(() => payload?.ranges.map((r) => r.to ?? '').sort().pop() ?? '', [payload])
 
   const { withinHistory, beforeHistory } = useMemo(() => {
-    if (payload === null || payload.history_begins === null) {
+    /* Where the history states no begin day, it starts at the oldest bucket it holds. */
+    const starts = payload === null ? null : (payload.history_begins ?? payload.ranges.flatMap((r) => r.points.flatMap((p) => (p.at ? [p.at] : []))).sort()[0] ?? null)
+    if (starts === null) {
       return { withinHistory: fills, beforeHistory: [] as Fill[] }
     }
-    const cutoff = new Date(payload.history_begins).getTime()
+    const cutoff = new Date(starts).getTime()
     const within: Fill[] = []
     const before: Fill[] = []
     for (const fill of fills) {
@@ -498,15 +534,20 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
         <p className="producthistory-begins">History on this view begins {dayDate(payload.history_begins)} — nothing older than that is market data.</p>
       ) : null}
 
-      {payload.never_sold && !hasSales ? (
+      {/* A FAILED READ OF THE SALES IS NEVER "NO SALES". With ranges drawn, the legend says it and offers the press. */}
+      {!payload.never_sold || hasSales ? null : sales.failure === null ? (
         <Notice tone="info">No sales are on record for this card.</Notice>
-      ) : null}
+      ) : ranges.length > 0 ? null : (
+        <Notice tone="warn">
+          <UnreadLine words="Your sales could not be read" onRetry={sales.retry} busy={sales.busy} />
+        </Notice>
+      )}
 
       {ranges.length > 0 ? (
         <>
           <Legend onRetrySales={sales.failure === null ? undefined : sales.retry} busy={sales.busy} />
           {ranges.map((range) => (
-            <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} />
+            <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} lastDay={latestPriceDay(payload)} />
           ))}
         </>
       ) : null}
@@ -515,8 +556,8 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
         <section className="producthistory-outside">
           <h3>Sales older than this history</h3>
           <p className="producthistory-note">
-            No market data exists for these at all — they sold before the archive's own
-            start date. Shown for the record, not plotted against anything.
+            No market data exists for these at all — they sold before{' '}
+            {payload.history_begins === null ? 'the first price in this history' : "the archive's own start date"}. Shown for the record, not plotted against anything.
           </p>
           <table className="bn-table">
             <thead>

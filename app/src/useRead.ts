@@ -20,10 +20,11 @@ export type Read<T> = {
 }
 
 /** `describeFailure` for a read. One that got no answer may pass on a second press, so it offers one: the code a
- *  dropped connection carries is a refusal for a change only. */
+ *  dropped connection carries is a refusal for a change only. So may one with no error body (`http_error`), which
+ *  something in front of the server wrote. */
 export function describeReadFailure(err: unknown): Failure {
   const failure = describeFailure(err)
-  return serverDidNotAnswer(failure) ? { ...failure, kind: 'retry' } : failure
+  return serverDidNotAnswer(failure) || failure.code === 'http_error' ? { ...failure, kind: 'retry' } : failure
 }
 
 /** Reads once for each `key`, and again on `retry`. `ready` holds the read back until it turns true. */
