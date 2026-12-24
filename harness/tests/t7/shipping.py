@@ -258,8 +258,9 @@ def check_shipping_lane(checks: Checks) -> None:
 
         # THE FALSE-NEGATIVE PATH THE SPEC NAMES, WHICH THE FIXTURE CANNOT SHOW. One card
         # plus one weightless non-card reads 0.035 oz/item — BELOW the singles constant, so
-        # a router comparing only against the 0.30 cut calls it `cards_only` and puts a
-        # playmat in a stamped envelope, silently. CONSTRUCTED, because no such row occurs.
+        # a router asking only whether the total is over 0.07 oz times the count calls it
+        # `cards_only` and puts a playmat in a stamped envelope, silently. CONSTRUCTED,
+        # because no such row occurs.
         sub = shipping.route(_shipment(**{"Product Weight": "0.07", "Item Count": "2"}))
         checks.equal(
             (sub.lane, sub.reason),
