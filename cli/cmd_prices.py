@@ -86,14 +86,14 @@ def _adopt(args, say) -> int:
         differing = [row for row in kept if row.in_file != row.in_corpus]
         say("")
         say(f"{len(kept)} answer(s) kept as the corpus has them — the corpus is the newer "
-            f"sitting, and --force is how a run file overrides it. "
+            f"sitting, and it stays. "
             f"{len(differing)} differ from the file:")
         for row in differing:
             say(f"  {row.sku}  kept {row.in_corpus_shown} (corpus) — file said {row.in_file_shown} ({row.run})")
 
     if changes:
         say("")
-        say(f"{len(changes)} card(s) were answered more than one way. Newest wins:")
+        say(f"{len(changes)} card(s) were answered more than one way. One was kept:")
         for change in changes:
             mark = "  <-- A HOLD WAS REPLACED BY A PRICE" if change.hold_lost else ""
             say(f"  {change.sku}  kept {change.kept_shown}{mark}")

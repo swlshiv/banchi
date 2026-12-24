@@ -941,7 +941,7 @@ def adopt(
         if not isinstance(payload, dict):
             continue
         if replace:
-            for key in ("rule", "basis", "sub_threshold"):
+            for key in ():
                 if payload.get(key) is not None:
                     setattr(out, key, payload[key])
         for table in ("overrides", "no_market_data"):
