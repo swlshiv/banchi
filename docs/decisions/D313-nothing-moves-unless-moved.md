@@ -61,8 +61,9 @@ because Chrome judges it against the page viewport plus a margin of several scre
   ease the movement its own `:active` rule makes. A control that needs both names its repaints in the
   `:active` rule's transition and leaves the movement out.
 - A control's slot keeps its size when the control becomes its own result.
-- A sale moves nothing outside the card panel it lands in, measured in page coordinates. One named
-  residue: a copy an open order was waiting on loses its claim line, which moves the panel's contents.
+- A sale moves nothing outside the card panel it lands in, measured in page coordinates. A copy an
+  open order was waiting on loses its mark, and the mark's line keeps its height (`app/src/Inventory.css`
+  `.inventory-copies .card-locations-owner .card-locations-state`).
 
 ## The box walk
 

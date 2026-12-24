@@ -59,6 +59,7 @@ import json
 import re
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
@@ -288,8 +289,8 @@ class CatalogProduct(NamedTuple):
 class _ImageIndex(NamedTuple):
     """One tcgcsv group's products, indexed for a photo lookup two ways.
 
-    `by_number` is a single card's key, as `_fetch_tcgcsv` always built — `setdefault`,
-    first-product-wins, same posture as before. `products`/`urls_by_product_id` are F2's own
+    `by_number` is a single card's key, and holds no number that two products share: a number
+    alone names neither. `products`/`urls_by_product_id` are F2's own
     addition (the owner: *"why does the sales page not pull the icons"*), for a SEALED
     product — a booster box, an ETB — which carries no card number at all.
 
@@ -415,6 +416,12 @@ class StockImages:
                 by_number={}, products=ProductIndex(by_number={}, by_name={}), urls_by_product_id={}
             )
         results = payload.get("results") or ()
+        # COUNTED OVER EVERY LISTED PRODUCT, one with no picture or no `productId` included.
+        sharing = Counter(
+            join.number_index_key(number)
+            for number in (extended(product, EXTENDED_NUMBER) for product in results)
+            if number
+        )
         by_number: Dict[str, str] = {}
         urls_by_product_id: Dict[int, str] = {}
         for product in results:
@@ -423,12 +430,11 @@ class StockImages:
                 continue
             number = extended(product, EXTENDED_NUMBER)
             if number:
-                # `setdefault`: the first product a group lists for a number wins. A SECOND
-                # product sharing a number would be two physical cards this resolver cannot
-                # tell apart from a `(set, number)` pair alone — the same ambiguity
-                # `ProductIndex.find` refuses on, here just kept rather than raised, because
-                # a photo miss costs a blank tile and not a wrong listing.
-                by_number.setdefault(join.number_index_key(number), str(url))
+                # A NUMBER TWO PRODUCTS SHARE IS LEFT OUT: the first one listed would draw its
+                # picture for the other printing. `url_for_card` answers it, by name.
+                key = join.number_index_key(number)
+                if sharing[key] == 1:
+                    by_number[key] = str(url)
             try:
                 product_id = int(product["productId"])
             except (KeyError, TypeError, ValueError):
@@ -565,7 +571,8 @@ class StockImages:
 
     def url_for(self, game: str, set_name: str, number: str) -> Optional[str]:
         """The image for one card, or `None` on a join miss, a cold cache, or an
-        unreachable catalogue — NEVER raises and NEVER blocks on a network call. A tcgcsv
+        unreachable catalogue, or a number that two products share (`url_for_card` answers that
+        one by name). NEVER raises and NEVER blocks on a network call. A tcgcsv
         fetch that fails answers `None` exactly like a miss — `#/pricing` and Inventory's
         Sets view both draw fine with no photo, and a public mirror having a bad moment
         must not take either screen down with it (the same posture `_history_unreachable`

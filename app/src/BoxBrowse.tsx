@@ -51,6 +51,8 @@ import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
+import { WantedWho } from './CardLocations'
+import type { CopyClaim } from './orderBuyers'
 import {
   CardDetailsSection,
   CardPane,
@@ -70,7 +72,7 @@ import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
-import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
+import { Button, Chip, EmptyState, FailureNotice, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Pill, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import type { FilterFacet, FilterValue, PickOption } from './kit/data'
 import { queryTokens } from './kit/match'
@@ -586,6 +588,11 @@ function hasDeparted(card: InventoryCard): boolean {
   return isDeparted(card.place)
 }
 
+/** The store has no earlier state to put a sold or retired card back to, so the reversal is refused for good. */
+function isOriginUnknown(code: string): boolean {
+  return code === 'sold_origin_unknown' || code === 'retired_origin_unknown'
+}
+
 /* `nameOf` moved to `CardHero.tsx` (imported above), for the reason its own header gives. */
 
 // -------------------------------------------------------------- stepping through the list
@@ -673,6 +680,9 @@ type BoxBrowseProps = {
    *  let the old order go: nothing has been worked down under a query that was just typed, and
    *  a `2 copies stale` chip over a fresh answer would be counting the previous search's cards. */
   onQuery?: (query: string) => void
+
+  /** What the open orders still owe, by SKU: a walk row for an owed card names who waits. */
+  wanted?: ReadonlyMap<string, CopyClaim>
 }
 
 /* Bring a row into view without moving the page: each scrollable ancestor from the row up to
@@ -931,6 +941,7 @@ export function BoxBrowse({
   onHideSold,
   frozen = RANK_IS_CURRENT,
   onQuery,
+  wanted: owed,
 }: BoxBrowseProps) {
   const [rows, setRows] = useState<Row[] | null>(null)
   /** Which shelf `rows` currently answers for (D192, item 2).
@@ -994,21 +1005,30 @@ export function BoxBrowse({
    * here re-fetches on a write the way `boxRecords` does. */
   const [sort, setSort] = useState<SortValue<'recent' | 'value'>>({ key: 'recent', dir: 'desc' })
   const [valueByBox, setValueByBox] = useState<ReadonlyMap<number, number> | null>(null)
+  /* A read that failed is said above the boxes, which fall back to box order. A read still out, or failed, is
+     never "no reading": that says the box has no price. */
+  const [valueFailure, setValueFailure] = useState<Failure | null>(null)
+  const [valueAsked, setValueAsked] = useState(0)
+  const [valueBusy, setValueBusy] = useState(false)
   useEffect(() => {
     if (sort.key !== 'value' || valueByBox !== null) return
     let live = true
     getValueAggregates()
       .then((aggregates) => {
-        if (live) setValueByBox(new Map(aggregates.boxes.map((box) => [box.box, Number(box.total)])))
+        if (!live) return
+        setValueByBox(new Map(aggregates.boxes.map((box) => [box.box, Number(box.total)])))
+        setValueFailure(null)
+        setValueBusy(false)
       })
-      .catch(() => {
-        // Deliberately nothing — the rail falls back to box order below (D18's own reason:
-        // a sort with no data to sort by is not a failure the operator asked to hear about).
+      .catch((err: unknown) => {
+        if (!live) return
+        setValueFailure(describeFailure(err))
+        setValueBusy(false)
       })
     return () => {
       live = false
     }
-  }, [sort.key, valueByBox])
+  }, [sort.key, valueByBox, valueAsked])
   /* Every SKU's listing record, off the same read as the cards. Read for `at` — how old the
      live figures are — and never for a second copy of the counts. */
   const [listings, setListings] = useState<Readonly<Record<string, Listing>>>(NO_LISTINGS)
@@ -2483,7 +2503,7 @@ export function BoxBrowse({
   // ---------------------------------------------------------------------------- the rail
 
   const rail = (
-    <RailFrame ref={mapRef}>
+    <RailFrame ref={mapRef} className="browse-map bn-narrow-column">
       {/* THE KIT'S FILTER BAR (FLT-09): the search, the three facets in any order and the one
           count line. In stock only sits in the Filters menu, its resting state on. The rail is narrow, so the facets sit behind one Filters
           press: a popover beside it on a desk, a sheet on a phone. */}
@@ -2498,6 +2518,7 @@ export function BoxBrowse({
           onChange: setQuery,
           loading,
           failure: searchFailure,
+          onRetry: reloadSearch,
           /* ENTER ASKS WHICH CARD when the answer names two or more by name (`cardPickOpen`
              opens it once the answer is in); on one card it does nothing new. */
           onEnter: () => setCardPickAsked(query),
@@ -2598,6 +2619,20 @@ export function BoxBrowse({
         />
       )}
 
+      {sort.key !== 'value' || valueFailure === null ? null : (
+        <FailureNotice
+          failure={valueFailure}
+          title="Could not read the box values."
+          onRetry={() => {
+            setValueBusy(true)
+            setValueAsked((n) => n + 1)
+          }}
+          busy={valueBusy}
+          retryLabel="Try Again"
+          compact
+        />
+      )}
+
       {cells.length === 0 ? null : (
         <div className="browse-boxes bn-panel" role="group" aria-label="Choose a box to walk" ref={boxesRef}>
           {cells.map(({ shelf: cell, reachable }) => {
@@ -2663,7 +2698,9 @@ export function BoxBrowse({
                       : matches !== undefined
                       ? `${count(matches, 'match', 'matches')}`
                       : record && sort.key === 'value' && typeof cell === 'number'
-                        ? valueByBox?.has(cell) ? <Money value={valueByBox.get(cell)} /> : 'no reading'
+                        ? valueByBox === null
+                          ? valueFailure === null ? 'Reading value' : 'Value not read'
+                          : valueByBox.has(cell) ? <Money value={valueByBox.get(cell)} /> : 'no reading'
                         : record
                           ? <span data-value>{(onHand ?? 0).toLocaleString()} on hand</span>
                           : cell === 'pooled'
@@ -2852,6 +2889,7 @@ export function BoxBrowse({
                       <ul className="browse-group-rows">
                         {section.rows.map((row) => {
                           const departed = hasDeparted(row.card)
+                          const claim = departed || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
                           return (
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}
@@ -2904,6 +2942,14 @@ export function BoxBrowse({
                                 >
                                   {nameOf(row.card) ?? 'Not Identified Yet'}
                                 </span>
+                                {/* WHO WAITS FOR THIS CARD. The row is a button, so this is a mark and not a link:
+                                    the pane beside it carries the link and the word. */}
+                                {claim === null ? null : (
+                                  <Pill tone="warn" size="sm" icon="cart" className="browse-row-wanted" title={claim.said}>
+                                    <span className="bn-sr">Wanted by </span>
+                                    <WantedWho claim={claim} />
+                                  </Pill>
+                                )}
                                 {/* A ROW THAT LEFT THE BOX (UX-222): the headstone, the product's one mark
                                     for a card that left (`ICON_MEANINGS`), named by its state. It
                                     was the arrow that means "opens a new tab". */}
@@ -3491,7 +3537,7 @@ function CardOps({
       setMenu(false)
     } catch (err) {
       const failure = describeFailure(err)
-      if (failure.code === 'sold_origin_unknown' || failure.code === 'retired_origin_unknown') {
+      if (isOriginUnknown(failure.code)) {
         setOriginUnknown(true)
       }
       if (failure.code === SALE_BUILT_ON) setBuiltOn(true)
@@ -3500,7 +3546,6 @@ function CardOps({
       setBusy(false)
     }
   }
-
   /* THE FIX AFTER "BUILT ON" (UN-7): the ordinary reversal refused ON PURPOSE, because the
    * photo is gone or the order it was pulled for has shipped or closed. This is a DIFFERENT
    * write — never a retry of the same one.
@@ -3584,8 +3629,8 @@ function CardOps({
                   {originUnknown ? (
                     <p className="browse-menu-note">
                       {row.card.state === 'sold'
-                        ? 'The store has no earlier state for this card, so the sale cannot be reversed here. Set it by hand instead.'
-                        : 'The store has no earlier state for this card, so the retirement cannot be reversed here. Set it by hand instead.'}
+                        ? 'The store has no earlier state for this card, so the sale cannot be reversed.'
+                        : 'The store has no earlier state for this card, so the retirement cannot be reversed.'}
                     </p>
                   ) : builtOn ? (
                     /* UN-7: the ordinary reversal is refused ON PURPOSE — its photo is gone or
@@ -3614,10 +3659,18 @@ function CardOps({
                 </>
               )}
               <p className="browse-menu-note">
-                This card has left inventory, so it cannot be removed from its box.
+                {terminal
+                  ? 'This card has left inventory, so it cannot be removed from its box.'
+                  : 'This card has no usable place in its box, so it cannot be removed from here.'}
               </p>
+              {/* The note above says why an unknown origin is refused, so the server's sentence sits behind its fold. */}
               {trouble === null ? null : (
-                <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />
+                <Notice
+                  tone={failureTone(trouble)}
+                  title={isOriginUnknown(trouble.code) ? 'Nothing was changed.' : trouble.message}
+                  detail={isOriginUnknown(trouble.code) ? trouble.message : undefined}
+                  code={trouble.code}
+                />
               )}
             </>
           ) : (
