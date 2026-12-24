@@ -2206,7 +2206,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         compact={false}
         again={
           <Button size="sm" variant="primary" icon="refresh" disabled={busy !== null} onClick={() => onFetch(expired.range)}>
-            {fetchPress(expired.range)}
+            Fetch from TCGplayer
           </Button>
         }
       />
