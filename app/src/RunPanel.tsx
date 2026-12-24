@@ -163,7 +163,8 @@ function scopeOf(row: RunSummary): string {
 }
 
 type BusyKey = 'join' | 'fetch' | 'exports' | 'staged'
-type Trouble = { readonly key: BusyKey | 'poll' | 'detail'; readonly failure: Failure }
+/** A refused press. A failed READ is not one: the list and the open run each hold their own outage. */
+type Trouble = { readonly key: BusyKey; readonly failure: Failure }
 
 type StepState = 'done' | 'current' | 'live' | 'todo'
 
@@ -448,6 +449,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const [busy, setBusy] = useState<BusyKey | null>(null)
   const [trouble, setTrouble] = useState<Trouble | null>(null)
+  const [listDown, setListDown] = useState<Failure | null>(null)
+  const [runDown, setRunDown] = useState<Failure | null>(null)
 
   /* An expired TCGplayer sign-in stops the export fetch and the automatic match. One press answers each (`SignIn.tsx`). */
   const fetchExpired = fetchRefusal !== null && isSignInExpired(fetchRefusal.code) ? fetchRefusal : null
@@ -469,19 +472,18 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* ---------------------------------------------------------------------- the list */
   const announced = useRef(false)
-  /* A GOOD READ OF THE LIST ENDS THE OUTAGE: its banner goes and the next outage is announced again. A
-     refused press keeps its own banner. */
+  /* A GOOD READ OF THE LIST ENDS ITS OUTAGE: its banner goes and the next outage is announced again. */
   const showRuns = useCallback((rows: RunSummary[]) => {
     announced.current = false
     setRuns(rows)
     setLoaded(true)
-    setTrouble((held) => (held !== null && held.key === 'poll' ? null : held))
+    setListDown(null)
   }, [])
   const loadRuns = useCallback(async () => {
     try {
       showRuns(await getRuns())
     } catch (err) {
-      setTrouble({ key: 'poll', failure: describeFailure(err) })
+      setListDown(describeFailure(err))
       setLoaded(true)
     }
   }, [showRuns])
@@ -494,7 +496,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     fn: getRuns,
     onData: showRuns,
     onError: (err) => {
-      if (!announced.current) setTrouble({ key: 'poll', failure: describeFailure(err) })
+      if (!announced.current) setListDown(describeFailure(err))
       announced.current = true
       setLoaded(true)
     },
@@ -540,7 +542,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setFetched(null)
     setFetchRefusal(null)
     setOptionsOpen(false)
-    setTrouble((held) => (held !== null && held.key === 'poll' ? held : null))
+    setTrouble(null)
+    setRunDown(null)
   }, [openRun])
 
   /* The detail poll runs only while a run is open, restarts on the spot when a DIFFERENT run
@@ -556,9 +559,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     fn: () => getRun(openRun as string),
     onData: (next) => {
       setDetail(next)
+      setRunDown(null)
       if (!next.live) void loadRuns()
     },
-    onError: (err) => setTrouble({ key: 'detail', failure: describeFailure(err) }),
+    onError: (err) => setRunDown(describeFailure(err)),
     isLive: (next) => next.live,
     stopWhenNotLive: true,
     liveMs: POLL_MS,
@@ -848,15 +852,17 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     }
   }
 
-  const troubleFor = (keys: readonly Trouble['key'][]) =>
-    trouble !== null && keys.includes(trouble.key) ? (
-      <div className="runs-trouble">
-        <Notice tone={failureTone(trouble.failure)} code={trouble.failure.code}>
-          {trouble.failure.message}
-        </Notice>
-        <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setTrouble(null)} />
-      </div>
-    ) : null
+  const banner = (said: Failure, dismiss: () => void, className = 'runs-trouble') => (
+    <div className={className}>
+      <Notice tone={failureTone(said)} code={said.code}>
+        {said.message}
+      </Notice>
+      <IconButton size="sm" icon="x" label="Dismiss" onClick={dismiss} />
+    </div>
+  )
+
+  const troubleFor = (keys: readonly BusyKey[]) =>
+    trouble !== null && keys.includes(trouble.key) ? banner(trouble.failure, () => setTrouble(null)) : null
 
   const result = (cmd: Command) =>
     stepOut === null || stepOut.step !== cmd ? null : (
@@ -874,13 +880,20 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const toggleStep = (cmd: Command) => setOpenStep((held) => (held === cmd ? null : cmd))
   const pricingHref = openRun === null ? '#/pricing' : `#/pricing?run=${encodeURIComponent(openRun)}`
 
-  /* One failure on the screen: the page's, or failing that the list's own poll. While it stands
-     the list is not "empty" — it is unknown — and the detail column offers no second button. */
-  const failure = pageFailure ?? (trouble !== null && trouble.key === 'poll' ? trouble.failure : null)
+  /* One failure in the list's column: the page's, or failing that the list's own poll. While it stands
+     the list is not "empty" — it is unknown. */
+  const failure = pageFailure ?? listDown
+
+  /* The open run's own outage, drawn with the run. Where the list's column is beside it and says the same
+     sentence, this one is hidden (`runs-trouble-said`). Where the run covers the list, it is the only one. */
+  const runOutage =
+    runDown === null
+      ? null
+      : banner(runDown, () => setRunDown(null), runDown.message === failure?.message ? 'runs-trouble runs-trouble-said' : 'runs-trouble')
 
   const loadingPanel = (
     <div className="bn-panel runs-detail-panel runs-detail-loading" aria-busy="true">
-      {troubleFor(['detail'])}
+      {runOutage}
       <Loading shape="summary" rows={1} label="Reading the run" />
     </div>
   )
@@ -909,8 +922,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               {pageFailure.message}
             </Notice>
           </div>
-        ) : (
-          troubleFor(['poll'])
+        ) : listDown === null ? null : (
+          banner(listDown, () => {
+            setListDown(null)
+            setRunDown((held) => (held?.message === listDown.message ? null : held))
+          })
         )}
         <div className="run-list">
           {!loaded ? (
@@ -1011,7 +1027,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             </header>
 
 
-            {troubleFor(['detail'])}
+            {runOutage}
 
             {/* Inert while the row stands in, but the notice above is not: a failed read stays live. */}
             <div className="runs-detail-body" inert={loading}>

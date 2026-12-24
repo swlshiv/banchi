@@ -4584,11 +4584,8 @@ export type MarkdownSummary = {
   source: string | null
   skus: number
   files: string[]
-  /** What TCGplayer is holding staged for this markdown, or null for nothing sent.
-   *
-   *  IT IS ON THE SUMMARY SO A RELOAD HAS A WAY BACK. The push is a server write, and without
-   *  it on the list an operator who pushed and then reloaded would have rows staged at
-   *  TCGplayer with no control in this app able to publish them. */
+  /** The send's receipt for this markdown, or null for nothing sent. `published_at` is set once
+   *  it is live. */
   pushed?: MarkdownPush['pushed'] | null
 }
 

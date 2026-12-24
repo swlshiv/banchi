@@ -150,22 +150,22 @@ Which callers reach the rule:
 The drag names an exact gap: `before_card` or `section_end`. A body with no gap is refused,
 unless the destination box is empty. An empty box has one place, so a drop there is exact.
 
-**Both Map routes carry `layout_token` too.** The Map names its gap by a section NUMBER of
-`to_box` (`section_end`, `before`). An S after a middle section on the rig renumbers the later
-sections. A Map open on another device would then drop the cards into the new, empty section
-without a word. So each Map drop sends the `layout_token` of the box the Map drew. The server
-compares it with `to_box`'s token now. An empty box, and a new box, need no token, as their
-drop needs no gap.
+**Both routes carry `layout_token` too.** A gap is named by a section NUMBER of `to_box`
+(`section_end`, `before`). An S after a middle section on the rig renumbers the later sections.
+A call made from an older read of the box would then drop the cards into the new, empty section
+without a word. So each call sends the `layout_token` of `to_box` as its caller read it. The
+server compares it with `to_box`'s token now. An empty box, and a new box, need no token, as
+their drop needs no gap.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `layout_token` | string | `to_box`'s token from the `GET /boxes` the Map drew. Required when `to_box` has a section. |
+| `layout_token` | string | `to_box`'s token from the caller's `GET /boxes`. Required when `to_box` has a section. |
 
 | Status | Code | When |
 |---|---|---|
 | 400 | `section_required` | No `before_card` and no `section_end`, and `to_box` holds a record or a declared divider. Nothing moves. |
 | 400 | `layout_token_required` | `to_box` has a section, and the body has no `layout_token`. Nothing moves. |
-| 409 | `section_gone` | The token is not `to_box`'s token now. Nothing moves. The Map shows the server's sentence and reads the boxes again. |
+| 409 | `section_gone` | The token is not `to_box`'s token now. Nothing moves. |
 
 `app/src/BoxShelf.tsx` sends its whole draft through `moveSectionsBatch` in `app/src/server.ts`,
 with the `content_digest` of each box it read for the draft, in place of one token per move.

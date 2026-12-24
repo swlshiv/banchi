@@ -175,10 +175,19 @@ def step_ok_today(name: str) -> bool:
 
 
 def note_skip(message: str) -> None:
-    """Record that a refresh was skipped because another holds the lock. The next run that finishes
-    drops it (`run` keeps only the trends and steps notes)."""
+    """Record that a refresh was skipped because another holds the lock. The run that holds it drops
+    the note when it ends (`drop_skip`)."""
     with _locked(status_path()):
         _write(status_path(), {**(read_status() or {}), "skipped": {"at": int(time.time()), "message": message}})
+
+
+def drop_skip() -> None:
+    """Forget the skip note. For the holder of `refresh_lock` as its run ends: a note left while it
+    worked is about a caller that was turned away, not about this run, and must not be read as its end."""
+    with _locked(status_path()):
+        status = read_status() or {}
+        if status.pop("skipped", None) is not None:
+            _write(status_path(), status)
 
 
 def run(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:

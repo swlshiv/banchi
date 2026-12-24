@@ -49,7 +49,7 @@ import { motionTrigger } from './motion'
 import type { MotionControls, MotionDiagnostics, MotionPhase } from './motion'
 import { MotionTrace } from './trace'
 import { DEFAULT_PARAMS } from './motion'
-import { useCamera, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
+import { useCamera, CameraRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
 import {
   forgetCaptureSetup,
   forgetSectionPick,
@@ -1436,7 +1436,9 @@ export function CaptureScreen() {
       /* A FAILED PRESS SAYS SO, and the row then shows what the store holds, since a lost reply may have
          written it. When that read fails too, the row is unread and the poll above asks again. */
       .catch(async (err: unknown) => {
-        const held = await getMatchSweep().then((answer) => answer.on, () => null)
+        const held = await getMatchSweep()
+          .then((answer) => answer.on)
+          .catch(() => null)
         setSweepOn(held)
         const shows = held === null ? 'The switch shows it again once the store answers.' : 'The switch shows what the store holds now.'
         toast(noAnswerToast(err, () => unconfirmedWrite('Background Match change', shows)))
@@ -3434,11 +3436,15 @@ export function CaptureScreen() {
         frame = await camera.grabFrameJpeg()
       } catch (err) {
         // A capture that produced no frame is a capture that produced no record. Same halt,
-        // different remedy — the run stops either way. No request was made: `grabFrameJpeg` throws
-        // plain Errors written for the person, and a browser's own exception is not one.
-        const own = err instanceof Error && err.name === 'Error'
+        // different remedy — the run stops either way. No request was made. Only a `CameraRefusal` is
+        // written for the person. The fallback asks only for what can be done while this halt is up.
+        const own = err instanceof CameraRefusal
         if (!own) console.error('The camera frame could not be taken.', err)
-        setHalt({ where: 'camera', text: own ? err.message : 'The camera gave no photo. Reopen the camera, then capture.', code: null })
+        setHalt({
+          where: 'camera',
+          text: own ? err.message : 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.',
+          code: null,
+        })
         return
       }
 

@@ -5553,12 +5553,9 @@ def _markdown_summary(stamp: str) -> dict:
         "files": [
             row["name"] for row in _artifacts(directory)
         ],
-        # WHAT TCGPLAYER IS HOLDING FOR THIS MARKDOWN, so a reload has a way back to it. The
-        # push receipt is a server write, and CLAUDE.md's rule is that every server write has
-        # a way back — without this, an operator who pushed and then reloaded would have rows
-        # staged at TCGplayer and no control in this app that could publish them. Read off
-        # disk on every list, never cached: `published_at` is what the publish route latches
-        # on, and a stale copy of it would offer a second move of rows already moved.
+        # THE SEND'S RECEIPT (`push.json`): what TCGplayer took for this markdown, with
+        # `published_at` once it is live. Read off disk on every list, never cached: a send and a
+        # rollback both refuse over a published upload.
         "pushed": _read_push(directory),
     }
 
@@ -6351,8 +6348,8 @@ def do_markdown_rollback(stamp: str, payload: dict) -> dict:
         tcg_import.rollback(str(record["upload_id"]))
     except tcg_import.FetchRefusal as refusal:
         raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, refusal.code, refusal.message) from None
-    # THE RECEIPT GOES WITH THE UPLOAD IT DESCRIBED. Leaving it would leave the screen
-    # offering to publish rows TCGplayer has been told to forget.
+    # THE RECEIPT GOES WITH THE UPLOAD IT DESCRIBED. Leaving it would read as an upload still
+    # waiting for rows TCGplayer has been told to forget.
     (directory / PUSH_RECORD).unlink(missing_ok=True)
     # AND THE ROLLBACK IS NAMED FOR WHAT IT IS (round 6, B3 and S4): not live, and not yet
     # proved gone from Staged. `send_routes.markdown_rolled_back_note` writes its receipt.
@@ -8138,7 +8135,10 @@ def do_prices_refresh(
     with pricerefresh.refresh_lock() as held:
         if not held:
             return {"ok": False, "running": True, "steps": (pricerefresh.read_status() or {}).get("steps") or {}, "live": {}}
-        return _prices_refresh_steps(progress, history, also)
+        try:
+            return _prices_refresh_steps(progress, history, also)
+        finally:
+            pricerefresh.drop_skip()
 
 
 def _prices_refresh_steps(
@@ -8302,7 +8302,13 @@ def _refresh_worker(history: Optional[str]) -> None:
         state = "failed" if answer.get("running") or not answer["ok"] else "done"
     except Exception as caught:  # noqa: BLE001 - named in the note, never silent
         files.log_cause("prices refresh", caught)
-        pricerefresh.note_step("refresh", False, message=files.plain_cause(caught))
+        # A whole sentence, as every step's message is, since a screen draws it alone. It names the store
+        # before `plain_cause` says "it".
+        pricerefresh.note_step(
+            "refresh", False,
+            message=f"The store could not finish the refresh because {files.plain_cause(caught)}. "
+            "Try again, and if it repeats, restart the app on the Mac.",
+        )
     finally:
         with _REFRESH_LOCK:
             # ONLY A "Refresh now" THAT RAN ARMS THE DOUBLE-PRESS GUARD; the Live tab's press is its own, and a skip fetched nothing.

@@ -3164,21 +3164,21 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
        never this device's clock), or the press joined a run already under way (`started: false`). */
     const ours = (at: number | undefined, was: number | undefined): boolean =>
       at !== undefined && (started.started === false || (before !== null && at !== was))
-    const skipped = now.note?.skipped
-    if (now.state !== 'done' && skipped !== undefined && ours(skipped.at, before?.note?.skipped?.at)) {
-      throw liveReadFailure('refresh_skipped', skipped.message)
-    }
-    /* The listings step answers for itself: a later step that failed does not drop the file this one saved.
-       A run that failed or was skipped never hands back an earlier run's file. */
+    /* The listings step answers first, and for itself: neither a later step that failed nor a skip note another
+       job left while this run worked drops the file it saved. A run that failed never hands back an earlier run's file. */
     const listings = now.note?.steps?.['listings']
     if (listings !== undefined && (now.state === 'done' || ours(listings.at, before?.note?.steps?.['listings']?.at))) {
       if (listings.ok && listings.fetched !== undefined) return { ok: true, fetched: listings.fetched } as LiveExportFetched
       throw liveReadFailure(listings.code, listings.message)
     }
+    const skipped = now.note?.skipped
+    if (now.state !== 'done' && skipped !== undefined && ours(skipped.at, before?.note?.skipped?.at)) {
+      throw liveReadFailure('refresh_skipped', skipped.message)
+    }
     /* The run ended before it read the listings. */
     const died = now.note?.steps?.['refresh']
     const why = died !== undefined && ours(died.at, before?.note?.steps?.['refresh']?.at) ? died.message : undefined
-    throw liveReadFailure(undefined, why === undefined ? undefined : `The live listings were not read because ${why}.`)
+    throw liveReadFailure(undefined, why === undefined ? undefined : `The live listings were not read. ${why}`)
   }
   throw liveReadFailure('live_read_slow', 'The live listings are still being read. Try again in a minute.')
 }
