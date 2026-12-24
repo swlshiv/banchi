@@ -158,6 +158,12 @@ transport is then a better source behind a control that already exists. The alte
 an ingest route that no human can reach, whose Done is satisfiable without a screen. That is
 the failure this repo keeps recording.
 
+**What the paste takes.** TCGplayer's own field names read as other names for this repo's
+(`app/src/orderPaste.ts`), and only the listed facts cross. A date is stored as a UTC stamp. A
+stamp that ends in `Z` or `+00:00` is kept as written. A stamp with another offset is converted to
+UTC. A bare date or a time with no zone is read as US Central. Any other shape refuses that order
+(`store/clock.py` `utc_stamp`). An order number on two entries of one post stores neither.
+
 **Unmeasured:** whether a real marketplace's pasted JSON survives the projection.
 `app/tests/orders.spec.ts` drives the paste against a stubbed `POST /orders/ingest`, which
 proves the projection and nothing more.
@@ -294,16 +300,28 @@ Orders sheet, which shows how many days ago the sign-in was saved.
 - **The source is Chrome.** `server/tcg_session.py` reads every unexpired cookie on
   `tcgplayer.com` or a subdomain from the profile that holds `TCGAuthTicket_Production`. Chrome
   locks its cookie file, so the file is copied to a private folder, read there and removed.
-  Two profiles that both hold a ticket stop the command, which lists their names and asks for
-  `--profile NAME`. It never picks one. A space at either end of a value is removed.
+  A space at either end of a value is removed.
+- **It never picks between profiles** (`server/tcg_session.py` `choose_profile`). With no profile
+  named, two that both hold a ticket stop the command, which lists their names and asks for
+  `--profile NAME`, or for the store's copied header with `--clipboard`. So does a profile whose
+  cookie file cannot be read (`chrome_db_unreadable`) while another holds a ticket: the unread one
+  may be the store's, and the message says so however many others are signed in.
+- **The press also asks before it takes a profile it did not expect.** The folder of the last save
+  that both hosts confirmed, by the press or the command, is on record. A press with no profile
+  named that would take a different one writes nothing and offers the signed-in ones as a choice,
+  and the message says the one used last is not signed in.
+- **A choice is a label and a folder.** A `profiles` refusal carries `error.data.profiles` as
+  `[{label, folder}]`. The screen draws the label and sends the folder. A sent name picks a folder
+  first, then a display name. The store's profile may not be among the choices, so the screen
+  keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In.
 - **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
   rounds, 16 bytes. A newer Chrome puts SHA-256 of the cookie's host in front of the text, and
   both shapes decrypt. macOS asks the owner to allow the Keychain read. The cipher is the
   `cryptography` package, the one dependency added for this (`requirements.txt`).
-- **The clipboard is the fallback, but never for a named profile.** Without `--profile`, when
-  Chrome holds no sign-in or its cookies do not decrypt, `pbpaste` is read, and the output says
+- **The clipboard is the fallback, but never for a named profile or a choice of profile.** Without
+  `--profile`, when Chrome holds no sign-in or its cookies do not decrypt, `pbpaste` is read, and the output says
   which source was used and why the first failed. With `--profile NAME`, every Chrome failure (no
   profile of that name, no sign-in in it, a Keychain refusal, a failed decrypt) stops the command
   with exit 2, names the profile and the reason, and does not read the clipboard: it could hold
@@ -336,7 +354,9 @@ Orders sheet, which shows how many days ago the sign-in was saved.
 - **The press runs the same read, check and write** (`server/session_routes.py`): `GET /session`,
   `POST /session/save` and `POST /session/undo`. The check is `server/tcg_session.py` `verify`, for
   the command and the route alike. A save answers `saved`, or `unverified` when a host did not
-  confirm. A refusal writes nothing and names its state in `error.data.state`.
+  confirm. A refusal writes nothing and names its state in `error.data.state`. When the order
+  host's code is `order_seller_key_missing` or `order_seller_key_rejected`, the screen names the
+  seller key, not the sign-in.
 - **Save and undo answer on the Mac only** (`server/session_routes.py` `on_mac`), with no
   forwarding header. The caller is either a loopback address with a loopback `Host` and `Origin`,
   or one of the Mac's own addresses with a `Host` and `Origin` that name the Mac on the network
@@ -344,11 +364,13 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   Another device is refused. No press has run against the real Chrome and Keychain yet (DEBT135).
 - **The press never falls back to the clipboard**, unlike the command: a clipboard can hold another
   account's sign-in. The screen offers the copied header as its own press.
-- **Undo puts back the `.env` bytes the last save replaced**, once, and only while the file is as
-  that save left it. The old bytes are held in the server's memory and in no file, so a restart
-  ends the undo.
-- **Both savers record the save time** (`server/tcg_session.py` `record_saved`), in
-  `inventory/session-saved.json`. It holds a time and nothing else.
+- **Undo puts back the `.env` bytes the last new sign-in replaced**, once, and only while the file
+  is as the last save left it. A press that repeats the saved sign-in keeps the earlier undo. Undo
+  also puts back the save time and the recorded profile. The old bytes are held in the server's
+  memory and in no file, so a restart ends the undo.
+- **Both savers record the save** (`server/tcg_session.py` `record_saved`), in
+  `inventory/session-saved.json`. It holds the time and the profile folder of the last confirmed
+  save, and no sign-in value. An unconfirmed save and a clipboard save keep the folder.
 
 ### The TCGTracking pipe (D326)
 

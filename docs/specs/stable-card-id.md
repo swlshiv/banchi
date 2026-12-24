@@ -82,12 +82,13 @@ is its own step (`./banchi cards photos [--write]`), and it previews by default.
 read-only and takes no write lock. Per card, in ascending order:
 
 ```
-1. destination exists and hashes to `cid`  -> already done
-2. legacy file hashes to something else    -> refuse this card by name, move nothing
+1. destination exists and hashes to `cid`  -> already done; a legacy file with other bytes stays
+2. legacy file hashes to something else    -> find the card's own bytes at another legacy address,
+                                              else refuse this card by name, move nothing
 3. os.link(legacy, destination)            a hard link, no bytes copied
 4. hash the destination, require `cid`     -> else unlink it, refuse
 5. unlink the legacy file
-6. the sidecar, the same steps, best effort
+6. the sidecar beside that photograph, best effort
 ```
 
 **A hard link, not a rename.** A rename verifies after the only other copy is gone. A hard link gives
@@ -95,12 +96,24 @@ two names for one inode. The digest is read again from the new name before the o
 Killed anywhere, the bytes exist under at least one name, and a re-run finishes the move. No state
 exists in which a photograph has no name.
 
-**A refused card is left alone, and the report names it.** A legacy file that does not hash to its
-card's `cid` is the one case where something is wrong. A re-shoot that no one re-read is the likely
-cause. Moving it would file it under a name it does not have.
+**Remove and move refuse until this is done.** While the store is not stamped and a photograph is
+still at a legacy address, a card that changed its number would take another card's photograph. So
+`server/capture_server.py` `_refuse_unmoved_photos` refuses, and names this command. A photograph is
+matched by its bytes, so a store whose records already shifted still moves.
+
+**A delete removes only the card's own file.** A file at a legacy address is the card's only when it
+hashes to `cid` (`store/photos.py` `find_own`). Capture undo, remove, box delete and the sold-photo
+reclaim leave any other file where it is.
+
+**A card that cannot reach its name is left alone, and the report names it.** Its legacy file is
+another card's, or does not hash to its `cid`, or there is no file. A re-shoot that no one re-read is
+the likely cause of the second. Moving it would file it under a name it does not have. A re-shoot
+writes to the card's name, so it clears the card. `--write --accept` stamps with cards still left,
+and deletes none of their files.
 
 **The read path prefers the name. It falls back to the legacy address until the store is stamped.**
-`meta.photos_relocated` is written only when a pass finds every card's photograph at its name. Once it
+`meta.photos_relocated` is written only when a pass finds every card's photograph at its name, or on
+`--accept`. Once it
 is set, the legacy address is never read, so the fallback cannot hide an unfinished move. `make status`
 reports the residue by count. Whether the owner's store is stamped: unmeasured here.
 
