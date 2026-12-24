@@ -135,7 +135,6 @@ sys.path.insert(0, str(REPO_ROOT))
 import envfile  # noqa: E402
 from cli import cmd_prices  # noqa: E402
 from cli import cmd_queue  # noqa: E402
-from cli import cmd_reconcile  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
@@ -10693,7 +10692,7 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         "console": text,
         "sentence": sentence,
         # A compare that ran and found mismatches exits non-zero too, and it did move what landed.
-        "differences": step == "reconcile" and cmd_reconcile.NOT_CLEAN in text,
+        "differences": step == "reconcile" and run_files.NOT_CLEAN in text,
         "dry_run": bool(payload.get("dry_run")) and step == "join",
         "files": _artifacts(directory),
         "summary": _summary(directory),

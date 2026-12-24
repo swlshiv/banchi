@@ -49,6 +49,9 @@ REPORT = "report.txt"
 # also appears in the run panel's file list with no route change.
 PRICING = "pricing.json"
 RECONCILE = "reconcile.txt"
+# Printed once a compare that found mismatches is recorded. The pipeline route reads it to tell that run from
+# one that did not happen, since both exit non-zero.
+NOT_CLEAN = "NOT a clean round trip. Both directions are above; neither is ignorable —"
 IMPORT_LISTED = "import-listed.csv"
 IMPORT_SUBTHRESHOLD = "import-subthreshold.csv"
 # ONE FILE OVER A WHOLE SEND (D86). The owner's ask, in their words: *"i frankly want one
