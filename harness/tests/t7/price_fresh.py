@@ -791,6 +791,20 @@ def check_live_read_rejoins(checks: Checks) -> None:
             f"snap_at={row.get('snap_at')!r} facts keys={sorted(facts)}",
         )
 
+        # A second run of the same SKU, joined against an export two days older. Its name sorts last.
+        older, _ = seam_run(checks, [(5, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: THEN}, join=False)
+        checks.ok(older.directory.name > w.runs[0].directory.name, "21. the older run's leg is read after the newer one")
+        export = older.directory / "export.csv"
+        _age(export, 2)
+        command(checks, "join", str(older.directory), "--export", str(export))
+        checks.equal(table_row(older, DUNSPARCE_SKU)["snap"]["market"], THEN, "21. a second, older run holds $10.37")
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        after = json.loads(raw or b"{}") if status == 200 else {}
+        checks.equal(
+            ((after.get("prices") or {}).get("market"), second_of(after.get("at"))), (NOW, read_at),
+            "21. the older run's row does not replace the newer run reading",
+        )
+
 
 # ------------------------------------------------------------ the PR #749 review defects
 
@@ -1645,13 +1659,14 @@ def _export_found(run):
         return None
 
 
-def _strand_export(checks: Checks, run, *, recorded, recovered_days) -> None:
+def _strand_export(checks: Checks, run, *, recorded, recovered_days=None, beside: bool = False) -> None:
     """Leave `run` as an old run on the owner's store is: the manifest names an export path that is gone.
 
     `recorded` is the `mtime` the manifest keeps for that export (`None` drops the key). With
     `recovered_days` set, the file moves under `inventory/.exports/<game>/` carrying its digest in the
     name, aged that many days, so the recorded digest still finds it. With `None` the file is deleted.
-    The bytes are never rewritten, so the recorded digest stays true.
+    The bytes are never rewritten, so the recorded digest stays true. `beside` leaves the file in the
+    run's own folder under its own name instead.
     """
     manifest_path = run.directory / run_files.MANIFEST
     manifest = json.loads(manifest_path.read_text())
@@ -1663,6 +1678,11 @@ def _strand_export(checks: Checks, run, *, recorded, recovered_days) -> None:
     else:
         source["mtime"] = recorded.isoformat(timespec="milliseconds")
     manifest_path.write_text(json.dumps(manifest, indent=2))
+    if beside:
+        target = run.directory / live.name
+        os.replace(live, target)
+        checks.equal(_export_found(run), target, "fixture: the recorded path is gone and the run's folder holds the file")
+        return
     if recovered_days is None:
         live.unlink()
         checks.equal(_export_found(run), None, "fixture: the recorded export is gone and no file carries its digest")
@@ -1709,6 +1729,26 @@ def check_dead_path_is_judged_by_its_recorded_mtime(checks: Checks) -> None:
             repr(sorted(named)),
         )
         checks.ok(today.name not in named, "2. dead path, manifest mtime from today: not named", repr(sorted(named)))
+
+        # 1c. THE FILE IS IN THE RUN'S OWN FOLDER, with a new mtime: the pricing reads find it and date it
+        # by the manifest's `mtime`.
+        beside = _legacy_run(checks, 6)
+        read_at = _two_days_ago().replace(microsecond=0)
+        _strand_export(checks, beside, recorded=read_at, beside=True)
+        opened = run_files.open_run(beside.directory)
+        checks.equal(
+            pipeline_routes._export_seconds(beside.directory), {"pokemon": int(read_at.timestamp())},
+            "1c. file in the run's folder: the export's age is the recorded one",
+        )
+        reading = pipeline_routes._run_live_by_sku([opened])[0].get(DUNSPARCE_SKU)
+        checks.equal(
+            None if reading is None else reading.as_of, read_at.isoformat(timespec="milliseconds"),
+            "1c. its live quantity is read, dated by when the run read it",
+        )
+        checks.ok(
+            DUNSPARCE_SKU in pipeline_routes._catalog_rows([(opened, {})], {DUNSPARCE_SKU}),
+            "1c. and the catalog row is read from it",
+        )
 
 
 def check_dead_path_without_mtime_is_judged_by_its_recovered_file(checks: Checks) -> None:
