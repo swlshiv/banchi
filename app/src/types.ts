@@ -2967,8 +2967,7 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
-  /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,
-   *  of expired answers and of a run with no card list; absent or false elsewhere. */
+  /** Whether a claim of this run still holds cards after a send with no usable reply: it can be released. */
   claim_held?: boolean
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
@@ -3047,8 +3046,6 @@ export type RunSummary = {
   collect_stopped?: boolean
   /** The answers are older than the service keeps them, so there is nothing to collect. */
   answers_expired?: boolean
-  /** A sent run that recorded no card list, so its answers cannot be collected. */
-  no_card_list?: boolean
   /** How many of the run's cards were never sent: a collect leaves them waiting. Null or absent where the
    *  run did not record it. */
   unsent?: number | null
