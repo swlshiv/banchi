@@ -6149,11 +6149,12 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
             "a refused order the store already holds answers held",
         )
 
+    # The screen leaves a refused entry out of its post, so a place could point at another order.
     with isolated_home():
         _, caught = attempt(lambda: capture_server.do_order_ingest({"orders": [bad_kind]}))
         words = str(caught)
         checks.ok(
-            "of order 1 " in words and words.endswith("Nothing was written."),
+            "of order Kind-2 " in words and words.endswith("Nothing was written."),
             "a post where every order is bad is refused whole, in the words for the whole post",
             f"got {words!r}",
         )
