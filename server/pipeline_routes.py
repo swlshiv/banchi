@@ -8457,12 +8457,13 @@ _PRELOAD_PROGRESS: "contextvars.ContextVar[Optional[Callable[[int, int], None]]]
 
 def do_price_trends_preload() -> dict:
     """The daily job's overnight Trends read: the strip for every row `#/pricing`'s Trends press
-    would read, through the SAME route that press calls (`do_pipeline_trends`), by the owner's word.
+    would read, through the SAME route that press calls (`do_pipeline_trends`), by the owner's word,
+    and for every live listing no run read covers.
 
-    ROWS AND DOORS ARE THE PRESS'S OWN. The rows are the unsent worklist's (`do_pipeline_worklist`,
-    every open run) that are not `at_cap`, each read through the last run that holds it, which is
-    `loadTrends`' rule in `app/src/Pricing.tsx`. The pace is `pricehistory.Market`'s own courtesy
-    delay, inside `do_pipeline_trends`; this adds no faster loop and no second reader.
+    ROWS AND DOORS ARE THE PRESS'S OWN. `_run_doors` names the worklist rows a run read covers; the
+    live walk (`_preload_live`) reads every other SKU TCGplayer lists. The pace is
+    `pricehistory.Market`'s own courtesy delay, inside `do_pipeline_trends`; this adds no faster
+    loop and no second reader.
 
     FREE, READ-ONLY, AND NEVER ON A RENDER. It is reached only by `scripts/price-refresh-daily.py`
     (a visit to `#/pricing` still fires no request at the market host) and calls nothing that
@@ -8476,12 +8477,11 @@ def do_price_trends_preload() -> dict:
     """
     only, progress = _PRELOAD_ONLY.get(), _PRELOAD_PROGRESS.get()
     work = do_pipeline_worklist([])
+    doors = _run_doors(work)
     by_door: Dict[str, List[str]] = {}
-    for row in work["skus"]:
-        legs = row.get("in") or []
-        door = legs[-1].get("run") if legs else None
-        if door and not row.get("at_cap") and (only is None or str(row["sku"]) in only):
-            by_door.setdefault(str(door), []).append(str(row["sku"]))
+    for sku, door in doors.items():
+        if only is None or sku in only:
+            by_door.setdefault(door, []).append(sku)
     read: Dict[str, list] = {}
     refused: Dict[str, str] = {}
     failed: List[str] = []
@@ -8505,8 +8505,8 @@ def do_price_trends_preload() -> dict:
             refused.update(answer["refused"])
             waits = bool(answer.get("host_waits"))
     current = [str(row["sku"]) for row in work["skus"]]
-    # THE LIVE TAB'S ROWS TOO, through the same walk: listed SKUs no open run holds.
-    listed, live_read, live_refused, live_failed = _preload_live(set(current), only, waits)
+    # EVERY OTHER LISTED SKU, through the same walk: one no open run holds, or one whose run row can add no copy.
+    listed, live_read, live_refused, live_failed, live = _preload_live(set(doors), only, waits)
     read.update(live_read)
     refused.update(live_refused)
     failed.extend(live_failed)
@@ -8515,8 +8515,24 @@ def do_price_trends_preload() -> dict:
         "skus": read,
         "refused": refused,
         "failed": failed,
-        "current": current + [sku for sku in listed if sku not in current],
+        # WHAT THE SAVE MAY KEEP. `None` prunes nothing: a partial read (`only`), or a live export that is
+        # missing or cannot be read, saw too little to say that a card is gone.
+        "current": None if only is not None or live is None else list(dict.fromkeys(current + live)),
+        "partial": only is not None,
     }
+
+
+def _run_doors(work: dict) -> Dict[str, str]:
+    """SKU -> the run its history is read through: the last leg of each worklist row that can still
+    add a copy, which is `loadTrends`' rule in `app/src/Pricing.tsx`. An `at_cap` row has no run
+    read, so the live walk reads it while it is listed."""
+    doors: Dict[str, str] = {}
+    for row in work["skus"]:
+        legs = row.get("in") or []
+        door = legs[-1].get("run") if legs else None
+        if door and not row.get("at_cap"):
+            doors[str(row["sku"])] = str(door)
+    return doors
 
 
 # ------------------------------------------------------------------ the price refresh (spec 7b)
@@ -8549,12 +8565,15 @@ def _waiting_runs() -> List[str]:
 
 
 def _stale_history(work: dict) -> Set[str]:
-    """The SKUs whose saved history ends before the newest finished day (yesterday), or has none."""
+    """The worklist SKUs whose saved history ends before the newest finished day (yesterday), or has
+    none. Only a SKU that a reader reads counts: a run read (`_run_doors`) or the live walk. Any other
+    row would stay stale for ever."""
     newest = (clock.central_day(clock.now()) - timedelta(days=1)).isoformat()
     saved = pricerefresh.read_trends()
+    read = set(_run_doors(work)) | set(_live_rows_for_trends() or {})
     return {
         str(row["sku"]) for row in work["skus"]
-        if (saved.get(str(row["sku"])) or {}).get("through", "") < newest
+        if str(row["sku"]) in read and (saved.get(str(row["sku"])) or {}).get("through", "") < newest
     }
 
 
@@ -8861,47 +8880,52 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
     raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", f"{start} Refreshing them failed: {cause}")
 
 
-def _live_rows_for_trends(taken: Set[str]) -> Dict[str, dict]:
-    """`{sku: {"name", "row"}}` for the SKUs the newest live export lists with live copies that no
-    open run holds (`taken`), read off that file's own rows."""
+def _live_rows_for_trends() -> Optional[Dict[str, dict]]:
+    """`{sku: {"name", "row"}}` for the SKUs the newest live export lists with live copies, read off
+    that file's own rows. `None` where there is no export or it cannot be read:
+    that names no live card, which is not the same as nothing being listed."""
     directory = files.inventory_dir() / LIVE_DIR
     fetched = sorted(directory.glob(f"{LIVE_PREFIX}*.csv")) if directory.is_dir() else []
     if not fetched:
-        return {}
+        return None
     try:
         export = tcgcsv.read_export(fetched[-1])
-    except (tcgcsv.MalformedCsv, OSError):
-        return {}
-    found: Dict[str, dict] = {}
-    for row in export.rows:
-        sku = tcgcsv.sku_cell(row)
-        if sku and sku not in taken and tcgcsv.parse_quantity(row.get(tcgcsv.LIVE_QUANTITY_COLUMN, "")) > 0:
-            found[sku] = {"name": row.get(tcgcsv.NAME_COLUMN), "row": row}
-    return found
+        live = sendguard.live_by_sku(export.rows, export.header)
+    except (tcgcsv.MalformedCsv, OSError, ValueError):
+        return None
+    return {
+        sku: {"name": row.get(tcgcsv.NAME_COLUMN), "row": row}
+        for row in export.rows
+        for sku in [tcgcsv.sku_cell(row)]
+        if live.get(sku, 0) > 0
+    }
 
 
 def _preload_live(
     taken: Set[str], only: Optional[Set[str]], waits: bool
-) -> Tuple[List[str], Dict[str, list], Dict[str, str], List[str]]:
-    """The overnight walk over listed SKUs. The same long wait from the price host ends it (`waits`
-    says the run rows already met one). Returns `(asked, strips, refused, failed)`."""
-    entries = _live_rows_for_trends(taken)
-    wanted = [sku for sku in entries if only is None or sku in only]
+) -> Tuple[List[str], Dict[str, list], Dict[str, str], List[str], Optional[List[str]]]:
+    """The overnight walk over listed SKUs the run reads do not cover (`taken`), in the preload's own
+    chunks. A long wait from the price host ends it (`waits`: the run reads already met one). Returns
+    `(asked, strips, refused, failed, live)`: `live` is every listed SKU, or `None` where the export
+    could not be read."""
+    listed = _live_rows_for_trends()
+    if listed is None:
+        return [], {}, {}, [], None
+    live = list(listed)
+    wanted = [sku for sku in live if sku not in taken and (only is None or sku in only)]
     if not wanted:
-        return wanted, {}, {}, []
+        return wanted, {}, {}, [], live
     if waits:
-        return wanted, {}, {sku: TREND_HOST_WAITS for sku in wanted}, []
+        return wanted, {}, {sku: TREND_HOST_WAITS for sku in wanted}, [], live
     # ONE CALL: the reader keeps its own courtesy pace per product, and it never raises per product.
     try:
         answer = _trends_for_entries(
-            entries, wanted, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=True
+            listed, wanted, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=True
         )
     except Exception as caught:  # noqa: BLE001 - named, never silent; the strips already read stay
-        return wanted, {}, {sku: str(caught) for sku in wanted}, [f"live listings: {caught}"]
+        return wanted, {}, {sku: str(caught) for sku in wanted}, [f"live listings: {caught}"], live
     strips = {sku: found["ranges"] for sku, found in answer["skus"].items()}
-    refused = dict(answer["refused"])
-    failed: List[str] = []
-    return wanted, strips, refused, failed
+    return wanted, strips, dict(answer["refused"]), [], live
 
 
 def do_pipeline_saved_trends() -> dict:
