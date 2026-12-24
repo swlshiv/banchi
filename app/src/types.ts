@@ -2354,35 +2354,10 @@ export type RealizedPayload =
  *  concatenated (D278) — one range per call, one range on screen at a time. */
 export type HoldingsRange = 'month' | 'quarter' | 'semiannual' | 'annual'
 
-/** ONE BUCKET OF ONE SKU'S HOLDING. `value` is `market` times the SKU's TODAY quantity —
- *  never a past quantity, this store keeps none. `gap_before` is computed from the
- *  immediately preceding STORED point, never the calendar day before it: true means this
- *  point does not continue from the last one, and a screen must break its drawn line there,
- *  never interpolate. A `null` `value` is a real day the source answered with nothing — never
- *  a zero, never plotted. */
-export type HoldingsPoint = {
-  start: string
-  market: string | null
-  quantity: number
-  value: string | null
-  gap_before: boolean
-}
-
-/** ONE SKU'S SERIES over the requested range. `points` is ascending, oldest first.
- *  `latest_value` is null when every point is unpriced — never a zero. */
-export type HoldingsSeries = {
-  sku: string
-  name: string
-  quantity: number
-  latest_value: string | null
-  points: HoldingsPoint[]
-}
-
 /** ONE CALENDAR START'S PORTFOLIO TOTAL — an honest PARTIAL sum, never a rollup. It sums
  *  only the SKUs actually priced at this exact date; `priced_names` and `unpriced_names`
  *  state the coverage beside the figure so a smaller later total is never read as a loss.
- *  NEVER RECOMPUTE THIS BY SUMMING `HoldingsSeries[].points` — that second total could drift
- *  from the server's own partial-coverage sum, which is the only total this route offers. */
+ *  The server's partial-coverage sum is the only total this route offers. */
 export type HoldingsTotal = {
   start: string
   value: string
@@ -2415,7 +2390,9 @@ export type HoldingsValuePayload = {
    *  out of this change's fence. */
   at: string
   on_hand_names: number
-  series: HoldingsSeries[]
+  /** The whole held shelf at each SKU's newest price, the same for every range. `oldest` is the
+   *  date of the oldest price used, or null when no held SKU has one. */
+  headline: { value: string; priced_names: number; oldest: string | null }
   totals: HoldingsTotal[]
   unmarked: { names: number }
   sealed_excluded: { names: number; reason: string }
@@ -5113,13 +5090,18 @@ export type PricesRefreshState = {
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and
- *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market. */
+ *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market.
+ *  `market_now` is the newer of the reading and the archive, the figure price-now gives, and
+ *  `market_now_at` and `market_now_source` date it. */
 export type PriceFacts = {
   sku: string
   name: string | null
   at: number | null
   through: string | null
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
+  market_now: string | null
+  market_now_at: number | null
+  market_now_source: 'archive' | 'live' | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
   /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
@@ -5152,7 +5134,7 @@ export type MixCard = {
   set: string
   rarity: string
   finish: string
-  state: 'Sold' | 'On hand' | 'Not listed yet'
+  state: 'Sold' | 'On hand' | 'Not matched yet'
   box: string
   capturedWeek: string | null
   soldWeek: string | null
