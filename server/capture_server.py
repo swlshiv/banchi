@@ -1124,10 +1124,10 @@ ORDER_NAME_FIELDS = ("source", "number", "buyer", "ship_to")
 # batching a hand-typed list past it is sending something this route was not built for.
 ORDER_NAMES_LIMIT = 2000
 
-# What `POST /inventory/copies` accepts: a list of SKU strings, and nothing beside them —
-# a caller sending a shape this route does not read is refused by name rather than having
-# the extra field silently ignored.
-INVENTORY_COPIES_FIELDS = ("skus",)
+# What `POST /inventory/copies` accepts: a list of SKU strings, the capture ids of sold copies
+# to answer too, and nothing beside them — a caller sending a shape this route does not read is
+# refused by name rather than having the extra field silently ignored.
+INVENTORY_COPIES_FIELDS = ("skus", "captures")
 
 # THE CEILING ON ONE COPIES PRESS. `Orders.tsx` sends every SKU across every open order's
 # lines, which on the owner's real store is well under a hundred; 5000 is headroom over
@@ -3938,20 +3938,24 @@ def do_inventory_copies(
 
     WHY THIS IS SAFE WHERE THAT IS NOT: the scan below is store-wide and unfiltered by box —
     it is `cli/resolve.py:_cards_by_sku`'s own one-pass shape, `Rows.select()` over
-    `("sku", "state", "box", "idx")` — the four columns this route actually reads, narrower
-    than `_cards_by_sku`'s own six because this route needs no timestamp or run name — which
+    `("sku", "state", "box", "idx", "capture_id")` — the five columns this route actually reads,
+    narrower than `_cards_by_sku`'s own six because this route needs no timestamp or run name — which
     builds no `Card` object and writes nothing into `_loaded` — and the box SET handed to `_Places.for_keys` is DERIVED
     from what that scan actually found, never guessed at from the request. Nothing here is
     scoped by an assumption about which boxes matter; the store decides that, in one pass,
     before a single box is named.
 
-    THE SECOND PASS BUILDS A `Card` OBJECT ONLY FOR A MATCHED, ON-HAND ROW — proportional to
+    THE SECOND PASS BUILDS A `Card` OBJECT ONLY FOR A MATCHED ROW — proportional to
     the answer's size and not the store's, the same asymmetry `_pick_row` already relies on
     for a resolver's picks.
 
     NOT-GONE, THE SAME PREDICATE `indexStore`'s `GONE` SET NAMES: a card whose state is
     `sold`, `retired` or `moved` is excluded here rather than left for the client to filter,
     so a caller of this route never has to know that vocabulary exists.
+
+    ONE EXCEPTION, ASKED FOR BY NAME: `captures` lists capture ids whose SOLD cards are answered
+    too. They are the copies pulled for a canceled order, which `#/orders` lists to put back.
+    A retired or moved card stays out, listed or not.
 
     THIS EARNS ITS OWN `unscoped walk` ALLOWLIST ENTRY, a cost named rather than silently paid: a
     full unfiltered `select()` over every card is exactly the pattern that row's `RECORDED`
@@ -3976,6 +3980,14 @@ def do_inventory_copies(
             f"{INVENTORY_COPIES_LIMIT}. Send them in smaller batches.",
         )
     wanted = {sku.strip() for sku in raw if sku.strip()}
+    captures = payload.get("captures", [])
+    if not isinstance(captures, list) or not all(isinstance(c, str) for c in captures):
+        raise BadRequest(
+            HTTPStatus.BAD_REQUEST,
+            "captures_invalid",
+            "The sold copies to include must be a list of text ids, or left out.",
+        )
+    held = {c.strip() for c in captures if c.strip()}
 
     snapshot = Store().read()
     inventory = snapshot.inventory
@@ -3985,12 +3997,12 @@ def do_inventory_copies(
     matched: list = []
     keys: set = set()
     skus: set = set()
-    for key, (sku, state, box, index) in inventory.cards.select(
-        ("sku", "state", "box", "idx")
+    for key, (sku, state, box, index, capture_id) in inventory.cards.select(
+        ("sku", "state", "box", "idx", "capture_id")
     ):
         if not sku or str(sku) not in wanted:
             continue
-        if state in master.TERMINAL_STATES:
+        if state in master.TERMINAL_STATES and not (state == master.SOLD and capture_id in held):
             continue
         matched.append(key)
         keys.add((box, index))

@@ -38,6 +38,7 @@ import {
   updateCard,
   newCaptureId,
   saleStillHere,
+  stillHereOrderNote,
   undoRetire,
   undoSale,
   failureTone,
@@ -3460,17 +3461,11 @@ function CardOps({
       // same reason (D92) — this card is not in a slot to count, same as that one.
       const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
       const result = await afterWrite(() => saleStillHere(cardAim(row.card)))
-      const orderNote =
-        result.order_effect === 'filled_by_hand'
-          ? ' The order it was pulled for is now marked filled by hand.'
-          : result.order_effect === 'released'
-            ? ' The order it was pulled for no longer counts it.'
-            : ''
       toast({
         kind: 'ok',
         icon: 'undo',
         title: 'Card undone',
-        body: `${label} is back in stock.${orderNote}`,
+        body: `${label} is back in stock.${stillHereOrderNote(result.order_effect)}`,
         ttlMs: 12000,
       })
       setMenu(false)

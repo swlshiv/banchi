@@ -1245,6 +1245,9 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `skus` MAY NOT BE EMPTY — the route refuses `skus_required` on one, so callers gate on a
  *  non-empty set themselves rather than round-tripping to learn that.
  *
+ *  `captures` NAMES SOLD CARDS TO ANSWER TOO, by capture id: the copies pulled for a canceled order,
+ *  which `Orders.tsx` lists to put back. Every other sold card stays left out.
+ *
  *  WRITE-SHAPED BUT WRITES NOTHING: a POST because the SKU list is too big for a query
  *  string, exactly `fetchOrders`'s own reason. `do_inventory_copies` opens `Store().read()`,
  *  never `Store().write()` — no `screen-freshness.mjs` re-read or invalidation is owed.
@@ -1255,11 +1258,12 @@ export async function getCaptureHistory(): Promise<{ cards: Record<string, Captu
  *  `Record<string, Listing>` shape `#/inventory` already threads into `CardDetailsSection`. */
 export async function getInventoryCopies(
   skus: readonly string[],
+  captures: readonly string[] = [],
 ): Promise<Pick<Inventory, 'cards' | 'listings'>> {
   return (await request('/inventory/copies', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ skus }),
+    body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
   })) as Pick<Inventory, 'cards' | 'listings'>
 }
 
@@ -1868,6 +1872,13 @@ export function undoSale(at: CardAim): Promise<SaleResult> {
  */
 export function saleStillHere(at: CardAim): Promise<SaleResult> {
   return sale(at, true, true)
+}
+
+/** What `saleStillHere` did to the order, as the sentence that follows "is back in stock": the server's own
+ *  answer (`order_effect`), never a guess. Empty for a card no order held. */
+export function stillHereOrderNote(effect: SaleResult['order_effect']): string {
+  if (effect === 'filled_by_hand') return ' The order it was pulled for is now marked filled by hand.'
+  return effect === 'released' ? ' The order it was pulled for no longer counts it.' : ''
 }
 
 // ---------------------------------------------------------------------------- retire, both ways

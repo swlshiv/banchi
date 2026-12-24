@@ -360,6 +360,8 @@ const RECORDED = {
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.
     'cardAim',
+    // The sentence for what "This card is still here" did to its order, off the server's answer. A string, no request.
+    'stillHereOrderNote',
   ],
 }
 

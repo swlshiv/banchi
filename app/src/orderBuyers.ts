@@ -263,6 +263,32 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
 }
 
+/** The lines of an order whose copies are not going out: every line where the feed canceled the order or it was stood
+ *  down whole (`order_not_shipping`), else none. A line closed `not_shipping` on its own stops only what it still owes,
+ *  so the copies pulled for it still ship. */
+export function unshippingLines(order: OrderRow): OrderRow['progress'] {
+  const whole = isCanceled(order.status) || order.progress.some((line) => line.closed_reason === 'order_not_shipping')
+  return whole ? order.progress : []
+}
+
+/** The recorded copies that are not going out, by how each was recorded: `sold` is a card pulled and marked sold,
+ *  `byHand` a copy closed with no card behind it. */
+export function heldBackCopiesOf(order: OrderRow): { readonly sold: number; readonly byHand: number } {
+  const lines = unshippingLines(order)
+  const byHand = lines.reduce((sum, line) => sum + line.by_hand, 0)
+  const recorded = isCanceled(order.status) ? order.recorded : lines.reduce((sum, line) => sum + line.recorded, 0)
+  return { sold: recorded - byHand, byHand }
+}
+
+/** THE ONE RULE FOR WHAT WAS SOLD: the recorded copies that are going out. The rest (`heldBackCopiesOf`) are never a
+ *  sale to ship, and are said apart. */
+export function soldCopiesOf(orders: readonly OrderRow[]): number {
+  return orders.reduce((sum, order) => {
+    const held = heldBackCopiesOf(order)
+    return sum + order.recorded - held.sold - held.byHand
+  }, 0)
+}
+
 /** A buyer's orders that still own a walkable body: what the walk is over. */
 export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
