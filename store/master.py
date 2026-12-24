@@ -3166,7 +3166,7 @@ class Inventory:
         return True
 
     def move_card(
-        self, key: str, to_box, *, slot: Optional[Tuple[int, float]] = None
+        self, key: str, to_box, *, slot: Optional[Tuple[int, float]] = None, one_card: bool = False
     ) -> Tuple[Card, Card]:
         """Move one card to a fresh index in another box. Returns `(tombstone, transplant)`.
 
@@ -3209,6 +3209,9 @@ class Inventory:
         THE UNDO IS `unmove_card` (UN-14), until either box changes. After that, the fix is
         an ordinary move back: this method again, in the other direction. That lands at a
         NEW index in the original box, and the tombstoned key is never reclaimed.
+
+        `one_card` says the press moved this card and no other, so undoing this card undoes the
+        whole press. The arrival line records it, and a press that moved more leaves it unset.
 
         Refuses `CardNotFound` if `key` holds no record, `CardDeparted` if it is already
         sold, retired, or moved (a card that left through one door cannot leave again
@@ -3282,6 +3285,7 @@ class Inventory:
         self._log(
             str(transplant.state), new_key, moved_from=key, run=transplant.run,
             sections=[as_order(v) for v in self.sections_for(to_box)],
+            one_card=one_card or None,
         )
         return card, transplant
 

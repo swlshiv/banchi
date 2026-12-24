@@ -4717,7 +4717,7 @@ def _not_newest(
             then, data = "Press Undo Move to undo that move first.", _move_undo_aim(top)
         else:
             then = (
-                "That move can no longer be undone, so this capture stays. Retire the card if "
+                "That move cannot be undone from here, so this capture stays. Retire the card if "
                 "it is leaving the box."
             )
         said = f"The card after it, {there}, was moved, and Undo cannot reach past its old place. {then}"
@@ -5012,7 +5012,7 @@ def _blocked_remedy(store: Store, inventory: master.Inventory, above: List[maste
         said.append(
             "Undo that move first, on Inventory. If its Undo is gone from there, leave this card in place."
             if _move_still_undoable(store, inventory, top)
-            else "That move can no longer be undone, so this card stays. Retire it if it is leaving the box."
+            else "That move cannot be undone from here, so this card stays. Retire it if it is leaving the box."
         )
     return " ".join(said)
 
@@ -5350,6 +5350,7 @@ def _move_one(
     index: int,
     to_box: int,
     slot: Optional[Tuple[int, float]] = None,
+    one_card: bool = False,
 ) -> dict:
     """One card's whole move, against an ALREADY-OPEN snapshot. `do_move_card`'s body,
     lifted out so `do_move_cards` can call it in a loop inside ONE `Store.write()` — the
@@ -5406,7 +5407,7 @@ def _move_one(
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
     _refuse_unmoved_photos(inventory)
-    tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
+    tombstone, transplant = inventory.move_card(key, to_box, slot=slot, one_card=one_card)
     new_key = transplant.key
 
     # THE TRANSPLANT KEEPS THE NAME AND THEREFORE THE PATH. `move_card` hands it this card's
@@ -5507,10 +5508,15 @@ def _move_built_on(store: Store, key: str, new_key: str) -> Optional[str]:
 
 
 def _move_still_undoable(store: Store, inventory: master.Inventory, tomb: master.Card) -> bool:
-    """Would the move's undo still go through? Read by a refusal before it says to undo one, so
-    it never points at a press that cannot work. The same three tests `_unmove_one` makes."""
+    """Would the move's undo still go through, and put all of the move back? Read by a refusal
+    before it says to undo one, so it never points at a press that cannot work or does part of
+    the job. That press takes back one card, so only a one-card move passes: it would leave the
+    other cards of a larger move where they went, and a Map move's dividers and names with them.
+    The rest are the three tests `_unmove_one` makes."""
     new_key = str(tomb.moved_to)
     if not tomb.moved_to or new_key not in inventory.cards or _move_built_on(store, tomb.key, new_key):
+        return False
+    if not _arrival_line(store, tomb.key, new_key).get("one_card"):
         return False
     transplant = inventory.cards[new_key]
     return int(transplant.index) == inventory.next_index(transplant.box) - 1 and not inventory.divider_put_behind(
@@ -5518,18 +5524,23 @@ def _move_still_undoable(store: Store, inventory: master.Inventory, tomb: master
     )
 
 
-def _arrival_layout(store: Store, key: str, new_key: str):
-    """The layout `to_box` had when the card arrived, off the move's own arrival line, or None
-    for a move recorded before that line carried one (or an unreadable history)."""
+def _arrival_line(store: Store, key: str, new_key: str) -> dict:
+    """The line the move of `key` wrote where the card arrived, or {} for an unreadable history."""
     try:
         events = store.history_at(new_key)
     except (files.StoreError, OSError, ValueError):
-        return None
+        return {}
     for event in reversed(events):
         if event.get("position") == new_key and event.get("moved_from") == key:
-            sections = event.get("sections")
-            return sections if isinstance(sections, list) else None
-    return None
+            return event
+    return {}
+
+
+def _arrival_layout(store: Store, key: str, new_key: str):
+    """The layout `to_box` had when the card arrived, off the move's own arrival line, or None
+    for a move recorded before that line carried one (or an unreadable history)."""
+    sections = _arrival_line(store, key, new_key).get("sections")
+    return sections if isinstance(sections, list) else None
 
 
 def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
@@ -5641,7 +5652,7 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
         inventory.aimed_card(box, index, payload.get("cid"))
         result = _move_one(
             snapshot, inventory, key, box, index, to_box,
-            slot=_section_slots(inventory, to_box, aim, 1)[0],
+            slot=_section_slots(inventory, to_box, aim, 1)[0], one_card=True,
         )
         result["card"] = _card_row(
             inventory, result["new_box"], result["new_index"],
@@ -5727,7 +5738,11 @@ def do_move_cards(box: int, payload: dict) -> dict:
         results = []
         for at, slot in zip(wanted, slots):
             key = master.position_key(box, at)
-            results.append(_move_one(snapshot, inventory, key, box, at, to_box, slot=slot))
+            results.append(
+                _move_one(
+                    snapshot, inventory, key, box, at, to_box, slot=slot, one_card=len(wanted) == 1
+                )
+            )
 
     return {
         "box": int(box),
