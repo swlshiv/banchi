@@ -1689,7 +1689,7 @@ def _keep_suggested_prices(kept: Dict[str, str], before: Optional[dict], record:
     went = set(record.get("prices") or {}) | set(record.get("copies") or {})
     went |= {str(note.get("sku")) for note in record.get("prices_left") or [] if note.get("why") == sendguard.LEFT_ALREADY}
     went &= set(kept)
-    if not went or before is None:
+    if went or before is None:
         return sorted(went)
     try:
         with files.exclusive(files.inventory_dir()):
