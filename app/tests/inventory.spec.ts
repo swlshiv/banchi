@@ -1345,7 +1345,7 @@ function censusValue(page: Page, label: string) {
 sealEveryTest()
 
 /** The reads the screen fires with no shelf resolved, over a `GET /boxes` the case answers itself. */
-async function openBare(page: Page, boxes: (route: Route) => Promise<void>) {
+async function openBare(page: Page, boxes: (route: Route) => Promise<void>, at: { route: string; view: string } = { route: VIEW_ROUTE, view: VIEW }) {
   await page.route(/\/graveyard(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ departed: [] }) }),
   )
@@ -1364,9 +1364,9 @@ async function openBare(page: Page, boxes: (route: Route) => Promise<void>) {
       body: JSON.stringify({ summary: 'no orders', orders: [], resolution: { orders: [], counts: {} } }),
     }),
   )
-  await page.goto(VIEW_ROUTE)
+  await page.goto(at.route)
   await settleFonts(page)
-  await expect(page.locator(VIEW)).toBeVisible()
+  await expect(page.locator(at.view)).toBeVisible()
 }
 
 /* THE ZERO-BOX STORE NEVER LEAVES "Reading the inventory…" (D192, this item). `shelf` is set
@@ -1403,34 +1403,50 @@ test('a zero-box store renders "No boxes yet" instead of loading forever', async
   await expect(page.locator('.browse-body-loading')).toHaveCount(0)
 })
 
-test('a failed first read of the boxes says so with Try again, and never says there are no boxes', async ({ page }) => {
-  /* A flag and not "the first call": a read can run twice on mount. */
-  let down = true
-  let reads = 0
-  await openBare(page, (route) => {
-    reads += 1
-    return route.fulfill(
-      down
-        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
-        : { status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) },
-    )
-  })
-  /* Either end state, so the checks below never pass on a screen still loading. */
-  await expect(page.locator('.bn-empty-title, .bn-notice').first()).toBeVisible()
+/* A FULL DISK AND A DAMAGED STORE SAY WHAT TO DO, so their sentence is drawn as plain text. Any other failure keeps the
+ * server's words behind "What the server said" (D196). `plain` is the count of visible copies of the sentence. */
+const BOX_READ_FAULTS = [
+  { code: 'store_unavailable', status: 500, message: 'The store did not answer.', plain: 0 },
+  { code: 'disk_full', status: 507, message: "The Mac's disk is full. Free some space, then check what was saved and try again.", plain: 1 },
+  { code: 'store_damaged', status: 500, message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.", plain: 1 },
+]
 
-  await expect(page.getByText('No boxes yet'), 'a failed read says there are no boxes').toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Capture a card' }), 'a failed read offers the empty-store button').toHaveCount(0)
-  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
-  await expect(notice, 'no failure notice with Try Again').toHaveCount(1)
-  await expect(notice).toContainText(/box/i)
+for (const [face, at] of [
+  ['the walk', { route: VIEW_ROUTE, view: VIEW }],
+  ['the map', { route: `${VIEW_ROUTE}?view=shelf`, view: '.bn-view' }],
+] as const) {
+  for (const fault of BOX_READ_FAULTS) {
+    test(`a failed first read of the boxes says so with Try again, and never says there are no boxes: ${face}, ${fault.code}`, async ({ page }) => {
+      /* A flag and not "the first call": a read can run twice on mount. */
+      let down = true
+      let reads = 0
+      await openBare(page, (route) => {
+        reads += 1
+        return route.fulfill(
+          down
+            ? { status: fault.status, contentType: 'application/json', body: JSON.stringify({ error: { code: fault.code, message: fault.message } }) }
+            : { status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) },
+        )
+      }, at)
+      /* Either end state, so the checks below never pass on a screen still loading. */
+      await expect(page.locator('.bn-empty-title, .bn-notice').first()).toBeVisible()
 
-  down = false
-  const before = reads
-  await notice.getByRole('button', { name: /^try again$/i }).click()
-  await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
-  await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible()
-  await expect(notice).toHaveCount(0)
-})
+      await expect(page.getByText('No boxes yet'), 'a failed read says there are no boxes').toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Capture a card' }), 'a failed read offers the empty-store button').toHaveCount(0)
+      const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+      await expect(notice, 'no failure notice with Try Again').toHaveCount(1)
+      await expect(notice).toContainText(/box/i)
+      await expect(notice.getByText(fault.message).filter({ visible: true }), 'what stands as plain text outside "What the server said"').toHaveCount(fault.plain)
+
+      down = false
+      const before = reads
+      await notice.getByRole('button', { name: /^try again$/i }).click()
+      await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
+      if (face === 'the walk') await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible()
+      await expect(notice).toHaveCount(0)
+    })
+  }
+}
 
 /* THE ORDINARY CASE, GUARDED BESIDE IT. `BOXES` (the fixture every other test in this file
  * shares) holds exactly one box, so this is the regression the fix above must not cause: a
@@ -6602,36 +6618,39 @@ test('UN-14 back — at 820 wide Show Card brings a row that the window’s foot
   await expect(row, 'the card’s row is still cut').toBeInViewport({ ratio: 1 })
 })
 
-test('a later failed read of the boxes keeps the old list and says it is the old list', async ({ page }) => {
-  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
-  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
-  let down = false
-  let failed = 0
-  await page.route(/\/boxes(\?.*)?$/, async (route) => {
-    if (!down) return route.fallback()
-    failed += 1
-    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+for (const fault of BOX_READ_FAULTS) {
+  test(`a later failed read of the boxes keeps the old list and says it is the old list: ${fault.code}`, async ({ page }) => {
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+    let down = false
+    let failed = 0
+    await page.route(/\/boxes(\?.*)?$/, async (route) => {
+      if (!down) return route.fallback()
+      failed += 1
+      await route.fulfill({ status: fault.status, contentType: 'application/json', body: JSON.stringify({ error: { code: fault.code, message: fault.message } }) })
+    })
+    await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } }) }),
+    )
+    down = true
+    await moveToSpares(page)
+    await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
+
+    /* A notice or a toast: either may carry it. */
+    const notice = page.locator('.bn-notice, .bn-toast').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+    await expect(notice, 'the failed re-read says nothing').toHaveCount(1)
+    await expect(notice).toContainText(/box/i)
+    await expect(notice, 'the notice does not say the list is the old one').toContainText(/\bold\b|earlier|before|last read|out of date|behind|not current/i)
+    await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+    await expect(page.getByText('No boxes yet')).toHaveCount(0)
+    await expect(notice.getByText(fault.message).filter({ visible: true }), 'what stands as plain text on the old-list notice').toHaveCount(fault.plain)
+
+    down = false
+    await notice.getByRole('button', { name: /^try again$/i }).click()
+    await expect(notice).toHaveCount(0)
+    await expect(page.locator('.browse-boxcell')).toHaveCount(2)
   })
-  await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } }) }),
-  )
-  down = true
-  await moveToSpares(page)
-  await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
-
-  /* A notice or a toast: either may carry it. */
-  const notice = page.locator('.bn-notice, .bn-toast').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
-  await expect(notice, 'the failed re-read says nothing').toHaveCount(1)
-  await expect(notice).toContainText(/box/i)
-  await expect(notice, 'the notice does not say the list is the old one').toContainText(/\bold\b|earlier|before|last read|out of date|behind|not current/i)
-  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
-  await expect(page.getByText('No boxes yet')).toHaveCount(0)
-
-  down = false
-  await notice.getByRole('button', { name: /^try again$/i }).click()
-  await expect(notice).toHaveCount(0)
-  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
-})
+}
 
 test('the header holds one worded primary and the filter bar one line, at 390 and 720', async ({
   page,
