@@ -3398,15 +3398,22 @@ def check_pipeline_routes(checks: Checks) -> None:
             # selections in one drawer were refused for no reason at all.
             live = runs.create("box3")
             live.set(scope={"box": 3, "whole_box": True, "cards": None})
-            (live.directory / "running.pid").write_text(f"{os.getpid()}\n")
-            status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 3})
-            checks.equal(
-                (status, json.loads(body)["claimed"]),
-                (200, None),
-                "a live run that has CLAIMED NOTHING no longer withholds the confirm over its "
-                "own drawer. It has nothing in flight to be double-billed for, and the guard "
-                "that refused this could not see a run over two drawers at all",
-            )
+            with cli_identify._other_process(live.directory) as reading:
+                (live.directory / "running.pid").write_text(f"{reading.pid}\n")
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{live.directory.name}")
+                checks.equal(
+                    (status, json.loads(body)["live"]),
+                    (200, True),
+                    "the posed run reads as live before the preflight is asked over its drawer",
+                )
+                status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 3})
+                checks.equal(
+                    (status, json.loads(body)["claimed"]),
+                    (200, None),
+                    "a live run that has CLAIMED NOTHING no longer withholds the confirm over its "
+                    "own drawer. It has nothing in flight to be double-billed for, and the guard "
+                    "that refused this could not see a run over two drawers at all",
+                )
             with Store().write() as claiming:
                 held, conflicts = claiming.submissions.claim_or_refuse(
                     {"3/1": "a" * 64}, claiming.cache
@@ -3493,8 +3500,9 @@ def check_pipeline_routes(checks: Checks) -> None:
             # call that waits for exit while LEAVING the zombie — is absent on macOS, and the
             # pipe-EOF approximation races the kernel: fds close in exit_files() before
             # exit_notify() marks the task reapable, so the assertion would flake at every
-            # turn end. `os.getpid()` in the marker is the STRONGER lie anyway — not a pid
-            # that is merely unreaped, but one that is unambiguously alive. That
+            # turn end. A second live process in the marker, whose command line names the run, is
+            # the STRONGER lie anyway — not a pid that is merely unreaped, but one that is
+            # unambiguously alive and passes for the run's own child. That
             # `os.kill(<zombie>, 0)` succeeds is a fact about Darwin, measured by hand.
             #
             # OBSERVED FAILING FIRST, AND EACH ONE THROUGH THE ASSERTION THAT OWNS IT. Seven
@@ -3531,6 +3539,7 @@ def check_pipeline_routes(checks: Checks) -> None:
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             )
             held = None
+            stale = None
             try:
                 checks.equal(
                     child.stdout.read(1),
@@ -3548,7 +3557,9 @@ def check_pipeline_routes(checks: Checks) -> None:
                     # table here.
                     collected=True,
                 )
-                (held.directory / "running.pid").write_text(f"{os.getpid()}\n")
+                # A second process that passes for this run's child stands in the marker.
+                stale = cli_identify._other_process(held.directory)
+                (held.directory / "running.pid").write_text(f"{stale.__enter__().pid}\n")
                 pipeline_routes._remember_child(held.directory, child)
 
                 status, body, _ = request(
@@ -3587,7 +3598,7 @@ def check_pipeline_routes(checks: Checks) -> None:
                     (payload["live"], payload["pid"], payload["phase"]),
                     (False, None, "join"),
                     "THE CASE THAT WAS THE BUG: the child is gone and `running.pid` still "
-                    "names a pid signal 0 accepts — this test's own — and the run is NOT "
+                    "names a live process that passes for the run's child, and the run is NOT "
                     "live. Signal 0 answers yes to a zombie exactly as it answers yes here, "
                     "which is how a finished run said `Running 8m` until something else in "
                     "the process happened to construct a Popen and reap it by accident",
@@ -3621,6 +3632,8 @@ def check_pipeline_routes(checks: Checks) -> None:
                 if child.poll() is None:
                     child.kill()          # last resort, and only ever at a handle we own
                 child.wait(timeout=5)
+                if stale is not None:
+                    stale.__exit__(None, None, None)
                 if held is not None:
                     with pipeline_routes._CHILDREN_LOCK:
                         pipeline_routes._CHILDREN.pop(
@@ -3680,19 +3693,19 @@ def check_pipeline_routes(checks: Checks) -> None:
             orphan.set(capture_dir=str(box_dir), scope={"box": 3, "whole_box": True},
                        collected=True)
             orphan.write_identifications({"prompt_fingerprint": "x", "cards": {}})
-            (orphan.directory / "running.pid").write_text(f"{os.getpid()}\n")
-            status, body, _ = request(port, "GET", f"/pipeline/runs/{orphan.directory.name}")
-            payload = json.loads(body)
-            checks.equal(
-                (payload["live"], payload["phase"]),
-                (False, "join"),
-                "a run THIS SERVER DID NOT START — an orphan across a restart — is judged by "
-                "the marker AND by the run's own record: the pid is alive by construction, "
-                "and a run that has already written identifications.json has finished the "
-                "step this liveness is about, so whatever holds that pid now it is not this "
-                "run's identify. The floor is that file and not `collected`, which stays true "
-                "through the whole tail after it",
-            )
+            with cli_identify._other_process(orphan.directory) as running:
+                (orphan.directory / "running.pid").write_text(f"{running.pid}\n")
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{orphan.directory.name}")
+                payload = json.loads(body)
+                checks.equal(
+                    (payload["live"], payload["phase"]),
+                    (False, "join"),
+                    "a run THIS SERVER DID NOT START — an orphan across a restart — is judged by "
+                    "the marker AND by the run's own record: the pid is alive and passes for the "
+                    "run's child, and a run that has already written identifications.json has "
+                    "finished the step this liveness is about. The floor is that file and not "
+                    "`collected`, which stays true through the whole tail after it",
+                )
             shutil.rmtree(orphan.directory)
 
             # ------------------------------------------ what the run cost, and whose figure

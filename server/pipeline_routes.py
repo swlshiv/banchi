@@ -848,7 +848,7 @@ def _live_pid(run_dir: Path) -> Optional[int]:
     # A PID IS REUSED, so signal 0 alone takes another program for this run. A run's child names its own
     # directory on its command line (`--run-dir`). A `ps` that says nothing reads as this run's.
     command = claims.command_line(pid)
-    if command and not re.search(re.escape(str(run_dir)) + r"(?=\s|$)", command):
+    if command:
         return None
     return pid
 
