@@ -12,6 +12,9 @@ WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, 
 - The CLI line ends in `--shard=I/N` for a half and only for a half. Playwright cuts every file a run names,
   so a flag on a whole-file leg, or a missing flag on a half, changes what runs.
 - `shard-refresh` gives a file that appears once whole and once as halves its whole-file time.
+- `draft_shards` gives each spec once, as a `tests/...` path of a whole file, on six runners at most.
+- `draft-shards` picks the specs a diff adds or changes, writes them to GITHUB_OUTPUT, and exits 1 with no
+  `shards=` line when git cannot make the diff.
 
 WHY THIS IS A FILE OF ITS OWN. The in-file `selftest` of `browser-scope.py` (a 70 s run) holds the older plan
 cases, and a test-author cannot edit that product file. This file loads the script beside it, so a checkout
@@ -25,12 +28,18 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import List, Tuple
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from harness.tests.home import run_folder  # noqa: E402
+
 _SPEC = importlib.util.spec_from_file_location(
     "browser_scope_under_test", Path(__file__).resolve().parent / "browser-scope.py")
 bs = importlib.util.module_from_spec(_SPEC)
@@ -169,6 +178,83 @@ def refresh_table() -> None:
     ok(both_cut["pricing"] == 1060.0, "control: a file cut in both runs sums its halves and averages the runs")
 
 
+def draft_split(specs) -> None:
+    print("\na draft's edited specs go to six runners at most, as whole files")
+    tests_in = {s: declared(s)[0] for s in specs}
+    heavy = max(specs, key=lambda s: (tests_in[s], s))
+    edited = [heavy] + [s for s in specs if s != heavy][:8]
+    ok(len(edited) == 9 and tests_in[heavy] >= 2,
+       f"scope: nine edited specs, and {Path(heavy).name} declares {tests_in[heavy]} tests, so it could be cut")
+    times = {Path(s).name: 10.0 for s in edited}
+    times[Path(heavy).name] = 3000.0
+    ok(any(p.part for p in bs.plan_shards(edited, 6, times)),
+       "scope: with these times the full run's planner would cut a file in halves")
+
+    groups = bs.draft_shards(edited, times)
+    words = [word for group in groups for word in group.split()]
+    ok(sorted(words) == sorted(s[len("app/"):] for s in edited),
+       f"draft: each edited spec is named once, as a tests/... path, with no --shard flag: {sorted(words)}")
+    ok(1 < len(groups) <= 6, f"draft: nine specs are split over at most six runners, got {len(groups)}")
+    two = bs.draft_shards(edited[:2], times)
+    ok(len(two) == 2 and all(two), f"draft: two specs start two runners and no empty one: {two}")
+    ok(bs.draft_shards([], times) == [], "draft: no edited spec starts no runner")
+
+
+def draft_command() -> None:
+    print("\ndraft-shards picks the specs a diff adds or changes, and fails on a diff it cannot read")
+    saved_root, saved_env = bs.ROOT, dict(os.environ)
+    with run_folder() as folder:
+        repo, output = folder / "repo", folder / "github-output"
+        for name in [n for n in os.environ if n.startswith("GIT_")]:
+            del os.environ[name]
+        os.environ["GITHUB_OUTPUT"] = str(output)
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                            "-c", "core.hooksPath=/dev/null", *args], cwd=repo, check=True, capture_output=True)
+
+        def write(path: str, text: str) -> None:
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text(text, encoding="utf-8")
+
+        def draft(*args: str) -> Tuple[int, str]:
+            output.write_text("", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = bs.main(["draft-shards", *args])
+            return rc, output.read_text(encoding="utf-8")
+
+        try:
+            repo.mkdir()
+            git("init", "-q")
+            for name in ("changed", "deleted", "untouched"):
+                write(f"app/tests/{name}.spec.ts", f"// {name}\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            write("app/tests/changed.spec.ts", "// changed again\n")
+            write("app/tests/added.spec.ts", "// added\n")
+            write("app/tests/helper.ts", "// not a spec\n")
+            write("app/src/added.ts", "// not a test\n")
+            (repo / "app/tests/deleted.spec.ts").unlink()
+            git("add", "-A")
+            git("commit", "-q", "-m", "head")
+            bs.ROOT = repo
+
+            rc, written = draft()
+            shards = json.loads(written[len("shards="):]) if written.startswith("shards=") else None
+            picked = None if shards is None else sorted(word for group in shards for word in group.split())
+            ok(rc == 0 and picked == ["tests/added.spec.ts", "tests/changed.spec.ts"],
+               f"draft: GITHUB_OUTPUT names the added and the changed spec only: exit {rc}, {written!r}")
+            rc, written = draft("--base", "HEAD", "--head", "HEAD")
+            ok(rc == 0 and written == "shards=[]\n", f"control: a diff with no spec writes shards=[]: {written!r}")
+            rc, written = draft("--base", "no-such-rev")
+            ok(rc == 1, f"draft: a diff that git cannot read exits 1, got {rc}")
+            ok("shards=" not in written, f"draft: a diff that git cannot read writes no shards= line: {written!r}")
+        finally:
+            bs.ROOT = saved_root
+            os.environ.clear()
+            os.environ.update(saved_env)
+
+
 def main() -> int:
     times, specs = bs.load_spec_times(), bs.all_specs()
     print("browser-scope shard plan self-test\n" + "=" * 72)
@@ -176,6 +262,8 @@ def main() -> int:
     one_test_specs(times, specs)
     cli_line(times, specs)
     refresh_table()
+    draft_split(specs)
+    draft_command()
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failed")

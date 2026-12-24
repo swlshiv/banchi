@@ -1,5 +1,8 @@
-# ONE SUITE ON ONE BRANCH, BY HAND, for a quick red or green. It gates nothing and writes nothing.
-# `checks.yml` stays the proof before a merge: nothing needs this workflow.
+# ONE SUITE ON ONE BRANCH, for a quick red or green. It writes nothing.
+# `checks.yml` stays the proof before a merge, and no required check reads this workflow. Its red still counts: the merge tool
+# refuses a head that holds any red check or run, required or not. That covers a run started by hand and a job that
+# `lane-touched-tests.yml` calls here.
+# A person starts it by hand, and `lane-touched-tests.yml` calls it with the specs a draft edits.
 #
 #   gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='undo'
 #   gh workflow run try.yml --ref <branch> -f harness='t7_store_and_seams check_send_review_r3'
@@ -9,7 +12,7 @@
 # before anything else runs when it holds a character it does not need.
 #
 # THE BROWSER JOB DOES NOT INSTALL THE DEJAVU FONTS that `design-check` in `checks.yml` installs, so a
-# width or stability case can differ here from the full run. The full run is the proof.
+# width or stability case can differ here from the full run. A green full run does not clear a red from here.
 
 name: try
 
@@ -34,6 +37,21 @@ on:
       make:
         description: One Makefile target that needs no browser, such as docs-audit, unit, typecheck or map-check
         type: string
+  # The same inputs as a run by hand.
+  workflow_call:
+    inputs:
+      specs:
+        description: Browser spec files under app/, space separated, such as tests/orders.spec.ts
+        type: string
+      grep:
+        description: With specs only. A case name pattern
+        type: string
+      harness:
+        description: A harness module, then the names of its checks, such as t7_store_and_seams check_send_review_r3
+        type: string
+      make:
+        description: One Makefile target that needs no browser, such as docs-audit, unit, typecheck or map-check
+        type: string
 
 permissions:
   contents: read
@@ -44,18 +62,24 @@ env:
   # The characters `specs` and `harness` may hold.
   SAFE: '^[A-Za-z0-9 _./:-]+$'
 
+# Each `run:` step goes through claude-settings' `bin/hang-shell`, which stops it only on a hang (claude-settings
+# decision hang-stop). No job and no step has a time cap. GitHub downloads the repository of every `uses:` line of a
+# job before its first step, an `if: false` step included, so a job with no claude-settings action of its own holds a
+# download step. The `bash {0}` at the line's end keeps `pipefail`; a container job's own default shell is `sh`.
 defaults:
   run:
-    # A container job's default shell is `sh`.
-    shell: bash
+    shell: python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" bash {0}
 
 jobs:
   usage:
     name: say how to call it
     if: ${{ !inputs.specs && (inputs.grep || (!inputs.harness && !inputs.make)) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - name: No suite was named
         env:
           GREP: ${{ inputs.grep }}
@@ -70,11 +94,14 @@ jobs:
   specs:
     if: ${{ inputs.specs != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --ipc=host
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - name: Refuse an input the shell has no use for
         env:
           SPECS: ${{ inputs.specs }}
@@ -163,8 +190,11 @@ jobs:
   harness:
     if: ${{ inputs.harness != '' && (inputs.specs != '' || inputs.grep == '') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 14
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - name: Refuse an input the shell has no use for
         env:
           HARNESS: ${{ inputs.harness }}
@@ -178,7 +208,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -265,7 +294,6 @@ jobs:
   make:
     if: ${{ inputs.make != '' && (inputs.specs != '' || inputs.grep == '') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 14
     steps:
       # One target name: no second word, no option and no variable assignment.
       - name: Refuse an input the shell has no use for
@@ -284,6 +312,8 @@ jobs:
               ;;
           esac
 
+      # The named target may read history: `revert-guard`, `kit-adoption` and the path gates
+      # (`guard-scope.py classify`) read the merge base with `origin/main`.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

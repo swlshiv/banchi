@@ -46,7 +46,7 @@ import { boxTitle } from './kit/data'
 import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
 import { CardLocations, layoutsOf } from './CardLocations'
 import { Dialog as Overlay } from './kit/overlay'
-import { readPaste, DEFAULT_ORDER_SOURCE } from './orderPaste'
+import { readPaste, foldedOrderKey, DEFAULT_ORDER_SOURCE } from './orderPaste'
 import { ORDER_FILL_RECEIPT, orderReasonLabel, orderReasonRemedy } from './orderReasons'
 import { rememberHideSold, rememberOrderFilter, storedHideSold, storedOrderFilter, type OrderFetchFilter } from './deviceMemory'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
@@ -340,14 +340,18 @@ function Fig({ n, of }: { readonly n: number; readonly of: string }) {
   )
 }
 
-/** `held` for an order the server was never sent, read off the ledger on screen: the source and the
- *  number, compared as `store/orders.py` `order_key` compares them. Unset where no ledger is read. */
+/** `held` for an order the server was never sent, read off the ledger on screen by its folded key.
+ *  Unset where no ledger is read. */
 function heldAsOnScreen(orders: readonly UnreadOrder[], ledger: readonly OrderRow[] | undefined): readonly UnreadOrder[] {
   if (ledger === undefined) return orders
-  const keyOf = (one: { readonly source: string; readonly number: string }) =>
-    `${one.source.trim().toLowerCase()}:${one.number.trim().toLowerCase()}`
-  const known = new Set(ledger.map(keyOf))
-  return orders.map((one) => (one.held === undefined ? { ...one, held: known.has(keyOf(one)) } : one))
+  const known = new Set(ledger.map(foldedOrderKey))
+  return orders.map((one) => (one.held === undefined ? { ...one, held: known.has(foldedOrderKey(one)) } : one))
+}
+
+/** A paste refused for a colon in an order source. The server's words are about the store's key, so
+ *  they go behind "What the server said". */
+function colonSourceRefusal(trouble: Failure): Failure {
+  return { ...trouble, message: 'An order source cannot contain a colon. Remove it, then read the paste again.', detail: trouble.message }
 }
 
 /** Each order a fetch or a paste could not take, by number, with why. One the store already holds
@@ -1699,6 +1703,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setDropped([])
       return
     }
+    /* Every order refused: nothing is sent, so nothing is said of what did not leave the browser. */
+    if (reading.orders.length === 0) {
+      setFailure(null)
+      setPasteNote('No order added.')
+      setPasteUnread(reading.refused)
+      setDropped([])
+      return
+    }
     setPasteNote(null)
     setPasteUnread(reading.refused)
     setDropped(reading.dropped)
@@ -1715,7 +1727,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         setPasteUnread([...reading.refused, ...(done.unread ?? [])])
       } catch (err) {
         if (!live.current) return
-        setFailure(noAnswerFailure(err, () => unconfirmedListRead('paste')))
+        const trouble = noAnswerFailure(err, () => unconfirmedListRead('paste'))
+        setFailure(trouble.code === 'order_key_invalid' ? colonSourceRefusal(trouble) : trouble)
       } finally {
         if (live.current) setBusy(null)
       }

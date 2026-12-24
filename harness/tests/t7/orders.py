@@ -2898,6 +2898,88 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
                     f"at {wall} Central, {tomorrow} is after today and refuses",
                 )
 
+    # A pasted date is stored as a UTC stamp ending in Z, or its order is refused. A date or a time
+    # with no zone is the owner's local one, which is US Central (`store/clock.py`).
+    def dated(number, placed) -> dict:
+        return {"source": "TCGplayer", "number": number, "placed_at": placed,
+                "lines": [line(f"sku-{number}")]}
+
+    def stamps() -> dict:
+        return {o.number: o.placed_at for o in Store().read().ledger.orders.values()}
+
+    def instant(stamp):
+        moment = store_clock.parse(stamp)
+        return moment if stamp and stamp.endswith("Z") else f"not a Z stamp: {stamp!r}"
+
+    def central(*parts):
+        return datetime(*parts, tzinfo=store_clock.CENTRAL)
+
+    with isolated_home():
+        capture_server.do_order_ingest({"orders": [dated("HELD", "2026-12-20T10:00:00Z")]})
+        posted = [
+            dated("Z-FRACTION", "2026-12-22T15:04:05.100Z"),
+            dated("Z-PLAIN", "2026-12-22T15:04:05Z"),
+            dated("BARE", "2026-12-22"),
+            dated("CUTOFF-DAY", cutoff),  # bare, on the day the stand-down below names
+            dated("LOCAL-WINTER", "2026-12-22T00:30:00"),
+            dated("LOCAL-SUMMER", "2026-06-22T00:30:00"),
+            dated("OFFSET", "2026-12-22T00:30:00-06:00"),
+            dated("SLASH", "12/23/2026"),
+            dated("DAY-FIRST", "22/12/2026"),
+            dated("WORDS", "yesterday"),
+            dated("HELD", "12/23/2026"),
+        ]
+        got = answers(
+            checks,
+            lambda: capture_server.do_order_ingest({"orders": posted}),
+            "a post with dates that cannot be read is not refused whole",
+        )
+        held = stamps()
+        checks.equal(
+            (held.get("Z-FRACTION"), held.get("Z-PLAIN")),
+            ("2026-12-22T15:04:05.100Z", "2026-12-22T15:04:05Z"),
+            "control: a stamp that ends in Z is stored byte for byte",
+        )
+        bare = store_clock.parse(held.get("BARE"))
+        checks.equal(
+            (str(held.get("BARE")).endswith("Z"), bare and str(store_clock.central_day(bare))),
+            (True, "2026-12-22"),
+            "a bare date is stored as a Z stamp on that day, not the day before",
+        )
+        checks.equal(
+            (instant(held.get("LOCAL-WINTER")), instant(held.get("LOCAL-SUMMER"))),
+            (central(2026, 12, 22, 0, 30), central(2026, 6, 22, 0, 30)),
+            "a time with no zone is read as local, in winter and in summer",
+        )
+        checks.equal(
+            store_clock.parse(held.get("OFFSET")),
+            central(2026, 12, 22, 0, 30),
+            "control: a time that says its own offset keeps its instant",
+        )
+        checks.equal(
+            sorted(set(held) & {"SLASH", "DAY-FIRST", "WORDS"}), [],
+            "a date in any other shape is not stored",
+        )
+        checks.equal(
+            held.get("HELD"), "2026-12-20T10:00:00Z",
+            "and an order already held keeps the date it had",
+        )
+        said = {entry["number"]: entry for entry in (got or {}).get("unread", [])}
+        checks.equal(
+            {number: entry["held"] for number, entry in said.items()},
+            {"SLASH": False, "DAY-FIRST": False, "WORDS": False, "HELD": True},
+            "each order refused for its date is named",
+        )
+        checks.ok(
+            bool(said) and all(entry["reason"] for entry in said.values()),
+            "and each with a reason",
+            f"got {said!r}",
+        )
+        checks.equal(
+            capture_server.do_order_reconcile({"cutoff": cutoff})["moved"], 0,
+            "so standing down orders before a day closes none of the pasted orders, one dated that day included",
+        )
+
     with isolated_home():
         # The status tells the two apart in the preview's breakdown: evening orders are
         # "Completed - Paid", orders placed just after midnight are "Ready to Ship".
@@ -6086,23 +6168,28 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
             "a line kind refused, a missing number and a repeated card leave the good order stored",
         )
         said = unread_of(got)
-        for number, name, label in (
-            ("Kind-2", "order Kind-2", "a line kind refused"),
+        for number, cause, label in (
+            ("Kind-2", "bogus", "a line kind refused"),
             ("", "This order", "a missing number"),
-            ("Twice-4", "Order Twice-4", "a repeated card"),
+            ("Twice-4", "card", "a repeated card"),
         ):
             reason = said.get(number, "")
             checks.ok(
-                name in reason,
-                f"{label}: the reason names the order by its own number, case kept, never by its "
-                f"place in the post",
+                cause in reason,
+                f"{label}: the reason says the cause, and names an order with no number",
                 f"got {reason!r} {caught!r}",
             )
-            checks.ok(
-                reason.endswith("Nothing from this order was stored."),
-                f"{label}: the reason says nothing from this order was stored",
-                f"got {reason!r}",
-            )
+            if number:
+                checks.ok(
+                    bool(reason) and number.casefold() not in reason.casefold(),
+                    f"{label}: the reason does not say the number again, the screen already does",
+                    f"got {reason!r}",
+                )
+                checks.ok(
+                    "Nothing from this order" not in reason,
+                    f"{label}: the reason does not read as if a held order were gone",
+                    f"got {reason!r}",
+                )
             checks.ok(
                 "Nothing was written" not in reason,
                 f"{label}: the reason does not say that nothing was written",
@@ -6114,14 +6201,113 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
             "a refused order the store already holds answers held",
         )
 
+    # The screen leaves a refused entry out of its post, so a place could point at another order.
     with isolated_home():
         _, caught = attempt(lambda: capture_server.do_order_ingest({"orders": [bad_kind]}))
         words = str(caught)
         checks.ok(
-            "of order 1 " in words and words.endswith("Nothing was written."),
+            "of order Kind-2 " in words and words.endswith("Nothing was written."),
             "a post where every order is bad is refused whole, in the words for the whole post",
             f"got {words!r}",
         )
+
+    # A source with a colon and a quantity that is not whole, in words a person reads.
+    colon = paste("Colon-1", "6")
+    colon["source"] = "eBay:US"
+    half = paste("Half-1", "7")
+    half["lines"][0]["quantity"] = 1.5
+    with isolated_home():
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest({"orders": [paste("Good-1", "1"), colon, half]})
+        )
+        reason = unread_of(got).get("Colon-1", "")
+        checks.ok(
+            "colon" in reason.casefold() and "separator" not in reason and "FIRST" not in reason,
+            "a source with a colon is refused in plain words, not the key's own",
+            f"got {reason!r} {caught!r}",
+        )
+        reason = unread_of(got).get("Half-1", "")
+        checks.ok(
+            "1.5" in reason and "half a card" not in reason and "paste" not in reason,
+            "a quantity refused beside stored orders says the cause, and nothing about a paste, "
+            "which a fetched order never was",
+            f"got {reason!r}",
+        )
+        _, caught = attempt(lambda: capture_server.do_order_ingest({"orders": [half]}))
+        words = str(caught)
+        checks.ok(
+            "1.5" in words and "half a card" not in words and "paste" not in words,
+            "and so does a post refused whole",
+            f"got {words!r}",
+        )
+
+    # Two bad orders and no good one: each is named.
+    first_bad, second_bad = paste("Bad-A", "1"), paste("Bad-B", "2")
+    first_bad["lines"][0]["kind"] = second_bad["lines"][0]["kind"] = "bogus"
+    with isolated_home():
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest({"orders": [first_bad, second_bad]})
+        )
+        words = f"{caught} {' '.join(unread_of(got))}"
+        checks.ok(
+            "Bad-A" in words and "Bad-B" in words,
+            "a post whose two orders are both bad names each",
+            f"got {words!r}",
+        )
+
+    # One number on two entries of a post: neither is stored over the other, and it is named.
+    def numbers_held() -> dict:
+        return {
+            key: sorted(line.sku for line in order.lines)
+            for key, order in Store().read().ledger.orders.items()
+        }
+
+    def key_of(number, source="TCGplayer") -> str:
+        return order_store.order_key(source, number)
+
+    elsewhere = paste("Dup-1", "8")
+    elsewhere["source"] = "Shop"
+    with isolated_home():
+        capture_server.do_order_ingest({"orders": [paste("Dup-1", "9")]})
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest(
+                {"orders": [paste("Dup-1", "111"), paste("Good-1", "1"), paste(" DUP-1 ", "222"),
+                            elsewhere]}
+            )
+        )
+        checks.equal(
+            numbers_held(),
+            {key_of("Dup-1"): ["9"], key_of("Good-1"): ["1"], key_of("Dup-1", "Shop"): ["8"]},
+            "a number on two entries of one post stores neither, leaves the held order as it was, "
+            "and stores the others, the same number from another source included",
+        )
+        named = [
+            entry for entry in (got or {}).get("unread", [])
+            if str(entry.get("number")).strip().casefold() == "dup-1"
+        ]
+        checks.ok(
+            bool(named) and all(entry["held"] and entry["reason"] for entry in named),
+            "and the answer names that number, as held, with a reason",
+            f"got {got!r} {caught!r}",
+        )
+        checks.ok(
+            bool(named)
+            and not any(
+                "dup-1" in entry["reason"].casefold() or "Nothing from this order" in entry["reason"]
+                for entry in named
+            ),
+            "and the reason says only the cause",
+            f"got {named!r}",
+        )
+    with isolated_home():
+        got, caught = attempt(
+            lambda: capture_server.do_order_ingest(
+                {"orders": [paste("Dup-2", "111"), paste("Dup-2", "222")]}
+            )
+        )
+        checks.equal(numbers_held(), {}, "a post that is one number twice stores nothing")
+        words = f"{caught} {' '.join(unread_of(got))}"
+        checks.ok("Dup-2" in words, "and names the number", f"got {words!r}")
 
     # An outage that reads nothing still answers, so each order asked is named.
     with order_portal(portal_window(["Ready to Ship"] * 5)) as canned:
