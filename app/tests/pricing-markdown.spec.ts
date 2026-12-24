@@ -985,8 +985,8 @@ for (const route of [
   })
 }
 
-/* A ROW THE FILE LEFT OUT (under the floor) DOES NOT GO ON THIS READ: a read is sent once, so a new price for it waits
-   for the next read. Both prices are stored from an earlier visit, so both still ride after the send's re-read. */
+/* A ROW THE FILE LEFT OUT (under the floor) DOES NOT GO ON THIS READ: a read is sent once, so a new price for it starts
+   the next read. Both prices are stored from an earlier visit, so both still ride after the send's re-read. */
 test('a row left out of the file beside a sent one is not offered again on that read', async ({ page }) => {
   let sends = 0
   const wire = await open(page, {
@@ -997,8 +997,10 @@ test('a row left out of the file beside a sent one is not offered again on that 
       sends += 1
       return { status: 200 }
     },
-    sent: () => (sends > 0 ? ['8608859'] : undefined),
+    /* The sent read's table names what went. The next read's table names nothing. */
+    sent: () => (sends > 0 && page.url().includes(STAMP) ? ['8608859'] : undefined),
   })
+  await stubRead(page, READ_DONE)
   const says = sendCard(page).locator('.pricing-bar-says')
   const send = sendCard(page).locator('.send-press')
   await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
@@ -1010,10 +1012,9 @@ test('a row left out of the file beside a sent one is not offered again on that 
   const leftOut = page.locator('.pricing-row', { hasText: 'Dunsparce' }).locator('.pricing-input')
   await leftOut.fill('7.00')
   await leftOut.blur()
-  await expect(leftOut).toHaveValue('7.00')
-  await expect(send, 'a new price for the left-out row leaves Send off').toBeDisabled()
-  await expect(says, 'the line still says what went').toHaveText('Sent 1 price to TCGplayer')
-  await expect(sendCard(page), 'the card says how to change a price').toContainText('To change a price now, press Read Again.')
+  await expect(page, 'a new price for the left-out row starts a new read').toHaveURL(new RegExp(NEW_STAMP))
+  expect(count(wire, '/send'), 'the sent read is not sent again').toBe(1)
+  expect(count(wire, '/apply'), 'no second file is written on the sent read').toBe(1)
 })
 
 /* A READ THE TABLE ANSWERS AS SENT, OPENED FRESH: this visit made no press, so only the table says it went. Both stored
@@ -1437,41 +1438,6 @@ test('a Send waiting for a save is dropped when another read is opened', async (
   expect(count(wire, '/apply'), 'no file is written').toBe(0)
   expect(count(wire, '/send'), 'nothing is sent').toBe(0)
 })
-
-/* AFTER A SEND THE PRICES ARE LIVE, so a failed file says nothing about what was sent, and the send's own line stays. A held
-   send is not here: Download File is off under it. */
-for (const failed of [
-  { what: 'gets a 503', refused: true, said: 'Banchi did not confirm the file.' },
-  { what: 'is answered not written', refused: false, said: 'The file could not be written.' },
-]) {
-  test(`a Download File that ${failed.what} under a confirmed send never says nothing was sent`, async ({ page }) => {
-    let applies = 0
-    await open(page, {
-      answers: RIDES,
-      send: () => ({ status: 200 }),
-      sends: () => SENDS_CLEAN,
-      ...(failed.refused
-        ? { applyFailure: { status: 503, code: 'store_unavailable' }, applyFailuresFrom: 2 }
-        : {
-            apply: () => {
-              applies += 1
-              return { ok: applies === 1, exit_code: applies === 1 ? 0 : 1, wrote: applies === 1, console: 'the file', stamp: STAMP, revision: 'rev-after' }
-            },
-          }),
-    })
-    await page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }).click()
-    const sentLine = sendCard(page).locator('.pricing-bar-says')
-    await expect(sentLine, 'the send is confirmed').toHaveText('Sent 1 price to TCGplayer')
-    await expect(pressLine(page)).toHaveText('')
-    await page.getByRole('button', { name: 'Download File' }).click()
-    await expect(page.locator('.bn-toast, .pricing-send-trouble').filter({ hasText: /file|written/i }).first(), 'the failed file is answered').toBeVisible()
-    await expect(page.locator('body'), 'nothing says nothing was sent').not.toContainText(/nothing was sent/i)
-    await expect(toastSaying(page, failed.said), 'the failed file is said in a toast of its own').toBeVisible()
-    await expect(sentLine, 'the Sent line stays').toHaveText('Sent 1 price to TCGplayer')
-    await expect(sentLine, 'and no notice covers it').not.toHaveAttribute('data-off', 'true')
-    await expect(sendCard(page).locator('.send-press')).toBeDisabled()
-  })
-}
 
 /* A HELD SEND IS KEPT BY ITS READ: a send held on a second read leaves the first one held. */
 test('two held sends on two reads both keep Send off', async ({ page }) => {
@@ -2435,6 +2401,12 @@ test('after its prices go live a read is closed, and the next price starts a new
   await pressOnePrice(page)
   await expect.poll(() => wire.filter((row) => row.path.endsWith('/send')).length).toBe(1)
   await expect(pressLine(page)).toHaveText('')
+  /* THE FILE IS THE RECORD OF WHAT WENT, so it takes no press, and nothing on screen says nothing was sent. */
+  const sentLine = sendCard(page).locator('.pricing-bar-says')
+  await expect(sentLine, 'the send is confirmed').toHaveText('Sent 1 price to TCGplayer')
+  await expect(sentLine, 'and no notice covers it').not.toHaveAttribute('data-off', 'true')
+  await expect(page.getByRole('button', { name: 'Download File' }), 'Download File under a confirmed send').toBeDisabled()
+  await expect(page.locator('body'), 'nothing says nothing was sent').not.toContainText(/nothing was sent/i)
   await typePrice(page, '19.00')
   const again = page.locator('.send-press')
   if ((await again.count()) > 0 && (await again.isEnabled())) await again.click()

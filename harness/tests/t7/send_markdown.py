@@ -4806,14 +4806,18 @@ def check_send_review_r3(checks: Checks) -> None:
             lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})
         )
 
-    def apply_says(stamp):
-        """What the file's write says of an unconfirmed send. It writes the price the fixture holds, so no price changes."""
+    def apply_says(stamp, closed=None):
+        """What the file's write says of an unconfirmed send. It writes the price the fixture holds, so no price changes.
+        `closed` is why the read takes no file, or None where it is open and the file is written."""
         directory = pipeline_routes._markdowns_dir() / stamp
         files.write_json(directory / cmd_reprice.MANIFEST, {"at": master.now(), "asked": {}, "skus": {}})
         answer = pipeline_routes.do_markdown_apply(
             stamp, {"edits": [{"sku": ARTICUNO_SKU, "price": "19.99"}], "write": True, "typed": [ARTICUNO_SKU]}
         )
-        checks.ok(answer["wrote"], f"{stamp}: the file is written before its word is read", answer["console"])
+        checks.equal(
+            (answer["wrote"], answer["closed"]), (closed is None, closed),
+            f"{stamp}: a read whose prices are live or held takes no file",
+        )
         return answer.get("unconfirmed")
 
     def table_sent(stamp):
@@ -4920,7 +4924,7 @@ def check_send_review_r3(checks: Checks) -> None:
                 claim.started_at = "2026-09-01T13:00:00+00:00"
                 writable.send_claims.entries[claim.stamp] = claim
             checks.equal(
-                apply_says(directory.name), True,
+                apply_says(directory.name, closed="held"), True,
                 f"{label}: A CLAIM STILL HELD: the file's write says the send is unconfirmed",
             )
             run_dir, _ = seam_run(checks, cards)
@@ -4980,7 +4984,7 @@ def check_send_review_r3(checks: Checks) -> None:
             f"F2: and the receipt says so, with its wait: {sorted(record)}",
         )
         checks.equal(_markdown_said(directory.name), "unknown", "F2: and the status read calls it unknown")
-        checks.equal(apply_says(directory.name), True, "F2: AFTER AN UNKNOWN SEND the file's write says it is unconfirmed")
+        checks.equal(apply_says(directory.name, closed="held"), True, "F2: AFTER AN UNKNOWN SEND the file's write says it is unconfirmed")
         checks.equal(table_sent(directory.name), None, "F2: and the table names nothing sent for a read that is not published")
         record["check_after"] = "2000-01-01T00:00:00+00:00"
         pipeline_routes._write_push(directory, record)
@@ -5023,7 +5027,7 @@ def check_send_review_r3(checks: Checks) -> None:
                     _markdown_said(directory.name), "unknown",
                     f"{label}: A CLAIM STILL HELD IS NOT SETTLED: the status read says unknown over a published record",
                 )
-                checks.equal(apply_says(directory.name), True, f"{label}: and the file's write says it is unconfirmed")
+                checks.equal(apply_says(directory.name, closed="published"), True, f"{label}: and the file's write says it is unconfirmed")
                 checks.equal(table_sent(directory.name), [ARTICUNO_SKU], f"{label}: and the table names what was sent")
             if which == "listing":
                 for stamp, _record in send_routes._receipts():
@@ -5033,7 +5037,7 @@ def check_send_review_r3(checks: Checks) -> None:
             checks.equal(Store().read().send_claims.live(), [], f"{label}: and the live check past the wait settles it")
             if which == "mark-down":
                 checks.equal(_markdown_said(directory.name), "live", f"{label}: and the status read then says it is live")
-                checks.equal(apply_says(directory.name), None, f"{label}: after a confirmed send, the file's write says none is unconfirmed")
+                checks.equal(apply_says(directory.name, closed="published"), None, f"{label}: after a confirmed send, the file's write says none is unconfirmed")
 
     # ------------------- a held mark-down, then another price written: the check judges what was SENT
     for what, shown, word in (
@@ -5055,7 +5059,7 @@ def check_send_review_r3(checks: Checks) -> None:
                 directory.name,
                 {"edits": [{"sku": ARTICUNO_SKU, "price": "21.00"}], "write": True, "typed": [ARTICUNO_SKU]},
             )
-            checks.ok(wrote["wrote"], f"{label}: and Download File writes 21.00 under the hold", wrote["console"])
+            checks.equal((wrote["wrote"], wrote["closed"]), (False, "held"), f"{label}: and no file is written under the hold")
             record = pipeline_routes._read_push(directory) or {}
             record["check_after"] = "2000-01-01T00:00:00+00:00"
             pipeline_routes._write_push(directory, record)
@@ -5076,20 +5080,22 @@ def check_send_review_r3(checks: Checks) -> None:
         portal["published_then_5xx"] = True
         fetch = send_routes._fetch_live
 
-        def fetch_then_apply(*args, **kwargs):
+        applied: List[dict] = []
+
+        def fetch_then_apply(*args, applied=applied, **kwargs):
             answer = fetch(*args, **kwargs)
-            pipeline_routes.do_markdown_apply(
+            applied.append(pipeline_routes.do_markdown_apply(
                 directory.name,
                 {"edits": [{"sku": ARTICUNO_SKU, "price": "21.00"}], "write": True, "typed": [ARTICUNO_SKU]},
-            )
+            ))
             return answer
 
         with _patched(send_routes, "_fetch_live", fetch_then_apply):
             code = _route_refusal(lambda: send_routes.do_markdown_send(directory.name, {"confirm": True}))
         checks.equal(code, "send_unknown", f"{label}: the send is held")
-        checks.ok(
-            "21" in (directory / cmd_reprice.IMPORT).read_text(encoding="utf-8").splitlines()[-1],
-            f"{label}: the apply did rewrite import.csv during the press",
+        checks.equal(
+            [(one["wrote"], one["closed"]) for one in applied], [(False, "held")],
+            f"{label}: the apply during the press writes no file",
         )
         checks.equal(
             [row["MyPrice"] for row in portal["rows"]], ["19.99"],
