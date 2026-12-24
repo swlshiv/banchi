@@ -774,6 +774,11 @@ const emptyOrders = { summary: '', orders: [], resolution: { orders: [], counts:
 const panel = (page: Page, which: '.home-boxes' | '.home-runs') => page.locator(which)
 /* Something in front of the server replied for it, with no error body. */
 const PROXY = { status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }
+/* Twenty replies in a row from the server: room for any further read the screen would ask by itself to reach its route. */
+const roundTrips = (page: Page, statusUrl: string) =>
+  page.evaluate(async (url) => {
+    for (let i = 0; i < 20; i++) await (await fetch(url)).text()
+  }, statusUrl)
 
 for (const [how, fail, saysNoAnswer, offersPress] of [
   ['answered with a refusal', (route: Route) => route.fulfill(REFUSED), false, false],
@@ -785,13 +790,20 @@ for (const [how, fail, saysNoAnswer, offersPress] of [
 
   test(`the Boxes and Runs panels of a server that ${how} say which it was`, async ({ page }) => {
     let down = true
-    await page.route(/\/boxes$/, (route) => (down ? fail(route) : route.fallback()))
+    let asked = 0
+    await page.route(/\/boxes$/, (route) => {
+      asked += 1
+      return down ? fail(route) : route.fallback()
+    })
     await page.route(/\/pipeline\/runs$/, (route) => (down ? fail(route) : json(route, { runs: [runRow({ joined: true })] })))
+    const status = page.waitForRequest(/\/status$/)
     await page.goto('/#/')
     for (const which of ['.home-boxes', '.home-runs'] as const) {
       await expect(panel(page, which).locator('.home-empty, .bn-notice').first()).toBeVisible()
       await judge(panel(page, which), `${which}: the panel is wrong about whether the server answered`)
     }
+    await roundTrips(page, (await status).url())
+    expect(asked, 'the first reply of a page load was taken for the server coming back').toBe(1)
     if (!offersPress) return
     down = false
     for (const [which, row] of [['.home-boxes', '.home-box'], ['.home-runs', '.home-run']] as const) {
@@ -855,6 +867,59 @@ test('panels that failed to load read again when the server is back', async ({ p
   await expect(panel(page, '.home-boxes').locator('.home-box').first(), 'the Boxes panel stayed failed').toBeVisible()
   await expect(panel(page, '.home-runs').locator('.home-run').first(), 'the Runs panel stayed failed').toBeVisible()
 })
+
+/* The server is gone, then back. The first reply after that lands while the read of the boxes is still out, and the
+ * same task ends that read with no answer. The page's fetch keeps the first ask for each of the two, so the case
+ * ends both itself. Every later ask goes to its route. */
+for (const then of ['is answered', 'gets no answer again'] as const) {
+  test(`a read of the boxes still out when the server comes back is asked once more, and that ask ${then}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = window.fetch.bind(window)
+      const held: Record<string, { url: string; resolve: (r: Response) => void; reject: (e: Error) => void }> = {}
+      Object.assign(window, { heldReads: held })
+      window.fetch = (input, init) => {
+        const url = String(input instanceof Request ? input.url : input)
+        const path = ['/boxes', '/orders'].find((end) => new URL(url).pathname.endsWith(end))
+        if (path === undefined || path in held) return real(input, init)
+        return new Promise<Response>((resolve, reject) => {
+          held[path] = { url, resolve, reject }
+        })
+      }
+    })
+    let down = false
+    let asked = 0
+    await page.route(/\/status$/, (route) => (down ? route.abort() : route.fallback()))
+    await page.route(/\/boxes$/, (route) => {
+      asked += 1
+      return then === 'is answered' ? route.fallback() : route.abort()
+    })
+    await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
+    const status = page.waitForRequest(/\/status$/)
+    await page.goto('/#/', { waitUntil: 'networkidle' })
+    await page.clock.pauseAt(new Date('2026-09-10T12:01:00Z'))
+    down = true
+    await page.clock.runFor(16_000)
+    const banner = page.locator('.bn-banner')
+    await expect(banner, 'the server went away and the shell does not say so').toBeVisible()
+    down = false
+    expect(asked, 'the first read of the boxes is not the one the case holds').toBe(0)
+    await page.evaluate((body) => {
+      const held = (window as unknown as { heldReads: Record<string, { resolve: (r: Response) => void; reject: (e: Error) => void }> }).heldReads
+      held['/boxes'].reject(new TypeError('Failed to fetch'))
+      held['/orders'].resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    }, JSON.stringify(emptyOrders))
+    await expect(banner, 'the server replied and the banner stayed').toHaveCount(0)
+    if (then === 'is answered') {
+      await expect(panel(page, '.home-boxes').locator('.home-box').first(), 'the Boxes panel stayed failed').toBeVisible()
+      return
+    }
+    await expect.poll(() => asked, 'the read that failed after the server came back was not asked again').toBeGreaterThan(0)
+    await page.clock.runFor(60_000)
+    await roundTrips(page, (await status).url())
+    expect(asked, 'a read that gets no answer is asked again and again for one return of the server').toBe(1)
+    await expect(panel(page, '.home-boxes').getByRole('button', { name: 'Try Again' }), 'the failed panel offers no Try Again').toBeVisible()
+  })
+}
 
 for (const ended of ['already matched', 'waiting for its match'] as const) {
   test(`a run that finishes while Home is open, ${ended}, is not read as done before its counts are in`, async ({ page }) => {
