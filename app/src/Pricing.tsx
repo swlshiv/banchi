@@ -1945,7 +1945,6 @@ export function Pricing() {
     if (dirty || saving || inFlight.current) return
     const sending = push === 'sending'
     pressing.current = true
-    pushedOn.current = null
     void (async () => {
       let step: 'write' | 'send' = 'write'
       let refused: readonly PriceRow[] = []
