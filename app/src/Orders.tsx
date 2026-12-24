@@ -1207,12 +1207,24 @@ const reversalsHeld = new Set<string>()
 /** Is a reversal of this copy already queued or out, by any route? */
 const reversalHeld = (cid: string): boolean => reversalsHeld.has(cid) || walkReversalHeld(cid)
 
-/** A pull is no longer standing, undone by any route: the pull before it takes the rank back, and its own receipt
- *  keeps no Undo. */
+/** The toasts of failed Undos, by cid. Each may still offer that pull's Undo again. */
+const retryToasts = new Map<string, readonly number[]>()
+
+/** A pull is no longer standing, undone by any route or finally refused: the pull before it takes the rank back, and
+ *  neither its receipt nor a failed Undo's toast keeps an Undo. */
 function forgetPull(cid: string): void {
   const gone = hubState().pulls.find((one) => one.target.cid === cid)
   if (gone?.receipt !== undefined) clearToastAction(gone.receipt)
+  for (const id of retryToasts.get(cid) ?? []) clearToastAction(id)
+  retryToasts.delete(cid)
   setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.cid !== cid) }))
+}
+
+/** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
+function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
+  const said = toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
+  retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said])
+  if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
 }
 
 /** The newest pull that still stands, unless its reversal is already queued or out. While it is held `U` waits, so it
@@ -1239,7 +1251,7 @@ function undoFromReceipt(target: PullTarget, place: string, name: string): void 
     ? 'An undo of this card is already waiting.'
     : newest !== undefined && hubState().pulls.some((one) => one.target.cid === target.cid)
       ? `Only the newest sale can be undone. Undo the sale of ${newest.name} first.`
-      : 'That sale is already undone.'
+      : 'That sale can no longer be undone from here.'
   toast({ kind: 'refusal', title: 'Nothing was sent', body: `${name}, ${place}. ${why}` })
 }
 
@@ -1276,10 +1288,7 @@ async function undoPullNow(target: PullTarget, place: string, name: string): Pro
       forgetPull(target.cid)
       rereadWalk()
     } else {
-      const trouble = undoFailure(err, place, name)
-      toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
-      /* The server refused the undo: a second press gets the same answer, so `U` moves to the pull before it. */
-      if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
+      sayUndoFailed(err, undoFailure(err, place, name), target, place, name)
     }
   } finally {
     reversalsHeld.delete(target.cid)
@@ -2275,8 +2284,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* A BODY THAT SENDS THE READER TO A CARD NAMES THE PLACE THE ROW DRAWS NOW: a later sale may have renumbered the
          section since this copy was sold. The success receipt and the refusals keep the place it was sold at. */
       const trouble = undoFailure(err, gotNoAnswer(err) ? rowPlace : place, name)
-      toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
-      if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
+      sayUndoFailed(err, trouble, target, place, name)
       return { ok: false, failure: trouble }
     } finally {
       setHub({ busy: null })
@@ -2554,8 +2562,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     })()
   }
 
-  /* A STOOD-DOWN LINE IS REOPENED FROM ITS OWN ORDER FOR AS LONG AS IT IS STOOD DOWN (`docs/specs/undo.md` §1), long
-     after the stand-down's receipt is gone. One line at a time, so a line closed earlier on purpose stays closed. */
+  /* A STOOD-DOWN LINE THAT STILL OWES IS REOPENED FROM ITS OWN ORDER (`docs/specs/undo.md` §1), long after the
+     stand-down's receipt is gone. One line at a time, so a line closed earlier on purpose stays closed. */
   const onReopen: ReopenHandler = (order, sku, name, reason) => {
     void (async () => {
       setBusy(`reopen/${order.key}/${sku}`)
@@ -3718,7 +3726,8 @@ function PullStage({
   const walkableKeysSig = useMemo(() => [...walkableKeysAll].sort().join(' '), [walkableKeysAll])
   const [drawerPlan, setDrawerPlan] = useState<WalkPlan | null>(null)
   const drawerAsked = useRef<string | null>(null)
-  /* A COUNT THAT COULD NOT BE READ IS SAID: the list would otherwise stand in date order under "Fewest drawers". */
+  /* A COUNT THAT COULD NOT BE READ IS SAID: the list would otherwise stand in date order, or in an older count's order,
+     with nothing to show it under "Fewest drawers". */
   const [drawersFailed, setDrawersFailed] = useState(false)
   const [drawerAttempt, setDrawerAttempt] = useState(0)
   useEffect(() => {
@@ -3738,8 +3747,9 @@ function PullStage({
         setDrawersFailed(false)
       })
       .catch(() => {
-        /* This ONE SORT is stale, not the screen: every `drawersOf` call falls back to `null` (below), which the
-           comparator treats as "not yet known". The ask is forgotten, so the next one reads again. */
+        /* This ONE SORT is stale, not the screen. With no earlier count, every `drawersOf` call answers `null` (below),
+           which the comparator treats as "not yet known". An earlier count is kept, so a failed re-read never re-ranks
+           the list. The ask is forgotten, so the next one reads again. */
         if (drawerAsked.current !== asked) return
         drawerAsked.current = null
         setDrawersFailed(true)
@@ -4520,7 +4530,9 @@ function PullStage({
             </Button>
           }
         >
-          The list is in date order until the count is read.
+          {drawerPlan === null
+            ? 'The list is in date order until the count is read.'
+            : 'The list is sorted by the last count until a new one is read.'}
         </Notice>
       ) : null}
       {sharedNumber ? (
@@ -4637,7 +4649,7 @@ function StandDownLegend({ orders, answers }: { readonly orders: readonly OrderR
       {gone ? (
         <>
           <dt>Already Sent It</dt>
-          <dd>The copy left through a sale on Inventory. Nothing is marked sold twice.</dd>
+          <dd>The copy was already sent. Nothing is marked sold twice.</dd>
           <dt>It Isn&apos;t Shipping</dt>
           <dd>Closes the line with no copy sent: a refund, a cancellation or a damaged card.</dd>
         </>
@@ -4722,9 +4734,11 @@ function ManagePanel({
       was === null || refused === undefined
         ? answerNow
         : { ...was.answer, lines: was.answer.lines.map((line) => answerNow?.lines.find((now) => now.sku === line.sku) ?? line) }
+    /* A whole-order stand-down also closes the lines already filled. Those owe nothing, so reopening one changes nothing. */
     const stoodDown = order.progress.flatMap((row) => {
       const line = order.lines.find((one) => one.sku === row.sku)
-      return row.closed_at == null || line === undefined ? [] : [{ sku: row.sku, name: line.name ?? 'This Line', reason: row.closed_reason }]
+      if (row.closed_at == null || row.outstanding <= 0 || line === undefined) return []
+      return [{ sku: row.sku, name: line.name ?? 'This Line', reason: row.closed_reason }]
     })
     return (
       <div className="orders-manage-orders">
