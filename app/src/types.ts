@@ -3108,8 +3108,10 @@ export type MatchSweep = {
   matched_here?: number
   /** Only on the keys-scoped read: named cards that wait for a paid look (tried by the free reader, not accepted, not set aside). */
   paid?: number
-  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends these and no others. */
+  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends no other card. */
   paid_keys?: string[]
+  /** Only on the polled keys-scoped read: the `paid_keys` a run holds. They stay in `paid`, and no press sends them. */
+  held_keys?: string[]
   /** Only on the keys-scoped read: the named keys that carry a free-reader row. `matched_here` is its length. */
   matched_keys?: string[]
   /** Only on the keys-scoped read: named Pokemon cards with no set hint. No reader can read them yet, so they are in no other count. */
@@ -3334,6 +3336,8 @@ export type RunPreflight = {
   ok: boolean
   exit_code: number
   selection: RunSelection
+  /** The position keys of the cards this quote counted. The press sends these and no others. */
+  keys: string[]
   /** What this press is over, in words, composed by the server so the report, the refusals and
    *  this screen cannot describe one press three ways. */
   sentence: string

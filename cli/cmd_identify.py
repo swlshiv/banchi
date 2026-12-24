@@ -234,13 +234,7 @@ def _numbers(raw, term: str):
 
 
 def _run_keys_of(name: str, say) -> List[str]:
-    """Every position key a run's own answers name. `--run <name>`'s reader.
-
-    THE MANIFEST FIRST, AND `identifications.json` ONLY WHERE IT PREDATES `submitted`. A run
-    written since 2026-09-12 carries its own key list in the manifest — a few hundred bytes —
-    so this no longer has to open the (potentially megabyte-sized) identifications file just
-    to answer "which keys". `Run.submitted` is `None` for an older run, and this falls back
-    to the file exactly as it always did.
+    """`Run.answered_keys` for `--run <name>`.
 
     A RUN WITH NO ANSWERS NAMES NO CARD, and it says so rather than selecting nothing in
     silence: `identifications.json` goes through `write_atomic`, so it is absent or whole, and
@@ -248,20 +242,10 @@ def _run_keys_of(name: str, say) -> List[str]:
     step later with the selection's own sentence, which blames the terms for a missing file.
     """
     try:
-        run = runs.open_run(name)
+        return runs.open_run(name).answered_keys()
     except Exception as exc:  # noqa: BLE001
         say(f"--run {name}: {exc}")
         return []
-    submitted = run.submitted
-    if submitted is not None:
-        return sorted(submitted)
-    try:
-        payload = run.read_identifications()
-    except Exception as exc:  # noqa: BLE001
-        say(f"--run {name}: {exc}")
-        return []
-    cards = payload.get("cards")
-    return sorted(cards) if isinstance(cards, dict) else []
 
 
 def _recorded_dir(roots: Sequence[Path]) -> Optional[str]:
@@ -2176,10 +2160,8 @@ def _run(args, say) -> int:
     # earlier guess at it.
     #
     # WRITTEN BEFORE ANYTHING IS SUBMITTED, like `scope` above: a run that dies mid-batch
-    # still records what it was over. `Run.submitted` is the cheap reader — a manifest read
-    # rather than the (potentially large) identifications file — and `_run_keys_of` below
-    # reads it first so a `--run <name>` selection term no longer has to open that file to
-    # learn a run's own keys.
+    # still records what it was over. It is the cost record and not the run's card list:
+    # `--run <name>` reads `Run.answered_keys`.
     # A resume keeps the first send's record: it names the cards this run is over.
     # Written with the pruned `unconfirmed` below, so an early return cannot lose a send that may be billed.
     # `--force-resubmit` drops every unconfirmed place to send it again, and the first send may be billed.

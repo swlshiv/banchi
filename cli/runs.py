@@ -476,20 +476,6 @@ class Run:
         value = self.manifest.get("capture_dir")
         return Path(value) if value else None
 
-    @property
-    def submitted(self) -> Optional[List[str]]:
-        """Every position key this run's identification payload names, if the manifest says.
-
-        A CHEAP READ, WHICH IS THE WHOLE REASON THIS EXISTS: a manifest is a few hundred
-        bytes and `identifications.json` can be megabytes, so a caller that only wants "which
-        keys did this run cover" — `cli/cmd_identify.py:_run_keys_of`, answering `--run <name>`
-        — no longer has to open the larger file to find out. `None` on a run written before
-        `identify` started recording `submitted` (2026-09-12); a caller that needs the keys of
-        such a run falls back to `read_identifications()`.
-        """
-        value = self.manifest.get("submitted")
-        return list(value) if isinstance(value, list) else None
-
     # --------------------------------------------------------------- run-local files
 
     @property
@@ -513,6 +499,16 @@ class Run:
                 f"{self.path(IDENTIFICATIONS)} does not exist — run `banchi identify` first"
             )
         return payload
+
+    def answered_keys(self) -> List[str]:
+        """Every position key this run answered: what `--run <name>` selects, for the route that
+        counts the cards and for the command that takes them.
+
+        NOT THE MANIFEST'S `submitted`, which records only what was sent to be paid for: a card
+        answered from the store is in the run and was never sent.
+        """
+        cards = self.read_identifications().get("cards")
+        return sorted(cards) if isinstance(cards, dict) else []
 
     def photograph_digests(self) -> Optional[set]:
         """The digest of every photograph this run's answers name, or None where one cannot be named.

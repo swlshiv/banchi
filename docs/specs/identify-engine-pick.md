@@ -346,12 +346,12 @@ A worker that dies inside a chunk, even by an out-of-memory kill, leaves the fil
   - Its scope is this sitting. It uses the same position keys as the Capture head's "matched" counter, so the two numbers agree. With no sitting on this device, the scope is every captured card that has no identification.
   - It shows four counts, each a labeled number: matched free, waiting for a paid look, not yet looked at, and waiting for you. The same keys-scoped read adds `paid` and `unread` beside `matched_here`. A card set aside counts in neither.
   - It shows one health line: matching now, needs setup, or how many cards were set aside. It reads `running`, `blocked` and `aside` from `GET /pipeline/match/sweep`.
-  - It has one press, "Read the N left, about $X". N is the cards waiting for a paid look. The press shows only when N is above 0. It names its count and cost, and it starts the paid look with no confirm.
+  - It has one press, "Read the N left, about $X". N is the cards waiting for a paid look that no run holds. The press shows only when N is above 0. It names its count and cost, and it starts the paid look with no confirm.
   - It has one way back: "Back to Capture".
   - The band holds its loaded size from the first paint. A count that changes moves nothing. It polls as the Capture counter does.
   - Every card in scope lands in exactly one count. A card with an open review row counts only in "waiting for you". A card no reader can read yet shows as "N need a set named". A selection handed to Review wins over the sitting.
   - The photo gives up the band's height, so a card is answered without scrolling.
-  - The same read adds `paid_keys`, the keys counted in `paid`. The press sends only those keys, so the spend never exceeds the quote.
+  - The same read adds `paid_keys`, the keys counted in `paid`, and `held_keys`, those of them that a live claim holds. A held card stays in `paid`. The press sends only the `paid_keys` that are not held, so the spend never exceeds the quote.
 - A per-card detail shows on request only: the engine, the match and the margin.
 
 **What a paid press does over matched cards.** Section 6 gives the rule. It asks every time, and the default is skip.

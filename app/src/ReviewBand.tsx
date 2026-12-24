@@ -151,7 +151,12 @@ export function ReviewBand({
     unread: sweep?.unread ?? 0,
     you: reviewing?.length ?? 0,
   }
-  const left = figures.paid
+  /* The figure keeps every waiting card. The press counts and sends only the ones no run holds. */
+  const free = useMemo(() => {
+    const held = new Set(sweep?.held_keys ?? [])
+    return (sweep?.paid_keys ?? []).filter((key) => !held.has(key))
+  }, [sweep])
+  const left = free.length
   const about = rate === null ? null : rate * left
   const parts: string[] = []
   if (loaded) {
@@ -202,7 +207,7 @@ export function ReviewBand({
     pressed.current = true
     runLive.current = false
     last.current = { left: (sweep?.paid ?? 0) + (sweep?.unread ?? 0), alike: 0 }
-    await onRead(sweep?.paid_keys ?? [])
+    await onRead(free)
     refresh()
   }
 

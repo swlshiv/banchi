@@ -176,6 +176,7 @@ from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
 from store import readings as store_readings  # noqa: E402
+from store.rows import Rows  # noqa: E402
 from store import submissions as claims  # noqa: E402
 from store.session import Snapshot  # noqa: E402
 
@@ -658,7 +659,7 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
 
 
 def _run_keys(name: str) -> List[str]:
-    """Every position key a run's own answers name. `--run <name>`'s reader.
+    """`Run.answered_keys` for `--run <name>`, the list the command takes too.
 
     THROUGH `_open_run`, so the name is validated as a name and never joined onto a path blind
     — the same posture every other run route here takes. A run with no answers on disk yet
@@ -666,11 +667,9 @@ def _run_keys(name: str) -> List[str]:
     at all (`write_atomic`), so there is no half-answered run to mis-read.
     """
     try:
-        payload = run_files.open_run(_open_run(name)).read_identifications()
+        return run_files.open_run(_open_run(name)).answered_keys()
     except Exception:  # noqa: BLE001
         return []
-    cards = payload.get("cards")
-    return sorted(cards) if isinstance(cards, dict) else []
 
 
 @dataclass(frozen=True)
@@ -1330,6 +1329,18 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
     return rows
 
 
+def _held_among(conn, keys: Sequence[str]) -> List[str]:
+    """The `keys` a live claim holds (D174), read over the poll's own read-only connection.
+
+    A claim that will not parse is passed over here and nowhere it matters: the press itself
+    refuses over it, in its own sentence, and a polled count has no place to say one.
+    """
+    table = claims.Submissions.ENTRIES
+    live = claims.Submissions(entries=Rows(table, source=store_db.source(conn, table.name), track=False)).live(strict=False)
+    held = set().union(*(claim.key_set for claim in live))
+    return [key for key in keys if key in held]
+
+
 def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     """The Capture head's polled read: NO lock probe (`sweep.running` and `sweep.acquire_lock` would
     hold the flock a starting watcher needs), one read-only connection, no table-wide count (so no `matched`), `paid` and `unread` from the tried marks, the worker from the state file.
@@ -1338,6 +1349,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     record = sweep._read_json(sweep.state_path())
     worker = isinstance(record, dict) and bool(record.get("worker"))
     on, matched_keys, paid_keys, unread_keys, unhinted_keys, aside = False, [], [], [], [], 0
+    held_keys: List[str] = []
     games_of: dict = {}
     cards: Optional[list] = None
     try:
@@ -1390,6 +1402,8 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                     conn, {"paid": paid_keys, "unread": unread_keys, "matched": matched_keys, "unhinted": unhinted_keys}[detail],
                     detail, sweep.why() if detail == "paid" else {}, games_of,
                 )
+            elif paid_keys:  # the poll alone: the band's press leaves out the cards a live claim holds (D174)
+                held_keys = _held_among(conn, paid_keys)
         finally:
             conn.close()
     return {
@@ -1403,6 +1417,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         "matched_keys": matched_keys,
         "paid": len(paid_keys),
         "paid_keys": paid_keys,
+        "held_keys": held_keys,
         "unread": len(unread_keys),
         "unhinted": len(unhinted_keys),
     }
@@ -1835,6 +1850,9 @@ def _preflight(send: Send) -> dict:
         "ok": code == 0,
         "exit_code": code,
         "selection": send.selection.describe(),
+        # THE CARDS THIS QUOTE IS FOR, BY NAME. The press sends this list as `keys`, so a card
+        # photographed after the quote is not bought with no figure for it.
+        "keys": list(dict.fromkeys(_send_keys(captures))),
         "sentence": send.selection.sentence(),
         "scope": _scope_for_send(captures, snapshot),
         "capture_dirs": [str(root) for root in send.selection.roots(files.home())],

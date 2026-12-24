@@ -1,5 +1,5 @@
 import { byteSize, count as nounCount } from './kit/dataRules'
-import { localDay } from './dates'
+import { atClockTime, localDay, toDate } from './dates'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 
 import {
@@ -27,11 +27,10 @@ import type {
   RunStartedRun,
   RunSummary,
 } from './types'
-import { Button, Chip, EmptyState, Icon, IconButton, Kbd, Loading, Notice, Segmented, Select } from './kit'
+import { Button, Chip, EmptyState, Icon, IconButton, Kbd, Loading, Notice, Refusal, Segmented, Select } from './kit'
 import { toast } from './kit/toast'
 import { Dialog } from './kit/overlay'
 import { LogWell } from './RunsLog'
-import { whenLabel } from './RunsStage'
 import { boxesLabel, boxLabel, runBoxLabel } from './runScope'
 import { money } from './money'
 import { usePoll } from './usePoll'
@@ -365,6 +364,93 @@ function askCostLine(total: RunPreflight['total'], on: boolean): string {
   return on ? `These are in the figure above: about ${about}.` : `Reading them again would add about ${about}.`
 }
 
+/** What the confirm says under its button, for each reader. */
+function spendFine(free: boolean): string {
+  return free
+    ? 'One run. The free read costs nothing. The second look is paid, and its answers wait in your review queue. It keeps going if you close this tab.'
+    : 'One run. Identification takes minutes to hours and keeps going if you close this tab.'
+}
+
+/** WHY A COST CHECK FAILED, in the command's own refusal line, or a plain sentence where it gave none
+ *  a screen may show (a crash, a line naming a path or a flag). The three openings are the ones
+ *  `cli/cmd_identify.py` prints, and a line indented under one only continues it. */
+function failedCheckReason(output: string): string {
+  const last = output.split('\n').filter((line) => line.trim() !== '' && !/^\s/.test(line)).at(-1) ?? ''
+  const refusal = /^(refused: |stopped: |(?=Nothing to identify))/.exec(last)
+  if (refusal === null || last.includes('/') || last.includes('--')) return 'The check stopped before it counted the cards.'
+  const said = last.slice(refusal[0].length).trimEnd().replace(/\.$/, '')
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}.`
+}
+
+/** THE COST STEP OF A CHECK THAT FAILED: the reason, and no figure, count or spend press, because a
+ *  failed check is not a quote. It keeps the box of an answered step: an invisible, empty copy of that
+ *  layout shares its grid cell, so the dialog's head and foot stay where they are. */
+function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly free: boolean }) {
+  return (
+    <div className="runs-composer-stage runs-quote run-quote">
+      <div className="runs-quote-held">
+        <div className="runs-quote-sizer" aria-hidden="true" inert>
+          <div className="runs-quote-figure">
+            <span className="bn-label">&nbsp;</span>
+            <span className="runs-quote-money-space">&nbsp;</span>
+            <span className="runs-quote-line">&nbsp;</span>
+            {free ? <span className="runs-quote-line">&nbsp;</span> : null}
+            <span className="runs-quote-line">&nbsp;</span>
+          </div>
+          <div className="runs-quote-over">
+            <span className="bn-label">&nbsp;</span>
+            <p className="runs-quote-sentence">&nbsp;</p>
+            <p className="run-step-fine">&nbsp;</p>
+          </div>
+          <div className="runs-quote-confirm">
+            <span className="bn-btn bn-btn-primary bn-btn-xl">&nbsp;</span>
+            <span className="runs-quote-fine">{spendFine(free)}</span>
+          </div>
+          <p className="run-step-fine runs-quote-cache">&nbsp;</p>
+          <div className="runs-quote-consoles">
+            <span className="runs-disclose">&nbsp;</span>
+          </div>
+        </div>
+        <Refusal
+          className="runs-check-failed"
+          title="The check failed."
+          code={`exit ${quote.exit_code}`}
+          detail={quote.console.split('\n').map((line, at) => (
+            <div key={at}>{line}</div>
+          ))}
+        >
+          {failedCheckReason(quote.console)} Nothing was spent. Press Photos to check again.
+        </Refusal>
+      </div>
+    </div>
+  )
+}
+
+/** A RUN'S ROW IN THE PICKER: its box, the cards it holds and the time it was made, so two runs of one
+ *  box and one day read apart. The box is named, never the run's directory (D196); the directory name
+ *  still narrows a typed search. A run not yet joined counts no card, and the row then states none. */
+function runOption(row: RunSummary) {
+  const box = runBoxLabel(row) ?? 'No box'
+  const cards = row.counts?.cards_in
+  const facts = [
+    typeof cards === 'number' ? nounCount(cards, 'card') : null,
+    toDate(row.created_at) === null ? null : atClockTime(row.created_at),
+  ]
+    .filter((fact) => fact !== null)
+    .map((fact) => `, ${fact}`)
+    .join('')
+  return {
+    value: row.run,
+    label: (
+      <span className="runs-run-row">
+        <span className="runs-run-box">{box}</span>
+        <span className="runs-run-facts">{facts}</span>
+      </span>
+    ),
+    text: `${box}${facts} ${row.run}`,
+  }
+}
+
 /** The free reader's setup, on the second stage. THE SERVER STARTS THIS BY ITSELF when the model file
  *  or a set's stock photos are missing, so the press is a manual refresh. The card says the sizes first.
  *  Free, so no money gate. While it runs the line
@@ -505,7 +591,10 @@ export function RunsComposer({
   const [ticket, setTicket] = useState('')
   const [showPreflight, setShowPreflight] = useState(false)
 
-  const [busy, setBusy] = useState<'quote' | 'start' | null>(null)
+  const [starting, setStarting] = useState(false)
+  /* The send whose cost check is out, by `sendKey`, and the number of the newest check. */
+  const [checking, setChecking] = useState<string | null>(null)
+  const checks = useRef(0)
   const [trouble, setTrouble] = useState<Failure | null>(null)
   const [partial, setPartial] = useState<RunStartFailure[] | null>(null)
   const [started, setStarted] = useState<{
@@ -565,6 +654,10 @@ export function RunsComposer({
       ].join('|'),
     [selection, reading, engine, rereadMatcher],
   )
+  const sendKeyNow = useRef(sendKey)
+  sendKeyNow.current = sendKey
+  /* A check of an older choice blocks nothing: only the check of the send on screen is waited for. */
+  const quoting = checking === sendKey
 
   const scoped = startAnswered(draft, carried)
   const line = useMemo(() => selectionLine(draft, carried, boxes), [draft, carried, boxes])
@@ -584,7 +677,7 @@ export function RunsComposer({
 
   /* And the cost stage cannot stand without a quote under it. */
   useEffect(() => {
-    if (stage === 'quote' && quote === null && busy !== 'quote') {
+    if (stage === 'quote' && quote === null && !quoting) {
       if (requote.current) {
         requote.current = false
         void doQuoteRef.current()
@@ -597,7 +690,7 @@ export function RunsComposer({
         body: 'The selection changed. Check the cost again before spending.',
       })
     }
-  }, [stage, quote, busy])
+  }, [stage, quote, quoting])
 
   /* Every way out goes through this one wrapper — the X, the scrim, "Watch the run" and
      Escape — so a spent receipt is reset however the dialog was left. */
@@ -789,30 +882,26 @@ export function RunsComposer({
   )
 
   /* ------------------------------------------------------------------- the two presses */
-  const guard = useCallback(async (key: 'quote' | 'start', work: () => Promise<void>) => {
-    setBusy(key)
+  const doQuote = useCallback(async () => {
+    if (free && !matchReady) return
+    const mine = ++checks.current
+    /* A LATE ANSWER OR ERROR IS DROPPED: only the newest check, of the send still on screen, lands. */
+    const wanted = () => mine === checks.current && sendKeyNow.current === sendKey
+    setChecking(sendKey)
     setTrouble(null)
     try {
-      await work()
+      const answer = await preflightRun(send)
+      if (!wanted()) return
+      setQuote(answer)
+      setTicket(sendKey)
+      setShowPreflight(false)
+      setStage('quote')
     } catch (err) {
-      setTrouble(describeFailure(err))
+      if (wanted()) setTrouble(describeFailure(err))
     } finally {
-      setBusy(null)
+      if (mine === checks.current) setChecking(null)
     }
-  }, [])
-
-  const doQuote = useCallback(
-    () =>
-      guard('quote', async () => {
-        if (free && !matchReady) return
-        const answer = await preflightRun(send)
-        setQuote(answer)
-        setTicket(sendKey)
-        setShowPreflight(false)
-        setStage('quote')
-      }),
-    [guard, send, sendKey, free, matchReady],
-  )
+  }, [send, sendKey, free, matchReady])
   const doQuoteRef = useRef(doQuote)
   doQuoteRef.current = doQuote
 
@@ -858,22 +947,30 @@ export function RunsComposer({
       autoQuoted.current = false
       return
     }
-    if (autoQuoted.current || !scoped || stage !== 'select' || quote !== null || busy !== null) return
+    if (autoQuoted.current || !scoped || stage !== 'select' || quote !== null || starting || quoting) return
     /* The free reader quotes only once it is known to be prepared. Until then the second stage
        says what is missing and offers Prepare, and Check cost waits. */
     if (free && !matchReady) return
     autoQuoted.current = true
     void doQuote()
-  }, [open, scoped, stage, quote, busy, doQuote, free, matchReady])
+  }, [open, scoped, stage, quote, starting, quoting, doQuote, free, matchReady])
 
-  const doStart = () =>
-    guard('start', async () => {
+  const doStart = async () => {
+    if (quote === null) return
+    setStarting(true)
+    setTrouble(null)
+    try {
+      /* THE PRESS BUYS THE CARDS THE QUOTE NAMED, never the selection read again: a card photographed
+         since is in the box or the state too. `sendOfKeys` refuses an empty list, which the wire would
+         drop and so buy the whole store. */
+      const quoted = { ...send, selection: sendOfKeys(quote.keys).selection }
       /* THE RUNS LIST IS RE-READ WHATEVER THE START CAME TO (`afterWrite`, D73): a start the server failed may still have started a run. `RunPanel` registers that read. */
-      const answer = await afterWrite(() => startRun(send))
+      const answer = await afterWrite(() => startRun(quoted))
       setStarted({
         runs: answer.started,
-        estimate: quote?.total.estimate_usd ?? quote?.total.ceiling_usd ?? null,
-        cards: quote?.total.to_send ?? null,
+        estimate: quote.total.estimate_usd ?? quote.total.ceiling_usd ?? null,
+        /* The server's own count of what it took, never the quote's. */
+        cards: answer.started.reduce((sum, row) => sum + row.cards, 0),
       })
       /* The quote is spent: identifying more needs a fresh preflight. */
       setQuote(null)
@@ -886,10 +983,15 @@ export function RunsComposer({
         toast({
           kind: 'ok',
           title: `${runLabel(first, boxes) ?? line} started`,
-          body: `${money(quote?.total.estimate_usd ?? quote?.total.ceiling_usd)} (${nounCount(quote?.total.to_send ?? 0, 'card')})`,
+          body: `${money(quote.total.estimate_usd ?? quote.total.ceiling_usd)} (${nounCount(first.cards, 'card')})`,
         })
       }
-    })
+    } catch (err) {
+      setTrouble(describeFailure(err))
+    } finally {
+      setStarting(false)
+    }
+  }
 
   /* ---------------------------------------------------------------------------- render */
   const rows = useMemo(() => (boxes === null ? [] : [...boxes].sort((a, b) => a.box - b.box)), [boxes])
@@ -1126,17 +1228,12 @@ export function RunsComposer({
                       />
                     ) : (
                       <>
-                        {/* A RUN IS NAMED BY ITS BOX AND ITS AGE, never its directory name (D196).
-                            The raw name still narrows a typed search through `text`. */}
                         <Select
                           label="Run"
                           placeholder="Pick one"
+                          className="runs-run-pick"
                           value={draft.run}
-                          options={runs.map((row) => {
-                            const when = whenLabel(row.created_at)
-                            const label = `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
-                            return { value: row.run, label, text: `${label} ${row.run}` }
-                          })}
+                          options={runs.map(runOption)}
                           onChange={(next) => onDraft({ run: next })}
                         />
                         <p className="run-step-fine">
@@ -1470,7 +1567,8 @@ export function RunsComposer({
           ) : null}
 
           {/* ------------------------------------------------------ 3 · the money moment */}
-          {stage === 'quote' && quote !== null ? (
+          {stage === 'quote' && quote !== null && !quote.ok ? <CheckFailed quote={quote} free={free} /> : null}
+          {stage === 'quote' && quote !== null && quote.ok ? (
             <div className="runs-composer-stage runs-quote run-quote" key="quote">
               <div className="runs-quote-figure">
                 <span className="bn-label">
@@ -1614,8 +1712,8 @@ export function RunsComposer({
                       size="xl"
                       icon={free ? 'check' : 'zap'}
                       className="run-button-money"
-                      busy={busy === 'start'}
-                      disabled={busy !== null}
+                      busy={starting}
+                      disabled={starting || quoting}
                       onClick={() => void doStart()}
                     >
                       {free
@@ -1626,11 +1724,7 @@ export function RunsComposer({
                           : `Match ${count(quote.total.to_send)} cards, then spend ${money(quote.total.estimate_usd)} on the second look`
                         : `Spend ${money(quote.total.estimate_usd)} and identify ${count(quote.total.to_send)} cards`}
                     </Button>
-                    <span className="runs-quote-fine">
-                      {free
-                        ? 'One run. The free read costs nothing. The second look is paid, and its answers wait in your review queue. It keeps going if you close this tab.'
-                        : 'One run. Identification takes minutes to hours and keeps going if you close this tab.'}
-                    </span>
+                    <span className="runs-quote-fine">{spendFine(free)}</span>
                   </div>
                 </>
               )}
@@ -1678,7 +1772,7 @@ export function RunsComposer({
                 {started.runs.length === 1 ? 'The run has started' : `${started.runs.length} runs have started`}
               </h3>
               <p className="runs-receipt-line">
-                {nounCount(started.cards ?? 0, 'card')} sent to be read (<strong>{money(started.estimate)}</strong>)
+                {nounCount(started.cards ?? 0, 'card')} in this run (<strong>{money(started.estimate)}</strong>)
               </p>
               <ul className="runs-receipt-runs">
                 {started.runs.map((row) => (
@@ -1738,8 +1832,8 @@ export function RunsComposer({
               <Button
                 variant="primary"
                 icon={free ? 'check' : 'dollar'}
-                busy={busy === 'quote'}
-                disabled={!scoped || busy !== null || (free && !matchReady)}
+                busy={quoting}
+                disabled={!scoped || starting || quoting || (free && !matchReady)}
                 onClick={() => void doQuote()}
               >
                 {free ? 'Check what it will read' : 'Check cost'}
@@ -1751,7 +1845,10 @@ export function RunsComposer({
               <Button variant="ghost" icon="arrowLeft" onClick={() => setStage('read')}>
                 Photos
               </Button>
-              <span className="runs-composer-note">{line} (quoted for exactly these cards)</span>
+              <span className="runs-composer-note">
+                {line}
+                {quote?.ok === false ? '' : ' (quoted for exactly these cards)'}
+              </span>
               <Button variant="ghost" onClick={close}>
                 Not now
               </Button>
