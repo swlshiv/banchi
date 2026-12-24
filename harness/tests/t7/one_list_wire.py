@@ -1634,9 +1634,12 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
         # One question closed and two open: the closed card goes, and only the open ones are held and asked about.
         with Store().write() as writable:
             writable.review.entries[master.position_key(3, 3)].cleared_by_human = True
-        answer = send_routes.do_send({"runs": named, "confirm": True})
+        try:
+            answer = send_routes.do_send({"runs": named, "confirm": True})["send"]
+        except Exception as caught:  # noqa: BLE001 - a refused send fails the asserts below, in their own words
+            answer = {"refused": str(caught)}
         checks.equal(_pushed(ARTICUNO_SKU), 1, "the card whose question a person closed goes")
-        checks.equal(answer["send"]["disputed"], ["Dunsparce (2 copies)"],
+        checks.equal(answer.get("disputed"), ["Dunsparce (2 copies)"],
                      "the answer holds apart the cards that still have a question")
         checks.equal(sorted(key for key, entry in Store().read().review.entries.items() if not entry.cleared_by_human),
                      [master.position_key(3, 1), master.position_key(3, 2)],

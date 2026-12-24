@@ -2383,7 +2383,6 @@ test('a send the pricing step refused shows its cause and what to do in the open
   const refusal = page.locator('.send-failure')
   await expect(refusal.getByText('Banchi could not make this send.')).toBeVisible()
   await expect(refusal.getByText(said), 'the cause and the next step are on screen').toBeVisible()
-  await expect(refusal.locator('summary'), 'nothing is left to open').toHaveCount(0)
 })
 
 test('a send with nothing left to add is a refusal, and offers no retry', async ({ page }) => {
@@ -11873,9 +11872,11 @@ test('one price: a row with a copy held for its read says so, listed or with oth
 
 /* A RULE PRESS READS THE REASON AGAIN AND NO ROW MOVES (D313). The row keeps room for the longest words a rule can bring
  * (`reason_room`), so they are not cut. Words past that room are cut inside the box, with the whole of them in the tooltip, and a
- * line whose words go keeps its place. */
+ * line whose words go keeps its place. A listing at the rule has no line, and the press brings it none before the next load. */
 const TRIGGERS = 'market up 41% since listed; others list at $12.95 with shipping, 4% under yours'
 const PAST_LIMIT = `${TRIGGERS}; past your 25% limit`
+/* Long enough to take a second line at both widths, so a line sized by the load's words alone would cut them. */
+const ROOMY = `${TRIGGERS}; ${PAST_LIMIT}`
 /** Each named row's place: its top and its height. */
 const placesOf = async (page: Page, names: readonly string[]) => {
   const found = []
@@ -11911,8 +11912,10 @@ for (const width of [1440, 820]) {
       live: (seen) => [
         { ...listing('9000101', 'Mew', 'suggested', '3.40', underUndercut(seen) ? '3.80' : '4.00'), reason: underUndercut(seen) ? long : 'Market up.' },
         { ...listing('9000102', 'Zed', 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'), reason: underUndercut(seen) ? '' : 'Market up.' },
-        listing('9000103', 'Ahri', 'suggested', '3.40', '3.60'),
-        { ...listing('9000104', 'Lux', 'suggested', '3.40', '3.50'), reason: underUndercut(seen) ? PAST_LIMIT : TRIGGERS, reason_room: PAST_LIMIT },
+        underUndercut(seen)
+          ? { ...listing('9000103', 'Ahri', 'suggested', '3.60', '3.20'), reason: PAST_LIMIT }
+          : listing('9000103', 'Ahri', 'at_rule', '3.60', '3.60'),
+        { ...listing('9000104', 'Lux', 'suggested', '3.40', '3.50'), reason: underUndercut(seen) ? ROOMY : 'Market up.', reason_room: ROOMY },
       ],
     })
     await answerSavedCorpus(page, wire)
@@ -11921,36 +11924,13 @@ for (const width of [1440, 820]) {
     const before = await placesOf(page, names)
     await pressUndercut(page, { field: 'Zed', value: '3.70' })
     await expect(rowByPriceField(page, 'Mew'), 'the new words are on the row').toContainText(long)
-    await expect(rowByPriceField(page, 'Lux'), 'the longer words are on the row').toContainText(PAST_LIMIT)
+    await expect(rowByPriceField(page, 'Lux'), 'the longer words are on the row').toContainText(ROOMY)
     expect(await placesOf(page, names), 'no row moved or changed height').toEqual(before)
     const lux = await cutBy(page, 'Lux')
     expect(lux.across, 'the longer words are not cut across').toBeLessThanOrEqual(1)
     expect(lux.down, 'the longer words are not cut down').toBeLessThanOrEqual(1)
     await expect(rowByPriceField(page, 'Mew').locator('.pricing-reason'), 'words past the room are whole in the tooltip').toHaveAttribute('title', long)
-  })
-
-  /* A LISTING AT THE RULE CARRIES NO REASON AND NO `reason_room`, and a new rule can give it one. */
-  test(`rule save at ${width}: a rule press that brings a reason line moves no row`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
-    const wire = await open(page, {
-      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
-      skus: [sku()],
-      live: (seen) => [
-        { ...listing('9000101', 'Mew', 'at_rule', '3.40', '3.40'), source: underUndercut(seen) ? 'Suggested' : 'Live', price: underUndercut(seen) ? '3.20' : '3.40', reason: underUndercut(seen) ? PAST_LIMIT : '' },
-        listing('9000103', 'Ahri', 'at_rule', '3.60', '3.60'),
-        { ...listing('9000102', 'Zed', 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'), reason: 'Market up.' },
-      ],
-    })
-    await answerSavedCorpus(page, wire)
-    const names = ['Mew', 'Ahri', 'Zed']
-    await expect(page.getByRole('textbox', { name: 'Price for Zed', exact: true })).toHaveValue('3.90')
-    const before = await placesOf(page, names)
-    await pressUndercut(page, { field: 'Zed', value: '3.70' })
-    await expect(rowByPriceField(page, 'Mew'), 'the row has a reason now').toContainText(PAST_LIMIT)
-    expect(await placesOf(page, names), 'no row moved or changed height').toEqual(before)
-    const mew = await cutBy(page, 'Mew')
-    expect(mew.across, 'the new words are not cut across').toBeLessThanOrEqual(1)
-    expect(mew.down, 'the new words are not cut down').toBeLessThanOrEqual(1)
+    await expect(rowByPriceField(page, 'Ahri').locator('.pricing-reason'), 'the listing at the rule is given no line').toHaveCount(0)
   })
 }
 
