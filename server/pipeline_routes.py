@@ -3491,7 +3491,8 @@ def _unsent_ledger(
     for sku, cells in listed_as.items():
         for key in positions.get(sku, ()):
             owner, card = bound.get(key) or (None, inventory.cards.get(key))
-            if card is None or not master.is_on_hand(card):
+            # A CARD THAT CARRIES ANOTHER SKU IS NOT THIS ROW'S COPY (`sendguard.on_hand_keys`), so it holds nothing here.
+            if card is None or not master.is_on_hand(card) or owner not in (None, sku):
                 continue
             if join.read_holds_back(card.read_name, card.bound_by if owner == sku else None, cells):
                 disputed.setdefault(sku, set()).add(key)

@@ -68,7 +68,7 @@ Everything past it is confirmed by something outside this pipeline — see `banc
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from datetime import datetime
 from typing import Dict, List, Sequence, Tuple
 
@@ -283,12 +283,49 @@ def _listed(parts: Sequence[str]) -> str:
     return "".join(parts) if len(parts) < 2 else f"{', '.join(parts[:-1])} and {parts[-1]}"
 
 
-def _places(resolved_list, inventory) -> str:
-    """The boxes these runs hold cards in, by name, as one phrase."""
+def _box_names(resolved_list, inventory) -> List[str]:
+    """The boxes these runs hold cards in, by name."""
     boxes = sorted(
         {p.box for one in resolved_list for match in one.matches.values() for p in match.positions}
     )
-    return _listed([join.said_place(inventory, box) for box in boxes]) or "One batch"
+    return [join.said_place(inventory, box) for box in boxes]
+
+
+def _places(resolved_list, inventory) -> str:
+    """The boxes these runs hold cards in, by name, as one phrase."""
+    return _listed(_box_names(resolved_list, inventory)) or "One batch"
+
+
+def _made(run) -> str:
+    """When a batch was made, as the screens write a date and a time. Empty where the manifest holds no time."""
+    try:
+        at = datetime.fromisoformat(run.created_at).astimezone()
+    except (TypeError, ValueError):
+        return ""
+    return f" from {at:%b} {at.day}, {at.year} at {at.hour % 12 or 12}:{at:%M %p}"
+
+
+def _batch_names(groups, resolved_by_run, inventory) -> Dict[str, str]:
+    """A name of its own for each batch in a box that also holds a batch of another group: the box alone would
+    name both. Batches made in the same minute are numbered."""
+    held = {name: _box_names([one], inventory) for name, one in resolved_by_run.items()}
+    shared = {
+        box
+        for boxes in held.values()
+        for box in boxes
+        if sum(any(box in held[name] for name in names) for names in groups) > 1
+    }
+    said = {
+        name: f"the {_listed(boxes)} batch{_made(resolved_by_run[name].run)}"
+        for name, boxes in held.items()
+        if shared.intersection(boxes)
+    }
+    same, seen = Counter(said.values()), Counter()
+    for name, phrase in said.items():
+        if same[phrase] > 1:
+            seen[phrase] += 1
+            said[name] = f"{phrase} (number {seen[phrase]})"
+    return said
 
 
 def _disagreement_sentence(setting: str, book, resolved_by_run, inventory) -> str:
@@ -303,8 +340,12 @@ def _disagreement_sentence(setting: str, book, resolved_by_run, inventory) -> st
     usual = merge._token(book.policy_for().get(setting))
     word = _SETTING_WORDS.get(setting, "price setting")
 
+    own_names = _batch_names(list(groups.values()), resolved_by_run, inventory)
+
     def where(names) -> str:
-        return _places([resolved_by_run[name] for name in names], inventory)
+        boxed = [resolved_by_run[name] for name in names if name not in own_names]
+        parts = [own_names[name] for name in names if name in own_names] + _box_names(boxed, inventory)
+        return _listed(parts) or "One batch"
 
     def figure(name) -> str:
         return pricing.money(book.policy_for(name)[setting])
