@@ -303,6 +303,8 @@ export type Failure = {
   message: string
   /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
   title?: string
+  /** The server's own words, where `message` is a screen's sentence in their place. Drawn behind "What the server said". */
+  detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
    *  same press will get again. Optional, so a failure a screen builds by hand still types. */
@@ -381,6 +383,12 @@ export const ROW_CONTROL_SEEN = { sale: '$', undo: 'hooked arrow', retire: 'lidd
 export function unconfirmedCopyMove(name: string, place: string | null): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
   return unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`)
+}
+
+/** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
+ *  press, so a touch screen has one. `place` is where the move put the card. */
+export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
+  return unconfirmedWrite('undo', `${name}, ${place}. Press Try Again. A card that already went back is not moved twice.`)
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -4340,9 +4348,10 @@ export async function walkPlan(keys: readonly string[], cost?: string): Promise<
  * being stored with the extra fields trimmed.
  *
  * A SECOND IDENTICAL PASTE IS A NO-OP DOWN TO THE BYTE and answers `wrote_nothing: true`.
- * Refusals worth branching on: `orders_required` (an empty list, which is not the same
- * answer as "learned nothing"), `too_many_orders`, `duplicate_line` (409 — two lines sharing
- * a SKU would make "how many have we pulled" a question with two answers), and
+ * Each order is stored on its own: one that cannot be read or held (a SKU on two lines, a date
+ * that is not one, a number on two entries) is named in `unread` and the rest are stored.
+ * Refusals worth branching on: `orders_required` (an empty list, which is not the
+ * same answer as "learned nothing"), `too_many_orders`, and
  * `order_key_invalid`, whose only real cause is a colon in the SOURCE.
  */
 export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise<IngestResult> {
@@ -4364,8 +4373,8 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
  * FREE, AND IT IS NOT THE MONEY GATE. `POST /pipeline/identify` is still the one route in
  * this product that can cause a charge. This is a read against
  * `order-management-api.tcgplayer.com` with the session cookie already in `.env` — the same
- * account session `fetchExport` uses one host over — and it writes nothing at all, not even
- * the ledger.
+ * account session `fetchExport` uses one host over — and it stores no order. It writes nothing but
+ * the time of a complete check that brought no order (`_note_order_sync`).
  *
  * IT ANSWERS EXACTLY WHAT `ingestOrders` TAKES, so the result's `orders` array is sent on
  * unaltered. That is the shape's whole purpose: no adapter between the two, and the fetch
@@ -4374,10 +4383,10 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
  * TWO PRESSES SINCE D91, BECAUSE ONE NEVER WORKED ON THIS ACCOUNT: the three-month window
  * holds 370 orders against a detail cap of 100, and the single-body fetch was refused on every
  * press. `previewOrders` below walks the cheap search pages and counts the window by status;
- * this call details only the `statuses` the operator ticked — the strings the preview returned,
- * verbatim, no vocabulary on either side — and, with `skip_known`, only the orders the ledger
- * does not already hold at that status. Past the transport's cap the rest comes back as
- * `remaining`, and the next press picks it up.
+ * this call details new orders only at the `statuses` the operator ticked — the strings the
+ * preview returned, verbatim, no vocabulary on either side — and every held order whose status
+ * moved, at any status. With `skip_known` it skips the held ones that did not move. Past the
+ * transport's cap the rest comes back as `remaining`, and the next press picks it up.
  *
  * `range` is one of the transport's `KNOWN_RANGES`; omit it for its default. Refusals worth
  * branching on are the transport's own codes — `order_cookie_missing`,
@@ -4607,8 +4616,9 @@ export async function closeLines(
   })) as OrderCloseResult
 }
 
-/** `closeLines`' reversal. It reopens only the lines it names — a sibling the same press never
- *  touched stays exactly as it was. */
+/** `closeLines`' reversal, and the reversal of every bulk close: the lines in its `closed`. It
+ *  reopens only the lines it names, however many, so a line closed earlier stays as it was, and it
+ *  touches no count, so a line that was also hand-filled keeps its fill. */
 export async function reopenLines(
   lines: readonly { source: string; number: string; sku: string }[],
 ): Promise<OrderCloseResult> {
@@ -4619,18 +4629,6 @@ export async function reopenLines(
       lines: lines.map((l) => ({ source: l.source, number: l.number, sku: l.sku })),
       undo: true,
     }),
-  })) as OrderCloseResult
-}
-
-/** `closeOrders`' reversal. Puts the orders back on the open list exactly as they were; it
- *  touches no count, so a line that was also hand-filled keeps its fill. */
-export async function reopenOrders(
-  orders: readonly { source: string; number: string }[],
-): Promise<OrderCloseResult> {
-  return (await request('/orders/close', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ orders: orders.map((o) => ({ source: o.source, number: o.number })), undo: true }),
   })) as OrderCloseResult
 }
 
@@ -4654,7 +4652,7 @@ export async function previewReconcileBacklog(cutoff?: string): Promise<Reconcil
 
 /**
  * Perform the backlog reconcile `previewReconcileBacklog` describes: close every candidate
- * order with `shipped_elsewhere`, claiming no copy. `closed` is exactly `reopenOrders`'
+ * order with `shipped_elsewhere`, claiming no copy. `closed` is exactly `reopenLines`'
  * argument shape, so the receipt's undo is that existing call and needs no new mechanism.
  *
  * NOT A RULE THAT RUNS ON EVERY FETCH — one explicit press, over the cutoff the operator saw

@@ -85,7 +85,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
   - Decisions: `D61`, `D73`, `D221`, `D218`, `D5`, `D69`, `D94`
 - `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy).
-  - Decisions: `D212`, `D279`, `D304`, `D93`, `D97`, `D218`, `D58`, `D164`, `D313`, `D171`, `D57`, `D263`, `D195`, `D24`, `D301`, `D132`, `D181`, `D193`, `D220`, `D252`, `D260`, `D277`, `D278`, `D296`, `D329`
+  - Decisions: `D212`, `D279`, `D304`, `D93`, `D97`, `D218`, `D58`, `D164`, `D313`, `D171`, `D57`, `D263`, `D195`, `D24`, `D301`, `D132`, `D181`, `D193`, `D220`, `D252`, `D260`, `D277`, `D278`, `D296`, `D329`, `D63`
 - `app/src/PlaceNeighbors.css` — The one-line shape: a flex row that wraps rather than truncates, an arrow between the two names, no key column and no mono — undoing the borrow of `.card-locations-boxname`, whose `10px` uppercase tracked mono once made the only running English in the product a rectangle.
   - Decisions: `D58`, `D260`, `D218`, `D313`, `D31`, `D41`
 - `app/src/PlaceNeighbors.tsx` — D58's neighbors, RANKED rather than joined, as ONE LINE.
@@ -297,7 +297,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/kit/undo.ts` — THE ONE `U` PRIMITIVE (UN-`10`, `docs/specs/undo.md` §`11.3`): `useUndoHotkey` arms `U` for the newest reversible write on a screen, in place of five screens' own near-identical listeners.
 - `app/src/kit/viewState.ts` — THE ONE URL VIEW STATE (D285, the owner's ruling: filter memory lives in the URL on every screen).
   - Decisions: `D285`, `D132`, `D217`
-- `app/src/liveCheck.ts` — WHEN THE LIVE CHECK AFTER A SEND RUNS (the owner's Q3 ruling).
+- `app/src/liveCheck.ts` — WHEN THE LIVE CHECK AFTER A SEND RUNS (the owner's Q3 ruling), the send status both send presses read, and whether a failed press may have gone.
   - Decisions: `D273`
 - `app/src/main.tsx` — Mounts App, and fixes the stylesheet order: tokens, then base, then the kit — every later sheet resolves against tokens, and a screen sheet outranks the kit by arriving after it. In `vite dev` only, and only in a browser no test runner drives, it also mounts the Agentation note toolbar in a root of its own beside `#root`, aimed at this checkout's notes port, after starting React Grab (`devGrab.ts`) so React Grab's click shield sits first; `vite build` drops both. Decisions: D43.
   - Decisions: `D13`, `D94`, `D43`
@@ -309,7 +309,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D81`, `D131`, `D84`, `D144`, `D13`, `D19`
 - `app/src/orderBuyers.ts` — GROUPS `GET /orders`' flat rows BY PERSON, pure and no wire call of its own (`D193`).
   - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`
-- `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`).
+- `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`). It reads a paste in this repo's field names or TCGplayer's.
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.
   - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`, `D113`

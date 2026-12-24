@@ -618,6 +618,9 @@ CONTAINER       widths measured against a COLUMN rather than the window, so they
   runs    700   RunPanel — the run list and the opened run split into a master and a detail pane
   bn-page 640   kit — a `Page`'s toolbar folds into equal cells, and its actions take a line;
                 Gallery — the specimen grids go to one column
+  bn-page 659   Orders — the filter bar's count sentence takes a row of its own, under the controls
+  bn-page 859   Orders — the filter bar's search holds the least width that shows its placeholder,
+                and the count sentence takes what is left
   bn-page 879   Gallery — the section index becomes a strip over the specimens
   bn-page 999   Orders — walk mode folds the header, the filters and the card into one line each
 

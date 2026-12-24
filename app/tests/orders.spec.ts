@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { sealEveryTest, stubStore } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
-import { closeFilters, openFilters, pickFacet, showDoneOnly, showOpenOnly } from './ordersFilterSheet'
+import { closeFilters, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
 import { recordSent } from './wireOrder'
 
 /** A real, tiny image `route.fulfill` can hand back for a photo read — `inventory.spec.ts`'s
@@ -322,13 +322,14 @@ function noCopiesLineOrder(): OrdersPayload {
   )
 }
 
-/** Two orders the marketplace already settled and one still to ship: the backlog panel's cutoff starts on the live one. */
+/** Two orders the marketplace already settled and one still to ship: the backlog panel's cutoff starts on the live one.
+ *  Each is placed at 8 or 9 PM Central, when UTC is already on the next day, so a date cut from the UTC stamp differs. */
 function backlogOrders(): OrdersPayload {
   return payloadOf(
     [
-      order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2020-01-01T00:00:00+00:00' }),
-      order({ key: 'TCGplayer:A-3', number: 'A-3', buyer: 'Older Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2019-06-01T00:00:00+00:00' }),
-      order({ key: 'TCGplayer:A-2', number: 'A-2', buyer: 'Live Buyer', status: 'Ready to Ship', recorded: 0, placed_at: '2020-03-01T00:00:00+00:00' }),
+      order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2020-01-02T02:00:00+00:00' }),
+      order({ key: 'TCGplayer:A-3', number: 'A-3', buyer: 'Older Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2019-06-02T02:00:00+00:00' }),
+      order({ key: 'TCGplayer:A-2', number: 'A-2', buyer: 'Live Buyer', status: 'Ready to Ship', recorded: 0, placed_at: '2020-03-02T02:00:00+00:00' }),
     ],
     [
       { key: 'TCGplayer:A-1', number: 'A-1', complete: false, outstanding: 1, lines: [line()] },
@@ -2321,6 +2322,64 @@ test('a backlog reconcile whose receipt\'s Undo the server refuses with a 4xx ke
   await expect(page.locator('.bn-toast', { hasText: LIST_UNDO_TITLE }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
+/* A BULK STAND-DOWN'S UNDO NAMES EXACTLY THE LINES IT CLOSED. The close answers `closed` as
+ * `[{source, number, sku}]`, and the Undo sends those lines back, never whole orders. */
+type ClosedLine = { source: string; number: string; sku: string }
+
+/** Every line the receipt's Undo has named, across however many calls it takes. */
+const undoneLines = (wire: Wire[]): string[] =>
+  wire
+    .filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo === true)
+    .flatMap((one) => (one.body as { lines?: ClosedLine[] }).lines ?? [])
+    .map((one) => `${one.number} ${one.sku}`)
+    .sort()
+
+const namesOf = (closed: ClosedLine[]): string[] => closed.map((one) => `${one.number} ${one.sku}`).sort()
+
+test('the backlog reconcile\'s Undo names every line the press closed, past 200, and no other', async ({ page }) => {
+  const closed = Array.from({ length: 250 }, (_, at) => ({ source: 'TCGplayer', number: `MANY-${at}`, sku: SKU }))
+  const wire = await open(page, {
+    orders: backlogOrders(),
+    reconcile: { cutoff: '2020-03-01', orders: 250, moved: 250, lines: 250, closed, reason: 'shipped_elsewhere', still_open: 0 },
+  })
+  await openStore(page)
+  await page.locator('.orders-reconcile').getByRole('button', { name: 'Stand down 2 orders' }).click()
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+
+  await expect.poll(() => undoneLines(wire), { message: 'the Undo names exactly the closed lines' }).toEqual(namesOf(closed))
+})
+
+test('the shipped backlog stand-down\'s Undo leaves a line closed earlier alone', async ({ page }) => {
+  const EARLIER = '9197754'
+  const row = (sku: string, over: Partial<OrderLineProgress> = {}): OrderLineProgress => ({ ...twoOrderProgress(sku, 1), ...over })
+  const shipped = order({
+    status: 'Shipped - In Transit',
+    wanted: 2,
+    recorded: 0,
+    progress: [row(SKU), row(EARLIER, { closed_at: '2026-08-29T11:00:00+00:00', closed_reason: 'not_shipping' })],
+  })
+  const closed = [{ source: shipped.source, number: shipped.number, sku: SKU }]
+  const wire = await open(page, {
+    orders: payloadOf(
+      [shipped],
+      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
+    ),
+  })
+  await page.route(/\/orders\/close$/, async (route) => {
+    wire.push({ method: 'POST', path: '/orders/close', body: route.request().postDataJSON() })
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0, closed }),
+    })
+  })
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+
+  await expect.poll(() => undoneLines(wire), { message: 'the Undo names only the line this press closed' }).toEqual(namesOf(closed))
+})
+
 test('a line closed as not shipping whose receipt\'s Undo the server answers with a 5xx after it committed says the store did not confirm the undo', async ({
   page,
 }) => {
@@ -2467,6 +2526,24 @@ test('a paste the server refuses with a 4xx on an empty store keeps the server s
   await expect(page.getByText(PASTE_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
+/* The server's refusal of a source with a colon is written about the store's key. The headline is for the person. */
+test('a paste refused for a colon in the order source says so plainly, with the server\u2019s words behind What the server said', async ({ page }) => {
+  const server =
+    "Source 'eBay:US' contains ':', which is the key separator \u2014 the key is split on the FIRST one, so a source " +
+    'carrying it makes two different orders share a record. An order NUMBER may contain it.'
+  const wire = await open(page, { orders: payloadOf([], []) })
+  await answerWhen(page, wire, /\/orders\/ingest$/, () => true, { status: 400, code: 'order_key_invalid', message: server })
+  await readPaste(page, wire)
+
+  const notice = page.locator('.bn-notice').filter({ hasText: 'What the server said' })
+  await expect(notice, 'control: the refusal is on the screen').toBeVisible()
+  const headline = await notice.locator('.bn-notice-title').innerText()
+  expect.soft(headline, 'the headline says what is wrong').toContain('colon')
+  expect.soft(headline, 'the headline is not the server\u2019s own words').not.toMatch(/separator|FIRST/)
+  await notice.getByText('What the server said').click()
+  await expect(notice.locator('.bn-notice-said-body'), 'the server\u2019s words are kept').toContainText('key separator')
+})
+
 /* -------------------------------------------------------------------------------------- 6 */
 
 test('a pooled copy is drawn as pooled rather than as a position (D24)', async ({ page }) => {
@@ -2567,11 +2644,147 @@ test('a paste is projected before it is sent, and what was dropped is named', as
     ],
   })
 
+  await expect(page.getByText('1 order added.').first(), 'control: the ingest answered').toBeVisible()
+  await expect(page.locator('textarea.orders-paste-box'), 'every order was stored, so the box is cleared').toHaveValue('')
+
   /* THE NAME IS NOT DROPPED — ONLY THE STREET AND THE EMAIL ARE. */
   const dropped = page.locator('.orders-paste-dropped')
   await expect(dropped).not.toContainText('buyerName')
   await expect(dropped).toContainText('shippingAddress')
   await expect(dropped).toContainText('email')
+
+  /* TCGPLAYER'S OWN FIELD NAMES ARE OTHER NAMES FOR OURS, with the same list of what may cross. */
+  await page.locator('textarea.orders-paste-box').fill(
+    JSON.stringify([
+      {
+        orderNumber: 'TCG-1',
+        createdAt: '2026-12-22T15:04:05Z',
+        status: 'Ready to Ship',
+        buyerName: 'Ada Lovelace',
+        shippingAddress: { addressOne: '1 Analytical Way' },
+        products: [{ skuId: Number(SKU), quantity: 1, name: 'Volcanion', unitPrice: 11.88, url: 'x' }],
+      },
+      { orderNumber: 'TCG-2', orderDate: '2026-12-21T15:04:05Z', orderStatus: 'Processing', products: [{ skuId: SKU, quantity: 2 }] },
+    ]),
+  )
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  const ingests = () => wire.filter((one) => one.path.endsWith('/orders/ingest'))
+  await expect.poll(() => ingests().length, { message: 'an order in TCGplayer\u2019s field names is sent' }).toBe(2)
+  expect(ingests()[1]?.body).toEqual({
+    orders: [
+      {
+        source: 'TCGplayer',
+        number: 'TCG-1',
+        placed_at: '2026-12-22T15:04:05Z',
+        status: 'Ready to Ship',
+        buyer: 'Ada Lovelace',
+        lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }],
+      },
+      { source: 'TCGplayer', number: 'TCG-2', placed_at: '2026-12-21T15:04:05Z', status: 'Processing', lines: [{ sku: SKU, quantity: 2 }] },
+    ],
+  })
+  await expect(dropped, 'control: the address is still named as dropped').toContainText('shippingAddress')
+  for (const renamed of ['orderNumber', 'createdAt', 'orderDate', 'orderStatus', 'products']) {
+    await expect(dropped, 'a field read under another name is not said to be dropped').not.toContainText(renamed)
+  }
+})
+
+/* The screen refuses an unreadable order itself and never sends it, so only the ledger on screen says
+ * whether the store holds it. The number is compared without case. */
+test('a pasted order the screen cannot read says whether the store already holds it', async ({ page }) => {
+  const held = ORDER_NUMBER.toLowerCase()
+  const good = { source: 'TCGplayer', number: 'GOOD-1', lines: [{ sku: SKU, quantity: 1, name: 'Volcanion' }] }
+  const wire = await open(page)
+  await openStore(page)
+  const box = page.locator('textarea.orders-paste-box')
+  const pasted = JSON.stringify([good, { number: held, lines: [] }, { number: 'UNKNOWN-2' }])
+  await box.fill(pasted)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/ingest')).length, { message: 'control: the good order is sent' }).toBe(1)
+  /* The ingest's summary is drawn when the answer has been handled, so the box is judged after it. */
+  await expect(page.getByText('1 order added.').first(), 'control: the ingest answered').toBeVisible()
+
+  const unread = page.locator('.orders-unread li')
+  await expect(unread.filter({ hasText: held }), 'an order the store holds is still there as it was').toContainText(`Order ${held} was not updated.`)
+  await expect(unread.filter({ hasText: 'UNKNOWN-2' }), 'control: an order the store does not hold').toContainText('Order UNKNOWN-2 was not stored.')
+  await expect(unread.filter({ hasText: held }), 'the empty list is named').toContainText('empty lines list')
+  for (const number of [held, 'UNKNOWN-2']) {
+    const said = await unread.filter({ hasText: number }).innerText()
+    expect.soft(said.split(number).length - 1, `one refused order says its number once: ${said}`).toBe(1)
+  }
+  await expect(unread.filter({ hasText: held }), 'a held order is not said to have nothing to pull').not.toContainText('nothing to pull')
+  await expect(box, 'a refused order keeps the pasted text').toHaveValue(pasted)
+  const [first, second] = await Promise.all([unread.nth(0).boundingBox(), unread.nth(1).boundingBox()])
+  expect(second!.y - (first!.y + first!.height), 'two unread orders run together with no gap').toBeGreaterThanOrEqual(4)
+
+  /* The same when the server is the one that cannot store an order. */
+  await page.route(/\/orders\/ingest$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ added: 0, changed: 0, unchanged: 0, total: 0, wrote_nothing: true, summary: 'No order added.', keys: [], unread: [{ source: 'TCGplayer', number: 'GOOD-1', reason: 'The server could not store it.' }] }),
+    }),
+  )
+  const sent = JSON.stringify([good])
+  await box.fill(sent)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  await expect(page.getByText('No order added.').first(), 'control: the second ingest answered').toBeVisible()
+  await expect(box, 'an order the server left unread keeps the pasted text').toHaveValue(sent)
+
+  /* Two bad orders and no good one: nothing is sent, and each is named. */
+  const ingests = () => wire.filter((one) => one.path.endsWith('/orders/ingest')).length
+  const before = ingests()
+  const bad = JSON.stringify([{ number: 'BAD-FIRST', lines: [] }, { number: 'BAD-SECOND' }])
+  await box.fill(bad)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  /* The note and the list of refused orders, never the box, which holds both numbers already. */
+  const said = async () => (await page.locator('.orders-paste-note, .orders-unread').allInnerTexts()).join(' ')
+  await expect.poll(said, { message: 'control: the first bad order is named' }).toContain('BAD-FIRST')
+  await expect.poll(said, { message: 'the second bad order is named too' }).toContain('BAD-SECOND')
+  await expect(box, 'a refused paste keeps its text').toHaveValue(bad)
+  expect(ingests(), 'a paste with no readable order sends nothing').toBe(before)
+})
+
+/* A buyer with nothing on hand is hidden at rest. Standing the order down closes it, and the Undo reopens it: it is hidden again. */
+test('after Stand Down and its Undo the list counts the buyers it counted before', async ({ page }) => {
+  const gone = order({ key: 'TCGplayer:B-1', number: 'B-1', buyer: 'Gone Buyer', status: 'Shipped - In Transit', placed_at: '2020-01-01T00:00:00+00:00' })
+  const answer = (of: typeof gone, lines: ReturnType<typeof line>[]) => ({ key: of.key, number: of.number, complete: false, outstanding: 1, lines })
+  const short = line({ order: 'B-1', order_key: 'TCGplayer:B-1', reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [] })
+  let closed = false
+  const wire = await open(page, {
+    landing: true,
+    orders: () =>
+      payloadOf(
+        [order(), closed ? { ...gone, open: false } : gone],
+        [answer(order(), [line()]), answer(gone, [short])],
+      ),
+  })
+  await page.route(/\/orders\/close$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    closed = body.undo !== true
+    wire.push({ method: 'POST', path: '/orders/close', body })
+    const lines = [{ source: gone.source, number: gone.number, sku: SKU }]
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: body.undo === true, scope: 'orders', orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0, closed: lines }),
+    })
+  })
+  const rows = page.locator('.orders-index-row')
+  const count = page.locator(`${VIEW} .bn-filtercount`)
+  const buyers = page.locator('.orders-headline .bn-stat').filter({ hasText: 'buyers' }).locator('.bn-stat-value')
+  await expect(buyers, 'control: two buyers are open').toHaveText('2')
+  await expect(rows, 'control: the buyer with nothing on hand is hidden').toHaveCount(1)
+  await expect(count).toContainText('1 of 2 buyers')
+
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+  await expect(buyers, 'the stood-down ledger is drawn before the Undo').toHaveText('1')
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+  await expect(buyers, 'the reopened ledger is drawn').toHaveText('2')
+
+  await expect(rows, 'the reopened buyer is hidden again').toHaveCount(1)
+  await expect(count).toContainText('1 of 2 buyers')
 })
 
 /* -------------------------------------------------------------------------------------- 8 */
@@ -2658,23 +2871,161 @@ test('a fetch the cap cut short loops, and the receipt names the batches and wha
 
   /* THE RECEIPT NAMES THE BATCHES, AND SETTLES AT 0 REMAINING. */
   await expect(page.locator('.orders-receipt')).toContainText('2 batches')
-  /* CUMULATIVE ACROSS BOTH BATCHES, like `detailed` and `named` — each batch skipped 30 already-
-     known orders, so the receipt's running total is 60. */
-  await expect(page.locator('.orders-receipt')).toContainText('60 already known')
+  /* THE FIRST BATCH'S FIGURE ALONE: the second batch counts the same 30 held orders again. */
+  await expect(page.locator('.orders-receipt')).toContainText('30 already known')
+  await settleMotion(page)
+  const [signIn, receipt] = await Promise.all([page.locator('.orders-signin').boundingBox(), page.locator('.orders-receipt').boundingBox()])
+  expect(receipt!.y - (signIn!.y + signIn!.height), 'the receipt touches the sign-in above it').toBeGreaterThanOrEqual(8)
   expect(wire.filter((one) => one.path.endsWith('/orders/ingest'))).toHaveLength(0)
   await expect.poll(reads).toBe(mounted + 1)
 })
 
-test('the two-years control sends the LastTwoYears range', async ({ page }) => {
+/* A REFUSAL'S "NOTHING WAS READ" IS TRUE OF ITS OWN CALL ALONE. On the first batch it stands; on a later one the screen
+   already holds orders read, so it says that instead and keeps the server's remedy. */
+const KEY_REMEDY =
+  "The order service refused the request as forbidden. This is usually a missing or wrong seller key, not the session. Check the seller key in the Mac's settings file (the .env file in the app's folder). Only if that is right has the account lost its seller permissions."
+const KEY_REFUSED = { status: 400, code: 'order_seller_key_rejected', message: `${KEY_REMEDY} Nothing was read.` }
+for (const later of [false, true]) {
+  const batch = later ? 'a later batch' : 'the first batch'
+  const said = later ? { title: 'The earlier orders came in', body: [KEY_REMEDY] } : { title: KEY_REFUSED.message, body: [] }
+  test(`a seller key refused on ${batch} of a fetch keeps the server's remedy, and says only what is true`, async ({ page }) => {
+    const wire = await open(page, {
+      allStatuses: { orders: [], matched: 1, skipped_known: 0, detailed: 0, remaining: 2, names: [] },
+    })
+    let asked = 0
+    await answerWhen(page, wire, /\/orders\/fetch$/, () => ++asked > (later ? 1 : 0), KEY_REFUSED)
+    await openStore(page)
+    await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+
+    const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: KEY_REFUSED.code }) })
+    await expect(notice, 'the refusal is on the screen').toHaveCount(1)
+    await expect(page.locator('.orders-receipt'), 'a receipt stands only over a batch that was read').toHaveCount(later ? 1 : 0)
+    await expect(notice.locator('.bn-notice-title'), `${batch}: the title`).toHaveText(said.title)
+    await expect(notice.locator('.bn-notice-body'), `${batch}: the body`).toHaveText(said.body)
+  })
+}
+
+for (const narrowed of [false, true]) {
+  const how = narrowed ? 'with the statuses narrowed' : 'with every status'
+  test(`the two-years control sends the LastTwoYears range on every fetch call, ${how}`, async ({ page }) => {
+    if (narrowed) await remember(page, ['Ready to Ship'])
+    const wire = await open(page, {
+      allStatuses: { orders: [], matched: 0, skipped_known: 0, detailed: 0, remaining: 0, names: [] },
+    })
+    await openStore(page)
+    await page.locator('.orders-paste').getByRole('button', { name: 'Fetch two years' }).click()
+
+    const calls = () => wire.filter((one) => one.path.endsWith('/orders/fetch'))
+    await expect.poll(() => calls().length).toBe(narrowed ? 2 : 1)
+    expect(
+      calls().map((one) => (one.body as { range?: string }).range),
+      'every call of a two-year press asks for two years',
+    ).toEqual(narrowed ? ['LastTwoYears', 'LastTwoYears'] : ['LastTwoYears'])
+  })
+}
+
+/* A held order can move to a status that is not ticked, and the preview cannot say it did: the
+ * server holds the ledger, so the press asks it even when the window holds no ticked status. */
+test('a narrowed press still asks the server when the window holds no ticked status', async ({ page }) => {
+  await remember(page, ['Ready to Ship'])
+  const moved = {
+    source: 'TCGplayer',
+    number: ORDER_NUMBER,
+    placed_at: '2026-08-30',
+    status: 'Shipped - In Transit',
+    buyer: 'Ada Lovelace',
+    lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }],
+  }
   const wire = await open(page, {
-    allStatuses: { orders: [], matched: 0, skipped_known: 0, detailed: 0, remaining: 0, names: [] },
+    preview: { range: 'LastThreeMonths', total: 1, by_status: [{ status: 'Shipped - In Transit', count: 1, known: 0 }], writes_nothing: true },
+    fetched: { orders: [moved], matched: 1, skipped_known: 0, detailed: 1, remaining: 0, names: [], unread: [] },
   })
   await openStore(page)
-  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch two years' }).click()
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
 
-  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/fetch')).length).toBe(1)
-  const sent = wire.find((one) => one.path.endsWith('/orders/fetch'))?.body as { range?: string }
-  expect(sent.range).toBe('LastTwoYears')
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/ingest')).length, {
+    message: 'the held order that moved reaches the store',
+  }).toBe(1)
+  expect(wire.find((one) => one.path.endsWith('/orders/ingest'))?.body).toMatchObject({
+    orders: [{ number: ORDER_NUMBER, status: 'Shipped - In Transit' }],
+  })
+  const asked = wire.filter((one) => one.path.endsWith('/orders/fetch') && (one.body as { preview?: boolean }).preview !== true)
+  expect(
+    asked.map((one) => (one.body as { statuses?: string[] }).statuses),
+    'the fetch names the ticked statuses, as the route requires',
+  ).toEqual([['Ready to Ship']])
+})
+
+/* ONE BAD ORDER IS NAMED ON THE RECEIPT. `unread` is `[{source, number, reason}]`, and the fetch
+ * and the ingest may each answer it. */
+const BAD_ORDER = 'A2FFC195-0000BD-00BAD'
+const BAD_REASON = 'One line asks for no copies.'
+const UNREAD = [{ source: 'TCGplayer', number: BAD_ORDER, reason: BAD_REASON }]
+
+for (const from of ['the fetch of every status', 'the narrowed fetch', 'the ingest'] as const) {
+  test(`an order that could not be read from ${from} is named on the receipt, with why`, async ({ page }) => {
+    if (from === 'the narrowed fetch') await remember(page, ['Ready to Ship'])
+    const good = {
+      source: 'TCGplayer',
+      number: ORDER_NUMBER,
+      placed_at: '2026-08-30',
+      status: 'Ready to Ship',
+      buyer: 'Ada Lovelace',
+      lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }],
+    }
+    /* The ingest can only refuse an order it was sent: this one carries one SKU on two lines. */
+    const twice = { ...good, number: BAD_ORDER, lines: [good.lines[0], good.lines[0]] }
+    const sent = from === 'the ingest' ? [good, twice] : [good]
+    const reply = { orders: sent, matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : UNREAD }
+    const wire = await open(page, { allStatuses: reply, fetched: reply })
+    if (from === 'the ingest') {
+      await page.route(/\/orders\/ingest$/, async (route) => {
+        wire.push({ method: 'POST', path: '/orders/ingest', body: route.request().postDataJSON() })
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ added: 1, changed: 0, unchanged: 0, total: 1, wrote_nothing: false, summary: '1 order added.', keys: [`TCGplayer:${ORDER_NUMBER}`], unread: UNREAD }),
+        })
+      })
+    }
+    await openStore(page)
+    await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+
+    const receipt = page.locator('.orders-receipt')
+    await expect(receipt, 'control: the receipt draws').toBeVisible()
+    expect(wire.filter((one) => one.path.endsWith('/orders/ingest')), 'control: the good order is stored').toHaveLength(1)
+    await expect(receipt, 'the order that could not be read is named').toContainText(BAD_ORDER)
+    await expect(receipt, 'and why it could not').toContainText(BAD_REASON)
+  })
+}
+
+/* The remedy asks him to fetch again, so it is left out while the app is about to fetch again itself. */
+test('a rate limit with the next batch queued shows the cause and no remedy, and with nothing queued shows both', async ({ page }) => {
+  const cause = 'TCGplayer asked for a slower pace.'
+  const remedy = 'Wait a minute, then fetch again.'
+  await open(page, {
+    allStatuses: {
+      orders: [{ source: 'TCGplayer', number: ORDER_NUMBER, placed_at: '2026-08-30', status: 'Ready to Ship', buyer: 'Ada Lovelace', lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }] }],
+      matched: 2,
+      skipped_known: 0,
+      detailed: 1,
+      remaining: 1,
+      names: [],
+      unread: [{ source: 'TCGplayer', number: BAD_ORDER, reason: cause, remedy, held: false }],
+    },
+  })
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+
+  const queued = page.locator('.orders-receipt-continuing')
+  const said = page.locator('.orders-receipt .orders-unread li')
+  await expect(queued, 'control: the next batch is queued').toBeVisible()
+  await expect(said, 'the cause is named while queued').toContainText(cause)
+  await expect(said, 'no remedy while the app fetches again itself').not.toContainText(remedy)
+
+  await queued.getByRole('button', { name: 'Stop' }).click()
+  await expect(queued, 'control: nothing is queued').toHaveCount(0)
+  await expect(said, 'with nothing queued, the cause and the remedy').toContainText(`${cause} ${remedy}`)
 })
 
 /* -------------------------------------------------------------------------------------- 10-11
@@ -3865,8 +4216,8 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
       moved: 2,
       lines: 2,
       closed: [
-        { source: 'TCGplayer', number: 'A-1' },
-        { source: 'TCGplayer', number: 'A-2' },
+        { source: 'TCGplayer', number: 'A-1', sku: SKU },
+        { source: 'TCGplayer', number: 'A-2', sku: SKU },
       ],
       reason: 'shipped_elsewhere',
       still_open: 1,
@@ -3883,7 +4234,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
      rather than trusting whatever this screen displayed a moment before the press. */
   expect(Object.keys(press?.body as object)).toEqual(['cutoff'])
 
-  /* THE RECEIPT, AND ITS UNDO. `reconcileBacklog`'s `closed` rides straight into `reopenOrders`
+  /* THE RECEIPT, AND ITS UNDO. `reconcileBacklog`'s `closed` rides straight into `reopenLines`
      — the existing D113 reversal, which needed no new mechanism to put this route's writes
      back. */
   const receipt = page.locator('.bn-toast-receipt')
@@ -3892,9 +4243,9 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
-    orders: [
-      { source: 'TCGplayer', number: 'A-1' },
-      { source: 'TCGplayer', number: 'A-2' },
+    lines: [
+      { source: 'TCGplayer', number: 'A-1', sku: SKU },
+      { source: 'TCGplayer', number: 'A-2', sku: SKU },
     ],
     undo: true,
   })
@@ -5517,15 +5868,26 @@ function historyPayload(): OrdersPayload {
 test('the verdict counts copies and buyers over the same open orders (UX-167)', async ({ page }) => {
   /* THE DEFECT: lines over the open orders, buyers over every order in the ledger, so a long
      history read "611 lines across 806 buyers". Thirty done buyers must not reach the count. */
-  await open(page, { orders: historyPayload() })
+  /* A SHIPPED ORDER THAT STILL OWES COPIES is not open (D063): it is under Done and counts in no figure. */
+  const history = historyPayload()
+  const shippedLine = line({ order: 'SHIPPED-1', order_key: 'TCGplayer:SHIPPED-1', reason: 'short', owed: 9, wanted: 9, on_hand: 4, outstanding: 5 })
+  const shipped = order({ key: 'TCGplayer:SHIPPED-1', number: 'SHIPPED-1', buyer: 'Shipped Buyer', status: 'Shipped - In Transit', open: false, terminal: true, wanted: 9, recorded: 0, progress: progressOf({ wanted: 9, recorded: 0 }), lines: [shippedLine.line] })
+  await open(page, {
+    orders: payloadOf(
+      [...history.orders, shipped],
+      [...history.resolution.orders, { key: shipped.key, number: shipped.number, complete: false, outstanding: 5, lines: [shippedLine] }],
+    ),
+  })
   /* THE HEADLINE IS A STAT ROW (the owner's ruling): each figure over its own unit, all four
      always drawn, a zero included. */
   const stats = page.locator(`${VIEW} .bn-verdict .bn-stat`)
   await expect(stats.locator('.bn-stat-label')).toHaveText(['copies owed', 'buyers', 'to pick', 'not in boxes'])
-  await expect(stats.locator('.bn-stat-value')).toHaveText(['21', '6', '21', '0'])
-  await expect(page.locator('.orders-index-row')).toHaveCount(6)
+  await expect(stats.locator('.bn-stat-value'), 'the headline counts the open orders only').toHaveText(['21', '6', '21', '0'])
+  await expect(page.locator('.orders-index-row'), 'the list holds the buyers the headline counts').toHaveCount(6)
   /* THE UNIT IS SAID ONCE: a row carries the number only. */
   await expect(page.locator('.orders-index-figure').first()).toHaveText(/^\d+$/)
+  await showDoneOnly(page)
+  await expect(page.locator('.orders-index-row', { hasText: 'Shipped Buyer' }), 'the shipped order is under Done').toHaveCount(1)
 })
 
 test('not in boxes counts the copies that cannot be pulled, so to pick is the walk (UX-168)', async ({ page }) => {
@@ -5620,19 +5982,51 @@ test('the pick header draws the catalogue rarity once, once the copy has been re
   await expect(page.locator(`${CURRENT_PICK} .browse-hero-sub .bn-pill`).filter({ hasText: RARITY_PILL })).toHaveText(['Uncommon'])
 })
 
-test('a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"', async ({ page }) => {
-  const canceled = order({ buyer: 'Grace Hopper', status: 'Canceled', open: false, terminal: true, recorded: 0 })
-  await open(page, {
-    orders: payloadOf([order(), canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
-  })
-  await pickFacet(page, 'Show', /^Open/)
-  await pickFacet(page, 'Show', /^Done/)
-  await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
+/* A canceled order owes nothing: Manage says Canceled and asks for no sale, and a copy already pulled for it is still named. */
+for (const pulled of [0, 1]) {
+  const title =
+    pulled === 0
+      ? 'a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"'
+      : 'a canceled order with a pulled copy still names that copy, and names none to mark sold'
+  test(title, async ({ page }) => {
+    const wanted = pulled + 1
+    const canceled = order({
+      key: `TCGplayer:${OTHER_ORDER}`,
+      number: OTHER_ORDER,
+      buyer: 'Grace Hopper',
+      status: 'Canceled',
+      open: false,
+      terminal: true,
+      wanted,
+      recorded: pulled,
+      lines: [{ ...line().line, quantity: wanted }],
+      progress: [{ ...order().progress[0]!, wanted, recorded: pulled, outstanding: wanted - pulled }],
+    })
+    await open(page, {
+      orders: payloadOf([order(), canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+    })
+    await pickFacet(page, 'Show', /^Open/)
+    await pickFacet(page, 'Show', /^Done/)
+    await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
 
-  const done = page.locator('.orders-walk-done')
-  await expect(done).toContainText('Order Canceled')
-  await expect(done).not.toContainText('All 0 Sold')
-})
+    const done = page.locator('.orders-walk-done')
+    await expect(done.locator('p'), 'the walk head says canceled, and how many were sold').toHaveText(
+      pulled === 0 ? 'Order Canceled' : 'Order Canceled, 1 Already Sold',
+    )
+    await expect.soft(done.locator('.bn-icon'), 'a canceled order wears no tick').toHaveCount(0)
+    await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
+    await expect.soft(page.locator('.orders-panel .bn-pill'), 'the head pill says Canceled').toHaveText('Canceled')
+
+    await openManage(page, 'overview')
+    const row = page.locator('.orders-manage-sheet .bn-set-op').first()
+    await expect(row.getByText('Canceled', { exact: true }), 'the order row says Canceled').toBeVisible()
+    await row.click()
+    const opened = page.locator('.orders-manage-sheet .orders-order')
+    await expect(opened.locator('.orders-order-side').getByText('Canceled', { exact: true }), 'the opened order says Canceled').toBeVisible()
+    await expect(opened, 'no copy is named to mark sold').not.toContainText(/not marked sold|remaining/)
+    await expect(opened.locator('.orders-order-figure'), 'the head names only what was pulled').toHaveText(pulled === 0 ? [] : ['1 already sold'])
+  })
+}
 
 test('a buyer whose two orders were both canceled reads "Orders Canceled", never "All 0 Sold"', async ({ page }) => {
   const first = order({ buyer: 'Grace Hopper', status: 'Canceled', open: false, terminal: true, recorded: 0 })
@@ -5647,6 +6041,7 @@ test('a buyer whose two orders were both canceled reads "Orders Canceled", never
   const done = page.locator('.orders-walk-done')
   await expect(done).toContainText('Orders Canceled')
   await expect(done).not.toContainText('All 0 Sold')
+  await expect(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
 })
 
 test('a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"', async ({ page }) => {
@@ -5670,23 +6065,79 @@ test('a buyer whose one order shipped in transit and still owes copies draws the
   /* The feed's own word for a shipped order is terminal (`TERMINAL_STATUSES`), but a terminal order that
      still owes copies is the one `ownsAWalkableBody` opens back up: the walk and its Pull button draw,
      and the done line does not. */
-  const shipped = order({ buyer: 'Grace Hopper', status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  const key = `TCGplayer:${OTHER_ORDER}`
+  const shipped = order({ key, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  /* A second walkable buyer under Done: Start Walk draws only with two to walk. */
+  const also = 'C52B1D8E-0002B3-00422'
+  const alsoKey = `TCGplayer:${also}`
+  const second = order({ key: alsoKey, number: also, buyer: 'Alan Turing', status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
   await open(page, {
-    orders: payloadOf([order(), shipped], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+    orders: payloadOf(
+      [order(), shipped, second],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 0, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+        { key: alsoKey, number: also, complete: false, outstanding: 0, lines: [line({ order: also, order_key: alsoKey })] },
+      ],
+    ),
   })
-  /* F1 lists this buyer under Open, the default filter, and not under Done: the comment on
-     `ownsAWalkableBody` in `app/src/orderBuyers.ts` says an order the marketplace calls done while
-     copies are still owed is opened back up. */
+  /* A shipped order that still owes copies is under Done, not under Open (D063), and is walkable
+     from there. Judged at 820, where Start Walk stands beside the filter sentence. */
+  await setViewport(page, { width: 820, height: 1000 })
   const row = page.locator('.orders-index-row', { hasText: 'Grace Hopper' })
-  await expect(row, 'the buyer lists under Open by default').toHaveCount(1)
+  await expect(page.locator('.orders-index-row', { hasText: 'Ada Lovelace' }), 'control: the open buyer lists by default').toHaveCount(1)
+  await expect(row, 'the shipped buyer is not under Open').toHaveCount(0)
   await showDoneOnly(page)
-  /* The empty title is drawn only for a Done-only view, so it states both the view and the buyer's absence. */
-  await expect(page.getByText('Nothing done yet'), 'Done shows no buyer, so the buyer is not under Done').toBeVisible()
-  await showOpenOnly(page)
-  await row.click()
+  await expect(row, 'the shipped buyer lists under Done').toHaveCount(1)
 
+  /* Judged before the buyer is pressed: the press ticks him, and the walk button then reads Stop. */
+  const bar = page.locator(`${VIEW} .orders-filterbar`)
+  await expect(bar.getByRole('button', { name: /^start walk/i }), 'Start Walk is on screen').toBeInViewport({ ratio: 1 })
+  await page.evaluate(() => document.fonts.ready)
+  const sentence = bar.locator('.bn-filtercount-text')
+  await expect(sentence, 'control: the sentence names the Done filter').toContainText('Done')
+  expect.soft(
+    await sentence.evaluate((el) => el.scrollWidth - el.clientWidth),
+    'the filter sentence is cut at its end',
+  ).toBeLessThanOrEqual(0)
+  expect.soft(
+    await bar.locator('.search-field-input').evaluate((el) => {
+      const input = el as HTMLInputElement
+      const style = getComputedStyle(input)
+      const ink = document.createElement('canvas').getContext('2d')!
+      ink.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const room = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      return ink.measureText(input.placeholder).width - room
+    }),
+    'the search placeholder is cut',
+  ).toBeLessThanOrEqual(0.5)
+
+  await row.click()
   await expect(page.locator('.orders-walk-done')).toHaveCount(0)
-  await expect(page.locator('.orders-walk')).toContainText('1 to pick')
+  await expect(page.locator('.orders-walk'), 'the shipped order is still walkable').toBeVisible()
+  await expect(page.locator('.orders-walk'), 'and its copies are not called to pick').not.toContainText(/\d+ to pick|owed/i)
+})
+
+test('a shipped order beside an open one is listed under its buyer, and its copies are not called owed', async ({ page }) => {
+  const key = `TCGplayer:${OTHER_ORDER}`
+  const shipped = order({ key, number: OTHER_ORDER, status: 'Shipped - in transit', open: false, terminal: true, wanted: 1, recorded: 0 })
+  await open(page, {
+    orders: payloadOf(
+      [order(), shipped],
+      [
+        { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] },
+        { key, number: OTHER_ORDER, complete: false, outstanding: 0, lines: [line({ order: OTHER_ORDER, order_key: key })] },
+      ],
+    ),
+  })
+  await openManage(page, 'overview')
+
+  const sheet = page.locator('.orders-manage-sheet')
+  const rows = sheet.locator('.bn-set-group', { hasText: 'Open one to see its lines' }).locator('.bn-set-op')
+  await expect(rows.filter({ hasText: ORDER_NUMBER }), 'control: the open order says what it owes').toContainText('1 card owed')
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'the shipped order stays listed').toHaveCount(1)
+  await expect(rows.filter({ hasText: OTHER_ORDER }), 'and is not called owed').not.toContainText('owed')
+  await expect(sheet.locator('.bn-set-census-cell', { hasText: 'Cards owed' }), 'the buyer owes the open card only').toContainText('1')
 })
 
 test('a buyer whose one order shipped in transit and owes nothing reads "Shipped", never "Not Shipping"', async ({ page }) => {
@@ -5716,28 +6167,28 @@ test('a buyer whose one order shipped in transit and owes nothing reads "Shipped
 
 test('a buyer whose copies all sold reads "All N Sold", with N the copies sold', async ({ page }) => {
   const sold = order({ buyer: 'Grace Hopper', open: false, terminal: true, recorded: 2, wanted: 2, progress: progressOf({ wanted: 2, recorded: 2 }) })
+  /* The same buyer also holds a canceled order: the sold one still has to ship. */
+  const canceled = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, status: 'Canceled', open: false, terminal: true, recorded: 0 })
   await open(page, {
-    orders: payloadOf([order(), sold], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+    orders: payloadOf([order(), sold, canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
   })
   await pickFacet(page, 'Show', /^Open/)
   await pickFacet(page, 'Show', /^Done/)
 
-  await expect(page.locator('.orders-walk-done')).toContainText('All 2 Sold')
+  const done = page.locator('.orders-walk-done')
+  await expect(done).toContainText('All 2 Sold')
+  await expect(done.getByRole('link', { name: 'Go to Shipping' }), 'one canceled order does not take the press away').toHaveAttribute('href', /shipping$/)
 })
 
 /* ------------------------------------------------------------ the stand-down's own guard (UX-165, review) */
 
-/** Today and tomorrow as the browser's `<input type="date">` reads them: the UTC day, as the
- *  panel and the server compare it. */
-function utcDay(offsetDays: number): string {
-  return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10)
-}
-
+/* THE DAY IS THE US CENTRAL ONE, also at 8 PM when UTC is already on the next. */
 test('a cutoff after today refuses the press, so an order placed today is never closed unnamed', async ({ page }) => {
   /* THE HOLE THE REVIEW FOUND: the preview dropped orders placed today, while a date typed past
      the field's max was still sent. The server takes any cutoff, so a same-day Ready to Ship
      order would have closed with no name drawn. */
-  const today = `${utcDay(0)}T01:00:00+00:00`
+  await page.clock.setFixedTime(new Date('2026-12-22T20:00:00-06:00'))
+  const today = '2026-12-23T01:00:00+00:00' // Dec 22, 7 PM Central
   const both = payloadOf(
     [
       order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2020-01-01T00:00:00+00:00' }),
@@ -5751,7 +6202,7 @@ test('a cutoff after today refuses the press, so an order placed today is never 
   const wire = await open(page, { orders: both })
   await openStore(page)
   const panel = page.locator('.orders-reconcile')
-  await panel.getByLabel('Placed before').fill(utcDay(1))
+  await panel.getByLabel('Placed before').fill('2026-12-23')
 
   /* The preview counts from the cutoff alone, so the order placed today is named. */
   await expect(panel.locator('.orders-reconcile-live')).toContainText('Today Buyer')
@@ -5761,6 +6212,54 @@ test('a cutoff after today refuses the press, so an order placed today is never 
   await press.click({ force: true })
   expect(wire.filter((one) => one.path === '/orders/reconcile-backlog')).toEqual([])
 })
+
+/* AN ORDER'S ROW SHOWS ITS LOCAL DAY, so the panel dates it and cuts by that same day. */
+for (const [when, at, today, tomorrow, placed, shown, nextDay, cutoff] of [
+  ['8 PM, winter', '2026-12-22T20:00:00-06:00', '2026-12-22', '2026-12-23', '2025-12-23T02:00:00+00:00', 'Dec 22, 2025', 'Dec 23, 2025', '2025-12-23'],
+  ['8 PM, summer', '2026-06-23T20:00:00-05:00', '2026-06-23', '2026-06-24', '2025-09-12T02:00:00+00:00', 'Sep 11, 2025', 'Sep 12, 2025', '2025-09-12'],
+  ['12:01 AM, winter', '2026-12-23T00:01:00-06:00', '2026-12-23', '2026-12-24', '2025-12-23T06:01:00+00:00', 'Dec 23, 2025', 'Dec 22, 2025', '2025-12-24'],
+  ['12:01 AM, summer', '2026-06-24T00:01:00-05:00', '2026-06-24', '2026-06-25', '2025-09-12T05:01:00+00:00', 'Sep 12, 2025', 'Sep 11, 2025', '2025-09-13'],
+] as const) {
+  test(`at ${when} the backlog panel dates and cuts an order by the day its row shows`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(at))
+    await open(page, {
+      orders: payloadOf(
+        [order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: 'Completed - Paid', recorded: 0, placed_at: placed })],
+        [{ key: 'TCGplayer:A-1', number: 'A-1', complete: false, outstanding: 1, lines: [line()] }],
+      ),
+    })
+    await openStore(page)
+    const panel = page.locator('.orders-reconcile')
+    const field = panel.getByLabel('Placed before')
+    await expect.soft(field, 'the cutoff nobody picked is today').toHaveValue(today)
+    await expect.soft(field, `the field lets a person pick ${tomorrow}`).toHaveAttribute('max', today)
+    await field.fill(cutoff)
+    await expect(panel, `an order shown as ${shown} is before ${cutoff}`).toContainText(`placed ${shown}`)
+    await expect(panel).not.toContainText(nextDay)
+    await expect(panel.getByRole('button', { name: 'Stand down 1 order' })).toBeEnabled()
+  })
+}
+
+/* "TODAY" AND "YESTERDAY" ARE CALENDAR DAYS on the sign-in line too. The answer is the server's (`GET /session`):
+   `saved_days_ago` is whole 24-hour blocks, so it is 0 for a sign-in saved late last evening. */
+for (const [when, at, savedAt, says, never] of [
+  ['10 PM, saved 11 PM the night before, winter', '2026-12-22T22:00:00-06:00', '2026-12-22T05:00:00Z', /Saved (yesterday|1 day ago)/i, /Saved today/i],
+  ['12:01 AM, saved 11 PM, summer', '2026-06-24T00:01:00-05:00', '2026-06-24T04:00:00Z', /Saved (yesterday|1 day ago)/i, /Saved today/i],
+  ['10 PM, saved after midnight that day, winter', '2026-12-22T22:00:00-06:00', '2026-12-22T06:01:00Z', /Saved today/i, /yesterday|day ago|days ago/i],
+] as const) {
+  test(`the sign-in line counts calendar days at ${when}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(at))
+    await open(page, {})
+    const days = Math.floor((Date.parse(at) - Date.parse(savedAt)) / 86_400_000)
+    await page.route(/\/session(\?.*)?$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: true, saved_at: savedAt, saved_days_ago: days }) }),
+    )
+    await openStore(page)
+    const sheet = page.getByRole('dialog')
+    await expect(sheet, `saved ${savedAt}, read at ${at}`).toContainText(says)
+    await expect(sheet, `saved ${savedAt}, read at ${at}`).not.toContainText(never)
+  })
+}
 
 test('an empty cutoff refuses the press', async ({ page }) => {
   const old = payloadOf(
@@ -6155,12 +6654,16 @@ test('landing view: the last sale leaves the buyer on screen', async ({ page }) 
 
 /* THE BAND'S LIVE DOT (card-detail spec, item 4): the live dot at rest for a recent reading, amber
    from STALE_READING_DAYS on. Provisional by the owner's word, so the boundary is what is guarded. */
+
+/* The ages count calendar days, so the two cases below read at midday Central, never at the run's own time. */
+const READ_AT = '2026-12-22T12:00:00-06:00'
 for (const [days, cls] of [
   [2, 'bn-dot-live'],
   [3, 'bn-dot-warn'],
 ] as const) {
   test(`a listing read ${days} days ago draws the ${cls} dot`, async ({ page }) => {
-    const at = new Date(Date.now() - days * 86_400_000 - 60_000).toISOString()
+    const at = new Date(Date.parse(READ_AT) - days * 86_400_000 - 60_000).toISOString()
+    await page.clock.setFixedTime(new Date(READ_AT))
     const plan = walkPlanOf([
       walkPlanStop({ takes: [walkPlanTake({ listed: { pushed: 0, staged: 0, live: 1 }, live_as_of: at })] }),
     ])
@@ -6175,7 +6678,8 @@ for (const [ms, chip] of [
   [5 * 3_600_000 + 60_000, '5h ago'],
 ] as const) {
   test(`a listing read ${chip} draws the short age chip`, async ({ page }) => {
-    const at = new Date(Date.now() - ms).toISOString()
+    const at = new Date(Date.parse(READ_AT) - ms).toISOString()
+    await page.clock.setFixedTime(new Date(READ_AT))
     const plan = walkPlanOf([
       walkPlanStop({ takes: [walkPlanTake({ listed: { pushed: 0, staged: 0, live: 1 }, live_as_of: at })] }),
     ])

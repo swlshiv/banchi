@@ -50,6 +50,7 @@ import { withOwed } from './orderView'
 import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { PositionBar } from './PositionBar'
+import { localDay } from './dates'
 import { placePartsOf, placeWordsOf, sayPlace } from './position'
 import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useScreenKeys, useUndoHotkey } from './kit'
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
@@ -231,10 +232,12 @@ type Sale = {
   said: string
   canUndo: boolean
   note: string | null
-  /** He closed its receipt. The sale stays in this list, so it stands in "Pulled today" and `U` still reaches it. */
+  /** The local day it was recorded, which picks the heading its row stands under. */
+  day: string
+  /** He closed its receipt. The sale stays in the pulled list and `U` still reaches it. */
   closed?: boolean
-  /** Only ever a receipt, never a "Pulled today" row: somebody else sold the card, the card is back, or his press came
-   *  to nothing he can be sure of. */
+  /** Only ever a receipt, never a row of the pulled list: somebody else sold the card, the card is back, or his press
+   *  came to nothing he can be sure of. */
   receiptOnly?: boolean
 }
 
@@ -286,7 +289,13 @@ function isKeptCard(card: unknown): card is Sellable {
 }
 
 function isKeptSale(value: unknown): value is Sale {
-  return isRecord(value) && isKeptCard(value.card) && typeof value.said === 'string' && typeof value.canUndo === 'boolean'
+  return (
+    isRecord(value) &&
+    isKeptCard(value.card) &&
+    typeof value.said === 'string' &&
+    typeof value.canUndo === 'boolean' &&
+    typeof value.day === 'string'
+  )
 }
 
 function isHand(value: unknown): value is Hand {
@@ -335,6 +344,26 @@ function keepSitting({ sales, hand, out }: Sitting): void {
   } catch {
     /* Nothing to say: the sales and the card in hand stay on screen. */
   }
+}
+
+/** The local day, kept true on a tab left open: read again at midnight and on the way back to the tab. */
+function useLocalDay(): string {
+  const [, setDay] = useState(() => localDay())
+  const day = localDay()
+  useEffect(() => {
+    const read = () => setDay(localDay())
+    const midnight = new Date()
+    midnight.setHours(24, 0, 1, 0)
+    const timer = window.setTimeout(read, midnight.getTime() - Date.now())
+    window.addEventListener('focus', read)
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', read)
+      document.removeEventListener('visibilitychange', read)
+    }
+  }, [day])
+  return day
 }
 
 /** One SKU an open order still owes, and every on-hand copy in the store — the owner's own
@@ -761,7 +790,7 @@ function wordsSeen(key: string): boolean {
 
 /** His press got no answer, and the card now shows sold. Nothing says whose press sold it: no Undo, which could
  *  reverse another person's sale, and no order number, which that sale may not have filled. */
-function unprovenSale(card: Sellable): Sale {
+function unprovenSale(card: Sellable): Omit<Sale, 'day'> {
   return {
     card: { ...card, order: null },
     said: 'Already sold.',
@@ -945,6 +974,7 @@ export function Fulfillment() {
      other sale is a "Pulled today" row below, a receipt for no sale of his excepted — no second, parallel
      `done` array that the sheet's Undo never reached. */
   const [sales, setSales] = useState<Sale[]>(restored.sales)
+  const thisDay = useLocalDay()
   /** The sale being written, kept in the sitting so that a reload during it can still say what became of it. */
   const outSale = useRef(restored.out)
   /** A sale with no answer, lost to the network or cut by a reload: the next inventory reads say whether its card left.
@@ -972,10 +1002,10 @@ export function Fulfillment() {
    *  the other's own call. */
   const zoomOverlay = useRef<HTMLButtonElement>(null)
 
-  const remember = useCallback((sale: Sale) => {
-    /* A receipt for no sale of his goes for good under a newer one: it has no row to wait in. */
+  const remember = useCallback((sale: Omit<Sale, 'day'>) => {
+    /* A receipt with no row goes for good under a newer one: it has no row to wait in. */
     setSales((held) => [
-      sale,
+      { ...sale, day: localDay() },
       ...held.filter((standing) => standing.card.key !== sale.card.key && standing.receiptOnly !== true),
     ])
   }, [])
@@ -1391,7 +1421,7 @@ export function Fulfillment() {
              took back any other puts up a receipt for it. */
           if (!fromKey || held.find((standing) => standing.closed !== true)?.card.key === card.key) return rest
           return [
-            { card, said: 'Sale undone. This card is back on your list.', canUndo: false, note: null, receiptOnly: true },
+            { card, said: 'Sale undone. This card is back on your list.', canUndo: false, note: null, receiptOnly: true, day: localDay() },
             ...rest.map((standing) => ({ ...standing, closed: true })),
           ]
         })
@@ -1595,8 +1625,14 @@ export function Fulfillment() {
   /* The page keeps room for the receipt sheet's REAL height, not its cap: a cap-sized room beside the banner's
      leaves too little screen between the sticky bar and the layers at the bottom. Falls back to the cap in CSS. */
   const sheetNode = useRef<HTMLDivElement>(null)
-  /** "Pulled today" — every sale of his that is no longer the sheet's own receipt. */
+  /** The pulled list: every sale of his that is no longer the sheet's own receipt. */
   const done = sales.filter((standing) => standing !== newest && standing.receiptOnly !== true)
+  /* A pull from an earlier day keeps its row and its Undo, which has no clock (`docs/specs/undo.md`); only the
+     heading over it changes. */
+  const pulled = [
+    { title: 'Pulled today', rows: done.filter((sale) => sale.day >= thisDay) },
+    { title: 'Pulled earlier', rows: done.filter((sale) => sale.day < thisDay) },
+  ].filter((group) => group.rows.length > 0)
   const hasSheet = newest !== null
   useEffect(() => {
     const el = sheetNode.current
@@ -2105,18 +2141,21 @@ export function Fulfillment() {
           </section>
         ) : (
           <>
-            {done.length === 0 ? null : (
-              <section className="ff-done" aria-label="Pulled today">
+            {/* KEYED BY DAY, NOT BY TITLE: a list re-headed at midnight, or pushed down by a new day's pull, keeps
+                its rows and the focus on them. */}
+            {pulled.map((group) => (
+              <section className="ff-done" aria-label={group.title} key={group.rows[0]?.day}>
+
                 <div className="ff-done-head">
                   <h2 className="ff-h2">
                     <span className="ff-h2-icon ff-h2-icon-ok">
                       <CheckMark size={18} />
                     </span>
-                    Pulled today
+                    {group.title}
                   </h2>
                   {/* THE WORDS OF A QUEUED ROW UNDO (D329): a row has no free room, so they sit on the heading line, out of
                       the flow, and the mark shows which row. */}
-                  {queued === null || !done.some((sale) => sale.card.key === queued.key && sale.canUndo) ? null : (
+                  {queued === null || !group.rows.some((sale) => sale.card.key === queued.key && sale.canUndo) ? null : (
                     <QueuedNote id="ff-queued-note-head">{`Undo waits for the ${wordsFor(queued.ahead)} to save`}</QueuedNote>
                   )}
                 </div>
@@ -2124,7 +2163,7 @@ export function Fulfillment() {
                     a closed receipt's too, stands here with its own Undo when `canUndo` allows one.
                     A row says why it has no Undo, or what its Undo came to. */}
                 <ul className="ff-done-list">
-                  {done.map((sale) => (
+                  {group.rows.map((sale) => (
                     <li className="ff-done-row" key={sale.card.key} data-sale={sale.card.key} tabIndex={-1}>
                       <span className="fulfillment-say ff-done-name">{sale.card.name}</span>
                       {/* D218: found beyond the reader's own list — `sale.card.place` is the
@@ -2157,7 +2196,7 @@ export function Fulfillment() {
                   ))}
                 </ul>
               </section>
-            )}
+            ))}
 
             {orders === null && !ordersFailed ? (
               /* The list lands above the boxes when the orders read ends. The boxes show at

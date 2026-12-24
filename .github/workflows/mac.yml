@@ -1,7 +1,7 @@
 # The owner runs banchi on a Mac, and every other job here runs on ubuntu-latest. This job is the
 # one place the product's own checks run on macOS, so "tested on the Mac" names a run and not a
 # belief (docs/specs/one-process.md, "Where it is tested"). It runs the same `ci-check-product`
-# shards `checks.yml` runs, then `make serve-selftest` against a real vite build.
+# shards `checks.yml` runs and `make unit`, then `make serve-selftest` against a real vite build.
 #
 # IT IS OUTSIDE `all-jobs-passed` ON PURPOSE (D136, amended). A macOS runner is slower, and a
 # wheel or a runner-image change on it would otherwise block every pull request for a platform
@@ -87,6 +87,19 @@ jobs:
           BANCHI_GUARD_SCOPE: all
           BANCHI_SERVE_SCOPE: all
           TARGET: ci-check-product
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/make-$TARGET.log"
+          rc=0
+          make "$TARGET" 2>&1 | tee "$log" || rc=$?
+          scripts/ci-skip-count.sh "$TARGET" "$log"
+          exit "$rc"
+
+      # No shard holds the unit tier: `checks.yml` runs it as a step of its `checks` job.
+      - name: make unit
+        if: ${{ !cancelled() }}
+        env:
+          TARGET: unit
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/make-$TARGET.log"

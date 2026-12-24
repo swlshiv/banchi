@@ -34,9 +34,3 @@ export async function showDoneOnly(page: Page): Promise<void> {
   await pickFacet(page, 'Show', /^Open/)
   await pickFacet(page, 'Show', /^Done/)
 }
-
-/** The default view, Open buyers only: the Done pick comes off, then Open goes on. */
-export async function showOpenOnly(page: Page): Promise<void> {
-  await pickFacet(page, 'Show', /^Done/)
-  await pickFacet(page, 'Show', /^Open/)
-}
