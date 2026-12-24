@@ -5411,6 +5411,83 @@ def check_live_reconcile_over_listed_is_never_agreed(checks: Checks) -> None:
         "CONTROL: a SKU at its shelf agrees, and one never sent stays beyond",
     )
     checks.equal(report.corrected, 16, "and a write still counts the over-listed rows it corrects")
+    _check_shelf_warning_counts_what_left_since(checks)
+
+
+def _check_shelf_warning_counts_what_left_since(checks: Checks) -> None:
+    """THE COMMAND NAMES A CARD ONLY FOR COPIES TCGplayer STILL HOLDS.
+
+    Telling the person to lower a quantity that a sale or a later reading already lowered takes a
+    real copy off sale. Every SKU here reads 2 live in a file of a fixed time, with 1 on hand.
+    """
+    before, after = "2026-08-31T12:00:00+00:00", "2026-09-02T12:00:00+00:00"
+    file_time = datetime(2026, 9, 1, 12, tzinfo=timezone.utc).timestamp()
+    sold_after, sold_before, undatable = "9300001", "9300002", "9300003"
+    just_sent, read_since = "9300004", "9300005"
+    skus = (sold_after, sold_before, undatable, just_sent, read_since)
+    sales = {sold_after: after, sold_before: before, undatable: "unknown"}
+    with isolated_home() as home:
+        with Store().write() as writable:
+            made_count = 0
+            for sku in skus:
+                writable.inventory.listing(sku).bump(master.PUSHED, 2)
+                for state_at in [None] + ([sales[sku]] if sku in sales else []):
+                    made_count += 1
+                    made, _ = writable.inventory.allocate_capture(
+                        1, cid=f"nophoto:1/{made_count}@fixture"
+                    )
+                    made.sku = sku
+                    if state_at is not None:
+                        made.state, made.state_at = master.SOLD, state_at
+            # The store read this one AFTER the file, and saw one live.
+            writable.inventory.listing(read_since).observe_live(1, after)
+        stored = [
+            card.state_at
+            for card in Store().read().inventory.positions_for_sku(undatable)
+            if card.state == master.SOLD
+        ]
+        checks.equal(
+            [master.newer_stamp(after, stamp) for stamp in stored],
+            [None],
+            "PRECONDITION: the undatable sale is still undatable after the store round trip",
+        )
+        receipt = files.inventory_dir() / "sends" / "just-sent"
+        receipt.mkdir(parents=True)
+        files.write_json(
+            receipt / "send.json",
+            {"published_at": datetime.now(timezone.utc).isoformat(), "files": ["import.csv"]},
+        )
+        (receipt / "import.csv").write_text(f"{tcgcsv.SKU_COLUMN}\n{just_sent}\n", encoding="utf-8")
+
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        template = source.by_sku()[ARTICUNO_SKU]
+        path = Path(home) / "live.csv"
+        tcgcsv.write_csv(
+            path,
+            source.header,
+            [dict(template, **{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: "2"}) for sku in skus],
+        )
+        os.utime(path, (file_time, file_time))
+        said = command(checks, "reconcile", "--live", str(path))
+
+    def section(title: str) -> str:
+        found = re.search(rf"^{title}.*?(?=\n\n|\Z)", said, re.MULTILINE | re.DOTALL)
+        return found.group(0) if found else ""
+
+    warned = section("live beyond on hand")
+    checks.ok(sold_before in warned, "CONTROL: a sale dated before the file leaves the card named", said)
+    checks.ok(sold_after not in warned, "A SALE MADE AFTER THE FILE IS COUNTED, the card is not named", said)
+    checks.ok(undatable not in warned, "A SALE THAT CANNOT BE DATED COUNTS AS AFTER THE FILE", said)
+    checks.ok(
+        read_since not in warned,
+        "A NEWER STORE READING IS BELIEVED over an older file, the card is not named",
+        said,
+    )
+    checks.equal(
+        (just_sent in warned, just_sent in section("held back")),
+        (False, True),
+        "A CARD JUST PUBLISHED IS HELD BACK, never named for lowering",
+    )
 
 
 def check_live_reconcile_names_every_card(checks: Checks) -> None:

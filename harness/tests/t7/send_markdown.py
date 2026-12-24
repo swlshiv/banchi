@@ -9379,7 +9379,7 @@ def check_send_cut_live_export_is_a_failed_download(checks: Checks) -> None:
             if cut:
                 portal["cut"] = len(b"".join(portal["live"].splitlines(True)[:2]))
             payload = {"runs": [run_dir.name], "confirm": True}
-            _, caught = attempt(lambda: send_routes.do_send(payload))
+            _, caught = attempt(lambda payload=payload: send_routes.do_send(payload))
             if not cut:
                 checks.equal(
                     (caught, list(_portal_rows(portal).values())),
