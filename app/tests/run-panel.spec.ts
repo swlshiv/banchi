@@ -4412,7 +4412,8 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
 /** A server restart under an open live run: the list read, the run's own read and `/status` all get no answer.
  *  `meanwhile('ended')` answers the next reads with the run finished. Register after `open`. */
 async function restartable(page: Page) {
-  let state: 'up' | 'down' | 'ended' = 'up'
+  type Server = 'up' | 'down' | 'ended'
+  let state = 'up' as Server
   const reads = { list: 0, run: 0 }
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   await page.route(/\/status$/, (route) => (state === 'down' ? route.abort('connectionrefused') : route.fallback()))
@@ -4429,7 +4430,7 @@ async function restartable(page: Page) {
     return route.fallback()
   })
   return {
-    meanwhile(next: typeof state) {
+    meanwhile(next: Server) {
       state = next
     },
     /** Both polls fire once more: past the list's cadence and the run's. */
