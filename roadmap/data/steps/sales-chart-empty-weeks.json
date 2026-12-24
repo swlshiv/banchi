@@ -1,0 +1,10 @@
+{
+  "title": "the Sales chart draws empty periods at $0",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "Source: docs/specs/sales-plan.md, the owner's rulings on the month chart.",
+  "note": "Asked on the waiting page as sales-chart-empty-weeks. The banchi lead says the code waits on branch sales-chart-empty-weeks; not found on origin when filed.",
+  "ask": null,
+  "order": 144,
+  "updatedAt": "2026-12-24T01:59:07Z"
+}
