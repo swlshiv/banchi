@@ -1094,6 +1094,16 @@ test('the list counts a card whose read failed among the cards to read', async (
   await expect(page.locator('.run-row')).toContainText('1 of 3 read')
 })
 
+/* A released send has no answer and may be billed: the run says so, and is not waiting to start. */
+test('a run whose lost send was released says so, and does not read as Pending', async ({ page }) => {
+  test.slow() // two soft assertions can each wait out their whole cap before both are reported
+  const freed = { collected: false, phase: 'ready', batch_ids: [], released: 1, may_be_billed: 1, counts: {}, usage: {} }
+  await open(page, { runs: [runRow(freed)], detail: freed })
+  await openRun(page)
+  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card released with no answer')
+  await expect.soft(page.locator('.run-row')).toContainText('Not read')
+})
+
 test('a refused send says the cards were not sent', async ({ page }) => {
   /* A refused create takes no batch, so the run reads ready. */
   const refused = { collected: false, phase: 'ready', batch_ids: [], counts: { cards_unsent: 2 }, usage: {} }
