@@ -421,7 +421,7 @@ export function standing(input: StandingInput): Standing | null {
 
   /* EVERY RANK BELOW READS COUNTS A MATCH OR A SECOND READ CHANGES, so none of them speaks, Clear least of all,
      while one is out. A failed worklist still says so below, with its press. */
-  if (!input.pricingFailed && (input.matching === true || input.rereading === true)) {
+  if (!input.pricingFailed && (input.matching === true)) {
     return {
       key: 'checking',
       tone: 'live',

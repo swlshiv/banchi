@@ -686,7 +686,7 @@ export function Home() {
       : 0
   /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. A match that is out
      changes that count and holds the read, so there is none to draw until it ends. */
-  const runsToPrice = !matching && pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
+  const runsToPrice = pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
   /* And the copies ready to send, by the bar's own rule (R4): never an unpriced or held copy. */
   const readyCopies =
     pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value).ready : null
@@ -705,7 +705,7 @@ export function Home() {
   const rereading = counting || [status, runs, pricing, book].some((r) => r.busy && r.failure === null)
   const statusNow = ranked(status)
   const pricingNow = ranked(pricing)
-  const runsNow = ranked(runs)
+  const runsNow = runs
   const bookNow = ranked(book)
   const say = !settled ? null : standing({
     matching,
@@ -805,7 +805,7 @@ export function Home() {
          names the ready copies, so the figure is that count. */
       figure:
         runsToPrice === null ? '—' : runsToPrice === 0 && readyCopies !== null && readyCopies > 0 ? readyCopies.toLocaleString() : String(runsToPrice),
-      note: matching
+      note: false
         ? 'matching cards…'
         : runsToPrice === null
           ? pricing.state === 'failed'

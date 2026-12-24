@@ -910,13 +910,14 @@ for (const [name, reply, said, words] of [
 
 /* A dropped READ is not a refused write: `/status` still answers, so the client words it `origin_blocked`, and the
    sentence speaks of a read. */
-test('a slabs read that gets no answer while the server still answers says it could not read, and never that nothing was saved', async ({ page }) => {
+test('a slabs read that gets no answer says it could not read, never that nothing was saved, and reads again on the press', async ({ page }) => {
   await stubApi(page, makeWire())
+  let down = true
   let dropped = 0
   await page.route(
     (url) => url.port === String(CAPTURE_PORT) && url.pathname === '/slabs',
     (route) => {
-      if (route.request().method() !== 'GET') return route.fallback()
+      if (route.request().method() !== 'GET' || !down) return route.fallback()
       dropped += 1
       return route.abort()
     },
@@ -929,6 +930,29 @@ test('a slabs read that gets no answer while the server still answers says it co
   await notice.getByText('What the server said').click()
   await expect(notice.getByText(/could not read from it/), 'the notice does not say the read failed').toBeVisible()
   await expect(page.locator('body'), 'a read says that nothing was saved').not.toContainText('Nothing was saved')
+
+  down = false
+  await expect(retryButtons(page), 'a dropped list read offers no retry').toBeVisible()
+  await retryButtons(page).click()
+  await expect(dataRows(page), 'the retry did not draw the list').toHaveCount(5)
+})
+
+test('a dropped slab sheet read offers a retry, and the press draws the slab', async ({ page }) => {
+  await open(page)
+  await expect(dataRows(page)).toHaveCount(5)
+  let down = true
+  await page.route(
+    (url) => url.port === String(CAPTURE_PORT) && url.pathname.startsWith('/slabs/'),
+    (route) => (route.request().method() === 'GET' && down ? route.abort() : route.fallback()),
+  )
+  await cardButton(rowFor(page, LABEL.terapagos)).click()
+  const sheet = page.getByRole('dialog', { name: LABEL.terapagos, exact: true })
+  await expect(sheet.locator('.bn-notice').filter({ hasText: 'The slab could not be read.' }), 'the dropped sheet read drew no notice').toBeVisible()
+  down = false
+  const again = sheet.getByRole('button', { name: /retry|try again/i })
+  await expect(again, 'a dropped sheet read offers no retry').toBeVisible()
+  await again.click()
+  await expect(sheet.getByText('PSA 8', { exact: true }), 'the retry did not draw the slab').toBeVisible()
 })
 
 /* Add refusals from Card Ladder say why in a sentence. A Card Ladder failure on Add is a normal event, so its plain

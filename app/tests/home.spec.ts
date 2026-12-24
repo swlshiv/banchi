@@ -289,6 +289,13 @@ test('no dot is typed on the box list or the hero deck (D218)', async ({ page })
   await expect(page.locator('.bn-view')).not.toContainText(typedDot)
 })
 
+/* A match that is out changes the Pricing count, so the tile draws no count: never 0, never "nothing to price". */
+async function expectTileMatching(page: Page) {
+  const tile = page.locator('a.home-stage[href="#/pricing"]')
+  await expect(tile.locator('.home-stage-note'), 'the Pricing tile does not say a match is out').toHaveText('matching cards…')
+  await expect(tile.locator('.home-stage-figure'), 'the Pricing tile draws a count while a match is out').toHaveText('—')
+}
+
 /* THE OWNER'S Q4 RULING, ON A VISIT TO HOME: a reading that finished while the app was closed is
  * matched here, by itself, and the spine reads the runs again once the match has answered. A
  * run whose match already stopped is NOT asked again: only its own door does that. */
@@ -332,6 +339,8 @@ for (const asker of ['#/', '#/runs']) {
     })
     await page.goto(`/${asker}`)
     await expect.poll(() => posted.length).toBe(1)
+    /* The first visit: the match is out before the worklist was ever read. */
+    if (asker === '#/') await expectTileMatching(page)
     /* Home mounts again while the match is out, so it did not ask this one itself. */
     if (asker === '#/') {
       await expect(page.locator('main.home')).toBeVisible()
@@ -779,40 +788,66 @@ test('panels that failed to load read again when the server is back', async ({ p
   await expect(panel(page, '.home-runs').locator('.home-run').first(), 'the Runs panel stayed failed').toBeVisible()
 })
 
-test('a run that finishes while Home is open stops showing as running', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
-  let done = false
-  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
-  const reads = { worklist: 0, book: 0 }
-  await page.route(/\/status$/, (route) => json(route, statusWith(done ? 3 : 0)))
-  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => {
-    reads.worklist += 1
-    return route.fallback()
-  })
-  await page.route(
-    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
-    (route) => {
-      reads.book += 1
+for (const ended of ['already matched', 'waiting for its match'] as const) {
+  test(`a run that finishes while Home is open, ${ended}, is not read as done before its counts are in`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
+    const owesMatch = ended === 'waiting for its match'
+    let done = false
+    let matched = false
+    let release!: () => void
+    const held = new Promise<void>((go) => (release = go))
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    const reads = { worklist: 0, book: 0 }
+    /* With no match to wait for, the status read is held: it is the second read that is still out. */
+    await page.route(/\/status$/, async (route) => {
+      if (done && !owesMatch) await held
+      return json(route, statusWith(done && !owesMatch ? 3 : 0))
+    })
+    await page.route(/\/pipeline\/pricing(\?|$)/, (route) => {
+      reads.worklist += 1
       return route.fallback()
-    },
-  )
-  /* Ended and already matched, so no match ending reads the counts for it. */
-  await page.route(/\/pipeline\/runs$/, (route) =>
-    json(route, { runs: [done ? runRow({ joined: true, phase: 'emit' }) : runRow({ live: true, pid: 1, collected: false, phase: 'identify' })] }),
-  )
-  await page.goto('/#/')
-  const line = page.locator('.home-standing-say')
-  await expect(line).toContainText('identifying')
-  await expect.poll(() => Math.min(reads.worklist, reads.book)).toBeGreaterThan(0)
-  const before = { ...reads }
-  done = true
-  await page.clock.runFor(120_000)
-  await expect(line, 'the run finished and Home still says it is running').not.toContainText('identifying')
-  await expect(line, 'the run finished and the status was not read again').toContainText('3 cards are waiting in Review')
-  for (const which of ['worklist', 'book'] as const) {
-    await expect.poll(() => reads[which], `the run finished and ${which} was not read again`).toBeGreaterThan(before[which])
-  }
-})
+    })
+    await page.route(
+      (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+      (route) => {
+        reads.book += 1
+        return route.fallback()
+      },
+    )
+    await page.route(/\/pipeline\/runs$/, (route) => {
+      const over = owesMatch && !matched ? runRow() : runRow({ joined: true, phase: 'emit' })
+      return json(route, { runs: [done ? over : runRow({ live: true, pid: 1, collected: false, phase: 'identify' })] })
+    })
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, async (route) => {
+      await held
+      matched = true
+      return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+    })
+    await page.goto('/#/')
+    const line = page.locator('.home-standing-say')
+    const note = page.locator('a.home-stage[href="#/pricing"] .home-stage-note')
+    await expect(line).toContainText('identifying')
+    await expect(note).toHaveText('nothing to price')
+    const before = { ...reads }
+    done = true
+    await page.clock.runFor(120_000)
+    await expect(line, 'the run finished and Home still says it is running').not.toContainText('identifying')
+    if (owesMatch) {
+      await expect(line, 'the run ended, its match is out, and Home does not say so').toContainText('matching cards')
+      await expectTileMatching(page)
+      release()
+      await expect(note, 'the match ended and the tile still waits').toHaveText('nothing to price')
+    } else {
+      await expect(line, 'a second read is out and Home does not say it is reading').toContainText('reading the counts')
+      await expect(line).not.toContainText('Clear')
+      release()
+      await expect(line, 'the run finished and the status was not read again').toContainText('3 cards are waiting in Review')
+    }
+    for (const which of ['worklist', 'book'] as const) {
+      await expect.poll(() => reads[which], `the run finished and ${which} was not read again`).toBeGreaterThan(before[which])
+    }
+  })
+}
 
 test('each run is dated by when it was made, not by the last save of its file', async ({ page }) => {
   const saved = '2026-09-20T12:00:00+00:00'
@@ -829,6 +864,29 @@ test('each run is dated by when it was made, not by the last save of its file', 
   await expect(meta).toHaveCount(2)
   await expect(meta.nth(0)).toContainText(/Sep 0?1\b|\b1 Sep/)
   await expect(meta.nth(1)).toContainText(/Sep 0?2\b|\b2 Sep/)
+})
+
+/* The first run list lands, the match ends, and the read after it is refused. The old list is still in hand, and the
+ * line must not rank on it. */
+test('a second read of the run list that fails is said as unread, and Try Again reads it again', async ({ page }) => {
+  let matched = false
+  let mended = false
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+  await page.route(/\/pipeline\/runs$/, (route) => {
+    if (matched && !mended) return route.fulfill(REFUSED)
+    return json(route, { runs: [runRow(matched ? { joined: true, phase: 'emit' } : {})] })
+  })
+  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+    matched = true
+    return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+  })
+  await page.goto('/#/')
+  const line = page.locator('.home-standing-say')
+  await expect(line, 'the failed second read is not said').toContainText('the run list could not be read')
+  mended = true
+  await page.locator('.home-standing').getByRole('button', { name: 'Try Again' }).click()
+  await expect(line, 'Try Again did not read the run list again').toContainText('Clear')
 })
 
 /* `#/runs` binds no `,` letter, so a chip beside a line that opens it names a chord that does nothing. */

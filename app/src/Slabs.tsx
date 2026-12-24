@@ -302,7 +302,7 @@ export default function Slabs() {
       setFailure(null)
     } catch (err) {
       if (mine !== read.current) return
-      setFailure(describeReadFailure(err))
+      setFailure(describeFailure(err))
     } finally {
       if (mine === read.current) setReloading(false)
     }
@@ -617,7 +617,7 @@ function SlabSheet({
     setRead(null)
     getSlabDetail(row.grader, row.cert)
       .then((detail) => live && setRead({ key, detail, failure: null }))
-      .catch((err) => live && setRead({ key, detail: null, failure: describeReadFailure(err) }))
+      .catch((err) => live && setRead({ key, detail: null, failure: describeFailure(err) }))
     return () => {
       live = false
     }
