@@ -5012,7 +5012,10 @@ export type MarkdownOutcome = {
   staged: boolean
   /** The check could not read the file the press sent, so it says nothing of any price. */
   unread?: boolean
+  /** When the check read it. */
   at?: string
+  /** When the price change was sent. Null where its record says no time, absent on an older server. */
+  sent_at?: string | null
 }
 
 /** A live send record the server cannot read. Only its indexed facts survive. */

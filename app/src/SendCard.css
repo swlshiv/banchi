@@ -265,9 +265,11 @@
 .send-owed .bn-notice-title { display: block; margin-right: 0; }
 .send-owed .send-figure { text-align: end; }
 .send-owed .send-names .bn-btn { flex: none; }
-.send-owed .send-names .send-owed-why { grid-column: 1 / -1; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-.send-owed-why > summary { cursor: pointer; }
-/* THE CHECK'S RESULT IN A PRESS ROW (`markdownResult.tsx`): its card list floats, and a result with every price live is not a warning. */
+/* THE SERVER'S WORDS IN A LIST ROW take the row's whole width and open in flow: the list is its own scroll box, so the
+   panel a compact notice lays over the page would be cut off. */
+.send-owed .send-names .bn-notice-said { grid-column: 1 / -1; grid-row: auto; justify-self: start; padding-left: 0; }
+.send-owed .send-names .bn-notice-said-body { position: static; margin-top: var(--bn-1); box-shadow: inset 0 0 0 1px var(--bn-line); }
+/* THE CHECK'S RESULT IN A PRESS ROW (`markdownResult.tsx`): its card list floats, and a result with nothing to act on is not a warning. */
 .send-unread.send-moves .send-names { left: 0; right: 0; }
 .send-unread.send-check-ok > .bn-icon { color: var(--bn-ok); }
 .send-unread > .bn-icon-btn { flex: none; }

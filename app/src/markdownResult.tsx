@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { Button, Icon, IconButton, Money, Notice } from './kit'
 import { toast } from './kit/toast'
 import { count } from './kit/dataRules'
-import { clockTime } from './dates'
+import { atClockTime, clockTime, toDate } from './dates'
 import { refresh as refreshLive, useSendState } from './liveCheck'
 import { dismissMarkdownCheck } from './server'
 import type { MarkdownOutcome } from './types'
@@ -176,9 +176,12 @@ export function PressResultLine({
   )
 }
 
+/** Several results drawn as one. `unreadSent` is when each unread one was sent. */
+type JoinedOutcome = MarkdownOutcome & { readonly unreadSent: readonly (string | null | undefined)[] }
+
 /** The results not dismissed as one: every card that did not take its price across them, so a later good result never hides
  *  an older warning. With none failed, the good ones. `stamps` is what one Dismiss dismisses. */
-function joined(list: readonly MarkdownOutcome[]): { outcome: MarkdownOutcome; stamps: readonly string[] } | null {
+function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; stamps: readonly string[] } | null {
   /* A RESULT WITH NO LIST OF CARDS says nothing of any price, so it is drawn only for its Staged warning. What comes out
      of here always carries the list. */
   const listable = list.filter((one) => one.unchanged !== undefined || one.staged)
@@ -195,6 +198,7 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: MarkdownOutcome; s
       unchanged: [...unchanged.values()],
       staged: group.some((one) => one.staged),
       unread: group.some((one) => one.unread),
+      unreadSent: group.filter((one) => one.unread).map((one) => one.sent_at),
       left: group.reduce((sum, one) => sum + (one.left ?? 0), 0),
       left_rows: group.flatMap((one) => one.left_rows ?? []),
     },
@@ -226,29 +230,45 @@ export function useMarkdownCheck(only: string | null = null) {
 
 type CheckRow = MarkdownOutcome['unchanged'][number]
 
-/** Nothing to act on: every price took, and no upload waits. */
-const allTook = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length === 0 && !outcome.staged && !outcome.unread
+/** Nothing to act on: every price took, no card was left out, and no upload waits. */
+const allTook = (outcome: MarkdownOutcome): boolean =>
+  outcome.unchanged.length === 0 && !outcome.staged && !outcome.unread && (outcome.left ?? 0) === 0
 
 /** TCGplayer shows neither the price before the send nor the one sent: something else set it since. */
 const shownOther = (row: CheckRow): boolean => known(row.live) && known(row.was) && Number(row.live) !== Number(row.was)
 
+/** The result is about the cards that never went: nothing else is wrong. */
+const onlyLeft = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length === 0 && !outcome.staged && !outcome.unread
+
 /** How many cards the result's list holds: each card that did not take its price, else each card that never went. */
 const listedIn = (outcome: MarkdownOutcome): number =>
-  outcome.unchanged.length > 0 || outcome.staged || outcome.unread ? outcome.unchanged.length : (outcome.left_rows?.length ?? 0)
+  onlyLeft(outcome) ? (outcome.left_rows?.length ?? 0) : outcome.unchanged.length
 
-function checkWords(outcome: MarkdownOutcome): ReactNode {
+/** Whether the list folds under its press. One changed price is named in the sentence; a card left out has its
+ *  reason in the list alone, so even one folds. */
+const folds = (outcome: MarkdownOutcome): boolean => listedIn(outcome) > (onlyLeft(outcome) ? 0 : 1)
+
+/** The price changes whose sent file could not be read, by when they were sent: that file names the cards. */
+function unreadWords(sentAt: readonly (string | null | undefined)[]): string {
+  const first = sentAt
+    .map(toDate)
+    .filter((when): when is Date => when !== null)
+    .sort((a, b) => a.getTime() - b.getTime())[0]
+  const at = first === undefined ? null : atClockTime(first)
+  if (sentAt.length > 1) {
+    return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first ${at}`}. Check their prices on TCGplayer.`
+  }
+  return `Banchi could not read ${at === null ? 'a price change' : `the price change ${at}`}. Check its prices on TCGplayer.`
+}
+
+function checkWords(outcome: JoinedOutcome): ReactNode {
   const rows = outcome.unchanged
   const one = rows.length === 1 ? rows[0] : undefined
   const left = outcome.left ?? 0
-  const stayed = left === 1 ? outcome.left_rows?.[0] : undefined
   return (
     <>
       {rows.length === 0 ? (
-        outcome.staged || outcome.unread ? null : stayed !== undefined ? (
-          <>
-            Every price sent is live. <span data-typed>{stayed.name || stayed.sku}</span> was not sent: {why(stayed, null)}.
-          </>
-        ) : left > 0 ? (
+        outcome.staged || outcome.unread ? null : left > 0 ? (
           `Every price sent is live. ${count(left, 'card')} ${left === 1 ? 'was' : 'were'} not sent.`
         ) : (
           'Every price is live.'
@@ -274,7 +294,7 @@ function checkWords(outcome: MarkdownOutcome): ReactNode {
       ) : (
         `${rows.length} prices did not change.`
       )}
-      {outcome.unread ? `${rows.length > 0 ? ' ' : ''}Banchi could not read what a price change sent, so check its prices on TCGplayer.` : null}
+      {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent)}` : null}
       {outcome.staged ? ' Do not publish the upload in TCGplayer’s Staged list.' : null}
     </>
   )
@@ -294,7 +314,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
           </span>
         </li>
       ))}
-      {outcome.unchanged.length > 0 || outcome.staged || outcome.unread
+      {!onlyLeft(outcome)
         ? null
         : (outcome.left_rows ?? []).map((row, at) => (
             <li key={`${row.sku}-${at}`}>
@@ -313,7 +333,7 @@ export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof 
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))
   if (outcome === null) return null
-  const many = listedIn(outcome) > 1
+  const many = folds(outcome)
   return (
     <>
       <Icon name={allTook(outcome) ? 'check' : 'alert'} size={16} />
@@ -328,7 +348,7 @@ export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof 
 /** The classes a press row's free end takes while it holds the check's result. */
 export function markdownCheckClass(outcome: MarkdownOutcome | null): string {
   if (outcome === null) return 'send-unread'
-  const moves = listedIn(outcome) > 1 ? ' send-moves' : ''
+  const moves = folds(outcome) ? ' send-moves' : ''
   return `send-unread${allTook(outcome) ? ' send-check-ok' : ''}${moves}`
 }
 
@@ -337,7 +357,7 @@ export function MarkdownCheckLine({ check }: { readonly check: ReturnType<typeof
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))
   if (outcome === null) return null
-  const many = listedIn(outcome) > 1
+  const many = folds(outcome)
   return (
     <Notice
       tone={allTook(outcome) ? 'ok' : 'warn'}
