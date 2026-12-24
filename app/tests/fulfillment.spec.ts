@@ -5580,6 +5580,8 @@ test('an order sale refused because the card is retired says it is no longer for
 
 test('a refused sale from a Cards to Pull copy says so once, on that copy', async ({ page }) => {
   await openList(page, [], { ...OWING, pull: () => refuses('over_fulfilled', 'The list no longer describes the store.') })
+  // Tall enough that the words under the button stay in view when the answer lands.
+  await setViewport(page, { width: 1280, height: 1200 })
   const copy = copyCard(page, ASKED_FOR)
   await copy.getByRole('button', { name: 'Pull' }).click()
   await expect(copy).toContainText('Pulled.')
@@ -5657,7 +5659,7 @@ test('a card taken in hand from its own page is still in hand after a reload', a
 
 test('a copy taken in hand on Cards to Pull is still in hand after a reload', async ({ page }) => {
   // Short enough that the whole sale cell starts below the fold.
-  await page.setViewportSize({ width: 820, height: 320 })
+  await setViewport(page, { width: 820, height: 320 })
   const wire: Wire[] = []
   await openList(page, wire, OWING)
   const copy = copyCard(page, ASKED_FOR)
@@ -5867,41 +5869,126 @@ test('a sale with no answer whose card then reads sold is hedged and offers no U
   await expectUnproven(page, 'Charizard ex')
 })
 
-test('after a lost reply and a good sale of another card, an already sold answer is still hedged', async ({ page }) => {
-  const mood: Mood = { ...OWING, pull: () => NO_ANSWER }
-  const states = await openList(page, [], mood)
-  await openCard(page, 'Charizard ex')
-  await sellOpenCard(page)
-  await expect(saidAnywhere(page)).toHaveCount(1)
-  await page.getByRole('button', { name: 'Back to the cards' }).click()
-  await openCard(page, 'Iono')
-  await sellOpenCard(page)
-  await expect(receiptOrRow(page, 'Iono')).toContainText('Marked sold.')
+for (const between of ['a good sale of another card', 'a lost sale of another card', 'a changed-list refusal of this card'] as const) {
+  test(`after a lost reply and ${between}, an already sold answer is still hedged`, async ({ page }) => {
+    const mood: Mood = { ...OWING, pull: () => NO_ANSWER }
+    const states = await openList(page, [], mood)
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await expect(saidAnywhere(page)).toHaveCount(1)
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
+    if (between === 'a changed-list refusal of this card') {
+      mood.pull = () => refuses('over_fulfilled', 'Filled.')
+      await openCard(page, 'Charizard ex')
+      await sellOpenCard(page)
+      await expect(view(page).locator('.ff-trouble')).toContainText('The list has changed')
+    } else {
+      if (between === 'a lost sale of another card') mood.sold = () => NO_ANSWER
+      await openCard(page, 'Iono')
+      await sellOpenCard(page)
+      if (between === 'a good sale of another card') await expect(receiptOrRow(page, 'Iono')).toContainText('Marked sold.')
+      else await expect(saidAnywhere(page)).toHaveCount(1)
+    }
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
 
+    await openCard(page, 'Charizard ex')
+    states['3/7'] = 'sold'
+    mood.pull = () => refuses('already_sold', 'Box 3 is already sold.')
+    await sellOpenCard(page)
+    await expectUnproven(page, 'Charizard ex')
+  })
+}
+
+/* Two lost sales that no read has settled: the reads fail until both are out. */
+for (const { title, reload, ionoSold } of [
+  { title: 'one read finds both sold, and one receipt names both', reload: false, ionoSold: true },
+  { title: 'a reload finds both sold, and one receipt names both', reload: true, ionoSold: true },
+  { title: 'one read finds only the first sold, and the receipt still says the second was not confirmed', reload: false, ionoSold: false },
+]) {
+  test(`two sales with no answer: ${title}`, async ({ page }) => {
+    const mood: Mood = { ...OWING, pull: () => NO_ANSWER, sold: () => NO_ANSWER }
+    const states = await openList(page, [], mood)
+    await openCard(page, 'Charizard ex')
+    mood.fail = true
+    await sellOpenCard(page)
+    await expect(saidAnywhere(page)).toHaveCount(1)
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await expect(saidAnywhere(page)).toHaveCount(1)
+
+    states['3/7'] = 'sold'
+    if (ionoSold) states['1/3'] = 'sold'
+    mood.fail = false
+    if (reload) await reloadScreen(page)
+    else await page.getByRole('button', { name: 'Back to the cards' }).click()
+
+    await expectUnproven(page, 'Charizard ex')
+    const receipt = view(page).locator('.ff-receipt')
+    await expect(receipt, 'the second lost sale is not named').toContainText('Iono')
+    if (ionoSold) await expect(receipt, 'a sold card is said to be unconfirmed').not.toContainText(/did not confirm/i)
+    else await expect(receipt, 'the open press is no longer said').toContainText(/did not confirm the sale of Iono/i)
+  })
+}
+
+test('a card read as sold and then taken back elsewhere is offered again and sells for its order', async ({ page }) => {
+  const wire: Wire[] = []
+  const mood: Mood = { ...OWING }
+  mood.pull = (_undo, key, states) => {
+    states[key] = 'sold'
+    return NO_ANSWER
+  }
+  const states = await openList(page, wire, mood)
   await openCard(page, 'Charizard ex')
-  states['3/7'] = 'sold'
-  mood.pull = () => refuses('already_sold', 'Box 3 is already sold.')
   await sellOpenCard(page)
   await expectUnproven(page, 'Charizard ex')
+
+  states['3/7'] = 'identified'
+  delete mood.pull
+  await openCard(page, 'Iono')
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  const copy = copyCard(page, ASKED_FOR)
+  await expect(copy, 'the card is missing from Cards to Pull').toBeVisible()
+  await expect(view(page).locator('.ff-receipt', { hasText: 'Charizard ex' }), 'the receipt still says it sold').toHaveCount(0)
+  await searchBox(page).fill('Charizard')
+  await expect(copy, 'the card is missing from search').toBeVisible()
+  await copy.getByRole('button', { name: 'Pull' }).click()
+  await copy.getByRole('button', { name: 'Mark it sold' }).click()
+  await expect.poll(() => wire.length, 'the second sale reaches the server').toBe(2)
+  expect(wire[1]!.url, 'the sale did not go through the order').toContain('/orders/pull')
+  expect(wire[1]!.number, 'the sale did not name the order that asked').toBe(ORDER_NUMBER)
 })
 
-test('a lost reply whose card then reads on hand is not said again after a reload', async ({ page }) => {
-  await openList(page, [], { ...OWING, pull: () => NO_ANSWER })
-  await openCard(page, 'Charizard ex')
-  const reread = page.waitForResponse(/\/inventory$/)
-  await sellOpenCard(page)
-  await reread
-  await expect(saidAnywhere(page)).toHaveCount(1)
-  await settleLayout(page)
-  await reloadScreen(page)
-  await expect(view(page), 'the old lost sale came back').not.toContainText(/did not confirm|not confirmed/i)
-})
+for (const lostBy of ['the network', 'a reload while it was out'] as const) {
+  test(`a lost reply whose card then reads on hand is not said again after a reload, lost to ${lostBy}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const reloaded = lostBy === 'a reload while it was out'
+    const never = () => new Promise<void>(() => undefined)
+    await openList(page, wire, { ...OWING, ...(reloaded ? { holdPull: never } : { pull: () => NO_ANSWER }) })
+    await openCard(page, 'Charizard ex')
+    const reread = page.waitForResponse(/\/inventory$/)
+    await sellOpenCard(page)
+    if (reloaded) {
+      await expect.poll(() => wire.length, 'the sale is out').toBe(1)
+      await reloadScreen(page)
+    } else await reread
+    await expect(saidAnywhere(page), 'the first read does not say the sale is not confirmed').toHaveCount(1)
+    if (reloaded) {
+      const second = page.waitForResponse(/\/inventory$/)
+      await page.getByRole('button', { name: 'Back to the cards' }).click()
+      await second
+    }
+    await settleLayout(page)
+    await reloadScreen(page)
+    await expect(view(page), 'the old lost sale came back').not.toContainText(/did not confirm|not confirmed/i)
+  })
+}
 
 /* ------------------------------------------------------- words he can read, and the card he holds now */
 
 for (const hidden of ['below the fold', 'behind the receipt sheet'] as const) {
   test(`the words of a failed sale go to the receipt when its copy's are ${hidden}`, async ({ page }) => {
-    await page.setViewportSize({ width: 820, height: 600 })
+    await setViewport(page, { width: 820, height: 600 })
     const held = gate()
     await openList(page, [], { ...OWING, holdPull: () => held.promise, pull: () => NO_ANSWER })
     if (hidden === 'behind the receipt sheet') {
