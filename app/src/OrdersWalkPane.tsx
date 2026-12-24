@@ -536,7 +536,7 @@ const receiptOf = (sale: LineSale): Receipt => ({
 function dropLineSale(sale: LineSale, refreshed?: readonly Place[], undone?: { readonly owed: number | undefined }): void {
   sale.gone = true
   if (lineSales.get(sale.copyKey) === sale) lineSales.delete(sale.copyKey)
-  emitLine({ type: 'drop', copyKey: sale.copyKey, refreshed, owed: undone === undefined ? undefined : owedNoteOf(sale, undone.owed, 1) })
+  emitLine({ type: 'drop', copyKey: sale.copyKey, refreshed, owed: owedNoteOf(sale, undone?.owed, 1) })
 }
 
 /** A sale the server refused because the copy is no longer this tab's to sell: the row keeps its sold look and loses
