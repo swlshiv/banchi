@@ -104,7 +104,9 @@ type Entry = {
     set: string
     rarity_claim?: string[]
     matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
+    free_reader?: boolean
   }
+  filed?: { name: string | null; number: string | null; printed_total: string | null } | null
   confidence: string
   first_seen: string
   age_days: number
@@ -1295,6 +1297,14 @@ test('the contradiction names both words, not just that there was one', async ({
      new one — two sentences saying the same thing differently is how a screen stops being
      read. */
   await expect(sentence).not.toContainText('rarities claimed at capture')
+  await expect(sentence).toContainText('A confident misread number')
+
+  /* The free reader matched a picture and read no number, so nothing was misread. */
+  const free = NAMED_CONTRADICTION.map((one) => ({ ...one, read: { ...one.read, free_reader: true } }))
+  await open(page, free) // a later route for /queues wins over the earlier one
+  await page.reload()
+  await expect(sentence).toContainText('The free reader matched the picture to this listing.')
+  await expect(sentence).not.toContainText('misread')
 })
 
 test('the claim is a chip, so it is on screen before the sentence is read', async ({ page }) => {
@@ -1547,9 +1557,11 @@ test('an old audit row with no listing to choose says what the free reader saw a
   const old: Entry = {
     ...entry(61, 'free_reader_disagrees', '0.31', []),
     read: { name: 'Death from Below', number: '186', set: '' },
+    filed: { name: 'Articuno', number: '161', printed_total: '159' },
   }
   await open(page, [old, uniform(2)])
   const sentence = page.locator('.review-sentence')
+  await expect(sentence).toContainText('It is filed as Articuno 161/159.')
   await expect(sentence).toContainText('The free reader sees')
   await expect(sentence).toContainText('Death from Below')
   await expect(sentence).toContainText('which is not the card it is filed as')
@@ -2500,12 +2512,15 @@ test.describe('the Review summary band', () => {
         const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'it was busy for too long', unadopted: 128 })
         await setViewport(page, size)
         await openReview(page)
-        await expect(health(page)).toHaveText(/paused, the store could not be used/i)
-        await expect(health(page)).toHaveAttribute('title', 'The store could not be used because it was busy for too long.')
-        await expect(health(page)).toHaveText(/128 matched, not filed yet/i)
+        await expect(health(page)).toHaveText(/paused, trying again/i)
+        await expect(health(page)).toHaveText(/128 matched but not filed/i)
         await expect(health(page)).toHaveText(/2 set aside/i)
         await expect(health(page)).toHaveText(/2 need a set named/i)
         await expect(press(page)).toBeVisible()
+        await health(page).getByRole('button', { name: 'Why It Paused' }).click()
+        await expect(page.getByRole('dialog')).toContainText('The store could not be used because it was busy for too long. The free reader tries again by itself.')
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
         await settleMotion(page)
         const boxes = () =>
           page.evaluate(() => {
@@ -2745,7 +2760,7 @@ test.describe('the Review band sheets', () => {
     { width: 820, height: 1000 },
   ] as const
 
-  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted' | 'unadopted'
+  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted' | 'unadopted' | 'aside'
   type Why = { code: string | null; candidates?: { name: string; set: string; number: string }[] }
 
   const keyOf = (n: number): string => `3/${n}`
@@ -2809,6 +2824,10 @@ test.describe('the Review band sheets', () => {
       const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
       if (fate === 'matched' || fate === 'unadopted') return { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+      /* the first card has no product and a kept cause; any other keeps its product */
+      if (fate === 'aside') return index === 1
+        ? { ...base, name: '', set: '', number: '', has_product: false, cause: 'ValueError: bad claim' }
+        : { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', has_product: true, cause: '' }
       return base
     }
     await page.route(/\/capture\/sitting$/, (route) =>
@@ -2831,7 +2850,7 @@ test.describe('the Review band sheets', () => {
         if (wire.hold !== null) await wire.hold
       } else wire.details.push(detail)
       const body: Record<string, unknown> = {
-        on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: 0,
+        on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: keysOf('aside', keys).length,
         matched_here: keysOf('matched', keys).length, matched_keys: keysOf('matched', keys),
         paid: keysOf('paid', keys).length, paid_keys: keysOf('paid', keys),
         unread: keysOf('unread', keys).length, unhinted: keysOf('unhinted', keys).length,
@@ -3028,21 +3047,42 @@ test.describe('the Review band sheets', () => {
 
       for (const [on, next] of [
         [true, 'The free reader then files it by itself.'],
-        [false, 'Turn on the reader to file it then.'],
+        [false, 'Turn on the free reader (Background Match, under Rig on Capture) to file it then.'],
       ] as const) {
         test(`22. the not-filed sheet lists its cards and says what files them, with the reader ${on ? 'on' : 'off'}`, async ({ page }) => {
           await seed(page, { on, fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
           await openReview(page)
           await loaded(page)
-          await openCount(page, /2 matched, not filed yet$/i)
-          await expect(sheet(page)).toHaveAccessibleName(/^2 matched, not filed yet$/i)
+          await openCount(page, /2 matched but not filed$/i)
+          await expect(sheet(page)).toHaveAccessibleName(/^2 matched but not filed$/i)
           await expect(sheet(page).getByRole('listitem')).toHaveCount(2)
           await expect(sheet(page).getByRole('listitem').first()).toContainText('Snorlax')
           await expect(sheet(page).locator('.rbs-pointer')).toHaveText(
-            `Each waits for a TCGplayer price list for its game that has its set. ${next} If the set named on the card is wrong, correct it there.`,
+            `Each waits for a TCGplayer price list of its whole game. To get one, open a run of that game on Runs, open its Match step, press Options, pick Every set in the category, then press Fetch from TCGplayer. ${next} If the set named on a card is wrong, press its row to correct it.`,
           )
         })
       }
+
+      test('the set-aside count opens a sheet with each card, by whether it keeps a product, and the cause behind a press', async ({ page }) => {
+        await seed(page, { fates: { '3/1': 'aside', '3/2': 'aside', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
+        await openReview(page)
+        await loaded(page)
+        const line = band(page).locator('.review-band-health').getByRole('button', { name: /^2 set aside$/i })
+        await expect(line).toBeVisible()
+        await line.click()
+        await expect(sheet(page)).toHaveAccessibleName(/^2 set aside$/i)
+        const held = sheet(page).getByRole('group', { name: 'Stopped the free reader' })
+        const kept = sheet(page).getByRole('group', { name: 'Has a product, left its run' })
+        await expect(held.getByRole('listitem')).toHaveCount(1)
+        await expect(held).toContainText('The free reader leaves it until then.')
+        await expect(kept.getByRole('listitem')).toHaveCount(1)
+        await expect(kept).toContainText('Snorlax')
+        await expect(kept).toContainText('Correct what is wrong on the card.')
+        await expect(held.getByText('ValueError: bad claim')).toBeHidden()
+        await held.getByText('What the server said').click()
+        await expect(held.getByText('ValueError: bad claim')).toBeVisible()
+        await expect(kept.getByText('What the server said')).toHaveCount(0)
+      })
 
       test('19. the set-named sheet groups by box, shows photo, box and slot, points to the fix, and a row goes to the card', async ({ page }) => {
         await seed(page, {
@@ -3117,7 +3157,7 @@ test.describe('the Review band sheets', () => {
     })
 
     test('3. the no-reason pointer says a free read fills it in only while the reader is on', async ({ page }) => {
-      for (const [on, sentence] of [[true, 'A free read will fill it in.'], [false, 'Turn on the reader to fill it in.']] as const) {
+      for (const [on, sentence] of [[true, 'A free read will fill it in.'], [false, 'Turn on the free reader (Background Match, under Rig on Capture) to fill it in.']] as const) {
         await page.unrouteAll({ behavior: 'ignoreErrors' })
         await seed(page, { on, fates: { '3/1': 'paid' }, sitting: ['3/1'], why: { '3/1': { code: null } } })
         await openReview(page)
