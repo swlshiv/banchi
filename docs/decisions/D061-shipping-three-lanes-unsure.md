@@ -7,6 +7,7 @@
     < $50, all cards           tcgtracking IMb envelope    (not this entry's to build)
     < $50, contains non-card   Pirate Ship parcel
     >= $50                     Pirate Ship parcel
+    < $50, not to the US       unjudged
 
 A **playmat cannot go in an envelope, whatever it cost.** A **$600 single cannot go untracked, whatever it weighs.** TCGplayer requires tracking above $49.99. These are two independent facts about one order. A rule that reads only the money puts a $12 sealed booster box in a stamped mailer. A rule that reads only the contents ships the single. Neither signal covers the other.
 
@@ -14,23 +15,25 @@ A **playmat cannot go in an envelope, whatever it cost.** A **$600 single cannot
 
 **`Value Of Products` is a fact.** It is present on all 331 rows and needs no weight. $50 is a threshold that TCGplayer publishes. This project did not fit it.
 
-**`Product Weight / Item Count` is a proxy, and it abstains.** It is a summed per-product **catalog constant**. So the ratio proxies "does this order contain a non-single". The derivation, the five exact values and the empty band are in `docs/specs/shipping-export.md`, and this entry does not restate them. Two numbers cross into this router. The cut is **0.30**, the geometric midpoint of an empty band 18.4x wide. The singles constant is **0.07**. Both come from where a real distribution is empty, not from a pick. That is D19's rule. The weight is missing on **97 of 331 rows**.
+**`Product Weight / Item Count` is a proxy, and it abstains.** `Product Weight` is a summed per-product **catalog constant**. So it proxies "does this order contain a non-single". The derivation, the five exact values and the empty band are in `docs/specs/shipping-export.md`, and this entry does not restate them. One number crosses into this router: the singles constant, **0.07** oz. **An order that weighs more than 0.07 oz times its item count is a parcel.** The line is that total and not a cut on the average: one sealed product among ten singles averages 0.29 oz per item, which an average between the two constants passes as cards. The number comes from a real distribution, not from a pick. That is D19's rule. The weight is missing on **97 of 331 rows**. No rule limits how many cards an envelope takes.
 
 **So the fact is asked before the proxy. That order is worth 58 orders.** **58 of the 97 weightless orders are at or over $50.** A rule that never needed a weight answers them with certainty. **Abstention falls from 97 orders (29%) to 39 (11.8%).**
 
 **It also answers the case the spec names as its worst.** The spec says the router abstains on 29% of orders, and one of them is a $1750 order. That order is `A2FFC195-0000F4-006AC`. It has one item, no weight, and $1750.00. This router sends it to a tracked parcel **without consulting the proxy**. T7 asserts that by name. A router that abstained first would still produce three lanes and still count correctly on every row with a weight. It would look right.
 
-**The proxy shows that an order is heavier than cards alone. It never shows that an order contains a playmat.** Even at 18x, that is an inference. `non_card_signal` produces the same lane the value rule does, so nothing downstream needs the guess to be sharper than it is.
+**The proxy shows that an order is heavier than cards alone. It never shows that an order contains a playmat.** That is an inference. `non_card_signal` produces the same lane the value rule does, so nothing downstream needs the guess to be sharper than it is.
 
 ### Abstention is a third answer, never a default lane
 
 `LANE_UNJUDGED` is returned, named and counted. Defaulting it to the envelope ships a playmat in a stamped mailer. Defaulting it to the parcel spends postage that nobody asked for. **Both choices belong to the operator, not to this module.** `parcel_lane` hands the emitter the 126 orders the router placed there, and nothing else.
 
-**There are five reasons, because two lanes are reached on different grounds, and the three abstentions need different remedies.** `Routing.certain` is the split that matters. `value_at_threshold` reads a published price against a published threshold. Everything else is inference. A screen that cannot tell them apart cannot show which answers are worth checking.
+**There are seven reasons, because two lanes are reached on different grounds, and the four abstentions need different remedies.** `Routing.certain` is the split that matters. `value_at_threshold` reads a published price against a published threshold. Everything else is inference. A screen that cannot tell them apart cannot show which answers are worth checking.
 
-**Two of the three abstentions are latent. Counting them is the point.** Both report zero over the fixture. Neither is speculative machinery. Each is one comparison between a silent wrong answer and a visible refusal.
+**Three of the four abstentions are latent. Counting them is the point.** They report zero over the fixture. None is speculative machinery. Each is one comparison between a silent wrong answer and a visible refusal.
 
-- **`sub_single_weight` is the spec's own named false negative, turned into an abstention.** `docs/specs/shipping-export.md` records the mechanism but has no row for it. One card plus one weightless non-card reads 0.035 oz per item. That is below the singles constant, so it looks safer than pure singles. No summed catalog constant comes out below 0.07. So a ratio below 0.07 shows that the product carries less than a card's weight. That is the weightless non-card itself. Compared only against the 0.30 cut, it reads `cards_only`: a playmat in a stamped envelope, silently. The model does not apply, so the router has nothing to say.
+- **`outside_us` keeps a US envelope off an order to another country.** A `Country` that is neither blank nor `US`, under $50, is unjudged. The value rule runs first, so such an order at or over $50 stays a parcel. A `Shipping Method` other than Standard moves no lane, because no rule exists for it. The row names it.
+
+- **`sub_single_weight` is the spec's own named false negative, turned into an abstention.** `docs/specs/shipping-export.md` records the mechanism but has no row for it. One card plus one weightless non-card reads 0.035 oz per item. That is below the singles constant, so it looks safer than pure singles. No summed catalog constant comes out below 0.07. So a ratio below 0.07 shows that the product carries less than a card's weight. That is the weightless non-card itself. Compared only against the weight line, it reads `cards_only`: a playmat in a stamped envelope, silently. The model does not apply, so the router has nothing to say.
 - **`no_value_data` was a comment before it was a line of code, and T7 caught the gap.** `route` carried a comment that said a missing `Value Of Products` landed in the unjudged lane. It did not. A valueless order of pure singles fell past the threshold check and past the proxy, and it went out as `cards_only`. **A $600 single would go out untracked**, from a router whose comment said otherwise. This is D41's failure again: a premise deleted while its conclusion stayed. A test written before the code was trusted caught it. **The proxy may not rescue it.** That is why the guard sits above the ratio. A cards-only ratio is the shape an expensive single takes.
 
 ### Exact rational arithmetic, never floats
@@ -48,6 +51,10 @@ A **playmat cannot go in an envelope, whatever it cost.** A **$600 single cannot
 **The rubber stamp makes the label the pick instruction.** Pirate Ship prints three in the label corners. So `Box 3 · Card 31` is read from the item already in the picker's hand, not from a second screen. **No label is composed here.** `pipeline/join.py:Position` is the only label formula in this repo. D58 requires the box's whole occupancy to draw one. A second formula here would be the second-renderer failure already recorded three times. A stamp is an opaque string, written out unchanged.
 
 **No length is enforced on a stamp, because nobody has measured one.** Truncating at an invented number cuts the end off a pick instruction, and a wrong shelf then reads as a right one. Too many stamps is refused, because the format makes that knowable.
+
+### A canceled order is left out of the file
+
+The read, the stamps press and the download each ask the ledger which orders it holds as canceled. Such an order keeps its row, which says so, and is not in the import file. A shipped order stays in, and its row says that it shipped. The lane does not change.
 
 ### Three things the emitter never does, all from D86
 

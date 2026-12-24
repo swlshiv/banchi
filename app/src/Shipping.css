@@ -136,6 +136,14 @@
 /* Truncated like the stage bar's pill for the same name; the full name is in `title`. */
 .shipping-file-title { font-family: var(--bn-font-mono); font-size: var(--bn-fs-base); font-weight: 600; color: var(--bn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shipping-file-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); line-height: 1.45; }
+/* A refused file says nothing about the export that is held, so its sentence is marked and toned.
+   The mark sits beside the sentence's first line, as on the kit's notices. */
+.shipping-file-meta.shipping-note-warn,
+.shipping-file-meta.shipping-note-danger { display: flex; align-items: flex-start; gap: var(--bn-1-5); color: var(--bn-ink); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.shipping-note-warn > .bn-icon,
+.shipping-note-danger > .bn-icon { flex: none; margin-top: var(--bn-0-5); }
+.shipping-note-warn > .bn-icon { color: var(--bn-warn); }
+.shipping-note-danger > .bn-icon { color: var(--bn-danger); }
 /* D218: the count, the memory note and the disk note are sibling spans; the seam is CSS. */
 .shipping-file-meta > span:not(:first-child)::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
 .shipping-file-actions { grid-column: 2; display: flex; gap: var(--bn-2); flex-wrap: wrap; }
@@ -146,8 +154,10 @@
 .shipping-ship-none { color: var(--bn-ink-3); }
 .shipping-download:hover { text-decoration: none; }
 /* D218: `.bn-btn` is already `inline-flex; gap: var(--bn-2)`, so the gap spaces the count from
-   "Download"; `opacity` rather than `--bn-ink-4` because this button sits on the accent fill. */
-.shipping-download-count::before { content: '·'; margin-right: var(--bn-2); opacity: 0.7; }
+   "Download"; `opacity` rather than `--bn-ink-4` because this button sits on the accent fill.
+   The count's room is a `.shipping-swap`, with even digits, so the dot stands outside it. */
+.shipping-download-tail { display: flex; font-variant-numeric: tabular-nums; }
+.shipping-download-tail::before { content: '·'; margin-right: var(--bn-2); opacity: 0.7; }
 /* UX-059: the summary read 18px tall, under the 40px thumb floor (D117). The face keeps its
    own size — inflating it would fight the caveats panel's own scale — so the hit area is a
    `::before` inset instead, the same technique the kit uses for an icon-only button. */
@@ -338,3 +348,66 @@
   .shipping-file-card, .shipping-ship { padding: var(--bn-4); }
   .shipping-file-actions { grid-column: 1 / -1; }
 }
+
+/* A canceled order is not going: its row is recessed, as a folded lane head already is. Recessed, never faded. */
+.shipping-row-out,
+.shipping-row-out:hover { background: var(--bn-surface-2); box-shadow: inset 0 0 0 1px var(--bn-line-strong); transform: none; }
+.shipping-row-out .shipping-figure { background: var(--bn-surface); }
+
+/* The status pill shares the top line with the certain/inferred mark, so it adds no line. */
+.shipping-row-marks { display: inline-flex; align-items: center; gap: var(--bn-2); margin-left: auto; }
+.shipping-row-top { min-height: var(--bn-pill-h-sm); }
+
+/* What the file does with this order. The same place the pick location holds on a row that has one. */
+.shipping-left-out { display: inline-flex; align-items: center; gap: var(--bn-1-5); font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink); }
+.shipping-left-out .bn-icon { color: var(--bn-warn); }
+/* In the file name's baseline row it may not make the row taller. */
+.shipping-file-row .shipping-left-out { line-height: 1; }
+/* Where the card is too narrow for the count beside the file name, the count has a line of its own,
+   held while it is empty, so a cancel moves nothing. */
+.shipping-ship > .shipping-file-text { container-type: inline-size; container-name: shipping-file; }
+.shipping-left-room { display: contents; }
+@container shipping-file (max-width: 439px) {
+  .shipping-left-room { display: flex; flex: 0 0 100%; min-block-size: 1lh; font-size: var(--bn-fs-sm); line-height: 1.45; }
+}
+
+/* A count on an order that is not waiting on a pull: neither the accent (to do) nor the green (all done). */
+.shipping-pull-still { color: var(--bn-ink-3); }
+.shipping-row-foot > .shipping-pull { margin-left: auto; }
+/* One foot height, whatever it holds: a pick location, a left-out line or a count alone. */
+.shipping-row-foot { min-height: calc(var(--bn-6) + var(--bn-0-5)); }
+
+/* Two contents in one cell: the cell takes the larger, so a change of state resizes nothing. */
+.shipping-swap { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; justify-items: start; }
+.shipping-swap > * { grid-area: 1 / 1; }
+.shipping-swap > [data-ghost] { visibility: hidden; }
+.shipping-swap-btn { justify-items: stretch; }
+/* Each content is an icon and its word, spaced as `.bn-btn` spaces them. */
+.shipping-swap-btn > span { display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-2); }
+
+/* The export is gone: the file card says so with the warn edge the Needs a Look head already uses. */
+.shipping-file-card-gone { outline: 1.5px solid var(--bn-warn); outline-offset: -1.5px; }
+.shipping-file-icon-warn { background: var(--bn-warn-tint); color: var(--bn-warn); }
+
+/* A row across the whole card, under its presses, so its sentence moves none of them. */
+.shipping-card-foot { grid-column: 1 / -1; margin: 0; }
+/* A foot's room is held before its sentence arrives, in lines of the sentence's own type: four
+   for a refused replacement. An order canceled after a download holds what the longest form of its
+   sentence takes in the card's own width, asked of the foot because a phone and two cards abreast
+   are both narrow: two lines, three or four. */
+.shipping-card-foot { font-size: var(--bn-fs-sm); line-height: 1.45; }
+.shipping-refusal { min-block-size: 4lh; }
+.shipping-since { container-type: inline-size; container-name: shipping-since; }
+.shipping-since-room { min-block-size: 2lh; }
+@container shipping-since (max-width: 539px) {
+  .shipping-since-room { min-block-size: 3lh; }
+}
+@container shipping-since (max-width: 379px) {
+  .shipping-since-room { min-block-size: 4lh; }
+}
+
+/* Download is off on a device that is not the Mac: the reason is the line directly under the button. */
+.shipping-off-why { flex: 1 0 100%; margin: 0; }
+
+/* The kit's `Slot` holds these presses' room once the file is gone, and it stays a row. */
+.shipping-file-actions.bn-slot { display: flex; }

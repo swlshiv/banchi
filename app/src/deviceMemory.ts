@@ -582,3 +582,42 @@ export function forgetSectionPick(key: string): void {
     /* storage unavailable — nothing was held to begin with. */
   }
 }
+
+/* ------------------------------------------------------- the shipping files saved from here */
+
+/**
+ * WHICH ORDERS A SHIPPING FILE SAVED FROM THIS BROWSER HOLDS, each with when it was saved. A file
+ * on this computer's own disk is a fact about this machine (D27): another browser never saved it.
+ * The Shipping screen warns when one of these orders is canceled after the save. Order numbers and
+ * times only: no buyer, no card, no place.
+ */
+const SAVED_ORDERS_KEY = 'banchi.shipping.saved-orders'
+const SAVED_ORDERS_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+
+function savedOrderTimes(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(SAVED_ORDERS_KEY)
+    if (raw === null) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    return Object.fromEntries(Object.entries(parsed).filter((one): one is [string, number] => typeof one[1] === 'number'))
+  } catch {
+    return {}
+  }
+}
+
+export function storedSavedOrders(): ReadonlySet<string> {
+  return new Set(Object.keys(savedOrderTimes()))
+}
+
+/** Adds `orders` as saved now, and drops every entry older than 30 days. */
+export function rememberSavedOrders(orders: readonly string[], now: number = Date.now()): void {
+  const held = savedOrderTimes()
+  for (const order of orders) held[order] = now
+  const kept = Object.fromEntries(Object.entries(held).filter(([, at]) => now - at <= SAVED_ORDERS_KEEP_MS))
+  try {
+    localStorage.setItem(SAVED_ORDERS_KEY, JSON.stringify(kept))
+  } catch {
+    /* storage unavailable: the warning still holds for this tab */
+  }
+}
