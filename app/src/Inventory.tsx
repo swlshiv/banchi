@@ -1104,7 +1104,6 @@ function InventoryWalk({
           if (receiptsRef.current.includes(receipt)) await undoNow(receipt)
           else {
             /* Nothing is sent, so nothing reads the boxes again: a toast this press took down spoke for no read. */
-            SAYS_BOXES_UNREAD.onLost()
             if (sheetTook.current.has(receipt) || receiptsRef.current.some((held) => held.key === receipt.key)) {
               const body = receiptBody(receipt.place, `${receipt.name ?? 'This card'} has changed since that ${receipt.kind}.`)
               toast({ kind: 'refusal', tone: 'warn', title: 'This press undid nothing.', body })
