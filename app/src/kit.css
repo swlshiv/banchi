@@ -893,6 +893,7 @@ span.bn-slot { display: inline-block; }
   color: var(--bn-ink);
 }
 .bn-section-pick-item:hover { background: var(--bn-hover); }
+.bn-section-pick-item:disabled { opacity: var(--bn-disabled); }
 .bn-section-pick-item[aria-checked='true'] { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1px var(--bn-accent); }
 .bn-section-pick-main { display: flex; flex-direction: column; gap: var(--bn-0-5); flex: 1 1 auto; min-width: 0; }
 .bn-section-pick-num { font-size: var(--bn-fs-sm); font-weight: 700; }
@@ -1325,6 +1326,13 @@ span.bn-slot { display: inline-block; }
   margin-top: 0;
   box-shadow: var(--bn-shadow-3);
 }
+
+/* A NARROW COLUMN TAKES THE TWO-ROW FORM AT ANY WINDOW WIDTH (`.bn-narrow-column` on the column): in a 300px rail
+   one row leaves the sentence a word wide, under "What the server said". The rows are the ones below 1024 draws. */
+.bn-narrow-column .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto; }
+.bn-narrow-column .bn-notice-compact .bn-notice-text { grid-column: 2 / -1; min-height: 0; padding-block: 0; }
+.bn-narrow-column .bn-notice-compact .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
+.bn-narrow-column .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 2; }
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
@@ -1930,6 +1938,8 @@ img.bn-crop[data-cropped='true'] {
 .bn-set-group > .bn-label { display: flex; align-items: center; gap: var(--bn-2); }
 .bn-set-group-note { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-ink-3); }
 .bn-set-group-danger > .bn-label { color: var(--bn-danger); }
+/* A refusal scrolled into view stops clear of the sheet's foot: flush against it, a part of a pixel stays cut. */
+.bn-set-reveal { scroll-margin-block: var(--bn-2); }
 
 /* the census */
 .bn-set-census {
