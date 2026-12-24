@@ -144,6 +144,7 @@ from pipeline import selection as selection_mod  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import net  # noqa: E402
 from pipeline import worklist  # noqa: E402
+from pipeline import routing  # noqa: E402
 # ALIASED, BECAUSE `pricing` IS A LOCAL IN THIS MODULE. Two handlers bind the name to a
 # run's parsed `pricing.json`; importing the module under it would make which one you
 # got a matter of where in the function you were standing.
