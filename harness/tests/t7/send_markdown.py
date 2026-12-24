@@ -3409,6 +3409,10 @@ def check_bought_copies_not_offered(checks: Checks) -> None:
         checks.equal(sent, 2, f"bought, send (between): copies TCGplayer received ({refused})")
 
     _check_bought_ways_out(checks)
+    _check_bought_past_pending_send(checks)
+    _check_bought_stamp_kept(checks)
+    _check_bought_merged(checks)
+    _check_bought_empty_reason(checks)
 
     # THE PRICE CHANGE STILL GOES when the orders leave no copy to add.
     with _case(checks, "bought, send: a price change with every copy bought"), send_portal() as portal, synced_home():
@@ -3480,6 +3484,154 @@ def _check_bought_ways_out(checks: Checks) -> None:
         _open_order(ARTICUNO_SKU, 1, _WAY_ORDER, _ORDERED_BEFORE, _IN_TRANSIT)
         capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
         checks.equal(figures(), (2, 3, 0), "bought: a copy marked sold by hand is taken off once, neither held nor offered twice")
+
+
+def _emit_said(*run_dirs, flags=()) -> Tuple[int, str]:
+    """`banchi emit` over `run_dirs`: its exit code and what it printed."""
+    from cli import __main__ as entry
+
+    with quiet() as said:
+        code = entry.main(["emit", *[str(one.directory) for one in run_dirs], *flags])
+    return code, said.getvalue()
+
+
+def _pushed_at() -> Optional[str]:
+    return getattr(Store().read().inventory.listings[ARTICUNO_SKU], "pushed_at", None)
+
+
+def _set_pushed_at(moment: str) -> None:
+    with Store().write() as snapshot:
+        snapshot.inventory.listing(ARTICUNO_SKU).pushed_at = moment
+
+
+def _offered() -> int:
+    """The Articuno copies the worklist offers. A run with nothing left to send draws no row."""
+    rows = pipeline_routes.do_pipeline_worklist([])["skus"]
+    return sum(row["add_to_quantity"] for row in rows if row["sku"] == ARTICUNO_SKU)
+
+
+def _check_bought_past_pending_send(checks: Checks) -> None:
+    """Copies sent and not yet seen live stay counted out past orders older than the send. Only an
+    order placed since the send can have bought one of them."""
+    for label, flags in (("with --cap", ("--cap", "4")), ("without --cap", ())):
+        with _case(checks, f"bought, a send not yet seen live, {label}"), synced_home():
+            run_dir, _ = seam_run(checks, _articuno_cards(range(1, 9)), live={ARTICUNO_SKU: 0})
+            _emit_said(run_dir, flags=("--cap", "4"))
+            checks.equal(_pushed_count(ARTICUNO_SKU), 4, f"control: ({label}) four copies are sent")
+            checks.equal(_offered(), 4, f"control: ({label}) the other four are offered")
+            for number in range(1, 5):
+                _open_order(ARTICUNO_SKU, 1, f"O-OLD-{number}", _ORDERED_BEFORE, "Shipped - Delivered")
+            checks.equal(_offered(), 0, f"SENT COPIES STAY OUT ({label}): the worklist offers none of the bought four")
+            _, said = _emit_said(run_dir, flags=flags)
+            checks.equal(
+                _pushed_count(ARTICUNO_SKU), 4,
+                f"SENT COPIES STAY OUT ({label}): older orders add nothing to the next file\n{said}",
+            )
+
+    with _case(checks, "bought: an order placed since the send"), synced_home():
+        run_dir, _ = seam_run(checks, _articuno_cards(range(1, 9)), live={ARTICUNO_SKU: 0})
+        _emit_said(run_dir, flags=("--cap", "4"))
+        # Placed at the send itself, and TCGplayer is then read at 3 of the 4: one sold.
+        _open_order(ARTICUNO_SKU, 1, "O-SINCE", _pushed_at() or clock.iso(datetime.now(timezone.utc)))
+        with Store().write() as snapshot:
+            snapshot.inventory.listing(ARTICUNO_SKU).set(master.LIVE, 3)
+        row = _bought_row()
+        checks.equal(
+            (row["add_to_quantity"], row.get("bought", 0)), (4, 1),
+            "AN ORDER PLACED SINCE THE SEND IS TAKEN OFF ONCE: not from the copies out and again as bought",
+        )
+
+
+def _check_bought_stamp_kept(checks: Checks) -> None:
+    """Putting a claim back is not a send: a release undo and Rehold leave `pushed_at` as it was, so
+    an order placed since the send still counts as placed since it."""
+    sent, since = "2021-01-01T00:00:00+00:00", "2022-01-01T00:00:00+00:00"
+
+    with _case(checks, "bought: a release undo keeps the send stamp"), synced_home():
+        run_dir, _ = seam_run(checks, _articuno_cards(range(1, 9)), live={ARTICUNO_SKU: 0})
+        _emit_said(run_dir, flags=("--cap", "4"))
+        _set_pushed_at(sent)
+        _open_order(ARTICUNO_SKU, 1, "O-SINCE", since)
+        before = _bought_row()["add_to_quantity"]
+        with Store().write() as snapshot:
+            released = snapshot.inventory.listing(ARTICUNO_SKU).release(1)
+            capture_server._give_back_listing(snapshot.inventory, ARTICUNO_SKU, None, released)
+        checks.equal(_pushed_count(ARTICUNO_SKU), 4, "control: the undo puts the released copy back")
+        checks.equal(_pushed_at(), sent, "A RELEASE UNDO LEAVES THE SEND STAMP as it was")
+        checks.equal(_bought_row()["add_to_quantity"], before, "A RELEASE UNDO gives the same copies to send")
+
+    with _case(checks, "bought: Rehold keeps the send stamp"), send_portal() as portal, synced_home():
+        _held_sku_fixture(checks, portal)
+        _set_pushed_at(sent)
+        unhold = send_routes.do_unhold(ARTICUNO_SKU, {"confirm": True})
+        send_routes.do_rehold(
+            ARTICUNO_SKU, {"confirm": True, "copies": unhold["unheld"], "pushed": unhold["pushed"]}
+        )
+        checks.equal(_held(ARTICUNO_SKU), 1, "control: Rehold holds the copy again")
+        checks.equal(_pushed_at(), sent, "REHOLD LEAVES THE SEND STAMP as it was")
+
+
+def _two_box_runs(checks: Checks):
+    """Two runs that each hold two Articuno copies, in boxes 3 and 4."""
+    return [
+        seam_run(checks, [(box, index, "Articuno", "161", None) for index in (1, 2)], live={ARTICUNO_SKU: 0})[0]
+        for box in (3, 4)
+    ]
+
+
+def _check_bought_merged(checks: Checks) -> None:
+    """The send of several runs takes the bought copies off too."""
+    for label, ordered, wanted in (("control: no order", 0, 4), ("one copy bought", 1, 3)):
+        with _case(checks, f"bought, merged send: {label}"), synced_home():
+            run_dirs = _two_box_runs(checks)
+            if ordered:
+                _open_order(ARTICUNO_SKU, ordered, "O-MERGED", _ORDERED_BEFORE)
+            _, said = _emit_said(*run_dirs)
+            checks.equal(
+                _pushed_count(ARTICUNO_SKU), wanted,
+                f"TWO RUNS HOLD ONE CARD ({label}): copies in the one file\n{said}",
+            )
+
+
+def _check_bought_empty_reason(checks: Checks) -> None:
+    """A send left empty because orders bought the copies says so, on the command line and at the
+    press. TCGplayer holds none of these copies and nothing is held back."""
+    line = "orders have bought the copies that could be sent of 1 card"
+    sentence = "Orders have bought the copies that could be sent of 1 card ("
+    for label, runs_of in (("one run", 1), ("two runs", 2)):
+        with _case(checks, f"bought, empty emit: {label}"), synced_home():
+            if runs_of == 1:
+                run_dirs = [_bought_run(checks, 0)]
+            else:
+                run_dirs = _two_box_runs(checks)
+            _open_order(ARTICUNO_SKU, 4, "O-ALL", _ORDERED_BEFORE)
+            code, said = _emit_said(*run_dirs)
+            checks.ok(code == 1 and line in said, f"AN EMPTY EMIT SAYS ORDERS BOUGHT THE COPIES ({label})", said)
+
+    cards = _articuno_cards(range(1, 5))
+    rows = (
+        ("only bought cards", cards, None, "nothing_to_send"),
+        ("a bought card and an unpriced card", cards + [(3, 5, "Dunsparce", "120", "normal")],
+         {DUNSPARCE_SKU: ""}, "needs_price"),
+    )
+    for label, held, market, code in rows:
+        with _case(checks, f"bought, empty press: {label}"), send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, held, live={ARTICUNO_SKU: 0}, market=market)
+            _open_order(ARTICUNO_SKU, 4, "O-ALL", _ORDERED_BEFORE)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+            _, refused = attempt(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+            said = str(refused)
+            empty = (getattr(refused, "data", None) or {}).get("empty") or {}
+            checks.equal(getattr(refused, "code", None), code, f"AN EMPTY PRESS ({label}): the code")
+            checks.ok(sentence in said, f"AN EMPTY PRESS ({label}): says orders bought the copies", said)
+            checks.ok(
+                "already at TCGplayer" not in said and "Every card on this list needs a price" not in said,
+                f"AN EMPTY PRESS ({label}): states no false reason", said,
+            )
+            checks.equal(
+                (empty.get("bought"), len(empty.get("bought_names") or [])), (1, 1),
+                f"AN EMPTY PRESS ({label}): the figures the title is worded from",
+            )
 
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:

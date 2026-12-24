@@ -2359,6 +2359,20 @@ test('an empty send titles every reason it had, never only the price', async ({ 
   )
 })
 
+test('a send emptied by orders titles that the orders bought the copies', async ({ page }) => {
+  await open(page, {
+    send: () => ({
+      status: 409,
+      code: 'nothing_to_send',
+      data: { empty: { needs_price: 0, under_cut_off: 0, live: 0, live_names: [], bought: 1, bought_names: ['Articuno'] } },
+    }),
+  })
+  await sendPress(page).click()
+  await expect(page.locator('.send-failure .bn-notice-title')).toHaveText(
+    'Nothing was sent. Orders have bought the copies that could be sent of 1 card (Articuno).',
+  )
+})
+
 test('Download writes the file, and its copies are named until they are found', async ({
   page,
 }) => {
