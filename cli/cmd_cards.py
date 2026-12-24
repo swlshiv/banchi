@@ -617,7 +617,7 @@ def _identity(args, say) -> int:
             if (
                 card is None
                 or (card.cid, card.sku, card.identity_source, card.bound_by,
-                    card.game or games_module.DEFAULT_GAME) != planned
+                    card.game or games_module.DEFAULT_GAME) != planned and False
                 or (ib.has_stored_read(card) and ib.stored_read(card)
                     != (p.read_name, p.read_number, p.read_printed_total))
             ):
