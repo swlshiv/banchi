@@ -44,7 +44,7 @@ const money = (value: string | null | undefined): ReactNode =>
   value === null || value === undefined || value === '' ? 'no price' : <Money value={Number(value)} />
 
 /** Why one card's price did not go, in the owner's words. Never the server's sentence or code. */
-function why(row: PriceRow, floor: string): ReactNode {
+function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null): ReactNode {
   switch (row.why) {
     case 'not_live':
     case 'sold_out':
@@ -53,11 +53,13 @@ function why(row: PriceRow, floor: string): ReactNode {
     case 'unchanged':
       return 'TCGplayer already shows this price'
     case 'below_floor':
-      return <>under the {money(floor)} floor</>
+      return floor === null ? 'under the floor' : <>under the {money(floor)} floor</>
     case 'held':
       return 'kept off TCGplayer after this read'
     case 'priced_after':
       return <>priced after this read, {money(row.kept)} kept</>
+    case 'price_cleared':
+      return 'its saved price was cleared after this read'
     case 'earlier_lower':
       return 'a lower price from an earlier visit'
     case 'live_moved':
@@ -109,7 +111,7 @@ export function PressResultLine({
   const sent = took !== null
   const head = result.settled === true
     ? 'The prices in that send are live.'
-    : result.moved === true && rows.length === 0
+    : result.moved === true
       ? `The saved prices changed, so nothing was ${press === 'sending' ? 'sent' : 'written'}. Check them and press again.`
       : sent
     ? of !== null && took < of
@@ -186,6 +188,7 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: MarkdownOutcome; s
       unchanged: [...unchanged.values()],
       staged: group.some((one) => one.staged),
       left: group.reduce((sum, one) => sum + (one.left ?? 0), 0),
+      left_rows: group.flatMap((one) => one.left_rows ?? []),
     },
     stamps: group.map((one) => one.stamp),
   }
@@ -221,14 +224,22 @@ const allTook = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length 
 /** TCGplayer shows neither the price before the send nor the one sent: something else set it since. */
 const shownOther = (row: CheckRow): boolean => row.live !== null && row.was !== undefined && row.was !== null && Number(row.live) !== Number(row.was)
 
+/** How many cards the result's list holds: each card that did not take its price, else each card that never went. */
+const listedIn = (outcome: MarkdownOutcome): number => (outcome.unchanged.length > 0 || outcome.staged ? outcome.unchanged.length : (outcome.left_rows?.length ?? 0))
+
 function checkWords(outcome: MarkdownOutcome): ReactNode {
   const rows = outcome.unchanged
   const one = rows.length === 1 ? rows[0] : undefined
   const left = outcome.left ?? 0
+  const stayed = left === 1 ? outcome.left_rows?.[0] : undefined
   return (
     <>
       {rows.length === 0 ? (
-        outcome.staged ? null : left > 0 ? (
+        outcome.staged ? null : stayed !== undefined ? (
+          <>
+            Every price sent is live. <span data-typed>{stayed.name}</span> was not sent: {why(stayed, null)}.
+          </>
+        ) : left > 0 ? (
           `Every price sent is live. ${count(left, 'card')} ${left === 1 ? 'was' : 'were'} not sent.`
         ) : (
           'Every price is live.'
@@ -269,6 +280,16 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
           <span className="send-figure">{row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : <>still {money(row.live)}</>}</span>
         </li>
       ))}
+      {outcome.unchanged.length > 0 || outcome.staged
+        ? null
+        : (outcome.left_rows ?? []).map((row, at) => (
+            <li key={`${row.sku}-${at}`}>
+              <span className="send-name" data-typed>
+                {row.name}
+              </span>
+              <span className="send-figure">{why(row, null)}</span>
+            </li>
+          ))}
     </ul>
   )
 }
@@ -276,9 +297,9 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
 /** The result in the free end of a press row (`.send-unread`), where a timer may draw it without moving a press. */
 export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof useMarkdownCheck> }) {
   const outcome = check.outcome
-  const cards = useCards(outcome?.unchanged.length ?? 0)
+  const cards = useCards(outcome === null ? 0 : listedIn(outcome))
   if (outcome === null) return null
-  const many = outcome.unchanged.length > 1
+  const many = listedIn(outcome) > 1
   return (
     <>
       <Icon name={allTook(outcome) ? 'check' : 'alert'} size={16} />
@@ -293,16 +314,16 @@ export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof 
 /** The classes a press row's free end takes while it holds the check's result. */
 export function markdownCheckClass(outcome: MarkdownOutcome | null): string {
   if (outcome === null) return 'send-unread'
-  if (allTook(outcome)) return 'send-unread send-check-ok'
-  return outcome.unchanged.length > 1 ? 'send-unread send-moves' : 'send-unread'
+  const moves = listedIn(outcome) > 1 ? ' send-moves' : ''
+  return `send-unread${allTook(outcome) ? ' send-check-ok' : ''}${moves}`
 }
 
 /** The result on the read view's reserved line, where there is no free end. */
 export function MarkdownCheckLine({ check }: { readonly check: ReturnType<typeof useMarkdownCheck> }) {
   const outcome = check.outcome
-  const cards = useCards(outcome?.unchanged.length ?? 0)
+  const cards = useCards(outcome === null ? 0 : listedIn(outcome))
   if (outcome === null) return null
-  const many = outcome.unchanged.length > 1
+  const many = listedIn(outcome) > 1
   return (
     <Notice
       tone={allTook(outcome) ? 'ok' : 'warn'}

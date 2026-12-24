@@ -3313,7 +3313,8 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
     again since is not named: a result left with no card and no Staged upload is not listed."""
     out = []
     for stamp in pipeline_routes._stamps():
-        record = pipeline_routes._read_push(pipeline_routes._markdowns_dir() / stamp) or {}
+        directory = pipeline_routes._markdowns_dir() / stamp
+        record = pipeline_routes._read_push(directory) or {}
         outcome = record.get("outcome")
         if not outcome or outcome.get("dismissed_at"):
             continue
@@ -3328,7 +3329,15 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
             if not current and not outcome.get("staged"):
                 continue
             unchanged = current
-        out.append(dict(outcome, stamp=stamp, unchanged=unchanged, left=len(record.get("left") or [])))
+        # EVERY CARD OF THE PRESS THAT NEVER WENT: the rows the file refused, then the rows the send left out.
+        try:
+            refused = list(files.read_json(directory / cmd_reprice.REFUSED, []) or [])
+        except files.StoreError:
+            # A DAMAGED LIST NAMES NOTHING, and never takes the status read with it.
+            refused = []
+        stayed = refused + list(record.get("left") or [])
+        named = [{"sku": row.get("sku"), "name": row.get("name") or row.get("sku"), "why": row.get("why")} for row in stayed]
+        out.append(dict(outcome, stamp=stamp, unchanged=unchanged, left=len(stayed), left_rows=named))
     return sorted(out, key=lambda row: str(row.get("at")), reverse=True)
 
 
@@ -3652,7 +3661,8 @@ def _master_take_off(box: int, index: int, card) -> dict:
         price = None
     if row is None or not price:
         raise PipelineRefusal(
-            HTTPStatus.BAD_GATEWAY,
+            # A REFUSAL, NEVER A 5xx: nothing was sent, and the screen reads a 5xx as maybe gone.
+            HTTPStatus.CONFLICT,
             "take_off_no_price",
             "TCGplayer shows no price for this card, so a take-off row cannot keep it. Nothing was sent.",
         )

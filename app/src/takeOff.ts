@@ -1,4 +1,5 @@
-import { describeFailure, failureGotNoAnswer, masterTakeOff, type Failure } from './server'
+import { sendGotNoAnswer } from './liveCheck'
+import { describeFailure, masterTakeOff, type Failure } from './server'
 import type { CardAim, MasterTakeOff } from './types'
 
 /* THE MASTER-SET TAKE-OFF'S ONE VOCABULARY (`docs/specs/master-set.md`, section 5), read by the
@@ -44,7 +45,8 @@ function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutc
 export function refused(failure: Failure): TakeOffOutcome {
   if (failure.code === 'take_off_outstanding') return { view: 'onway', taken: 0, checkAfter: null, failure }
   if (failure.code === 'take_off_no_session') return { view: 'nosession', taken: 0, checkAfter: null, failure }
-  if (failureGotNoAnswer(failure)) return { view: 'unconfirmed', taken: 0, checkAfter: null, failure }
+  /* A take-off goes by the send's own route out, so the send's reading of "no answer" is its reading too. */
+  if (sendGotNoAnswer(failure)) return { view: 'unconfirmed', taken: 0, checkAfter: null, failure }
   return { view: 'failed', taken: 0, checkAfter: null, failure }
 }
 

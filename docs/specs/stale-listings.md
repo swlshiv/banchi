@@ -725,7 +725,7 @@ lowest first, then the default order.
 | routes | `GET` and `POST /pipeline/markdowns`. `POST /pipeline/markdowns/<stamp>/apply` takes a `worklist` upload or `edits`, and an optional `revision`. Also `.../push`, `.../rollback`, `.../publish`, `.../send`, `.../dismiss` (the owner has read what the check after the wait found), `GET .../file`, and D103's `GET .../table`, `GET .../history?sku=` and `GET .../trends?sku=`. |
 | refresh (7b) | `pipeline_routes.do_prices_refresh`, `POST` and `GET /pipeline/prices/refresh`, `GET /pipeline/price-facts?sku=`, `pipeline/readings.py`, `pipeline/pricerefresh.py`, `scripts/price-refresh-daily.py` |
 | lens | `app/src/pricingSource.ts`, the source seam and the adapter. The screen is `app/src/Pricing.tsx`, opened at `#/pricing?markdown=<stamp>`. |
-| output | `inventory/markdowns/<stamp>/`: `worklist.csv`, `report.txt`, `manifest.json`, `survey.json`, then `import.csv` and `receipt.txt` |
+| output | `inventory/markdowns/<stamp>/`: `worklist.csv`, `report.txt`, `manifest.json`, `survey.json`, then `import.csv`, `receipt.txt` and `refused.json` (the rows that file refused) |
 | answers | `inventory/prices.json`, through `pipeline/corpus.py` |
 | harness | `check_markdown` and `check_markdown_lens` in `harness/tests/t7/send_markdown.py`, and the markdown arms of `check_history_route` and `check_corpus_revision` |
 | screen tests | `app/tests/pricing-markdown.spec.ts`, run by `make design-check` |

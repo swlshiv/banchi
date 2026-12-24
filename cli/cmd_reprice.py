@@ -60,6 +60,8 @@ MANIFEST = "manifest.json"
 SURVEY = "survey.json"
 REPORT = "report.txt"
 RECEIPT = "receipt.txt"
+#: The rows the apply that wrote `IMPORT` refused, so a later look still names each card that never went.
+REFUSED = "refused.json"
 #: The push receipt beside `import.csv`. Read here to close a read whose prices are live or held.
 PUSH_RECORD = "push.json"
 
@@ -1199,6 +1201,7 @@ def _apply_rows(args, say, report: dict) -> int:
         for edit in application.edits
     ]
     (path.parent / RECEIPT).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    files.write_json(path.parent / REFUSED, report["refused"])
 
     say("")
     say(f"wrote            {target}")
