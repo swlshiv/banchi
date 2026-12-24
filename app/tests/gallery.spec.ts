@@ -2,10 +2,9 @@
 // Governs: D24, D68, D41, D313, D119, D269, D272
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { addAxe, runAxe } from './axe'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, dismissToasts, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
-import { dismissToasts, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './toastsOverDialog'
 
 /* THE ROW SHAPES `#/gallery` DRAWS THAT NOTHING ELSE IN THIS APP EVER DRAWS.
  *

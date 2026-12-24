@@ -3,13 +3,12 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry, ResolvedOrder } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
 import { heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
 import { phoneOff, setViewport } from './phoneSwitch'
-import { dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './toastsOverDialog'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 
 /* THE OWNER'S ONE VIEW OF STORED CARDS, asserted where nothing else can reach it.

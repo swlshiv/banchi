@@ -3,13 +3,12 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore } from './shell'
+import { sealEveryTest, settleAnimations, stubStore, canBeScrolledClear, dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, cropPreviewPayload, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { setViewport } from './phoneSwitch'
-import { canBeScrolledClear, dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './toastsOverDialog'
 
 /* THE REVIEW QUEUE, ASSERTED — AND UNTIL THIS FILE EXISTED, NOTHING ASSERTED IT AT ALL.
  *
