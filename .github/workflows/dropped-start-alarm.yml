@@ -28,7 +28,7 @@ concurrency:
 # download step. Nothing in that step runs.
 defaults:
   run:
-    shell: python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
 jobs:
   alarm:
