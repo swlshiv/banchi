@@ -593,15 +593,29 @@ def check_free_match_against_claim_goes_to_review(checks: Checks) -> None:
         checks.ok(left(paid)[0] is not None and left(paid)[1] == [], "control: a paid read whose own name agrees still releases the claim")
 
     with isolated_home():
-        bound = _shoot(ARTICUNO)
+        bound = _shoot(ARTICUNO, rarity_claim=["Common"])
         export = _seed_export()
         _sweep(_results((bound,), {bound: ARTICUNO}))
-        sku = left(bound)[0]
         box, index = map(int, bound.split("/"))
-        capture_server.do_put_card(box, index, {"rarity_claim": ["Common"], "cid": engine_sweep.cid_at(box, index)})
+        capture_server.do_review_answer(
+            box, index, {"sku": ARTICUNO_SKU, "condition": "Near Mint Holofoil", "cid": engine_sweep.cid_at(box, index)})
         _join([bound], export)
-        checks.ok(sku is not None and left(bound) == (sku, []), "3. a card already bound keeps its product and is not asked about again",
-                  f"was {sku!r}, now {left(bound)!r}")
+        checks.equal(left(bound), (ARTICUNO_SKU, []),
+                     "3. a card whose product a person gave keeps it, and a later join does not ask about it again")
+        capture_server.do_put_card(box, index, {"rarity_claim": ["Uncommon"], "cid": engine_sweep.cid_at(box, index)})
+        _join([bound], export)
+        checks.equal(left(bound), (ARTICUNO_SKU, []), "3. nor after its claim is corrected to another one that contradicts the match")
+
+    with isolated_home():
+        matched = _shoot(ARTICUNO)
+        export = _seed_export()
+        _sweep(_results((matched,), {matched: ARTICUNO}))
+        checks.equal(left(matched), (ARTICUNO_SKU, []), "(precondition) with no claim the free match binds the card")
+        box, index = map(int, matched.split("/"))
+        capture_server.do_put_card(box, index, {"rarity_claim": ["Common"], "cid": engine_sweep.cid_at(box, index)})
+        _join([matched], export)
+        checks.equal(left(matched), (None, [(matched, mismatch)]),
+                     "4. a match that only a join gave is asked about once a claim is corrected against it")
 
 
 def check_game_price_list_with_no_run(checks: Checks) -> None:
