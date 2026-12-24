@@ -2513,7 +2513,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         })
       } catch (err) {
         if (!live.current) return
-        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label)), from: 'add', panel: 'reconcile' })
+        setFailure({ ...listFailure(err, () => unconfirmedStandDown(countOf(candidates, 'old order'), label)), from: 'add' })
       } finally {
         if (live.current) setBusy(null)
       }
