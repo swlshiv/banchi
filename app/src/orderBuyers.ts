@@ -256,11 +256,49 @@ export function copiesOwedOf(order: OrderRow): number {
   return order.progress.reduce((sum, line) => (line.closed_at == null ? sum + Math.max(0, line.wanted - line.recorded) : sum), 0)
 }
 
+/** What the ledger has recorded against an order. `done` only when every line has its copies, a
+ *  stood-down line included, and no line counts more than it wanted, so an over-filled line never
+ *  hides a short one. Only an order with no progress rows is read off its totals. */
+export function pulledOf(order: OrderRow): { done: boolean; pulled: number; wanted: number } {
+  const lines: readonly { readonly wanted: number; readonly recorded: number }[] = order.progress.length === 0 ? [order] : order.progress
+  return {
+    done: lines.every((line) => line.recorded >= line.wanted),
+    pulled: lines.reduce((sum, line) => sum + Math.min(line.recorded, line.wanted), 0),
+    wanted: lines.reduce((sum, line) => sum + line.wanted, 0),
+  }
+}
+
 /** THE ONE RULE FOR WHAT IS OWED (D63): the copies the OPEN orders still owe. A shipped order with
  *  unrecorded copies stays walkable and is never counted. The headline, a buyer's figures and Home
  *  all read this. */
 export function openCopiesOwed(orders: readonly OrderRow[]): number {
   return orders.reduce((sum, order) => (order.open ? sum + copiesOwedOf(order) : sum), 0)
+}
+
+/** The lines of an order whose copies are not going out: every line where the feed canceled the order or it was stood
+ *  down whole (`order_not_shipping`), else none. A line closed `not_shipping` on its own stops only what it still owes,
+ *  so the copies pulled for it still ship. */
+export function unshippingLines(order: OrderRow): OrderRow['progress'] {
+  const whole = isCanceled(order.status) || order.progress.some((line) => line.closed_reason === 'order_not_shipping')
+  return whole ? order.progress : []
+}
+
+/** The recorded copies that are not going out, by how each was recorded: `sold` is a card pulled and marked sold,
+ *  `byHand` a copy closed with no card behind it. */
+export function heldBackCopiesOf(order: OrderRow): { readonly sold: number; readonly byHand: number } {
+  const lines = unshippingLines(order)
+  const byHand = lines.reduce((sum, line) => sum + line.by_hand, 0)
+  const recorded = isCanceled(order.status) ? order.recorded : lines.reduce((sum, line) => sum + line.recorded, 0)
+  return { sold: recorded - byHand, byHand }
+}
+
+/** THE ONE RULE FOR WHAT WAS SOLD: the recorded copies that are going out. The rest (`heldBackCopiesOf`) are never a
+ *  sale to ship, and are said apart. */
+export function soldCopiesOf(orders: readonly OrderRow[]): number {
+  return orders.reduce((sum, order) => {
+    const held = heldBackCopiesOf(order)
+    return sum + order.recorded - held.sold - held.byHand
+  }, 0)
 }
 
 /** A buyer's orders that still own a walkable body: what the walk is over. */

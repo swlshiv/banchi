@@ -45,7 +45,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Fulfillment.css` — The generous `24`-`64` end of the one system, two densities.
   - Decisions: `D275`, `D218`, `D212`, `D93`, `D97`, `D10`, `D313`, `D5`, `D329`, `D50`
 - `app/src/Fulfillment.tsx` — The Fulfiller's whole product: cards to pull in box-walk order, a photo confirm before each pull, and a one-tap mark-sold with an undo window.
-  - Decisions: `D5`, `D212`, `D93`, `D83`, `D24`, `D193`, `D218`, `D172`, `D28`, `D57`, `D294`, `D94`, `D6`, `D192`, `D31`, `D196`, `D259`, `D275`, `D7`, `D10`, `D13`, `D21`, `D26`, `D32`, `D69`, `D125`, `D73`, `D329`, `D313`
+  - Decisions: `D5`, `D212`, `D93`, `D83`, `D24`, `D193`, `D218`, `D172`, `D28`, `D57`, `D294`, `D94`, `D6`, `D192`, `D31`, `D196`, `D259`, `D275`, `D7`, `D10`, `D13`, `D21`, `D26`, `D32`, `D69`, `D125`, `D73`, `D329`, `D313`, `D27`
 - `app/src/Gallery.css` — The kit page's own layout — the specimen grid and its labels.
   - Decisions: `D119`, `D272`, `D117`, `D5`, `D94`, `D313`
 - `app/src/Gallery.tsx` — The kit on one page: every primitive, every button variant and size, and the whole icon set, so the tokens are looked at.
@@ -79,7 +79,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Orders.tsx` — The orders hub: one screen with two stages, drawn on the orders route with the pull stage selected.
   - Decisions: `D69`, `D274`, `D10`, `D58`, `D13`, `D27`, `D91`, `D193`, `D24`, `D296`, `D313`, `D171`, `D113`, `D218`, `D196`, `D203`, `D271`, `D304`, `D212`, `D123`, `D285`, `D132`, `D181`, `D270`, `D93`, `D97`, `D51`, `D259`, `D7`, `D28`, `D36`, `D39`, `D57`, `D61`, `D63`, `D103`, `D192`, `D195`, `D220`, `D221`, `D277`, `D284`, `D037`, `D73`
 - `app/src/OrdersHubStore.ts` — THE HUB'S MEMORY ACROSS A STAGE SWITCH.
-  - Decisions: `D28`, `D57`, `D73`, `D97`, `D27`, `D61`, `D63`, `D69`, `D94`
+  - Decisions: `D28`, `D57`, `D73`, `D97`, `D27`, `D61`, `D63`, `D69`, `D94`, `D313`
 - `app/src/OrdersMissing.tsx` — The walked orders' cards that no box holds, one row per order line with its stock picture, count and reason: the rows, the line-title parse and the region that draws them.
   - Decisions: `D301`, `D313`
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
@@ -309,7 +309,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D81`, `D131`, `D84`, `D144`, `D13`, `D19`
 - `app/src/orderBuyers.ts` — GROUPS `GET /orders`' flat rows BY PERSON, pure and no wire call of its own (`D193`).
   - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`
-- `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`).
+- `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`). It reads a paste in this repo's field names or TCGplayer's.
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.
   - Decisions: `D9`, `D16`, `D22`, `D63`, `D69`, `D113`

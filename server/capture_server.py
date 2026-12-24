@@ -1124,10 +1124,10 @@ ORDER_NAME_FIELDS = ("source", "number", "buyer", "ship_to")
 # batching a hand-typed list past it is sending something this route was not built for.
 ORDER_NAMES_LIMIT = 2000
 
-# What `POST /inventory/copies` accepts: a list of SKU strings, and nothing beside them —
-# a caller sending a shape this route does not read is refused by name rather than having
-# the extra field silently ignored.
-INVENTORY_COPIES_FIELDS = ("skus",)
+# What `POST /inventory/copies` accepts: a list of SKU strings, the capture ids of sold copies
+# to answer too, and nothing beside them — a caller sending a shape this route does not read is
+# refused by name rather than having the extra field silently ignored.
+INVENTORY_COPIES_FIELDS = ("skus", "captures")
 
 # THE CEILING ON ONE COPIES PRESS. `Orders.tsx` sends every SKU across every open order's
 # lines, which on the owner's real store is well under a hundred; 5000 is headroom over
@@ -1530,6 +1530,23 @@ def photo_for(inventory: "master.Inventory", card) -> Optional[Path]:
     )
 
 
+def own_photo_for(inventory: "master.Inventory", card) -> Optional[Path]:
+    """The photograph a delete of this card may unlink (`photos.find_own`)."""
+    return photos.find_own(
+        card.cid, card.box, card.index, relocated=_relocated(inventory)
+    )
+
+
+def _own_files(inventory: "master.Inventory", card) -> Tuple[Optional[Path], Optional[Path]]:
+    """(photo, claims file) a delete of this card may unlink. A claims file at a box-and-number
+    address is the card's only beside the card's own photograph."""
+    photo = own_photo_for(inventory, card)
+    claims = photos.find_sidecar(card.cid, relocated=True)
+    if claims is None and photo is not None and sidecar_path(photo).is_file():
+        claims = sidecar_path(photo)
+    return photo, claims
+
+
 def photo_at(inventory: "master.Inventory", box, index) -> Optional[Path]:
     """The photograph of whatever card is at this position now, or None.
 
@@ -1540,6 +1557,22 @@ def photo_at(inventory: "master.Inventory", box, index) -> Optional[Path]:
     """
     card = inventory.cards.get(master.position_key(box, index))
     return None if card is None else photo_for(inventory, card)
+
+
+def _refuse_unmoved_photos(inventory: "master.Inventory") -> None:
+    """Refuse to change a card's number while a photograph is still filed under one.
+
+    An unmoved photograph is found by box and card number, so a card that changes either
+    loses its own and shows, or deletes, another card's.
+    """
+    if not _relocated(inventory) and photos.first_at_legacy_address() is not None:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "photos_not_moved",
+            "Some photographs are still filed by box and card number, so removing or moving "
+            "a card would give cards the wrong photograph. Run banchi cards photos --write in "
+            "Terminal and follow what it says, then try again. Nothing was changed.",
+        )
 
 
 def photo_target(card) -> Path:
@@ -3407,8 +3440,8 @@ def do_status() -> dict:
                 "some photographs are still at the legacy (box, index) address rather than "
                 "at the card's own name. `./banchi cards photos` counts them and `--write` "
                 "moves them — it is resumable, and every file is checked against a digest "
-                "before its old copy is removed. That address is still read until it is "
-                "finished, so nothing is broken meanwhile."
+                "before its old copy is removed. That address is still read until the move "
+                "is finished, but a card cannot be removed or moved until then."
             )
 
     # A corrupt record must not take down the health endpoint — that is the one route you
@@ -3849,24 +3882,22 @@ def do_inventory_recent(limit: int) -> dict:
     handful of candidates that survive the filter below, rather than inventing a smaller
     shape for one screen.
 
-    OVER-FETCHES 3x (OR AT LEAST 12 OVER) `limit`, because a captured-but-unidentified or
-    photo-less card is skipped by the screen — `deckFromCards`'s own filter, re-stated here
-    so a stale, unidentified capture never displaces a real card from the hero. `cid`/`name`/
-    `photo` absence is exactly what `Inventory.newest_captured`'s docstring names as the
-    reason to over-fetch.
+    READS NEWEST FIRST UNTIL `limit` CARDS PASS, however many captures wait for their read in
+    front of them. A departed, unidentified or photo-less card is skipped by the screen,
+    `deckFromCards`'s own filter, re-stated here so it never displaces a real card from the
+    hero. State and name are columns, so only an on-hand, named card is loaded.
     """
     snapshot = Store().read()
     inventory = snapshot.inventory
-    candidates = inventory.newest_captured(max(limit * 3, limit + 12))
     places = _Places(inventory)
     cards: dict = {}
-    for key, _box, _index, _cid in candidates:
+    for key, state, name in inventory.newest_captured():
         if len(cards) >= limit:
             break
-        card = inventory.cards.get(key)
-        if card is None or card.state in master.TERMINAL_STATES:
+        if state in master.TERMINAL_STATES or not name:
             continue
-        if not card.name or card.photo is None:
+        card = inventory.cards.get(key)
+        if card is None or card.photo is None:
             continue
         cards[key] = _decorate_card(asdict(card), places)  # no listing facts: read budget
     return {"cards": cards}
@@ -3907,20 +3938,24 @@ def do_inventory_copies(
 
     WHY THIS IS SAFE WHERE THAT IS NOT: the scan below is store-wide and unfiltered by box —
     it is `cli/resolve.py:_cards_by_sku`'s own one-pass shape, `Rows.select()` over
-    `("sku", "state", "box", "idx")` — the four columns this route actually reads, narrower
-    than `_cards_by_sku`'s own six because this route needs no timestamp or run name — which
+    `("sku", "state", "box", "idx", "capture_id")` — the five columns this route actually reads,
+    narrower than `_cards_by_sku`'s own six because this route needs no timestamp or run name — which
     builds no `Card` object and writes nothing into `_loaded` — and the box SET handed to `_Places.for_keys` is DERIVED
     from what that scan actually found, never guessed at from the request. Nothing here is
     scoped by an assumption about which boxes matter; the store decides that, in one pass,
     before a single box is named.
 
-    THE SECOND PASS BUILDS A `Card` OBJECT ONLY FOR A MATCHED, ON-HAND ROW — proportional to
+    THE SECOND PASS BUILDS A `Card` OBJECT ONLY FOR A MATCHED ROW — proportional to
     the answer's size and not the store's, the same asymmetry `_pick_row` already relies on
     for a resolver's picks.
 
     NOT-GONE, THE SAME PREDICATE `indexStore`'s `GONE` SET NAMES: a card whose state is
     `sold`, `retired` or `moved` is excluded here rather than left for the client to filter,
     so a caller of this route never has to know that vocabulary exists.
+
+    ONE EXCEPTION, ASKED FOR BY NAME: `captures` lists capture ids whose SOLD cards are answered
+    too. They are the copies pulled for a canceled order, which `#/orders` lists to put back.
+    A retired or moved card stays out, listed or not.
 
     THIS EARNS ITS OWN `unscoped walk` ALLOWLIST ENTRY, a cost named rather than silently paid: a
     full unfiltered `select()` over every card is exactly the pattern that row's `RECORDED`
@@ -3945,6 +3980,14 @@ def do_inventory_copies(
             f"{INVENTORY_COPIES_LIMIT}. Send them in smaller batches.",
         )
     wanted = {sku.strip() for sku in raw if sku.strip()}
+    captures = payload.get("captures", [])
+    if not isinstance(captures, list) or not all(isinstance(c, str) for c in captures):
+        raise BadRequest(
+            HTTPStatus.BAD_REQUEST,
+            "captures_invalid",
+            "The sold copies to include must be a list of text ids, or left out.",
+        )
+    held = {c.strip() for c in captures if c.strip()}
 
     snapshot = Store().read()
     inventory = snapshot.inventory
@@ -3954,12 +3997,12 @@ def do_inventory_copies(
     matched: list = []
     keys: set = set()
     skus: set = set()
-    for key, (sku, state, box, index) in inventory.cards.select(
-        ("sku", "state", "box", "idx")
+    for key, (sku, state, box, index, capture_id) in inventory.cards.select(
+        ("sku", "state", "box", "idx", "capture_id")
     ):
         if not sku or str(sku) not in wanted:
             continue
-        if state in master.TERMINAL_STATES:
+        if state in master.TERMINAL_STATES and not (state == master.SOLD and capture_id in held):
             continue
         matched.append(key)
         keys.add((box, index))
@@ -4755,8 +4798,7 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # null photo and a stale absolute path from another machine's store would send this
         # at a file that is not ours. Both halves survive the move: the name is what the
         # layout is derived from now, and a stored path string is still never trusted.
-        photo = photo_for(inventory, card)
-        sidecar = sidecar_for(inventory, card)
+        photo, sidecar = _own_files(inventory, card)
 
         del inventory.cards[key]
         # The next capture takes this index again, so a move link to it must not survive to
@@ -4982,6 +5024,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             "Delete this card",
             "deleted",
         )
+        _refuse_unmoved_photos(inventory)
 
         # ------------------------------------------------------------------- the files
         # THE RENUMBER MOVES NO FILE, AND THIS IS THE PAYOFF
@@ -5008,8 +5051,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         #
         # WHAT IS LEFT IS THE TARGET'S OWN TWO FILES. Photo before sidecar, the money rule,
         # so any partial failure left behind is a cheap one.
-        target_photo = photo_for(inventory, card)
-        target_sidecar = sidecar_for(inventory, card)
+        target_photo, target_sidecar = _own_files(inventory, card)
         photo_deleted = _unlink(target_photo)
         sidecar_deleted = _unlink(target_sidecar)
 
@@ -5221,6 +5263,7 @@ def _move_one(
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
+    _refuse_unmoved_photos(inventory)
     tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
     new_key = transplant.key
 
@@ -6744,7 +6787,7 @@ def _reclaimable(inventory: master.Inventory, box: int) -> Tuple[list, list]:
         if card.photo_reclaimed_at:
             reclaimed.append((at, key, card))
             continue
-        path = photo_for(inventory, card)
+        path = own_photo_for(inventory, card)
         if path is None:
             continue
         try:
@@ -7003,7 +7046,7 @@ def do_delete_box(box: int) -> dict:
         box_name = registered.name if registered is not None else None
         holders = _holder_map(snapshot.ledger)  # once, not one ledger walk per card (D88)
         for at, card_key, card in holds:
-            photo = photo_for(inventory, card)
+            photo = own_photo_for(inventory, card)
             if card.state in master.TERMINAL_STATES:
                 # THE CARD'S NAME IS THE DIGEST, SO THIS RARELY READS A FILE ANY MORE. The
                 # `buried` line needs the digest of what was photographed, and before D172
@@ -13691,6 +13734,15 @@ def _save_ship_to(names: Sequence[Tuple[str, str]]) -> Dict[str, int]:
     return {"named": report.named, "unchanged": report.unchanged, "unknown": report.unknown}
 
 
+def _canceled_numbers() -> Set[str]:
+    """The shipping file's cancel check: the folded numbers of the orders the ledger holds as canceled.
+
+    The read, the stamps press and the download of `server/shipping_routes.py` ask, so a canceled
+    order is left out of the Pirate Ship file. It sees what the ledger holds at that moment.
+    """
+    return Store().read().ledger.canceled_numbers()
+
+
 def _order_stamps(numbers: Sequence[str]) -> Tuple[int, Dict[str, Tuple[str, ...]]]:
     """T2b's `locate`: order number -> the labels of the copies that still have to be picked.
 
@@ -13731,6 +13783,12 @@ def _order_stamps(numbers: Sequence[str]) -> Tuple[int, Dict[str, Tuple[str, ...
     export carries the number alone — so where two sources spell one number there is no way
     to tell which sale this row is, and a guess would stamp one buyer's envelope with another
     buyer's shelf. It leaves the corners empty and is counted as unmatched.
+
+    A LINE GIVES AS MANY LOCATIONS AS IT STILL OWES AND NO MORE. The resolver offers every copy
+    on hand (`pipeline/orders.py` `_Draw.line`, for the walk), so the cut is made here. A filled
+    or stood-down line owes none. An order with a line the store cannot cover gets NO location at
+    all: a short pick list reads as a complete one, and the parcel ships short. Two orders for one
+    card may still name the same copy, since no order claims a copy (D212).
 
     NOTHING IS LOGGED AND NOTHING IS WRITTEN. One snapshot read, `_Places` built and dropped
     inside this call, strings out.
@@ -13780,12 +13838,17 @@ def _order_stamps(numbers: Sequence[str]) -> Tuple[int, Dict[str, Tuple[str, ...
     stamps: Dict[str, Tuple[str, ...]] = {wanted[folded]: () for folded in found}
 
     for answer in resolution.orders:
-        folded = by_key.get(behind[id(answer.order)].key)
+        record = behind[id(answer.order)]
+        folded = by_key.get(record.key)
         if folded is None:
             continue
         labels: Optional[List[str]] = []
         for line in answer.lines:
-            for pick in line.picks:
+            owed = 0 if ledger.recorded(record.key, line.sku).closed else line.wanted
+            if len(line.picks) < owed:
+                labels = None
+                break
+            for pick in line.picks[:owed]:
                 try:
                     label = places.of(pick.box, pick.index).get("label")
                 except (master.BadPosition, master.BadSections, TypeError, ValueError):
@@ -14674,8 +14737,7 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
             f"{where} wants {quantity!r} copies; send a whole number of at "
-            f"least 1. A float refuses rather than being rounded — half a card is a paste "
-            f"that went wrong upstream.",
+            f"least 1. A fraction is refused rather than rounded.",
         )
 
     # VALIDATED HERE EVEN THOUGH `store/orders.py` LEAVES IT UNVALIDATED ON PURPOSE. That
@@ -14710,16 +14772,27 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
     )
 
 
-def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.OrderRecord:
-    """One pasted order. `_reject_unknown` FIRST — that call is the PII backstop.
+def _posted_name(order_at: int, entry) -> str:
+    """What a refusal calls one posted order: its number, or its place where it has none. A screen
+    leaves refused entries out of its post, so a place alone can point at another order."""
+    number = entry.get("number") if isinstance(entry, dict) else None
+    if isinstance(number, str) and number.strip():
+        return f"order {number.strip()}"
+    return f"order {order_at}"
 
-    A refusal names the order by its place in the post. `alone` words it for one order left out
-    of a post that stores others: by its number where it has one, with nothing about the rest."""
-    name, unwritten = f"order {order_at}", " Nothing was written."
-    if alone:
-        number = raw.get("number") if isinstance(raw, dict) else None
-        named = isinstance(number, str) and number.strip()
-        name, unwritten = f"order {number.strip()}" if named else "this order", ""
+
+def _ingest_record(order_at: int, raw, named: Optional[str] = None) -> order_store.OrderRecord:
+    """One pasted or fetched order. `_reject_unknown` FIRST — that call is the PII backstop.
+
+    A refusal names the order (`_posted_name`) and says nothing was written. `named` is what to
+    call it instead, with nothing about the rest of the post: "this order" beside a number the
+    screen already says, or its name in a list of refused orders.
+
+    `placed_at` comes out as a UTC stamp (`clock.utc_stamp`), because it is sorted and compared
+    as text."""
+    name, unwritten = _posted_name(order_at, raw), " Nothing was written."
+    if named is not None:
+        name, unwritten = named, ""
     opens = name[0].upper() + name[1:]  # never `capitalize()`: it lowers the number
     if not isinstance(raw, dict):
         raise BadRequest(
@@ -14746,6 +14819,16 @@ def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.Order
     )
     said = f"{opens} carries a value this route cannot store verbatim."
     placed_at = _order_optional_text(raw, "placed_at", "order_invalid", said)
+    if placed_at is not None:
+        stamp = clock.utc_stamp(placed_at)
+        if stamp is None:
+            raise BadRequest(
+                HTTPStatus.BAD_REQUEST,
+                "order_invalid",
+                f"{opens} has a date that cannot be read: {placed_at!r}. A date is read as "
+                f"YYYY-MM-DD, with or without a time.{unwritten}",
+            )
+        placed_at = stamp
     status = _order_optional_text(raw, "status", "order_invalid", said)
     # THE TWO FACTS ABOUT A PERSON THIS ROUTE WILL STORE (D193): the buyer's name and the
     # name on the parcel. Read through the same optional-text helper as `status` — a display
@@ -14771,7 +14854,9 @@ def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.Order
     try:
         order_store.order_key(source, number)
     except order_store.BadOrderKey as exc:
-        why = f"{opens} has a source that cannot be used. {exc}" if alone else str(exc)
+        # The key's own words stand only for a post of one, where the screen keeps them behind its
+        # plain sentence.
+        why = str(exc) if named is None else f"An order source cannot contain a colon, and the source of {name} does."
         raise BadRequest(HTTPStatus.BAD_REQUEST, "order_key_invalid", why) from None
 
     return order_store.OrderRecord(
@@ -14785,6 +14870,58 @@ def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.Order
             _ingest_line(name, at, line, unwritten) for at, line in enumerate(lines, start=1)
         ],
     )
+
+
+def _posted_key(entry) -> Optional[str]:
+    """The key one posted entry would be stored under, or None where it has none."""
+    if not isinstance(entry, dict):
+        return None
+    source, number = entry.get("source"), entry.get("number")
+    if not isinstance(source, str) or not isinstance(number, str):
+        return None
+    try:
+        return order_store.order_key(source, number)
+    except order_store.BadOrderKey:
+        return None
+
+
+def _refused_post(
+    bad: List[Tuple[int, object, BadRequest]], repeats: List[dict]
+) -> BadRequest:
+    """The refusal of a post with no order to store: it names each one. One bad order keeps its own
+    words. A code is kept only where every order shares it, since a screen words some codes."""
+    if len(bad) == 1 and not repeats:
+        return bad[0][2]
+    words: List[str] = []
+    codes: Set[str] = set()
+    for at, entry, refused in bad:
+        try:
+            _ingest_record(at, entry, _posted_name(at, entry))
+        except BadRequest as exc:
+            refused = exc
+        words.append(str(refused))
+        codes.add(refused.code)
+    for entry in repeats:
+        words.append(
+            f"Order {entry['number'].strip()} is listed more than once, so leave one entry with all of its cards."
+        )
+        codes.add("order_repeated")
+    return BadRequest(
+        HTTPStatus.BAD_REQUEST,
+        codes.pop() if len(codes) == 1 else "orders_refused",
+        f"{' '.join(words)} Nothing was written.",
+    )
+
+
+def _unread_order(ledger: order_store.Ledger, entry: object, reason: str) -> dict:
+    """One row of `unread` for a posted entry that is not stored. `held` when the ledger already has
+    that order. The screen says the number itself, so `reason` says only the cause."""
+    posted = entry if isinstance(entry, dict) else {}
+    source, number = str(posted.get("source") or ""), str(posted.get("number") or "")
+    if not number:
+        reason = f"{reason} Nothing from this order was stored."
+    held = ledger.find(source, number) is not None
+    return {"source": source, "number": number, "reason": reason, "held": held}
 
 
 def do_order_ingest(payload: dict) -> dict:
@@ -14806,6 +14943,9 @@ def do_order_ingest(payload: dict) -> dict:
     EACH ORDER IS STORED ON ITS OWN. One that cannot be read or held is named in `unread`
     (`{source, number, reason, held}`, `held` when the ledger already has that order) and the rest
     are stored; `keys` names the stored ones. With none readable the post is refused.
+
+    AN ORDER ON TWO ENTRIES IS STORED FROM NEITHER, compared by its folded key, because the second
+    would replace the first one's cards. Its lines are not joined. A fetch never sends one twice.
 
     EVERY LEVEL IS ALLOWLISTED BEFORE IT IS READ. The three tuples are the PII backstop and
     their comment has the argument: an unprojected paste carrying `shippingAddress` or
@@ -14835,55 +14975,60 @@ def do_order_ingest(payload: dict) -> dict:
             f"Paste what is open.",
         )
 
+    keys = [_posted_key(entry) for entry in raw]
+    repeated = {key for key, times in Counter(keys).items() if key is not None and times > 1}
+    repeats: Dict[str, dict] = {}  # the first entry of each repeated order
     records: List[order_store.OrderRecord] = []
     bad: List[Tuple[int, object, BadRequest]] = []
-    for at, entry in enumerate(raw, start=1):
+    for at, (key, entry) in enumerate(zip(keys, raw), start=1):
+        if key in repeated:
+            repeats.setdefault(key, entry)
         try:
-            records.append(_ingest_record(at, entry))
+            record = _ingest_record(at, entry)
         except BadRequest as exc:
             # The PII allowlist refuses the whole post; anything else is that order's own.
             if exc.code == "field_not_settable":
                 raise
-            bad.append((at, entry, exc))
+            if key not in repeated:
+                bad.append((at, entry, exc))
+        else:
+            if key not in repeated:
+                records.append(record)
     if not records:
-        raise bad[0][2]
+        raise _refused_post(bad, list(repeats.values()))
 
     global _orders_awaiting_store
     report = order_store.IngestReport()
     stored: List[str] = []
     unread: List[dict] = []
-    unstored = "Nothing from this order was stored."
     with Store().write() as snapshot:
         for at, raw_order, refused in bad:
             try:  # read again, for the words that are true beside stored orders
-                _ingest_record(at, raw_order, alone=True)
+                _ingest_record(at, raw_order, "this order")
             except BadRequest as exc:
                 refused = exc
-            entry = raw_order if isinstance(raw_order, dict) else {}
-            source, number = str(entry.get("source") or ""), str(entry.get("number") or "")
+            unread.append(_unread_order(snapshot.ledger, raw_order, str(refused)))
+        for entry in repeats.values():
             unread.append(
-                {
-                    "source": source,
-                    "number": number,
-                    "reason": f"{refused} {unstored}",
-                    "held": snapshot.ledger.find(source, number) is not None,
-                }
+                _unread_order(
+                    snapshot.ledger,
+                    entry,
+                    "It is listed more than once, so no entry for it was stored. Leave one entry "
+                    "with all of its cards, then read the paste again.",
+                )
             )
         for record in records:
-            held = record.key in snapshot.ledger.orders
             try:
                 one = snapshot.ledger.ingest([record])
             except order_store.DuplicateOrderLine:
                 # Fulfilment is keyed by SKU, so two lines sharing one would make "how many
                 # have we pulled" a question with two answers. It raises before it writes.
                 unread.append(
-                    {
-                        "source": record.source,
-                        "number": record.number,
-                        "reason": f"Order {record.number} lists the same card on two lines. "
-                        f"{unstored}",
-                        "held": held,
-                    }
+                    _unread_order(
+                        snapshot.ledger,
+                        {"source": record.source, "number": record.number},
+                        "It lists the same card on two lines.",
+                    )
                 )
                 continue
             report.added += one.added
@@ -17409,7 +17554,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             match = _SHIPPING_FILE_RE.match(path)
             if match:
                 wanted = parse_qs(parsed.query, keep_blank_values=True).get("name") or [""]
-                blob, kind = shipping_routes.do_shipping_file(match.group(1), wanted[0])
+                blob, kind = shipping_routes.do_shipping_file(match.group(1), wanted[0], _canceled_numbers)
                 return self._send(
                     HTTPStatus.OK,
                     blob,
@@ -17960,7 +18105,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # it costs is memory holding buyer addresses, which the DELETE below is the way
             # back from.
             if path == "/shipping/batches":
-                return self._shipping_batch(shipping_routes.do_shipping_batches(self._body(), _save_ship_to))
+                return self._shipping_batch(shipping_routes.do_shipping_batches(self._body(), _save_ship_to, _canceled_numbers))
             # T2b — the Rubber Stamp fill. Free, re-runnable and idempotent: it re-asks the
             # ledger and re-renders the held import, spending nothing and writing nothing.
             # `_order_stamps` is passed IN rather than reached FOR, because the shipping
@@ -17970,7 +18115,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             match = _SHIPPING_STAMPS_RE.match(path)
             if match:
                 return self._shipping_batch(
-                    shipping_routes.do_shipping_stamps(match.group(1), self._body(), _order_stamps)
+                    shipping_routes.do_shipping_stamps(match.group(1), self._body(), _order_stamps, _canceled_numbers)
                 )
             # D326: the preview is free, the confirm buys. One create at a time, each claimed in the
             # store first, so a double press buys once.

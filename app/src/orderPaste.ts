@@ -23,12 +23,11 @@
  * `ship_to` is read in this project's own spelling only: the street-bearing object a console
  * shows under `shippingAddress` is not opened here, so it still lands in `dropped`.
  *
- * THE CONSOLE'S OWN SPELLING IS `buyerName`, camelCase, because that is the field name on
- * TCGplayer's own order-search JSON — and it folds into `order.buyer` rather than being kept
- * under its own name, so the ingest body this module mints always carries the snake_case
- * `buyer` regardless of which spelling the paste used. Neither `buyer` nor `buyerName` is
- * ever reported as dropped: one is kept outright, the other is read and renamed. Only a
- * STRING crosses — an object or array under either key becomes `undefined`, the same PII
+ * TCGPLAYER'S OWN FIELD NAMES ARE OTHER NAMES FOR OURS (`ORDER_OTHER_NAMES`,
+ * `LINE_OTHER_NAMES`), so its order JSON reads as it is. A renamed key folds into ours, so the
+ * ingest body this module mints carries only our spelling, and it is never reported as dropped:
+ * it was read. The list of facts that may cross is the same one. For a name, only a STRING
+ * crosses — an object or array under `buyer` or `buyerName` becomes `undefined`, the same PII
  * rule `optionalText` already applies to every other field, because a nested object under a
  * name field is exactly where a buyer's other details would hide.
  *
@@ -59,14 +58,21 @@ import type { OrderIngestOrder, OrderIngestLine } from './types'
 
 /** The reading of one paste: either a projection the screen may send, or a sentence saying
  *  what to fix. Deliberately not `orders | null` — "it did not work" with no reason is what
- *  sends a person back to a console to guess. */
+ *  sends a person back to a console to guess. `orders` is empty where every order was refused,
+ *  and then nothing is sent. */
 export type PasteReading =
   | { ok: true; orders: OrderIngestOrder[]; dropped: string[]; refused: RefusedOrder[] }
   | { ok: false; problem: string }
 
 /** An order in the paste that is left out, beside the ones that are sent. `number` is '' where the
- *  order has none to name it by, and `reason` then says which one it was. */
+ *  order has none to name it by, and `reason` then says which one it was. Where it has one, the
+ *  screen says the number and `reason` says only the cause. */
 export type RefusedOrder = { source: string; number: string; reason: string }
+
+/** An order's source and number, folded to compare as `store/orders.py` `order_key` folds them. */
+export function foldedOrderKey(order: { readonly source: string; readonly number: string }): string {
+  return `${order.source.trim().toLowerCase()}:${order.number.trim().toLowerCase()}`
+}
 
 /** The source stamped on an order that does not name one.
  *
@@ -84,10 +90,9 @@ export const DEFAULT_ORDER_SOURCE = 'TCGplayer'
  * — dropping it here would silently make every paste timestamp-less and hand stock to
  * whichever order the paste happened to list first.
  *
- * `buyerName` IS DELIBERATELY NOT IN THIS SET. It is TCGplayer's own console spelling and it
- * is accepted, but it is read and folded into `buyer` below rather than kept under its own
- * name — a second name for the same fact is exactly the drift a whitelist exists to refuse.
- * `readOrder` excludes it from `dropped` by name, the one key treated that way. */
+ * TCGPLAYER'S SPELLINGS ARE DELIBERATELY NOT IN THIS SET. They are read through
+ * `ORDER_OTHER_NAMES` and folded into these rather than kept under their own names — a second
+ * name for the same fact on the wire is exactly the drift a whitelist exists to refuse. */
 const ORDER_KEEP: ReadonlySet<string> = new Set([
   'source',
   'number',
@@ -98,6 +103,28 @@ const ORDER_KEEP: ReadonlySet<string> = new Set([
   'lines',
 ])
 
+/* TCGPLAYER'S NAME FOR EACH OF OURS THAT IT SPELLS ANOTHER WAY, as `server/order_transport.py`
+ * reads them. Ours wins where a paste carries both, then the first of theirs listed. */
+const ORDER_OTHER_NAMES: Readonly<Record<string, readonly string[]>> = {
+  number: ['orderNumber'],
+  placed_at: ['createdAt', 'orderDate'],
+  status: ['orderStatus'],
+  buyer: ['buyerName'],
+  lines: ['products'],
+}
+const LINE_OTHER_NAMES: Readonly<Record<string, readonly string[]>> = {
+  sku: ['skuId'],
+  unit_price: ['unitPrice'],
+}
+/** Every order key that is read under another name, so it is not said to be dropped. */
+const ORDER_RENAMED: ReadonlySet<string> = new Set(Object.values(ORDER_OTHER_NAMES).flat())
+
+/** `record[name]`, or else the value under TCGplayer's name for it. */
+function under(record: Record<string, unknown>, name: string, others: Readonly<Record<string, readonly string[]>>): unknown {
+  const key = [name, ...(others[name] ?? [])].find((one) => record[one] !== undefined)
+  return key === undefined ? undefined : record[key]
+}
+
 /* The LINE-level whitelist is not a set, because the line projection reads its nine fields
  * by name below: `sku` and `quantity` decide everything, and the other seven are what the
  * feed said, kept verbatim so a screen can show the buyer's own words beside the position.
@@ -106,7 +133,7 @@ const ORDER_KEEP: ReadonlySet<string> = new Set([
 /** A plain JSON object — not null, not an array. Both exclusions matter: `typeof null` is
  *  `'object'`, and an array would let `Object.keys` return `'0'`, `'1'`, `'2'` as dropped
  *  key names, which is nonsense on screen. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -148,7 +175,7 @@ function readLine(raw: unknown, where: string): LineReading {
     return { ok: false, problem: `${where} is not an object. Each line should be a { … } with a sku and a quantity.` }
   }
 
-  const sku = requiredText(raw['sku'])
+  const sku = requiredText(under(raw, 'sku', LINE_OTHER_NAMES))
   if (sku === null) {
     return { ok: false, problem: `${where} has no sku. The sku is the number the store stamps on a card, and nothing can be found without it.` }
   }
@@ -174,7 +201,7 @@ function readLine(raw: unknown, where: string): LineReading {
   if (condition !== undefined) line.condition = condition
   const rarity = optionalText(raw['rarity'])
   if (rarity !== undefined) line.rarity = rarity
-  const unitPrice = optionalText(raw['unit_price'])
+  const unitPrice = optionalText(under(raw, 'unit_price', LINE_OTHER_NAMES))
   if (unitPrice !== undefined) line.unit_price = unitPrice
   const kind = optionalText(raw['kind'])
   if (kind !== undefined) line.kind = kind
@@ -191,31 +218,30 @@ function readOrder(entry: unknown, position: number, dropped: Set<string>): Orde
   }
 
   /* THE PROJECTION'S RECEIPT, taken before anything is read, so a refusal further down does
-   * not decide whether the owner gets told what was in the paste. `buyerName` is excluded
-   * here by name — it is accepted, just under `buyer`'s spelling rather than its own, so
-   * reporting it as dropped would tell the operator a name is being thrown away at the exact
-   * moment it is being kept. */
+   * not decide whether the owner gets told what was in the paste. A key read under another
+   * name (`ORDER_OTHER_NAMES`) is left out: reporting it as dropped would tell the operator a
+   * fact is being thrown away at the exact moment it is being kept. */
   for (const key of Object.keys(entry)) {
-    if (key === 'buyerName') continue
-    if (!ORDER_KEEP.has(key)) dropped.add(key)
+    if (!ORDER_KEEP.has(key) && !ORDER_RENAMED.has(key)) dropped.add(key)
   }
 
-  const number = requiredText(entry['number'])
+  const number = requiredText(under(entry, 'number', ORDER_OTHER_NAMES))
   if (number === null) {
     return { ok: false, problem: `${where} has no order number. The number is what the ledger is keyed by, so an order without one cannot be recorded.` }
   }
 
-  const rawLines = entry['lines']
+  /* From here the order has a number, which the screen says, so each problem says only its cause. */
+  const rawLines = under(entry, 'lines', ORDER_OTHER_NAMES)
   if (!Array.isArray(rawLines)) {
-    return { ok: false, problem: `Order ${number} has no lines list. It should carry "lines": [ … ], one entry per thing bought.` }
+    return { ok: false, problem: 'It has no lines list. It should carry "lines": [ … ], one entry per thing bought.' }
   }
   if (rawLines.length === 0) {
-    return { ok: false, problem: `Order ${number} has an empty lines list.` }
+    return { ok: false, problem: 'It has an empty lines list.' }
   }
 
   const lines: OrderIngestLine[] = []
   for (const [index, raw] of rawLines.entries()) {
-    const reading = readLine(raw, `Line ${index + 1} of order ${number}`)
+    const reading = readLine(raw, `Line ${index + 1}`)
     if (!reading.ok) return { ok: false, problem: reading.problem }
     lines.push(reading.line)
   }
@@ -226,15 +252,15 @@ function readOrder(entry: unknown, position: number, dropped: Set<string>): Orde
     number,
     lines,
   }
-  const placedAt = optionalText(entry['placed_at'])
+  /* Passed as written: the server reads a date into a UTC stamp, or refuses the order. */
+  const placedAt = optionalText(under(entry, 'placed_at', ORDER_OTHER_NAMES))
   if (placedAt !== undefined) order.placed_at = placedAt
-  const status = optionalText(entry['status'])
+  const status = optionalText(under(entry, 'status', ORDER_OTHER_NAMES))
   if (status !== undefined) order.status = status
-  /* `buyer` wins over `buyerName` where a paste somehow carried both — the spelling this
-   * project's own wire uses is authoritative over the console's. `optionalText` is the same
-   * PII gate every other field goes through: an object or array becomes `undefined` rather
-   * than being stringified, so a nested address hiding under either key never crosses. */
-  const buyer = entry['buyer'] !== undefined ? optionalText(entry['buyer']) : optionalText(entry['buyerName'])
+  /* `optionalText` is the same PII gate every other field goes through: an object or array
+   * becomes `undefined` rather than being stringified, so a nested address hiding under either
+   * spelling never crosses. */
+  const buyer = optionalText(under(entry, 'buyer', ORDER_OTHER_NAMES))
   if (buyer !== undefined) order.buyer = buyer
   /* THE NAME ON THE PARCEL, same text-only gate as `buyer`: an object under `ship_to` becomes
    * `undefined`, so an address nested there never crosses. Absent stays `undefined`, which
@@ -289,8 +315,7 @@ export function readPaste(text: string): PasteReading {
     return { ok: false, problem: 'That paste holds no orders. Copy the whole order, from its opening brace.' }
   }
 
-  /* EACH ORDER IS READ ON ITS OWN: a bad one is named and the others are still sent. With none
-     readable the paste is refused in the first one's words. */
+  /* EACH ORDER IS READ ON ITS OWN: a bad one is named and the others are still sent. */
   const orders: OrderIngestOrder[] = []
   const refused: RefusedOrder[] = []
   for (const [position, entry] of entries.entries()) {
@@ -300,15 +325,28 @@ export function readPaste(text: string): PasteReading {
       const named: Record<string, unknown> = isRecord(entry) ? entry : {}
       refused.push({
         source: requiredText(named['source']) ?? DEFAULT_ORDER_SOURCE,
-        number: requiredText(named['number']) ?? '',
+        number: requiredText(under(named, 'number', ORDER_OTHER_NAMES)) ?? '',
         reason: reading.problem,
       })
     }
   }
-  const first = refused[0]
-  if (orders.length === 0 && first !== undefined) return { ok: false, problem: first.reason }
+
+  /* AN ORDER WITH ONE UNREADABLE ENTRY IS NOT SENT FROM ANOTHER. The server refuses a number on
+   * two entries, and it sees only what is sent. */
+  const sendable = new Set(orders.map(foldedOrderKey))
+  const unreadable = new Set(refused.map(foldedOrderKey))
+  const told = refused.map((one) =>
+    one.number !== '' && sendable.has(foldedOrderKey(one))
+      ? { ...one, reason: `${one.reason} It is listed more than once, so no entry for it was sent.` }
+      : one,
+  )
 
   /* Sorted and de-duplicated: a list of dropped keys is read, not walked in feed order, and
    * four orders carrying the same buyer field should say `buyer` once. */
-  return { ok: true, orders, dropped: [...dropped].sort(), refused }
+  return {
+    ok: true,
+    orders: orders.filter((one) => !unreadable.has(foldedOrderKey(one))),
+    dropped: [...dropped].sort(),
+    refused: told,
+  }
 }
