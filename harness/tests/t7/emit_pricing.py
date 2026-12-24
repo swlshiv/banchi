@@ -5408,3 +5408,5 @@ CHECKS = (
     check_money_one_home,
     check_live_listing_per_sku,
 )
+
+# throwaway line: this branch only proves that the quick check can run this file

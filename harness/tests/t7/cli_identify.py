@@ -9810,3 +9810,5 @@ CHECKS = (
     check_paid_changed_card_is_named_once,
     check_paid_press_against_a_locked_store_says_so,
 )
+
+# throwaway line: this branch only proves that the quick check can run this file

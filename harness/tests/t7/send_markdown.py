@@ -9291,3 +9291,5 @@ if __name__ == "__main__":
     result = t7_store_and_seams.run(order=lambda _: [c for c in CHECKS if not picked or c.__name__ in picked])
     print(result.detail)
     sys.exit(0 if result.passed else 1)
+
+# throwaway line: this branch only proves that the quick check can run this file
