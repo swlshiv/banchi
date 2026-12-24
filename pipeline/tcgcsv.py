@@ -162,23 +162,25 @@ def parse(data: bytes, source: Optional[Path] = None) -> Export:
     if data.startswith(codecs.BOM_UTF8):
         raise MalformedCsv("Unexpected UTF-8 BOM; the real export has none")
 
-    text = data.decode(ENCODING)
-    reader = csv.reader(io.StringIO(text, newline=""))
-    # A price file is one version of a catalogue, so most of its cells are in other files too.
-    # `sys.intern` keeps one object for equal strings, over all files, and frees it when nothing
-    # holds it. It runs as each line is read, so the repeated strings never pile up.
-    records = [list(map(sys.intern, record)) for record in reader]
-    if not records:
+    data.decode(ENCODING)  # a file that is not UTF-8 is refused before any line of it is read
+    # The reader takes its lines from the bytes, which costs less CPU than a `StringIO` of the text.
+    reader = csv.reader(io.TextIOWrapper(io.BytesIO(data), encoding=ENCODING, newline=""))
+    first = next(reader, None)
+    if first is None:
         raise MalformedCsv("Empty file")
 
-    header = tuple(records[0])
+    # A price file is one version of a catalogue, so most of its cells are in other files too.
+    # `sys.intern` keeps one object for equal strings, over all files, and frees it when nothing
+    # holds it. Each row is built as its line is read: a list of every line, held until the end,
+    # costs CPU of its own, because the garbage collector walks it again and again.
+    header = tuple(map(sys.intern, first))
+    width = len(header)
     rows: List[Row] = []
-    for lineno, record in enumerate(records[1:], start=2):
-        if len(record) != len(header):
-            raise MalformedCsv(
-                f"Line {lineno}: {len(record)} fields, header has {len(header)}"
-            )
-        rows.append(dict(zip(header, record)))
+    for lineno, record in enumerate(reader, start=2):
+        if len(record) != width:
+            list(reader)  # a line the CSV reader itself refuses, further down, is what gets reported
+            raise MalformedCsv(f"Line {lineno}: {len(record)} fields, header has {width}")
+        rows.append(dict(zip(header, map(sys.intern, record))))
 
     return Export(header=header, rows=tuple(rows), source=source)
 
