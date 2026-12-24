@@ -36,6 +36,8 @@ writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<t
 `gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub
 (`.github/workflows/try.yml` names its other inputs). The branch must hold `try.yml`, so merge main in first.
 The full run stays the proof before a merge.
+On a busy Mac, commit, push to the draft pull request and read its `lane-touched-tests` run, which runs the test files
+the pull request edits, and start `try.yml` for one case.
 
 - **Ask the owner before `make up`, `make down`, `make up ARGS=--restart` or `make restart-now`, and name the reason.**
   The capture server is threaded and holds the owner's live store (`.claude/rules/server.md`).

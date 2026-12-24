@@ -31,6 +31,7 @@ import type {
   WalkPlanTake,
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { expectPressesReach } from './noticePresses'
 
 /* THE ORDER SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -6289,6 +6290,128 @@ for (const [when, at, savedAt, says, never] of [
     await expect(sheet, `saved ${savedAt}, read at ${at}`).not.toContainText(never)
   })
 }
+
+/* THE PRESS'S OWN ANSWERS IN THE ADD ORDERS SHEET (`app/src/SignIn.tsx` `SignInNotice`). Each reply has the
+   shape `server/session_routes.py` `do_save` sends. `sent` holds the body of every save the screen made. */
+async function pressSignIn(page: Page, replies: { status: number; body: unknown }[]) {
+  const sent: unknown[] = []
+  await open(page, {})
+  await page.route(/\/session\/save$/, (route) => {
+    const reply = replies[Math.min(sent.length, replies.length - 1)]!
+    sent.push(route.request().postDataJSON())
+    return route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) })
+  })
+  await openStore(page)
+  await page.getByRole('dialog').getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+  return { notice: page.locator('.orders-signin'), sent }
+}
+
+function savedReply(profile: string, state: 'saved' | 'unverified', orderCode = '') {
+  return {
+    status: 200,
+    body: {
+      state,
+      source: 'chrome',
+      profile,
+      checks: [
+        { host: 'export host', verdict: 'ok', code: '' },
+        { host: 'order host', verdict: orderCode === '' ? 'ok' : 'unknown', code: orderCode },
+      ],
+      shadowed: false,
+      saved_at: '2026-09-24T12:00:00Z',
+      saved_days_ago: 0,
+    },
+  }
+}
+
+function choiceReply(profiles: { label: string; folder: string }[]) {
+  return {
+    status: 409,
+    body: { error: { code: 'needs_profile', message: 'Choose the Chrome profile of the store.', data: { state: 'profiles', profiles } } },
+  }
+}
+
+/* The last profile of each list is the one pressed. */
+const SIGN_IN_CHOICES: [string, { label: string; folder: string }[]][] = [
+  [
+    'two profiles of one name',
+    [
+      { label: 'Work (Profile 4)', folder: 'Profile 4' },
+      { label: 'Work (Profile 5)', folder: 'Profile 5' },
+    ],
+  ],
+  ['one profile', [{ label: 'Personal (Profile 2)', folder: 'Profile 2' }]],
+]
+
+for (const [what, profiles] of SIGN_IN_CHOICES) {
+  test(`the sign-in choice of ${what} draws each label and sends its folder`, async ({ page }) => {
+    const choice = choiceReply(profiles)
+    const saved = savedReply('Work', 'saved')
+    const { notice, sent } = await pressSignIn(page, [choice, saved, choice, saved])
+    for (const one of profiles) {
+      await expect(notice.getByRole('button', { name: one.label, exact: true }), `a press labelled ${one.label}`).toBeVisible()
+    }
+    if (profiles.length === 1) {
+      await expect(notice, 'one profile is offered, so the notice does not speak of several').not.toContainText(/more than one/i, {
+        useInnerText: true,
+      })
+    }
+    /* The sheet is narrow, so the choice wraps inside its notice and the sheet does not scroll sideways. */
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 820, height: 1180 },
+    ]) {
+      await setViewport(page, size)
+      await expectPressesReach(
+        page,
+        notice.locator('.bn-notice'),
+        [...profiles.map((one) => one.label), 'Use a Copied Header'],
+        `${what} at ${size.width}`,
+      )
+      const sideways = await page.locator('.orders-store-sheet').evaluate((sheet) =>
+        [sheet, ...sheet.querySelectorAll('*')]
+          .filter((el) => el === sheet || /auto|scroll/.test(getComputedStyle(el).overflowX))
+          .map((el) => el.scrollWidth - el.clientWidth)
+          .reduce((most, past) => Math.max(most, past), 0),
+      )
+      expect.soft(sideways, `at ${size.width} the body of the sheet does not scroll sideways (px past it)`).toBe(0)
+    }
+
+    const pick = profiles.at(-1)!
+    await notice.getByRole('button', { name: pick.label, exact: true }).click()
+    await expect.poll(() => sent[1], 'the pick sends the folder, not the label').toEqual({ source: 'chrome', profile: pick.folder })
+
+    /* The store's profile may not be among the choices, so the choice says and offers the other ways to its sign-in. */
+    await page.getByRole('dialog').getByRole('button', { name: /Use Chrome.s Sign-in/i }).first().click()
+    await expect.soft(notice, 'the body says when to press a profile').toContainText(
+      profiles.length === 1 ? 'Press the profile only if it is. If it is not, sign in' : 'Press a profile only if it is the store’s. If none is, sign in',
+    )
+    await expect.soft(notice, 'the body says to sign in to Chrome as the store').toContainText(
+      'sign in to TCGplayer in Chrome as the store, then press Use Chrome’s Sign-in.',
+    )
+    await expect.soft(notice, 'the body says what to do when the store is already signed in there').toContainText(
+      'If the store is already signed in there, copy its header and press Use a Copied Header.',
+    )
+    await expect(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
+    await notice.getByRole('button', { name: 'Use a Copied Header' }).click()
+    await expect.poll(() => sent[3], 'Use a Copied Header takes the clipboard').toEqual({ source: 'clipboard' })
+  })
+}
+
+for (const code of ['order_seller_key_missing', 'order_seller_key_rejected']) {
+  test(`a save the order service did not confirm for ${code} names the seller key`, async ({ page }) => {
+    const { notice } = await pressSignIn(page, [savedReply('Person 1', 'unverified', code)])
+    await expect(notice, 'the save is reported').toContainText('Saved')
+    await expect(notice, 'what to fix is the seller key').toContainText(/seller key/i)
+    await expect(notice, 'a new sign-in in Chrome does not fix a seller key').not.toContainText(/in Chrome again/i)
+  })
+}
+
+test('a save the order service did not answer does not blame the seller key', async ({ page }) => {
+  const { notice } = await pressSignIn(page, [savedReply('Person 1', 'unverified', 'order_unreachable')])
+  await expect(notice, 'the save is reported').toContainText('Saved')
+  await expect(notice).not.toContainText(/seller key/i)
+})
 
 test('an empty cutoff refuses the press', async ({ page }) => {
   const old = payloadOf(
