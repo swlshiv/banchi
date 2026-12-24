@@ -10,6 +10,7 @@ import { afterPaint, settleMotion } from './motionSettled'
 import { boxTitle } from '../src/kit/dataRules'
 import { readAfterPost, recordSent } from './wireOrder'
 import { setViewport } from './phoneSwitch'
+import { expectPressesReach } from './noticePresses'
 
 /* THE PIPELINE IS REACHABLE FROM A SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -2332,6 +2333,40 @@ for (const refusal of [
     /* An expired sign-in draws Use Chrome's Sign-in beside the refusal (`app/src/SignIn.tsx`); no other refusal does. */
     await expect(page.locator('.run-result-refused button')).toHaveCount(refusal.code === 'tcg_session_expired' ? 1 : 0)
     await expect(page.getByRole('button', { name: /Fetch anyway/ })).toHaveCount(0)
+
+    if (refusal.code !== 'tcg_session_expired') return
+    /* Outside the Add Orders sheet the notice holds the only press, so a profile choice keeps it. The choice also wraps
+       inside its notice at 820, so no press is cut. */
+    await setViewport(page, { width: 820, height: 1180 })
+    const notice = page.locator('.run-result-refused')
+    for (const [what, profiles] of [
+      ['one profile', [{ label: 'Personal (Profile 2)', folder: 'Profile 2' }]],
+      [
+        'two profiles of one name',
+        [
+          { label: 'Work (Profile 4)', folder: 'Profile 4' },
+          { label: 'Work (Profile 5)', folder: 'Profile 5' },
+        ],
+      ],
+    ] as const) {
+      await page.route(/\/session\/save$/, (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'needs_profile', message: 'Choose the Chrome profile of the store.', data: { state: 'profiles', profiles } } }),
+        }),
+      )
+      await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+      await expect(notice.getByRole('button', { name: profiles[0].label, exact: true }), `${what}: the choice is offered`).toBeVisible()
+      await expect.soft(notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }), 'the choice keeps Use Chrome’s Sign-in').toBeVisible()
+      await expect.soft(notice.getByRole('button', { name: 'Use a Copied Header' }), 'the choice keeps Use a Copied Header').toBeVisible()
+      await expectPressesReach(
+        page,
+        notice.locator('.bn-notice'),
+        [...profiles.map((one) => one.label), /Use Chrome.s Sign-in/i, 'Use a Copied Header'],
+        `${what} at 820`,
+      )
+    }
   })
 }
 
