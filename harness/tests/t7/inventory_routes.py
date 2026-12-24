@@ -12,6 +12,7 @@ import json
 import sqlite3
 
 from http import HTTPStatus
+from unittest import mock
 from harness.tests import Checks
 from cli import resolve
 from pipeline import join
@@ -1194,8 +1195,9 @@ def check_rows_scoped_after_full_load(checks: Checks) -> None:
 
 
 def check_inventory_recent_route(checks: Checks) -> None:
-    """D192/item 2: `GET /inventory/recent` — Home's hero deck — is a lean top-K read over
-    `Inventory.newest_captured`/`Rows.top`, in `do_inventory`'s own per-card shape, and it
+    """D192/item 2: `GET /inventory/recent` — Home's hero deck — reads newest first over
+    `Inventory.newest_captured`/`Rows.descending` until it has enough cards, in
+    `do_inventory`'s own per-card shape, and it
     skips exactly what `Home.tsx:deckFromCards` would skip: unidentified, photo-less and
     departed cards.
     """
@@ -1241,6 +1243,38 @@ def check_inventory_recent_route(checks: Checks) -> None:
             sorted(empty["cards"].keys()), ["1/1", "1/2"],
             "an unnamed or unidentified capture (1/4, 1/5) never displaces a real card, "
             "however deep the deck asks",
+        )
+
+        # Captures that wait for their read pile up in front of the named cards: 40 of them,
+        # so that widening the newest window once does not reach a name.
+        for at in range(6, 46):
+            capture_server.do_capture(capture_payload(1, capture_id=f"a{at}", set_hint="sv9"))
+
+        real_read = Store.read
+        reads: list = []
+
+        def kept_read(store):
+            reads.append(real_read(store))
+            return reads[-1]
+
+        with mock.patch.object(Store, "read", kept_read):
+            behind = capture_server.do_inventory_recent(2)
+        checks.equal(
+            sorted(behind["cards"].keys()), ["1/1", "1/2"],
+            "the named cards still come back with 40 unread captures in front of them: Home's "
+            "pictures do not go blank while new captures wait for their read",
+        )
+        checks.ok(
+            reads[-1].inventory.cards.loaded_count <= 3,
+            f"and the unread rows are passed over without loading them: {reads[-1].inventory.cards.loaded_count} "
+            "cards loaded, where the store holds 3 named ones",
+        )
+
+        short = capture_server.do_inventory_recent(5)
+        checks.equal(
+            sorted(short["cards"].keys()), ["1/1", "1/2"],
+            "a deck asked deeper than the named cards on hand answers the ones there are, past "
+            "every unread capture, and adds no sold or unread card to fill up",
         )
 
 def check_inventory_history_route(checks: Checks) -> None:
