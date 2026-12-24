@@ -456,7 +456,7 @@ def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
     """A free read's name and number are copied from one catalog row, so they are one signal and
     release no claim. A card already bound to a product is not asked about again. The one home of
     that rule, for every builder of `join.IdentifiedCard` that routes."""
-    return engine == ENGINE_MATCHER and not (card is not None and card.sku)
+    return engine == ENGINE_MATCHER
 
 
 class CardReading(NamedTuple):
