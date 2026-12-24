@@ -994,7 +994,7 @@ function SendStanding({
   const copies = carried(send.copies, send.prices)
   /* A receipt that only takes held cards off carries no copy and no price, so it counts the copies coming off. A receipt
      with no such count takes none off. */
-  const taken = send.taken_off ?? 0
+  const taken = send.taken_off
   const takeOffOnly = send.copies === 0 && send.prices === 0 && taken > 0
   const off = count(taken, 'copy', 'copies')
   const safeAfter = send.take_back_after ? `You can take them back after ${clockTime(send.take_back_after)}, once Banchi has checked.` : null

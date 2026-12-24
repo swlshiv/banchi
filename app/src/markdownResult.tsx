@@ -229,7 +229,7 @@ type CheckRow = MarkdownOutcome['unchanged'][number]
 const allTook = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length === 0 && !outcome.staged
 
 /** TCGplayer shows neither the price before the send nor the one sent: something else set it since. */
-const shownOther = (row: CheckRow): boolean => known(row.live) && known(row.was) && Number(row.live) !== Number(row.was)
+const shownOther = (row: CheckRow): boolean => row.live !== null && row.was !== undefined && row.was !== null && Number(row.live) !== Number(row.was)
 
 /** How many cards the result's list holds: each card that did not take its price, else each card that never went. */
 const listedIn = (outcome: MarkdownOutcome): number => (outcome.unchanged.length > 0 || outcome.staged ? outcome.unchanged.length : (outcome.left_rows?.length ?? 0))
