@@ -3,10 +3,12 @@ import type { CardAim, MasterTakeOff } from './types'
 
 /* THE MASTER-SET TAKE-OFF'S ONE VOCABULARY (`docs/specs/master-set.md`, section 5), read by the
  * retire receipt (`TakeOffLine.tsx`) and the owed list on the send card (`SendCard.tsx`). A
- * press has one answer in the same six words wherever it was pressed. */
+ * press has one answer in the same eight words wherever it was pressed. */
 
-/** Where a take-off stands, as the screens say it. `offer` is the press, before it is pressed. */
-export type TakeOffView = 'offer' | 'sent' | 'failed' | 'matches' | 'onway' | 'nosession'
+/** Where a take-off stands, as the screens say it. `offer` is the press, before it is pressed.
+ *  `unsure` is a press TCGplayer did not confirm, so the copy may be off. `wait` is one Banchi
+ *  refused to send while TCGplayer may not show the card's newest price. */
+export type TakeOffView = 'offer' | 'sent' | 'failed' | 'unsure' | 'wait' | 'matches' | 'onway' | 'nosession'
 
 /** What one press came to. `taken` is the copies the take-off row removes; `checkAfter` is when
  *  the live check can settle it, known only for a press made through the card's own route. */
@@ -38,12 +40,17 @@ function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutc
   return { view: view === 'offer' ? 'failed' : view, taken: take.taken_off, checkAfter, failure: null }
 }
 
-/** A refusal or a failed push, as a view. A take-off already on its way and a missing sign-in
- *  are states of their own; any other refusal leaves the take-off owed, with the press again. */
+/** The refusals that are a state of their own. Any other leaves the take-off owed, with the press again. */
+const REFUSED_AS: Readonly<Record<string, TakeOffOutcome['view']>> = {
+  take_off_outstanding: 'onway',
+  take_off_no_session: 'nosession',
+  take_off_price_change: 'wait',
+  send_unknown: 'unsure',
+}
+
+/** A refusal or a failed push, as a view. */
 export function refused(failure: Failure): TakeOffOutcome {
-  if (failure.code === 'take_off_outstanding') return { view: 'onway', taken: 0, checkAfter: null, failure }
-  if (failure.code === 'take_off_no_session') return { view: 'nosession', taken: 0, checkAfter: null, failure }
-  return { view: 'failed', taken: 0, checkAfter: null, failure }
+  return { view: REFUSED_AS[failure.code] ?? 'failed', taken: 0, checkAfter: null, failure }
 }
 
 /** One card's press: `POST /inventory/<box>/<index>/take-off`, whatever it answers or refuses. */

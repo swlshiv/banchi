@@ -4895,6 +4895,12 @@ export type SendSummary = {
   trimmed_copies: number
   /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
   taken_off: number
+  /** A take-off of this receipt did not land (`take_missed`), the copies TCGplayer still lists
+   *  because of it (`take_lapsed`), their cards' names, and whether a master-set pull pressed it. */
+  take_missed?: boolean
+  take_lapsed?: number
+  take_lapsed_names?: string[]
+  take_master?: boolean
   accepted: number | null
   /** Rows TCGplayer's own count turned away. The screen never says more went live than it took. */
   turned_away: number

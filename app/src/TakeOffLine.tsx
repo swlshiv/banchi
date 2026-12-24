@@ -64,6 +64,17 @@ export function TakeOffLine({
           text: 'TCGplayer did not take it, so nothing went live. It waits on Pricing, and the card stays in your master set.',
           press: pressWith('Try again'),
         },
+        unsure: {
+          tone: 'warn',
+          icon: 'alert',
+          text: 'TCGplayer did not confirm the take-off, so it may be off. Pricing shows what happened after a check.',
+        },
+        wait: {
+          tone: 'warn',
+          icon: 'alert',
+          text: 'TCGplayer may not show the newest price yet, so nothing was sent. It waits on Pricing.',
+          press: pressWith('Try again'),
+        },
         matches: { tone: 'ok', icon: 'check', text: 'TCGplayer already lists only what you hold. Nothing was sent.' },
         onway: { tone: 'info', icon: 'info', text: 'The take-off is on its way to TCGplayer. Pricing shows it until it is done.' },
         nosession: {

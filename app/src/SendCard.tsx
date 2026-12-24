@@ -240,6 +240,8 @@ const NOTICE_TONE: Record<TakeOffView, 'warn' | 'ok' | 'danger' | 'info'> = {
   offer: 'warn',
   sent: 'ok',
   failed: 'danger',
+  unsure: 'warn',
+  wait: 'warn',
   matches: 'ok',
   onway: 'info',
   nosession: 'warn',
@@ -352,8 +354,9 @@ function OwedTakeOffsLine({
     const name = <span data-typed>{entry.name || 'this card'}</span>
     const copies = ownedCopies(entry)
     const n = answer !== undefined && answer.taken > 0 ? answer.taken : copies
-    const failure = view === 'failed' ? (answer?.failure ?? null) : null
-    const detail = view === 'failed' ? failure?.message || entry.failure || undefined : undefined
+    const refusal = view === 'failed' || view === 'unsure' || view === 'wait'
+    const failure = refusal ? (answer?.failure ?? null) : null
+    const detail = refusal ? failure?.message || entry.failure || undefined : undefined
     return (
       <Notice
         tone={NOTICE_TONE[view]}
@@ -373,6 +376,8 @@ function OwedTakeOffsLine({
                 </>
               ),
               failed: <>TCGplayer did not take {name} off, so nothing went live. It stays on this list.</>,
+              unsure: <>TCGplayer did not confirm the take-off of {name}, so it may be off. Banchi checks and says.</>,
+              wait: <>TCGplayer may not show the newest price of {name} yet, so nothing was sent.</>,
               matches: <>TCGplayer already lists only the copies of {name} you hold. Nothing was sent.</>,
               onway: <>The take-off of {name} is on its way. This list drops it after the check.</>,
               nosession: (
@@ -388,6 +393,7 @@ function OwedTakeOffsLine({
               states={{
                 offer: <span className="send-owed-press">{press(entry, 'Take It Off TCGplayer')}</span>,
                 failed: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
+                wait: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
               }}
             />
             {said}
@@ -399,17 +405,18 @@ function OwedTakeOffsLine({
 
   /* SEVERAL: one line and a fold; each entry has its own press, and there is no press for all. Open, the list floats over the worklist
      (`.send-moves`), so the bar keeps its height. */
-  /* THE TOTAL IS WHAT TCGPLAYER STILL LISTS: an entry that was taken off, or already matched, leaves it. */
-  const left = shown.reduce((sum, entry) => (['matches', 'sent'].includes(viewOfEntry(entry)) ? sum : sum + ownedCopies(entry)), 0)
+  /* THE TOTAL IS WHAT TCGPLAYER STILL LISTS: an entry that was taken off, already matched or may be off leaves it. */
+  const left = shown.reduce((sum, entry) => (['matches', 'sent', 'unsure'].includes(viewOfEntry(entry)) ? sum : sum + ownedCopies(entry)), 0)
+  const unsure = shown.some((entry) => viewOfEntry(entry) === 'unsure')
   const accepted = shown.reduce((sum, entry) => {
     const answer = answers[entryKey(entry)]
     return answer?.view === 'sent' ? sum + (answer.taken > 0 ? answer.taken : ownedCopies(entry)) : sum
   }, 0)
-  const mode = left === 0 ? 'done' : shown.every((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
+  const mode = left === 0 ? (unsure ? 'unsure' : 'done') : shown.every((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
   const cards = count(shown.length, 'Card')
   return (
     <Notice
-      tone={left === 0 ? 'ok' : 'warn'}
+      tone={left === 0 && !unsure ? 'ok' : 'warn'}
       compact
       className="send-standing send-owed send-moves"
       title={
@@ -420,6 +427,7 @@ function OwedTakeOffsLine({
               accepted > 0 ? ` TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
             }`,
             nosession: `TCGplayer is not signed in, so these ${count(left, 'copy', 'copies')} stay listed. Sign in, then press Refresh.`,
+            unsure: 'TCGplayer did not confirm a take-off, so it may be off. Banchi checks and says.',
             done:
               accepted > 0
                 ? `TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.`
@@ -452,7 +460,8 @@ function OwedTakeOffsLine({
               </span>
               <span className="send-figure">{count(answer !== undefined && answer.taken > 0 ? answer.taken : ownedCopies(entry), 'copy', 'copies')}</span>
               {view === 'offer' ? press(entry, 'Take It Off') : null}
-              {view === 'failed' ? press(entry, 'Try again', true) : null}
+              {view === 'failed' || view === 'wait' ? press(entry, 'Try again', true) : null}
+              {view === 'unsure' ? <Pill tone="warn">Not confirmed</Pill> : null}
               {view === 'sent' ? <Pill tone="ok">Taken off</Pill> : null}
               {view === 'matches' ? <Pill tone="ok">Already matches</Pill> : null}
               {view === 'onway' ? <Pill>On its way</Pill> : null}
@@ -955,6 +964,88 @@ function TakenBackWarning({
   )
 }
 
+/** A receipt that only takes copies off: no copy to list and no price to change. */
+const takesOffOnly = (send: SendSummary): boolean => send.taken_off > 0 && send.copies === 0 && send.prices === 0
+
+/** A take-off of this receipt that did not land, so nothing about it may read as landed. */
+const takeMissed = (send: SendSummary): boolean => send.take_missed === true || (send.take_lapsed ?? 0) > 0
+
+/** A publish that was recorded while its cards' hold could not be let go (`send.held`). */
+const stillHeld = (send: SendSummary): string => (send.held ? ' The cards stay out of every send until then.' : '')
+
+/** A take-off's receipt, named as one in every state. One that did not land draws nothing here:
+ *  `StillForSale` says it, for as long as the copies are listed. */
+function TakeOffStanding({ send }: { readonly send: SendSummary }) {
+  const copies = count(send.taken_off, 'copy', 'copies')
+  switch (send.state) {
+    case 'sending':
+      return (
+        <Notice tone="info" compact className="send-standing send-sending" title={`Taking ${copies} off TCGplayer.`}>
+          Started at {clockTime(send.at)}. The result shows here when TCGplayer answers.
+        </Notice>
+      )
+    case 'unknown':
+      return (
+        <Notice tone="warn" compact className="send-standing send-unknown" title={`TCGplayer has not confirmed taking ${copies} off.`}>
+          {send.staged ? STAGED_WARNING : send.unknown?.stage === 'deciding' ? 'Banchi stopped partway through this take-off.' : 'They may be off.'}{' '}
+          Banchi checks after {clockTime(send.check_after)}.
+        </Notice>
+      )
+    case 'written':
+      return (
+        <Notice tone="warn" compact className="send-standing send-unconfirmed" title={`A file takes ${copies} off, not confirmed at TCGplayer`}>
+          {send.checked_at === null
+            ? `Upload it at TCGplayer. Banchi checks after ${clockTime(send.check_after)}.`
+            : 'Banchi cannot tell yet whether they came off. Upload the file, sync your orders, then press Refresh.'}
+        </Notice>
+      )
+    case 'waiting':
+      return send.checked_at === null ? (
+        <Notice tone="ok" compact className="send-standing" title={`TCGplayer accepted taking ${copies} off at ${clockTime(send.published_at)}.`}>
+          Banchi checks TCGplayer again after {clockTime(send.check_after)}.{stillHeld(send)}
+        </Notice>
+      ) : (
+        <Notice tone="warn" compact className="send-standing" title={`${copies} may still be for sale at TCGplayer.`}>
+          Banchi cannot tell yet whether the take-off landed. Sync your orders, then press Refresh.
+        </Notice>
+      )
+    case 'checked':
+      if (send.check === null || takeMissed(send)) return null
+      return (
+        <Notice tone="ok" compact className="send-standing" title={`${copies} came off TCGplayer.`}>
+          Checked {atClockTime(send.checked_at)}.
+          <StagedWarning send={send} />
+        </Notice>
+      )
+    default:
+      return null
+  }
+}
+
+/** THE COPIES A TAKE-OFF DID NOT REMOVE, one line per receipt, until they are gone from the listing
+ *  or a later press takes them off. It does not age off the card with the receipt it came from. */
+function StillForSale({ sends }: { readonly sends: readonly SendSummary[] }) {
+  return sends
+    .filter((send) => (send.take_lapsed ?? 0) > 0)
+    .map((send) => {
+      const left = send.take_lapsed ?? 0
+      return (
+        <Notice
+          key={send.stamp}
+          tone="warn"
+          compact
+          className="send-standing send-still-listed"
+          title={`${count(left, 'copy', 'copies')} ${left === 1 ? 'is' : 'are'} still for sale on TCGplayer.`}
+        >
+          The take-off did not land{send.take_lapsed_names?.length ? ` for ${send.take_lapsed_names.join(', ')}` : ''}.{' '}
+          {send.take_master
+            ? 'Take it off from the master set list above, or lower the quantity at TCGplayer.'
+            : 'Your next send takes it off again, or lower the quantity at TCGplayer.'}
+        </Notice>
+      )
+    })
+}
+
 /** One receipt, in one sentence and at most one list. `takeBack` is drawn only when the server
  *  says the copies are takeable, which it says only after a check past the wait. */
 function SendStanding({
@@ -982,6 +1073,7 @@ function SendStanding({
         {`Take ${count(send.takeable, 'Copy', 'Copies')} Back`}
       </Button>
     ) : undefined
+  if (takesOffOnly(send)) return <TakeOffStanding send={send} />
   switch (send.state) {
     case 'sending':
       return (
@@ -1015,13 +1107,13 @@ function SendStanding({
       if (send.turned_away > 0 && send.accepted !== null) {
         return (
           <Notice tone="warn" compact className="send-standing send-turned-away" title={`TCGplayer took ${send.accepted} of ${count(send.rows, 'card', 'cards')}.`}>
-            Banchi names the rest after {clockTime(send.check_after)}, and they can come back to the list then.
+            Banchi names the rest after {clockTime(send.check_after)}, and they can come back to the list then.{stillHeld(send)}
           </Notice>
         )
       }
       return (
         <Notice tone="ok" compact className="send-standing" title={`${copies} went live at ${clockTime(send.published_at)}.`}>
-          Banchi checks TCGplayer again after {clockTime(send.check_after)}.
+          Banchi checks TCGplayer again after {clockTime(send.check_after)}.{stillHeld(send)}
         </Notice>
       )
     case 'checked':
@@ -1642,6 +1734,8 @@ export function SendCard({
         <TakenBackWarning key={send.stamp} send={send} dismiss={(stamp) => void dismiss(stamp)} dismissing={dismissing} />
       ))}
 
+      <StillForSale sends={live.status?.sends ?? []} />
+
       {standing === null ? null : (
         <>
           <SendStanding send={standing} takeBack={(stamp) => void takeBack(stamp)} takingBack={takingBack} sendAnyway={(stamp) => setPassed((was) => [...was, stamp])} />
@@ -1650,7 +1744,8 @@ export function SendCard({
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
-          {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TookOff taken={standing.taken_off} download={false} /> : null}
+          {/* A TAKE-OFF ALONE IS ALREADY SAID BY ITS OWN LINE, and one that did not land came off nothing. */}
+          {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && !takesOffOnly(standing) && !takeMissed(standing) ? <TookOff taken={standing.taken_off} download={false} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}
           {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && movedLeft(standing).length > 0 ? (
             <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread} onSend={() => resendLeft(movedLeft(standing))} />
