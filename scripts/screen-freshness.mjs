@@ -284,6 +284,7 @@ const RECORDED = {
     'closeOrders', 'closeLines', 'reopenLines',   // D113, the stand-down and its inverse
     'fillShippingStamps',                                         // order-pipeline.md §3 T2b
     'releaseSubmission',                                          // D174, the stuck claim's way out
+    'collectRun',                                                 // a sent read's answers, saved later
     'nameOrders',                            // D193, the all-statuses
                                               // backfill naming a buyer the fetch found unnamed
     'reconcileBacklog',                      // D203, the one-time
@@ -330,7 +331,8 @@ const RECORDED = {
     'getInventoryCopies', 'fetchOrderPicks', 'walkPlan', 'waitingCards',
   ],
   nonRequests: [
-    'describeFailure', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
+    // `screenLine` picks the words a screen draws for a refusal, off the failure it is handed.
+    'screenLine', 'describeFailure', 'storeFaultSentence', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
     'onServerBoot', 'newCaptureId', 'runFileUrl', 'shippingFileUrl', 'markdownFileUrl',
     // D207: listener-shaped exactly like `onServerBoot` above — it registers a
     // callback and returns an unsubscribe function, and makes no request of its own.
@@ -357,7 +359,9 @@ const RECORDED = {
     'unconfirmedCopyMove', 'unconfirmedMoveUndo', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedButtonSays',
     'unconfirmedStillThere', 'unconfirmedStandDown', 'unconfirmedListUndo', 'unconfirmedPressUndo',
     'unconfirmedListRead', 'unconfirmedPriceSave', 'unconfirmedPriceSaveAtSend', 'unconfirmedClear',
-    'unconfirmedPriceUndo', 'unconfirmedRestore', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
+    'unconfirmedPriceUndo', 'unconfirmedRestore', 'unconfirmedSaid', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
+    // Reads a failure already in hand: whether anything answered. No request.
+    'serverDidNotAnswer',
     // The card preview's address: `photoUrl` plus `crop=card`. A string, no request.
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.

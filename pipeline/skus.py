@@ -46,7 +46,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from pipeline import tcgcsv
 from store import files
@@ -152,6 +152,12 @@ def _changed_event(sku: str, old: SkuRow, new: SkuRow, source: str) -> dict:
     }
 
 
+# `sku -> [(its facts moved, at, source, row)]`, in the order a walk folded them: the rows that
+# inserted or changed the SKU, and its last row when that one moved only the date, the file name
+# and the cells beside the facts.
+Replay = Dict[str, List[Tuple[bool, int, str, tcgcsv.Row]]]
+
+
 @dataclass
 class Report:
     """What one `fill()`/`apply_rows()` call did — never a description of the code, a count
@@ -170,7 +176,8 @@ class Report:
 
 
 def apply_rows(
-    rows, *, at: int, source: str, skus: Skus, events: List[dict], report: Optional[Report] = None
+    rows, *, at: int, source: str, skus: Skus, events: List[dict], report: Optional[Report] = None,
+    replay: Optional[Replay] = None,
 ) -> Report:
     """Fold one ALREADY-READ export's rows into `skus`, appending one `sku_facts_changed`
     event to `events` per `CHANGED` fold. `report` lets a caller accumulate across several
@@ -178,14 +185,25 @@ def apply_rows(
     caller (a later lane's fetch route) can call this directly, `pipeline/
     readings.py:reading_from_export`'s own shape — pulled out so that caller need not re-walk
     the whole disk for the one file it just fetched.
+
+    `replay`, when given, collects the rows `apply_replay` needs to bring another table to the
+    same rows as this one.
     """
     report = report if report is not None else Report()
+    rows = list(rows)
+    skus.entries.load(tcgcsv.sku_cell(row) for row in rows)  # one query, never one per row
     for row in rows:
         built = row_from_csv(row, at=at, source=source)
         if built is None:
             continue
         sku, incoming = built
         result = skus.fold(sku, incoming)
+        if replay is not None and result.outcome != STALE:
+            kept = replay.setdefault(sku, [])
+            # A later row carries all that an unchanged one moved.
+            if kept and not kept[-1][0]:
+                kept.pop()
+            kept.append((result.outcome != UNCHANGED, at, source, row))
         if result.outcome == INSERTED:
             report.inserted += 1
         elif result.outcome == UNCHANGED:
@@ -215,7 +233,15 @@ def changed_rows(rows, *, at: int, source: str, skus: Skus) -> list:
     return out
 
 
-def fill(skus: Skus, events: List[dict]) -> Report:
+def apply_replay(replay: Replay, *, skus: Skus, events: List[dict]) -> None:
+    """Fold the rows a walk over a copy of the table kept into the table itself. `Skus.fold`
+    decides again on each one, so a newer row saved since the copy was read is not overwritten."""
+    for kept in replay.values():
+        for _, at, source, row in kept:
+            apply_rows([row], at=at, source=source, skus=skus, events=events)
+
+
+def fill(skus: Skus, events: List[dict], replay: Optional[Replay] = None) -> Report:
     """The whole-disk walk `banchi skus adopt` runs: every cached export this machine has,
     oldest stamp first, folded into `skus` — see the module docstring for why the order
     matters and why an unstamped file is skipped rather than guessed at.
@@ -234,5 +260,6 @@ def fill(skus: Skus, events: List[dict]) -> Report:
             report.files_skipped.append(str(path))
             continue
         report.files_read += 1
-        apply_rows(export.rows, at=stamp, source=path.name, skus=skus, events=events, report=report)
+        apply_rows(export.rows, at=stamp, source=path.name, skus=skus, events=events, report=report,
+                   replay=replay)
     return report

@@ -29,6 +29,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/inventoryWire.ts` — The stubbed reads and the Rengar fixture for the specs that open `#/inventory`, with `openInventory` and `searchFor`.
 - `app/tests/changedElsewhere.ts` — The changed-in-another-window toast for its two specs: its locator and press, a return to the window, and the rect and layout-shift helpers.
   - Decisions: `D313`
+- `app/tests/statusToast.ts` — `addStatusToast`, a status toast that stays until it is dismissed, posted from the page's own toast kit, for the two Inventory specs.
 - `app/tests/canvasCamera.ts` — A canvas stream that stands in for the camera, installed before the app loads, so a Capture case can press a live shutter.
 - `app/tests/inventory-changed-elsewhere.spec.ts` — A return after another window changed the Inventory search or the box under the Manage sheet shows the toast and moves nothing, a same or failed read shows none, and a later toast does not push it out.
   - Decisions: `D313`

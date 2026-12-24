@@ -7,11 +7,14 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import http.server
+import itertools
 import os
 import shutil
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,20 +27,24 @@ import envfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List, Tuple
 from unittest import mock
 from harness.tests import Checks
-from cli import cmd_emit, cmd_reconcile, runs
-from identify import cost
-from pipeline import corpus, join, merge, pricing, selection, tcgcsv
+from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
+from identify import cost, prompt
+from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
 # `readings` above is already `pipeline.readings` — the walk. This is the store-side
 # table module (`KIND_RUN`/`KIND_LIVE`), aliased for the same reason.
 from store import readings as store_readings
 from store.session import Store
+from harness.tests.t7 import cli_identify, free_adopt, send_markdown
+from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
+    CANDIDATES,
     DUNSPARCE_REVERSE_SKU,
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
@@ -45,11 +52,14 @@ from harness.tests.t7.common import (
     QuietHandler,
     REPO_ROOT,
     _STRATEGY_BY_GAME,
+    _bind,
     _live_export_bytes,
+    _seed_sku_table,
     _spawn_server,
     capture_payload,
     cid_at,
     command,
+    entry as queue_entry,
     error_code,
     error_message,
     fake_cid,
@@ -295,6 +305,55 @@ def check_emit_identity_stamp(checks: Checks) -> None:
             (ARTICUNO_SKU, "answer"),
             "AND A SEND LEAVES A PERSON'S BINDING ALONE. The review answer that named the copy "
             "is still the binding; the press did not rebind it as `join`",
+        )
+
+    # A PERSON'S ANSWER WINS OVER THE READER'S NAME. Each card below is read as another card after
+    # it was bound. Where a person chose the row (each `bound_by` act a person makes), the send
+    # carries it. Where nobody did (`join`), it is held back and really is in Review. A `migration`
+    # card with a closed question may count either way, so it is only held to be sent or in Review:
+    # never dropped from both. Box 6, card 7 is read as itself.
+    with isolated_home():
+        people = ("answer", "group_answer", "correction", "confirm")
+        acts = people + ("join", "migration")
+        run_dir, _ = seam_run(checks, [(6, i, "Articuno", "161", None) for i in range(1, 8)])
+        keys = {act: master.position_key(6, i) for i, act in enumerate(acts, start=1)}
+        with Store().write() as writable:
+            for act, key in keys.items():
+                writable.inventory.bind_sku(
+                    key, ARTICUNO_SKU, bound_by=act, skus=writable.skus,
+                    number_strategy=_STRATEGY_BY_GAME["pokemon"],
+                )
+                writable.inventory.record_identification(
+                    key, name="Charizard", number="161", printed_total="159", confidence="high",
+                )
+            closed = queue_entry(6, 6, reason=routing.NAME_DISPUTED)
+            closed.cleared_by_human = True
+            writable.review.entries[keys["migration"]] = closed
+        command(checks, "emit", str(run_dir.directory))
+        after = Store().read()
+        listing = after.inventory.listings.get(ARTICUNO_SKU)
+        pushed = 0 if listing is None else listing.pushed
+        open_now = {e.position for q in (after.review, after.parked) for e in q.open_entries}
+        checks.ok(
+            pushed >= len(people) + 1,
+            "the send carries every card a person answered or confirmed, whatever name the "
+            "reader gave, and the one undisputed card",
+            f"sent {pushed}",
+        )
+        checks.equal(
+            pushed,
+            7 - len(open_now & set(keys.values())),
+            "every card is either sent or in Review: none is left out of both",
+        )
+        checks.ok(
+            keys["join"] in open_now,
+            "(control) a disputed card nobody answered is held back and is in Review",
+            f"open: {sorted(open_now)}",
+        )
+        checks.equal(
+            sorted(open_now & {keys[act] for act in people}),
+            [],
+            "no card a person answered or confirmed is asked about again",
         )
 
 
@@ -658,6 +717,8 @@ def check_prices_adopt(checks: Checks) -> None:
         "overrides": {ARTICUNO_SKU: {"withheld": "bullish"}},
     }
     newer_doc = {
+        "rule": "markup:15",
+        "basis": "low",
         "sub_threshold": "floor",
         "overrides": {ARTICUNO_SKU: "3.45"},
         "no_market_data": {DUNSPARCE_SKU: "1.00"},
@@ -698,10 +759,17 @@ def check_prices_adopt(checks: Checks) -> None:
                 book.answers[DUNSPARCE_SKU].value,
                 book.answers[DUNSPARCE_SKU].channel,
                 book.sub_threshold,
+                book.rule,
+                book.basis,
             ),
-            ("3.45", "1.00", "unknown", "floor"),
+            ("3.45", "1.00", "unknown", "floor", "markup:15", "low"),
             "newest wins: the later price over the earlier hold, the no-market-data answer "
             "on its own channel, and the policy from the newest run that stated one",
+        )
+        checks.ok(
+            "Newest wins" in said,
+            "a first adoption does pick between the run files by age, and says so",
+            said,
         )
         checks.ok(
             "A HOLD WAS REPLACED BY A PRICE" in said and ARTICUNO_SKU in said,
@@ -730,6 +798,13 @@ def check_prices_adopt(checks: Checks) -> None:
         "sub_threshold": {"flat": ".5"},
         "overrides": {ARTICUNO_SKU: "3.45", "9999002": "0.10"},
     }
+    STANDING_POLICY = ("undercut:5", "market", {"flat": "0.14"})
+
+    def standing_policy():
+        book = corpus.Corpus.read()
+        book.rule, book.basis, book.sub_threshold = STANDING_POLICY
+        book.write()
+
 
     with isolated_home():
         legacy_run(older_doc)
@@ -778,10 +853,25 @@ def check_prices_adopt(checks: Checks) -> None:
         legacy_run(newer_doc)
         command(checks, "prices", "adopt", "--write")
         answered_corpus()
-        legacy_run(third_doc)
+        standing_policy()
+        legacy_run({**third_doc, "rule": "match", "basis": "low"})
 
+        preview = command(checks, "prices", "adopt", "--force")
         said = command(checks, "prices", "adopt", "--write", "--force")
         book = corpus.Corpus.read()
+        checks.equal(
+            (book.rule, book.basis, book.sub_threshold),
+            STANDING_POLICY,
+            "`--force` decides the answers only: the standing price rule, basis and "
+            "cheap-card price stay, whatever the old run's file states",
+        )
+        for label, text in (("preview", preview), ("write", said)):
+            checks.ok(
+                "later price" not in text and "Newest wins" not in text,
+                f"`--force` {label}: the run file wins over the corpus, so nothing calls "
+                "its older price the later or newest one",
+                text,
+            )
         checks.equal(
             (book.answers[ARTICUNO_SKU].value, book.answers["9999001"].value),
             ("3.45", "9.99"),
@@ -793,6 +883,35 @@ def check_prices_adopt(checks: Checks) -> None:
             "and the hold it cost is named — the corpus's own answer is the oldest entry in "
             "the history, so a price folded over a screen hold is reported as the loss it is",
             said,
+        )
+
+    # ------------------- (3b) the policy is taken only by a store that has no prices.json
+    policy_doc = {
+        "rule": "match",
+        "basis": "low",
+        "sub_threshold": "floor",
+        "overrides": {ARTICUNO_SKU: "3.45"},
+    }
+    with isolated_home():
+        standing_policy()
+        legacy_run(policy_doc)
+        command(checks, "prices", "adopt", "--write")
+        book = corpus.Corpus.read()
+        checks.equal(
+            (book.answers[ARTICUNO_SKU].value, (book.rule, book.basis, book.sub_threshold)),
+            ("3.45", STANDING_POLICY),
+            "a prices.json with a policy and no answers takes the file's answer and keeps "
+            "its own price rule, basis and cheap-card price",
+        )
+
+    with isolated_home():
+        legacy_run(policy_doc)
+        command(checks, "prices", "adopt", "--write", "--force")
+        book = corpus.Corpus.read()
+        checks.equal(
+            (book.rule, book.basis, book.sub_threshold),
+            ("match", "low", "floor"),
+            "a store with no prices.json still takes the run's policy, under `--force` too",
         )
 
     # ------------------------------------------------------ (4) join refuses, early
@@ -953,7 +1072,20 @@ def check_prices_adopt(checks: Checks) -> None:
         book.write()
 
         legacy_run({"overrides": {ARTICUNO_SKU: "21.00"}})
+        preview = command(checks, "prices", "adopt")
+        checks.ok(
+            "--force" in preview,
+            "the preview names `--force` as the way to take the file's price: the file is "
+            "still there to take",
+            preview,
+        )
         said = command(checks, "prices", "adopt", "--write")
+        checks.ok(
+            "--force" not in said,
+            "`--write` retires the file it kept the corpus over, so it does not advise "
+            "`--force`, which would find nothing to read",
+            said,
+        )
         checks.equal(
             corpus.Corpus.read().answers[ARTICUNO_SKU].value,
             "18.50",
@@ -1521,7 +1653,7 @@ def check_readings_writer_after_live_export(checks: Checks) -> None:
     # fetches inside the same wall-clock second would collide on one filename and this test
     # would never see two sources to begin with.
     base = datetime.now(timezone.utc).replace(microsecond=0)
-    moments = iter([base, base + timedelta(seconds=2)])
+    moments = (base + timedelta(seconds=2 * n) for n in itertools.count())
 
     class _FakeDatetime:
         @staticmethod
@@ -1596,6 +1728,48 @@ def check_readings_writer_after_live_export(checks: Checks) -> None:
                     entries_after_second[DUNSPARCE_SKU].market, "2.00",
                     "and the surviving SKU's reading is the NEW file's own price",
                 )
+
+            # THE STORE'S WRITE COSTS THE SAME STATEMENTS AT ANY FILE SIZE. A statement a row held the
+            # write past a capture's wait. A new file re-dates every row, so the second fetch of each
+            # size writes them all.
+            def many(count: int) -> Tuple[List[str], str]:
+                made = [dict(by_sku[DUNSPARCE_SKU], **{tcgcsv.SKU_COLUMN: str(7_000_000 + n)}) for n in range(count)]
+                path = Path(tempfile.mkdtemp()) / "many-live.csv"
+                tcgcsv.write_csv(path, source.header, made)
+                stub["body"] = path.read_bytes()
+                return [row[tcgcsv.SKU_COLUMN] for row in made], pipeline_routes.do_live_export()["fetched"]
+
+            def dated(skus: List[str], name: str) -> Tuple[int, int]:
+                after = Store().read()
+                readings, facts = after.readings.entries, after.skus.entries
+                return (
+                    sum(1 for sku in skus if sku in readings and readings[sku].source == name),
+                    sum(1 for sku in skus if sku in facts and facts[sku].source == name),
+                )
+
+            statements = []
+            for count in (5, 60):
+                many(count)
+                with _Meter() as meter:
+                    skus, name = many(count)
+                statements.append(meter.counts["sql"])
+                checks.equal(dated(skus, name), (count, count), f"every row of the {count}-row file is re-dated, in both tables")
+            checks.equal(
+                statements[1], statements[0],
+                "a live fetch of 60 rows runs as many statements as one of 5: none is run once a row",
+            )
+
+            # AND A FILE LARGER THAN ONE STATEMENT'S VARIABLES IS STILL WRITTEN WHOLE.
+            real_connect = sqlite3.connect
+
+            def narrow(*args, **kwargs):
+                conn = real_connect(*args, **kwargs)
+                conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 40)
+                return conn
+
+            with mock.patch.object(sqlite3, "connect", narrow):
+                skus, name = many(60)
+            checks.equal(dated(skus, name), (60, 60), "with 40 variables a statement, all 60 rows are still written")
     finally:
         pipeline_routes.datetime = real_datetime
         portal.shutdown()
@@ -2002,6 +2176,43 @@ def check_merged_emit_uncapped(checks: Checks) -> None:
             "the difference between those two numbers is the exposure bound and nothing else, "
             "because `uncommitted_positions` — what actually stops a copy going twice — is "
             "the same list in both",
+        )
+
+
+def check_worklist_reads_each_box_once_and_sends_run_names(checks: Checks) -> None:
+    """Two runs over one box: the pricing read walks that box once, and each row's `in` legs carry the run
+    name alone, which is all the screen reads. The counts stay the two runs' own."""
+    checks.note("")
+    checks.note("PRICING READ — each box once per request, and only what the screen reads")
+    with isolated_home():
+        first, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in range(1, 4)])
+        second, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in range(4, 7)])
+        walked: list = []
+        real = resolve.box_views
+
+        def counting(inventory, boxes=None):
+            boxes = None if boxes is None else list(boxes)
+            walked.append(boxes)
+            return real(inventory, boxes=boxes)
+
+        resolve.box_views = counting
+        try:
+            work = pipeline_routes.do_pipeline_worklist([])
+        finally:
+            resolve.box_views = real
+        reads = sum(1 for boxes in walked if boxes is None or 3 in boxes)
+        checks.ok(reads <= 1, "one request reads box 3 once, however many runs hold it", f"{reads} reads")
+        row = next(r for r in work["skus"] if r["sku"] == ARTICUNO_SKU)
+        names = [first.directory.name, second.directory.name]
+        checks.equal(
+            sorted(row["in"], key=lambda leg: str(leg.get("run")))
+            if all(set(leg) == {"run"} for leg in row["in"]) else [sorted(leg) for leg in row["in"]],
+            [{"run": name} for name in sorted(names)],
+            "each leg is its run's name and nothing else",
+        )
+        checks.equal(
+            (row["add_to_quantity"], row["copies"]), (6, 6),
+            "control: the row still counts every unsent copy of both runs",
         )
 
 
@@ -3450,6 +3661,38 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "case, including the one the defect was reported against",
             )
             shutil.rmtree(priced.directory)
+
+            # The same tokens under a model the run names. The older model cost ten times more
+            # ($0.50 in, $2.50 out a million), so today's rates are not its figure. No figure passes.
+            older = (290470 * 0.50 + 3761 * 2.50) / 1_000_000
+            for model in ("claude-haiku-4-5", "claude-haiku-4-5-20251001"):
+                aged = runs.create("box3")
+                aged.set(collected=True, model=model, usage={"input_tokens": 290470, "output_tokens": 3761})
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{aged.directory.name}")
+                got = json.loads(body)
+                figure = got["usage"].get("cost_usd")
+                checks.ok(
+                    figure is None or abs(figure - older) < 0.001,
+                    f"a run read by {model} is priced at that model's rates or not at all",
+                    f"{figure} against {older:.4f}",
+                )
+                checks.equal(
+                    got.get("current_model"), False,
+                    f"and its row says a paid press would not read with {model}, so no estimate averages it",
+                )
+                shutil.rmtree(aged.directory)
+
+            current = runs.create("box3")
+            current.set(collected=True, model=prompt.MODEL,
+                        usage={"input_tokens": 290470, "output_tokens": 3761})
+            status, body, _ = request(port, "GET", f"/pipeline/runs/{current.directory.name}")
+            got = json.loads(body)
+            checks.equal(
+                got["usage"].get("cost_usd"), cost.recorded(290470, 3761),
+                "a run read by the model in use is priced at today's rates (control)",
+            )
+            checks.equal(got.get("current_model"), True, "and its row says so")
+            shutil.rmtree(current.directory)
 
             kept = runs.create("box3")
             kept.set(collected=True,
@@ -5377,7 +5620,801 @@ def check_prices_from_today_names_another_refresh(checks: Checks) -> None:
         )
 
 
+def check_live_reconcile_over_listed_is_never_agreed(checks: Checks) -> None:
+    """A CARD WITH MORE COPIES FOR SALE THAN ON HAND IS NEVER "agreed" (an oversell in waiting).
+
+    `pushed` is cumulative and already holds the sold copies, so `live > pushed + sold` misses a
+    SKU listed above its shelf. A SKU this pipeline never sent stays where it was.
+    """
+    checks.note("")
+    checks.note("LIVE RECONCILE — more for sale than on hand is named")
+    shapes = {
+        # sku: (live, pushed, sold, on hand, stored live)
+        "9000001": (14, 16, 16, 8, 0),
+        "9000002": (2, 2, 2, 0, 0),
+        "9000003": (2, 4, 2, 2, 2),  # as many for sale as on hand
+        "9000004": (5, 0, 0, 0, 5),  # never sent from here
+    }
+    report = livecheck.compare(
+        [{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: str(s[0])} for sku, s in shapes.items()],
+        {sku: SimpleNamespace(pushed=s[1], staged=0, live=s[4]) for sku, s in shapes.items()},
+        {sku: s[2] for sku, s in shapes.items()},
+        {sku: s[3] for sku, s in shapes.items()},
+    )
+    agreed = sorted(row.sku for row in report.agreed)
+    checks.equal(
+        [sku for sku in agreed if sku in ("9000001", "9000002")],
+        [],
+        "LISTED ABOVE THE SHELF IS NOT AGREED: 14 for sale with 8 on hand, and 2 with none",
+    )
+    checks.equal(
+        ("9000003" in agreed, [row.sku for row in report.beyond]),
+        (True, ["9000004"]),
+        "CONTROL: a SKU at its shelf agrees, and one never sent stays beyond",
+    )
+    checks.equal(report.corrected, 16, "and a write still counts the over-listed rows it corrects")
+    _check_shelf_warning_counts_what_left_since(checks)
+
+
+def _check_shelf_warning_counts_what_left_since(checks: Checks) -> None:
+    """THE COMMAND NAMES A CARD ONLY FOR COPIES TCGplayer STILL HOLDS.
+
+    Telling the person to lower a quantity that a sale or a later reading already lowered takes a
+    real copy off sale. Every SKU here reads 2 live in a file of a fixed time, with 1 on hand.
+    """
+    before, after = "2026-08-31T12:00:00+00:00", "2026-09-02T12:00:00+00:00"
+    file_time = datetime(2026, 9, 1, 12, tzinfo=timezone.utc).timestamp()
+    sold_after, sold_before, undatable = "9300001", "9300002", "9300003"
+    just_sent, read_since = "9300004", "9300005"
+    skus = (sold_after, sold_before, undatable, just_sent, read_since)
+    sales = {sold_after: after, sold_before: before, undatable: "unknown"}
+    with isolated_home() as home:
+        with Store().write() as writable:
+            made_count = 0
+            for sku in skus:
+                writable.inventory.listing(sku).bump(master.PUSHED, 2)
+                for state_at in [None] + ([sales[sku]] if sku in sales else []):
+                    made_count += 1
+                    made, _ = writable.inventory.allocate_capture(
+                        1, cid=f"nophoto:1/{made_count}@fixture"
+                    )
+                    made.sku = sku
+                    if state_at is not None:
+                        made.state, made.state_at = master.SOLD, state_at
+            # The store read this one AFTER the file, and saw one live.
+            writable.inventory.listing(read_since).observe_live(1, after)
+        stored = [
+            card.state_at
+            for card in Store().read().inventory.positions_for_sku(undatable)
+            if card.state == master.SOLD
+        ]
+        checks.equal(
+            [master.newer_stamp(after, stamp) for stamp in stored],
+            [None],
+            "PRECONDITION: the undatable sale is still undatable after the store round trip",
+        )
+        receipt = files.inventory_dir() / "sends" / "just-sent"
+        receipt.mkdir(parents=True)
+        files.write_json(
+            receipt / "send.json",
+            {"published_at": datetime.now(timezone.utc).isoformat(), "files": ["import.csv"]},
+        )
+        (receipt / "import.csv").write_text(f"{tcgcsv.SKU_COLUMN}\n{just_sent}\n", encoding="utf-8")
+
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        template = source.by_sku()[ARTICUNO_SKU]
+        path = Path(home) / "live.csv"
+        tcgcsv.write_csv(
+            path,
+            source.header,
+            [dict(template, **{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: "2"}) for sku in skus],
+        )
+        os.utime(path, (file_time, file_time))
+        said = command(checks, "reconcile", "--live", str(path))
+
+    def section(title: str) -> str:
+        found = re.search(rf"^{title}.*?(?=\n\n|\Z)", said, re.MULTILINE | re.DOTALL)
+        return found.group(0) if found else ""
+
+    warned = section("live beyond on hand")
+    checks.ok(sold_before in warned, "CONTROL: a sale dated before the file leaves the card named", said)
+    checks.ok(sold_after not in warned, "A SALE MADE AFTER THE FILE IS COUNTED, the card is not named", said)
+    checks.ok(undatable not in warned, "A SALE THAT CANNOT BE DATED COUNTS AS AFTER THE FILE", said)
+    checks.ok(
+        read_since not in warned,
+        "A NEWER STORE READING IS BELIEVED over an older file, the card is not named",
+        said,
+    )
+    checks.equal(
+        (just_sent in warned, just_sent in section("held back")),
+        (False, True),
+        "A CARD JUST PUBLISHED IS HELD BACK, never named for lowering",
+    )
+
+
+def check_live_reconcile_names_every_card(checks: Checks) -> None:
+    """THE REPORT NAMES EVERY CARD IT CANNOT ACCOUNT FOR, not the first twenty.
+
+    Twenty-five SKUs are for sale with none on hand, and twenty-five were sent and are neither
+    live nor sold. The person acts on each by name, so none may hide behind a count.
+    """
+    checks.note("")
+    checks.note("LIVE RECONCILE — every unaccounted card is named")
+    over = [str(9100001 + i) for i in range(25)]
+    gone = [str(9200001 + i) for i in range(25)]
+    with isolated_home() as home:
+        with Store().write() as writable:
+            for sku in over + gone:
+                writable.inventory.listing(sku).bump(master.PUSHED, 1)
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        template = source.by_sku()[ARTICUNO_SKU]
+        rows = [
+            dict(template, **{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: quantity})
+            for skus, quantity in ((over, "1"), (gone, "0"))
+            for sku in skus
+        ]
+        path = Path(home) / "live.csv"
+        tcgcsv.write_csv(path, source.header, rows)
+        for label, extra in (("preview", ()), ("write", ("--write",))):
+            said = command(checks, "reconcile", "--live", str(path), *extra)
+            checks.equal(
+                [sku for sku in over if sku not in said],
+                [],
+                f"EVERY CARD FOR SALE ABOVE THE SHELF IS NAMED ({label})",
+            )
+            checks.equal(
+                [sku for sku in gone if sku not in said], [], f"EVERY UNEXPLAINED CARD IS NAMED ({label})"
+            )
+        listings = Store().read().inventory.listings
+        checks.equal(
+            [sku for sku in over if listings[sku].live != 1],
+            [],
+            "CONTROL: the write still records what TCGplayer holds for them",
+        )
+
+
+def check_live_reconcile_refuses_a_bad_export(checks: Checks) -> None:
+    """`reconcile --live --write` ON A FILE IT CANNOT READ WHOLE WRITES NOTHING."""
+    checks.note("")
+    checks.note("LIVE RECONCILE — a bad column or cell writes nothing")
+    column = tcgcsv.LIVE_QUANTITY_COLUMN
+    source = tcgcsv.read_export(FIXTURE_EXPORT)
+    for label, cell in (("no quantity column", None), ("a quantity of 3.0", "3.0")):
+        with isolated_home() as home:
+            with Store().write() as writable:
+                listing = writable.inventory.listing(ARTICUNO_SKU)
+                listing.bump(master.PUSHED, 3)
+                listing.set(master.LIVE, 3)
+            row = dict(source.by_sku()[ARTICUNO_SKU])
+            header = [name for name in source.header if cell is not None or name != column]
+            if cell is None:
+                row.pop(column, None)
+            else:
+                row[column] = cell
+            path = Path(home) / "live.csv"
+            tcgcsv.write_csv(path, header, [row])
+            # Dated after the stored figure, so nothing but the check itself can keep it.
+            later = time.time() + 3600
+            os.utime(path, (later, later))
+            said = command(checks, "reconcile", "--live", str(path), "--write", exits=1)
+            checks.equal(
+                Store().read().inventory.listings[ARTICUNO_SKU].live,
+                3,
+                f"THE STORED LIVE COUNT STAYS ({label})",
+            )
+            checks.ok(
+                column in said and "Traceback" not in said,
+                f"and the refusal names the column, with no traceback ({label})",
+                said,
+            )
+
+
+def _lost_prices_reader(checks: Checks, priced_before) -> None:
+    """The background reader, the other production writer of the join-time seed. It names a card,
+    joins it where prices.json is there, and only names it where the file is lost."""
+    day = free_adopt._central(2026, 10, 22, 15, 0)
+    for lost in (False, True):
+        with isolated_home(), free_adopt._pinned_day(day):
+            card = free_adopt._shoot(free_adopt.ARTICUNO)
+            free_adopt._seed_export(at=day.timestamp())
+            priced_before("a listing")
+            if not lost:
+                corpus.Corpus().write()
+            lines: list = []
+            free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}), lines=lines)
+            after = Store().read().inventory.cards[card]
+            said = "\n".join(lines)
+            checks.equal(after.state, master.IDENTIFIED, f"the reader names the card (prices lost: {lost})")
+            if not lost:
+                checks.ok(bool(after.sku), "with prices.json there, the reader joins the card", said)
+                continue
+            checks.ok(not files.prices_path().exists(), "the reader writes no prices.json over a lost one")
+            checks.ok(not after.sku, "the reader leaves the card unjoined", str(after.sku))
+            checks.ok("prices.json is missing" in said, "the reader says why the card waits", said)
+
+
+def _lost_prices_screen(checks: Checks, priced_before) -> None:
+    """The pricing screen's read, save and restore. Each door gets its own store."""
+
+    def code_of(act):
+        try:
+            act()
+        except pipeline_routes.PipelineRefusal as refused:
+            return refused.code
+        return None
+
+    def keep_a_clear():
+        corpus.write_last_clear({"2000": {"value": "4.50"}}, int(time.time()))
+
+    doors = (
+        ("GET /pricing", lambda: None, pipeline_routes.do_pricing_corpus),
+        (
+            "PUT /pricing",
+            lambda: None,
+            lambda: pipeline_routes.do_pricing_corpus_write({"corpus": corpus.Corpus().to_payload()}),
+        ),
+        (
+            "POST /pricing/restore",
+            keep_a_clear,
+            lambda: pipeline_routes.do_pricing_restore({"last_clear": True}),
+        ),
+        ("POST /pricing/clear", lambda: None, lambda: pipeline_routes.do_pricing_clear({})),
+    )
+    for label, prepare, act in doors:
+        for lost in (False, True):
+            with isolated_home():
+                priced_before("a listing")
+                if not lost:
+                    corpus.Corpus().write()
+                prepare()
+                code = code_of(act)
+                if not lost:
+                    checks.equal(code, None, f"{label} with prices.json there is not refused")
+                    continue
+                checks.equal(code, "prices_lost", f"{label} over a lost prices.json is refused")
+                checks.ok(not files.prices_path().exists(), f"{label} over a lost file writes no prices.json")
+    # ONE SETTING IN A SOUND FILE is named as a setting, never as a damaged file: at the screen's
+    # read and at Restore. `live_cap` is the retired one.
+    for key, value in (("live_cap", 4), ("sub_threshold", "abc"), ("limit", "abc")):
+        for door, act in (
+            ("GET /pricing", pipeline_routes.do_pricing_corpus),
+            ("POST /pricing/restore", lambda: pipeline_routes.do_pricing_restore({"last_clear": True})),
+        ):
+            with isolated_home():
+                files.inventory_dir().mkdir(parents=True, exist_ok=True)
+                keep_a_clear()
+                files.prices_path().write_text(json.dumps({"policy": {key: value}, "skus": {}}))
+                try:
+                    act()
+                    code, said = None, ""
+                except pipeline_routes.PipelineRefusal as refused:
+                    code, said = refused.code, str(refused)
+                label = f"{door} with a bad {key}"
+                checks.equal(code, "setting_unusable", f"{label} is refused as a setting")
+                checks.ok(
+                    f'"{key}"' in said and "damaged" not in said,
+                    f"{label}: names the setting and does not say damaged", said,
+                )
+    with isolated_home():
+        files.inventory_dir().mkdir(parents=True, exist_ok=True)
+        files.prices_path().write_bytes(b"{")
+        try:
+            code = code_of(pipeline_routes.do_pricing_corpus)
+        except (ValueError, RuntimeError) as raised:
+            code = type(raised).__name__
+        checks.equal(
+            code, "corpus_unreadable",
+            "GET /pricing over a damaged prices.json is refused by name, not as a server fault",
+        )
+
+
+def _lost_prices_reprice(checks: Checks, priced_before, banchi) -> None:
+    """`reprice apply` over a real worklist: it writes with prices.json there, and not without."""
+    cards = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Articuno", "161", None)]
+    for lost in (False, True):
+        with send_markdown.synced_home() as home:
+            run_dir, _ = seam_run(checks, cards)
+            command(checks, "emit", str(run_dir.directory))
+            with Store().write() as writable:
+                for box, index, *_ in cards:
+                    card = writable.inventory.cards[master.position_key(box, index)]
+                    card.captured_at = "2026-08-01T00:00:00.000+00:00"
+            export = write_export(home / "live.csv", live={DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1})
+            table = tcgcsv.read_export(export)
+            rows = [dict(row, **{tcgcsv.PRICE_COLUMN: "20.0000"}) for row in table.rows]
+            tcgcsv.write_csv(export, table.header, rows)
+            command(checks, "reprice", "list", str(export), "--days", "7", "--percent", "10", "--write")
+            made = next((files.inventory_dir() / cmd_reprice.DIRNAME).iterdir())
+            priced_before("a listing")
+            if lost:
+                files.prices_path().unlink()
+            else:
+                # A CLEAR CUT SHORT: its record is kept and its rows never left the file.
+                book = corpus.Corpus.read()
+                for sku in (ARTICUNO_SKU, DUNSPARCE_SKU):
+                    book.answers[sku] = corpus.Answer(value="33.33")
+                book.write()
+                corpus.write_last_clear({sku: {"value": "33.33"} for sku in (ARTICUNO_SKU, DUNSPARCE_SKU)}, 2000)
+            code, said = banchi("reprice", "apply", str(made / cmd_reprice.WORKLIST), "--write")
+            written = (made / cmd_reprice.IMPORT).exists()
+            if not lost:
+                checks.ok(code == 0 and written, "reprice apply with prices.json there writes its file", said[-600:])
+                now = corpus.Corpus.read().answers
+                checks.ok(
+                    any(now[sku].value != "33.33" for sku in (ARTICUNO_SKU, DUNSPARCE_SKU)),
+                    "(precondition) reprice apply changed a row the cut-short clear holds",
+                )
+                checks.equal(
+                    corpus.read_clears(), [],
+                    "reprice apply forgets a clear that never ran before it changes the clear's rows",
+                )
+                continue
+            checks.ok(code != 0, "reprice apply over a lost prices.json exits non-zero", said[-600:])
+            checks.ok("prices defaults" in said, "reprice apply names the way to accept the defaults", said[-600:])
+            checks.ok(not written, "reprice apply over a lost file writes no import file")
+            checks.ok(not files.prices_path().exists(), "reprice apply over a lost file writes no prices.json")
+
+
+def _postings() -> int:
+    with contextlib.closing(sqlite3.connect(files.inventory_dir() / "store.sqlite")) as conn:
+        return conn.execute("SELECT COUNT(*) FROM price_postings").fetchone()[0]
+
+
+def _capture_queued(count: int) -> None:
+    """`count` captured cards in box 3, identified and waiting in Review on the Articuno row."""
+    for _ in range(count):
+        capture_server.do_capture(capture_payload(3))
+    with Store().write() as snapshot:
+        _seed_sku_table(snapshot, [dict(CANDIDATES[0])])
+        for index in range(1, count + 1):
+            snapshot.inventory.set_state(f"3/{index}", master.IDENTIFIED)
+            snapshot.review.upsert(queue_entry(3, index, candidates=[dict(CANDIDATES[0])]))
+
+
+def _chosen(index: int) -> dict:
+    return {"sku": ARTICUNO_SKU, "condition": CANDIDATES[0]["condition"], "cid": cid_at(3, index)}
+
+
+def _name_by_answer(home) -> None:
+    _capture_queued(1)
+    capture_server.do_review_answer(3, 1, _chosen(1))
+
+
+def _name_by_group_answer(home) -> None:
+    _capture_queued(2)
+    capture_server.do_review_group_answer(
+        {"answers": [dict(_chosen(index), box=3, index=index) for index in (1, 2)]}
+    )
+
+
+def _bound_on_its_read() -> None:
+    """Card 3/1 with the SKU a join gave it, and the camera's read still its identity."""
+    capture_server.do_capture(capture_payload(3))
+    with Store().write() as snapshot:
+        snapshot.inventory.set_state("3/1", master.IDENTIFIED)
+        _bind(snapshot, "3/1", ARTICUNO_SKU, bound_by="join")
+        snapshot.inventory.cards["3/1"].identity_source = master.IDENTITY_READ
+
+
+def _name_by_confirm(home) -> None:
+    _bound_on_its_read()
+    capture_server.do_confirm_identity(3, 1, {"cid": cid_at(3, 1)})
+
+
+def _name_by_correction(home) -> None:
+    cli_identify._sent_wrong_card(home, 6, "8926937", bound_by="join")
+    capture_server.do_correct_answer(6, 1, {"sku": "8925897", "cid": cid_at(6, 1)})
+
+
+def _name_by_migration(home) -> None:
+    from cli import __main__ as entry
+
+    _bound_on_its_read()
+    with Store().write() as snapshot:
+        snapshot.inventory.cards["3/1"].bound_by = None
+    with quiet():
+        entry.main(["cards", "identity", "--write"])
+
+
+def _lost_prices_however_named(checks: Checks, banchi, refusal) -> None:
+    """A card with a SKU counts as priced before, however it got the SKU. Review's answer and group
+    answer can also give a new store its first SKU, so each writes the store's price file first."""
+    ways = (
+        ("answer", _name_by_answer, "answer", "3/1"),
+        ("group answer", _name_by_group_answer, "group_answer", "3/1"),
+        ("confirm", _name_by_confirm, "confirm", "3/1"),
+        ("correction", _name_by_correction, "correction", "6/1"),
+        ("migration", _name_by_migration, "migration", "3/1"),
+    )
+    for way, name_it, bound_by, key in ways:
+        if way in ("answer", "group answer"):
+            with isolated_home() as home:
+                name_it(home)
+                checks.ok(
+                    files.prices_path().is_file(),
+                    f"named by {way} on a new store: the store's price file is written",
+                )
+                run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
+                code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+                checks.ok(code == 0, f"named by {way} on a new store: the first join works", f"exit {code}\n{said[-600:]}")
+        with isolated_home() as home:
+            name_it(home)
+            card = Store().read().inventory.cards[key]
+            checks.equal(card.bound_by, bound_by, f"(precondition) the card is bound by {way}")
+            _m_hold([card.sku])
+            files.prices_path().unlink()
+            listings = Store().read().inventory.listings.values()
+            checks.ok(
+                not _postings() and not any(e.pushed or e.staged for e in listings),
+                f"(precondition) {way}: nothing was posted or sent, so only the card's SKU counts",
+            )
+            run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
+            export = str(run_dir.path("export.csv"))
+            for label, verb in (("join", "join"), ("a send", "emit")):
+                code, said = banchi(verb, str(run_dir.directory), "--export", export)
+                refusal(f"{label}, the only card named by {way} and held", code, said)
+                files.prices_path().unlink(missing_ok=True)
+
+
+def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
+    """A new store's price file is on disk before a join, the reader or a send writes the store,
+    so a write cut short after it leaves a store that is not refused."""
+    from cli import cmd_join
+
+    cards = [(3, 1, "Articuno", "161", None)]
+    full = OSError(errno.ENOSPC, "No space left on device")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        argv = ("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        with mock.patch.object(cmd_join, "seed_corpus", side_effect=full), contextlib.suppress(OSError):
+            banchi(*argv)
+        checks.ok(bool(Store().read().inventory.cards["3/1"].sku), "(precondition) the join was cut after its store write")
+        checks.ok(files.prices_path().is_file(), "a join cut short on a new store has left the price file")
+        code, said = banchi(*argv)
+        checks.ok(code == 0, "and the join run again works", f"exit {code}\n{said[-600:]}")
+
+    day = free_adopt._central(2026, 10, 22, 15, 0)
+    with isolated_home(), free_adopt._pinned_day(day):
+        card = free_adopt._shoot(free_adopt.ARTICUNO)
+        free_adopt._seed_export(at=day.timestamp())
+        seed = cmd_join.seed_corpus
+
+        def full_at_the_write(*args, **kwargs):
+            if kwargs.get("write", True):
+                raise full
+            return seed(*args, **kwargs)
+
+        with mock.patch.object(cmd_join, "seed_corpus", full_at_the_write), contextlib.suppress(OSError):
+            free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}), expect_code=1)
+        checks.ok(bool(Store().read().inventory.cards[card].sku), "(precondition) the reader was cut after its store write")
+        checks.ok(files.prices_path().is_file(), "the reader cut short on a new store has left the price file")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        code, said = banchi("emit", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        checks.ok(code == 0, "a send over a run never joined works on a new store", f"exit {code}\n{said[-600:]}")
+        checks.ok(
+            any(e.pushed for e in Store().read().inventory.listings.values()),
+            "(precondition) that send counted a copy sent",
+        )
+        checks.ok(files.prices_path().is_file(), "and that send wrote the store's price file")
+
+    # THE PRICE-ONLY SEND, cut INSIDE its store write, so the file must be there before the commit.
+    with isolated_home() as home:
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 1}))
+        was = tcgcsv.read_export(live).rows[0][tcgcsv.PRICE_COLUMN]
+        code, said = banchi("reconcile", "--live", str(live), "--write")
+        checks.ok(code == 0, "(precondition) the new store read what is live", f"exit {code}\n{said[-600:]}")
+        checks.ok(not files.prices_path().exists(), "(precondition) the live read wrote no price file")
+        told = home / "named.json"
+        told.write_text(json.dumps([{"sku": ARTICUNO_SKU, "price": "99.00", "was": was, "source": "suggested"}]))
+        out = home / "sends"
+        out.mkdir()
+        with mock.patch.object(cmd_emit, "_record_prices", side_effect=full) as cut, contextlib.suppress(OSError):
+            code, said = banchi(
+                "emit", "--live-guard", str(live), "--reprice-live", str(told), "--send-dir", str(out)
+            )
+        checks.ok(cut.called, "(precondition) the price-only send was cut inside its store write", said[-600:])
+        checks.ok(files.prices_path().is_file(), "a price-only send cut short on a new store has left the price file")
+
+
+def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
+    """The send route names the lost file and the run panel says each stop short. A master-set
+    take-off goes over a lost or damaged file, records its posting, and that store stays refused."""
+    cards = [(3, 1, "Articuno", "161", None)]
+
+    with send_markdown.send_portal() as portal, send_markdown.synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        files.prices_path().unlink()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            code = None
+        except pipeline_routes.PipelineRefusal as refused:
+            code = refused.code
+        checks.equal(code, "prices_lost", "a send over a lost prices.json is refused as the lost file")
+        checks.ok(not portal["rows"], "and nothing reaches TCGplayer")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        priced_before("a listing")
+        answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
+        checks.equal(
+            (answer["ok"], answer["console"].strip()),
+            (False, "Typed prices are missing. See Pricing."),
+            "a join from Runs stopped by the lost file says one short line with no file name",
+        )
+
+    # WHAT THE RUN PANEL SAYS of a file that cannot be read and of one setting that cannot be used.
+    unreadable = "Your typed prices cannot be read. See Pricing."
+    setting = "A price setting cannot be used. See Pricing."
+    for label, data, line in (
+        ("a damaged file", b"{", unreadable),
+        ("a file that is not text", b"\xff\xfe", unreadable),
+        ("a bad cut-off", b'{"policy": {"sub_threshold": "abc"}}', setting),
+        ("a bad limit", b'{"policy": {"limit": "abc"}}', setting),
+        ("a bad value line", b'{"policy": {"value_line": "abc"}}', setting),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, cards)  # joined first: the run then records its export
+            files.prices_path().write_bytes(data)
+            answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
+            checks.equal(
+                (answer["ok"], answer["console"].strip()), (False, line),
+                f"a join from Runs over {label} says one short line, with no file name and no traceback",
+            )
+            checks.ok(len(line) < 60, f"the Runs line for {label} is under 60 characters")
+
+    # THE JOIN'S OWN WORDS AT A TERMINAL, where the refusal names no way out of its own.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        files.prices_path().parent.mkdir(parents=True, exist_ok=True)
+        files.prices_path().write_bytes(b'{"policy": {"sub_threshold": "abc"}}')
+        code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        checks.ok(
+            code != 0 and "drops every typed price and releases every card you keep off TCGplayer" in said,
+            "a join stopped by a bad setting says what accepting the defaults drops", said[-600:],
+        )
+
+    # A MASTER-SET TAKE-OFF over each state of the file. A card with a SKU counts as priced
+    # before, so no take-off meets a new store with no file: "sound" is the control.
+    for state in ("sound", "lost", "damaged"):
+        with send_markdown.send_portal() as portal, send_markdown.synced_home():
+            _capture_queued(1)
+            capture_server.do_review_answer(3, 1, _chosen(1))
+            capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "master_set"})
+            # A run for the next join and send, joined while the file is sound so it records its export.
+            run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)])
+            export = str(run_dir.path("export.csv"))
+            if state == "lost":
+                files.prices_path().unlink()
+            elif state == "damaged":
+                files.prices_path().write_bytes(b"{")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})  # one held for 9/1, one to take off
+            try:
+                send_routes.do_master_take_off(3, 1, {"confirm": True, "cid": cid_at(3, 1)})
+                code = None
+            except pipeline_routes.PipelineRefusal as refused:
+                code = refused.code
+            label = f"a master-set take-off with the price file {state}"
+            checks.equal(code, None, f"{label} is not refused")
+            checks.ok(bool(portal["rows"]), f"{label} reaches TCGplayer")
+            checks.equal(_postings(), 1, f"{label} records its posting")
+            if code is not None:
+                continue
+            if state == "sound":
+                code, said = banchi("join", str(run_dir.directory), "--export", export)
+                checks.ok(code == 0, f"{label}: the next join works", f"exit {code}\n{said[-600:]}")
+                continue
+            if state == "lost":
+                checks.ok(not files.prices_path().exists(), f"{label}: writes no prices.json")
+            else:
+                checks.equal(files.prices_path().read_bytes(), b"{", f"{label}: leaves the file as it was")
+            code, said = banchi("join", str(run_dir.directory), "--export", export)
+            checks.ok(code != 0 and "prices.json" in said, f"{label}: the next join is refused for the file", said[-600:])
+            sent = len(portal["rows"])
+            try:
+                send_routes.do_send({"runs": [run_dir.directory.name], "confirm": True})
+                code, said = None, ""
+            except pipeline_routes.PipelineRefusal as refused:
+                code, said = refused.code, str(refused)
+            if state == "lost":
+                checks.equal(code, "prices_lost", f"{label}: the next send is refused as the lost file")
+            else:
+                checks.ok(
+                    code is not None and "prices.json" in said,
+                    f"{label}: the next send is refused for the file", f"{code} {said}",
+                )
+            checks.equal(len(portal["rows"]), sent, f"{label}: that send puts nothing on TCGplayer")
+
+
+def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
+    """A store that has priced before, with no `prices.json`, refuses to join or emit.
+
+    THE MISTAKE: a store restored without that one file (or that lost it) read as a store that had
+    never priced. Every hold was gone and `emit` wrote the held cards into the send file at the
+    default rule.
+
+    THE CONTRACT THE BUILD MEETS:
+
+      what counts as priced before   a posted price, copies sent or staged, or a card with a SKU. A
+                                     listing alone does not: a live read makes those.
+      the doors                      `join`, `emit` of one run, `emit` of several, the background
+                                     reader, `reprice apply`, and the pricing screen's read, save
+                                     and restore.
+      a refusal                      exits non-zero, writes no `prices.json`, no send file and no
+                                     store change, names the file and restoring it, and names the
+                                     one way to accept the defaults.
+      that way                       `./banchi prices defaults --write`.
+      a new store                    no posted price and no listing: join and emit work.
+    """
+    checks.note("")
+    checks.note("LOST PRICES FILE — no held card is released")
+
+    from cli import __main__ as entry
+
+    def banchi(*argv) -> Tuple[int, str]:
+        with quiet() as said:
+            try:
+                code = entry.main(list(argv))
+            except SystemExit as stop:
+                code = stop.code
+        return code, said.getvalue()
+
+    def priced_before(how: str) -> None:
+        """One trace of an earlier send, on a SKU this case's runs do not hold."""
+        with Store().write() as writable:
+            if how == "a posted price":
+                writable.postings.record(sku="999999", price="1.00", source="suggested")
+            else:
+                writable.inventory.listing("999999").bump(master.PUSHED, 1)
+
+    def pushed() -> dict:
+        return {sku: e.pushed for sku, e in Store().read().inventory.listings.items() if e.pushed}
+
+    def sent_skus(made) -> set:
+        roots = [run.directory for run in made] + [files.inventory_dir()]
+        return {
+            str(row[tcgcsv.SKU_COLUMN])
+            for root in roots
+            for path in Path(root).rglob("import*.csv")
+            for row in tcgcsv.read_export(path).rows
+        }
+
+    def refusal(label: str, code: int, said: str) -> None:
+        low = said.lower()
+        checks.ok(code != 0, f"{label}: exits non-zero", f"exit {code}\n{said[-600:]}")
+        checks.ok(not files.prices_path().exists(), f"{label}: writes no prices.json")
+        checks.ok(
+            "prices.json" in low and "restore" in low,
+            f"{label}: says to restore prices.json",
+            said[-600:],
+        )
+        checks.ok(
+            "prices defaults" in low,
+            f"{label}: names the one way to accept the defaults",
+            said[-600:],
+        )
+        checks.ok(
+            "drops every typed price and releases every card you keep off tcgplayer" in low
+            and "every held card" not in low,
+            f"{label}: says what the defaults drop, by the cards you keep off TCGplayer",
+            said[-600:],
+        )
+        checks.ok("traceback" not in low, f"{label}: is a sentence and not a traceback", said[-600:])
+
+    # ---- join
+    for how in ("a posted price", "a listing"):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None)], join=False)
+            export = run_dir.path("export.csv")
+            priced_before(how)
+            before = pushed()
+            code, said = banchi("join", str(run_dir.directory), "--export", str(export))
+            label = f"join, the store holds {how}"
+            refusal(label, code, said)
+            checks.ok(
+                not runs.open_run(run_dir.directory).manifest.get("joined"),
+                f"{label}: the run is not marked joined",
+            )
+            checks.equal(pushed(), before, f"{label}: the listings do not move")
+
+            code, said = banchi("prices", "defaults", "--write")
+            checks.ok(code == 0, f"{label}: accepting the defaults exits 0", f"exit {code}\n{said}")
+            code, said = banchi("join", str(run_dir.directory), "--export", str(export))
+            checks.ok(code == 0, f"{label}: after that, join works", f"exit {code}\n{said[-600:]}")
+
+    # ---- emit, one run and several
+    cards = {
+        3: [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")],
+        4: [(4, 1, "Articuno", "161", None)],
+    }
+    def stocked(boxes, how: str):
+        """Joined runs over `boxes` with Dunsparce held, in a store that has priced before."""
+        made = [seam_run(checks, cards[box])[0] for box in boxes]
+        _m_hold([DUNSPARCE_SKU])
+        priced_before(how)
+        return made, [str(run.directory) for run in made]
+
+    for boxes, how in (((3,), "a posted price"), ((3,), "a listing"), ((3, 4), "a posted price")):
+        label = f"emit of {len(boxes)} run(s), the store holds {how}"
+        with isolated_home():
+            made, dirs = stocked(boxes, how)
+            files.prices_path().unlink()
+            before = pushed()
+            code, said = banchi("emit", *dirs)
+            checks.ok(
+                DUNSPARCE_SKU not in sent_skus(made),
+                f"{label}: the held card is in no send file",
+                f"sent {sorted(sent_skus(made))}",
+            )
+            checks.equal(pushed(), before, f"{label}: nothing is marked sent")
+            refusal(label, code, said)
+
+        # THE GREEN CONTROL: the same store with its prices.json sends, and leaves the hold out.
+        with isolated_home():
+            made, dirs = stocked(boxes, how)
+            code, said = banchi("emit", *dirs)
+            checks.ok(code == 0, f"{label}: with the file there, emit works", f"exit {code}\n{said[-600:]}")
+            checks.equal(
+                sent_skus(made) & {ARTICUNO_SKU, DUNSPARCE_SKU},
+                {ARTICUNO_SKU},
+                f"{label}: with the file there, the send carries the free card and not the held one",
+            )
+
+    # ---- accepting the defaults lets the send go
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3])
+        priced_before("a listing")
+        files.prices_path().unlink()
+        code, said = banchi("prices", "defaults", "--write")
+        checks.ok(code == 0, "accepting the defaults exits 0", f"exit {code}\n{said}")
+        code, said = banchi("emit", str(run_dir.directory))
+        checks.ok(code == 0, "and then emit works", f"exit {code}\n{said[-600:]}")
+
+    _lost_prices_however_named(checks, banchi, refusal)
+    _price_file_before_the_store_write(checks, banchi)
+    _lost_prices_routes(checks, priced_before, banchi)
+    _lost_prices_reader(checks, priced_before)
+    _lost_prices_screen(checks, priced_before)
+    _lost_prices_reprice(checks, priced_before, banchi)
+
+    # ---- a new store whose first export shows copies live: this join makes the listings itself
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3], join=False)
+        export = write_export(run_dir.path("export.csv"), live={ARTICUNO_SKU: 2})
+        code, said = banchi("join", str(run_dir.directory), "--export", str(export))
+        checks.ok(code == 0, "a new store with copies already live: join works", f"exit {code}\n{said[-600:]}")
+        checks.ok(files.prices_path().is_file(), "and it writes its first prices.json")
+
+    # ---- a new seller reads what is live before the first join
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3], join=False)
+        live = write_export(run_dir.path("live.csv"), live={ARTICUNO_SKU: 2})
+        code, said = banchi("reconcile", "--live", str(live), "--write")
+        checks.ok(code == 0, "a new seller's live read exits 0", f"exit {code}\n{said[-600:]}")
+        checks.ok(
+            any(entry.live for entry in Store().read().inventory.listings.values()),
+            "(precondition) the live read recorded a listing",
+        )
+        code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        checks.ok(code == 0, "a new seller after a live read: the first join works", f"exit {code}\n{said[-600:]}")
+        checks.ok(files.prices_path().is_file(), "and writes the first prices.json")
+
+    # ---- a new store still works
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards[3], join=False)
+        code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        checks.ok(code == 0, "a new store with no prices.json: join works", f"exit {code}\n{said[-600:]}")
+        checks.ok(files.prices_path().is_file(), "a new store: join writes its first prices.json")
+        code, said = banchi("emit", str(run_dir.directory))
+        checks.ok(code == 0, "a new store: emit works", f"exit {code}\n{said[-600:]}")
+
+
 CHECKS = (
+    check_a_lost_prices_file_releases_no_held_card,
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
     check_emit_claim_decides,
@@ -5392,6 +6429,7 @@ CHECKS = (
     check_merged_emit_cap,
     check_merged_emit_uncapped,
     check_unsent_copies_worklist,
+    check_worklist_reads_each_box_once_and_sends_run_names,
     check_worklist_on_hand,
     check_worklist_on_hand_unstamped,
     check_cap_flag_refusals,
@@ -5401,6 +6439,9 @@ CHECKS = (
     check_merged_cap_is_the_tightest,
     check_threshold_and_file_shape,
     check_live_reconcile,
+    check_live_reconcile_over_listed_is_never_agreed,
+    check_live_reconcile_names_every_card,
+    check_live_reconcile_refuses_a_bad_export,
     check_phantom_worklist,
     check_unsent_listing_sells_out,
     check_pricing_reach,

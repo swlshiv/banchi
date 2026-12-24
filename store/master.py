@@ -261,6 +261,12 @@ IDENTITY_READ = "read"
 # `check_bound_by` below refuses one the way `check_retire_reason` already refuses a bad
 # `retire_reason`.
 BOUND_BY_ACTS = ("join", "answer", "group_answer", "correction", "confirm", "migration")
+# The acts where a person chose the card's row.
+PERSON_BOUND_BY = ("answer", "group_answer", "correction", "confirm")
+
+# The history event of a corrected capture claim. The claim routes write it, and `cli/resolve.py`
+# reads it to tell a claim a person emptied from one the card never held.
+CORRECTED = "corrected"
 
 # docs/specs/identity-follows-sku.md §4.3 (lane 7): THE ALLOW LIST `make docs-audit`'s
 # `identity writers` row reads — a CONSTANT THIS MODULE EXPORTS, never a copy of it typed
@@ -1622,9 +1628,9 @@ class Listing:
         nothing for this SKU" is a claim about TCGplayer and therefore cannot be scoped to one
         box. The owner overruled it, and the reason is better than the argument it replaced:
         **a release reached from box 1 must never be able to give up commitments that only
-        box 3's copies could account for.** A budget of the calling box's copies makes that
-        structurally impossible rather than merely unlikely — the caller cannot release more
-        than the cards it is actually removing could ever have backed.
+        box 3's copies could account for.** So the caller's budget is the shortfall the calling
+        box leaves (`server/capture_server.py` `_release_plan`): at most that box's copies, plus
+        what a stood-down copy elsewhere cannot back (D37).
 
         The cost is real and is not hidden: where a SKU is shared, the remainder stays and the
         box stays held. That is the honest state — TCGplayer really is still holding copies of
@@ -2836,6 +2842,22 @@ class Inventory:
             restores_to=restores_to,
         )
         return card
+
+    def keep_identity_as_read(self, key: str) -> None:
+        """A card with no stored read reads as its identity, which a bind or an unbind replaces. Keep it
+        as the read, or the next join finds no reading (`cli/resolve.py` `card_reading`)."""
+        card = self.cards.get(key)
+        if card is None or card.read_name is not None or not (card.name or card.number):
+            return
+        self.record_identification(
+            key,
+            name=card.name or "",
+            number=card.number,
+            printed_total=card.printed_total,
+            confidence=card.confidence,
+            detected_finish=card.detected_finish,
+            set_code=card.read_set_code,
+        )
 
     def unbind_sku(
         self,

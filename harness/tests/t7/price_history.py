@@ -521,10 +521,12 @@ def check_history_blocked_route(checks: Checks) -> None:
     envfile._loaded = False
 
     seen_agents: list = []
+    seen_urls: list = []
     real_urlopen = urllib.request.urlopen
 
     def blocked_urlopen(request, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
         seen_agents.append(request.get_header("User-agent"))
+        seen_urls.append(request.full_url)
         raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(b""))
 
     with isolated_home():
@@ -622,6 +624,35 @@ def check_history_blocked_route(checks: Checks) -> None:
                 "reaches the request through `server/pipeline_routes.py:_history_user_agent`, "
                 "not only through `pipeline/pricehistory.py`'s own default",
             )
+
+            # A SAVED PRODUCT LIST THAT LACKS THE CARD, past its life, whose refresh is refused:
+            # the refusal carries a report line for the commands, and neither screen route says it.
+            path = directory / "tcgcsv/89/24560/products.json"
+            other = {"productId": 1, "name": "Another Card",
+                     "extendedData": [{"name": "Number", "value": "001/219"}]}
+            path.write_text(json.dumps({"fetched_at": 0, "payload": {"results": [other]}}), "utf-8")
+            for route, press in (
+                ("the run's history", lambda: pipeline_routes.do_pipeline_history(name, "9189317")),
+                ("Product History", lambda: pipeline_routes.do_product_history("9189317")),
+            ):
+                # The routes share the lists they have read in memory; the saved file is read anew.
+                pipeline_routes._MARKET_MEMORIES.clear()
+                seen_urls.clear()
+                try:
+                    press()
+                    checks.ok(False, f"{route} refuses a stale-list miss under a 403", "it answered")
+                except pipeline_routes.PipelineRefusal as refusal:
+                    checks.ok(
+                        bool(seen_urls) and all(url.endswith("/24560/products") for url in seen_urls),
+                        f"SETUP: {route} met the 403 at the product list and read no history",
+                        seen_urls,
+                    )
+                    checks.equal(
+                        (refusal.code, str(refusal)),
+                        ("history_blocked", pricehistory.BLOCKED_MESSAGE),
+                        f"{route}: a stale-list miss under a 403 shows the plain blocked "
+                        "sentence, never the command's report line",
+                    )
         finally:
             urllib.request.urlopen = real_urlopen
             envfile.ENV_FILE, restore_from_file, envfile._loaded = env_before
@@ -1012,10 +1043,39 @@ def check_price_history(checks: Checks) -> None:
     )
     live["fail"] = True
     down = pricehistory.Market(cache_dir=products_home, fetcher=_mirror, courtesy_delay=0)
+    missed = []
     for card in ("Nope 1", "Nope 2", "Nope 3", "Nope 4", "Nope 5"):
-        with contextlib.suppress(pricehistory.NotResolvable, pricehistory.Unreachable):
+        try:
             down.product_id_for_row(_row(card))
+        except pricehistory.PriceHistoryError as exc:
+            missed.append(exc)
     checks.equal(down.requests, 1, "a failing refetch makes exactly one request across many cards")
+    silent = "the catalog did not answer with a new product list"
+    checks.ok(
+        len(missed) == 5
+        and all(isinstance(exc, pricehistory.Unreachable) and silent in str(exc) for exc in missed),
+        "a card the saved product list lacks, while its refresh got no answer, raises the lost "
+        "call's own class and says so, never that the mirror does not carry it",
+        repr(missed),
+    )
+
+    def _refusing(url):
+        if url.endswith("/products"):
+            raise pricehistory.Blocked("stub host refused")
+        return _mirror(url)
+
+    live["fail"] = False
+    refused = pricehistory.Market(cache_dir=products_home, fetcher=_refusing, courtesy_delay=0)
+    try:
+        refused.product_id_for_row(_row("Nope 1"))
+        answer = None
+    except pricehistory.PriceHistoryError as exc:
+        answer = exc
+    checks.ok(
+        isinstance(answer, pricehistory.Blocked) and silent in str(answer),
+        "and a refused product-list refresh raises the refusal's own class, never an unknown card",
+        repr(answer),
+    )
     live["fail"] = False
     live["products"] = []
     empty = pricehistory.Market(cache_dir=products_home, fetcher=_mirror, courtesy_delay=0)
@@ -1609,6 +1669,9 @@ def check_product_sheet_unsent_sku(checks: Checks) -> None:
             _seed_sku_table(snapshot, [{
                 "sku": "7700001", "name": "Unsent Test Dragon", "set": "Test Set",
                 "number": "001", "condition": "Near Mint Foil",
+            }, {
+                "sku": "7700002", "name": "Unswept Test Dragon", "set": "Test Set",
+                "number": "002", "condition": "Near Mint Foil",
             }], product_line=str(games.get("riftbound")["product_line"]))
             bucket = Bucket("7700001", 4242, "month", 1, "2026-09-10", "0.50", 5, 2, None, None, 0)
             snapshot.archive.upsert({"7700001:month:2026-09-10": bucket})
@@ -1626,6 +1689,22 @@ def check_product_sheet_unsent_sku(checks: Checks) -> None:
         except pipeline_routes.PipelineRefusal as exc:
             code = exc.code
         checks.ok(code == "sku_unknown", "a SKU in no table still refuses sku_unknown")
+
+        class Unplaced:
+            def reading_for_row(self, row):
+                raise pricehistory.NotResolvable("No tcgcsv group in category 3 is named 'Test Set'.")
+
+        real = pipeline_routes._history_market
+        pipeline_routes._history_market = Unplaced
+        try:
+            pipeline_routes.do_product_history("7700002")
+            said = (None, "")
+        except pipeline_routes.PipelineRefusal as exc:
+            said = (exc.code, str(exc))
+        finally:
+            pipeline_routes._history_market = real
+        checks.ok(said[0] == "history_unresolved" and "tcgcsv" not in said[1],
+                  f"a history the mirror cannot place is refused without the reader's own words, got {said}")
 
 
 # ------------------------------------------------------------------ archive command (D219, D222)

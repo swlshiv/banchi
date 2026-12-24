@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import (
-    Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union,
+    Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
 )
 
 from cli import runs
@@ -196,6 +196,9 @@ class Resolved:
     # Store-backed run: last-known names of cards the run held that are no longer in the store.
     # Skipped, and named in the send's output and receipt, never dropped in silence.
     gone: List[Dict[str, str]] = field(default_factory=list)  # [{"cid", "name"}]
+    # D37 — cards a person stood down and has not brought back: never matched, bound, sent or
+    # asked about again. Named in the report.
+    stood_down: List[str] = field(default_factory=list)
     # D36 — boxes whose photographs are not on disk, so their slots could not be checked at
     # all. Their records pass through as the run recorded them; the report says so rather
     # than letting an unchecked box read as a verified one.
@@ -286,7 +289,10 @@ class Resolved:
         standing forever with nothing that will ever clear it. It is deliberately NOT in
         `queued_positions`, so it frees rather than re-parks.
         """
-        return self.matched_positions | self.queued_positions | self.not_joined_positions
+        return (
+            self.matched_positions | self.queued_positions | self.not_joined_positions
+            | set(self.stood_down)
+        )
 
     @property
     def listed_skus(self):
@@ -1006,8 +1012,12 @@ def unsent_counts(
     matched: Optional[Mapping[str, Iterable[str]]] = None,
     by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
     skus: Optional[Iterable[str]] = None,
+    down: Set[str] = frozenset(),
 ) -> Dict[str, Pool]:
     """Per SKU, off the store: the copies on hand, `copies_out`, and `sendguard.unsent` of the two.
+
+    `down` names the stood-down cards (D37). A caller that asks which copies can BACK a listing or
+    be sent passes `Snapshot.stood_down()`, as `_fill_pools` does. Without it the count is the shelf's.
 
     `matched` is SKU -> the positions an act matched to it that the store may not have stamped
     (`pipeline/sendguard.py:on_hand_keys`). `skus` scopes the answer to those SKUs with indexed
@@ -1023,7 +1033,7 @@ def unsent_counts(
     for sku in set(by_sku) | set(matched) if wanted is None else wanted:
         keys = sendguard.on_hand_keys(
             by_sku.get(sku, ()), inventory.cards, matched.get(sku, ()), sku
-        )
+        ) - down
         held = out.get(sku, 0)
         pools[sku] = Pool(frozenset(keys), held, sendguard.unsent(held, keys))
     return pools
@@ -1122,6 +1132,72 @@ def _needed_games(
     )
 
 
+# The status `current_claims` gives a record whose card changed game after it was read.
+GAME_CHANGED = "game_changed"
+
+
+# The claims a join takes from the card as it stands.
+_JOIN_CLAIMS = ("metadata_finish", "set_hint", "rarity_claim")
+
+
+def _corrected_claims() -> set:
+    """`(position, claim)` for every claim a person corrected, off the log. It tells a claim they emptied
+    from one the card never held: both read as no claim."""
+    return {
+        (line.get("position"), name)
+        for line in Store().named_events(master.CORRECTED)
+        for name in line.get("changed") or {}
+    }
+
+
+def current_claims(payload: Dict[str, Any], inventory: master.Inventory, *, by_key: bool = True) -> Dict[str, Any]:
+    """The run's payload with each card's claims as the card makes them NOW: finish, set hint and rarity.
+
+    A card is followed by the `cid` its record holds, or read at the record's key where it holds none.
+    `by_key=False` reads no key, for a caller that did not realign the payload first. A card the store
+    no longer has keeps the record. So does a claim the card never held (a `--variant` fill, or a card
+    first made by an earlier read), while a claim a person emptied is emptied here too. A card whose GAME
+    was changed to another one after it was read loses its answer, so it goes to Review and is never
+    joined as the old game. A card that claims no game has not changed it.
+    """
+    followed = []  # (key, record, the card it is for, or None)
+    for key, record in (payload.get("cards") or {}).items():
+        if record.get("cid"):
+            found = inventory.cards.where(cid=record["cid"])
+            held = found[0] if found else None
+        else:
+            held = inventory.cards.get(key) if by_key else None
+        followed.append((key, record, held))
+    # The log is read only where some record has a claim its card does not.
+    lacking = any(
+        held is not None and record.get(name) and not getattr(held, name)
+        for _, record, held in followed for name in _JOIN_CLAIMS
+    )
+    corrected = _corrected_claims() if lacking else set()
+    cards: Dict[str, Any] = {}
+    for key, record, held in followed:
+        if held is None:
+            cards[key] = record
+            continue
+        places = (key, master.position_key(held.box, held.index))
+        claims = {}
+        for name in _JOIN_CLAIMS:
+            value = getattr(held, name)
+            emptied = any((place, name) in corrected for place in places)
+            claims[name] = value if value or emptied or not record.get(name) else record[name]
+        now = {**record, **claims}
+        changed = bool(held.game) and "game" in record and (record["game"] or games.DEFAULT_GAME) != held.game
+        if changed and record.get("identification"):
+            now.update(
+                game=held.game,
+                identification=None,
+                status=GAME_CHANGED,
+                error="the game on this card was changed after it was read, so that answer is not used",
+            )
+        cards[key] = now
+    return {**payload, "cards": cards}
+
+
 def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     """game -> position labels, for every card this run will hand to a catalog.
 
@@ -1140,6 +1216,7 @@ def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     if not run.store_backed:  # a store-read payload is at today's slots by construction
         payload = realign(payload, inventory, run)[0]
         refuse_reallocated(payload, inventory, run)
+        payload = current_claims(payload, inventory)
     return _needed_games(payload.get("cards") or {}, inventory)
 
 
@@ -1172,7 +1249,7 @@ def _refuse_uncovered(
     lines.append(
         "If a card's game claim is wrong, correct it on #/inventory: open the card and "
         "press Correct claims, then pick the Game, or Set claims on the box operations "
-        "panel for many cards at once. Then join again."
+        "panel for many cards at once. Then join again: a card whose game changed goes to Review."
     )
     lines.append("Nothing was joined, nothing was written, and no queue was touched.")
     raise runs.RunError("\n".join(lines))
@@ -2183,6 +2260,7 @@ def load(
     # every read below at this run's keys assumes the box is this run's drawer.
     if not run.store_backed:
         refuse_reallocated(payload, snapshot.inventory, run)
+        payload = current_claims(payload, snapshot.inventory)
     return _resolve(
         run,
         payload,
@@ -2491,6 +2569,8 @@ def _resolve(
 
     held_cards = snapshot.inventory.cards
     by_sku = _cards_by_sku(snapshot.inventory)
+    down = snapshot.stood_down()
+    stood_down: List[str] = []
     readings = _live_by_sku(parsed, {p: str(src["mtime"]) for p, src in sources.items()})
     copies_out, live_now = _copies_out(snapshot.inventory, readings, by_sku=by_sku)
     # D58's label coordinates, off the same snapshot for the same reason — one read, and
@@ -2523,15 +2603,20 @@ def _resolve(
 
         held = held_cards.get(key)
 
+        # D37: A STOOD-DOWN CARD IS OUT UNTIL THE OWNER BRINGS IT BACK, here in the one home
+        # that join, emit, the free reader's adoption and the pricing table all read. A card
+        # that has left takes the ordinary path.
+        if key in down and not (held is not None and held.state in master.TERMINAL_STATES):
+            stood_down.append(key)
+            continue
+
         # D21's READ-SIDE BACKFILL, lifted out of the `IdentifiedCard` call below because
         # something has to branch on it before the card is built. Three sources in order:
         # what the run recorded, then the live record, then Pokemon.
         #
-        # THE STORE IS THE SECOND SOURCE AND NOT THE FIRST, deliberately. A run is a
-        # measurement of what the sidecars said when identify ran; the record is what the
-        # card says now. Where they differ the run's own copy is the one that explains what
-        # was submitted — the same reason `set_hint` comes off the run. The record covers the
-        # case where the run's payload predates this field.
+        # THE STORE IS THE SECOND SOURCE HERE because `current_claims` already compared the two: a
+        # record that reaches this line with an answer names the game the card was read as and still is.
+        # The card covers a payload that predates this field.
         #
         # RESOLVED ABOVE THE FAILURE BRANCHES, not merely above the card build, since the
         # pooled ruling reached the reports: a pre-join failure's line needs the game to
@@ -2655,9 +2740,7 @@ def _resolve(
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.
                 game=game,
-                # D23's stack claim, off the run record alone — no store fallback, the
-                # same posture as `set_hint` and `metadata_finish` two arguments up: the
-                # run is the record of what the sidecars claimed when identify ran.
+                # D23's stack claim, off the payload, which `current_claims` filled from the card.
                 rarity_claim=_rarity_claim(record.get("rarity_claim")),
                 confidence=identification.get("confidence"),
                 second_look=_second_look(record.get("second_look")),
@@ -2714,7 +2797,7 @@ def _resolve(
             threshold=threshold,
             live_now=live_now,
         )
-        _fill_pools(report, snapshot.inventory, by_sku, readings)
+        _fill_pools(report, snapshot.inventory, by_sku, readings, down)
         joins_out[game] = GameJoin(
             game=game,
             export=catalog.export,
@@ -2736,6 +2819,7 @@ def _resolve(
         realigned=realigned,
         departed=departed,
         gone=list(payload.get("gone") or []),
+        stood_down=stood_down,
         unverified_boxes=unverified,
     )
 
@@ -2745,12 +2829,14 @@ def _fill_pools(
     inventory: master.Inventory,
     by_sku: Mapping[str, Sequence[_SkuCardRow]],
     readings: Mapping[str, LiveReading],
+    down: Set[str],
 ) -> None:
     """Give every match the pool it shares with every other run and box of its SKU (D147):
-    the copies on hand, as keys, so a merged send can union them."""
+    the copies on hand, as keys, so a merged send can union them. A stood-down copy (`down`)
+    is in no pool, so no send counts it as one that can go."""
     for sku, match in report.matches.items():
         matched = [_key(position) for position in match.uncommitted_positions]
-        match.pool_keys = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, matched, sku)
+        match.pool_keys = sendguard.on_hand_keys(by_sku.get(sku, ()), inventory.cards, matched, sku) - down
         # A READABLE READING WITH NOTHING OUT IS ZERO OUT, not an unanswered figure: without
         # this the row's own column would answer (`SkuMatch.copies_out`). A cell nobody could
         # read stays unanswered, and `live_before` refuses it.

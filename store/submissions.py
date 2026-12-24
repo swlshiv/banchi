@@ -345,6 +345,10 @@ class Submissions:
 
     # -------------------------------------------------------------------------- writing
 
+    def held_by_another(self, run: str, holder: int) -> List["Submission"]:
+        """The live claims of this run that a running process other than `holder` wrote."""
+        return [sub for sub in self.live() if sub.run == run and sub.pid != holder and holder_alive(sub)]
+
     def claim_or_refuse(
         self,
         candidates: Mapping[str, Optional[str]],
@@ -421,11 +425,7 @@ class Submissions:
         holder = int(pid if pid is not None else os.getpid())
         conflicts = [(sub, shared) for sub, shared in self.overlap(wanted) if not (resuming and sub.run == str(resuming))]
         if resuming:
-            conflicts += [
-                (sub, list(sub.keys))
-                for sub in self.live()
-                if sub.run == str(resuming) and sub.pid != holder and holder_alive(sub)
-            ]
+            conflicts += [(sub, list(sub.keys)) for sub in self.held_by_another(str(resuming), holder)]
         if conflicts:
             return None, conflicts
         if resuming:
@@ -530,6 +530,17 @@ class Submissions:
                 if released is not None:
                     freed.append(released)
         return freed
+
+    def released_by_operator(self, run: str) -> set:
+        """The places of `run` that the operator released and that no live claim of it holds again.
+        A send of theirs that got no reply is settled: not held any more, and it may be billed."""
+        freed = {
+            key
+            for sub in self.entries.where(state=STATE_RELEASED)
+            if sub.run == str(run) and sub.released_by == BY_OPERATOR
+            for key in sub.keys
+        }
+        return freed - {key for sub in self.live() if sub.run == str(run) for key in sub.keys}
 
 
 def conflict_sentence(conflicts: Sequence[Tuple["Submission", List[str]]], shown: int = 6) -> str:

@@ -60,8 +60,9 @@ the time in line as `slot_wait` with its slots (`read`, `write` or `photo`), the
 from `.serve/busy`, which the supervisor writes while it works. A stall with a high `slot_wait` is
 this gap. A stall with a high `lock_wait` is another job that holds the store. A stall with
 `supervisor_busy` set is a rebuild or a sync. A high total with none of these is the upload, the
-request's own work or a slow reply. `make status` prints the last five under SERVING. The line holds no query string
-and no card data.
+request's own work, a slow reply or the machine: a `cpu` near the total is the work, and a small one
+beside a high `load` or `major_faults` is the machine. `make status` prints the last five under
+SERVING. The line holds no query string and no card data.
 
 **Proof.** In `harness/tests/t7/server_lanes.py`: `check_request_slots` proves the slot bound, the
 thread bound, the refusal over the shipped pool, the in-flight order, that a write does not wait for
