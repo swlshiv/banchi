@@ -9,6 +9,7 @@ import { iconTip } from './iconTooltip'
 import { heldFocus } from './focusHeld'
 import { storeReadsAfter } from './storeReads'
 import { phoneOff, setViewport } from './phoneSwitch'
+import { dismissToasts, placesOf, toastsComeAndKeepClear, type Control } from './toastsOverDialog'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 
 /* THE OWNER'S ONE VIEW OF STORED CARDS, asserted where nothing else can reach it.
@@ -11515,3 +11516,29 @@ test('ux-wave1: the Inventory search query is in the hash and survives a reload'
   await page.reload()
   await expect(page.getByRole('searchbox').first(), 'the query is restored after a reload').toHaveValue('Thievul')
 })
+
+/* A SHORT DIALOG CENTERED IN A NARROW WINDOW REACHES THE TOAST CORNER TOO: its foot presses sit at the right. */
+for (const panel of ['Move', 'Retire'] as const) {
+  for (const size of [
+    { width: 1180, height: 820 },
+    { width: 820, height: 800 },
+  ]) {
+    test(`refusal toasts that stay neither cover nor move the ${panel} dialog’s title and buttons, at ${size.width}x${size.height}`, async ({ page }) => {
+      await setViewport(page, size)
+      await open(page)
+      const row = panel === 'Move' ? page.locator('.card-locations-row.is-current') : copyRow(page, CARD_1)
+      await row.getByRole('button', { name: panel, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: new RegExp(`^${panel}`) })
+      await expect(dialog).toBeVisible()
+      const buttons = await dialog.locator('.inv-dialog-foot button').all()
+      expect(buttons.length, `the ${panel} dialog has no foot button to read`).toBeGreaterThan(0)
+      const controls: Control[] = [
+        ['the title', dialog.locator('.inv-dialog-title')],
+        ...buttons.map((at, i): Control => [`foot button ${i + 1}`, at]),
+      ]
+      const before = await toastsComeAndKeepClear(page, controls)
+      await dismissToasts(page)
+      expect.soft(await placesOf(controls), 'dismissing the toasts moved a control of the dialog').toEqual(before)
+    })
+  }
+}
