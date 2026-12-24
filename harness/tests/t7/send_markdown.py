@@ -1928,7 +1928,7 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         )
 
     # ------------------------------------------------ a press that stops after `emit` counted
-    def stopped(run_dir, failure):
+    def stopped(run_dirs, failure):
         """The press with `failure` raised at the first read of the file `emit` wrote."""
 
         def stop(_path):
@@ -1936,18 +1936,28 @@ def check_send_hold_takes_off(checks: Checks) -> None:
 
         with _patched(send_routes, "_copies", stop):
             try:
-                send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+                send_routes.do_send({"runs": [run.name for run in run_dirs], "confirm": True})
             except pipeline_routes.PipelineRefusal as caught:
                 return str(caught)
             except _Died:
                 pass
         return ""
 
-    for how, failure in (("failed", RuntimeError("stopped")), ("died", _Died())):
-        with _case(checks, f"a take-off that {how} after the count"), send_portal() as portal, synced_home():
-            run_dir = _settled_live(checks, portal)
+    # A press over two runs takes `emit`'s other path, which must keep the sizes too.
+    for how, failure, two in (
+        ("failed", RuntimeError("stopped"), False),
+        ("died", _Died(), False),
+        ("failed", RuntimeError("stopped"), True),
+        ("died", _Died(), True),
+    ):
+        named = "A TWO-RUN TAKE-OFF" if two else "A TAKE-OFF"
+        label = f"a {'two-run ' if two else ''}take-off that {how} after the count"
+        with _case(checks, label), send_portal() as portal, synced_home():
+            run_dirs = [_settled_live(checks, portal)]
+            if two:
+                run_dirs.append(seam_run(checks, [(3, i, "Articuno", "161", None) for i in (4, 5)])[0])
             hold(ARTICUNO_SKU, "keeping")
-            said = stopped(run_dir, failure)
+            said = stopped(run_dirs, failure)
             stamp = send_routes._receipts()[0][0]
             if how == "died":
                 directory = send_routes.sends_dir() / stamp
@@ -1958,12 +1968,12 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             else:
                 checks.ok(
                     "stopped partway through this take-off" in said,
-                    "A TAKE-OFF THAT FAILED AFTER THE COUNT is named as a take-off",
+                    f"{named} THAT FAILED AFTER THE COUNT is named as a take-off",
                     f"Got: {said!r}",
                 )
             checks.equal(
                 _banner_send(stamp)["taken_off"], 3,
-                f"A TAKE-OFF THAT {how.upper()} AFTER THE COUNT still says how many copies it takes off",
+                f"{named} THAT {how.upper()} AFTER THE COUNT still says how many copies it takes off",
             )
             _age_receipt(stamp)
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 3})
@@ -1971,7 +1981,7 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             after = _banner_send(stamp)
             checks.equal(
                 (after["taken_off"], after["take_lapsed"]), (3, 3),
-                f"A TAKE-OFF THAT {how.upper()} AFTER THE COUNT, checked: the 3 copies are still for sale",
+                f"{named} THAT {how.upper()} AFTER THE COUNT, checked: the 3 copies are still for sale",
             )
 
     # ------------------------------------------------ a download's take-off is outstanding
