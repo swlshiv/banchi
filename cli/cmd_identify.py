@@ -1144,6 +1144,19 @@ def _displaced(inventory, item: Item) -> tuple:
     return there is not None and photos.is_photo_cid(item.capture.photo.stem), None
 
 
+def _second_file(inventory, item: Item) -> bool:
+    """Asked where another card holds this photograph: True where the file is a second saved picture
+    of it, and no card left this place. A store photograph is its card's one file, and a card that
+    moved leaves a `MOVED` record where it stood."""
+    there = inventory.cards.get(item.key)
+    return not photos.is_photo_cid(item.capture.photo.stem) and (there is None or there.state != master.MOVED)
+
+
+def _same_picture(item: Item, other: str, say) -> None:
+    say(f"same picture    {item.key}: {item.capture.photo.name} is the same picture as {other}, "
+        f"so it is not read and makes no second card. The camera may have stopped.")
+
+
 def _land(inventory, item: Item) -> bool:
     """Whether this item's answer may be written now. The item follows its card to the place where
     the card stands. False where that card was removed or re-shot, or where a photograph sent with
@@ -1556,18 +1569,26 @@ def _run(args, say) -> int:
     # A CARD CAN LEAVE ITS PLACE WHILE THE PHOTOGRAPHS ARE SCANNED (an Undo of a move). A fresh press
     # leaves it out before anything is paid. A resume follows its card: its answer may be paid for.
     left_places: set = set()
+    second_files: set = set()
+    # A sent picture's answer may be paid for, so it is never taken for a second file of another card.
+    sent_before = (prior.get("sent_cards") or {}) if resumed else {}
     for item in items:
         moved, owner = _displaced(snapshot.inventory, item)
         if not moved:
+            continue
+        if owner is not None and item.key not in sent_before and _second_file(snapshot.inventory, item):
+            second_files.add(id(item))
+            _same_picture(item, f"the card at {owner.key}", say)
             continue
         if resumed and owner is not None:
             item.capture = replace(item.capture, box=int(owner.box), index=int(owner.index))
             continue
         left_places.add(id(item))
         _left_out(item.key, say)
-    items = [i for i in items if id(i) not in left_places]
+    items = [i for i in items if id(i) not in left_places | second_files]
     if not items and not resumed:
-        say("nothing to read: every card moved or was removed while the press was preparing. Press again.")
+        say("nothing to read: every card moved or was removed while the press was preparing. Press again."
+            if left_places else "nothing to read: every picture here is already on a card.")
         return 1
     for item in items:
         if item.capture.has_position:
@@ -1583,9 +1604,7 @@ def _run(args, say) -> int:
         first = first_of.setdefault(item.photo_sha256, item)
         if first.key != item.key:
             twins.add(id(item))
-            say(f"same picture    {item.key}: {item.capture.photo.name} is the same picture as "
-                f"{first.capture.photo.name}, so it is not read and makes no second card. "
-                f"The camera may have stopped.")
+            _same_picture(item, first.capture.photo.name, say)
     items = [i for i in items if id(i) not in twins]
     # ONE FINGERPRINT PER PROFILE, LOOKED UP BY EACH CARD'S OWN STRATEGY. Both halves of
     # the paragraph that stood here moved together, as it said they must: the transport

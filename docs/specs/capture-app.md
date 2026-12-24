@@ -194,10 +194,10 @@ retry of one request and not a queue.
 A card that passes is recorded, or the screen says why not:
 
 - A camera that stands still sends the same picture twice. `POST /capture` refuses it
-  (`same_picture`, 409) and writes nothing. This stops no run and holds no photo: the count
+  (`same_picture`, 409) and writes nothing. This raises no halt and holds no photo: the count
   stays and the next card goes on. A manual press says so under the dispenser button. A motion
-  fire joins the viewfinder warning, which names the camera, and the dispenser stops with its
-  no-photo line. `Retry saving` drops a held photo that meets this refusal.
+  fire joins the viewfinder warning, which names the camera, and the dispenser stops with
+  "Stopped: a card was not photographed." `Retry saving` drops a held photo that meets this refusal.
 - In motion mode a camera track that ends or mutes raises a halt. It names the last card
   recorded.
 - A press that takes no photo while the last one is still saving, with the camera off or not
