@@ -813,6 +813,11 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
     const first = plan.stops[0]!.takes[0]!
     plan.stops[0]!.takes.push({ ...first, sku: '9191487', wanted: 3, copies: [{ ...first.copies[0]!, key: '3/22', place: { ...first.copies[0]!.place, index: 22 } }] })
     await page.route(/\/orders\/walk-plan$/, (route) => json(route, plan))
+    /* The second take's card: three owed and one in the boxes, so two are not in boxes. */
+    const ledger = severalOrders()
+    ledger.resolution.orders[0]!.lines.push(line({ sku: '9191487', wanted: 3, owed: 3, fulfilled: 0, outstanding: 2, on_hand: 1 }))
+    await page.route(/\/orders$/, (route) => json(route, ledger))
+    await page.route(/\/orders\/picks$/, (route) => json(route, { orders: ledger.resolution.orders }))
     await page.goto(screen('orders'))
     await expect(page.locator('.orders-pick-chip')).toBeVisible()
     await settleFonts(page)
