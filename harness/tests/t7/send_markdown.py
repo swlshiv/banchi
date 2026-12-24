@@ -6884,6 +6884,24 @@ def check_send_store_backed_runs(checks: Checks) -> None:
                 cmd_identify._run_keys_of(run.name, lambda _line: None), answered,
                 f"READERS, {label}: `identify --run` takes every card the run answered",
             )
+            checks.equal(
+                pipeline_routes._summary(run.directory).get("answered"), 2,
+                f"READERS, {label}: the run list's `answered` counts every card the run answered",
+            )
+        # A card that failed before the join is selected too, and the rewritten file is counted again.
+        payload = run.read_identifications()
+        payload["cards"]["3/9"] = {**payload["cards"]["3/1"], "index": 9, "status": "failed", "identification": None}
+        run.write_identifications(payload)
+        checks.equal(
+            (pipeline_routes._summary(run.directory).get("answered"), len(pipeline_routes._run_keys(run.name))),
+            (3, 3),
+            "READERS: `answered` counts a card that failed before the join, as the selection does",
+        )
+        unread = runs.create("t7-no-answers")
+        checks.equal(
+            pipeline_routes._summary(unread.directory).get("answered", "absent"), None,
+            "READERS: a run with no answers file states no `answered` count",
+        )
 
     # 4c. A STARTED RUN WITH NO ANSWERS YET records `selection.keys` too, and its paid batch may be out and
     # billed. It is not store-backed: Fetch says nothing is identified yet, and Preview claims nothing about
@@ -6915,12 +6933,35 @@ def check_send_store_backed_runs(checks: Checks) -> None:
                 (started, not started),
                 f"NO ANSWERS, {label}: Fetch from TCGplayer gives the refusal that is true of this run: {fetch!r}",
             )
+            # A STARTED READ IS NEVER ASKED FOR AGAIN: its batch may be out and billed.
+            checks.equal(
+                ("Identify it first" in fetch, "its Identify step" in fetch),
+                (False, started),
+                f"NO ANSWERS, {label}: Fetch asks for no second identify, and names where to look: {fetch!r}",
+            )
+            checks.equal(
+                ("identify` first" in preview, "its answers are not in yet" in preview),
+                (False, started),
+                f"NO ANSWERS, {label}: Preview asks for no second identify, and says the answers are not in: {preview[-300:]!r}",
+            )
             checks.equal(
                 (code == 0, no_identities in preview, "Nothing was sent" in preview),
                 (False, not started, not started),
                 f"NO ANSWERS, {label}: Preview refuses, and says nothing was sent only of a run with no send "
                 f"mark: {preview[-300:]!r}",
             )
+
+    with synced_home():
+        run = runs.create("t7-never-read")
+        try:
+            pipeline_routes.do_pipeline_export(run.name, {"scope": "category"})
+            fetch = "not refused"
+        except pipeline_routes.PipelineRefusal as refused:
+            fetch = str(refused)
+        checks.ok(
+            "Identify it first" in fetch,
+            f"NO ANSWERS, control: a run that no read started is still asked to be identified: {fetch!r}",
+        )
 
     # 2. SEND over the wire, 3. MIXED SEND with a classic run
     for mixed in (False, True):

@@ -209,16 +209,16 @@ type Sent = { method: string; url: string; body: unknown }
  *  answered for every case by the file's `beforeEach`, so each one that opens Review is sealed. `/capture/sitting` is the
  *  shell's own stub. A case steers the answer through the returned object, or registers its own routes, which win.
  *  `paidKeys` are the cards waiting for a paid look; `paid` is their count. */
-type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[] }
+type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[]; stuckKeys: string[] }
 
 async function stubBandReads(page: Page): Promise<BandSweep> {
   await stubMatchState(page)
-  const answer: BandSweep = { paidKeys: [], unread: 0, heldKeys: [] }
+  const answer: BandSweep = { paidKeys: [], unread: 0, heldKeys: [], stuckKeys: [] }
   await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: answer.paidKeys.length, paid_keys: answer.paidKeys, held_keys: answer.heldKeys, unread: answer.unread }),
+      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: answer.paidKeys.length, paid_keys: answer.paidKeys, held_keys: answer.heldKeys, stuck_keys: answer.stuckKeys, unread: answer.unread }),
     }),
   )
   return answer
@@ -2128,7 +2128,7 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
   const spends = await spendRoute(page, { cards: 2 })
   await open(page)
   await expect(press(page)).toContainText(/Read the 2 left/i)
-  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText('held by a run')
+  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText(/being read now|locked by a stopped run/)
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'only the cards the sweep named as waiting for a paid look').toEqual(['9/4', '9/5'])
@@ -2146,7 +2146,7 @@ test('the press counts and sends only the cards no run holds', async ({ page }) 
 
   await expect(press(page)).toContainText(/Read the 2 left/i)
   await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('5')
-  await expect(page.locator('.review-band-health'), 'the line says why the press counts fewer than the figure').toContainText('3 held by a run')
+  await expect(page.locator('.review-band-health'), 'the line says why the press counts fewer than the figure').toContainText('3 being read now')
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'the held cards are not sent').toEqual(['9/4', '9/5'])
@@ -2161,7 +2161,37 @@ test('while a run holds every waiting card, the band offers no press that sends 
 
   await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('3')
   await expect(page.locator('.review-band-read:enabled')).toHaveCount(0)
-  await expect(page.locator('.review-band-health'), 'the line says why there is no press').toContainText('3 held by a run')
+  await expect(page.locator('.review-band-health'), 'the line says why there is no press').toContainText('3 being read now')
+})
+
+/* A STOPPED RUN'S CARDS ARE NOT "BEING READ". The sweep names them (`stuck_keys`): the line says they are locked, and is the
+ * way to the release. The band reads again at the release itself, well inside its 20 s idle poll. */
+test('a stopped run’s locked cards lead to the release, and the press comes back', async ({ page }) => {
+  await waiting(page, 5)
+  await runsReads(page, PAST, keysOf(5))
+  const sweep = await paidWait(page, keysOf(5))
+  sweep.heldKeys = ['9/1', '9/2', '9/3']
+  sweep.stuckKeys = ['9/3']
+  const claim = { receipt: 'sub-dead-1', run: '2026-09-25-box9-01', pid: 4242, started_at: '2026-09-25T09:00:00+00:00', cards: 1, sample: ['9/3'], capture_dir: null, holder_alive: false, nothing_bought: true }
+  await page.route(/\/pipeline\/submissions$/, (route) => route.fulfill(routeJson({ claims: [claim], counts: { claims: 1, keys: 1, stale: 1 } })))
+  await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => {
+    sweep.heldKeys = ['9/1', '9/2']
+    sweep.stuckKeys = []
+    return route.fulfill(routeJson({ receipt: claim.receipt, run: claim.run, released: true, cards: 1, claims: [] }))
+  })
+  await open(page)
+
+  const health = page.locator('.review-band-health')
+  await expect(health, 'only the cards of a live run are being read').toContainText('2 being read now')
+  await expect(press(page)).toContainText(/Read the 2 left/i)
+  await health.getByRole('button', { name: '1 locked by a stopped run' }).click()
+  const panel = page.locator('.claims')
+  await expect(panel, 'the lock line opens the sheet where the release is').toBeVisible()
+  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+
+  await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
+  await expect(health).not.toContainText('locked by a stopped run')
 })
 
 /* AFTER A SPEND THE BAND STOPS OFFERING THOSE CARDS. The run claimed them, so the server's
