@@ -55,7 +55,7 @@ import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace, placeWithoutCardOf } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, liveLinesOf, openOrdersWanting, type BuyerGroup, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, liveLinesOf, openOrdersWanting, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -116,7 +116,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { askedSinceRead, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { askedSinceRead, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   IngestResult,
@@ -140,7 +140,6 @@ import type {
   SectionDetail,
   ShippingLane,
   WalkPlan,
-  WalkPlanTake,
   UnreadOrder,
 } from './types'
 import './Orders.css'
@@ -2931,7 +2930,7 @@ function syntheticCard(row: WalkRow): InventoryCard {
 function OrderPickPane({
   walk,
   owedBySku,
-  shippedBySku,
+  counts,
   showBuyers,
   boxes,
   sections,
@@ -2940,7 +2939,7 @@ function OrderPickPane({
   readonly boxes: readonly BoxRecord[]
   readonly walk: OrderWalk
   readonly owedBySku: ReadonlyMap<string, number>
-  readonly shippedBySku: ReadonlyMap<string, number>
+  readonly counts: ReadonlyMap<string, CopyCounts>
   readonly showBuyers: boolean
 }) {
   const { currentRow, currentGroup, currentWhere, currentCard } = walk
@@ -2958,17 +2957,13 @@ function OrderPickPane({
      each take can reach by selling its copies (`reachablePickPeak`), not only the figures on show. The peak only rises.
      Each shape of chip keeps its own widest figures, so the reserve is the widest single state. */
   const peak = useRef<PickPeak>(NO_PICK_PEAK)
+  /* The walk's pick lines, each once, and each one's share of its card's shortage. */
+  const lines = useMemo(() => [...new Map(walk.rows.map((r) => [r.takeKey, r] as const)).values()], [walk.rows])
+  const shorts = useMemo(() => shortSharesOf(lines, counts), [lines, counts])
   /* ONCE PER PLAN, NOT PER RENDER: the states are polynomial in a take's copies. */
   useMemo(() => {
-    const seenTakes = new Set<string>()
-    const takes: WalkPlanTake[] = []
-    for (const r of walk.rows) {
-      if (seenTakes.has(r.takeKey)) continue
-      seenTakes.add(r.takeKey)
-      takes.push(r.take)
-    }
-    peak.current = reachablePickPeak(takes, owedBySku, walk.homedKeys, peak.current, shippedBySku)
-  }, [walk.rows, owedBySku, walk.homedKeys, shippedBySku])
+    peak.current = reachablePickPeak(lines, owedBySku, walk.homedKeys, peak.current, shorts)
+  }, [lines, owedBySku, walk.homedKeys, shorts])
   const reach = peak.current
   /* The arrows' row keeps its place on a failed read only where a card stood before. */
   const stood = useRef(false)
@@ -2979,8 +2974,8 @@ function OrderPickPane({
   const spareOpen = walk.openSpares.has(currentRow.takeKey)
 
   const waived = walk.waived.get(currentRow.takeKey) ?? 0
-  const figure = pickFigureOf(currentRow.take, walkOwedOf(owedBySku, walk), walk.soldKeys, walk.homedKeys, shippedBySku, walk.pickedKeys, waived)
-  /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and never a "short" off the server's lagging figure. */
+  const figure = pickFigureOf(currentRow.take, walkOwedOf(owedBySku, walk), shorts.get(currentRow.takeKey), walk.soldKeys, walk.counted.get(currentRow.takeKey), waived)
+  /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and no "short" beside it. */
   const picked = figure.done
   /* The line wants nothing and nothing was picked for it: its order dropped it, or another stop took it on. */
   const notNeeded = currentRow.take.wanted === 0
@@ -3852,22 +3847,24 @@ function PullStage({
   const stillOpen = several.filter((key) => openKeys.has(key) || shownKeys.has(key)).join('\n')
   const nextSig = shownKeys.size > 1 ? [...shownKeys].join('\n') : holdsStrip ? stillOpen || severalSig : ''
   if (nextSig !== severalSig) setSeveralSig(nextSig)
-  /* MEMOIZED ON ITS INPUTS: `OrderPickPane` derives its chip reserve from this map once per plan, so a
+  /* MEMOIZED ON THEIR INPUTS: `OrderPickPane` derives its chip reserve from these maps once per plan, so a
      fresh map every render would rerun that derivation every render. It sits above `PullStage`'s early
-     returns, which a hook may not follow. */
-  const [owedBySku, shippedBySku] = useMemo(() => {
+     returns, which a hook may not follow.
+
+     WHAT THE WALK STILL WANTS, per SKU over the walked orders. "To pick" and "not in boxes" are said of open
+     orders alone (D63): a shipped order's unmarked cards are walked where they are in boxes, said apart and never
+     called missing. The head, the chip, the strip, the missing list and each row's "short" all count from
+     `walkedCounts`. */
+  const [owedBySku, walkedCounts] = useMemo(() => {
     const out = new Map<string, number>()
-    const shipped = new Map<string, number>()
-    for (const key of shownKeys) {
-      const order = ordersByKey.get(key)
-      if (order === undefined) continue
+    const walked = [...shownKeys].flatMap((key) => ordersByKey.get(key) ?? [])
+    for (const order of walked) {
       // A stood-down line owes zero on the walk (D037), which `ResolvedLine.owed` does not know.
       for (const line of liveLinesOf(order, answers)) {
         out.set(line.sku, (out.get(line.sku) ?? 0) + line.owed)
-        if (!order.open) shipped.set(line.sku, (shipped.get(line.sku) ?? 0) + line.owed)
       }
     }
-    return [out, shipped] as const
+    return [out, copiesBySku(walked, answers)] as const
   }, [shownKeys, ordersByKey, answers])
   const shownWalking = useHeld(walking, walk.pending)
   const shownGroup = allGroups.find((group) => group.key === shownKey) ?? null
@@ -3876,10 +3873,6 @@ function PullStage({
   const walkedGroups = allGroups.filter(
     (group) => group.key === shownKey || shownTicked.has(group.key),
   )
-  /* WHAT THE WALK STILL WANTS, per SKU over the walked orders. "To pick" and "not in boxes" are said of open
-     orders alone (D63): a shipped order's unmarked cards are walked where they are in boxes, said apart and never
-     called missing. The head, the chip, the strip and the missing list all count from this one answer. */
-  const walkedCounts = copiesBySku([...shownKeys].flatMap((key) => ordersByKey.get(key) ?? []), answers)
   const openShownKeys = new Set([...shownKeys].filter((key) => ordersByKey.get(key)?.open === true))
   const missing = missingCards(walkedCounts, shownKeys, walkedGroups, answers, walkedGroups.length > 1)
   const latePictures = useLatePictures(missing)
@@ -4222,9 +4215,9 @@ function PullStage({
       walkDone || unread ? null : (
         <div className="orders-walk-crowd">
           <h2 className="orders-walk-title">{countOf(openBuyers, 'buyer')}</h2>
-          {saysToPick ? (
+          {saysToPick || onShipped > 0 ? (
             <p className="orders-walk-sub">
-              {countOf(cardsToPull, 'card')} to pick{onShipped > 0 ? `, ${onShipped} on shipped orders` : null}
+              {[...(saysToPick ? [`${countOf(cardsToPull, 'card')} to pick`] : []), ...(onShipped > 0 ? [`${onShipped} on shipped orders`] : [])].join(', ')}
             </p>
           ) : null}
         </div>
@@ -4288,7 +4281,7 @@ function PullStage({
             hideSold={hideSold}
             foldedPicks={pickedFold.picks}
             owedBySku={owedBySku}
-            shippedBySku={shippedBySku}
+            counts={walkedCounts}
             showBuyers={walkedGroups.length > 1}
             chosen={[String(shownKey), ...shownTicked].join(' ')}
             onPick={openCardSheet}
@@ -4372,7 +4365,7 @@ function PullStage({
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
             <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={holdsStrip} />
             {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
-            <OrderPickPane walk={walk} owedBySku={owedBySku} shippedBySku={shippedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+            <OrderPickPane walk={walk} owedBySku={owedBySku} counts={walkedCounts} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
           </div>
         </div>
       </div>
@@ -4382,7 +4375,7 @@ function PullStage({
         title={walk.currentRow?.take.name ?? 'The card'}
         className="orders-card-sheet"
       >
-        <OrderPickPane walk={walk} owedBySku={owedBySku} shippedBySku={shippedBySku} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+        <OrderPickPane walk={walk} owedBySku={owedBySku} counts={walkedCounts} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
       </Sheet>
 
       <Sheet open={buyersOpen} onClose={() => setBuyersOpen(false)} title="Buyers" icon="list" className="orders-buyers-sheet">

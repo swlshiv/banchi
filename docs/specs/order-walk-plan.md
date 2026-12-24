@@ -296,7 +296,8 @@ walk.
 **A read for the same key set does not choose again** (`holdWalk`). The walk keeps its stops, its
 copies and their order. It takes each card's place from the answer, matched by card id (D172), and
 the `owed` and listing figures. Once nothing owes a card the answer names no copy of it, and the
-places come from `POST /inventory/copies`. A sold copy lowers what its take still wants. A copy taken
+places come from `POST /inventory/copies`, with their neighbors from each of those boxes
+(`readOnHand`). A sold copy lowers what its take still wants. A copy taken
 elsewhere counts as picked only as far as the orders owe that much less. A sale taken back on another
 screen raises it, and that copy is offered again. A card the walk never listed joins its take as a
 spare. A copy moved to another box or section no longer covers its stop, and becomes a spare at its
@@ -332,18 +333,20 @@ nothing is aimed at. `refreshed` is one post-write `Place` per position whose bo
 `refresh` has no length limit, so it never refuses a sale or its undo. A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` puts
 `refreshed` onto the held plan's own copies, so each copy has one place, and the list, the section
 title, the pane and the buttons all read it. An undo also asks about the card that is coming back. A
-row that has gone keeps its neighbor line. A place read off `POST /inventory/copies` carries no
-neighbors, so a card still in its box and section keeps the ones the walk holds (`withHeldNeighbors`).
+row that has gone keeps its neighbor line. Where a box read for neighbors fails, a card still in its
+box and section keeps the ones the walk holds (`withHeldNeighbors`).
 
 **A copy that is no longer there prints no card number**, because that number is now the next card's.
 Its row reads `Card —` and names no number on its button. Its ruler ends where a copy still in that
-section says the section ends. With no such copy it keeps the end it had. The list prints the numbers
-of the copies still there, or `—`. The list's slot keeps the room of what it first drew. The section
-title counts from a copy still there, and says no count where the section has none. A copy that left
-on another screen keeps its row, reads Gone, and offers no press: the answer does not say whether it
-was sold, retired or removed. A line that wants nothing reads Not needed, and is never folded as
-picked. It offers no Mark Sold, by press or by key, and prints `—` for its card numbers. A card no
-line wants is muted in the strip and carries no count. Start Walk stands on the first stop. A tick
+section says the section ends. With no such copy, the section is as long as the copies that left it
+make it, one card shorter for each (`closedUp`). The list prints the numbers of the copies still
+there. A picked line, and a line with no copy still there, prints `—`. The list's slot keeps the room
+of what it first drew. The section title counts from a copy still there, and says no count where the
+section has none. A copy that left on another screen keeps its row, reads Gone, and offers no press:
+the answer does not say whether it was sold, retired or removed. A line that wants nothing reads Not
+needed, and is never folded as picked. It prints `—` for its card numbers. A line that wants nothing,
+and a filled line whose orders owe no copy of the card, offer no Mark Sold, by press or by key. A card
+no line wants is muted in the strip and carries no count. Start Walk stands on the first stop. A tick
 and a re-read keep the place.
 
 Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that
@@ -359,9 +362,14 @@ write refuses a full line.
 - The row's figure is **Pick N of M** (D279, D212). `M` is capped at what is on hand
   (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
   beside `7 short`. `M` must never count a copy that the store does not have.
-- **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold,
-  less what was waived. The list row's `N`, the pane, the strip's badge, the next place and the walk
-  head read it. A card that asks for nothing more shows a check in the strip, with no number. A
+- **A card's shortage is said on one row**: the card's last line that wants a copy (`shortSharesOf`).
+  The figure is the one the strip and the missing list count, so shipped orders are never short (D63).
+- **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
+  it, less what was waived. A sold copy counts for one line and no more (`countedOf`): a copy a stop
+  reaches for that stop, and a spare, or a copy past what its stop wants, for the line it was sold
+  from, else for the card's first line with room. The list row's `N`, the pane, the strip's badge, the
+  next place and the walk head read it, and a card's badge is the sum of its lines. A card that asks
+  for nothing more shows a check in the strip, with no number. A
   return does not read the orders, so for a card with a copy sold or gone, `M` follows the held plan
   (`walkOwedOf`) and the walk head counts no more than the walk asks.
 - A row whose pick holds copies for shipped orders also says "N on shipped orders", last in the row. The open

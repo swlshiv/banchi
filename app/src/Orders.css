@@ -464,7 +464,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-walk-shipped { grid-column: 1 / -1; justify-self: end; font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .orders-walk-shipped.is-held { visibility: hidden; }
 .orders-walk-line.is-done .orders-walk-name,
-.orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); text-decoration: line-through; }
+.orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); }
+.orders-walk-line.is-done .orders-walk-name { text-decoration: line-through; }
 .orders-walk-line.is-done .orders-walk-pick { color: var(--bn-ok); }
 .orders-walk-empty { padding: var(--bn-3); font-size: var(--bn-fs-md); }
 

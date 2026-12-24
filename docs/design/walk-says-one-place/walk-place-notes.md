@@ -17,8 +17,10 @@ One version per state. No question goes to the owner. The Show control hides Tod
    line under 1000px. The header line is `app/src/Orders.tsx` `nextRow`, a reader the finding did not name. Today it
    prints the plan's old number. Gain: one number everywhere. Loss: none on screen. Pick: this.
 2. **The list prints a number only for a copy still in the box.** A line with no such copy here prints "—", which
-   `WalkList` already draws for a line with no number. "(either)" is judged against the copies still wanted here. Gain: no
-   number in the list points at another card. Loss: a picked line no longer says where it was picked from. Pick: this.
+   `WalkList` already draws for a line with no number. So does a picked line, whatever its stop still holds. "(either)" is
+   judged against the copies still wanted here. Gain: no number in the list points at another card. Loss: a picked line no
+   longer says where it was picked from. Pick: this. A finished card in the strip shows the check with no number: a
+   drawing with a check and a number is superseded.
 3. **The slot keeps the size it was first drawn at.** The first text stays in the same grid cell, not visible, as
    `.orders-walkall-caption` does in `app/src/Orders.css`: CSS draws it from an attribute, so the slot's own text
    stays the live numbers alone. Where a line holds two or more copies here and the card has a
