@@ -1130,6 +1130,47 @@ test('another stop\'s copy sold from a stop\'s fold counts against the stop it w
   await expect.soft(page.locator('.orders-pick-chip .orders-pick-live'), 'the chip there still reads Pick').toHaveText(/^Pick /)
 })
 
+test('a stop\'s only copy sold from another stop\'s fold moves that stop\'s share at once, and its undo gives it back', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  let sold = false
+  const full = groupedPlan(ONE_AND_ONE)
+  const ref = { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 1 }
+  /* With `e` sold the server walks to the first stop alone for the copy still owed. */
+  const after = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [ref], copies: [groupCopy('a', true)] })] })])
+  await open(page, {
+    plan: () => (sold ? after : full),
+    orders: () => oneOpenOrder(0, sold ? 1 : 2),
+    cards: groupedCards(full),
+    onPull: () => {
+      sold = true
+    },
+    onUndo: () => {
+      sold = false
+    },
+  })
+  const pickOf = (at: number) => walkLines(page).nth(at).locator('.orders-walk-pick')
+  const slotOf = (at: number) => walkLines(page).nth(at).locator('.orders-walk-slot')
+  const movedToFirst = async (when: string) => {
+    await expect.soft(pickOf(0), `${when}: the pressed stop takes on the copy still owed`).toHaveText('Pick 1 of 1', { timeout: 2000 })
+    await expect.soft(slotOf(0), `${when}: it names its card`).toHaveText('#21', { timeout: 2000 })
+    await expect.soft(pickOf(1), `${when}: the other stop holds no copy, so nothing is asked of it`).toHaveText('Not needed', { timeout: 2000 })
+  }
+  await expect(pickOf(1), 'before the sale each stop asks for one').toHaveText('Pick 1 of 2')
+
+  await page.getByRole('button', { name: /more elsewhere$/ }).click()
+  await sellInPane(page, 'e')
+  await movedToFirst('at the sale')
+
+  await returnRead(page)
+  await movedToFirst('after a return read')
+
+  const undone = page.waitForResponse(/\/orders\/pull$/)
+  await page.keyboard.press('u')
+  await undone
+  await expect.soft(pickOf(0), 'after the undo: the first stop asks for one').toHaveText('Pick 1 of 2', { timeout: 2000 })
+  await expect.soft(pickOf(1), 'after the undo: the other stop asks for one again').toHaveText('Pick 1 of 2', { timeout: 2000 })
+})
+
 test('takes of 2 and 1 filled as 1 and 2 tick the card only when every line of it reads picked', async ({ page }) => {
   await openGrouped(page, groupedPlan({ first: { wanted: 2, here: ['a', 'b'] }, last: { wanted: 1, here: ['e', 'f'] } }))
 
@@ -1753,10 +1794,23 @@ test('a copy sold on another screen: the row, the pane and the strip say the pla
   })
   await expect(walkLines(page), 'control: the walk has one line').toHaveCount(1)
   await saysShort(page, 'with both copies in the boxes', 0)
+  const pill = page.locator('.orders-panel-facts .bn-pill')
+  await expect(pill, 'control: the buyer reads Ready with both copies in the boxes').toHaveText('Ready')
+  await expect(missingRegion(page), 'control: no card is missing').toHaveCount(0)
+  /* The orders read is older than the plan from here on, so every place takes the plan's figure. */
+  const oneFigure = async (when: string) => {
+    await expect.soft(panelFigure(page, 'not in boxes'), `${when}: the buyer's panel, not in boxes`).toHaveText('1', { timeout: 2000 })
+    await expect.soft(panelFigure(page, 'to pick'), `${when}: the buyer's panel, to pick`).toHaveText('1', { timeout: 2000 })
+    await expect.soft(page.locator('.orders-buyerchip-text'), `${when}: the narrow chip`).toContainText('1 card to pick', { timeout: 2000 })
+    await expect.soft(missingRegion(page).getByRole('listitem'), `${when}: the card has a missing row`).toHaveCount(1, { timeout: 2000 })
+    await expect.soft(missingRow(page, 'Volcanion'), `${when}: the row says why, from the copies still on hand`).toContainText('Only 1 on hand', { timeout: 2000 })
+    await expect.soft(pill, `${when}: a buyer with a missing copy is not Ready`).toHaveText('Partly picked', { timeout: 2000 })
+  }
 
   elsewhere = true
   await returnRead(page)
   await saysShort(page, 'after the return read', 1)
+  await oneFigure('after the return read')
 
   await page.locator(`${CURRENT_PICK} [data-copy-key="5/22"]`).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the line is picked').toContainText('Picked')
@@ -1765,6 +1819,7 @@ test('a copy sold on another screen: the row, the pane and the strip say the pla
   await page.keyboard.press('u')
   await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the line asks again').toContainText('Pick 1')
   await saysShort(page, 'after the undo', 1)
+  await oneFigure('after the undo')
 })
 
 test('a shipped order that wants one more is in no "Short"', async ({ page }) => {
@@ -1928,19 +1983,26 @@ const movedCopyA = (here: boolean): WalkPlanCopy =>
   })
 
 test('a copy moved to another box, with nothing to cover it, plans the walk again at the new box', async ({ page }) => {
+  // He stands on the second stop, and it is that stop's card that moves.
   let elsewhere = false
+  const other = twoStopTwoSkuPlan().stops[1]!
   await open(page, {
     plan: () =>
       elsewhere
-        ? walkPlanOf([walkPlanStop({ key: 'box/5/section/2', box: 5, box_name: 'Box Five', takes: [walkPlanTake({ copies: [movedCopyA(true)] })] })])
-        : walkPlanOf([walkPlanStop()]),
+        ? walkPlanOf([other, walkPlanStop({ key: 'box/5/section/2', box: 5, box_name: 'Box Five', takes: [walkPlanTake({ copies: [movedCopyA(true)] })] })])
+        : walkPlanOf([other, walkPlanStop()]),
+    orders: allInBoxes(),
   })
-  await expect(walkHeads(page)).toContainText('RB Epics')
+  const current = page.locator('.orders-walk-press[aria-current="true"]')
+  await page.locator('.orders-walk-press', { hasText: 'Volcanion' }).click()
+  await expect(current, 'he stands on the second stop').toContainText('Volcanion')
+  await expect(walkHeads(page).nth(1)).toContainText('RB Epics')
 
   elsewhere = true
   await returnRead(page)
-  await expect(walkHeads(page), 'the head names the box the card is in now').toContainText('Box Five')
-  await expect(walkHeads(page)).not.toContainText('RB Epics')
+  await expect(walkHeads(page).nth(1), 'the head names the box the card is in now').toContainText('Box Five')
+  await expect(walkHeads(page).nth(1)).not.toContainText('RB Epics')
+  await expect.soft(current, 'the walk stays on the same card, at the stop it is at now').toContainText('Volcanion', { timeout: 2000 })
 })
 
 test('a copy moved to another box, with a copy left to cover it, leaves the stop its line was at', async ({ page }) => {
@@ -2092,6 +2154,8 @@ for (const owedAfter of [2, 1]) {
     } else {
       await expect(first, 'the orders owe one less, so the copy that left filled this line').toContainText('Picked')
       await expect(last).toContainText('Pick 1')
+      await expect.soft(last, 'the line still to pick says the newer owed figure').toContainText('1 of 1', { timeout: 2000 })
+      await expect.soft(first, 'the filled line says its "of" from the same figure').toContainText('1 of 1', { timeout: 2000 })
     }
   })
 }
@@ -3968,13 +4032,24 @@ test('one copy that two orders of one buyer want is one to pick on the headline 
 })
 
 test('control: with a copy in a box for each order, both are to pick and none is missing', async ({ page }) => {
-  await open(page, wanting([ADA, BEN], 2))
+  const both = wanting([ADA, BEN], 2)
+  /* The plan a return reads once another screen has sold one of the two copies. The orders read stays as it was. */
+  let elsewhere = false
+  await open(page, { ...both, plan: () => (elsewhere ? wanting([ADA, BEN], 1).plan : both.plan) })
   await startWalking(page)
 
   await expect(headline(page)).toHaveText(['2', '2', '2', '0'])
   await expect(page.locator('.orders-walk-sub')).toContainText('2 cards to pick')
   await expect(stripShort(page)).toHaveCount(0)
   await expect(missingRegion(page)).toHaveCount(0)
+
+  elsewhere = true
+  await returnRead(page)
+  await expect.soft(page.locator('.orders-walk-sub'), 'after a copy is sold elsewhere: the head of the two buyers').toContainText('1 card to pick', { timeout: 2000 })
+  await expect.soft(page.locator('.orders-buyerchip-text'), 'the narrow chip').toContainText('1 card to pick', { timeout: 2000 })
+  await expect.soft(stripShort(page), 'the strip').toContainText('1 not in boxes', { timeout: 2000 })
+  await expect.soft(missingRegion(page).getByRole('listitem'), 'the card has a missing row').toHaveCount(1, { timeout: 2000 })
+  await expect.soft(missingRegion(page), 'the row says why, from the copies still on hand').toContainText('Only 1 on hand', { timeout: 2000 })
 })
 
 for (const onHand of [2, 3]) {
