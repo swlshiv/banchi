@@ -6304,91 +6304,7 @@ def do_markdown_file(stamp: str, filename: str) -> Tuple[bytes, str]:
     return target.read_bytes(), kind
 
 
-# ------------------------------------------------------------- the push to TCGplayer
-
-
-def do_markdown_push(stamp: str, payload: dict) -> dict:
-    """`POST /pipeline/markdowns/<stamp>/push` — the import file, into TCGplayer's STAGED.
-
-    THIS IS THE SECOND ROUTE IN THIS SERVER THAT REACHES THE OUTSIDE WORLD AND CHANGES
-    SOMETHING THERE, and the first one that is not a download. `POST /pipeline/identify` can
-    spend money (D33) and is named for it; this one can change what the operator's storefront
-    holds, so it is named for that and lives here beside its sibling rather than being folded
-    into `apply`.
-
-    NOTHING A BUYER CAN SEE CHANGES. Staged is the operator's own working copy — measured
-    2026-09-06, a 100-row push moved 0 of 759 live prices and 0 live quantities. Publishing is
-    `do_markdown_publish` below, and it is a separate press on purpose: the whole reason that
-    day's accidental upload was survivable is that these two are not one button.
-
-    IT PUSHES THE FILE, NOT THE STORE. `import.csv` is what the operator can open, download and
-    diff, so it is what goes; re-deriving the rows from the corpus here would mean the thing
-    uploaded is not the thing on screen.
-    """
-    directory = _open_markdown(stamp)
-    target = directory / cmd_reprice.IMPORT
-    if not target.exists():
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "no_import_file",
-            f"Markdown {stamp} has nothing to push yet. Answer its price step first.",
-        )
-    if not bool(payload.get("confirm")):
-        raise PipelineRefusal(
-            HTTPStatus.BAD_REQUEST,
-            "confirm_required",
-            "A push to TCGplayer needs your confirmation. Nothing was sent.",
-        )
-    rows = tcg_import.rows_from_csv(target.read_text(encoding="utf-8"))
-    try:
-        pushed = tcg_import.push_to_staged(rows, filename=cmd_reprice.IMPORT)
-    except tcg_import.FetchRefusal as refusal:
-        raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, refusal.code, refusal.message) from None
-    _record_push(directory, pushed)
-    return {"pushed": pushed.as_dict(), "stamp": stamp}
-
-
-def do_markdown_publish(stamp: str, payload: dict) -> dict:
-    """`POST /pipeline/markdowns/<stamp>/publish` — move THIS upload's staged prices to live.
-
-    **THIS CHANGES WHAT BUYERS PAY.** It is the only route in this server that does, and the
-    refusals below are shaped by that rather than by symmetry with its neighbours.
-
-    THE UPLOAD ID COMES OFF DISK AND NEVER OFF THE REQUEST. A client-supplied id would let a
-    mistyped or replayed body publish an upload this markdown never made — and `scope` is
-    fixed at "this upload" in `server/tcg_import.py` for the same reason, so the id IS the
-    scope. `push.json` is written by the push above and is the only place this is read from.
-    """
-    directory = _open_markdown(stamp)
-    record = _read_push(directory)
-    if record is None:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "nothing_staged",
-            f"Markdown {stamp} has not been sent to TCGplayer yet, so there is no upload to publish. "
-            "Send it first. Nothing was sent.",
-        )
-    if record.get("published_at"):
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "already_published",
-            f"That upload already went live at {record['published_at']}. Publishing it again would move rows "
-            "TCGplayer no longer holds as waiting. Nothing was sent.",
-        )
-    if not bool(payload.get("confirm")):
-        raise PipelineRefusal(
-            HTTPStatus.BAD_REQUEST,
-            "confirm_required",
-            "Moving prices live needs your confirmation. Nothing was sent.",
-        )
-    try:
-        answer = tcg_import.move_to_live(str(record["upload_id"]))
-    except tcg_import.FetchRefusal as refusal:
-        raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, refusal.code, refusal.message) from None
-    record["published_at"] = clock.now_iso()
-    record["result"] = answer
-    _write_push(directory, record)
-    return {"published": record, "stamp": stamp}
+# ------------------------------------------------------------- the staged upload at TCGplayer
 
 
 def do_markdown_rollback(stamp: str, payload: dict) -> dict:
@@ -6449,7 +6365,7 @@ def _record_push(directory: Path, pushed: "tcg_import.StagedUpload") -> None:
     """The receipt for a push, beside the file that was pushed.
 
     IT LIVES IN THE MARKDOWN DIRECTORY because that is what the run directory already is: the
-    immutable record of one operation. The upload id is what `publish` scopes to and what a
+    immutable record of one operation. The upload id is what the move to live scopes to and what a
     rollback would need, so losing it would leave a staged upload nothing here can name.
     """
     record = pushed.as_dict()

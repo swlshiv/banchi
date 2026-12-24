@@ -167,9 +167,10 @@ drop needs no gap.
 | 400 | `layout_token_required` | `to_box` has a section, and the body has no `layout_token`. Nothing moves. |
 | 409 | `section_gone` | The token is not `to_box`'s token now. Nothing moves. The Map shows the server's sentence and reads the boxes again. |
 
-`app/src/BoxShelf.tsx` sends the token of the box it drew (`byBox`), through `moveRange` and
-`moveSections` in `app/src/server.ts`. `app/tests/boxmap.spec.ts` asserts the token in each
-sent body. It also asserts that a 409 makes the Map show the sentence and read the boxes again.
+`app/src/BoxShelf.tsx` sends its whole draft through `moveSectionsBatch` in `app/src/server.ts`,
+with the `content_digest` of each box it read for the draft, in place of one token per move.
+`app/tests/boxmap.spec.ts` asserts the digests in the sent body. It also asserts that a stale
+draft is refused whole and the Map reads the boxes again.
 
 Which callers send a gap:
 
@@ -389,7 +390,7 @@ Every path on `#/inventory` that moves a card into a box, with no exact drop spo
 owner to pick a destination section (Q3). The two Move-to-box routes (1.5) are the whole
 surface. `Inventory.tsx`'s `MovePanel` moves one copy, from its own row. `BoxOps.tsx`'s "Move
 to box" moves cards picked in its sheet, or the whole box. D83's range move and the merge are the
-same one write. The Map's own drag (`moveSections`, `moveRange`) already names an exact gap and
+same one write. The Map's own drag (`moveSectionsBatch`) already names an exact gap and
 is out of scope.
 
 - **The picker.** `kit/index.tsx:SectionPicker` is one kit primitive (`.bn-section-pick` in

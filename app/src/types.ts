@@ -1849,29 +1849,6 @@ export type SectionDetail = {
   div?: string | null
 }
 
-/** What `POST /boxes/<box>/sections/move` answers (D264): the move's id for Undo, the
- *  physical instruction, and both boxes as `GET /boxes` draws them. */
-export type SectionMoveResult = {
-  move: string
-  box: number
-  to_box: number
-  /** The box a split made, or null. */
-  created: number | null
-  moved: number
-  /** Each moved section's new ordinal in the destination. */
-  landed: number[]
-  receipt: {
-    heading: string
-    steps: string[]
-    renumbered: string[]
-    /** How many moved cards open orders are owed, as a sentence, or null for none. */
-    owed: string | null
-    /** Which section the next capture joins, for each box whose last section moved. */
-    next_capture: string[]
-  }
-  boxes: BoxRecord[]
-}
-
 /** What `POST /boxes/sections/move-batch` answers (D264, the Map's edit-mode Confirm,
  *  2026-09-26): the whole draft's one move id for Undo, one combined physical instruction,
  *  and every box the draft touched, as `GET /boxes` draws them. `created` is the box a split
@@ -1929,25 +1906,6 @@ export type MoveBatchStep = SectionMoveBatchStep | RangeMoveBatchStep
 export type SectionMoveBatchInput = {
   digests: Record<string, string>
   moves: readonly MoveBatchStep[]
-}
-
-/** Where a section move lands: in front of a section of `toBox`, or at its near end (null). */
-export type SectionMoveTarget = {
-  toBox: number | 'new'
-  before: number | null
-  /** `toBox`'s `layout_token` as the map drew it: the server refuses a drop onto sections that
-   *  changed since (409 `section_gone`). Omitted for a new box. */
-  layoutToken?: string
-}
-
-/** Where a card or a range lands (D264): in front of a card of `toBox` (its stored index),
- *  or after the last card of one of its sections. */
-export type CardMoveTarget = {
-  toBox: number
-  beforeCard: CardAim | null
-  sectionEnd: number | null
-  /** `toBox`'s `layout_token` as the map drew it (see `SectionMoveTarget`). */
-  layoutToken?: string
 }
 
 /** What `POST /boxes/sections/undo` answers. */
@@ -4105,18 +4063,6 @@ export type ClosedLine = { source: string; number: string; sku: string }
  *  true when the store already has that order, so only its refresh failed. */
 export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean; remedy?: string }
 
-/** `POST /orders/reconcile-backlog` preview (`{preview: true}`) — `writes_nothing`, exactly as
- *  `POST /orders/fetch`'s own preview carries it. `breakdown` is grouped by the feed's own
- *  status string, largest first — the whole safety this route offers, since the predicate
- *  itself cannot tell a two-year-old order from a live one sharing its cutoff and its
- *  zero-recorded shape. */
-export type ReconcileBacklogPreview = {
-  cutoff: string
-  total: number
-  breakdown: { status: string | null; count: number }[]
-  writes_nothing: true
-}
-
 /** `POST /orders/reconcile-backlog` press. `closed` is exactly what `reopenLines` takes, so
  *  the receipt's undo needs no new mechanism. `reason` is always `shipped_elsewhere` — this
  *  route never asks for one. */
@@ -5033,7 +4979,7 @@ export type SalesFacts = {
 
 /** One step of the price refresh, as `inventory/price-refresh.json` records it. `last_ok_at` is the
  *  time "Prices as of" keeps drawing while a later try fails. */
-export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string }
+export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string }
 
 /** `GET /pipeline/prices/refresh`: where "Refresh now" is, and the note of how the last one ended. */
 export type PricesRefreshState = {
