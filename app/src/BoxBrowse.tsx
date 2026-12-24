@@ -897,8 +897,6 @@ export function BoxBrowse({
      itself — `[]` is both "not yet" and "no boxes" — and the shelf effect needs to tell those
      apart to know whether a box the hash asked for is genuinely absent or merely not here yet. */
   const [boxesAnswered, setBoxesAnswered] = useState(false)
-  /* Why the registry read did not come back. With no roster on hand, `[]` is not "no boxes". */
-  const [rosterFailure, setRosterFailure] = useState<Failure | null>(null)
   /* WHEN THIS BROWSER LAST OPENED EACH BOX (D132) — the rail's first sort key. READ ONCE, ON
      ARRIVAL, AND NEVER RE-READ HERE (UX-215, the owner's "nothing jumps"). A press writes the
      device's map (`touchBox`), and the rail takes the new order on the next visit. Re-sorting on
@@ -1540,12 +1538,11 @@ export function BoxBrowse({
     })
   }, [selected, shelf])
 
-  /* The box registry, on the same counter. A failed read is said only while no roster is on hand: the walk is whole
-   * without a later one. The facet cells ride on the same answer, so a filter pick needs no second read (FLT-09). */
+  /* The box registry, on the same counter and allowed to fail without anybody hearing. The
+   * facet cells ride on the same answer, so a filter pick needs no second read (FLT-09). */
   const takeBoxes = useCallback(
     (summary: BoxSummary) => {
       const records = rosterOf(summary)
-      setRosterFailure(null)
       setBoxRecords(records)
       onBoxes?.(records)
       setCells(cellsOf(summary))
@@ -1560,15 +1557,15 @@ export function BoxBrowse({
       .then((summary) => {
         if (live) takeBoxes(summary)
       })
-      .catch((err: unknown) => {
-        if (live) setRosterFailure(describeFailure(err))
+      .catch(() => {
+        // Deliberately nothing: the walk is whole without this.
       })
       .finally(() => {
         loadsOut.current -= 1
         /* ANSWERED, NOT SUCCEEDED, AND `finally` FOR EXACTLY THAT REASON. The shelf effect
            below holds the hash's box until this flips, so a `catch` that left it false would
-           hold a stale request open for the life of the screen — and this call can fail, so
-           that is a real path and not a hypothetical. */
+           hold a stale request open for the life of the screen — and this call is allowed to
+           fail silently, so that is a real path and not a hypothetical. */
         if (live) setBoxesAnswered(true)
       })
     return () => {
@@ -2839,27 +2836,24 @@ export function BoxBrowse({
    * (`boxesAnswered`) is the one signal that DOES land regardless, so it is what tells "no
    * boxes exist" apart from "the registry has not answered yet." Read off `boxRecords`
    * rather than `shelves` so a search with zero matching boxes never falls into this branch. */
-  /* A READ THAT FAILED IS NEITHER "no boxes" NOR "no cards": the box's own rows, or the roster with none on hand. */
-  const unread = failure ?? (boxRecords.length === 0 ? rosterFailure : null)
-  const noBoxesYet = boxesAnswered && unread === null && boxRecords.length === 0
+  const noBoxesYet = boxesAnswered && boxRecords.length === 0
   /* A STORE WITH NO CARD ON HAND STILL HAS ITS DELETED BOXES: the rail draws for them, so their records are reachable. */
   /* AND THE SCREEN WAITS FOR THEM, so the shelf never arrives after first paint and pushes the walk
    * under it down (D313): until the read has answered or failed, the loading shape stands. */
   const buriedPending = buried === null && buriedFailure === null
-  const buriedOnly = boxesAnswered && unread === null && storeCards === 0 && buried !== null && buried.length > 0
+  const buriedOnly = boxesAnswered && storeCards === 0 && buried !== null && buried.length > 0
 
   return (
     <section className="browse">
-      {unread === null ? null : (
-        <Notice tone={failureTone(unread)} title={unread.message} code={unread.code}>
+      {failure === null ? null : (
+        <Notice tone={failureTone(failure)} title={failure.message} code={failure.code}>
           <Button size="sm" icon="refresh" onClick={() => setReloads((n) => n + 1)}>
             Try again
           </Button>
         </Notice>
       )}
 
-      {/* One failure, one notice: the first one's Try again reads the deleted boxes too. */}
-      {unread !== null || buriedFailure === null ? null : (
+      {buriedFailure === null ? null : (
         <Notice tone={failureTone(buriedFailure)} title={`The records from deleted boxes could not be read. ${buriedFailure.message}`} code={buriedFailure.code}>
           <Button size="sm" icon="refresh" onClick={retryBuried}>
             Try again
@@ -2867,7 +2861,7 @@ export function BoxBrowse({
         </Notice>
       )}
 
-      {(rows === null && unread === null && !noBoxesYet) || (boxesAnswered && buriedPending && unread === null) ? (
+      {(rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
         <div className="browse-body browse-body-loading">
           {/* THE KIT'S LOADING SHAPE (D275): the rail's rows, then the card. */}
           <Loading rows={6} label="Reading the inventory" />
@@ -2875,7 +2869,7 @@ export function BoxBrowse({
         </div>
       ) : null}
 
-      {rows === null && noBoxesYet && !buriedOnly && !buriedPending ? (
+      {rows === null && failure === null && noBoxesYet && !buriedOnly && !buriedPending ? (
         <div className="bn-panel">
           <EmptyState
             icon="box"
@@ -2890,7 +2884,7 @@ export function BoxBrowse({
         </div>
       ) : null}
 
-      {rows !== null && boxesAnswered && unread === null && storeCards === 0 && !buriedOnly && !buriedPending ? (
+      {rows !== null && boxesAnswered && storeCards === 0 && !buriedOnly && !buriedPending ? (
         <div className="bn-panel">
           <EmptyState
             icon="camera"
