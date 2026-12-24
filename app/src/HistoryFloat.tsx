@@ -103,7 +103,7 @@ const DAY_MS = 86_400_000
 function spanWords(range: ProductHistoryRange): string {
   /* `pickRange` cuts to 90 days, so a longer window is never the one drawn. */
   const own = NAMED_SPAN[range.range]
-  const named = own !== undefined && own.days > 90 ? NAMED_SPAN.quarter! : own
+  const named = own
   if (range.points.length === 0) return NAMED_SPAN.quarter!.words
   const days = range.from && range.to ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / DAY_MS) + (bucketDays(range) ?? 1) : 0
   if (named !== undefined && days <= named.days * 1.1) return named.words
