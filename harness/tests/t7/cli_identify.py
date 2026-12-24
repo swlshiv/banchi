@@ -806,6 +806,25 @@ def check_review_catalog(checks: Checks) -> None:
                 f"query {prefilled.get('query')!r}, {len(prefilled['rows'])} rows",
             )
 
+        # The same read on a card with no listing gets no looser match: Review draws its rows under the digit keys.
+        capture_server.do_capture(capture_payload(1, game="riftbound"))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("1/5", master.IDENTIFIED)
+            snapshot.inventory.cards["1/5"].game = "riftbound"
+            snapshot.inventory.cards["1/5"].read_name = "Volibear, Freijord"
+            snapshot.inventory.cards["1/5"].name = "Volibear, Freijord"
+        unlisted = answers(
+            checks,
+            lambda: capture_server.do_review_catalog(1, 5, ""),
+            "a lookup for a card with no listing answers",
+        )
+        if unlisted is not None:
+            checks.equal(
+                (unlisted.get("query"), len(unlisted["rows"])),
+                ("Volibear, Freijord", 0),
+                "a card with no listing is searched on the whole name it was read as, never the first word",
+            )
+
         # --- the answer, and the guard that stays standing ---
 
         refusal(
@@ -2589,6 +2608,11 @@ def _group_answer_sent_copies(checks: Checks) -> None:
             "and the message says why: TCGplayer still shows that copy live",
             said,
         )
+        checks.ok(
+            "Reload the queue and filter again" in said,
+            "and a refusal that is not about an unlisted card keeps its reload",
+            said,
+        )
         checks.equal(
             _listing_and_card("75/1", "7400001"),
             passing_before,
@@ -2729,6 +2753,11 @@ def check_identity_binding(checks: Checks) -> None:
             sentence,
         )
         checks.ok(
+            "On Review, open Past Runs" in sentence,
+            "the sku_unknown refusal names the screen its remedy is on, since Inventory says it too",
+            sentence,
+        )
+        checks.ok(
             Store().read().inventory.cards["60/1"].sku is None,
             "and that refusal wrote nothing onto the card",
         )
@@ -2804,6 +2833,27 @@ def check_identity_binding(checks: Checks) -> None:
                 snapshot.review.upsert(
                     entry(61, i, candidates=[dict(CANDIDATES[0], sku=sku)])
                 )
+        # Before the table holds the rows: every card is refused for its listing, which no reload brings.
+        caught = _refusal_text(
+            lambda: capture_server.do_review_group_answer(
+                {
+                    "answers": [
+                        {"box": 61, "index": i, "sku": f"920{i}", "condition": cond, "cid": cid_at(61, i)}
+                        for i in range(1, 4)
+                    ]
+                }
+            )
+        )
+        code, said = caught or ("", "")
+        checks.equal(code, "group_entry_refused", "a group of unlisted cards is refused whole")
+        checks.equal(
+            (said.count("in no export"), said.count("On Review, open Past Runs")),
+            (1, 1),
+            "the unlisted cards are said once, with one remedy that names Review",
+        )
+        checks.ok(all(f"Card {i}" in said for i in range(1, 4)), "and each of them is named", said)
+        checks.ok("Reload the queue" not in said, "and no reload is offered for a listing no reload brings", said)
+        with Store().write() as snapshot:
             _seed_sku_table(
                 snapshot,
                 [dict(CANDIDATES[0], sku=sku) for sku in ("9201", "9202", "9203")],

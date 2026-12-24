@@ -592,6 +592,18 @@ def check_aim_answer(checks: Checks) -> None:
             {"sku": "1", "condition": "Near Mint"},
             (400, "cid_required"), "an answer to 3/1 with no cid",
         )
+        # A screen with its own reload control finds these words in the sentence, so the reply names them as it ends.
+        _, body, _ = request(
+            port, "POST", "/review/3/1/answer",
+            payload={"sku": "1", "condition": "Near Mint", "cid": _stale()},
+        )
+        error = json.loads(body or b"{}").get("error", {})
+        remedy = (error.get("data") or {}).get("remedy")
+        checks.ok(
+            bool(remedy) and str(error.get("message", "")).endswith(f" {remedy}"),
+            "an aim refusal names its closing words in `data.remedy`, as its sentence ends",
+            repr(error),
+        )
 
 
 def check_aim_stand_down(checks: Checks) -> None:
