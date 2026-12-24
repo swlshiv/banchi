@@ -1956,23 +1956,36 @@ test('7b-19: the one list draws the saved strips of its own SKUs at first paint,
   expect(wire.filter((call) => call.path.includes('/trends') && !call.path.includes('trends-saved'))).toHaveLength(0)
 })
 
-test('Read again keeps its words and its place while it reads', async ({ page }) => {
-  await page.route(/\/pipeline\/live-export$/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1500)) // keep: stubbed answer held 1500 ms on purpose, a latency fixture
-    await route.fulfill({ status: 409, contentType: 'application/json', body: '{"error":{"code":"tcg_cookie_missing","message":"No session."}}' })
+for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
+  test(`Read again keeps its words and its place while it reads: ${code}`, async ({ page }) => {
+    await page.route(/\/pipeline\/live-export$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500)) // keep: stubbed answer held 1500 ms on purpose, a latency fixture
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'No session.' } }) })
+    })
+    /* The expired sign-in offers the stopped press only once a new sign-in is saved. */
+    await page.route(/\/session$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: true, saved_at: null, saved_days_ago: null }) }),
+    )
+    await page.route(/\/session\/save$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'saved', profile: null, shadowed: false, saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }) }),
+    )
+    await open(page)
+    await settleMotion(page)
+    const press = page.getByRole('button', { name: 'Read Again' })
+    const before = await press.boundingBox()
+    await press.click()
+    await expect(press).toHaveAttribute('data-busy', 'true')
+    await expect(press).toHaveText('Read Again')
+    const during = await press.boundingBox()
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
+    }
+    /* The read's failure offers its press in Title Case. `exact`, or the match ignores case. */
+    const failed = page.locator('.bn-notice').filter({ hasText: /could not read what is live|TCGplayer accepted the new sign-in/ })
+    if (code === 'tcg_session_expired') await failed.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
+    await expect(failed.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(1)
   })
-  await open(page)
-  await settleMotion(page)
-  const press = page.getByRole('button', { name: 'Read Again' })
-  const before = await press.boundingBox()
-  await press.click()
-  await expect(press).toHaveAttribute('data-busy', 'true')
-  await expect(press).toHaveText('Read Again')
-  const during = await press.boundingBox()
-  for (const side of ['x', 'y', 'width', 'height'] as const) {
-    expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
-  }
-})
+}
 
 test('the one list’s Download keeps its words and its place while it writes', async ({ page }) => {
   await open(page)
@@ -2544,11 +2557,12 @@ const refreshEnded = (state: string, note: Record<string, unknown>) => ({ state,
 
 for (const run of [
   { what: 'was skipped', status: refreshEnded('failed', { skipped: { at: 1, message: SKIP_SAYS }, steps: OLDER_STEPS }), says: SKIP_SAYS },
-  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The live listings could not be read.' },
+  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The server restarted during the read.', ownWords: true },
   {
     what: 'is still running when the wait ends',
     status: { state: 'running', step: 'listings', done: 0, total: 1, note: { steps: OLDER_STEPS } },
     says: 'The live listings are still being read. Try again in a minute.',
+    ownWords: true,
   },
 ]) {
   test(`a live read that ${run.what} hands on no file from an earlier run`, async ({ page }) => {
@@ -2562,6 +2576,14 @@ for (const run of [
     const reads = await stubRead(page, run.status)
     await page.getByRole('button', { name: 'Read Again' }).click()
     await expect.poll(() => outsideList(page), { message: 'the screen says why nothing was read', timeout: 90_000 }).toContain(run.says)
+    /* THE APP'S OWN SENTENCE IS IN THE OPEN. The server's words stay behind their disclosure, which the app's never use. */
+    const serverSaid = page.getByText('What the server said')
+    if (run.ownWords) {
+      await expect(page.getByText(run.says).filter({ visible: true }).first(), 'the sentence is in the open').toBeVisible()
+      await expect(serverSaid, 'the server is not said to have said it').toHaveCount(0)
+    } else {
+      await expect(serverSaid, 'the server\u2019s words are behind their disclosure').not.toHaveCount(0)
+    }
     expect(reads, 'no read is made of the older file').toEqual([])
   })
 }
@@ -2855,6 +2877,21 @@ test('check results for two reads count every card not sent once, and list each 
   await expect(zapdos, 'the card both reads left out is listed once').toHaveCount(1)
   await expect(zapdos.locator('.send-figure')).toHaveText('priced after this read, $25.00 kept')
   await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })).toBeVisible()
+})
+
+/* ONE UNCHANGED PRICE AND ONE LEFT-OUT CARD, from two reads: the newer one, with only a card left out, is not hidden. */
+test('a left-out card beside an unchanged price is counted and listed with its reason', async ({ page }) => {
+  await open(page, {
+    route: '/#/pricing',
+    sends: () => ({
+      ...SENDS_CLEAN,
+      markdown_outcomes: [stayedResult(OTHER, [pricedAfter('Moltres ex - 201/165', null, '999998')]), checked('11.60', '11.60')],
+    }),
+  })
+  await expect.poll(() => outsideList(page)).toContain('Zapdos ex - 202/165 did not change, still $11.60. 1 card was not sent.')
+  await page.getByRole('button', { name: 'Show 2 Cards' }).click()
+  await expect(page.locator('.send-names li', { hasText: 'Zapdos ex - 202/165' }).locator('.send-figure')).toHaveText('still $11.60')
+  await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' }).locator('.send-figure')).toHaveText('priced after this read')
 })
 
 test('a read from an earlier day still shows another read\u2019s warning', async ({ page }) => {
