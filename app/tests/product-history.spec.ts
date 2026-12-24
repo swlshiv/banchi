@@ -290,12 +290,34 @@ test.describe('#/product — the per-product view', () => {
     await expect(sheet.locator('.bn-notice').filter({ hasNotText: /\S/ }), 'the sheet drew an empty Notice').toHaveCount(0)
   })
 
-  test('a real server failure on a sheet still shows the failure notice', async ({ page }) => {
-    await page.route(/\/pipeline\/products\/555999\/history$/, (route) => route.abort())
+  for (const [how, fail] of [
+    ['that was dropped', (route: Route) => route.abort()],
+    ['answered with no error body', (route: Route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<html>Not Found</html>' })],
+  ] as const) {
+    test(`a real server failure on a sheet, a read ${how}, shows the failure notice with a retry that draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(/\/pipeline\/products\/555999\/history$/, (route) => (failing ? fail(route) : json(route, neverSold('555999'))))
+      await page.route(/\/pipeline\/products\/555999\/realized$/, (route) => json(route, { sku: '555999', configured: false }))
+      await page.goto(`/${hash('gallery')}`)
+      await expect(page.locator('.bn-page').first()).toBeVisible()
+      await openSheetFor(page, '555999')
+      const sheet = page.locator('[role="dialog"]')
+      await expect(sheet.locator('.bn-notice').first()).toBeVisible()
+      failing = false
+      await sheet.getByRole('button', { name: /try again|retry/i }).first().click()
+      await expect(sheet.getByText('No sales are on record for this card.')).toBeVisible()
+    })
+  }
+
+  test('a sheet for a card whose sales history was read, with no day in it, says none sold', async ({ page }) => {
+    await page.route(/\/pipeline\/price-facts/, (route) =>
+      json(route, { sku: SKU, name: 'Vilemaw', at: null, through: null, prices: null, shelf: null, days: [], facts: {}, sales_read: true }),
+    )
     await page.goto(`/${hash('gallery')}`)
     await expect(page.locator('.bn-page').first()).toBeVisible()
-    await openSheetFor(page, '555999')
-    await expect(page.locator('[role="dialog"] .bn-notice')).toBeVisible()
+    await openSheetFor(page, SKU)
+    const sales = page.locator('[role="dialog"] p.pricefacts-sales-body')
+    await expect(sales).toHaveText('No copy sold in the last 30 days.')
   })
 
   test('registerSheet wires the product sheet, and its fallback route is #/product?sku= (D278)', async ({ page }) => {
@@ -393,21 +415,40 @@ test.describe('#/product — the per-product view', () => {
   const RETRY = /try again|retry/i
   const HISTORY_URL = /\/pipeline\/products\/[^/]+\/history$/
 
-  test('a price history that could not be read offers a retry that draws it', async ({ page }) => {
-    let failing = true
-    await page.route(HISTORY_URL, (route) =>
-      failing
-        ? refuse(route, 502, 'history_unreachable', 'A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.')
-        : json(route, historyPayload()),
-    )
-    await page.goto(VIEW_ROUTE)
-    const view = page.locator('main.producthistory')
-    const retry = view.getByRole('button', { name: RETRY })
-    await expect(retry, 'the failed history offers no retry').toBeVisible()
-    failing = false
-    await retry.click()
-    await expect(view.locator('svg.producthistory-chart').first()).toBeVisible()
-  })
+  /* Every way a read fails that a second press may pass: the mirror's refusal, a dropped connection while `/status`
+     answers, and a reply with no error body from something in front of the server. */
+  const FAILURES = [
+    ['that the mirror did not answer', (route: Route) => refuse(route, 502, 'history_unreachable', 'A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.')],
+    ['that was dropped', (route: Route) => route.abort()],
+    ['answered with no error body', (route: Route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<html>Not Found</html>' })],
+  ] as const
+
+  for (const [how, fail] of FAILURES) {
+    test(`a price history read ${how} offers a retry that draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(HISTORY_URL, (route) => (failing ? fail(route) : json(route, historyPayload())))
+      await page.goto(VIEW_ROUTE)
+      const view = page.locator('main.producthistory')
+      const retry = view.getByRole('button', { name: RETRY })
+      await expect(retry, 'the failed history offers no retry').toBeVisible()
+      failing = false
+      await retry.click()
+      await expect(view.locator('svg.producthistory-chart').first()).toBeVisible()
+    })
+  }
+
+  for (const [how, fail] of FAILURES.slice(1)) {
+    test(`a sales comparison read ${how} offers a retry that draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) => (failing ? fail(route) : json(route, { sku: SKU, configured: false })))
+      await page.goto(VIEW_ROUTE)
+      const view = page.locator('main.producthistory')
+      await expect(view.getByText('Your sales comparison could not be read.')).toBeVisible()
+      failing = false
+      await view.getByRole('button', { name: RETRY }).click()
+      await expect(view.getByRole('heading', { name: 'What You Got' })).toBeVisible()
+    })
+  }
 
   test('a card with no price catalogue offers no retry', async ({ page }) => {
     const said = 'Vilemaw is not in a product line Banchi has a catalogue for, so there is no price history to look up.'

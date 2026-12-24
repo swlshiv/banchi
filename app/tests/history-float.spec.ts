@@ -660,22 +660,36 @@ for (const size of SIZES) {
       expect(meets(c, await boxOf(listPrice(page, ROW))), 'the card does not cover the price field').toBe(false)
     })
 
-    test('with room on neither side, the card still covers neither its row nor the Send bar', async ({ page }) => {
-      const h = await cardHeight(page)
-      /* A short viewport where the whole card fits neither side of the row, and one with a smaller chart fits below it. */
-      await setViewport(page, { width: size.width, height: 660 })
-      await settleMotion(page)
-      await putRowAt(page, ROW, 260)
-      const at = await boxOf(listRow(page, ROW))
-      const bar = await boxOf(barOf(page))
-      expect(at.y - (bar.y + bar.height) - 2 * GAP_PX, 'the whole card does not fit above the row').toBeLessThan(h)
-      expect(660 - (at.y + at.height) - 2 * GAP_PX, 'the whole card does not fit below the row').toBeLessThan(h)
-      await listPrice(page, ROW).focus()
-      await expect(card(page)).toHaveAttribute('data-mode', 'focus')
-      const c = await boxOf(card(page))
-      expect(meets(c, await boxOf(listRow(page, ROW))), `the card (y ${Math.round(c.y)} to ${Math.round(c.y + c.height)}) covers its own row`).toBe(false)
-      expect(meets(c, await boxOf(barOf(page))), 'the card covers the Send bar').toBe(false)
-    })
+    for (const height of { 1440: [660, 620], 1200: [660], 820: [800, 660, 620] }[size.width]) {
+      test(`with room on neither side at ${height} tall, the card covers neither its row nor the Send bar, and its labels stay full size`, async ({ page }) => {
+        const tick = () => card(page).locator('.producthistory-chart text').first()
+        const h = await cardHeight(page)
+        /* The label of a card with room, to hold the capped card's label against. */
+        await listPrice(page, 0).focus()
+        const full = (await boxOf(tick())).height
+        await page.keyboard.press('Escape')
+        await expect(card(page)).toHaveCount(0)
+        await listPrice(page, 0).blur()
+        /* A short viewport and a row 40px short of room for the whole card above it: the chart shrinks and stays. */
+        const top = Math.min(height - 125, Math.round(h + (await boxOf(barOf(page))).height - 40))
+        await setViewport(page, { width: size.width, height })
+        await settleMotion(page)
+        await putRowAt(page, ROW, top)
+        const at = await boxOf(listRow(page, ROW))
+        const bar = await boxOf(barOf(page))
+        expect(at.y - (bar.y + bar.height) - 2 * GAP_PX, 'the whole card does not fit above the row').toBeLessThan(h)
+        expect(height - (at.y + at.height) - 2 * GAP_PX, 'the whole card does not fit below the row').toBeLessThan(h)
+        await listPrice(page, ROW).focus()
+        await expect(card(page)).toHaveAttribute('data-mode', 'focus')
+        await expect(card(page)).toHaveAttribute('data-state', 'ready')
+        const c = await boxOf(card(page))
+        expect(meets(c, await boxOf(listRow(page, ROW))), `the card (y ${Math.round(c.y)} to ${Math.round(c.y + c.height)}) covers its own row`).toBe(false)
+        /* Half a pixel of slack: the card is placed by its whole-pixel height against a fractional row. */
+        const under = await boxOf(barOf(page))
+        expect(c.y, 'the card covers the Send bar').toBeGreaterThanOrEqual(under.y + under.height - 0.5)
+        await expect.poll(async () => Math.abs((await boxOf(tick())).height - full), 'the capped card draws its chart labels at another size').toBeLessThanOrEqual(1)
+      })
+    }
 
     test('with room above under the Send bar, the card opens above the row and clear of the bar', async ({ page }) => {
       const h = await cardHeight(page)
@@ -1087,23 +1101,27 @@ test.describe('#/pricing card words', () => {
     await expect(card(page).locator('.producthistory-fill-mark').first(), 'Try Again did not read the sales again').toBeAttached()
   })
 
-  test('a history that could not be read offers Try Again, which draws it', async ({ page }) => {
-    let failing = true
-    await page.route(HISTORY, (route) =>
-      failing
-        ? route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'history_unreachable', message: 'A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.' } }) })
-        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(productHistory()) }),
-    )
-    await page.goto(PRICING)
-    await expect(page.locator('.pricing-row')).toHaveCount(2)
-    await listPrice(page, 0).click()
-    await expect(card(page)).toHaveAttribute('data-state', 'ready')
-    const retry = card(page).getByRole('button', { name: /try again|retry/i })
-    await expect(retry, 'the card says Try again and has nothing to press').toBeVisible()
-    failing = false
-    await retry.click()
-    await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
-  })
+  for (const [how, fail] of [
+    ['that the mirror did not answer', (route: Route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'history_unreachable', message: 'A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.' } }) })],
+    ['that was dropped', (route: Route) => route.abort()],
+    ['answered with no error body', (route: Route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<html>Not Found</html>' })],
+  ] as const) {
+    test(`a history read ${how} offers Try Again, which draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(HISTORY, (route) =>
+        failing ? fail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(productHistory()) }),
+      )
+      await page.goto(PRICING)
+      await expect(page.locator('.pricing-row')).toHaveCount(2)
+      await listPrice(page, 0).click()
+      await expect(card(page)).toHaveAttribute('data-state', 'ready')
+      const retry = card(page).getByRole('button', { name: /try again|retry/i })
+      await expect(retry, 'the card says Try again and has nothing to press').toBeVisible()
+      failing = false
+      await retry.click()
+      await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
+    })
+  }
 
   test('a card with no history at all is not said to be unread', async ({ page }) => {
     await page.route(HISTORY, (route) =>
