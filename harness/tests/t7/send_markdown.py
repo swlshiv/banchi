@@ -3755,11 +3755,16 @@ def check_send_snapshot_empty_ledger(checks: Checks) -> None:
 
 
 def check_send_snapshot_release_not_reading(checks: Checks) -> None:
-    """F3-iii: `Listing.release` (a D34 correction) is not a reading.
+    """F3-iii: `Listing.release` (a D34 correction) is not a reading, and it dates the figure's age.
 
     The check read one of two copies live, so one is missing and offered back. A D34 release
     then gives up a live copy and stamps `released_at`, with no reading behind it. The gate
     must not take the release as a read: the offer stays what the check read.
+
+    Then the stored export is older than the send's wait: one copy was live at a reading before
+    the send, and the check reads it unchanged. The check still dates that figure after a release
+    lowers it, so the copy is still offered. The age the screens draw beside the figure is the
+    release's.
     """
     checks.note("")
     checks.note("SEND SNAPSHOT F3-iii — a D34 release is not a reading")
@@ -3788,6 +3793,50 @@ def check_send_snapshot_release_not_reading(checks: Checks) -> None:
             summary["takeable"],
             1,
             "F3-iii: the release is not a reading, so the offer stays the one the check read",
+        )
+
+    real_now = clock.now
+    with send_portal() as portal, synced_home():
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        _name, path = send_routes._fetch_live("read")
+        send_routes._reconcile(path, "read")
+        run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)])
+        stamp = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]["stamp"]
+        # The publish guard only: the wait stays real, twenty minutes ahead of the send's clock.
+        directory = send_routes.sends_dir() / stamp
+        record = send_routes._read(directory)
+        record["published_at"] = "2000-01-01T00:00:00+00:00"
+        send_routes._write(directory, record)
+        with _patched(clock, "now", lambda: real_now() + timedelta(minutes=20)):
+            send_routes.do_live_check({})
+            checks.equal(
+                _banner_send(stamp)["takeable"],
+                1,
+                "PRECONDITION: one was live before the send and still reads one, so one is offered back",
+            )
+            read_at = Store().read().inventory.listings[ARTICUNO_SKU].live_as_of
+            checks.ok(
+                clock.parse(read_at) < clock.parse(send_routes._read(directory)["check_after"]),
+                "PRECONDITION: the stored export is older than the send's wait",
+            )
+            with Store().write() as snapshot:
+                listing = snapshot.inventory.listings[ARTICUNO_SKU]
+                listing.pushed = 0
+                listing.staged = 0
+                gave = listing.release(1)
+            checks.equal(gave, {"live": 1}, "PRECONDITION: the release gave up the live copy")
+            summary = _banner_send(stamp)
+        checks.equal(
+            (summary["state"], summary["takeable"]),
+            ("short", 1),
+            "F1: the check dates the figure after the release, so the shortfall is still judged "
+            "and the copy is still offered",
+        )
+        listing = Store().read().inventory.listings[ARTICUNO_SKU]
+        checks.equal(
+            capture_server._listing_reading(listing)["live_as_of"],
+            listing.released_at,
+            "H3: the age beside the live figure is the release's",
         )
 
 
