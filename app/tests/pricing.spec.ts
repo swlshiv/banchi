@@ -7000,15 +7000,26 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
     claimed_add: over.add_to_quantity ?? 0,
     over_cap: false,
   })
+  /* AN ORDER HAS BOUGHT ONE COPY THAT IS STILL ON THE SHELF, five are at TCGplayer: the server
+   * sends `bought` and the orders that hold it, as `GET /pipeline/pricing` does. */
+  const listing = { pushed: 0, staged: 0, live: 5, sold_here: 0 }
+  const held = {
+    bought: 1,
+    bought_orders: [{ key: 'TCGplayer:ORDER-1', buyer: 'Ada Birch', names: ['Some'], copies: 1 }],
+    listing,
+    copies_out: 5,
+  }
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, {
     worklist: {
-      runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 3 }],
+      runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 5 }],
       skus: [
         /* five drawn, two sold, one live: three on hand, two can go */
         row('Mixed', '1001', { copies: 5, add_to_quantity: 2, committed: 1 }, 3),
         row('Single', '1002', { copies: 1, add_to_quantity: 1, positions: [{ box: 7, index: 9, label: 'Box 7, Section 1, Card 9' }] }, 1),
         row('Allout', '1003', { copies: 2, add_to_quantity: 0, committed: 2, at_cap: true, nothing_to_add: 'every copy is already at TCGplayer or has left the box' }, 2),
+        row('Partly', '1004', { ...held, copies: 7, add_to_quantity: 1, committed: 6 }, 7),
+        row('Gone', '1005', { ...held, copies: 6, add_to_quantity: 0, committed: 6, at_cap: true, nothing_to_add: 'every copy not at TCGplayer is bought by an open order' }, 6),
       ],
     },
   })
@@ -7016,6 +7027,20 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
   await expect(copies('Mixed')).toHaveText('3 on hand, 2 can be sent')
   await expect(copies('Single')).toHaveText('1 on hand, 1 can be sent')
   await expect(copies('Allout')).toHaveText('2 on hand, 0 can be sent')
+
+  /* A BOUGHT COPY IS SAID ON THE ROW, with a way to its order. A row no order holds says nothing of it. */
+  const where = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-where')
+  await expect(where('Mixed')).not.toContainText(/bought/i)
+  for (const [name, onHand] of [['Partly', 7], ['Gone', 6]] as const) {
+    await expect(where(name), `${name}: the copies on hand`).toContainText(`${onHand} on hand`)
+    await expect(where(name), `${name}: the row says why`).toContainText(/1 bought, not pulled/i)
+    await expect(where(name).getByRole('link'), `${name}: the way to the order`).toHaveAttribute('href', /^#\/(orders|walk)/)
+  }
+  /* WITH NOTHING LEFT TO SEND the row stands as a row at its limit does, and its price can still change. */
+  const gone = page.locator('.pricing-row', { hasText: 'Gone' })
+  await expect(gone).toHaveAttribute('data-cap', 'full')
+  await expect(gone).not.toContainText('has left the box')
+  await expect(gone.locator('.pricing-input')).toBeEditable()
 })
 
 // ------------------------------------------------------------------ 7b: pricing opens on fresh prices
