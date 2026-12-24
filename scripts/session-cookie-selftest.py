@@ -59,14 +59,14 @@ loopback port. They import no route module, so a route that is not there fails a
   S2  a save from Chrome answers saved: the header is written, the profile and both hosts are named
   S3  a web page from a host answers unverified, and the session is still written and timed
   S4  a session the export host refuses answers 409 refused, writes nothing and records no time
-  S5  several signed-in profiles answer 409 with their names only, and the pick is written
+  S5  several signed-in profiles answer 409 with a label and a folder each, and the picked folder is written
   S6  an unreadable Chrome folder never falls back to the clipboard
   S7  a profile with no TCGplayer sign-in never falls back to the clipboard
   S8  a Keychain refusal is named and never falls back to the clipboard
   S9  the clipboard press writes the copied header as copied
   S10 a clipboard with no TCGAuthTicket_Production is refused and writes nothing
   S11 undo puts back the exact .env bytes the last save replaced, and no earlier save time
-  S12 undo needs a save, works once, and puts back the earlier save time
+  S12 undo needs a save, works once, and puts back the earlier sign-in and save time, however often the same sign-in was pressed
   S13 undo is refused after .env changed since the save, and leaves .env alone
   S14 undo removes the line a first save added
   S15 the undo slot is held in memory only: the old value is in no file under the run folder
@@ -80,6 +80,8 @@ loopback port. They import no route module, so a route that is not there fails a
   S23 an unexpected error names its class and carries no value
   S24 a save by `./banchi session` is reported by the button's status
   S25 the Mac's own LAN address, through its LAN name, is the Mac and may save; another device, a forwarded save and a foreign origin are refused
+  S26 a profile other than the one of the last confirmed save is offered as a choice, never taken without asking
+  S27 an unreadable cookie file in one profile offers the readable ones as a choice; a file the Mac may not open stops the press
 
 EVERY FIXTURE IS SYNTHETIC: a Chrome cookie file built here, a Keychain password made up for the
 run, and a clock fixed at NOW. Both hosts are replaced with fakes, and the clipboard and the
@@ -202,7 +204,8 @@ def encrypt(value: str, host: str, hashed: bool) -> bytes:
 
 def write_profile(chrome: Path, folder: str, display: str, rows) -> None:
     database = chrome / folder / "Network" / "Cookies"
-    database.parent.mkdir(parents=True)
+    database.parent.mkdir(parents=True, exist_ok=True)
+    database.unlink(missing_ok=True)  # a second write is the same profile after he signed in or out
     connection = sqlite3.connect(str(database))
     try:
         connection.execute(
@@ -1437,27 +1440,235 @@ def dead_session_is_refused_and_writes_nothing() -> None:
         ok(seen.get("saved_at") is None, "a dead session records no save time", "")
 
 
+def offered(body: dict) -> List[Tuple[object, object]]:
+    """The (label, folder) of each profile choice a refusal offers. A choice that is not exactly those two
+    fields reads as (None, the choice), so an assert fails and names it."""
+    data = error_of(body).get("data")
+    choices = data.get("profiles") if isinstance(data, dict) else None
+    return [
+        (one["label"], one["folder"]) if isinstance(one, dict) and set(one) == {"label", "folder"} else (None, one)
+        for one in choices or []
+    ]
+
+
+def folders_of(body: dict) -> List[object]:
+    return [folder for _label, folder in offered(body)]
+
+
+def labeled(body: dict, *names: str) -> bool:
+    """One text label per name, each holding its name, and no two alike."""
+    labels = [label for label, _folder in offered(body)]
+    return (
+        len(labels) == len(names)
+        and len(set(map(str, labels))) == len(labels)
+        and all(isinstance(label, str) and name in label for label, name in zip(labels, names))
+    )
+
+
 @case("S5")
 def several_profiles_are_named_and_one_is_picked() -> None:
     with fixture(profiles=(PERSON_1, SHOP, NO_LOGIN)) as ctx:
         before = ctx.env.read_bytes()
         with running(ctx) as port:
             status, body = call(ctx, port, "POST", "/session/save", payload={})
-            names = (error_of(body).get("data") or {}).get("profiles")
             ok(
                 status == 409 and state_of(body) == "profiles",
                 "two signed-in profiles answer 409 with state profiles",
                 f"status {status}, state {state_of(body)!r}",
             )
-            ok(names == ["Person 1", "Shop"], "the refusal lists the signed-in profiles by name, and nothing more", f"{names}")
-            ok(ctx.env.read_bytes() == before, "the refused save writes nothing", "")
-            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Shop"})
+            ok(
+                folders_of(body) == ["Default", "Profile 2"] and labeled(body, "Person 1", "Shop"),
+                "each signed-in profile is offered as a label and a folder, and nothing more",
+                f"{offered(body)}",
+            )
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Nobody"})
+            ok(
+                folders_of(body) == ["Default", "Profile 2", "Profile 3"] and labeled(body, "Person 1", "Shop", "NoLogin"),
+                "a name no profile has offers the profiles the same way",
+                f"{offered(body)}",
+            )
+            ok(ctx.env.read_bytes() == before, "the refused saves write nothing", "")
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 2"})
         ok(
             status == 200 and body.get("profile") == "Shop",
-            "a save that names one profile answers 200 for that profile",
+            "a save that sends one folder answers 200 for that profile",
             f"status {status}, profile {body.get('profile')!r}",
         )
-        ok(written_header(ctx).startswith(f"{TICKET}={SHOP_TICKET}"), "the named profile's sign-in is the one written", "")
+        ok(written_header(ctx).startswith(f"{TICKET}={SHOP_TICKET}"), "that profile's sign-in is the one written", "")
+
+    same_name = (
+        ("Profile 4", "Work", [(".tcgplayer.com", TICKET, WORK_VALUE, "plain", 365)]),
+        ("Profile 5", "Work", [(".tcgplayer.com", TICKET, SHOP_TICKET, "plain", 365)]),
+    )
+    with fixture(profiles=same_name) as ctx:
+        with running(ctx) as port:
+            _, body = call(ctx, port, "POST", "/session/save", payload={})
+            ok(
+                folders_of(body) == ["Profile 4", "Profile 5"] and labeled(body, "Work", "Work"),
+                "two profiles of one name are two different choices, each with its own folder",
+                f"{offered(body)}",
+            )
+            status, _ = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 5"})
+        ok(
+            status == 200 and written_header(ctx) == f"{TICKET}={SHOP_TICKET}",
+            "and the second one's folder writes the second one's sign-in",
+            f"status {status}",
+        )
+
+
+@case("S26")
+def another_accounts_profile_is_never_taken_without_asking() -> None:
+    signed_out = NO_LOGIN[2]
+    store = ("Default", "Person 1")
+    other = ("Profile 2", "Shop")
+
+    with fixture(profiles=(PERSON_1, (*other, signed_out))) as ctx:
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+            ok(
+                status == 200 and body.get("state") == "saved",
+                "with no save on record, the only signed-in profile is taken",
+                f"status {status}, state {body.get('state')!r}",
+            )
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+            ok(status == 200, "the profile of the last confirmed save is taken again without asking", f"status {status}")
+        write_profile(ctx.chrome, *store, signed_out)
+        write_profile(ctx.chrome, *other, SHOP[2])
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:  # a new server: the profile of the last save outlives a restart
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+            ok(
+                status == 409 and state_of(body) == "profiles",
+                "with the store's profile signed out, the press asks before it takes another one",
+                f"status {status}, state {state_of(body)!r}",
+            )
+            ok(
+                folders_of(body) == ["Profile 2"] and labeled(body, "Shop"),
+                "and offers that one profile as a choice",
+                f"{offered(body)}",
+            )
+            ok(ctx.env.read_bytes() == before, "and writes nothing", "")
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 2"})
+            ok(status == 200 and body.get("profile") == "Shop", "the chosen profile is saved", f"status {status}")
+            status, _ = call(ctx, port, "POST", "/session/save", payload={})
+            ok(status == 200, "after that confirmed save, the chosen profile is taken without asking", f"status {status}")
+
+    with fixture(profiles=(PERSON_1, (*other, signed_out))) as ctx:
+        with running(ctx) as port:
+            call(ctx, port, "POST", "/session/save", payload={})
+            write_profile(ctx.chrome, *store, signed_out)
+            write_profile(ctx.chrome, *other, SHOP[2])
+            with real_hosts(ctx, EXPORT_OK, (403, {}, b"")):
+                status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 2"})
+            ok(
+                status == 200 and body.get("state") == "unverified",
+                "a chosen profile the order host does not confirm is saved as unverified",
+                f"status {status}, state {body.get('state')!r}",
+            )
+            before = ctx.env.read_bytes()
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        ok(
+            status == 409 and state_of(body) == "profiles" and ctx.env.read_bytes() == before,
+            "an unconfirmed save does not make its profile the one taken without asking",
+            f"status {status}, state {state_of(body)!r}",
+        )
+
+    work = SAME_NAME[0]
+    with fixture(profiles=(PERSON_1, (*other, signed_out), (*work[:2], signed_out))) as ctx:
+        with running(ctx) as port:
+            call(ctx, port, "POST", "/session/save", payload={})
+            write_profile(ctx.chrome, *store, signed_out)
+            write_profile(ctx.chrome, *other, SHOP[2])
+            write_profile(ctx.chrome, *work)
+            before = ctx.env.read_bytes()
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        said = str(error_of(body).get("message"))
+        ok(
+            status == 409 and folders_of(body) == ["Profile 2", "Profile 4"] and ctx.env.read_bytes() == before,
+            "with the store's profile signed out and two others signed in, both are offered and nothing is written",
+            f"status {status}, {offered(body)}",
+        )
+        ok("used last is not signed in" in said, "and the message says the profile used last is not signed in", said)
+        ok("--clipboard" in said, "and names the copied header as a way to the store's sign-in (signed out)", said)
+
+
+@case("S27")
+def a_profile_that_cannot_be_read_never_stops_or_steers_the_press() -> None:
+    def cookie_file(ctx: Ctx, folder: str) -> Path:
+        return ctx.chrome / folder / "Network" / "Cookies"
+
+    # (the broken file's bytes, the broken profile, the readable one)
+    for broken, bad, good in (
+        (b"synthetic: not a database\n", "Profile 2", PERSON_1),
+        (b"", "Default", SHOP),
+    ):
+        with fixture(profiles=(PERSON_1, SHOP)) as ctx:
+            cookie_file(ctx, bad).write_bytes(broken)
+            before = ctx.env.read_bytes()
+            with running(ctx) as port:
+                status, body = call(ctx, port, "POST", "/session/save", payload={})
+                ok(
+                    status == 409 and state_of(body) == "profiles",
+                    f"with an unreadable cookie file in {bad}, the press offers a choice",
+                    f"status {status}, code {error_of(body).get('code')!r}",
+                )
+                ok(
+                    folders_of(body) == [good[0]] and labeled(body, good[1]),
+                    f"the choice holds the readable profile {good[1]} alone",
+                    f"{offered(body)}",
+                )
+                ok(ctx.env.read_bytes() == before, f"and takes nothing until he picks ({bad} unreadable)", "")
+                status, body = call(ctx, port, "POST", "/session/save", payload={"profile": good[0]})
+            ok(
+                status == 200 and body.get("profile") == good[1],
+                f"the picked profile {good[1]} is saved",
+                f"status {status}, profile {body.get('profile')!r}",
+            )
+
+    with fixture(profiles=(PERSON_1, SHOP, SAME_NAME[0])) as ctx:
+        cookie_file(ctx, "Default").write_bytes(b"synthetic: not a database\n")
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        said = str(error_of(body).get("message"))
+        ok(
+            status == 409 and folders_of(body) == ["Profile 2", "Profile 4"] and ctx.env.read_bytes() == before,
+            "with an unreadable cookie file and two readable sign-ins, both are offered and nothing is written",
+            f"status {status}, {offered(body)}",
+        )
+        ok(
+            "cookie file could not be read" in said,
+            "and the message names the unread cookie file, however many others are signed in",
+            said,
+        )
+        ok("--clipboard" in said, "and names the copied header as a way to the store's sign-in (unread)", said)
+
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        cookie_file(ctx, "Default").write_bytes(b"synthetic: not a database\n")
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        ok(
+            status == 409 and error_of(body).get("code") == "chrome_db_unreadable" and ctx.env.read_bytes() == before,
+            "with no readable signed-in profile, the unreadable file is still what is said",
+            f"status {status}, code {error_of(body).get('code')!r}",
+        )
+
+    with fixture(profiles=(PERSON_1, SHOP)) as ctx:
+        database = cookie_file(ctx, "Profile 2")
+        mode = stat.S_IMODE(os.stat(database).st_mode)
+        before = ctx.env.read_bytes()
+        os.chmod(database, 0)
+        try:
+            with running(ctx) as port:
+                status, body = call(ctx, port, "POST", "/session/save", payload={})
+        finally:
+            os.chmod(database, mode)
+        ok(
+            status == 409 and error_of(body).get("code") == "chrome_unreadable" and ctx.env.read_bytes() == before,
+            "a cookie file this Mac may not open is not skipped: chrome_unreadable, nothing written",
+            f"status {status}, code {error_of(body).get('code')!r}",
+        )
 
 
 @case("S6")
@@ -1581,17 +1792,51 @@ def undo_needs_a_save_works_once_and_puts_back_the_earlier_time() -> None:
         call(ctx, port, "POST", "/session/save", payload={})
         set_clock(ctx, clock_days(5))
         before_last = ctx.env.read_bytes()
+        _folder, _name, rows = PERSON_1
+        fresh = [(".tcgplayer.com", TICKET, WORK_VALUE, "hashed", 365), *rows[1:]]  # he signed in again
+        write_profile(ctx.chrome, "Default", "Person 1", fresh)
+        call(ctx, port, "POST", "/session/save", payload={})
+        set_clock(ctx, clock_days(8))
+        fresh[1] = (".tcgplayer.com", "SessB", OTHER_VALUE, "plain", 365)  # same ticket, another cookie moved
+        write_profile(ctx.chrome, "Default", "Person 1", fresh)
         call(ctx, port, "POST", "/session/save", payload={})
         status, _ = call(ctx, port, "POST", "/session/undo")
         _, seen = call(ctx, port, "GET", "/session")
-        ok(status == 200, "undo answers 200 after a save", f"status {status}")
-        ok(ctx.env.read_bytes() == before_last, "undo puts back the bytes the second save replaced", "")
-        ok(seen.get("saved_days_ago") == 5, "undo puts back the first save's time, five days ago", f"{seen.get('saved_days_ago')!r}")
+        ok(status == 200, "undo answers 200 after a press that repeated the sign-in", f"status {status}")
+        ok(ctx.env.read_bytes() == before_last, "undo puts back the sign-in from before this one, not this one", "")
+        ok(seen.get("saved_days_ago") == 8, "with the first save's time, eight days ago", f"{seen.get('saved_days_ago')!r}")
         status, body = call(ctx, port, "POST", "/session/undo")
         ok(
             status == 409 and error_of(body).get("code") == "nothing_to_undo",
             "a second undo answers 409 nothing_to_undo",
             f"status {status}, code {error_of(body).get('code')!r}",
+        )
+
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            call(ctx, port, "POST", "/session/save", payload={})
+            call(ctx, port, "POST", "/session/save", payload={})
+            status, _ = call(ctx, port, "POST", "/session/undo")
+            _, seen = call(ctx, port, "GET", "/session")
+        ok(
+            status == 200 and ctx.env.read_bytes() == before,
+            "after two presses that wrote the same sign-in, undo puts back the one before the first",
+            f"status {status}",
+        )
+        ok(seen.get("saved_at") is None, "and no save time, as before the first", f"{seen.get('saved_at')!r}")
+
+    with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
+        with running(ctx) as port:
+            call(ctx, port, "POST", "/session/save", payload={})
+            envfile.set_value(COOKIE, "edited-by-hand", path=ctx.env)
+            edited = ctx.env.read_bytes()
+            call(ctx, port, "POST", "/session/save", payload={})
+            status, _ = call(ctx, port, "POST", "/session/undo")
+        ok(
+            status == 200 and ctx.env.read_bytes() == edited,
+            "a press over a hand edit keeps that edit for undo, though the sign-in repeats",
+            f"status {status}",
         )
 
 

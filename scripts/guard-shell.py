@@ -46,6 +46,9 @@ push; a `-u` push of the branch's own name is silent there.
        process table can answer in advance, so the roster is named, short, per-incident, and
        reconciled by the self-test against the heartbeat constant in the file that runs it.
 
+AND ONE ASK, which is no refusal and has no hatch: `make up`, `make down` and `make restart-now`
+over the checkout that holds the live store are the owner's call. `server_ask` holds it.
+
 THE STANDARD IS D127'S (THE RETIRED `reap.py` HOOK) AND IT IS NOT NEGOTIABLE HERE EITHER:
 
     a broken GUARD fails OPEN — any parse error, any bug here, an unreadable payload, a
@@ -998,6 +1001,133 @@ def clause_narrate(reading: "shell_parse.Reading") -> Verdict:
     return Verdict(refusals, [])
 
 
+# ------------------------------------------------------- the server over the live store: an ASK
+#
+# `make up`, `make down`, `make up ARGS=--restart` and `make restart-now` start or stop the capture
+# server that holds the live store. None is a mistake by itself, so the hook asks and never refuses.
+# `up` and `down` act on the checkout `make` runs in, so they ask only in the primary one: a linked
+# worktree has its own store and ports (D43). `restart-now` reaches the primary checkout's supervisor
+# from every checkout (`scripts/serve.py` `restart_target`), so it asks from a linked worktree too.
+# A folder this parse cannot name asks as well: it may be the primary checkout.
+
+_SERVER_ACTS = {
+    "up": "starts the server that the store runs on. With ARGS=--restart it stops the running one first.",
+    "down": "stops the server that the store runs on.",
+    "restart-now": "releases a waiting restart or app build of the server that the store runs on, "
+                   "without waiting for it to be idle. When nothing is waiting, it changes nothing.",
+}
+_UNNAMED = "The guard cannot read which folder this runs in, so it may be the one with the live store."
+_DIR_VERBS = ("cd", "pushd", "popd")
+_PWD = re.compile(r"\$(?:\{PWD\}|PWD(?![A-Za-z0-9_]))")
+# `-C dir`, `-Cdir`, `-sC dir` and `--directory[=dir]`; the group is the directory when it is attached.
+_MAKE_DIR = re.compile(r"^(?:-[A-Za-z]*?C|--directory(?:=|$))(.*)$")
+# The other `make` flags whose value is the next word, so that word is no goal.
+_MAKE_VALUE_FLAGS = {"-f", "--file", "--makefile", "-I", "--include-dir", "-o", "--old-file",
+                     "-W", "--what-if"}
+
+
+def _past_runners(argv: Sequence[str]) -> List[str]:
+    """argv from the command that really runs: past the wrappers `shell_parse` knows, and past
+    `verdict <cmd>` and `compile-queue run ... -- <cmd>`."""
+    words = shell_parse.strip_prefixes(argv)
+    while words:
+        head = os.path.basename(words[0])
+        if head == "verdict":
+            words = shell_parse.strip_prefixes(words[1:])
+        elif head == "compile-queue" and "--" in words:
+            words = shell_parse.strip_prefixes(words[words.index("--") + 1:])
+        else:
+            break
+    return words
+
+
+def _named_dir(word: str, here: str) -> str:
+    """The directory `word` names from `here`, or `""` when this parse cannot name it."""
+    if here:
+        word = _PWD.sub(lambda _: here, word)
+    word = os.path.expandvars(os.path.expanduser(word))
+    if not word or any(mark in word for mark in "$`*?"):
+        return ""
+    if os.path.isabs(word):
+        return word
+    return os.path.join(here, word) if here else ""
+
+
+def _follow(words: Sequence[str], here: str, pushed: List[str]) -> str:
+    """Where the shell stands after a `cd`, `pushd` or `popd`, or `""` when this parse cannot name
+    it. `pushed` is the directory stack, changed in place."""
+    verb = words[0]
+    operands = [word for word in words[1:] if word == "-" or not word.startswith("-")]
+    if verb == "popd":
+        return pushed.pop() if pushed else here
+    if not operands:
+        if verb == "cd":
+            return _named_dir("~", here)
+        if pushed:                              # a bare `pushd` swaps the top two
+            here, pushed[-1] = pushed[-1], here
+        return here
+    if verb == "pushd":
+        pushed.append(here)
+    return "" if operands[0] == "-" else _named_dir(operands[0], here)
+
+
+def _make_call(args: Sequence[str], cwd: str) -> Tuple[List[str], str]:
+    """A `make` call's goals, and the directory it runs in (`""` when this parse cannot name it)."""
+    goals: List[str] = []
+    directory = cwd
+    rest = iter(args)
+    for word in rest:
+        found = _MAKE_DIR.match(word)
+        if found:
+            directory = _named_dir(found.group(1) or next(rest, ""), directory)
+        elif word in _MAKE_VALUE_FLAGS:
+            next(rest, None)
+        elif not word.startswith("-") and not shell_parse.ASSIGNMENT.match(word):
+            goals.append(word)
+    return goals, directory
+
+
+def server_ask(command: str, cwd: str) -> str:
+    """Why the owner is asked before this command runs, or `""`."""
+    if shell_parse is None or "make" not in command:
+        return ""
+    here = cwd
+    pushed: List[str] = []
+    outer: List[Tuple[str, List[str]]] = []      # what each open subshell hands back when it closes
+    for step in shell_parse.steps(command):
+        if step.paren == "(":
+            outer.append((here, list(pushed)))
+        elif step.paren == ")" and outer:
+            here, pushed = outer.pop()
+        if step.stage is None:
+            continue
+        words = shell_parse.strip_prefixes(step.stage.argv)
+        if words and words[0] in _DIR_VERBS:
+            if not step.apart:
+                here = _follow(words, here, pushed)
+            continue
+        words = _past_runners(step.stage.argv)
+        if not words or os.path.basename(words[0]) not in _MAKES:
+            continue
+        goals, directory = _make_call(words[1:], here)
+        asked = [goal for goal in goals if goal in _SERVER_ACTS]
+        if not asked:
+            continue
+        if not directory:
+            return "`make {0}` {1} {2}".format(asked[0], _SERVER_ACTS[asked[0]], _UNNAMED)
+        root = checkout_root(directory)
+        if not root:
+            continue
+        # The question `server/ports.py` `is_primary_checkout` answers, asked without the import:
+        # this guard loads from `scripts/` alone (`scripts/mutate-guards.py` copies only that folder).
+        dot_git = os.path.join(root, ".git")
+        primary = os.path.isdir(dot_git)
+        for goal in asked:
+            if primary or (goal == "restart-now" and os.path.isfile(dot_git)):
+                return "`make {0}` {1}".format(goal, _SERVER_ACTS[goal])
+    return ""
+
+
 # ------------------------------------------------------------------------------ the verdict
 
 #: THE RECOVERY LEVERS: the hatches an agent may still set, because each one frees a stuck
@@ -1112,6 +1242,18 @@ def hook(payload: dict, owner_only: bool = True) -> int:
         return 2
     for note in verdict.notes:
         print("guard-shell: {0}".format(note), file=sys.stderr)
+    reason = server_ask(command, cwd) if command else ""
+    if reason:
+        # An ask exits 0 and answers on stdout, in the harness's permission reply.
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "ask",
+            "permissionDecisionReason": reason,
+        }}))
+        sys.stdout.flush()                # the ask is out before any log work
+        if refusal_log:
+            refusal_log.log("guard-shell", "server", reason,
+                            str(payload.get("session_id") or ""), cwd)
     return 0
 
 
@@ -1120,8 +1262,12 @@ def explain(command: str, write: str, cwd: str) -> int:
     for note in verdict.notes:
         print("no opinion: {0}".format(note))
     if not verdict.refusals:
-        print("ALLOWED  {0}".format(shell_parse.short((command or write).replace("\n", " "))
-                                    if shell_parse else (command or write)))
+        reason = "" if write else server_ask(command, cwd)
+        print("{0}  {1}".format("ASKS   " if reason else "ALLOWED",
+                                shell_parse.short((command or write).replace("\n", " "))
+                                if shell_parse else (command or write)))
+        if reason:
+            print(reason)
         return 0
     print(render(verdict.refusals))
     return 2

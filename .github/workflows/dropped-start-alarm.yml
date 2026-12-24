@@ -22,10 +22,17 @@ concurrency:
   group: dropped-start-alarm
   cancel-in-progress: false
 
+# Each `run:` step goes through claude-settings' `bin/hang-shell`, which stops it only on a hang (claude-settings
+# decision hang-stop). No job and no step has a time cap. GitHub downloads the repository of every `uses:` line of a
+# job before its first step, an `if: false` step included, so a job with no claude-settings action of its own holds a
+# download step. Nothing in that step runs.
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+
 jobs:
   alarm:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       pull-requests: write
       checks: read
@@ -33,6 +40,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - name: Flag pull requests whose head has no check run
         run: |
           now=$(date -u +%s)
