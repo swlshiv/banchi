@@ -99,8 +99,7 @@ so a "Refresh now" press mid-sweep is turned away. If the server holds that lock
 starts, the sweep waits up to 30 minutes and then skips tonight. It has no wall-clock cap and no
 keep-awake, and its pace reads a monotonic clock, so a sleep does not inflate it. `make price-refresh`
 is a manual read that always refreshes and passes `--no-sweep`, and sweeps only with `ARGS=--sweep`.
-A failed refresh skips the sweep, and the log says so. A second throttle, a host that refused from the
-first sku or a host that answered a whole batch nothing stops it, and a call that got no answer
-fails the pass. Each is a failed `archive` step and keeps the buckets written. The job still ends
-0, and the next run resumes (D222, D224). A night with nothing left to read, no sku, or an answered
-pass with no sale is ok. The sweep's result is one more step in the `#/pricing` note.
+A failed refresh skips the sweep, and the log says so. The text at the head of
+`cli/cmd_pricearchive.py` is the one home of when a sweep ends 1. Such a sweep is a failed `archive`
+step and keeps the buckets written. The job still ends 0, and the next run resumes (D222, D224).
+The sweep's result is one more step in the `#/pricing` note.

@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest, settleAnimations } from './shell'
 import { settleFonts } from './fontsReady'
 import { canonicalNumber, compactText, foldText, matchQuery, queryTokens } from '../src/kit/match'
-import { absoluteDate, relativeDate } from '../src/dates'
+import { absoluteDate, atClockTime, clockTime, relativeDate } from '../src/dates'
 import { moneyGrouped, moneySigned } from '../src/money'
 import { STATUS_TONES, boxesMostRecentFirst } from '../src/kit/dataRules'
 import { setViewport } from './phoneSwitch'
@@ -186,6 +186,38 @@ test('dates have one relative and one absolute format, with no leading zero', ()
   expect(relativeDate(new Date('2026-09-22T12:00:00'), now)).toBe('yesterday')
   expect(relativeDate(new Date('2026-09-20T12:00:00'), now)).toBe('3 days ago')
   expect(relativeDate(new Date('2026-09-01T12:00:00'), now)).toBe('Sep 1, 2026')
+})
+
+test('yesterday counts calendar days, never blocks of 24 hours', () => {
+  const was = process.env.TZ
+  process.env.TZ = 'America/Chicago'
+  try {
+    const say = (at: string, now: string) => relativeDate(new Date(at), new Date(now))
+    const clock = (at: string, now: string) => atClockTime(new Date(at), new Date(now))
+    /* Two calendar days back, under 48 hours: winter, summer, a Monday evening read on Wednesday morning, and the
+       two days that hold 47 hours (the spring clock change). */
+    for (const [at, now] of [
+      ['2026-12-21T23:00', '2026-12-23T00:01'],
+      ['2026-06-22T23:00', '2026-06-24T00:01'],
+      ['2026-12-21T17:00', '2026-12-23T09:00'],
+      ['2026-03-07T00:30', '2026-03-09T00:00'],
+    ] as const) {
+      expect.soft(say(at, now), `${at} read at ${now}`).toBe('2 days ago')
+      expect.soft(clock(at, now), `the time of ${at} read at ${now}`).not.toContain('yesterday')
+      expect.soft(clock(at, now), `the time of ${at} read at ${now}`).toContain('2 days ago')
+    }
+    expect.soft(say('2026-12-20T23:00', '2026-12-23T00:01'), 'three calendar days, 49 hours').toBe('3 days ago')
+    /* One calendar day back stays yesterday, and under 24 hours stays in hours. */
+    expect.soft(say('2026-12-22T00:30', '2026-12-23T01:00'), '24 hours, one day back').toBe('yesterday')
+    expect.soft(say('2026-03-08T00:30', '2026-03-09T23:00'), 'one day back over the spring change').toBe('yesterday')
+    expect.soft(say('2026-12-22T23:00', '2026-12-23T00:01'), 'an hour ago, across midnight').toBe('1 hour ago')
+    /* The day word is the subject. The hour comes from `clockTime`, whose formatter keeps the zone the process
+       started in. */
+    expect.soft(clock('2026-12-22T20:00', '2026-12-23T00:01'), 'last evening').toBe(`at ${clockTime(new Date('2026-12-22T20:00'))} yesterday`)
+  } finally {
+    if (was === undefined) delete process.env.TZ
+    else process.env.TZ = was
+  }
 })
 
 test('money always says its dollar sign, and a change says its sign', () => {

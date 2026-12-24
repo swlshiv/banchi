@@ -108,14 +108,16 @@ def run(ok) -> None:
     ok(any("gate step does not read `needs.browser-scope.outputs.run != 'false'`" in m
            for _, m in browser_gate_findings(_gate_closed)),
        "the fail-closed spelling in the gate step is refused by name")
-    _no_always = _in_job(
-        "design-check",
-        "if: ${{ always() && !github.event.pull_request.draft }}",
-        "if: ${{ !github.event.pull_request.draft }}",
-        "design-check job-level if without always()",
-    )
-    ok(any("job-level `if:` has no `always()`" in m for _, m in browser_gate_findings(_no_always)),
-       "a design-check job-level if without always() is refused: a failed need would skip the gate")
+    _heavy_if = "${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}"
+    _record_if = "${{ needs.scope.outputs.pr_full != 'false' }}"
+    _design = _yaml_job_block(_workflow, "design-check") or ""
+    _no_always = _mutant(
+        _workflow.replace(
+            _design, re.sub(r"^(    if:).*$", lambda m: f"{m.group(1)} {_record_if}", _design, count=1, flags=re.M), 1),
+        "design-check job-level if with no status function")
+    ok(any("job-level `if:` calls no status function" in m and f"`{_heavy_if}`" in m
+           for _, m in browser_gate_findings(_no_always)),
+       "a design-check job-level if with no status function is refused, naming the form it must carry")
     _ungated = _in_job(
         "design-check",
         "if: steps.gate.outputs.run == 'true'\n        run: npm ci --prefix app",
@@ -127,17 +129,17 @@ def run(ok) -> None:
     # The real shape: the head's gate reads clean, and each text the three mutations above change is in it.
     _anchors = (
         "RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false'",
-        "if: ${{ always() && !github.event.pull_request.draft }}",
+        f"    if: {_heavy_if}",
         "if: steps.gate.outputs.run == 'true'\n        run: npm ci --prefix app",
     )
     ok(
-        all(anchor in _workflow for anchor in _anchors) and not _gate,
+        all(anchor in _design for anchor in _anchors) and not _gate,
         "the branch's real gate reads clean, and every text the three mutations change is in it",
         "\n".join(m for _, m in _gate),
     )
     # THE PASS RECORDER, READ OFF ITS OWN STEPS (D136, D141). The record job is a needed job: its
-    # only job-level `if:` is the draft guard, and its gate step computes `record` from the six
-    # conditions below. Every later step that writes a pass record
+    # only job-level `if:` is the `pr_full` clause, with no status function, and its gate step computes
+    # `record` from the six conditions below. Every later step that writes a pass record
     # reads that answer. The cases SPLICE a record job of that shape into the LIVE workflow, so the
     # rest of the file is what the reader sees in production. A finding is judged against the good
     # shape, so a case fails for its own named cause and not for text the two shapes share.
@@ -153,11 +155,11 @@ def run(ok) -> None:
     _gate_if = "if: steps.gate.outputs.record == 'true'"
     _tree_name = "design-check-pass-${{ steps.tree.outputs.tree }}"
 
-    _record_needs = ("design-check", "browser-scope", "already-passed", "ci-static")
+    _record_needs = ("design-check", "browser-scope", "already-passed", "ci-static", "scope")
 
     def _recorder(conditions=_record_conditions, upload_if=_gate_if, upload_name=_tree_name,
                   gate_comment="", before_upload="", tree_body_extra="",
-                  needs=_record_needs, job_if="${{ !github.event.pull_request.draft }}",
+                  needs=_record_needs, job_if=_record_if,
                   pre_gate="", gate_id="gate",
                   output_line='echo "record=${RECORD}" >> "$GITHUB_OUTPUT"', record_expr=None):
         """A record job of the good shape, with one thing changed per argument."""
@@ -218,7 +220,7 @@ def run(ok) -> None:
     _good = browser_gate_findings(_spliced(_recorder()))
     ok(
         _good == [],
-        "the good shape reads clean: a draft-guard job `if:`, a gate step, and every later step gated on the record answer",
+        "the good shape reads clean: a `pr_full` job `if:`, a gate step, and every later step gated on the record answer",
         "\n".join(m for _, m in _good),
     )
     _hazards = _recorder(
@@ -282,7 +284,7 @@ def run(ok) -> None:
 
     # THE MUTANTS A READER CAN PASS (D136): a literal in the output line, an `||` or a seventh atom
     # in RECORD, a gate that is not first or has no id, a need the job drops, and a job-level `if:`
-    # that is not the draft guard. Each expects a finding that names its own defect.
+    # that is not the `pr_full` clause alone. Each expects a finding that names its own defect.
     for _label, _text, _needle in (
         ("a gate whose output line is hardcoded to `record=true` is a finding that names the output line",
          _recorder(output_line='echo "record=true" >> "$GITHUB_OUTPUT"'), "record=${RECORD}"),
@@ -294,10 +296,12 @@ def run(ok) -> None:
          _recorder(pre_gate="      - run: echo hi\n"), "first step"),
         ("a gate step without `id: gate` is a finding that names it",
          _recorder(gate_id="decide"), "id: gate"),
-        ("a job-level if that is not the draft guard is a finding that names the draft guard",
-         _recorder(job_if="${{ !github.event.pull_request.draft && github.event_name != 'push' }}"), "draft guard"),
-        ("a job with no job-level if is a finding that names the draft guard",
-         _recorder(job_if=None), "draft guard"),
+        ("the draft guard left as the job-level if is a finding that names the `pr_full` clause",
+         _recorder(job_if="${{ !github.event.pull_request.draft }}"), _record_if),
+        ("`!cancelled()` on the recorder's job-level if is a finding that names the clause with no status function",
+         _recorder(job_if=_heavy_if), _record_if),
+        ("a job with no job-level if is a finding that names the `pr_full` clause",
+         _recorder(job_if=None), _record_if),
     ):
         _found = _extra(_text)
         ok(any(_needle in m for _, m in _found), _label, str(_found))

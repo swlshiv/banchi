@@ -58,7 +58,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   corpus revision. `price` is the suggested price the press was made against, and an untick is kept too. A kept tick
   holds while the row's suggested price is within `sendguard.drift_allowed` of that price (the same tolerance a send
   applies to a drawn price), and `GET /pipeline/pricing` says so per row as `ticked`; past it the row reads as
-  not yet ticked, in its group's own start. A send forgets the ticks of the SKUs it priced, and clearing the price
+  not yet ticked, in its group's own start. On the screen, an untick pressed in this visit stands until the next
+  load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
   that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field and

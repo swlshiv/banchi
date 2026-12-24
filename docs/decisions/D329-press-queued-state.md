@@ -21,6 +21,6 @@ Plan: D329#the-rule (web)
   - Orders walk: U and the toast Undo (`WALK_LINE`, `app/src/OrdersWalkPane.tsx`).
   - Inventory: U and the toast Undo (`app/src/Inventory.tsx`).
   - Review: U (`app/src/ReviewQueue.tsx`).
-  - Fulfillment: Undo on the receipt and on the Pulled today rows (`app/src/Fulfillment.tsx`).
+  - Fulfillment: Undo on the receipt and on the Pulled today and Pulled earlier rows (`app/src/Fulfillment.tsx`).
 
 **Ruled by.** The owner, on the bug 9 question: answer at once, and build it as a shared path, not for Orders alone.
