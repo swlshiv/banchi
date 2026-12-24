@@ -102,7 +102,7 @@ import {
 import { forSale, soldSince } from './cardState'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
-import { absoluteDate, calendarDays, clockTime, relativeDate } from './dates'
+import { absoluteDate, calendarDays, clockTime, relativeDate, stampDay } from './dates'
 import { moneyField } from './money'
 import {
   Button,
@@ -691,7 +691,7 @@ function PickRuns({
   onClear: () => void
 }) {
   const order = [...runs].sort((a, b) => {
-    const day = (b.created_at ?? '').slice(0, 10).localeCompare((a.created_at ?? '').slice(0, 10))
+    const day = stampDay(b.created_at).localeCompare(stampDay(a.created_at))
     if (day !== 0) return day
     return (a.box ?? 0) - (b.box ?? 0) || a.run.localeCompare(b.run)
   })

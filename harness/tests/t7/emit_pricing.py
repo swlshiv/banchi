@@ -31,7 +31,7 @@ from unittest import mock
 from harness.tests import Checks
 from cli import cmd_emit, cmd_reconcile, cmd_reprice, runs
 from identify import cost
-from pipeline import corpus, join, merge, pricing, selection, tcgcsv
+from pipeline import corpus, join, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
 # `readings` above is already `pipeline.readings` — the walk. This is the store-side
@@ -302,6 +302,55 @@ def check_emit_identity_stamp(checks: Checks) -> None:
             (ARTICUNO_SKU, "answer"),
             "AND A SEND LEAVES A PERSON'S BINDING ALONE. The review answer that named the copy "
             "is still the binding; the press did not rebind it as `join`",
+        )
+
+    # A PERSON'S ANSWER WINS OVER THE READER'S NAME. Each card below is read as another card after
+    # it was bound. Where a person chose the row (each `bound_by` act a person makes), the send
+    # carries it. Where nobody did (`join`), it is held back and really is in Review. A `migration`
+    # card with a closed question may count either way, so it is only held to be sent or in Review:
+    # never dropped from both. Box 6, card 7 is read as itself.
+    with isolated_home():
+        people = ("answer", "group_answer", "correction", "confirm")
+        acts = people + ("join", "migration")
+        run_dir, _ = seam_run(checks, [(6, i, "Articuno", "161", None) for i in range(1, 8)])
+        keys = {act: master.position_key(6, i) for i, act in enumerate(acts, start=1)}
+        with Store().write() as writable:
+            for act, key in keys.items():
+                writable.inventory.bind_sku(
+                    key, ARTICUNO_SKU, bound_by=act, skus=writable.skus,
+                    number_strategy=_STRATEGY_BY_GAME["pokemon"],
+                )
+                writable.inventory.record_identification(
+                    key, name="Charizard", number="161", printed_total="159", confidence="high",
+                )
+            closed = queue_entry(6, 6, reason=routing.NAME_DISPUTED)
+            closed.cleared_by_human = True
+            writable.review.entries[keys["migration"]] = closed
+        command(checks, "emit", str(run_dir.directory))
+        after = Store().read()
+        listing = after.inventory.listings.get(ARTICUNO_SKU)
+        pushed = 0 if listing is None else listing.pushed
+        open_now = {e.position for q in (after.review, after.parked) for e in q.open_entries}
+        checks.ok(
+            pushed >= len(people) + 1,
+            "the send carries every card a person answered or confirmed, whatever name the "
+            "reader gave, and the one undisputed card",
+            f"sent {pushed}",
+        )
+        checks.equal(
+            pushed,
+            7 - len(open_now & set(keys.values())),
+            "every card is either sent or in Review: none is left out of both",
+        )
+        checks.ok(
+            keys["join"] in open_now,
+            "(control) a disputed card nobody answered is held back and is in Review",
+            f"open: {sorted(open_now)}",
+        )
+        checks.equal(
+            sorted(open_now & {keys[act] for act in people}),
+            [],
+            "no card a person answered or confirmed is asked about again",
         )
 
 

@@ -2632,7 +2632,7 @@ def _usage(manifest: dict) -> dict:
 
 
 def do_pipeline_runs() -> dict:
-    """`GET /pipeline/runs` — every run, newest first. A read; costs nothing."""
+    """`GET /pipeline/runs` — every run, the one made last first. A read; costs nothing."""
     root = files.runs_dir()
     if not root.is_dir():
         return {"runs": []}
@@ -2641,9 +2641,10 @@ def do_pipeline_runs() -> dict:
     names = _box_names()
     rows = [
         _summary(entry, names)
-        for entry in sorted(root.iterdir(), reverse=True)
+        for entry in root.iterdir()
         if entry.is_dir() and (entry / run_files.MANIFEST).is_file()
     ]
+    rows.sort(key=lambda row: run_files.made_order(row["run"], row["created_at"]), reverse=True)
     return {"runs": rows}
 
 
@@ -3272,7 +3273,7 @@ def _catalog_rows(
 
 
 def _unsent_ledger(
-    inventory: master.Inventory, tables: Sequence[Tuple["run_files.Run", dict]]
+    inventory: master.Inventory, tables: Sequence[Tuple["run_files.Run", dict]], down: Set[str]
 ) -> UnsentLedger:
     """THE ARITHMETIC `emit` DOES, DONE HERE SO THE SCREEN AGREES WITH THE PRESS
     (D156).
@@ -3338,6 +3339,8 @@ def _unsent_ledger(
                 if not isinstance(at, dict) or at.get("box") is None or at.get("index") is None:
                     continue
                 key = master.position_key(int(at["box"]), int(at["index"]))
+                if key in down:
+                    continue
                 positions.setdefault(sku, OrderedDict())[key] = None
                 mine.setdefault(sku, set()).add(key)
     on_screen = set(per_run)
@@ -3366,7 +3369,7 @@ def _unsent_ledger(
     orphans: List[str] = sorted(sku for sku in by_sku if sku not in positions)
     for sku in orphans:
         for row in by_sku.get(sku, ()):
-            if row.state in master.TERMINAL_STATES or row.run not in on_screen:
+            if row.state in master.TERMINAL_STATES or row.run not in on_screen or row.key in down:
                 continue
             positions.setdefault(sku, OrderedDict())[row.key] = None
             per_run[row.run].setdefault(sku, set()).add(row.key)
@@ -3393,7 +3396,7 @@ def _unsent_ledger(
         for row in by_sku.get(sku, ()):
             if row.state in master.TERMINAL_STATES:
                 continue
-            if row.run in on_screen and row.key not in positions[sku]:
+            if row.run in on_screen and row.key not in positions[sku] and row.key not in down:
                 positions[sku][row.key] = None
                 per_run[row.run].setdefault(sku, set()).add(row.key)
 
@@ -3421,6 +3424,8 @@ def _unsent_ledger(
     # THE STAMPED COPIES store-wide, PLUS every unstamped copy a table resolved to the SKU, under
     # the same resolution. A card is on hand under one SKU only: stamped, or unstamped and drawn.
     on_hand = {sku: len(keys) for sku, keys in stamped.items()}
+    # A STOOD-DOWN COPY IS STILL ON THE SHELF, and is in no pool a press can send from (D37).
+    stamped = {sku: keys - down for sku, keys in stamped.items()}
     for sku in positions:
         drawn = set().union(*(mine.get(sku, set()) for mine in matched.values())) if matched else set()
         unstamped = drawn - stamped.get(sku, set())
@@ -3585,8 +3590,8 @@ def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> 
 
 def _day_of(stamp: Optional[str]) -> Optional[str]:
     """A store stamp as its US Central day (ISO), or None. `suggest` counts whole days."""
-    moment = clock.parse(stamp)
-    return None if moment is None else clock.central_day(moment).isoformat()
+    day = clock.day_of(stamp)
+    return None if day is None else day.isoformat()
 
 
 _MARKET_RANGES = ("month", "quarter")
@@ -3912,7 +3917,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None and tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables)
+        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
         for row in roster:
             held = ledger.by_run.get(row["run"], 0)
             row["unsent"] = held
@@ -4805,9 +4810,9 @@ def do_pipeline_movers() -> dict:
     listed = {}
     for sku in live_skus:
         entry = snapshot.inventory.listings.get(sku)
-        when = corpus.parse_stamp(entry.first_seen_live) if entry is not None else None
-        if when is not None:
-            listed[sku] = when.date()
+        day = clock.day_of(entry.first_seen_live) if entry is not None else None
+        if day is not None:
+            listed[sku] = day
     summary = snapshot.archive.summary
     found, unmeasured = price_movers.movers(
         listed,
@@ -8162,7 +8167,7 @@ def _waiting_runs() -> List[str]:
 
 def _stale_history(work: dict) -> Set[str]:
     """The SKUs whose saved history ends before the newest finished day (yesterday), or has none."""
-    newest = (datetime.now().date() - timedelta(days=1)).isoformat()
+    newest = (clock.central_day(clock.now()) - timedelta(days=1)).isoformat()
     saved = pricerefresh.read_trends()
     return {
         str(row["sku"]) for row in work["skus"]
@@ -8189,12 +8194,7 @@ def _game_catalog(group: List[str], game: str) -> Tuple[Optional[str], str]:
     names the union of the set ids. Nothing here widens past what a run's own scope asked for."""
     try:
         sets = {tuple(_scope_for_run(_open_run(name), {"game": game})[0].set_ids) for name in group}  # type: ignore[attr-defined]
-        if len(sets) == 1:
-            payload: dict = {}
-        elif () in sets:
-            payload = {"scope": "category"}
-        else:
-            payload = {"set_ids": sorted({i for ids in sets for i in ids})}
+        payload = _union_payload(sets)
         # `partial` ONLY FOR A RUN THAT HOLDS MORE THAN ONE GAME: a single-game run is checked in full.
         many = len(_run_games(group[0])) > 1
         return do_pipeline_export(group[0], {**payload, "game": game, "refresh": True, **({"partial": True} if many else {})})["file"], ""
@@ -8572,7 +8572,7 @@ def do_price_facts(sku: str) -> dict:
             row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
             tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
         if tables:
-            ledger = _unsent_ledger(snapshot.inventory, tables)
+            ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
     at = None if reading is None else int(reading.at)
     prices = None if reading is None else {
         "market": reading.market,
@@ -9428,6 +9428,26 @@ def _held_exports(game: str) -> List[Path]:
     )
 
 
+def game_exports(game: str) -> List[Path]:
+    """Every export on this Mac that carries this game's product line, newest reading first: the
+    held ones and the ones a run recorded. The export belongs to the game, not to the run (D166),
+    so a lookup reads these whichever run a card came from."""
+    category = game_registry.get(game).get("tcgplayer_category_id")
+    shared = [
+        other for other in game_registry.keys()  # noqa: SIM118 — pipeline.games MODULE
+        if category is not None and game_registry.get(other).get("tcgplayer_category_id") == category
+    ] or [game]
+    found = [path for other in shared for path in _held_exports(other)]
+    for manifest in files.runs_dir().glob("*/manifest.json"):
+        try:
+            recorded = run_files.open_run(manifest.parent).exports_by_game.get(game)
+        except (KeyError, TypeError, ValueError, OSError, run_files.RunError):
+            continue
+        if recorded and Path(recorded).is_file():
+            found.append(Path(recorded))
+    return sorted(dict.fromkeys(found), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def _reusable(game: str, scope: "tcg_export.Scope") -> Optional[Tuple[Path, float]]:
     """The export that answers this scope without a request, with its age in seconds: one
     downloaded on today's US Central day (D166, `store/clock.before_today`).
@@ -9927,6 +9947,40 @@ def _write_match(directory: Path, record: dict) -> None:
     )
 
 
+def _union_payload(scopes: Set[Tuple[int, ...]]) -> dict:
+    """The one export request that covers each of these set scopes (`_scope_for_run`'s `set_ids`,
+    empty for the whole category): equal scopes ask as their owner would, a whole category asks the
+    category, and else the union of the set ids."""
+    if len(scopes) == 1:
+        return {}
+    if () in scopes:
+        return {"scope": "category"}
+    return {"set_ids": sorted({i for ids in scopes for i in ids})}
+
+
+def _match_exports(name: str, directory: Path) -> List[str]:
+    """Fetch the files a match of this run joins against: one export per product line, each covering
+    the sets of every game of that line. A download that fails raises with its own code, so nothing
+    is joined against a part of the run."""
+    counts = _scope_counts(directory)
+    lines: Dict[int, List[str]] = {}
+    for game in sorted(counts[1]):
+        lines.setdefault(int(game_registry.get(game)["tcgplayer_category_id"]), []).append(game)
+    if len(counts[1]) <= 1:  # one game, or none to ask for: the fetch decides, and refuses, itself
+        return [do_pipeline_export(name, {})["file"]]
+    found: List[str] = []
+    for games in lines.values():
+        try:
+            scopes = {tuple(_scope_for_run(directory, {"game": game}, counts)[0].set_ids) for game in games}
+        except tcg_export.FetchRefusal as caught:  # the set list did not come
+            raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, caught.code, caught.message) from None
+        # `partial`: this file cannot cover the other product line's cards, and the join below is
+        # given every file and checks the coverage itself.
+        many = {"partial": True} if len(lines) > 1 else {}
+        found.append(do_pipeline_export(name, {**_union_payload(scopes), "game": games[0], **many})["file"])
+    return found
+
+
 def do_run_match(name: str, payload: dict) -> dict:
     """`POST /pipeline/runs/<name>/match` — match a run to TCGplayer once its reading is done.
 
@@ -9935,7 +9989,8 @@ def do_run_match(name: str, payload: dict) -> dict:
     showing reaches the match step — and, for a reading that finished while the app was
     closed, on the next visit — so no job here runs unattended, exactly as Q3 rules for the
     live check. It is the press `#/runs` already had, "fetch the export, then join against
-    it", with the default scope and nobody pressing it.
+    it", with the default scope and nobody pressing it. A run with two games fetches one export per
+    product line and joins once.
 
     A PROBLEM IS RECORDED, NOT RETRIED. The fetch or the join refusing is written beside the
     run (`match.json`) and read back by `_summary` as `match_problem`, so the run's next step
@@ -9969,16 +10024,17 @@ def _match_locked(name: str, directory: Path, payload: dict) -> dict:
         return {"ran": False, "reason": "problem_stands", "summary": _summary(directory)}
     at = clock.now_iso()
     try:
-        fetched = do_pipeline_export(name, {})
+        found = _match_exports(name, directory)
     except PipelineRefusal as refusal:
         problem = {"code": refusal.code, "message": str(refusal), "step": "fetch"}
         _write_match(directory, {"at": at, "problem": problem})
         return {"ran": True, "ok": False, "problem": problem, "summary": _summary(directory)}
-    result = do_pipeline_step(name, "join", {"fetched": [fetched["file"]]})
+    fetched = found[0] if len(found) == 1 else found  # one file's name, or each product line's
+    result = do_pipeline_step(name, "join", {"fetched": found})
     if not result["ok"]:
         last = (result["console"].strip().splitlines() or [""])[-1]
         problem = {"code": "match_refused", "message": last, "step": "join"}
-        _write_match(directory, {"at": at, "problem": problem, "fetched": fetched["file"]})
+        _write_match(directory, {"at": at, "problem": problem, "fetched": fetched})
         return {
             "ran": True,
             "ok": False,
@@ -9986,7 +10042,7 @@ def _match_locked(name: str, directory: Path, payload: dict) -> dict:
             "console": result["console"],
             "summary": _summary(directory),
         }
-    _write_match(directory, {"at": at, "problem": None, "fetched": fetched["file"]})
+    _write_match(directory, {"at": at, "problem": None, "fetched": fetched})
     return {"ran": True, "ok": True, "console": result["console"], "summary": _summary(directory)}
 
 
