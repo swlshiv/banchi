@@ -6231,19 +6231,21 @@ function choiceReply(profiles: { label: string; folder: string }[]) {
   }
 }
 
-for (const [what, profiles, pick] of [
+/* The last profile of each list is the one pressed. */
+const SIGN_IN_CHOICES: [string, { label: string; folder: string }[]][] = [
   [
     'two profiles of one name',
     [
       { label: 'Work (Profile 4)', folder: 'Profile 4' },
       { label: 'Work (Profile 5)', folder: 'Profile 5' },
     ],
-    1,
   ],
-  ['one profile', [{ label: 'Personal (Profile 2)', folder: 'Profile 2' }], 0],
-] as const) {
+  ['one profile', [{ label: 'Personal (Profile 2)', folder: 'Profile 2' }]],
+]
+
+for (const [what, profiles] of SIGN_IN_CHOICES) {
   test(`the sign-in choice of ${what} draws each label and sends its folder`, async ({ page }) => {
-    const { notice, sent } = await pressSignIn(page, [choiceReply([...profiles]), savedReply('Work', 'saved')])
+    const { notice, sent } = await pressSignIn(page, [choiceReply(profiles), savedReply('Work', 'saved')])
     for (const one of profiles) {
       await expect(notice.getByRole('button', { name: one.label, exact: true }), `a press labelled ${one.label}`).toBeVisible()
     }
@@ -6252,8 +6254,9 @@ for (const [what, profiles, pick] of [
         useInnerText: true,
       })
     }
-    await notice.getByRole('button', { name: profiles[pick].label, exact: true }).click()
-    await expect.poll(() => sent[1], 'the pick sends the folder, not the label').toEqual({ source: 'chrome', profile: profiles[pick].folder })
+    const pick = profiles.at(-1)!
+    await notice.getByRole('button', { name: pick.label, exact: true }).click()
+    await expect.poll(() => sent[1], 'the pick sends the folder, not the label').toEqual({ source: 'chrome', profile: pick.folder })
   })
 }
 
