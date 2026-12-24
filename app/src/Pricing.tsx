@@ -801,19 +801,22 @@ function BoughtPart({ name, bought, orders }: { name: string; bought: number; or
             Show {orders.length} Orders
           </button>
           <Popover open={open} onClose={close} anchor={anchor} label={`Orders for ${name}`} className="pricing-orderspop">
-            <ul className="send-names">
-              {orders.map((order) => (
-                <li key={order.key}>
-                  <span className="send-name">
-                    <span data-typed>{order.buyer || `Order ${order.key.slice(order.key.indexOf(':') + 1)}`}</span>
-                  </span>
-                  <span className="send-figure">{order.copies === 1 ? '1 copy' : `${order.copies} copies`}</span>
-                  <a className="bn-btn bn-btn-sm" href={sheetHref('order', { orderKey: order.key })}>
-                    Open Order
-                  </a>
-                </li>
-              ))}
-            </ul>
+            {/* The send card's list of orders (`.send-orders`): names wrap and the copies stand in one column. */}
+            <div className="send-orders">
+              <ul className="send-names">
+                {orders.map((order) => (
+                  <li key={order.key}>
+                    <span className="send-name">
+                      <span data-typed>{order.buyer || `Order ${order.key.slice(order.key.indexOf(':') + 1)}`}</span>
+                    </span>
+                    <span className="send-figure">{order.copies === 1 ? '1 copy' : `${order.copies} copies`}</span>
+                    <a className="bn-btn bn-btn-sm" href={sheetHref('order', { orderKey: order.key })}>
+                      Open Order
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </Popover>
         </>
       )}
