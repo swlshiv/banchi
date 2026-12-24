@@ -71,7 +71,7 @@ def _simulate(card: Card, plan: "ib.CardPlan") -> Card:
     """The card exactly as `./banchi cards identity --write` would leave it — §7.3's own
     per-class rules, applied in memory. Never touches the input `card`."""
     simulated = copy.deepcopy(card)
-    if plan.cls == ib.GAME_MISMATCH:
+    if plan.cls == ib.GAME_MISMATCH or ib.left_while_held(card):
         return simulated
     if not ib.has_stored_read(card):
         simulated.read_name = plan.read_name
