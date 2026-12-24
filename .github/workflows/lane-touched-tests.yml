@@ -105,7 +105,7 @@ jobs:
 
   # WHAT RAN AND WHAT DID NOT, in the job summary. The unit, harness and self-test pick is read from the code the `touched` job ran,
   # in the claude-settings download, so a profile that gains test files is named here with no change to this file. The reasons in
-  # `LEFT_OUT` are the profile's own, which it holds only as comments.
+  # `LEFT_OUT` follow the profile's comments: it holds them nowhere that code can read.
   summary:
     needs: [pick, touched, browser]
     if: ${{ !cancelled() && github.event.pull_request.draft }}
@@ -166,8 +166,8 @@ jobs:
 
           LEFT_OUT = {
               "scripts/map-check-selftest.py": "needs a claude-settings checkout",
-              "scripts/githooks-selftest.sh": "needs PIL and zxing-cpp in the runner's own python3",
-              "scripts/worktree-provision-selftest.sh": "is red on a Mac and on this runner (`cp -c` is macOS only), and no CI target runs it",
+              "scripts/githooks-selftest.sh": "needs PIL and zxing-cpp in the runner's own python3, where the shared action installs nothing",
+              "scripts/worktree-provision-selftest.sh": "was red on a Mac, cannot pass on this runner (`cp -c` is macOS only), and is in no CI target",
           }
 
           def said_of(path):
