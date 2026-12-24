@@ -335,7 +335,7 @@ for (const asker of ['#/', '#/runs']) {
     /* Home mounts again while the match is out, so it did not ask this one itself. */
     if (asker === '#/') {
       await expect(page.locator('main.home')).toBeVisible()
-      await page.evaluate(() => (window.location.hash = '#/gallery'))
+      await page.evaluate(() => (window.location.hash = '#/runs'))
       await expect(page.locator('main.home')).toHaveCount(0)
     }
     await page.evaluate(() => (window.location.hash = '#/'))
