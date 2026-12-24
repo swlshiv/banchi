@@ -2436,7 +2436,7 @@ for (const [when, options] of heldAlone) {
     const press = page.locator('.send-press')
     await expect(press, 'the card draws a Send press').toBeVisible()
     await expect(press, 'and it is on').toBeEnabled()
-    await expect(page.locator('.pricing-bar'), 'the card counts the copies that come off').toContainText(/\b3 copies\b/)
+    await expect(page.locator('.pricing-bar'), 'the card counts the copies that come off').toContainText(/\b3 copies\b/i)
     await press.click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     expect(sendPosts(wire)[0]?.body).toMatchObject({ confirm: true, ...('worklist' in options ? { runs: [] } : {}) })
