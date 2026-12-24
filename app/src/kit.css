@@ -1912,6 +1912,8 @@ img.bn-crop[data-cropped='true'] {
 .bn-set-group > .bn-label { display: flex; align-items: center; gap: var(--bn-2); }
 .bn-set-group-note { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-ink-3); }
 .bn-set-group-danger > .bn-label { color: var(--bn-danger); }
+/* A refusal scrolled into view stops clear of the sheet's foot: flush against it, a part of a pixel stays cut. */
+.bn-set-reveal { scroll-margin-block: var(--bn-2); }
 
 /* the census */
 .bn-set-census {

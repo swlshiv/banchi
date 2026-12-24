@@ -360,6 +360,8 @@ const RECORDED = {
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.
     'cardAim',
+    // The words for a Move whose section closed or filled. A string, no request.
+    'sectionGoneLine',
   ],
 }
 

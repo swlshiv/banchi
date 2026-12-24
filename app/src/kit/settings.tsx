@@ -82,7 +82,7 @@ export function SettingsTrouble({
       ) : null}
     </Notice>
   )
-  return reveal ? <div ref={at}>{notice}</div> : notice
+  return reveal ? <div ref={at} className="bn-set-reveal">{notice}</div> : notice
 }
 
 /** One titled group of rows: a small head, an optional quieter note beside it, and the rows on one

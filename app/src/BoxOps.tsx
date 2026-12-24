@@ -776,33 +776,31 @@ export function BoxOps({
           </SettingsEditor>
         ) : editing === 'move' ? (
           <SettingsEditor title="Move to box" onBack={closeEdit}>
-            {/* With no other box no press can ever work, so the sheet says so and draws no field and no Move. */}
+            {picker}
+            {/* With no other box no destination can ever work, so the sheet says so and draws no field and no Move. */}
             {others.length === 0 ? (
               <Notice tone="info" title="There is no other box to move these cards to." />
             ) : (
-              <>
-                {picker}
-                <div className="bn-field">
-                  <Select
-                    label="Destination box"
-                    value={moveTo === '' ? null : moveTo}
-                    placeholder="Choose a box…"
-                    options={others.map((candidate) => ({
-                      value: String(candidate.box),
-                      label: candidate.name ?? UNNAMED_BOX,
-                    }))}
-                    onChange={(next) => {
-                      setMoveTo(next)
-                      setSectionDiv(null)
-                    }}
-                  />
-                  <p className="bn-field-hint">
-                    {selection.length > 0
-                      ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
-                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
-                  </p>
-                </div>
-              </>
+              <div className="bn-field">
+                <Select
+                  label="Destination box"
+                  value={moveTo === '' ? null : moveTo}
+                  placeholder="Choose a box…"
+                  options={others.map((candidate) => ({
+                    value: String(candidate.box),
+                    label: candidate.name ?? UNNAMED_BOX,
+                  }))}
+                  onChange={(next) => {
+                    setMoveTo(next)
+                    setSectionDiv(null)
+                  }}
+                />
+                <p className="bn-field-hint">
+                  {selection.length > 0
+                    ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
+                    : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
+                </p>
+              </div>
             )}
             {/* NO AUTO DEFAULT (D300, the owner's own ruling): once a box
                 is picked, the owner picks its section too — a box with one section still

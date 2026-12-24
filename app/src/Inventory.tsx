@@ -870,10 +870,11 @@ function InventoryWalk({
       const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
       if (!(row instanceof HTMLElement)) return
       showRow.current = null
-      /* The panel's own list scrolls first. Then the page moves only for a row that is still cut. A list that scrolls snaps
-         to its rows and may leave up to a quarter of one outside a short window, and that moves nothing. Where the list has
-         no scroll of its own, as at 820 wide, the page holds the rows, and any cut may hide the row's Move button. */
-      scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'nearest')
+      /* The panel's own list scrolls first, with the row at its head: a list that scrolls snaps to row heads, so any other
+         place is pulled to a neighbor's head and can cut this row. Then the page moves only for a row that is still cut by
+         more than a quarter. Where the list has no scroll of its own, as at 820 wide, the page holds the rows, and any cut
+         may hide the row's Move button. */
+      scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'start')
       const list = row.closest<HTMLElement>('.card-locations-rows')
       const listScrolls = list !== null && list.scrollHeight > list.clientHeight + 1
       const at = row.getBoundingClientRect()
