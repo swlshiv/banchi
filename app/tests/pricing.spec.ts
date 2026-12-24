@@ -8859,6 +8859,9 @@ type OfferedAct = {
   want: string
   /** The store starts with no saved price, and an earlier clear is offered back. */
   cleared?: true
+  /** The run's own group for the card is at the rule, so only its listing asks for a tick. Under a custom rule alone:
+   *  a ready-made rule moves such a row to the rule's figure by name. The page is loaded again after the act. */
+  atRule?: true
   press: (page: Page, wire: Wire[], custom: boolean) => Promise<void>
 }
 const ahriBox = (page: Page) => rowNamed(page, 'Ahri').getByRole('checkbox', { name: 'Send the new price for Ahri' }).first()
@@ -8870,6 +8873,7 @@ async function clearTyped(page: Page): Promise<void> {
 }
 const OFFERED_ACTS: readonly OfferedAct[] = [
   { act: 'Clear Typed Prices', want: '12.41', press: (page) => clearTyped(page) },
+  { act: 'Clear Typed Prices on a row at the rule', want: '12.41', atRule: true, press: (page) => clearTyped(page) },
   {
     act: 'Restore of an earlier clear',
     want: '12.41',
@@ -8958,14 +8962,15 @@ for (const [ruled, rule, figure] of [
   ['a custom rule', 'markup:15', ''],
   ['a ready-made rule', 'match', '22.03'],
 ] as const) {
-  for (const { act, want, cleared, press } of OFFERED_ACTS) {
+  for (const { act, want, cleared, atRule, press } of OFFERED_ACTS) {
+    if (atRule && figure !== '') continue
     test(`offered row, under ${ruled}: the field and the press agree after ${act}`, async ({ page }) => {
       await setViewport(page, { width: 1440, height: 900 })
       const custom = rule !== 'match'
       const store: Record<string, { value: string }> = cleared ? {} : { '9000006': { value: '3.40' } }
       let policy: Record<string, unknown> = { rule, basis: 'market', threshold: '0.40', sub_threshold: { flat: '0.40' } }
       const wire = await open(page, {
-        skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) })],
+        skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: atRule ? 'at_rule' : 'needs_you', ...liveAt('3.40', 2) })],
         /* At the low floor the server suggests another figure, and the tick kept at the old one no longer holds. */
         live: (seen) => {
           const low = sentPolicy(seen).threshold === '0.14'
@@ -9015,6 +9020,17 @@ for (const [ruled, rule, figure] of [
 
       await press(page, wire, custom)
       await expect(ahriField(page), 'the field after the act').toHaveValue(want)
+      if (atRule) {
+        const offer = async (when: string) => {
+          await expect(ahriField(page), `${when}: the field holds the suggestion`).toHaveValue(want)
+          await expect(ahriBox(page), `${when}: the box stays ticked`).toBeChecked()
+          await expect(rowNamed(page, 'Ahri').getByText('Suggested', { exact: true }), `${when}: the price reads as a suggestion`).toBeVisible()
+          await expect(page.getByRole('button', { name: /Live Cop/ }), `${when}: the press names the move`).toContainText(`2 Live Copies Move to $${want}`)
+        }
+        await offer('after the act')
+        await page.reload()
+        await offer('after a reload')
+      }
       const shown = await ahriField(page).inputValue()
 
       await page.getByRole('button', { name: /^Send .*to TCGplayer$|^Send .*Live Cop/i }).click()
@@ -9210,12 +9226,15 @@ for (const [group, then, reason] of [
     const wire = await open(page, { ...saved, live: [{ ...listing('9000004', 'Smite', group, '3.40', '12.41'), reason }] })
     await expect(smiteField(page), 'the saved price is drawn in the field').toHaveValue('9.00')
     await expect(smiteBox(page), 'the suggestion starts unticked').not.toBeChecked()
+    const unsent = rowNamed(page, 'Smite').getByText('Saved, not sent', { exact: true })
+    await expect(unsent, 'the row says the saved price does not go').toBeVisible()
     await expect(rowNamed(page, 'Smite').getByText(/Suggested \$12\.41\./), 'the reason line ends its sentence, then names the suggested figure').toContainText(
       `${reason.replace(/\.$/, '')}. Suggested $12.41.`,
     )
     await expect(rowNamed(page, 'Smite').getByText('You', { exact: true }), 'the price reads as one the owner typed').toBeVisible()
     await smiteBox(page).check()
     await expect(smiteField(page), 'a tick shows the suggestion').toHaveValue('12.41')
+    await expect(unsent, 'a ticked box takes the line away').toHaveCount(0)
     await smiteBox(page).uncheck()
     await expect(smiteField(page), 'an untick shows the saved price again').toHaveValue('9.00')
     if (group === 'needs_you') await smiteBox(page).check()
@@ -9424,7 +9443,7 @@ test('one list: with no live listing the three groups still draw, an empty one w
   const heads = page.getByRole('heading', { name: /^(Needs You|Suggested Changes|Going at the Rule)\b/ })
   await expect(heads).toHaveCount(3)
   await expect(heads.nth(0)).toHaveText(/^Needs You\s*0\s*Nothing here goes until you tick it or type a price\.$/)
-  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows and typed prices go with the next send\. Untick a row to keep its live price\.$/)
+  await expect(heads.nth(1)).toHaveText(/^Suggested Changes\s*0\s*Ticked rows and newly typed prices go with the next send\. Untick a row to keep its live price\.$/)
   await expect(heads.nth(2)).toHaveText(/^Going at the Rule\s*1\s*These go at your rule, at the floor, or at a price you typed\.$/)
   /* "Needs You" is the one list's own first heading (Chicago Title Case), so only the tabbed screen's "Ready" can say the tabs are back; `heads` above is exactly three, so a second "Needs You" would fail there. */
   await expect(page.getByRole('heading', { name: /^Ready\b/ }), 'the tabbed screen heading is gone').toHaveCount(0)
