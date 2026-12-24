@@ -1,0 +1,1 @@
+- damaged-store-takes-writes: on a store with a damaged page, `server/capture_server.py` `do_create_box` and other writes that do not touch that page still save. `_store_is_damaged` only names an error that SQLite has already raised. A restore from a backup loses those saves. Whether the server refuses writes once it has seen the damage is the owner's pick.
