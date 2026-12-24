@@ -297,14 +297,17 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   A space at either end of a value is removed.
 - **It never picks between profiles** (`server/tcg_session.py` `choose_profile`). With no profile
   named, two that both hold a ticket stop the command, which lists their names and asks for
-  `--profile NAME`. So does a profile whose cookie file cannot be read
-  (`chrome_db_unreadable`) while another holds a ticket: the unread one may be the store's.
+  `--profile NAME`, or for the store's copied header with `--clipboard`. So does a profile whose
+  cookie file cannot be read (`chrome_db_unreadable`) while another holds a ticket: the unread one
+  may be the store's, and the message says so however many others are signed in.
 - **The press also asks before it takes a profile it did not expect.** The folder of the last save
   that both hosts confirmed, by the press or the command, is on record. A press with no profile
-  named that would take a different one writes nothing and offers it as a choice.
+  named that would take a different one writes nothing and offers the signed-in ones as a choice,
+  and the message says the one used last is not signed in.
 - **A choice is a label and a folder.** A `profiles` refusal carries `error.data.profiles` as
   `[{label, folder}]`. The screen draws the label and sends the folder. A sent name picks a folder
-  first, then a display name.
+  first, then a display name. The store's profile may not be among the choices, so the screen
+  keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In.
 - **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003

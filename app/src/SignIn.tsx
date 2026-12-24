@@ -217,14 +217,21 @@ function refused(failure: Failure, source: Source): Refused {
       }
     case 'no_login':
       return { title: 'Chrome holds no TCGplayer sign-in. Nothing was saved.', body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.', presses: 'signed-out' }
-    case 'profiles':
+    case 'profiles': {
+      /* The store's profile may not be offered: signed out, or its cookie file unread. */
+      const elsewhere = `sign in to TCGplayer in Chrome as the store, then press ${ACT}. If the store is already signed in there, copy its header and press ${COPIED}.`
       return offered(failure).length === 1
         ? {
             title: 'Is this Chrome profile the store’s? Nothing was saved.',
-            body: `Press the profile only if it is. If it is not, sign in to TCGplayer in Chrome as the store, then press ${ACT}.`,
+            body: `Press the profile only if it is. If it is not, ${elsewhere}`,
             presses: 'profiles',
           }
-        : { title: 'More than one Chrome profile is signed in to TCGplayer. Which one is the store?', body: 'Press the profile to take its sign-in.', presses: 'profiles' }
+        : {
+            title: 'More than one Chrome profile is signed in to TCGplayer. Which one is the store?',
+            body: `Press a profile only if it is the store’s. If none is, ${elsewhere}`,
+            presses: 'profiles',
+          }
+    }
     case 'keychain_refused':
       return { title: 'The Mac did not let Banchi read Chrome’s key. Nothing was saved.', body: 'Press this again, and choose Allow when the Mac asks.', presses: 'key' }
     case 'clipboard_refused':
@@ -338,13 +345,9 @@ export function SignInNotice({
               </Button>
             ))}
           </span>
-          {/* The one profile offered may not be the store's: keep the ways to the store's sign-in. */}
-          {offered(phase.failure).length === 1 ? (
-            <>
-              {key}
-              <CopiedPress signIn={signIn} />
-            </>
-          ) : null}
+          {/* No offered profile may be the store's: keep the ways to the store's sign-in. */}
+          {key}
+          <CopiedPress signIn={signIn} />
         </>
       ) : said.presses === 'signed-out' ? (
         <>

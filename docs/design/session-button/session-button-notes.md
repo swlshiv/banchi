@@ -90,7 +90,8 @@ this folder are named `<view>-<width>-<theme>.png`, and the extra state shots ad
 
 10. **Two signed-in profiles.** Banchi never picks one (`choose_profile` in `server/tcg_session.py`). The notice asks
     which profile is the store, and shows one button per profile name. A press runs again with that profile. The
-    names are sample names.
+    names are sample names. The store's profile may not be among them, so the notice also keeps the two presses of
+    point 11.
     Option: a "Use this profile next time" checkbox. Gain: the owner answers once. Loss: a stored choice that
     the CLI does not keep. Departs from: `cli/cmd_session.py` `_source` (the CLI asks for `--profile` each run).
     Not blocking. Pick: leave it out, because two signed-in profiles is rare. Hide it with "Remember the Profile".

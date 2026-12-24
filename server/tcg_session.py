@@ -195,9 +195,9 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
     """The one profile to read. With `wanted`, the folder it names, else the display name (any case).
 
     Without it, the only profile that holds a ticket, when that is a sure answer. Otherwise it is a
-    refusal that lists the choices and exits 2, because the right one is the owner's to say: two or
-    more hold a ticket; a cookie file could not be read, so that profile may be the store's; or the
-    one that holds a ticket is not `usual`, the folder to expect."""
+    refusal that lists the choices and exits 2, because the right one is the owner's to say: a
+    cookie file could not be read, so that profile may be the store's; `usual`, the folder to
+    expect, holds no ticket while another does; or two or more hold a ticket."""
     everything = profiles(chrome_dir)
     if not everything:
         raise SessionProblem("no_chrome", "Chrome has no profile with a cookie file on this Mac.")
@@ -241,15 +241,17 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
             raise unreadable
         raise SessionProblem("no_chrome_login", "No Chrome profile holds a TCGplayer sign-in.")
     label = ", ".join(_label(p) for p in signed_in)
-    if len(signed_in) > 1:
-        why = f"More than one Chrome profile holds a TCGplayer sign-in: {label}."
-    elif unreadable is not None:
+    # What may keep the store's profile out of the choices comes first: the count alone would hide it.
+    if unreadable is not None:
         why = f"A Chrome profile's cookie file could not be read, and it may be the store's. Signed in: {label}."
-    elif usual and signed_in[0].folder != usual:
-        why = f"The one Chrome profile signed in to TCGplayer is not the one used last: {label}."
+    elif usual and usual not in [p.folder for p in signed_in]:
+        why = f"The Chrome profile used last is not signed in to TCGplayer. Signed in: {label}."
+    elif len(signed_in) > 1:
+        why = f"More than one Chrome profile holds a TCGplayer sign-in: {label}."
     else:
         return signed_in[0]
-    raise SessionProblem("needs_profile", f"{why} Run again with --profile NAME.", exit_code=2, choices=signed_in)
+    ways = "Run again with --profile NAME, or copy the store's header and run with --clipboard."
+    raise SessionProblem("needs_profile", f"{why} {ways}", exit_code=2, choices=signed_in)
 
 
 def keychain_password() -> bytes:
