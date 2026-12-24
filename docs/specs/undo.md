@@ -55,7 +55,10 @@ There, a `U` that takes back a sale the open receipt does not name puts up a rec
 Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
-way, as the walk does (§10).
+way, as the walk does (§10). One exception: the Try Again on a move's Undo that did not go through reaches its own
+move, whatever was written since (`keepUndo` in `app/src/Inventory.tsx`). When a newer write has taken that move's
+receipt, it undoes nothing and says so. It waits behind another Undo too, where a second `U` sends nothing
+(`doUndo`).
 
 The walk is short, and a wrong pull is noticed at once. So the fast path undoes the newest pull. Anything
 older belongs to the slow path.
@@ -71,7 +74,7 @@ the live ones, at the foot of the drawer.
 - Sold is one state. A pull marks the card sold. There is no second state called pulled.
 - The retirement's reversal takes `{"undo": true}` on the retire route. `_state_before_retirement`
   computes what it goes back to.
-- A move is undoable while it is the newest write in either box (UN-14).
+- A move is undoable while it is the newest write in either box (UN-14). It is refused while a paid read holds the card (D262, D174).
 
 **What it writes.** It resurrects the card at its own index. Nothing renumbers. The stored index never
 moves (D58). A departure leaves a gap, and the returning card closes it. D10's permanence rule covers
@@ -233,7 +236,14 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 | UN-15 | While no card is behind a divider, `U` drops it through `DELETE /boxes/<box>/sections?div=<key>`. | Fast | `CaptureScreen.tsx`, `closeSection`, `Inventory.close_section` | Press `S`, then `U`. The sections are as before. | no |
 
 `Inventory.tsx`'s Move-to-box receipt carries Undo (`undoMove`). It survives until the move is built on
-(`move_built_on`). `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
+(`move_built_on`). Then its Undo is an ordinary move back (`moveBack`), into the section the card came from. When that
+box's sections changed, it uses the section that holds the card's old place now. When the store names no section, the
+screen says that the card stays, offers Show Card to reach it and use Move there, and the receipt goes. A move's Undo
+that did not go through and can still be pressed keeps the receipt, and its toast carries Try Again: no answer, a boxes
+read that failed, or a card that is sold, retired or being read (`moveUndoFailed`). When the card has already left where
+the move put it, the screen follows the store's `moved_to` records and says where the card is now, or that it could not
+find it (`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
+(`WalkTo`'s `from`). A moved record's row offers no write. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
 
 ### 11.7 The owner's rulings
 
