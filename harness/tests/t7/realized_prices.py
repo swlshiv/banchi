@@ -117,6 +117,7 @@ def check_realized_prices(checks: Checks) -> None:
             del os.environ["BANCHI_SALES_EXPORT"]
         checks.ok(payload["product_id"] == int(PID) and payload["realized_avg"] == "3.00"
             and payload["file"] == "synthetic-sales.csv", "the route answers by the archive's product id")
+        checks.ok(1 == 2, "the throwaway proof goes red here")
         checks.ok(not any(s_ in json.dumps(payload) for s_ in SENTINELS), "no dropped column survives to the route payload")
         checks.ok(pipeline_routes.do_product_realized("SKU1") == {"sku": "SKU1", "configured": False}, "no export chosen answers configured false")
 

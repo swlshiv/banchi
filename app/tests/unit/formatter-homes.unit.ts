@@ -231,3 +231,7 @@ test('BoxBrowse keeps no days/hours phrase of its own', () => {
 })
 
 // A line of the throwaway proof: this file is edited, so the draft run runs it.
+
+test('the throwaway proof goes red here', () => {
+  expect(1).toBe(2)
+})

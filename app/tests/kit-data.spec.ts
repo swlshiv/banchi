@@ -760,3 +760,7 @@ test('at 390 the filters stack one a row, all one width (D195)', async ({ page }
 })
 
 // A line of the throwaway proof: this file is edited, so the draft run runs it.
+
+test('the throwaway proof goes red here', () => {
+  expect(1).toBe(2)
+})
