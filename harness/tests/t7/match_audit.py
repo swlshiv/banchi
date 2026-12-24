@@ -363,8 +363,8 @@ def check_match_audit_answers(checks: Checks) -> None:
         # THE SAME ANSWER GIVEN ON INVENTORY, as a correction rather than on the row.
         pick_sku = next((c["sku"] for c in served[corrects] if c.get("sku") != ARTICUNO_SKU), None)
         other_sku = next((r["TCGplayer Id"] for r in tcgcsv.read_export(export).rows
-                          if r[tcgcsv.NAME_COLUMN] == "Articuno" and r["TCGplayer Id"] != ARTICUNO_SKU), None)
-        checks.ok(bool(pick_sku and other_sku), "(precondition) the export holds the pick's listing and a second Articuno one")
+                          if r[tcgcsv.NAME_COLUMN].startswith("Articuno") and r["TCGplayer Id"] != ARTICUNO_SKU), None)
+        checks.ok(bool(pick_sku and other_sku), "(precondition) the export holds the pick's listing and a third one, another Articuno")
         box, index = map(int, corrects.split("/"))
 
         def closed() -> bool:
@@ -375,7 +375,7 @@ def check_match_audit_answers(checks: Checks) -> None:
             answers(checks, lambda: capture_server.do_correct_answer(box, index, {**body, "cid": cid_at(box, index)}), label)
 
         correct({"sku": other_sku}, "5. the card takes a correction that is not the pick")
-        checks.equal(closed(), False, "5. a correction to another listing of the filed card leaves the row open")
+        checks.equal(closed(), False, "5. a correction to a listing that is not the pick's leaves the row open")
         sweep.set_aside({corrects: ("shot", "an earlier cause")})
         correct({"sku": pick_sku}, "6. the card takes a correction to the pick")
         checks.equal(closed(), True, "6. filing the card as the free reader's pick closes the audit row")

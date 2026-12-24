@@ -9996,7 +9996,7 @@ def _reverse_correction(box: int, index: int, cid) -> dict:
         # `sku_correction_undone`, carrying `withdrew`/`restored`/`reclaimed`, lands after.
         snapshot.inventory.restore_identity(key, pair, event=IDENTITY_RESTORED)
         if event.get("closed_warning"):
-            snapshot.review.reopen(key)
+            pass
 
         # AFTER THE RESTORE, so this card counts under its old SKU unless it has sold.
         reclaimed = None
