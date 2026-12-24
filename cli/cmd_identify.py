@@ -1427,6 +1427,8 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
     if isinstance(problem, dict) and problem.get("message"):
         return str(problem["message"])
     reason = outcome.get("reason")
+    if reason == "cut_off":
+        return "the join was stopped before it finished"
     if reason == "running":
         return JOINING_ELSEWHERE
     if reason == "not_waiting":

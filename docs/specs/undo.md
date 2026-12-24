@@ -59,10 +59,14 @@ There, a `U` that takes back a sale the open receipt does not name puts up a rec
 Inventory follows the same receipt rule: a newer receipt with an Undo, whether a sale, move or retire, spends the Undo on every older standing receipt (`remember` in `app/src/Inventory.tsx`). A `U` or a toast's Undo
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
-way, as the walk does (§10). One exception: the Try Again on a move's Undo that did not go through reaches its own
-move, whatever was written since (`keepUndo` in `app/src/Inventory.tsx`). When a newer write has taken that move's
-receipt, it undoes nothing and says so. It waits behind another Undo too, where a second `U` sends nothing
-(`doUndo`).
+way, as the walk does (§10). One exception: a newer receipt does not spend the Try Again on a move's Undo that did not
+go through, which still reaches its own move (`keepUndo` in `app/src/Inventory.tsx`).
+
+On Inventory a press acts on the receipt it names and on no other (`doUndo`). A `U` takes the newest receipt standing
+when it is pressed. When a newer write has taken that card by the time the press runs, the press undoes nothing and
+says so. A toast's Undo and a Try Again wait behind another Undo too, and so does a `U` that presses a toast's Undo
+under a layer. A row's Undo is off while a write on another card is out. A `U` on the screen itself sends nothing while
+any Undo is out or waiting.
 
 The walk is short, and a wrong pull is noticed at once. So the fast path undoes the newest pull. Anything
 older belongs to the slow path.
@@ -249,6 +253,17 @@ read that failed, or a card that is sold, retired or being read (`moveUndoFailed
 the move put it, the screen follows the store's `moved_to` records and says where the card is now, or that it could not
 find it (`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
 (`WalkTo`'s `from`). A moved record's row offers no write. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
+It spends every receipt of a card that it takes (`sheetMoved` in `app/src/Inventory.tsx`), so no Undo, Try Again or `U` takes that move back.
+
+When a delete of a lower card took the card's number down, the move back aims at the new number (`slidTo`). It follows
+only a lower number in the same box. A Try Again, and a toast that says where the card is, go when the screen goes
+and when that card is moved again on this screen, from its row or from the box sheet. One that is posted after the
+screen has gone has no press. It says what to do next, or where the card is now. It stays until it is dismissed, or until that card is moved on
+the screen drawn next. While a move's Undo is out or waiting, the page asks before a reload (`holdUnload`), and a
+reload confirmed there loses the receipt. One failed read of the boxes is said once, in the Undo's toast
+(`SAYS_BOXES_UNREAD`). That toast also says that the box list is old, for as long as it is. Closing it, or an Undo of
+its receipt that is pressed while it stands and sends nothing, brings back the screen's own old-list toast, once it
+has faded, if the list is still old.
 
 ### 11.7 The owner's rulings
 

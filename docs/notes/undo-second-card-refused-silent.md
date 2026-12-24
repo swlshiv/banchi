@@ -1,1 +1,1 @@
-- undo-second-card-refused-silent: A second Undo on another card, while one waits, is refused with no words (Fulfillment, Inventory, Review).
+- undo-second-card-refused-silent: A second Undo on another card, while one waits, is refused with no words (Fulfillment, Review, and `U` on Inventory).
