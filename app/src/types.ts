@@ -5071,6 +5071,8 @@ export type PriceFacts = {
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
+  /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
+  sales_read?: boolean
   facts: SalesFacts
 }
 

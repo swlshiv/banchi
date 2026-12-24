@@ -349,6 +349,7 @@ from pipeline import orders as order_engine  # noqa: E402
 from pipeline import routing  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import walkplan  # noqa: E402
+from cli import cmd_prices  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from server import match  # noqa: E402
 from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
@@ -9125,6 +9126,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
             "parked_cleared": cleared[queues.PARKED],
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     return body
 
@@ -10703,6 +10705,7 @@ def do_review_group_answer(payload: dict) -> dict:
             "grade": grades[0],
             "results": results,
         }
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     return body
 
@@ -17091,6 +17094,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
             self._fail(HTTPStatus.SERVICE_UNAVAILABLE, "store_unavailable", str(exc))
         except Exception as exc:  # noqa: BLE001 — 500 is reserved for bugs, and this is one
             self.log_error("unhandled %s: %s", type(exc).__name__, exc)
+            # A FULL DISK IS NOT A BUG AND A RESTART FREES NO SPACE, so it is named. It never says
+            # nothing was saved: an act that writes several files can be half done.
+            if _disk_is_full(exc):
+                self._fail(
+                    HTTPStatus.INSUFFICIENT_STORAGE,
+                    "disk_full",
+                    "The Mac's disk is full. Free some space, then check what was saved and try again.",
+                )
+                return
             self._fail(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 "server_error",
@@ -18447,6 +18459,13 @@ def _supervisor_busy() -> str:
         return SUPERVISOR_BUSY_FILE.read_text("utf-8").strip()[:40]
     except (OSError, ValueError):
         return ""
+
+
+def _disk_is_full(exc: BaseException) -> bool:
+    """A write the disk had no room for: the file system's `ENOSPC`, or SQLite's own words for it."""
+    if isinstance(exc, OSError):
+        return exc.errno == errno.ENOSPC
+    return isinstance(exc, sqlite3.OperationalError) and "disk is full" in str(exc)
 
 
 def _route_of(target: str) -> str:
