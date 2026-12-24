@@ -1461,6 +1461,9 @@ test('nothing to send draws no confirm at all, and says why', async ({ page }) =
   const quote = page.locator('.run-quote')
   await expect(quote).toContainText('Nothing to send')
   await expect(quote).toContainText('nothing to spend')
+  /* 4 of 40 are answered, so the rest are not sent for some other reason. */
+  await expect(quote).toContainText('No card in this selection will be sent to be read')
+  await expect(quote).not.toContainText('are already answered')
 })
 
 test('a live claim on these cards blocks the confirm rather than racing it', async ({
@@ -1763,8 +1766,15 @@ test('several drawers are one selection, one estimate and one confirm', async ({
 
 /* A CHECK THAT FAILED IS NOT A QUOTE. The route answers 200 with `ok: false`, a non-zero exit, no figure, and the
  * command's own refusal as the last line of its console. */
-test('a failed cost check says why, and offers no figure and no spend', async ({ page }) => {
-  const reason = 'Nothing to identify: box 9 names no photograph, out of 40 scanned'
+/* The reason on screen is the refusal line, without its prefix. A line that names a path or a flag stays behind
+ * "What the server said". */
+const NO_REASON = 'The check stopped before it counted the cards.'
+for (const [name, reason, said] of [
+  ['says why', 'Nothing to identify: box 9 names no photograph, out of 40 scanned', 'Nothing to identify'],
+  ['drops the refusal prefix', 'refused: another send holds 3 of these cards', 'Another send holds 3 of these cards.'],
+  ['keeps a path off the screen', 'refused: cannot read /tmp/box9/manifest', NO_REASON],
+  ['keeps a flag off the screen', 'stopped: pass --reidentify-stale to read them again', NO_REASON],
+] as const) test(`a failed cost check ${name}, and offers no figure and no spend`, async ({ page }) => {
   await open(page)
   await atReading(page)
   await page.route(/\/pipeline\/preflight$/, (route) =>
@@ -1793,7 +1803,9 @@ test('a failed cost check says why, and offers no figure and no spend', async ({
   await afterPaint(page)
   /* Each claim soft and short, so one failure neither hides the others nor runs the case out of time. */
   const brief = { timeout: 2000 }
-  await expect.soft(composer, 'the reason is on screen with no disclosure opened').toContainText('Nothing to identify', brief)
+  const notice = page.locator('.runs-check-failed')
+  await expect.soft(notice, 'the reason is on screen with no disclosure opened').toContainText(said, { ...brief, useInnerText: true })
+  await expect.soft(notice, 'no prefix, path or flag on screen').not.toContainText(/refused:|stopped:|\/tmp|--/, { ...brief, useInnerText: true })
   await expect.soft(page.locator('.run-button-money'), 'no spend button').toHaveCount(0, brief)
   await expect.soft(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0, brief)
   await expect.soft(composer).not.toContainText(/\b0 cards to (send|match)/, brief)
@@ -1803,10 +1815,12 @@ test('a failed cost check says why, and offers no figure and no spend', async ({
 /* TWO RUNS OF ONE BOX ON ONE DAY CAN BE TOLD APART: each row carries its card count and its clock time. */
 test('the run picker’s rows carry each run’s card count and time', async ({ page }) => {
   /* `photographed` counts what was SENT: a run answered wholly from the store sent 0 cards and still holds 37. */
-  const row = (run: string, created_at: string, sent: number, cards: number) =>
-    runRow({ run, created_at, photographed: sent, counts: { cards_in: cards } })
+  const row = (run: string, created_at: string, sent: number, cards: number, answered?: number) =>
+    runRow({ run, created_at, photographed: sent, counts: { cards_in: cards }, answered })
+  /* The first run answered 40 cards and 3 failed before the join, so picking it takes 40. The second has no
+     `answered`, and states the join's count. */
   await open(page, {
-    runs: [row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 0, 37), row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58, 58)],
+    runs: [row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 0, 37, 40), row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58, 58)],
   })
   await openComposer(page)
   await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()
@@ -1814,7 +1828,7 @@ test('the run picker’s rows carry each run’s card count and time', async ({ 
   const options = page.getByRole('listbox').getByRole('option')
   await expect(options).toHaveCount(2)
   const [first = '', second = ''] = await options.allInnerTexts()
-  expect(first, 'the first run’s row carries its card count').toMatch(/\b37\b/)
+  expect(first, 'the first run’s row counts the cards picking it takes').toMatch(/\b40 cards\b/)
   expect(second, 'the second run’s row carries its card count').toMatch(/\b58\b/)
   const clock = /\b\d{1,2}:\d{2}\b/
   expect(first, 'the first run’s row carries its time').toMatch(clock)
@@ -1900,6 +1914,33 @@ test('a changed choice can be checked at once, and the old check’s late answer
 
   await land(page, checks.release[2]!)
   await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
+})
+
+test('an old check that answers after the choice changed, with no new check, is dropped', async ({ page }) => {
+  await open(page)
+  const checks = await heldChecks(page, [1])
+  await changeChoiceWhileChecking(page, checks)
+
+  /* NOTHING CHANGES ON A DROPPED ANSWER, so the case waits until the screen has read its body: a task queued after
+     the read runs once the screen's own continuation has. */
+  await page.evaluate(() => {
+    const read = Response.prototype.text
+    const seen = window as unknown as { answerRead: Promise<void> }
+    seen.answerRead = new Promise((done) => {
+      Response.prototype.text = function () {
+        const body = read.call(this)
+        if (this.url.endsWith('/pipeline/preflight')) void body.then(() => setTimeout(done))
+        return body
+      }
+    })
+  })
+  await land(page, checks.release[1]!)
+  await page.evaluate(() => (window as unknown as { answerRead: Promise<void> }).answerRead)
+  /* A later check's quote on screen is the point by which anything the old answer did has been drawn: a retired
+     estimate's toast would still stand. */
+  await page.getByRole('button', { name: /^Check cost/ }).click()
+  await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
+  await expect(page.locator('.bn-toast', { hasText: 'Estimate retired' }), 'no quote was shown, so none is retired').toHaveCount(0)
 })
 
 test('an old check that fails late puts no error over the new quote', async ({ page }) => {
@@ -4511,6 +4552,7 @@ test('a free quote with every card already answered does not say the free read i
   await expect(quote).toBeVisible()
 
   await expect(quote).toContainText('Nothing to send')
+  await expect(quote).toContainText('All 40 cards in this selection are already answered')
   await expect(quote).not.toContainText(/not set up/i)
 })
 
