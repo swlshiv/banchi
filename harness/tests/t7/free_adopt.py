@@ -38,6 +38,7 @@ from harness.tests.t7.common import (
     FIXTURE_EXPORT,
     capture_payload,
     card_photo,
+    cid_at,
     isolated_home,
     quiet,
 )
@@ -557,6 +558,65 @@ def check_one_run_across_restarts(checks: Checks) -> None:
             checks.equal(sweep_runs(), [6, 64], "4. and passes over a folder that holds no manifest")
 
     _one_run_per_game(checks)
+    _freed_places(checks)
+
+
+def _freed_places(checks: Checks) -> None:
+    """A card shot into a place that Undo or Remove freed is one of the run's cards: a send reads the
+    run through `store_backed_payload`, which holds exactly the cards the run recorded by `cid`."""
+    from cli import resolve, runs
+
+    def shoot_and_sweep(count: int) -> list:
+        keys = [_shoot(ARTICUNO) for _ in range(count)]
+        _sweep(_results(keys, {k: ARTICUNO for k in keys}))
+        return keys
+
+    def cid_of(key: str) -> str:
+        return cid_at(*(int(part) for part in key.split("/")))
+
+    def sent() -> tuple:
+        """(places a send of the run reads, cids it reports as gone)."""
+        run = runs.open_run(_sweep_runs()[0])
+        payload = resolve.store_backed_payload(run, Store().read().inventory)
+        return sorted(payload["cards"]), sorted(g["cid"] for g in payload["gone"])
+
+    def recorded() -> list:
+        return sorted(e["cid"] for e in _manifest(_sweep_runs()[0])["cards"].values())
+
+    with isolated_home():
+        _seed_export()
+        first, last = shoot_and_sweep(2)
+        undone = cid_of(last)
+        capture_server.do_delete_card(*(int(p) for p in last.split("/")), undone)
+        (again,) = shoot_and_sweep(1)
+        checks.equal((again, len(_sweep_runs()), _card(again)[0]), (last, 1, master.IDENTIFIED),
+                     "(control) the new photograph takes the undone place and is identified into the same run")
+        checks.equal(sent(), (sorted([first, last]), [undone]),
+                     "Undo then a new photo: a send holds the new card, and names only the undone one as gone")
+
+    with isolated_home():
+        _seed_export()
+        first, middle, last = shoot_and_sweep(3)
+        removed, slid = cid_of(middle), [cid_of(first), cid_of(last)]
+        capture_server.do_remove_card(*(int(p) for p in middle.split("/")), {"cid": removed})
+        (again,) = shoot_and_sweep(1)
+        checks.equal((again, len(_sweep_runs()), cid_of(middle)), (last, 1, slid[1]),
+                     "(control) Remove slides the last card down and the new photograph takes its old place")
+        checks.equal(sent(), (sorted([first, middle, last]), [removed]),
+                     "Remove mid-box then a new photo: a send holds both older cards and the new one")
+        checks.equal(recorded(), sorted([*slid, removed, cid_of(again)]),
+                     "and the run records each card once, the slid card too")
+
+        # A store that already holds a card left out of its run: the next chunk into that run takes it in.
+        run = runs.open_run(_sweep_runs()[0])
+        stranded = cid_of(again)
+        run.set(cards={k: e for k, e in run.manifest["cards"].items() if e["cid"] != stranded})
+        checks.ok(stranded not in recorded() and again in (run.manifest.get("selection") or {}).get("keys"),
+                  "(scope) the run lists the card's place and does not record the card")
+        (following,) = shoot_and_sweep(1)
+        checks.equal(len(_sweep_runs()), 1, "(control) the next card joins the same run")
+        checks.equal(sent()[0], sorted([first, middle, again, following]),
+                     "and a send then holds the card that had been left out, with no command by hand")
 
 
 ACCEPTABLE = {"name": "Acceptable Losses", "number": "179/298", "printed_total": None, "finish": "unknown", "confidence": "high"}
