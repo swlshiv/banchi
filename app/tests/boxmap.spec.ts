@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test'
 import type { BoxRecord, SectionDetail, SectionMoveBatchResult } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, stubStore } from './shell'
 import { setViewport } from './phoneSwitch'
 
 /* THE SHELF (D264), horizontal, edit-mode ruling (owner, 2026-09-26): read-only until "Edit
@@ -622,6 +622,8 @@ test('a Confirm that failed with another 5xx does not claim that nothing moved',
 })
 
 test('a map with no boxes says so in one sentence, with one press to Capture and no Layout button', async ({ page }) => {
+  /* The press opens Capture, which reads the store. The empty box list below is registered later, so it answers. */
+  await stubStore(page)
   await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill({ json: { boxes: [], facets: { games: [], sets: {}, rarities: {} } } }))
   const read = page.waitForResponse(/\/boxes(\?.*)?$/)
   await page.goto(ROUTE)
@@ -633,8 +635,6 @@ test('a map with no boxes says so in one sentence, with one press to Capture and
   await expect(map, 'no sentence says there are no boxes').toContainText(/no box(es)?/i)
   const capture = map.getByRole('button', { name: /capture/i }).or(map.getByRole('link', { name: /capture/i }))
   await expect(capture, 'no press to Capture').toHaveCount(1)
-  /* The Capture screen is not this case's subject: the router never hears the change, so it starts no read. */
-  await page.evaluate(() => window.addEventListener('hashchange', (event) => event.stopImmediatePropagation(), { capture: true }))
   await capture.click()
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/^#\/capture/)
 })
