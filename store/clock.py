@@ -1,7 +1,9 @@
-"""The one UTC-second stamp every receipt writes, and the one way to read it back (DEBT86)."""
+"""The one UTC-second stamp every receipt writes, the one way to read it back, and the one reading of a
+date from outside (DEBT86)."""
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -36,6 +38,33 @@ def parse(stamp: Optional[str]) -> Optional[datetime]:
     except ValueError:
         return None
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+#: A date from outside: year-month-day, then optionally a time, then optionally `Z` or an offset.
+_STAMP_SHAPE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?")
+
+
+def utc_stamp(text: str) -> Optional[str]:
+    """A date from outside as a UTC stamp, or None for any other shape.
+
+    One already in UTC (`Z`, or `+00:00` as `iso` writes it) comes back byte for byte, so a stored
+    stamp never reads as changed. Any other comes out ending in `Z`. A bare date, or a time with no
+    zone, is the owner's local one (`CENTRAL`, unlike `parse`, which reads this app's own naive
+    stamps as UTC). A bare date is its noon, so it keeps its day.
+    """
+    if not _STAMP_SHAPE.fullmatch(text):
+        return None
+    try:
+        moment = datetime.fromisoformat(text)
+        if text.endswith(("Z", "+00:00")):
+            return text
+        if len(text) == 10:
+            moment = moment.replace(hour=12)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=CENTRAL)
+        return iso(moment.astimezone(timezone.utc)).replace("+00:00", "Z")
+    except (ValueError, OverflowError):  # no such day, or a year past what UTC can hold
+        return None
 
 
 def central_day(moment: datetime) -> date:
