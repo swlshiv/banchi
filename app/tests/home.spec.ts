@@ -830,7 +830,8 @@ for (const [how, fail, saysNoAnswer, offersPress] of [
   test(`the standing line and the Review tile, when the status server ${how}`, async ({ page }) => {
     let down = true
     await page.route(/\/status$/, (route) => (down ? fail(route) : route.fallback()))
-    await page.goto('/#/')
+    /* Every read of the page load ends first, probes included: Retry would join one still out. */
+    await page.goto('/#/', { waitUntil: 'networkidle' })
     const line = page.locator('.home-standing-say')
     await expect(line).toBeVisible()
     await judge(line, 'the standing line is wrong about whether the server answered')
@@ -855,7 +856,8 @@ test('panels that failed to load read again when the server is back', async ({ p
   })
   await page.route(/\/boxes$/, (route) => (down ? route.abort() : route.fallback()))
   await page.route(/\/pipeline\/runs$/, (route) => (down ? route.abort() : json(route, { runs: [runRow({ joined: true })] })))
-  await page.goto('/#/')
+  /* Every read of the page load ends first, probes included: Retry would join one still out. */
+  await page.goto('/#/', { waitUntil: 'networkidle' })
   const retry = page.locator('.bn-banner').getByRole('button', { name: 'Retry' })
   await expect(retry).toBeVisible()
   await expect(panel(page, '.home-boxes').locator('.home-box')).toHaveCount(0)
