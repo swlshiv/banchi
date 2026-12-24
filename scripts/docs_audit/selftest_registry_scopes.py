@@ -251,7 +251,46 @@ def _run_once_cases(ok) -> None:
                  _in_job(live, "checks", r"^    if: .*\n", f"    if: {form}\n"), "css-var-check")
 
 
+def _trigger_inputs(workflow: str, trigger: str) -> Optional[Dict[str, str]]:
+    """`{name: type}` of the inputs one trigger under `on:` declares; None when `on:` has no such trigger."""
+    found: Optional[Dict[str, str]] = None
+    block = current = name = None
+    for line in registry_scopes._blank_block_scalars(workflow):
+        key = re.match(r"^( *)([\w-]+):(.*)$", line)
+        if not key:
+            continue
+        indent, word = len(key.group(1)), key.group(2)
+        value = registry_scopes._yaml_value(key.group(3))
+        if indent == 0:
+            block = word
+        elif block != "on":
+            continue
+        elif indent == 2:
+            current, name = word, None
+            if word == trigger:
+                found = {}
+        elif indent == 6 and current == trigger:
+            name = word
+            found[name] = ""
+        elif indent == 8 and current == trigger and name and word == "type":
+            found[name] = value
+    return found
+
+
+def _try_is_callable_cases(ok) -> None:
+    """Another workflow runs the named specs through `try.yml`, so its steps have one home. A call
+    needs `workflow_call` with the inputs a run by hand takes."""
+    live = (ROOT / ".github" / "workflows" / "try.yml").read_text(encoding="utf-8")
+    by_hand = _trigger_inputs(live, "workflow_dispatch")
+    ok(by_hand == dict.fromkeys(("specs", "grep", "harness", "make"), "string"),
+       "control: try.yml run by hand takes specs, grep, harness and make, each a string", str(by_hand))
+    called = _trigger_inputs(live, "workflow_call")
+    ok(called == by_hand, "another workflow can call try.yml with the same inputs as a run by hand",
+       "try.yml has no `workflow_call` trigger" if called is None else f"workflow_call takes {called}")
+
+
 def run(ok) -> None:
+    _try_is_callable_cases(ok)
     try:
         with contextlib.redirect_stderr(io.StringIO()):
             entry_parser().parse_args(["--no-such-flag"])

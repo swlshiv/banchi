@@ -1,5 +1,8 @@
-# ONE SUITE ON ONE BRANCH, BY HAND, for a quick red or green. It gates nothing and writes nothing.
-# `checks.yml` stays the proof before a merge: nothing needs this workflow.
+# ONE SUITE ON ONE BRANCH, for a quick red or green. It writes nothing.
+# `checks.yml` stays the proof before a merge, and no required check reads this workflow. Its red still counts: the merge tool
+# refuses a head that holds any red check or run, required or not. That covers a run started by hand and a job that
+# `lane-touched-tests.yml` calls here.
+# A person starts it by hand, and `lane-touched-tests.yml` calls it with the specs a draft edits.
 #
 #   gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='undo'
 #   gh workflow run try.yml --ref <branch> -f harness='t7_store_and_seams check_send_review_r3'
@@ -9,7 +12,7 @@
 # before anything else runs when it holds a character it does not need.
 #
 # THE BROWSER JOB DOES NOT INSTALL THE DEJAVU FONTS that `design-check` in `checks.yml` installs, so a
-# width or stability case can differ here from the full run. The full run is the proof.
+# width or stability case can differ here from the full run. A green full run does not clear a red from here.
 
 name: try
 
@@ -21,6 +24,21 @@ run-name: >-
 
 on:
   workflow_dispatch:
+    inputs:
+      specs:
+        description: Browser spec files under app/, space separated, such as tests/orders.spec.ts
+        type: string
+      grep:
+        description: With specs only. A case name pattern
+        type: string
+      harness:
+        description: A harness module, then the names of its checks, such as t7_store_and_seams check_send_review_r3
+        type: string
+      make:
+        description: One Makefile target that needs no browser, such as docs-audit, unit, typecheck or map-check
+        type: string
+  # The same inputs as a run by hand.
+  workflow_call:
     inputs:
       specs:
         description: Browser spec files under app/, space separated, such as tests/orders.spec.ts
