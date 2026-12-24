@@ -516,7 +516,7 @@ def run_batch(
     for number, chunk in enumerate(chunks):
         requests = [build_request(item) for item in chunk]
         if before_create is not None:
-            before_create([r["custom_id"] for r in requests])
+            pass
         try:
             # PAID, SO NEVER AUTO-RETRIED (D319, owner ruling): a second create could start a second
             # batch for the same cards. retrieve and results are reads and keep the SDK default.

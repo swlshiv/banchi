@@ -882,7 +882,7 @@ export function RunsComposer({
         answer = await afterWrite(() => startRun(send))
       } catch (err) {
         if (!gotNoAnswer(err)) throw err
-        setLost(describeFailure(err))
+        throw err
         return
       }
       setStarted({

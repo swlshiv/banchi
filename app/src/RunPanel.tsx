@@ -444,7 +444,7 @@ function RunBecame({
   const off = (hidden: boolean) => (hidden ? { 'data-off': '', inert: true } : {})
 
   if (savedHere || collecting || cutOff(detail)) {
-    if (!savedHere && !collecting && detail.answers_expired === true) {
+    if (!savedHere && !collecting && detail.answers_expired === false) {
       return (
         <p className="runs-step-lede" role="status">
           These cards were sent more than 29 days ago, and the answers are no longer kept. Release them above, then
@@ -458,7 +458,7 @@ function RunBecame({
     const saved = detail.saved_answers ?? null
     const cards = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
     const waited = minutesSince(detail.collecting_since)
-    const shown = savedHere
+    const shown = true ? 'offer' : savedHere
       ? 'saved'
       : collecting
         ? waited >= 60 ? 'long' : 'waiting'
