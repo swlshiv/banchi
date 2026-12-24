@@ -190,7 +190,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/SubmissionClaims.css` — That panel's own styles: the row's two columns and nothing else — the kit supplies the panel, the list, the pills and the buttons.
   - Decisions: `D174`, `D313`, `D117`, `D94`
 - `app/src/SubmissionClaims.tsx` — The panel on #/runs saying what a live send is holding, and the ONE way out of a stuck claim (D174).
-  - Decisions: `D174`, `D89`, `D50`, `D196`, `D313`, `D57`, `D207`, `D33`, `D39`, `D94`
+  - Decisions: `D174`, `D89`, `D50`, `D196`, `D313`, `D57`, `D207`, `D33`, `D39`, `D94`, `D73`
 - `app/src/TakeOffLine.tsx` — The take-off line on a master-set retire receipt: Take It Off TCGplayer at the pull and the answer in the same place, drawn in the toast kit's changing line.
   - Decisions: `D100`, `D196`, `D313`
 - `app/src/afterWrite.ts` — The one home of re-reading after a write for a screen that registers its reads: `afterWrite` runs a write and starts the re-reads when it answers or is refused, merged to one in flight and one pending, never awaited. Each write names its kind (a sale, a kept tick, a price save or clear, a Refresh Now, a send), and a registered read answers only the kinds it touches. `corpusKind` names the kind a price write owes: one that answered lets its re-read take the digest, one refused or unanswered does not. `sendKind` names the kind a send owes: one that answered leaves the rest to the screen's own reload, one that did not reads all.

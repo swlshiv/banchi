@@ -2624,7 +2624,7 @@ def _phase(manifest: dict, live: bool) -> str:
     # as "not started".
     # A RESCUE RUN HOLDS ITS SOURCE'S ANSWERS AND NO ACTS OF ITS OWN: it is read, and waits for its match.
     if not (manifest.get("collected") or manifest.get("joined") or manifest.get(cmd_rescue.RESCUED_FROM)):
-        if manifest.get("batch_ids"):
+        if run_files.out_ids(manifest.get("batch_ids") or [], manifest):
             return "identify"
         return "failed" if _died_unsent(manifest) else "ready"
     if not manifest.get("joined"):
@@ -2648,7 +2648,7 @@ ANSWERS_KEPT_DAYS = 29
 
 
 def _died_unsent(manifest: dict) -> bool:
-    """For a run with no batch and no child: whether it ended having sent nothing. Its own process
+    """For a run with no batch out and no child: whether it ended having sent nothing. Its own process
     recorded why, or the app started it and no send began. An unconfirmed send is never this."""
     if manifest.get("unconfirmed"):
         return False
@@ -2658,9 +2658,10 @@ def _died_unsent(manifest: dict) -> bool:
 
 
 def _send_unsure(manifest: dict) -> bool:
-    """For a run with no batch and no child: a send began, and nothing recorded how it ended."""
+    """For a run with no batch out and no child: a send began, and nothing recorded how it ended."""
     return bool(
-        manifest.get("sent_games") and not manifest.get("batch_ids") and not manifest.get("collected")
+        manifest.get("sent_games") and not run_files.out_ids(manifest.get("batch_ids") or [], manifest)
+        and not manifest.get("collected")
         and not manifest.get("joined") and not manifest.get("failed_reason")
         and not manifest.get(cmd_rescue.RESCUED_FROM)
     )
@@ -2685,20 +2686,23 @@ def _collectable(manifest: dict, name: str) -> bool:
     the claim stands would end as it began, so none is offered until the claim is released."""
     if not _cut_off(manifest):
         return False
-    if _unbanked(manifest) or not manifest.get("unconfirmed"):
-        return True
+    return bool(_unbanked(manifest) or not manifest.get("unconfirmed") or not _holds_claim(name))
+
+
+def _holds_claim(name: str) -> bool:
+    """Whether a live claim names this run. A claim that will not read may still hold its cards."""
     try:
-        return not any(sub.run == name for sub in Store().read().submissions.live())
+        return any(sub.run == name for sub in Store().read().submissions.live())
     except files.UnreadableClaim:
-        return False  # a claim that will not read may still hold them
+        return True
 
 
 def _answers_expired(manifest: dict) -> bool:
-    try:
-        sent = datetime.fromisoformat(str(manifest.get("created_at")))
-        return datetime.now(timezone.utc) - sent > timedelta(days=ANSWERS_KEPT_DAYS)
-    except (TypeError, ValueError):
+    """Counted from the latest batch. A run that recorded no batch time counts from when it was made."""
+    sent = clock.parse(manifest.get("sent_at") or manifest.get("created_at"))
+    if sent is None:
         return False  # no time on record: unknown is not expired
+    return datetime.now(timezone.utc) - sent > timedelta(days=ANSWERS_KEPT_DAYS)
 
 
 def _unsent(manifest: dict) -> Optional[int]:
@@ -2789,6 +2793,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "joined": bool(manifest.get("joined")),
         # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
         "unconfirmed": unsure,
+        # Whether a claim of this run still holds cards: the screen says to release it only then.
+        "claim_held": bool(unsure and not manifest.get("collected")) and _holds_claim(directory.name),
         # Cards whose send got no reply and which are not held for it: the run may be billed for them.
         "may_be_billed": len(manifest.get("may_be_billed") or []),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { describeFailure, getSubmissions, releaseSubmission, type Failure, refusalToast } from './server'
 import type { SubmissionClaim } from './types'
 import { usePoll } from './usePoll'
-import { useRereadOnWrite } from './afterWrite'
+import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { Button, Notice, Pill } from './kit'
 import { toast } from './kit/toast'
 import { clockTime } from './dates'
@@ -82,6 +82,8 @@ export function SubmissionClaims() {
   /** The runs seen being collected, by run name: a Collect takes a new claim of its own, so a receipt
    *  that leaves says nothing. The run is collected once no claim of it is left. */
   const collectingRuns = useRef(new Map<string, SubmissionClaim>())
+  /** The receipts released here, for `take`: a release is read back at once, and that read keeps their rows. */
+  const releasedNow = useRef(new Set<string>())
 
   /** Whether a read has EVER landed, in a ref rather than derived from `claims`.
    *
@@ -93,8 +95,9 @@ export function SubmissionClaims() {
    *  the warning. */
   const everLoaded = useRef(false)
 
-  /* Every answer lands here, so a claim a Collect ended is seen to leave. */
-  const take = useCallback((next: readonly SubmissionClaim[]) => {
+  /* Every answer lands here, so a claim a Collect ended is seen to leave. `polled` is the poll's own answer:
+     it alone drops the row of a release pressed here. */
+  const take = useCallback((next: readonly SubmissionClaim[], polled: boolean) => {
     const seen = collectingRuns.current
     for (const claim of next) {
       if (claim.run === null) continue
@@ -113,14 +116,22 @@ export function SubmissionClaims() {
       ])
     }
     everLoaded.current = true
-    setClaims(next)
+    setClaims((shown) => {
+      if (polled || shown === null) return next
+      const rows = [...next]
+      shown.forEach((claim, at) => {
+        const gone = !next.some((other) => other.receipt === claim.receipt)
+        if (gone && releasedNow.current.has(claim.receipt)) rows.splice(at, 0, claim)
+      })
+      return rows
+    })
     setFailure(null)
   }, [])
 
   const read = useCallback(async () => {
     try {
       const answer = await getSubmissions()
-      take(answer.claims)
+      take(answer.claims, false)
     } catch (err) {
       /* A claims read that fails is NOT drawn as a page failure. The run list next to this
          says the server is unreachable once, and a second statement of it here would be the
@@ -132,7 +143,8 @@ export function SubmissionClaims() {
     }
   }, [take])
 
-  /* A Collect pressed on the run turns this row's holder live: read again after any write. */
+  /* A Collect pressed on the run turns this row's holder live, and a release here changes what the run
+     offers: read again after any write. */
   useRereadOnWrite(read)
 
   /* THE POLL STOPS WHEN NOTHING IS HELD, which is the ordinary state — `stopWhenNotLive`
@@ -142,7 +154,7 @@ export function SubmissionClaims() {
      and nobody needs, which is the same argument this poll always made for itself. */
   usePoll<{ claims: readonly SubmissionClaim[] }>({
     fn: getSubmissions,
-    onData: (answer) => take(answer.claims),
+    onData: (answer) => take(answer.claims, true),
     onError: (err) => {
       if (!everLoaded.current) setFailure(describeFailure(err))
     },
@@ -171,7 +183,12 @@ export function SubmissionClaims() {
     async (claim: SubmissionClaim) => {
       setReleasing(claim.receipt)
       try {
-        const answer = await releaseSubmission(claim.receipt)
+        /* EVERY SCREEN READS AGAIN (`afterWrite`, D73): the run this claim held offers its Collect now. */
+        const answer = await afterWrite(async () => {
+          const done = await releaseSubmission(claim.receipt)
+          releasedNow.current.add(claim.receipt)
+          return done
+        })
         /* `answer.claims` IS DELIBERATELY NOT ADOPTED HERE. It is the correct list and it is
            the list this row has left — adopting it is what moved the page 156px under the
            operator's finger. The row is marked instead, and the next poll takes the server's
@@ -195,14 +212,11 @@ export function SubmissionClaims() {
         )
       } catch (err) {
         toast({ ...refusalToast(err, 'That claim was not released') })
-        // A refused release leaves the list as it was, so re-read rather than guess: the most
-        // likely cause is a stale screen, and the list is what says so.
-        await read()
       } finally {
         setReleasing(null)
       }
     },
-    [read],
+    [],
   )
 
   if (failure !== null && claims === null) return null

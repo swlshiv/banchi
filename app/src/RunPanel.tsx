@@ -409,17 +409,20 @@ function costSaid(detail: RunDetail): string {
     : 'What this run recorded it cost, at the rates in force when it ran.'
 }
 
-/** A run whose batch was sent and whose answers are not saved. */
+/** A run whose batch was sent and whose answers are not saved: the server's phase says it (`_phase`). */
 function cutOff(detail: RunDetail): boolean {
-  return !detail.live && !detail.collected && !detail.joined && detail.phase === 'identify' && detail.batch_ids.length > 0
+  return detail.phase === 'identify'
 }
 
 const NO_REASON = 'The read stopped before anything was sent.'
 
-/* What to do about a send that got no reply. It does not say "May be billed": the step's own money
- * words say that at every width (`identifyCost`, `moneyLine`). */
-const UNSURE =
-  'The send was not confirmed. Check the Anthropic console for the batch. If it is not there, release these cards above and press Identify Again.'
+/* What to do about a send that got no reply, while the run's claim holds its cards and after its release.
+ * It does not say "May be billed": the step's own money words say that at every width (`identifyCost`,
+ * `moneyLine`). */
+const UNSURE_HELD =
+  'The send was not confirmed. Check the Anthropic console for the batch. If it is not there, release these cards above, then press Identify Again.'
+const UNSURE_FREE =
+  'The send was not confirmed. Check the Anthropic console for the batch. If it is not there, press Identify Again.'
 
 /* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
  * person shares one grid cell, so the block is as tall as its tallest state from the first paint and
@@ -508,11 +511,23 @@ function RunBecame({
   const failed = detail.phase === 'failed'
   if (!failed && !detail.live) {
     /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen. */
-    return detail.unconfirmed && !detail.collected ? (
-      <p className="runs-step-lede" role="status">
-        {UNSURE}
-      </p>
-    ) : null
+    if (!detail.unconfirmed || detail.collected) return null
+    const held = detail.claim_held === true
+    return (
+      <div className="runs-became-block">
+        <div className="runs-became" role="status">
+          <p className="runs-step-lede" {...off(!held)}>
+            {UNSURE_HELD}
+          </p>
+          <p className="runs-step-lede" {...off(held)}>
+            {UNSURE_FREE}
+          </p>
+        </div>
+        <Button icon="zap" disabled={held} onClick={onIdentify}>
+          Identify Again
+        </Button>
+      </div>
+    )
   }
   /* The raw text of what stopped the run sits behind the disclosure. A running run holds the place. */
   const why = failed ? detail.failed_reason : NO_REASON
@@ -1287,7 +1302,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {/* TRUE ONLY BEFORE A FILE IS MADE: a claim correction drops the SKU a join bound, never
                     the SKU of a copy that is out (`server/capture_server.py` `_unbind_join_match`). */}
                 {detail.phase === 'reconcile' || detail.phase === 'done' ? null : (
-                  <p className="runs-step-lede">Fixed a rarity or a finish on Inventory? Press Join again. It is free.</p>
+                  <p className="runs-step-lede">
+                    Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or
+                    one whose copy may be at TCGplayer, does not change.
+                  </p>
                 )}
                 {scopeInfo !== null && scopeSentence !== null ? (
                   <p className="run-scope-says">

@@ -4013,7 +4013,7 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
     if not set(changed) & set(JOIN_CLAIM_FIELDS):
         return
     listing = snapshot.inventory.listings.get(card.sku)
-    out = 0 if listing is None else listing.held + listing.live
+    out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
     others = [
         other for other in snapshot.inventory.cards.where(sku=card.sku)
         if master.is_on_hand(other) and master.position_key(other.box, other.index) != key

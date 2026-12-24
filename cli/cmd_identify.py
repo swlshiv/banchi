@@ -2108,7 +2108,7 @@ def _run(args, say) -> int:
             if prior.get("submitted") is None or item.key in prior["submitted"]
         }
         own = _same_cards(items, sent_before)
-    # Places a send got no reply for whose card has since got an answer: not held, and maybe billed.
+    # Places a send got no reply for that this run no longer holds, answered or released: each may be billed.
     settled_unsure: set = set()
     if resumed and unconfirmed:
         # A PLACE STOPS BEING UNCONFIRMED when the store has its answer, or when the operator released
@@ -2123,12 +2123,9 @@ def _run(args, say) -> int:
         released -= {key for sub in snapshot.submissions.live() if sub.run == name for key in sub.keys}
         settled_unsure = {
             key for key in unconfirmed
-            if key in own and own[key].cached and not {key, own[key].key} & released
+            if key in own and (own[key].cached or {key, own[key].key} & released)
         }
-        unconfirmed = {
-            key for key in unconfirmed
-            if key not in own or not (own[key].cached or {key, own[key].key} & released)
-        }
+        unconfirmed -= settled_unsure
     unsure_items = [own[key] for key in sorted(unconfirmed) if key in own]
     unsure = {id(item) for item in unsure_items}
     to_send = [item for item in to_send if id(item) not in unsure]
@@ -2289,6 +2286,9 @@ def _run(args, say) -> int:
     billed_before = set(run_dir.manifest.get("may_be_billed") or []) | settled_unsure
     if args.force_resubmit:
         billed_before |= set(prior.get("unconfirmed") or [])
+        # So is a batch that was taken and never saved: this send drops it, and it was paid for.
+        if set(runs.out_ids(prior.get("batch_ids") or [], prior)) - set(prior.get("banked") or []):
+            billed_before |= set(prior.get("sent_cards") or prior.get("submitted") or [])
     free_answers: Dict[int, batch.Outcome] = {}
     # Each card's place as the claim names it, taken before a resume renames it to the place it was sent as.
     claimed_as = {id(item): item.key for item in items}
@@ -2604,8 +2604,15 @@ def _run(args, say) -> int:
             # WHAT WAS NEVER SENT IS NOT BOUGHT HERE. It is left unread and its claim goes with the save.
             for item in rest:
                 item.stage = STAGE_OTHER
-            say(f"never sent      {len(rest)} card(s) of this run were never sent. They are waiting again, "
-                f"and a new press reads them.")
+            # A released card had a send with no reply: nothing shows that the service did not take it.
+            taken = {id(own[key]) for key in billed_before if key in own}
+            maybe = sum(1 for item in rest if id(item) in taken)
+            if maybe:
+                say(f"not confirmed   {maybe} card(s) of this run were sent with no reply, so they may be billed. "
+                    f"They are waiting again, and a new press reads them.")
+            if len(rest) > maybe:
+                say(f"never sent      {len(rest) - maybe} card(s) of this run were never sent. They are waiting "
+                    f"again, and a new press reads them.")
             rest = []
         saving = bool(answered_ids or read_free)
         if rest and not send(rest, read_free, saving):

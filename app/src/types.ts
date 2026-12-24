@@ -2967,6 +2967,8 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
+  /** Whether a claim of this run still holds cards after a send with no usable reply: it can be released. */
+  claim_held?: boolean
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
   created_at?: string | null

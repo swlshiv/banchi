@@ -427,6 +427,7 @@ def run(args, say) -> int:
             "batched",
             "failed_reason",
             "collect_started",
+            "sent_at",
             "pressed",
             "capture_dir",
             "exports",

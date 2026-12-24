@@ -420,7 +420,8 @@ class Run:
         ids = list(self.manifest.get("batch_ids") or [])
         if batch_id not in ids:
             ids.append(batch_id)
-        self.set(batch_ids=ids)
+        # WHEN THE LATEST BATCH WAS TAKEN: its answers are kept from then, however old the run is.
+        self.set(batch_ids=ids, sent_at=clock.now_iso())
 
     @property
     def batch_ids(self) -> List[str]:
