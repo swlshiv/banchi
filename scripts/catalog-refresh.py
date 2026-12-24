@@ -15,7 +15,8 @@ purpose — see the decision entry this step wrote.
 
 THIS TARGET WRITES, so it never gates a commit (D18) and runs only on the owner's word — it
 is a `make catalog-refresh`, never a step inside `make check`. It shallow-clones upstream into
-a throwaway directory, copies the two directories in, and records the upstream commit SHA in
+a throwaway directory beside the vendored one, copies the two directories and the upstream commit
+SHA into a new folder there, and renames that folder into place. The SHA is in
 `vendor/pokemon-tcg-data/SNAPSHOT.json` so a T1-shaped score (or, once built, a catalog-index
 score) is attributable to a catalog revision, exactly as D15 asks.
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -84,6 +86,21 @@ def diff_manifests(before, after):
     return added, removed, changed
 
 
+def put_in_place(new: Path, aside: Path) -> None:
+    """Rename the whole folder `new` onto `VENDOR_DIR`. The old one is moved to `aside` first,
+    because a rename cannot replace a folder that holds files, and is moved back if the new one
+    will not go in."""
+    had_old = VENDOR_DIR.exists()
+    if had_old:
+        os.replace(VENDOR_DIR, aside)
+    try:
+        os.replace(new, VENDOR_DIR)
+    except OSError:
+        if had_old:
+            os.replace(aside, VENDOR_DIR)
+        raise
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="clone and report the diff, write nothing")
@@ -91,7 +108,10 @@ def main(argv=None) -> int:
 
     before = snapshot_manifest(VENDOR_DIR) if VENDOR_DIR.exists() else {}
 
-    with tempfile.TemporaryDirectory(prefix="pokemon-tcg-data-") as tmp:
+    # BESIDE `VENDOR_DIR`, not in the system's temporary folder: the new catalog is renamed into
+    # place, and a rename works only on one volume.
+    VENDOR_DIR.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{VENDOR_DIR.name}-", dir=VENDOR_DIR.parent) as tmp:
         clone_dir = Path(tmp) / "clone"
         print(f"cloning {UPSTREAM_URL} (depth 1)...")
         sha = clone_upstream(clone_dir)
@@ -125,20 +145,8 @@ def main(argv=None) -> int:
             print("--dry-run: nothing written")
             return 0
 
-        if VENDOR_DIR.exists():
-            shutil.rmtree(VENDOR_DIR)
-        VENDOR_DIR.mkdir(parents=True)
-        for _src_rel, dst_rel in COPY_ITEMS:
-            src = staging / dst_rel
-            dst = VENDOR_DIR / dst_rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if src.is_dir():
-                shutil.copytree(src, dst)
-            else:
-                shutil.copy2(src, dst)
-
-        total_bytes = sum(p.stat().st_size for p in _iter_tracked_files(VENDOR_DIR))
-        file_count = sum(1 for _ in _iter_tracked_files(VENDOR_DIR))
+        total_bytes = sum(p.stat().st_size for p in _iter_tracked_files(staging))
+        file_count = sum(1 for _ in _iter_tracked_files(staging))
         snapshot = {
             "source": "https://github.com/PokemonTCG/pokemon-tcg-data",
             "commit": sha,
@@ -147,7 +155,8 @@ def main(argv=None) -> int:
             "total_bytes": total_bytes,
             "copied": [dst for _, dst in COPY_ITEMS],
         }
-        SNAPSHOT_FILE.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        (staging / SNAPSHOT_FILE.name).write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        put_in_place(staging, Path(tmp) / "old")
         print(f"wrote {SNAPSHOT_FILE} — {file_count} files, {total_bytes} bytes, commit {sha}")
 
     return 0

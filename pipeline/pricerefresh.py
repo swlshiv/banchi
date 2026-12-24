@@ -168,11 +168,13 @@ def step_ok_today(name: str) -> bool:
         datetime.fromtimestamp(step["at"], timezone.utc))
 
 
-def note_skip(message: str) -> None:
-    """Record that a refresh was skipped because another holds the lock. The next run that finishes
-    drops it (`run` keeps only the trends and steps notes)."""
+def note_skip(message: str, busy: bool = False) -> None:
+    """Record that a refresh was skipped. The next run that finishes drops it (`run` keeps only the
+    trends and steps notes). `busy` marks a skip because another refresh holds the lock: that one is
+    doing the work, so `#/pricing` does not draw it at rest. Any other skip is drawn until a run."""
+    skipped = {"at": int(time.time()), "message": message, **({"busy": True} if busy else {})}
     with _locked(status_path()):
-        _write(status_path(), {**(read_status() or {}), "skipped": {"at": int(time.time()), "message": message}})
+        _write(status_path(), {**(read_status() or {}), "skipped": skipped})
 
 
 def run(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:

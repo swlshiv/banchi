@@ -128,6 +128,14 @@ def main() -> int:
         kept = [r for r in payload.get("result") or [] if str(r.get("skuId")) in held]
         files[slug] = {"count": payload.get("count"), "result": kept}
 
+    skus = {sku: reading.product_id for sku, reading in sorted(readings.items()) if reading.series}
+    # THE READERS TAKE THE NEWEST FOLDER, so a run that read nothing must not make one.
+    if not skus:
+        raise SystemExit(
+            f"refusing: no price history was read ({len(refusals)} refused), so no folder was written. "
+            "Check the network and run it again."
+        )
+
     (out / "history").mkdir(parents=True)
     for slug, payload in files.items():
         (out / "history" / f"{slug}.json").write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
@@ -135,7 +143,7 @@ def main() -> int:
         "captured": args.date,
         "source": "infinite-api.tcgplayer.com price history, read with a browser User-Agent (D216)",
         "ranges": list(pricehistory.RANGES),
-        "skus": {sku: reading.product_id for sku, reading in sorted(readings.items()) if reading.series},
+        "skus": skus,
         "refused": dict(sorted(refusals.items())),
         "unplaced": sorted(
             str(e["sku"]) for e in json.loads(MANIFEST.read_text()) if e.get("sku") and str(e["sku"]) not in held

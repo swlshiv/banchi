@@ -7,7 +7,12 @@ strips for the rows still waiting (`docs/specs/stale-listings.md`, 7b). Each ste
 (`pipeline/pricerefresh.py`) that `#/pricing` shows, so a failed or partial run is on screen
 and never a silent stale state.
 
-On every start, whatever the refresh did, the same process saves TCGCSV's current Riftbound prices once per
+FIRST, THE CHECKOUT MUST BE ON MAIN, because this job writes the real store with the code the folder
+holds (D158). Off main it tries one sync (D176), leaves a note that `#/pricing` shows, and reads and
+writes nothing else, even when the sync moved the checkout: the code already loaded is the old
+branch's, so the next start runs main's. `BANCHI_SERVE_MAIN=off` runs it anyway.
+
+On every start on main, whatever the refresh did, the same process saves TCGCSV's current Riftbound prices once per
 source update (`pipeline.dailyprices`, D325): the refresh does not feed it, `--no-sweep` and
 `make price-refresh` run it too, and its own check skips an update already saved. Each pass is the `daily_prices`
 step of the note file, not ok when a group failed or the pass raised, and a line in this log. No screen shows it.
@@ -51,6 +56,8 @@ import launchagent  # scripts/launchagent.py, the shared installer
 
 LOCK_WAIT_S = 30 * 60  # how long the sweep waits for a server refresh to end before it skips tonight
 LOCK_POLL_S = 30
+#: What `#/pricing` says after a start that found the checkout off main.
+OFF_MAIN_SENTENCE = "The nightly price read was skipped because this Mac was not on main."
 REFRESH_STEPS = ("listings", "catalog", "join", "history")
 
 HERE = Path(__file__).resolve()
@@ -74,6 +81,8 @@ def run(sweep=True, now=False):
     sys.path.insert(0, str(ROOT))
     from pipeline import pricerefresh
 
+    if skipped_off_main(pricerefresh):
+        return 0
     stopped = refresh(pricerefresh, now)
     read_daily_prices(pricerefresh)
     if stopped is not None:
@@ -85,6 +94,21 @@ def run(sweep=True, now=False):
     return 0
 
 
+def skipped_off_main(pricerefresh):
+    """Whether this start is skipped because the primary checkout is off main. `scripts/serve.py`
+    `off_main` is the question the server asks. One sync is tried, and the start is skipped either way."""
+    import serve  # scripts/serve.py
+
+    branch = serve.off_main(ROOT)
+    if branch is None:
+        return False
+    for line in serve.primary_sync.sync(ROOT, confirm=True).lines:
+        log(line)
+    pricerefresh.note_skip(OFF_MAIN_SENTENCE)
+    log("skipped: this checkout was on %s, not main" % branch)
+    return True
+
+
 def refresh(pricerefresh, now):
     """The refresh, unless today's finished. `None` when the sweep may follow, else the job's exit code."""
     from server import pipeline_routes
@@ -94,7 +118,7 @@ def refresh(pricerefresh, now):
         return None
     answer = pipeline_routes.do_prices_refresh()
     if answer.get("running"):
-        pricerefresh.note_skip("Skipped: another refresh is running.")
+        pricerefresh.note_skip("Skipped: another refresh is running.", busy=True)
         log("skipped: another refresh is running")
         return 0
     for name, step in (pricerefresh.read_status() or {}).get("steps", {}).items():

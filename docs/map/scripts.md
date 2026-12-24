@@ -199,7 +199,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/price-postings-selftest.py` — Proves store/postings.py's `price_postings` table against a throwaway store, no network (D243).
   - Decisions: `D88`, `D189`, `D212`, `D219`, `D243`, `D247`
 - `scripts/price-refresh-daily.py` — The daily market read on the owner's Mac: one call to `do_prices_refresh` (the live listings, the catalog per game, a re-join of every open run, then the Trends preload), each step leaving a note `#/pricing` shows.
-  - Decisions: `D104`, `D189`, `D222`, `D224`, `D278`, `D295`, `D325`
+  - Decisions: `D104`, `D158`, `D176`, `D189`, `D222`, `D224`, `D278`, `D295`, `D325`
 - `scripts/pricearchive-selftest.py` — Proves store/pricearchive.py and pipeline/pricearchive.py against a throwaway store, no network (D219).
   - Decisions: `D234`, `D231`, `D35`, `D254`, `D224`, `D222`, `D219`, `D18`, `D21`, `D278`, `D247`
 - `scripts/pricehistory-cache-selftest.py` — Proves pipeline/pricehistory.py's two cache lifetimes against a fake clock and a counting fetcher, no network.
