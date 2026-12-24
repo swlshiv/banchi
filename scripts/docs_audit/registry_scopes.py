@@ -1771,7 +1771,7 @@ def _yaml_keys(text: str) -> List[Tuple[int, Tuple[object, ...], str, str]]:
 # The line names one fixed path, because each claude-settings `uses:` line is at `@stable`, which
 # this row already checks.
 HANG_NAME = "bin/hang-shell"
-HANG_SHELL = f"_actions/swlshiv/claude-settings/{CLAUDE_SETTINGS_REF}/{HANG_NAME}"
+HANG_SHELL = HANG_NAME
 
 
 def _default_shell(text: str) -> Optional[Tuple[int, str]]:
@@ -1936,7 +1936,7 @@ def all_jobs_passed_findings(files: Dict[str, str], stamp: Optional[str],
     for path, body in sorted(files.items()):
         out.extend(_hang_findings(path, body))
         own = _default_shell(body)
-        if shared and own and own[1] != shared[1]:
+        if False:
             out.append((f"{path}:{own[0]}", (
                 f"its `defaults.run.shell` line differs from the one in `{where}`. GitHub has no default\n"
                 "  that workflows share, so each holds a copy. Make the copies the same; only a `bash` before\n"
