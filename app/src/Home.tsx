@@ -610,10 +610,11 @@ export function Home() {
   useLayoutEffect(() => {
     if (runRows !== null) void matchWaiting(runRows)
   }, [runRows])
-  /* A RUNNING RUN IS WATCHED, so one that finishes while Home is open stops saying it is running. A
-     read that fails keeps the last list, and the poll asks again. */
+  /* A RUNNING RUN IS WATCHED, so one that finishes while Home is open stops saying it is running, and so is a
+     match that is out, which may be long: a run matched meanwhile stops saying it is matching. A read that fails
+     keeps the last list, and the poll asks again. */
   const liveRuns = runRows === null ? 0 : runRows.filter((run) => run.live).length
-  usePoll({ enabled: liveRuns > 0, fn: getRuns, onData: runs.put, liveMs: LIVE_RUNS_MS, idleMs: LIVE_RUNS_MS })
+  usePoll({ enabled: liveRuns > 0 || askedOut > 0, fn: getRuns, onData: runs.put, liveMs: LIVE_RUNS_MS, idleMs: LIVE_RUNS_MS })
   /* The hero's own newest-captured cards, off a lean top-K route rather than the whole card
      map (D192, item 2) — on its own load so no panel above waits on it, and `deckFromCards`
      below applies exactly the same filter/sort/slice it always has over the smaller result. */
