@@ -2,7 +2,7 @@
 // Governs: D213
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, expectSizedPhoto } from './shell'
 import { card, group } from './cardFixtures'
 
 /* THE NAME -> VARIANT CHOOSER, PROVEN ON THE OWNER'S OWN TWO COLLISIONS
@@ -157,6 +157,7 @@ test.describe('the name -> variant chooser draws real collisions distinctly', ()
     for (const thumb of await thumbs.all()) {
       await expect(thumb).toHaveAttribute('src', /[?&]crop=card(&|$)/)
       await expect(thumb).toHaveAttribute('loading', 'lazy')
+      await expectSizedPhoto(thumb, 'a box picture')
     }
   })
 
