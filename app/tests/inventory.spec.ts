@@ -2965,9 +2965,14 @@ for (const theme of ['light', 'dark'] as const) {
       expect(last!.width, 'Master set spans the whole row').toBeGreaterThan(first!.width * 1.5)
     })
 
-    for (const [answer, take] of [
-      ['sent', ACCEPTED],
-      ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }],
+    for (const [answer, take, says] of [
+      ['sent', ACCEPTED, 'TCGplayer accepted: 2 copies'],
+      ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }, 'TCGplayer did not take it'],
+      [
+        'lost',
+        { status: 409, body: { error: { code: 'prices_lost', message: 'prices.json is missing. The server says so.' } } },
+        'The file with your typed prices and held cards is missing, so nothing was saved and nothing was priced or sent.',
+      ],
     ] as const) {
       test(`the receipt's toast and its Undo keep still through offer, a held press, and ${answer}, at ${width} in ${theme}`, async ({
         page,
@@ -2999,9 +3004,8 @@ for (const theme of ['light', 'dark'] as const) {
         const busy = [await toast.boundingBox(), await toast.getByRole('button', { name: 'Undo' }).boundingBox()]
 
         release()
-        await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText(
-          answer === 'sent' ? 'TCGplayer accepted: 2 copies' : 'TCGplayer did not take it',
-        )
+        await expect(toast.locator('.bn-toast-line-state:not([data-off])')).toContainText(says)
+        if (answer === 'lost') await expect(toast.getByRole('button', { name: 'Try again' })).toBeVisible()
         await settleMotion(page)
         const answered = [await toast.boundingBox(), await toast.getByRole('button', { name: 'Undo' }).boundingBox()]
 
