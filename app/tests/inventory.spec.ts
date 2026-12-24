@@ -1885,27 +1885,33 @@ test('Undo stands in Mark sold\'s own frame, and the sale never moves the row', 
   const markSold = await box('.card-locations-sell')
   const before = await rowBox()
 
+  /* Listening is armed BEFORE the press, and each bill is heard from the moment it is inserted: a slow
+     runner can end the first bill before a listener added afterwards exists. THE BURST ENDS WITH ITS LAST BILL,
+     whatever the clock says: count each bill's own end and read the count at the moment the bills leave. Ending
+     on the FIRST bill's animationend, or on a child's bubbling up, removes them with most still in flight. */
+  await row.evaluate((el) => {
+    ;(window as unknown as { burst: Promise<number> }).burst = new Promise<number>((done) => {
+      let ends = 0
+      const heard = new Set<Element>()
+      const watch = new MutationObserver(() => {
+        el.querySelectorAll('.card-locations-bill').forEach((bill) => {
+          if (heard.has(bill)) return
+          heard.add(bill)
+          bill.addEventListener('animationend', () => (ends += 1))
+        })
+        if (heard.size > 0 && el.querySelector('.card-locations-bill') === null) {
+          watch.disconnect()
+          done(ends)
+        }
+      })
+      watch.observe(el, { childList: true, subtree: true })
+    })
+  })
   await row.getByRole('button', { name: /^Mark Sold/ }).click()
   sell('2/1')
   /* The burst is on screen: a bill never takes a pointer event, and nothing about the row moves. */
   await expect(row.locator('.card-locations-bill').first()).toBeAttached()
-  /* Listening starts the moment the bills exist. THE BURST ENDS WITH ITS LAST BILL, whatever the clock says: count each bill's own end and
-     read the count at the moment the bills leave. Ending on the FIRST bill's animationend, or on
-     a child's bubbling up, removes them with most of the bills still in flight. */
-  const ended = row.evaluate(
-    (el) =>
-      new Promise<number>((done) => {
-        let ends = 0
-        el.querySelectorAll('.card-locations-bill').forEach((bill) => bill.addEventListener('animationend', () => (ends += 1)))
-        const watch = new MutationObserver(() => {
-          if (el.querySelector('.card-locations-bill') === null) {
-            watch.disconnect()
-            done(ends)
-          }
-        })
-        watch.observe(el, { childList: true, subtree: true })
-      }),
-  )
+  const ended = page.evaluate(() => (window as unknown as { burst: Promise<number> }).burst)
   const pe = await row.locator('.card-locations-bill').evaluateAll((els) => els.map((el) => getComputedStyle(el).pointerEvents))
   expect(pe.length).toBeGreaterThan(1)
   expect(new Set(pe)).toEqual(new Set(['none']))
