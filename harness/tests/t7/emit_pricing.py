@@ -9,9 +9,11 @@ from __future__ import annotations
 import contextlib
 import json
 import http.server
+import itertools
 import os
 import shutil
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -37,6 +39,7 @@ from store import files, master
 # table module (`KIND_RUN`/`KIND_LIVE`), aliased for the same reason.
 from store import readings as store_readings
 from store.session import Store
+from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
     DUNSPARCE_REVERSE_SKU,
@@ -1522,7 +1525,7 @@ def check_readings_writer_after_live_export(checks: Checks) -> None:
     # fetches inside the same wall-clock second would collide on one filename and this test
     # would never see two sources to begin with.
     base = datetime.now(timezone.utc).replace(microsecond=0)
-    moments = iter([base, base + timedelta(seconds=2)])
+    moments = (base + timedelta(seconds=2 * n) for n in itertools.count())
 
     class _FakeDatetime:
         @staticmethod
@@ -1597,6 +1600,48 @@ def check_readings_writer_after_live_export(checks: Checks) -> None:
                     entries_after_second[DUNSPARCE_SKU].market, "2.00",
                     "and the surviving SKU's reading is the NEW file's own price",
                 )
+
+            # THE STORE'S WRITE COSTS THE SAME STATEMENTS AT ANY FILE SIZE. A statement a row held the
+            # write past a capture's wait. A new file re-dates every row, so the second fetch of each
+            # size writes them all.
+            def many(count: int) -> Tuple[List[str], str]:
+                made = [dict(by_sku[DUNSPARCE_SKU], **{tcgcsv.SKU_COLUMN: str(7_000_000 + n)}) for n in range(count)]
+                path = Path(tempfile.mkdtemp()) / "many-live.csv"
+                tcgcsv.write_csv(path, source.header, made)
+                stub["body"] = path.read_bytes()
+                return [row[tcgcsv.SKU_COLUMN] for row in made], pipeline_routes.do_live_export()["fetched"]
+
+            def dated(skus: List[str], name: str) -> Tuple[int, int]:
+                after = Store().read()
+                readings, facts = after.readings.entries, after.skus.entries
+                return (
+                    sum(1 for sku in skus if sku in readings and readings[sku].source == name),
+                    sum(1 for sku in skus if sku in facts and facts[sku].source == name),
+                )
+
+            statements = []
+            for count in (5, 60):
+                many(count)
+                with _Meter() as meter:
+                    skus, name = many(count)
+                statements.append(meter.counts["sql"])
+                checks.equal(dated(skus, name), (count, count), f"every row of the {count}-row file is re-dated, in both tables")
+            checks.equal(
+                statements[1], statements[0],
+                "a live fetch of 60 rows runs as many statements as one of 5: none is run once a row",
+            )
+
+            # AND A FILE LARGER THAN ONE STATEMENT'S VARIABLES IS STILL WRITTEN WHOLE.
+            real_connect = sqlite3.connect
+
+            def narrow(*args, **kwargs):
+                conn = real_connect(*args, **kwargs)
+                conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 40)
+                return conn
+
+            with mock.patch.object(sqlite3, "connect", narrow):
+                skus, name = many(60)
+            checks.equal(dated(skus, name), (60, 60), "with 40 variables a statement, all 60 rows are still written")
     finally:
         pipeline_routes.datetime = real_datetime
         portal.shutdown()
