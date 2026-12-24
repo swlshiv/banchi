@@ -4277,7 +4277,7 @@ export type OrdersFetched = {
   detailed: number
   remaining: number
   names: OrderName[]
-  /** The orders whose detail could not be read. */
+  /** The orders whose detail could not be read, and held orders that moved and an early end never asked. */
   unread?: UnreadOrder[]
 }
 

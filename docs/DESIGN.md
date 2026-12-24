@@ -399,7 +399,7 @@ button and never has to redraw one.**
 
 | Primitive | Use it for | Not for |
 |---|---|---|
-| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb | a link that navigates and writes nothing |
+| `Button` | anything that acts. `primary` is the one solid accent fill on a screen; `ghost` for a control beside content; `quiet` for a sunken control; `danger` for a destructive verb, `danger-solid` for a destructive or irreversible press (a dialog's confirm, a commit, or Forget This Export); `ok` for a confirming verb. `busy="labeled"` keeps the words of a press that runs long, with the ring where the icon was | a link that navigates and writes nothing |
 | `Chip` | choose one of a set, or filter a list. Pressed is ink-on-page, not accent | a button with a rounded corner |
 | `Pill` | a state, a count, a lane — something the row IS | anything pressable |
 | `Kbd` | the key that does this thing, owner-side only | the Fulfiller's screens, which are touch |

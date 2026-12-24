@@ -4380,6 +4380,10 @@ export async function ingestOrders(orders: readonly OrderIngestOrder[]): Promise
   })) as IngestResult
 }
 
+/** The most orders one `fetchOrders` call details: a copy of `server/order_transport.py` `MAX_ORDERS`, which no
+ *  reply carries. The screen names it where more are left than one call takes. */
+export const ORDER_FETCH_CAP = 100
+
 /**
  * Ask TCGplayer for this account's own orders, instead of pasting them (D69).
  *

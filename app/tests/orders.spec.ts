@@ -2972,7 +2972,9 @@ const BAD_ORDER = 'A2FFC195-0000BD-00BAD'
 const BAD_REASON = 'One line asks for no copies.'
 const UNREAD = [{ source: 'TCGplayer', number: BAD_ORDER, reason: BAD_REASON }]
 
-for (const from of ['the fetch of every status', 'the narrowed fetch', 'the ingest'] as const) {
+/* A fetch that ends early names every order it never asked, so a long list names three and counts the
+ * rest on one press. Four or fewer are all drawn: a fold of one would save no room. */
+for (const [from, many] of [['the fetch of every status', 100], ['the narrowed fetch', 4], ['the ingest', 1]] as const) {
   test(`an order that could not be read from ${from} is named on the receipt, with why`, async ({ page }) => {
     if (from === 'the narrowed fetch') await remember(page, ['Ready to Ship'])
     const good = {
@@ -2986,7 +2988,10 @@ for (const from of ['the fetch of every status', 'the narrowed fetch', 'the inge
     /* The ingest can only refuse an order it was sent: this one carries one SKU on two lines. */
     const twice = { ...good, number: BAD_ORDER, lines: [good.lines[0], good.lines[0]] }
     const sent = from === 'the ingest' ? [good, twice] : [good]
-    const reply = { orders: sent, matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : UNREAD }
+    const unread = Array.from({ length: many }, (_, at) =>
+      at === 0 ? UNREAD[0]! : { source: 'TCGplayer', number: `A2FFC195-${String(at).padStart(6, '0')}-00BAD`, reason: 'It was never asked for.' },
+    )
+    const reply = { orders: sent, matched: 2, skipped_known: 0, detailed: 2, remaining: 0, names: [], unread: from === 'the ingest' ? [] : unread }
     const wire = await open(page, { allStatuses: reply, fetched: reply })
     if (from === 'the ingest') {
       await page.route(/\/orders\/ingest$/, async (route) => {
@@ -3006,6 +3011,24 @@ for (const from of ['the fetch of every status', 'the narrowed fetch', 'the inge
     expect(wire.filter((one) => one.path.endsWith('/orders/ingest')), 'control: the good order is stored').toHaveLength(1)
     await expect(receipt, 'the order that could not be read is named').toContainText(BAD_ORDER)
     await expect(receipt, 'and why it could not').toContainText(BAD_REASON)
+
+    const box = receipt.locator('.orders-unread')
+    const numbers = box.locator('li .bn-mono')
+    const every = unread.map((one) => one.number)
+    if (many <= 4) {
+      await expect(numbers, 'a short list is drawn whole').toHaveText(every)
+      await expect(box.getByRole('button'), 'and nothing is left to show').toHaveCount(0)
+      return
+    }
+    await expect(numbers, 'a long list names the first three').toHaveText(every.slice(0, 3))
+    const more = box.getByRole('button', { name: `Show ${many - 3} More Orders` })
+    await expect(more, 'the rest are counted on one closed press').toHaveAttribute('aria-expanded', 'false')
+    await more.click()
+    await expect(numbers, 'the press shows every order, none dropped').toHaveText(every)
+    const fewer = box.getByRole('button', { name: 'Show Fewer' })
+    await expect(fewer, 'the press reads as open').toHaveAttribute('aria-expanded', 'true')
+    await fewer.click()
+    await expect(numbers, 'a second press folds the list again').toHaveText(every.slice(0, 3))
   })
 }
 
@@ -3064,6 +3087,233 @@ test('a rate limit with the next batch queued shows the cause and no remedy, and
  * reversal is cited and deliberate; the rest of the figure's argument is not.
  */
 
+
+/* -------------------------------------------- what a fetch says it read, and what is left ---- */
+
+const LAST_CHECK_KEY = 'banchi.orders.last-check'
+const EARLIER_CHECK = JSON.stringify({ at: 1700000000000, matched: 5, statuses: null })
+const NEW_ORDER = { source: 'TCGplayer', number: ORDER_NUMBER, placed_at: '2026-08-30', status: 'Ready to Ship', buyer: 'Ada Lovelace', lines: [{ sku: SKU, quantity: 1, name: 'Volcanion', unit_price: '11.88' }] }
+/* The orders a press asked and got no answer for, as `do_order_fetch` names them. */
+const UNANSWERED = ['B1', 'B2', 'B3'].map((tail) => ({
+  source: 'TCGplayer',
+  number: `A2FFC195-0000${tail}-00BAD`,
+  reason: 'TCGplayer did not answer for it.',
+  remedy: 'Fetch again later.',
+  held: false,
+}))
+
+/** A fetch's answer: the counts `do_order_fetch` sends beside the orders. */
+function fetchAnswer(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return { orders: [], matched: 5, skipped_known: 0, detailed: 0, remaining: 0, names: [], unread: [], ...over }
+}
+
+/** The fetch button in the Add Orders sheet, pressed, and the press waited out. */
+async function pressFetch(page: Page): Promise<void> {
+  await openStore(page)
+  const button = page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' })
+  await button.click()
+  await expect(page.locator('.orders-receipt'), 'control: the press answered').toBeVisible()
+  await expect(button, 'control: the press is over').toBeEnabled()
+}
+
+for (const narrowed of [false, true]) {
+  const how = narrowed ? 'with the statuses narrowed' : 'with every status'
+  for (const { what, answers, saved } of [
+    { what: 'no order could be read', answers: [fetchAnswer({ remaining: 5, unread: UNANSWERED })], saved: false },
+    { what: 'nothing was left to read', answers: [fetchAnswer()], saved: true },
+    {
+      what: 'one order was read and others were not',
+      answers: [fetchAnswer({ orders: [NEW_ORDER], detailed: 1, remaining: 4, unread: UNANSWERED }), fetchAnswer({ remaining: 4, unread: UNANSWERED })],
+      saved: true,
+    },
+  ]) {
+    test(`where ${what} ${how}, this device's last check is ${saved ? 'saved' : 'left as it was'}`, async ({ page }) => {
+      if (narrowed) await remember(page, ['Ready to Ship'])
+      await page.addInitScript(
+        /* eslint-disable-next-line no-restricted-syntax -- seeding the key under test, as `remember` does. */
+        ([key, value]) => window.localStorage.setItem(key, value),
+        [LAST_CHECK_KEY, EARLIER_CHECK] as [string, string],
+      )
+      await open(page, { allStatuses: (call: number) => answers[Math.min(call, answers.length - 1)], fetched: answers[0] })
+      await openStore(page)
+      const button = page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' })
+      await button.click()
+      await expect(page.locator('.orders-receipt'), 'control: the press answered').toBeVisible()
+      /* A read order with more left queues a batch a minute off: Stop ends the press. */
+      const stop = page.locator('.orders-receipt-continuing').getByRole('button', { name: 'Stop' })
+      if (!narrowed && answers.length > 1) await stop.click()
+      await expect(button, 'control: the press is over').toBeEnabled()
+
+      /* eslint-disable-next-line no-restricted-syntax -- reading the key under test. */
+      const held = await page.evaluate((key) => window.localStorage.getItem(key), LAST_CHECK_KEY)
+      if (saved) expect(held, 'this check is remembered').not.toBe(EARLIER_CHECK)
+      else expect(held, 'a check that read nothing is not remembered as a check').toBe(EARLIER_CHECK)
+    })
+  }
+}
+
+/* The two refusals an expired sign-in raises, word for word (`order_transport._check_status`). */
+const EXPIRED = [
+  {
+    how: 'sent to the sign-in page',
+    remedy: "press Use Chrome's Sign-in.",
+    message: "TCGplayer sent the request to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was read.",
+  },
+  {
+    how: 'refused as not authorised',
+    remedy: 'Sign in again and replace the saved session',
+    message:
+      "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read. Or sign in with Chrome and run ./banchi session in the app's folder. (traceId 00-4f1c)",
+  },
+]
+
+for (const { how, remedy, message } of EXPIRED) {
+  for (const later of [false, true]) {
+    const batch = later ? 'a later batch' : 'the first batch'
+    test(`a sign-in ${how} on ${batch} of a fetch says only what is true of the whole press`, async ({ page }) => {
+      const wire = await open(page, { allStatuses: fetchAnswer({ remaining: 2 }) })
+      let asked = 0
+      await answerWhen(page, wire, /\/orders\/fetch$/, () => ++asked > (later ? 1 : 0), { status: 400, code: 'order_session_expired', message })
+      await openStore(page)
+      await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+
+      const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: 'order_session_expired' }) })
+      const says = async (where: Locator, place: string) => {
+        await expect(where, `the refusal is ${place}`).toHaveCount(1)
+        await expect(where, `what to do about it stays ${place}`).toContainText(remedy)
+        if (later) {
+          await expect(where.locator('.bn-notice-title'), `the title ${place} does not deny the earlier batch`).toContainText('no more orders were read')
+          await expect(where, `no words ${place} deny the orders already read`).not.toContainText('Nothing was read')
+        } else {
+          await expect(where.locator('.bn-notice-title'), `control: nothing came before, ${place}`).toContainText('so no orders were read')
+          await expect(where, `control: on the first batch the server's sentence is true and stays ${place}`).toContainText('Nothing was read')
+        }
+      }
+      await says(page.locator('.orders-signin').locator(notice), 'in the Add Orders sheet')
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+      await says(notice, 'on the page')
+    })
+  }
+}
+
+for (const { press, later, range } of [
+  { press: 'Fetch two years', later: true, range: 'LastTwoYears' },
+  { press: 'Fetch two years', later: false, range: 'LastTwoYears' },
+  { press: 'Fetch from TCGplayer', later: true, range: undefined },
+]) {
+  const batch = later ? 'a later batch' : 'the first batch'
+  test(`after ${press} stopped on an expired sign-in at ${batch}, the sign-in notice fetches the same range`, async ({ page }) => {
+    const wire = await open(page, { allStatuses: (call: number) => fetchAnswer({ remaining: call === 0 ? 2 : 0 }) })
+    await page.route(/\/session\/save$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ state: 'saved', source: 'chrome', profile: null, checks: [], shadowed: false, saved_at: null, saved_days_ago: 0 }),
+      }),
+    )
+    let asked = 0
+    await answerWhen(page, wire, /\/orders\/fetch$/, () => ++asked === (later ? 2 : 1), { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+    await openStore(page)
+    await page.locator('.orders-paste').getByRole('button', { name: press }).click()
+    const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: 'order_session_expired' }) })
+    await expect(page.locator('.orders-signin').locator(notice), 'control: the press stopped on the sign-in').toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+    await notice.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
+
+    const calls = () => wire.filter((one) => one.path.endsWith('/orders/fetch'))
+    const before = calls().length
+    const saved = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-title', { hasText: 'Saved.' }) })
+    await saved.getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+    await expect.poll(() => calls().length, { message: "control: the notice's button fetches" }).toBeGreaterThan(before)
+    expect((calls()[before]!.body as { range?: string }).range, 'it asks the range the stopped press asked').toBe(range)
+  })
+}
+
+for (const remaining of [150, 40]) {
+  const more = remaining > 100
+  test(`with ${remaining} orders left on a narrowed press, the next-batch button ${more ? 'says how many it takes' : 'may take them all'}`, async ({ page }) => {
+    await remember(page, ['Ready to Ship'])
+    await open(page, { fetched: fetchAnswer({ orders: [NEW_ORDER], matched: remaining + 100, detailed: 97, remaining, unread: UNANSWERED }) })
+    await pressFetch(page)
+    const button = page.locator('.orders-receipt-more').getByRole('button')
+    await expect(button, 'control: a next batch is offered').toBeVisible()
+    if (more) {
+      await expect(button, 'one press takes a hundred at most, and it says so').toContainText('100')
+      await expect(button, 'it does not claim to take them all').not.toContainText(/the rest/i)
+    } else {
+      await expect(button, 'no figure above what is left').not.toContainText('100')
+    }
+  })
+}
+
+test('the status picker says a changed held order comes in while a status is ticked, and that nothing is fetched with none', async ({ page }) => {
+  await remember(page, ['Ready to Ship', 'Cancelled'])
+  const wire = await open(page)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  const head = page.locator('.orders-statuses-head')
+  await expect(head, 'control: the picker counted the window').toContainText('of 370')
+  await expect(head, 'the taking figure does not pass for the whole press').toContainText('comes in too, whatever is ticked')
+
+  const ticked = page.locator('.orders-statuses-list .orders-status input[type=checkbox]:checked')
+  await expect(ticked, 'control: two statuses are ticked').toHaveCount(2)
+  await ticked.first().uncheck()
+  await ticked.first().uncheck()
+  await expect(head, 'control: nothing is ticked').toContainText('Taking 0 of 370')
+  await expect(head, 'with nothing ticked no held order is claimed to come in').not.toContainText('comes in too')
+  await expect(head, 'it says what the press will do').toContainText(/nothing is fetched/i)
+
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  await expect(page.getByText('Nothing to fetch').first(), 'control: the press is answered').toBeVisible()
+  const sent = wire.filter((one) => one.path.endsWith('/orders/fetch') && (one.body as { preview?: boolean }).preview !== true)
+  expect(sent, 'and the press fetches nothing').toEqual([])
+})
+
+/** Whether `label` is drawn in ink on `button`: present, sized, and in a color that is not clear. */
+async function inked(button: Locator, label: string): Promise<boolean> {
+  return button.evaluate((el, words) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const host = node.parentElement
+      if (host === null || !(node.textContent ?? '').includes(words)) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const style = getComputedStyle(host)
+      const clear = style.color === 'transparent' || /(rgba\(.*,|\/)\s*0\)$/.test(style.color)
+      return range.getBoundingClientRect().width > 1 && style.visibility === 'visible' && style.opacity !== '0' && !clear
+    }
+    return false
+  }, label)
+}
+
+test('both fetch buttons keep their words while a fetch runs and while it waits for its next batch', async ({ page }) => {
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await open(page, { allStatuses: fetchAnswer({ orders: [NEW_ORDER], detailed: 1, remaining: 4, unread: UNANSWERED }) })
+  await page.route(/\/orders\/fetch$/, async (route) => {
+    await held
+    await route.fallback()
+  })
+  await openStore(page)
+  const words = ['Fetch from TCGplayer', 'Fetch two years']
+  const buttons = words.map((name) => page.locator('.orders-paste').getByRole('button', { name }))
+  const read = async () => {
+    await settleMotion(page)
+    return Promise.all(buttons.map((button, at) => inked(button, words[at]!)))
+  }
+  expect(await read(), 'control: both read at rest').toEqual([true, true])
+  await buttons[0]!.click()
+  await expect(buttons[1]!, 'control: the fetch is running').toBeDisabled()
+  expect(await read(), 'the words stay while the fetch runs').toEqual([true, true])
+  release()
+  await expect(page.locator('.orders-receipt-continuing'), 'control: the next batch is waiting').toBeVisible()
+  await expect(buttons[1]!).toBeDisabled()
+  expect(await read(), 'the words stay while the next batch waits').toEqual([true, true])
+})
 
 /* ------------------------------------------------------------------------------------- 12
  *
