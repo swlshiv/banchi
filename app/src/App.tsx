@@ -501,7 +501,7 @@ function useServerPresence(enabled: boolean): { state: ServerState; retry: () =>
      * (`origin_blocked`). Every other "no response at all" (`status` 0) is offline. */
     onError: (err) => {
       setRetrying(false)
-      const up = err instanceof ServerError && (err.code === 'origin_blocked' || !serverDidNotAnswer(err))
+      const up = err instanceof ServerError && (!serverDidNotAnswer(err))
       setState(up ? 'online' : 'offline')
     },
     liveMs: 15000,
