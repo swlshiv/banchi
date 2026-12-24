@@ -7014,11 +7014,17 @@ test('7b-17: a press asks for a refresh, and a running one shows its steps, the 
 })
 
 test('7b-17: a failed refresh says why, keeps the last good time, and Try again presses with force', async ({ page }) => {
-  const sentence = 'TCGplayer refused the catalog request.'
+  /* The longest sentence `_refresh_worker` writes, at the narrow desk: its instruction comes last. */
+  await setViewport(page, { width: 820, height: 900 })
+  const sentence =
+    'The store could not finish the refresh because the store reported a problem. Try again, and if it repeats, restart the app on the Mac.'
   const wire = await open(page, {
     refresh: refreshState('failed', { note: refreshNote(CATALOG_AT(), { ok: false, message: sentence }) }),
   })
   await expect(page.getByText(sentence)).toBeVisible()
+  await settleFonts(page)
+  const cut = await page.getByText(sentence).evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))
+  expect(cut, 'pixels of the failed refresh sentence cut off').toBeLessThanOrEqual(0)
   await expect(page.getByText(AS_OF)).toBeVisible()
   await page.getByRole('button', { name: /Try again/ }).click()
   await expect.poll(() => wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh').length).toBe(1)
