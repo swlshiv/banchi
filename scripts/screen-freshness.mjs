@@ -330,7 +330,8 @@ const RECORDED = {
     'getInventoryCopies', 'fetchOrderPicks', 'walkPlan', 'waitingCards',
   ],
   nonRequests: [
-    'describeFailure', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
+    // `screenLine` picks the words a screen draws for a refusal, off the failure it is handed.
+    'screenLine', 'describeFailure', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
     'onServerBoot', 'newCaptureId', 'runFileUrl', 'shippingFileUrl', 'markdownFileUrl',
     // D207: listener-shaped exactly like `onServerBoot` above — it registers a
     // callback and returns an unsubscribe function, and makes no request of its own.

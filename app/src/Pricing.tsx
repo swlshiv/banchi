@@ -32,6 +32,7 @@ import {
   getPricingCorpus,
   getPricingWorklist,
   gotNoAnswer,
+  screenLine,
   UNCONFIRMED_SAVE_CODE,
   noAnswerFailure,
   noAnswerToast,
@@ -101,7 +102,7 @@ import {
 import { forSale, soldSince } from './cardState'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
-import { absoluteDate, calendarDays, clockTime, relativeDate } from './dates'
+import { absoluteDate, calendarDays, clockTime, relativeDate, stampDay } from './dates'
 import { moneyField } from './money'
 import {
   Button,
@@ -690,7 +691,7 @@ function PickRuns({
   onClear: () => void
 }) {
   const order = [...runs].sort((a, b) => {
-    const day = (b.created_at ?? '').slice(0, 10).localeCompare((a.created_at ?? '').slice(0, 10))
+    const day = stampDay(b.created_at).localeCompare(stampDay(a.created_at))
     if (day !== 0) return day
     return (a.box ?? 0) - (b.box ?? 0) || a.run.localeCompare(b.run)
   })
@@ -3067,7 +3068,13 @@ export function Pricing() {
    *  to walk into the fields, only which SKUs came back — so this reads the corpus fresh and
    *  takes each restored SKU's answer off IT, the same "the response decides which rows come
    *  back" rule `withRestored` already follows for the toast's own path. */
+  const restoring = useRef(false)
+  const [restoreBusy, setRestoreBusy] = useState(false)
   const doRestoreClear = useCallback(async (clear: KeptClear) => {
+    /* One restore at a time: a second press would answer "Not undone" beside the first one's receipt. */
+    if (restoring.current) return
+    restoring.current = true
+    setRestoreBusy(true)
     try {
       /* THE PRICES ARE READ AGAIN WHATEVER THE RESTORE CAME TO (`afterWrite`, D73), and only an answered one takes the digest (D86). */
       const back = await afterWrite(
@@ -3099,8 +3106,11 @@ export function Pricing() {
       toast(
         gotNoAnswer(err)
           ? noAnswerToast(err, () => unconfirmedRestore(clear.count))
-          : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: trouble.message },
+          : { kind: 'refusal', tone: failureTone(trouble), title: 'Not undone', body: screenLine(trouble) },
       )
+    } finally {
+      restoring.current = false
+      setRestoreBusy(false)
     }
   }, [takeRevision])
 
@@ -3772,7 +3782,7 @@ export function Pricing() {
       : failure !== null ? (
           /* THE SERVER'S OWN SENTENCE NAMES THE CAUSE (UX-126), and the retry looks like every
              other retry. No claim about the runs is drawn under it. */
-          <Retry title={failure.message} code={failure.code} detail={failure.message} busy={loading} onRetry={reload} />
+          <Retry title={screenLine(failure)} code={failure.code} detail={failure.message} busy={loading} onRetry={reload} />
         ) : roster.length === 0 ? (
           <EmptyState
             icon="tag"
@@ -3862,7 +3872,7 @@ export function Pricing() {
                 the rest fold behind "and N more". */}
             {(allClears ? kept : kept.slice(0, 3)).map((clear) => (
               <span key={clear.id ?? clear.at} className="pricing-restore-clear-row">
-                <Button size="sm" variant="quiet" icon="undo" onClick={() => void doRestoreClear(clear)} words="word-only-control">
+                <Button size="sm" variant="quiet" icon="undo" disabled={restoreBusy} onClick={() => void doRestoreClear(clear)} words="word-only-control">
                   Restore {clear.count} cleared, {clockTime(clear.at * 1000)}
                 </Button>
               </span>

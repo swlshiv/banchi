@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
-import { CARD, armMotion, cardLanded, control, crossLens, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
+import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
 
 /* THE DISPENSER'S BROWSER HALF, in a real browser against the real capture screen. The unit tier
  * (`unit/dispenser.unit.ts`) holds the loop against tcg-dealer's recorded sequences; this file
@@ -342,6 +342,7 @@ test('R10: manual mode, a server halt with a held photo keeps its banner and Res
   const advice = page.locator('.capture-halt-text')
   await expect(advice).not.toContainText(/capture it again/i)
   await expect(advice).toContainText('Retry saving')
+  await expect(resume, 'with a photo held, Resume is not the main button').not.toHaveClass(/bn-btn-primary/)
   await resume.click()
   await captureButton(page).click({ force: true })
   await page.waitForTimeout(800) // keep: a wrongly sent POST gets time to land
@@ -350,6 +351,37 @@ test('R10: manual mode, a server halt with a held photo keeps its banner and Res
   await page.getByRole('button', { name: 'Retry saving' }).first().click()
   await expect.poll(wire.answered, { timeout: 8_000 }).toBe(2)
   await expect(unsaved(page)).toHaveCount(0)
+})
+
+/* A FULL DISK is named in words wherever the failed save is read: a restart frees no space. */
+const FULL_DISK = {
+  status: 507,
+  code: 'disk_full',
+  message: "The Mac's disk is full. Free some space, then check what was saved and try again.",
+}
+
+test('in Motion a full disk is named on the not-saved notice, which has no halt banner', async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, slowThenQuick, (n) => n <= 2, FULL_DISK)
+  await twoCards(page, wire)
+  await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
+  await expect(unsaved(page)).toContainText('Nothing after it was sent. The disk on the Mac is full. Free some space, then press Retry saving.')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+})
+
+test('in Manual a full disk is named on the halt banner, and the notice does not say it twice', async ({ page }) => {
+  await ready(page, true, true)
+  await slowCapture(page, 300, () => true, FULL_DISK)
+  await captureButton(page).click()
+  const halt = page.locator('.capture-halt')
+  await expect(halt).toContainText('Captures stopped — the disk on the Mac is full.')
+  await expect(halt).toContainText('Free some space, then press Retry saving.')
+  await expect(unsaved(page)).toContainText('Nothing after it was sent. Press Retry saving.')
+  await page.getByRole('button', { name: /^Resume captures/ }).click()
+  await expect(halt).toHaveCount(0)
+  await expect(unsaved(page), 'after Resume drops the banner, the notice still names the full disk').toContainText(
+    'The disk on the Mac is full. Free some space, then press Retry saving.',
+  )
 })
 
 test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {
@@ -674,7 +706,7 @@ test('a motion fire swallowed by a save still out leaves a warning that stays af
 /* ---- A held photo that Retry saving cannot send: a claim refusal comes back every time ---- */
 test('a held photo refused for its claim names the reload way out, in the halt and after Close', async ({ page }) => {
   await ready(page, true, true)
-  const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
+  const wire = await slowCapture(page, 100, () => true, failedSave('variant_invalid'))
   wire.hold() // S is pressed while this save is out, so S waits on a card that will be refused
   await captureButton(page).click()
   await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
@@ -711,7 +743,7 @@ test('a held photo refused for its claim names the reload way out, in the halt a
 
 test('two held photos that cannot be sent are both counted by the way out', async ({ page }) => {
   await ready(page, true)
-  const wire = await slowCapture(page, slowThenQuick, () => true, 'variant_invalid')
+  const wire = await slowCapture(page, slowThenQuick, () => true, failedSave('variant_invalid'))
   await twoCards(page, wire)
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
   await expect(unsaved(page)).toContainText('That drops both photos')
@@ -721,7 +753,7 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
 /* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over such a photo. */
 test('a camera stop over a photo that cannot be sent names no resume', async ({ page }) => {
   await ready(page, true)
-  const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
+  const wire = await slowCapture(page, 100, () => true, failedSave('variant_invalid'))
   wire.hold()
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
@@ -808,7 +840,7 @@ test('a frame that fails on a card pressed after S does not drop the S', async (
 test('a lost card ahead of the S, with one behind it: both lines put the lost card and the S first', async ({ page }) => {
   await ready(page, true)
   const writesMade = await countWrites(page)
-  const wire = await slowCapture(page, 100, (n) => n <= 2, 'section_gone') // the save and its one retry
+  const wire = await slowCapture(page, 100, (n) => n <= 2, failedSave('section_gone')) // the save and its one retry
   await sectionBetweenCards(page, wire)
   await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind the S' }).toBe(2)
   wire.release()

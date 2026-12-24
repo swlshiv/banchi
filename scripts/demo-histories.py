@@ -30,7 +30,6 @@ import argparse
 import json
 import re
 import sys
-from datetime import date
 from pathlib import Path
 from typing import Dict, List
 
@@ -88,8 +87,10 @@ def demo_rows() -> Dict[str, dict]:
 
 
 def main() -> int:
+    from store import clock
+
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--date", default=date.today().isoformat(), help="the directory name")
+    parser.add_argument("--date", default=clock.central_day(clock.now()).isoformat(), help="the directory name")
     args = parser.parse_args()
 
     import envfile

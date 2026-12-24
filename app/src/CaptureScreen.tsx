@@ -242,6 +242,11 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: 
     resume: 'Wait a moment, then resume. If it repeats, restart the app on the Mac.',
     stuck: null,
   },
+  disk_full: {
+    headline: 'Captures stopped — the disk on the Mac is full.',
+    resume: 'Free some space, then press Retry saving.',
+    stuck: null,
+  },
 }
 
 const haltCodeInfoOf = (code: string | null | undefined) =>
@@ -5309,12 +5314,17 @@ export function CaptureScreen() {
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
+  // This panel names a full disk itself wherever no banner does: with the dispenser, and after Resume.
+  const unsavedNext =
+    heldView[0]?.code === 'disk_full' && !(haltShown && halt?.code === 'disk_full')
+      ? 'The disk on the Mac is full. Free some space, then press Retry saving.'
+      : 'Press Retry saving.'
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
             {heldView.length === 1 ? null : `${heldView.length} photos were not saved in all. `}
             {stuckLine === null
-              ? 'Nothing after it was sent. Press Retry saving.'
+              ? `Nothing after it was sent. ${unsavedNext}`
               : haltShown && halt?.where === 'server' // that halt says the way out itself
                 ? 'Nothing after it was sent.'
                 : `Nothing after it was sent. ${stuckLine}`}
@@ -6006,7 +6016,14 @@ export function CaptureScreen() {
               ) : null}
             </div>
             {way === null ? (
-              <Button variant="primary" size="lg" icon="play" className="capture-resume" onClick={closeHalt}>
+              <Button
+                // With a photo held, Retry saving is the one way on.
+                variant={heldView.length > 0 ? 'default' : 'primary'}
+                size="lg"
+                icon="play"
+                className="capture-resume"
+                onClick={closeHalt}
+              >
                 Resume captures
               </Button>
             ) : (
