@@ -19,8 +19,7 @@ parsing, resolution or the ledger.
    behind it. A second line compares it with the period right before it. While the current period
    is unfinished, the comparison cuts both sides to the same number of elapsed days and says so in
    words. Where no earlier period exists (`all time`), it says that instead.
-2. **The month or week strip.** One row per period from the later of the window's start and the
-   first sale to today or the window's end, sold or not, with gross, order count and
+2. **The month or week strip.** One row per bucket that has a real sale, with gross, order count and
    a sparkline over the strip. A wide window buckets by month. A window of 60 days or fewer buckets
    by week. The range decides the grain and no control does. The bucket that holds today always
    draws, marked as partial, so a half-finished month is never read as a decline. Each row is a

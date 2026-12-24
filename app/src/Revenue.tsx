@@ -305,18 +305,16 @@ function bucketRangeOf(at: Date, granularity: Granularity): { readonly key: stri
   return { key: localDay(start), start, end, label: weekOf(start, end) }
 }
 
-/** EVERY PERIOD DRAWS, SOLD OR NOT, from `from` (the later of the window's start and the first
- *  sale, so All does not start in 1970) up to `to`, the window's elapsed end. A skipped empty week
- *  would stand its neighbors side by side. The CURRENT period draws too whenever the selection
- *  reaches `now` (`forceNow`, `null` for a closed custom range that ended before today), marked in
- *  progress. */
-function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null, from: Date | null, to: Date): Bucket[] {
+/** ONLY THE BUCKETS THAT HAVE A SALE, same as the screen this replaces always drew — a
+ *  historical month with nothing in it was never on the strip before this change and is not
+ *  now either (D284's own cost of drawing one, measured: `copy-budget.spec.ts`'s populated
+ *  fixture alone adds four empty rows across an otherwise one-sale window). The one bucket
+ *  forced onto the strip even when it is empty is the CURRENT one, and only when the
+ *  selection actually reaches `now` (`forceNow`, `null` for a closed custom range that ended
+ *  before today) — a month with no sale yet still has to be ON the strip to be marked in
+ *  progress rather than simply missing. */
+function buildBuckets(sales: readonly Sale[], granularity: Granularity, forceNow: Date | null): Bucket[] {
   const by = new Map<string, { start: Date; end: Date; label: string; gross: number; orders: Set<string> }>()
-  for (let at = from; at !== null && at < to; ) {
-    const { key, start, end, label } = bucketRangeOf(at, granularity)
-    by.set(key, { start, end, label, gross: 0, orders: new Set() })
-    at = end
-  }
   for (const sale of sales) {
     const { key, start, end, label } = bucketRangeOf(sale.at, granularity)
     const existing = by.get(key)
@@ -821,10 +819,10 @@ function SalesView() {
   const spanDays = (nominalEnd.getTime() - windowStart.getTime()) / 86_400_000
   const granularity: Granularity = spanDays <= GRANULARITY_THRESHOLD_DAYS ? 'week' : 'month'
 
-  const buckets = useMemo(() => {
-    const from = earliestSale === null ? null : new Date(Math.max(windowStart.getTime(), earliestSale.getTime()))
-    return buildBuckets(inPeriod, granularity, nowInScope ? now : null, from, elapsedEnd)
-  }, [inPeriod, granularity, nowInScope, now, earliestSale, windowStart, elapsedEnd])
+  const buckets = useMemo(
+    () => buildBuckets(inPeriod, granularity, nowInScope ? now : null),
+    [inPeriod, granularity, nowInScope, now],
+  )
 
   // THE PERIOD'S OWN CANCELED ORDERS. One with no date belongs to no period but All.
   const canceled = useMemo(
