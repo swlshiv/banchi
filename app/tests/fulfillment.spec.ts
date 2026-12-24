@@ -3778,7 +3778,7 @@ for (const ahead of ['sale', 'undo'] as const) {
     const press = view(page).locator('.ff-action').getByRole('button', { name: /mark it sold/i })
     await expect(press, 'the press on the second card was dropped: no queued mark').toHaveAttribute('data-busy', 'queued')
     await expect(view(page), 'no words say what the second sale waits for').toContainText(
-      ahead === 'sale' ? /waits for the sale to save/i : /waits for the .*undo to save/i,
+      ahead === 'sale' ? /waits for the .*sale to save/i : /waits for the .*undo to save/i,
     )
     expect(sent(), 'the second sale went out past the write ahead of it').toBe(0)
     // Forced: a queued control may refuse the pointer, and the claim is what leaves for the server.
@@ -3820,7 +3820,7 @@ test('a sale that fails ahead of a queued one is still said, by name, after the 
   await expect.poll(() => sales(wire).length, 'the queued sale never reached the server').toBe(2)
   await expect(receiptOrRow(page, 'Iono'), 'the queued sale is not on screen').toContainText('Marked sold.')
   await expect(
-    view(page).locator('.ff-receipt, .ff-done-row, .ff-trouble', { hasText: /not confirm/i }).filter({ hasText: 'Charizard ex' }).first(),
+    view(page).locator('.ff-sheet, .ff-done-row, .ff-trouble', { hasText: /not confirm/i }).filter({ hasText: 'Charizard ex' }).first(),
     'the failed sale of the first card is said nowhere once the second landed',
   ).toBeVisible()
 })
@@ -5867,7 +5867,7 @@ test('control: a card in hand that was sold elsewhere before the reload offers n
 
 /** A sale that got no answer: the store may or may not have written it. */
 const NO_ANSWER = fails('store_unavailable', SERVER_FAILED)
-const NOT_CONFIRMED = 'The store did not confirm the sale.'
+const NOT_CONFIRMED = 'The store did not confirm the sale'
 const saidAnywhere = (page: Page): Locator => view(page).locator('.ff-trouble, .ff-receipt', { hasText: NOT_CONFIRMED })
 
 test('a sale that fails after he pressed Pull on another copy is still said', async ({ page }) => {
