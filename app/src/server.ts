@@ -4423,11 +4423,14 @@ export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPic
  * WRITE-SHAPED BUT WRITES NOTHING, no lock, one snapshot — `fetchOrderPicks`'s own reason.
  */
 export async function walkPlan(keys: readonly string[], cost?: string): Promise<WalkPlan> {
-  return (await request('/orders/walk-plan', {
+  const plan = (await request('/orders/walk-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
   })) as WalkPlan
+  /* A take lists every copy on hand, so one may stand in a box whose place will not render (`unreadPlace`). */
+  for (const stop of plan.stops ?? []) for (const take of stop.takes) for (const copy of take.copies) copy.place ??= unreadPlace(copy.key)
+  return plan
 }
 
 /**
