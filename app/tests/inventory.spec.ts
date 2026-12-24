@@ -1,6 +1,6 @@
 // Protects: Every Inventory capability (walk, search, copies, box operations, claims, sold) is reachable from a screen and sends the right request.
 // Governs: D10
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry, ResolvedOrder } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest } from './shell'
@@ -173,7 +173,7 @@ function card(input: {
   /* A DEPARTED CARD IS IN NO SLOT (D58), and the fixture has to say so or it is asserting
      against a shape the server cannot produce: the number it used to hold belongs to the card
      that closed up behind it. `join.departed_label` is the one composer of this string. */
-  const gone = input.state === 'sold' || input.state === 'retired'
+  const gone = input.state === 'sold' || input.state === 'retired' || input.state === 'moved'
   const place = gone
     ? {
         located: true,
@@ -1344,6 +1344,31 @@ function censusValue(page: Page, label: string) {
    it asserts the banner is absent and that no route boundary is showing its crash page. */
 sealEveryTest()
 
+/** The reads the screen fires with no shelf resolved, over a `GET /boxes` the case answers itself. */
+async function openBare(page: Page, boxes: (route: Route) => Promise<void>) {
+  await page.route(/\/graveyard(\?.*)?$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ departed: [] }) }),
+  )
+  await page.route(/\/boxes(\?.*)?$/, boxes)
+  await page.route(/\/queues$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ review: [], parked: [] }),
+    }),
+  )
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ summary: 'no orders', orders: [], resolution: { orders: [], counts: {} } }),
+    }),
+  )
+  await page.goto(VIEW_ROUTE)
+  await settleFonts(page)
+  await expect(page.locator(VIEW)).toBeVisible()
+}
+
 /* THE ZERO-BOX STORE NEVER LEAVES "Reading the inventory…" (D192, this item). `shelf` is set
  * only by the effect that runs once `shelves.length > 0`; a store with no boxes at all makes
  * `shelves` empty forever, so that effect returns on its first line, `shelf` stays `null`, the
@@ -1359,30 +1384,9 @@ sealEveryTest()
  * screen fires with no shelf resolved — `/boxes`, `/queues`, `/orders`, `/graveyard` — and nothing else,
  * so an unstubbed read the fix accidentally starts would fail loudly through `sealCapture`. */
 test('a zero-box store renders "No boxes yet" instead of loading forever', async ({ page }) => {
-  await page.route(/\/graveyard(\?.*)?$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ departed: [] }) }),
-  )
-  await page.route(/\/boxes$/, (route) =>
+  await openBare(page, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }),
   )
-  await page.route(/\/queues$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ review: [], parked: [] }),
-    }),
-  )
-  await page.route(/\/orders$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ summary: 'no orders', orders: [], resolution: { orders: [], counts: {} } }),
-    }),
-  )
-
-  await page.goto(VIEW_ROUTE)
-  await settleFonts(page)
-  await expect(page.locator(VIEW)).toBeVisible()
 
   await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible({
     timeout: 4000,
@@ -1397,6 +1401,35 @@ test('a zero-box store renders "No boxes yet" instead of loading forever', async
   /* The loading skeleton is gone too — a stray `.browse-body-loading` here would mean the new
      branch is drawn ALONGSIDE the old one rather than instead of it. */
   await expect(page.locator('.browse-body-loading')).toHaveCount(0)
+})
+
+test('a failed first read of the boxes says so with Try again, and never says there are no boxes', async ({ page }) => {
+  /* A flag and not "the first call": a read can run twice on mount. */
+  let down = true
+  let reads = 0
+  await openBare(page, (route) => {
+    reads += 1
+    return route.fulfill(
+      down
+        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+        : { status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) },
+    )
+  })
+  /* Either end state, so the checks below never pass on a screen still loading. */
+  await expect(page.locator('.bn-empty-title, .bn-notice').first()).toBeVisible()
+
+  await expect(page.getByText('No boxes yet'), 'a failed read says there are no boxes').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Capture a card' }), 'a failed read offers the empty-store button').toHaveCount(0)
+  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+  await expect(notice, 'no failure notice with Try Again').toHaveCount(1)
+  await expect(notice).toContainText(/box/i)
+
+  down = false
+  const before = reads
+  await notice.getByRole('button', { name: /^try again$/i }).click()
+  await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
+  await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible()
+  await expect(notice).toHaveCount(0)
 })
 
 /* THE ORDINARY CASE, GUARDED BESIDE IT. `BOXES` (the fixture every other test in this file
@@ -5806,8 +5839,30 @@ test('D271 — a search that finds nothing offers the near name, and pressing it
   await expect(page.getByText(/^Nothing matches/)).toHaveCount(0)
 })
 
-test('UX-244 — one copy moves to another box from its own row, and the receipt names the section (D300)', async ({ page }) => {
-  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+/* A CARD THE PIPELINE HAS NOT READ has no search answer, so its page builds the copy itself. That copy
+   must carry the `cid` as well: the server refuses a move that names no card (D172). */
+const UNREAD: Cards = {
+  ...CARDS,
+  '2/2': card({ index: 2, state: 'captured', name: null, sku: null, section: 1, sectionStart: 1, sectionEnd: 3, cid: 'unread-cid' }),
+}
+
+for (const move244 of [
+  {
+    title: 'UX-244 — one copy moves to another box from its own row, and the receipt names the section (D300)',
+    store: ACROSS,
+    route: '/#/inventory?box=2',
+    path: '/inventory/2/1/move',
+    body: { to_box: 7, section: '1' },
+  },
+  {
+    title: 'UX-244 — an unread card moves from its card page, and the request carries its cid (D172)',
+    store: { cards: UNREAD, search: (query: string) => searchAnswer(query, UNREAD) },
+    route: '/#/inventory?box=2&card=unread-cid',
+    path: '/inventory/2/2/move',
+    body: { to_box: 7, section: '1', cid: 'unread-cid' },
+  },
+]) test(move244.title, async ({ page }) => {
+  await open(page, TWO_BOXES, move244.store, () => PRICING, SALE, { route: move244.route })
   const sent: { path: string; body: unknown }[] = []
   await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
     const url = new URL(route.request().url())
@@ -5851,8 +5906,8 @@ test('UX-244 — one copy moves to another box from its own row, and the receipt
 
   await expect(page.locator('.bn-toast')).toContainText('ME01 spares, Section 1')
   expect(sent).toHaveLength(1)
-  expect(sent[0]?.path).toBe('/inventory/2/1/move')
-  expect(sent[0]?.body).toMatchObject({ to_box: 7, section: '1' })
+  expect(sent[0]?.path).toBe(move244.path)
+  expect(sent[0]?.body).toMatchObject(move244.body)
 })
 
 test('UX-244 — a stale section on Move re-opens the pick with one plain sentence (D300)', async ({
@@ -6011,94 +6066,571 @@ test('UN-14 — a move gets an undo, the same fast path a sale gets, and it neve
   expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
 })
 
-test('UN-14 — a move built on is refused, and "Move back" is an ordinary move in the other direction', async ({
-  page,
-}) => {
-  /* `server.ts:moveCard`'s own doc comment: once either box has changed again since a move,
-   * `undoMove` refuses `move_built_on`, and the fix is an ORDINARY `moveCard` again, aimed at
-   * the transplant's CURRENT position, back to the box the receipt started from. No second
-   * route — unlike UN-7's `saleStillHere`, this reuses the same write the first move made. */
-  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
-  const sent: { path: string; body: unknown }[] = []
-  await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
-    const url = new URL(route.request().url())
-    const body = route.request().postDataJSON() as { undo?: boolean; to_box?: number } | null
-    sent.push({ path: url.pathname, body })
-    if (body?.undo === true) {
-      await route.fulfill({
-        status: 409,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          error: {
-            code: 'move_built_on',
-            message: 'This move can no longer be undone. Move the card back instead.',
+/** `TWO_BOXES` with what a move aimed back into box 2 needs: a layout token and divider keys. A key
+ *  differs from its section's number and from its first card's place. */
+function aimedBoxes(token: string, second: { start: number; end: number; count: number }) {
+  return {
+    boxes: TWO_BOXES.boxes.map((record) =>
+      record.box !== 2
+        ? record
+        : {
+            ...record,
+            sections: [1, 6],
+            layout_token: token,
+            sections_detail: [
+              { section: 1, start: 1, end: second.start - 1, count: second.start - 1, div: '1' },
+              { section: 2, ...second, div: '6' },
+            ],
           },
-        }),
-      })
-      return
-    }
-    if (url.pathname === '/inventory/7/41/move') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          moved: '7/41',
-          to: '2/9',
-          box: 7,
-          index: 41,
-          new_box: 2,
-          new_index: 9,
-          /* FINDING #5 (the Opus review round): the remedy lands at a FRESH index, never the
-             tombstoned one — `2/9` here, not `2/1` where the receipt's own `place` still
-             points. The toast must read this label, not the stale one. */
-          card: { capture_id: 'cap-14', label: 'ME01 commons, Section 4, Card 9' },
-        }),
-      })
-      return
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        moved: '2/1',
-        to: '7/41',
-        box: 2,
-        index: 1,
-        new_box: 7,
-        new_index: 41,
-        card: { capture_id: 'cap-14' },
-      }),
-    })
-  })
-  const row = page.locator('.card-locations-row.is-current')
-  await row.getByRole('button', { name: 'Move', exact: true }).click()
+    ),
+  }
+}
+const AIMED = aimedBoxes('tok-2-a', { start: 4, end: 5, count: 2 })
+
+/** Moves the card the walk stands on into `ME01 spares`, through the dialog. */
+async function moveToSpares(page: Page) {
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: 'Move', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: /^Move/ })
   await expect(dialog).toBeVisible()
   await dialog.locator('.bn-pick').click()
   await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
-  /* D300, no auto default: the section is the caller's own pick, never
-   * omitted, so Move stays disabled until this box's one section is checked too. This test
-   * predates that ruling and only ever picked the box. */
   await dialog.locator('.bn-section-pick-item').click()
   await dialog.getByRole('button', { name: 'Move', exact: true }).click()
+}
 
+/** `ACROSS` with its own copy of the cards, so a write can change what the next read answers, and boxes that
+ *  `respace` re-draws under a new token. The re-space puts card 2/6's old place in section 1. */
+async function openAimed(page: Page) {
+  const cards: Cards = { ...ELSEWHERE }
+  let changed = false
+  await open(
+    page,
+    () => (changed ? aimedBoxes('tok-2-b', { start: 6, end: 7, count: 2 }) : AIMED),
+    { cards, search: (query) => searchAnswer(query, cards) },
+    () => PRICING,
+    SALE,
+    { route: '/#/inventory?box=2' },
+  )
+  const respace = () => {
+    changed = true
+    cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 1, sectionStart: 1, sectionEnd: 5 })
+  }
+  return { cards, respace }
+}
+
+/** One record of the card these cases move, wherever it is. */
+function inteleon(where: Omit<Parameters<typeof card>[0], 'name' | 'sku' | 'state'> & { state?: 'identified' | 'moved' }) {
+  return card({ state: 'identified', ...where, name: 'Inteleon', sku: '8937373' })
+}
+const IN_SPARES = { index: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41, section: 1, sectionStart: 1, sectionEnd: 41 }
+
+/** Card 2/6 (box 2, section 2) moves to box 7, and the move's own undo is refused `move_built_on`. The
+ *  move back is answered in `do_move_card`'s own order: the section, the token, then whether the pair
+ *  still names a section. `takes` is the one pair the server still knows and the record the card lands as,
+ *  or null for none. */
+async function builtOnMoves(page: Page, cards: Cards, takes: { token: string; section: string; back: ReturnType<typeof card> } | null) {
+  const sent: { path: string; body: Record<string, unknown> }[] = []
+  await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
+    const url = new URL(route.request().url())
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    sent.push({ path: url.pathname, body })
+    const answer = (status: number, json: unknown) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(json) })
+    const refuse = (status: number, code: string, message: string) => answer(status, { error: { code, message } })
+    if (body.undo === true) return refuse(409, 'move_built_on', 'This move can no longer be undone. Move the card back instead.')
+    if (url.pathname !== '/inventory/7/41/move') {
+      cards['2/6'] = inteleon({ index: 6, state: 'moved', at: 4, section: 2, sectionStart: 4, sectionEnd: 5 })
+      cards['7/41'] = inteleon(IN_SPARES)
+      return answer(200, { moved: '2/6', to: '7/41', box: 2, index: 6, new_box: 7, new_index: 41, card: { capture_id: 'cap-6', cid: takes?.back.cid } })
+    }
+    if (body.section === undefined) {
+      return refuse(400, 'section_required', 'Choose the section of the box the card goes into. A move has no default place. Send `section`, a section\'s `div` from GET /boxes.')
+    }
+    if (body.layout_token === undefined) return refuse(400, 'layout_token_required', 'Send `layout_token` from GET /boxes beside the section it names.')
+    if (takes === null || body.layout_token !== takes.token || body.section !== takes.section) {
+      return refuse(409, 'section_gone', 'The sections of ME01 commons changed after the screen read them. Read the box again and choose a section.')
+    }
+    /* A fresh index, never the tombstoned one: the toast reads this label. */
+    cards['7/41'] = inteleon({ ...IN_SPARES, state: 'moved' })
+    cards['2/9'] = takes.back
+    return answer(200, { moved: '7/41', to: '2/9', box: 7, index: 41, new_box: 2, new_index: 9, card: { capture_id: 'cap-6', label: takes.back.label } })
+  })
+  return sent
+}
+
+/** Walks to card 2/6, the first of section 2, and moves it. */
+async function moveFromSectionTwo(page: Page) {
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Inteleon' }).click()
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity')).toHaveAttribute('aria-label', 'Box 2, Section 2, Card 1')
+  await moveToSpares(page)
   const toast = page.locator('.bn-toast', { hasText: 'Moved to ME01 spares' })
-  const undo = toast.getByRole('button', { name: 'Undo' })
-  await expect(undo).toBeVisible()
-  await undo.click()
+  await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible()
+  return toast
+}
 
-  /* THE REMEDY, NEVER A SECOND ROUTE: the same POST, aimed at where the card reads now
-     (box 7, index 41), back to box 2 — the receipt's own origin. */
-  const backToast = page.locator('.bn-toast', { hasText: 'Move undone' })
-  await expect(backToast).toBeVisible()
-  /* FINDING #5: the toast names where the remedy actually put it — the fresh index the
-     server's own answer carries — never the receipt's stale pre-move place. */
-  await expect(backToast).toContainText('ME01 commons, Section 4, Card 9')
-  expect(sent).toHaveLength(3)
-  expect(sent[1]?.path).toBe('/inventory/2/1/move')
+test('UN-14 — a move built on is moved back into the section the card came from', async ({ page }) => {
+  /* `server.ts:moveCard`'s own doc comment: once either box has changed again since a move,
+   * `undoMove` refuses `move_built_on`, and the fix is an ORDINARY `moveCard` again, aimed at
+   * the transplant's CURRENT position, back to the box the receipt started from. The server takes
+   * no move without a section and its layout token. */
+  const { cards } = await openAimed(page)
+  const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
+  const sent = await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
+  const toast = await moveFromSectionTwo(page)
+  await toast.getByRole('button', { name: 'Undo' }).click()
+
+  await expect.poll(() => sent.length, { message: 'no move back went out' }).toBeGreaterThanOrEqual(3)
+  expect(sent[1]?.path).toBe('/inventory/2/6/move')
   expect(sent[1]?.body).toEqual({ cid: NO_CID, undo: true })
   expect(sent[2]?.path).toBe('/inventory/7/41/move')
-  expect(sent[2]?.body).toMatchObject({ to_box: 2 })
+  expect(sent[2]?.body, 'the move back does not name the section the card came from').toMatchObject({ to_box: 2, section: '6', layout_token: 'tok-2-a' })
+  const backToast = page.locator('.bn-toast', { hasText: 'Move undone' })
+  await expect(backToast).toBeVisible()
+  /* FINDING #5: the toast names where the remedy actually put it, never the receipt's stale place. */
+  await expect(backToast).toContainText('Section 2, Card 3')
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity'), 'the walk did not follow the card back').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
+  expect(sent).toHaveLength(3)
+})
+
+test('UN-14 — a move back whose section is gone names the section that holds the old place now', async ({ page }) => {
+  const { cards, respace } = await openAimed(page)
+  const back = inteleon({ index: 9, at: 4, section: 1, sectionStart: 1, sectionEnd: 5 })
+  const sent = await builtOnMoves(page, cards, { token: 'tok-2-b', section: '1', back })
+  const toast = await moveFromSectionTwo(page)
+  respace()
+  await toast.getByRole('button', { name: 'Undo' }).click()
+
+  await expect.poll(() => sent.length, { message: 'no second aim went out' }).toBeGreaterThanOrEqual(4)
+  expect(sent[2]?.body, 'the first aim is not the section the card came from').toMatchObject({ to_box: 2, section: '6', layout_token: 'tok-2-a' })
+  expect(sent[3]?.path).toBe('/inventory/7/41/move')
+  expect(sent[3]?.body, 'the second aim does not name the section of the old place').toMatchObject({ to_box: 2, section: '1', layout_token: 'tok-2-b' })
+  await expect(page.locator('.bn-toast', { hasText: 'Move undone' })).toContainText('Section 1, Card 4')
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity'), 'the walk did not follow the card back').toHaveAttribute('aria-label', 'Box 2, Section 1, Card 4')
+  expect(sent).toHaveLength(4)
+})
+
+test('UN-14 — a move back the server cannot place says the card stays, to use Move, and drops the Undo', async ({ page }) => {
+  /* After the move, box 2 is re-spaced: the old place (the fourth card) is in section 1 now, and
+   * the key `6` names a later section. */
+  const { cards, respace } = await openAimed(page)
+  const sent = await builtOnMoves(page, cards, null)
+  const toast = await moveFromSectionTwo(page)
+  respace()
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => sent.filter((s) => s.body.layout_token === 'tok-2-b').length, { message: 'no aim went out under the new token' }).toBeGreaterThan(0)
+
+  const stays = /stays|still (in|at)|where it is|did not move|has not moved|was not moved/i
+  const choose = /choose (a|the) section/i
+  const told = page.locator('.bn-toast, .bn-notice')
+  await expect(told.filter({ hasText: new RegExp(`${stays.source}|${choose.source}`, 'i') }).first()).toBeVisible()
+  await expect(page.getByText(choose).filter({ visible: true }), 'the Undo asks for a section it cannot give').toHaveCount(0)
+  await expect(told.filter({ hasText: stays }).filter({ hasText: /\bMove\b/ }), 'nothing says the card stays and to use Move').not.toHaveCount(0)
+  await expect(page.getByText('Move undone')).toHaveCount(0)
+  expect(sent.filter((s) => s.body.section === '6' && s.body.layout_token === 'tok-2-b'), 'an old key went out under a new token').toEqual([])
+
+  await expect(page.getByRole('button', { name: 'Undo' }), 'the dead Undo is still offered').toHaveCount(0)
+  const out = sent.length
+  await page.keyboard.press('u')
+  await afterPaint(page)
+  expect(sent, 'U still reaches the dropped receipt').toHaveLength(out)
+
+  await page.getByRole('button', { name: 'Show Card' }).click()
+  await expect(page.locator('.card-locations-row.is-current .card-locations-identity'), 'Show Card did not land on the live card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
+})
+
+/** One answer for a move write. `lost`: the request gets no reply. */
+type MoveAnswer = { status: number; json: unknown } | 'lost'
+
+/** Answers chosen move writes ahead of the handler already on the route; null passes the write on to it.
+ *  Returns every move write sent, whichever handler answers it. */
+async function answerMoves(page: Page, pick: (path: string, body: Record<string, unknown>) => MoveAnswer | null) {
+  const seen: { path: string; body: Record<string, unknown> }[] = []
+  await page.route(/\/inventory\/\d+\/\d+\/move$/, async (route) => {
+    const path = new URL(route.request().url()).pathname
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    seen.push({ path, body })
+    const answer = pick(path, body)
+    if (answer === null) return route.fallback()
+    if (answer === 'lost') return route.abort('failed')
+    await route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.json) })
+  })
+  return seen
+}
+
+const refusedMove = (status: number, code: string, message: string): MoveAnswer => ({ status, json: { error: { code, message } } })
+const BUSY_UNDO = refusedMove(423, 'store_busy', 'The store was busy with another write. Nothing was moved.')
+
+/** Holds the named write until `release`, then passes it on. `sent` holds the body of every write on the route. */
+async function holdWrite(page: Page, url: RegExp, holds: (body: { undo?: boolean }) => boolean) {
+  const sent: { undo?: boolean }[] = []
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(url, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    sent.push(body)
+    if (holds(body)) await gate
+    await route.fallback()
+  })
+  return { sent, release: () => release() }
+}
+
+const currentIdentity = (page: Page) => page.locator('.card-locations-row.is-current .card-locations-identity')
+const tryAgain = (page: Page) => page.locator('.bn-toast').getByRole('button', { name: 'Try Again', exact: true })
+const toastSaying = (page: Page, words: string) => page.locator('.bn-toast', { hasText: words })
+
+const CID_14 = 'a1'.repeat(32)
+
+test('UN-14 back — a lost reply to a move back says so, and Try Again finds the card already back', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6, cid: CID_14 })
+  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
+  let backs = 0
+  await answerMoves(page, (path, body) => {
+    if (path !== '/inventory/7/41/move' || body.undo === true) return null
+    backs += 1
+    /* The place now holds a moved record, so the server's aim check refuses the card's name there. */
+    if (backs > 1) return refusedMove(409, 'card_changed', 'The card at that place is not this one. Nothing was written.')
+    /* The store did the move back, and the reply never arrives. */
+    cards['7/41'] = { ...inteleon({ ...IN_SPARES, state: 'moved', cid: CID_14 }), moved_to: '2/9' } as Cards[string]
+    cards['2/9'] = back
+    return 'lost'
+  })
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+
+  const unconfirmed = toastSaying(page, 'The store did not confirm the undo')
+  await expect(unconfirmed, 'the lost reply does not say the undo is unconfirmed').toContainText('Press Try Again')
+  await tryAgain(page).click()
+
+  const already = toastSaying(page, 'Inteleon is already back in ME01 commons.')
+  await expect(already, 'the second press does not say the card is already back').toContainText('This press moved nothing.')
+  await expect(currentIdentity(page), 'the walk did not follow the card back').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
+  await expect(tryAgain(page), 'a Try Again is still offered for a move that is undone').toHaveCount(0)
+})
+
+test('UN-14 back — a refused move back keeps Try Again, and a card that left says it is no longer there', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
+  let backs = 0
+  await answerMoves(page, (path, body) => {
+    if (path !== '/inventory/7/41/move' || body.undo === true) return null
+    backs += 1
+    if (backs === 1) return BUSY_UNDO
+    delete cards['7/41']
+    return refusedMove(404, 'card_not_found', 'No card stands there.')
+  })
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+
+  await expect(toastSaying(page, 'The store was busy with another write.'), 'the refusal is not said').toBeVisible()
+  await tryAgain(page).click()
+
+  await expect(toastSaying(page, 'Inteleon is no longer in ME01 spares.'), 'the second press does not say the card left').toContainText('Search for the card to see where it is.')
+  await expect(tryAgain(page)).toHaveCount(0)
+})
+
+test('UN-14 back — Try Again while the card is sold where it went stays, and works once the sale is undone', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
+  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
+  let undos = 0
+  let sold = false
+  const seen = await answerMoves(page, (path, body) => {
+    if (body.undo === true) {
+      undos += 1
+      return undos === 1 ? BUSY_UNDO : null
+    }
+    if (path === '/inventory/7/41/move' && sold) return refusedMove(409, 'card_sold', 'This card is sold. Undo the sale first.')
+    return null
+  })
+  await page.route(/\/inventory\/7\/41\/sold$/, async (route) => {
+    sold = (route.request().postDataJSON() as { undo?: boolean }).undo !== true
+    await route.fallback()
+  })
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(tryAgain(page)).toBeVisible()
+
+  await copyRow(page, 'Box 7, Section 1, Card 41').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(toastSaying(page, 'Marked sold')).toBeVisible()
+  await tryAgain(page).click()
+
+  await expect(toastSaying(page, 'This card is sold.'), 'the press did not reach the server’s refusal').toBeVisible()
+  await expect(tryAgain(page), 'a refusal a later press can clear took Try Again away').toBeVisible()
+
+  await page.keyboard.press('u')
+  await expect(toastSaying(page, 'Sale undone')).toBeVisible()
+  const before = seen.length
+  await tryAgain(page).click()
+  await expect(toastSaying(page, 'Move undone'), 'Try Again did not work after the sale was undone').toContainText('Section 2, Card 3')
+  expect(seen.length).toBeGreaterThan(before)
+})
+
+test('UN-14 back — Try Again pressed while another Undo is out waits for it, then undoes its own move', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
+  let undos = 0
+  const seen = await answerMoves(page, (_path, body) => {
+    if (body.undo !== true) return null
+    undos += 1
+    /* The sale in the old box builds on the move, so the second press is answered `move_built_on`. */
+    return undos === 1 ? BUSY_UNDO : null
+  })
+  const sale = await holdWrite(page, /\/inventory\/\d+\/\d+\/sold$/, (body) => body.undo === true)
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(tryAgain(page)).toBeVisible()
+
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(toastSaying(page, 'Marked sold')).toBeVisible()
+  await page.keyboard.press('u')
+  await expect.poll(() => sale.sent.filter((body) => body.undo === true).length).toBe(1)
+
+  await tryAgain(page).click()
+  await afterPaint(page)
+  expect(seen, 'Try Again did not wait for the Undo that is out').toHaveLength(2)
+  sale.release()
+
+  await expect.poll(() => seen.length, { message: 'Try Again was dropped: its undo never went out' }).toBe(4)
+  expect(seen[2]).toMatchObject({ path: '/inventory/2/6/move', body: { undo: true } })
+  expect(seen[3]).toMatchObject({ path: '/inventory/7/41/move', body: { to_box: 2 } })
+  await expect(toastSaying(page, 'Move undone')).toContainText('Section 2, Card 3')
+})
+
+/* The only newer act that can reach the card's own key while Try Again stands: the lost undo put the card back, and the
+ * write on it is still out when Try Again is pressed. Once it lands, the Try Again toast goes. */
+for (const newer of [
+  { what: 'a sale', url: /\/inventory\/2\/6\/sold$/, lands: 'Marked sold' },
+  { what: 'a retirement another device made first', url: /\/inventory\/2\/6\/retire$/, lands: 'Already retired' },
+]) {
+  test(`UN-14 back — Try Again behind ${newer.what} of the same card undoes nothing and says so`, async ({ page }) => {
+    const { cards } = await openAimed(page)
+    const before = cards['2/6']!
+    await builtOnMoves(page, cards, null)
+    const seen = await answerMoves(page, (_path, body) => {
+      if (body.undo !== true) return null
+      cards['2/6'] = before
+      delete cards['7/41']
+      return 'lost'
+    })
+    await page.route(/\/inventory\/2\/6\/retire$/, (route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'already_retired', message: 'This copy is already retired.' } }) }),
+    )
+    const write = await holdWrite(page, newer.url, (body) => body.undo !== true)
+    const moved = await moveFromSectionTwo(page)
+    await moved.getByRole('button', { name: 'Undo' }).click()
+    await expect(toastSaying(page, 'The store did not confirm the undo')).toBeVisible()
+
+    const row = page.locator('.card-locations-row.is-current')
+    await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 2, Card 1')
+    if (newer.lands === 'Marked sold') await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    else {
+      await row.getByRole('button', { name: 'Retire' }).click()
+      await page.locator('.inventory-retire-reason').first().click()
+    }
+    await expect.poll(() => write.sent.length).toBe(1)
+    await tryAgain(page).click()
+    write.release()
+
+    await expect(toastSaying(page, newer.lands)).toBeVisible()
+    await expect(toastSaying(page, 'This press undid nothing.'), 'the press does not say it undid nothing').toContainText('Inteleon has changed since that move.')
+    expect(seen, 'Try Again sent the old move’s undo').toHaveLength(2)
+    expect(write.sent.filter((body) => body.undo === true), 'Try Again undid the newer act').toEqual([])
+  })
+}
+
+test('UN-14 back — after an outage in the middle of a move back, the walk follows the card to its box', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
+  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
+  let down = false
+  await page.route(/\/inventory\/2$/, async (route) => {
+    if (!down || route.request().method() !== 'GET') return route.fallback()
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+  })
+  await answerMoves(page, (path) => {
+    if (path === '/inventory/2/6/move') down = true
+    return null
+  })
+  const moved = await moveFromSectionTwo(page)
+  const outage = page.locator('.browse > .bn-notice')
+  await expect(outage, 'the box read did not fail').toBeVisible()
+  await expect(page.locator('.browse-row')).toHaveCount(0)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(toastSaying(page, 'Move undone')).toBeVisible()
+
+  down = false
+  await outage.getByRole('button', { name: 'Try again' }).click()
+  await expect(currentIdentity(page), 'the walk did not follow the card back after the outage').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
+})
+
+test('UN-14 back — a box picked by hand drops a pending link to a card', async ({ page }) => {
+  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: `/#/inventory?box=2&card=${'f'.repeat(64)}` })
+  const spares = page.locator('.browse-boxcell[aria-label^="ME01 spares"]')
+  await spares.click()
+  await expandAll(page)
+  await expect(page.locator('.browse-row', { hasText: 'Filler 2' }).first(), 'the dead link took the walk back off the box picked by hand').toBeVisible()
+  await afterPaint(page)
+  await expect(spares, 'the dead link took the walk back off the box picked by hand').toHaveAttribute('aria-current', 'true')
+})
+
+test('UN-14 back — the row of a record that moved offers no Mark Sold, Retire or Move', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, null)
+  await moveFromSectionTwo(page)
+  await expect(currentIdentity(page)).toHaveAttribute('data-departed', 'true')
+
+  const writes = /^(Mark Sold|Retire|Move)\b/
+  await expect(copyRow(page, 'Box 7, Section 1, Card 41').getByRole('button', { name: writes }), 'the live copy lost its writes').toHaveCount(3)
+  await expect(page.locator('.card-locations-row.is-current').getByRole('button', { name: writes }), 'the moved record offers a write').toHaveCount(0)
+})
+
+/** A move back the server cannot place, on a card with thirty copies ahead of the one that moved, so its row is far
+ *  down the list. The toast it leaves carries Show Card. The window is short, so the page itself can scroll. */
+async function strandedAmongMany(page: Page, size = { width: 1440, height: 600 }) {
+  await setViewport(page, size)
+  const { cards } = await openAimed(page)
+  for (let index = 1; index <= 30; index += 1) {
+    cards[`7/${index}`] = inteleon({ index, box: 7, boxName: 'ME01 spares', boxTotal: 41, section: 1, sectionStart: 1, sectionEnd: 41 })
+  }
+  await builtOnMoves(page, cards, null)
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  const show = page.getByRole('button', { name: 'Show Card' })
+  await expect(show).toBeVisible()
+  return show
+}
+
+/** The walk goes to another card, so the list Show Card lands in is drawn fresh. */
+async function walkAway(page: Page) {
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
+}
+
+const landed = (page: Page) => currentIdentity(page)
+const landedRow = (page: Page) => page.locator('.card-locations-row.is-current')
+const THE_CARD = 'Box 7, Section 1, Card 41'
+
+test('UN-14 back — Show Card brings the card’s row into view', async ({ page }) => {
+  const show = await strandedAmongMany(page)
+  await walkAway(page)
+  await show.click()
+  await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+  const list = page.locator('.inventory-detail .card-locations-rows')
+  expect(await list.evaluate((el) => el.scrollHeight > 2 * el.clientHeight), 'the list is short, so its row is in view anyway').toBe(true)
+  await expect(landedRow(page), 'Show Card left the card’s row out of view').toBeInViewport({ ratio: 0.5 })
+})
+
+test('UN-14 back — Show Card does not scroll the page', async ({ page }) => {
+  const show = await strandedAmongMany(page)
+  expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight), 'the page cannot scroll, so this proves nothing').toBe(true)
+  await walkAway(page)
+  /* From the top, so a shorter page cannot move it: only a scroll toward the row can. */
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await settled(page)
+  await show.click()
+  await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+  await settled(page)
+  expect(await page.evaluate(() => window.scrollY), 'Show Card scrolled the page').toBe(0)
+})
+
+for (const from of [
+  { where: 'another card', walkThere: false },
+  { where: 'that same card', walkThere: true },
+]) {
+  test(`UN-14 back — Show Card from By Set opens the walk on the card, when the walk last stood on ${from.where}`, async ({ page }) => {
+    await page.route(/\/pipeline\/sets$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [], no_set: [] }) }),
+    )
+    const show = await strandedAmongMany(page)
+    if (from.walkThere) {
+      await page.getByRole('button', { name: `Walk to ${THE_CARD}` }).click()
+      await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+    } else await walkAway(page)
+    const sets = page.getByRole('button', { name: 'Sets', exact: true })
+    await sets.click()
+    await expect(page.locator('.browse')).toHaveCount(0)
+    await show.click()
+    await expect(sets, 'Show Card stayed on By Set').toHaveAttribute('aria-pressed', 'false')
+    await expect(landed(page), 'the walk did not open on the card').toHaveAttribute('aria-label', THE_CARD)
+    await expect(landedRow(page), 'the card’s row is out of view').toBeInViewport({ ratio: 0.5 })
+  })
+}
+
+/* At 820 wide the panel stands in the page and its list of copies has no scroll of its own, so only the page can bring the row in. */
+for (const from of ['the list', 'By Set'] as const) {
+  test(`UN-14 back — at 820 wide Show Card from ${from} brings the card’s row into view`, async ({ page }) => {
+    await page.route(/\/pipeline\/sets$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [], no_set: [] }) }),
+    )
+    const show = await strandedAmongMany(page, { width: 820, height: 1180 })
+    await walkAway(page)
+    if (from === 'By Set') {
+      await page.getByRole('button', { name: 'Sets', exact: true }).click()
+      await expect(page.locator('.browse')).toHaveCount(0)
+    }
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await settled(page)
+    await show.click()
+    await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+    await settled(page)
+    const list = page.locator('.inventory-detail .card-locations-rows')
+    expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'the list scrolls by itself, so this proves nothing about the page').toBeLessThanOrEqual(1)
+    await expect(landedRow(page), 'the card’s row is out of view').toBeInViewport({ ratio: 1 })
+  })
+}
+
+test('UN-14 back — at 820 wide Show Card brings a row that the window’s foot cuts whole into view', async ({ page }) => {
+  const show = await strandedAmongMany(page, { width: 820, height: 1180 })
+  await page.getByRole('button', { name: `Walk to ${THE_CARD}` }).click()
+  await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+  await settled(page)
+  /* An eighth of the row stands under the window's foot, where its Move button is. */
+  const row = landedRow(page)
+  await row.evaluate((el) => {
+    const at = el.getBoundingClientRect()
+    window.scrollBy(0, at.bottom - at.height / 8 - window.innerHeight)
+  })
+  await settled(page)
+  const cut = await row.evaluate((el) => (el.getBoundingClientRect().bottom - window.innerHeight) / el.getBoundingClientRect().height)
+  expect(cut, 'the row is not cut, so this proves nothing').toBeGreaterThan(0.1)
+  await show.click()
+  await expect(row, 'the card’s row is still cut').toBeInViewport({ ratio: 1 })
+})
+
+test('a later failed read of the boxes keeps the old list and says it is the old list', async ({ page }) => {
+  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+  let down = false
+  let failed = 0
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (!down) return route.fallback()
+    failed += 1
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+  })
+  await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } }) }),
+  )
+  down = true
+  await moveToSpares(page)
+  await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
+
+  /* A notice or a toast: either may carry it. */
+  const notice = page.locator('.bn-notice, .bn-toast').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+  await expect(notice, 'the failed re-read says nothing').toHaveCount(1)
+  await expect(notice).toContainText(/box/i)
+  await expect(notice, 'the notice does not say the list is the old one').toContainText(/\bold\b|earlier|before|last read|out of date|behind|not current/i)
+  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+  await expect(page.getByText('No boxes yet')).toHaveCount(0)
+
+  down = false
+  await notice.getByRole('button', { name: /^try again$/i }).click()
+  await expect(notice).toHaveCount(0)
+  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
 })
 
 test('the header holds one worded primary and the filter bar one line, at 390 and 720', async ({
