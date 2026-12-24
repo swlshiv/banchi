@@ -122,7 +122,7 @@ def check_demo_photos_keeps_the_set(checks: Checks) -> None:
 
 
 def _run_demo_histories(work: Path, fetch_json, market=None):
-    """`(exit, error, output root, sku)` of one run with `2098-01-01` already recorded."""
+    """`(exit, error, output root, sku)` of one run dated after the one day already recorded."""
     tool = _load("demo-histories")
     sku = next(
         str(row[tcgcsv.SKU_COLUMN])
