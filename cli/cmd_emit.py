@@ -2611,6 +2611,9 @@ def _run_merged(args, say) -> int:
                 _screen_says(say, _UNMATCHED_SENTENCE.format(where=_places([resolved], snapshot.inventory)))
                 return 1
 
+    # ONE ENTRY PER CARD: each run whose table holds a card withholds it again, and the receipt, the log
+    # and the queue write each count cards.
+    disputed_positions = list({item["key"]: item for item in disputed_positions}.values())
     _say_disputed(disputed_positions, say)
     # THE WITHHELD POSITIONS' QUEUE ENTRY, WRITTEN NOW, IN ITS OWN TRANSACTION — `run`'s
     # own comment above says why: whatever else reads a queued position back off disk
