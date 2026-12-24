@@ -747,9 +747,12 @@ def _judge(stamp: str, record: dict, reading: Reading) -> Judged:
         found_total += found
         expected += sent
         if found < sent:
-            rows.append(
-                {"sku": sku, "name": (record.get("names") or {}).get(sku, ""), "sent": sent, "found": found}
-            )
+            row = {"sku": sku, "name": (record.get("names") or {}).get(sku, ""), "sent": sent, "found": found}
+            # JUDGED, NOT WAITING, AND NOTHING OFFERED HERE: the snapshot gave the offer to another
+            # receipt of the card, so no judgment is pending for this one.
+            if judged is not None and not judged[1] and not waits:
+                row["offered_elsewhere"] = True
+            rows.append(row)
     check = dict(record["check"], found=found_total, expected=expected, missing=rows)
     return Judged(dict(record, check=check), offer, held, awaiting, _shipped_rows(stamp, record, reading))
 
@@ -1968,9 +1971,9 @@ def _settle(directory: Path, caught: BaseException) -> None:
 
       - the press already wrote its outcome (`_fail`, `_unknown`, a refusal that removed its
         directory): nothing to do, and the caller re-raises what was raised;
-      - it counted nothing (no claim, still deciding): the directory goes, as a refusal's does,
-        and the caller re-raises the original refusal — a step that timed out before the
-        count is its own answer;
+      - it counted no copy (still deciding, with no claim or a claim at 0 copies): the claim and
+        the directory go, as a refusal's do, and the caller re-raises the original refusal — a
+        step that timed out before the count is its own answer;
       - otherwise it is UNKNOWN (`_unknown`): the copies stay counted, the claim stays, and
         the check past the wait resolves it. Never "sending", and never a take-back on a guess.
     """
@@ -1986,7 +1989,9 @@ def _settle(directory: Path, caught: BaseException) -> None:
         readable = True
     except Exception:  # noqa: BLE001 — a store that cannot be read is no proof of "nothing"
         claim, readable = None, False
-    if readable and claim is None and phase == PHASE_DECIDING:
+    if readable and phase == PHASE_DECIDING and (claim is None or not _counted_a_copy(claim)):
+        if claim is not None:
+            _release(stamp, "stopped")
         shutil.rmtree(directory, ignore_errors=True)
         return
     if claim is not None and not on_disk.get("copies"):
@@ -3027,10 +3032,15 @@ def _stopped_uncounted(record: dict, now: datetime) -> bool:
     )
 
 
+def _counted_a_copy(claim) -> bool:
+    """Did `emit` count a copy under this claim? A price change and a take-off are claimed at 0."""
+    return any(int(n) > 0 for n in claim.skus.values())
+
+
 def _close_uncounted(now: datetime) -> None:
-    """A press that stopped while deciding, with no copy counted and no claim, sent nothing: close
-    it as failed, so no check reads its 0 of 0 copies as live. The claim is read under the store's
-    lock, where `emit` writes it with the count. A claim row nobody can read is still a row."""
+    """A press that stopped while deciding, with no copy counted, sent nothing: close it as failed
+    and release its claim, so no check reads its 0 of 0 copies as live. The claim is read under the
+    store's lock, where `emit` writes it with the count. A claim row nobody can read is kept."""
     stopped = [stamp for stamp, record in _receipts() if _stopped_uncounted(record, now)]
     if not stopped:
         return
@@ -3038,8 +3048,12 @@ def _close_uncounted(now: datetime) -> None:
         for stamp in stopped:
             directory = sends_dir() / stamp
             record = _read(directory)
-            if not _stopped_uncounted(record, now) or stamp in writable.send_claims.entries:
+            if not _stopped_uncounted(record, now):
                 continue
+            claim = writable.send_claims.get(stamp)
+            if stamp in writable.send_claims.entries and (claim is None or _counted_a_copy(claim)):
+                continue
+            writable.send_claims.release(stamp, "stopped")
             record["phase"] = PHASE_DONE
             record["failure"] = {
                 "code": "send_stopped",

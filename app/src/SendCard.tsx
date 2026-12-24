@@ -874,6 +874,43 @@ function MissingList({ send, kept = [] }: { readonly send: SendSummary; readonly
 
 /* ------------------------------------------------- the orders: copies sold, and copies that wait */
 
+/** The cards a Take Back left short, by why: not judged yet, or offered on another receipt first. */
+function NotTakenBack({ left }: { readonly left: MissingRows }) {
+  const unjudged = left.filter((row) => row.offered_elsewhere !== true)
+  const elsewhere = left.filter((row) => row.offered_elsewhere === true)
+  return (
+    <>
+      {unjudged.length === 0 ? null : (
+        <>
+          Not taken back yet. Banchi offers Take Back again once it can tell.
+          <NameList rows={unjudged} />
+        </>
+      )}
+      {elsewhere.length === 0 ? null : (
+        <>
+          {unjudged.length === 0 ? null : ' '}
+          Not taken back yet. Another send offers Take Back for {elsewhere.length === 1 ? 'this card' : 'these cards'} first.
+          <NameList rows={elsewhere} />
+        </>
+      )}
+    </>
+  )
+}
+
+/** ONE ROW A CARD: a card's name holds commas, so a joined list reads as more cards. */
+function NameList({ rows }: { readonly rows: MissingRows }) {
+  return (
+    <ul className="send-names">
+      {rows.slice(0, 6).map((row) => (
+        <li key={row.sku}>
+          <span className="send-name">{row.name || row.sku}</span>
+        </li>
+      ))}
+      {rows.length > 6 ? <li className="send-more">and {rows.length - 6} more</li> : null}
+    </ul>
+  )
+}
+
 /** What one Fetch Orders press on a receipt came to, kept until the screen is left. `rows` is the
  *  missing cards as they stood at the press, and `locked` says Send was held beside it then. */
 type OrderFetch = { readonly rows: MissingRows; readonly locked: boolean } & (
@@ -1972,18 +2009,7 @@ export function SendCard({
           {tookBack.left.length === 0 ? (
             `The next send offers ${tookBack.moved === 1 ? 'it' : 'them'}.`
           ) : (
-            <>
-              Not taken back yet. Banchi offers Take Back again once it can tell.
-              {/* ONE ROW A CARD: a card's name holds commas, so a joined list reads as more cards. */}
-              <ul className="send-names">
-                {tookBack.left.slice(0, 6).map((row) => (
-                  <li key={row.sku}>
-                    <span className="send-name">{row.name || row.sku}</span>
-                  </li>
-                ))}
-                {tookBack.left.length > 6 ? <li className="send-more">and {tookBack.left.length - 6} more</li> : null}
-              </ul>
-            </>
+            <NotTakenBack left={tookBack.left} />
           )}
         </Notice>
       )}

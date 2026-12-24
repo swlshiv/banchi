@@ -4954,7 +4954,8 @@ export type SendSummary = {
     export: string
     found: number
     expected: number
-    missing: { sku: string; name: string; sent: number; found: number }[]
+    /** `offered_elsewhere`: another receipt of the card offers the Take Back first. */
+    missing: { sku: string; name: string; sent: number; found: number; offered_elsewhere?: boolean }[]
   } | null
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
