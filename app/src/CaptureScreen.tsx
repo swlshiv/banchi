@@ -1,4 +1,4 @@
-import { count } from './kit/dataRules'
+import { count, noun } from './kit/dataRules'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
@@ -3982,7 +3982,7 @@ export function CaptureScreen() {
         const owed = owedSRef.current
         if (owed !== null && owed.box === box && press > owed.after) setBehindS((n) => n + 1)
       }
-      const applyAnswer = (card:Awaited<ReturnType<typeof capture>>) => {
+      const applyAnswer = (card: Awaited<ReturnType<typeof capture>>) => {
         // Answered, so the next photograph gets its own id. Cleared on a replay too: the
         // ambiguity that id existed to resolve is now resolved. Through `rememberCaptureId`,
         // so the stored copy goes with it — an id left in the store after the server has
@@ -4156,10 +4156,12 @@ export function CaptureScreen() {
         const code = err instanceof ServerError ? err.code : null
         // A retry that meets a picture the store holds drops the photo too, and the next held one goes on.
         const run = () =>
-          sendFrame().then(applyAnswer, (again: unknown) => {
-            if (!(again instanceof PhotoRefused)) throw again
-            dropRefused(again)
-          })
+          sendFrame()
+            .then(applyAnswer)
+            .catch((again: unknown) => {
+              if (!(again instanceof PhotoRefused)) throw again
+              dropRefused(again)
+            })
         holdUnsaved({ id: captureId, label: heldLabel, aim, about, code, run })
         if (err instanceof SaveHeld) return
         // The id stays in the ref. This is the case it exists for: the request may have
@@ -4588,7 +4590,7 @@ export function CaptureScreen() {
       // The stop is answered first. A line that already says why an S started no section stays.
       // With no S owed, every card that passed under the stop or was declined goes in front of this one.
       const aside = sOwedIn(box) ? 0 : passedOpen.current + declinedRef.current + stallsOpen.current
-      const order = aside === 0 ? 'then' : `capture the ${aside === 1 ? 'card' : 'cards'} set aside, then`
+      const order = aside === 0 ? 'then' : `capture the ${noun(aside, 'card')} set aside, then`
       const text = `No section was started. Choose a section above, ${order} press S.`
       setSectionNote((note) =>
         note !== null && !note.done && !note.quiet && note.atStop !== true

@@ -76,9 +76,14 @@ export function boxesMostRecentFirst<T extends { readonly box: number; readonly 
 }
 
 
+/** `card` or `cards` for `n`: the noun alone, for a sentence that says no number. */
+export function noun(n: number, one: string, many: string = `${one}s`): string {
+  return n === 1 ? one : many
+}
+
 /** `1,234 cards`, `1 card`: a count with its noun, thousands grouped. THE one count word. */
-export function count(n: number, one: string, many: string = `${one}s`): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+export function count(n: number, one: string, many?: string): string {
+  return `${n.toLocaleString('en-US')} ${noun(n, one, many)}`
 }
 
 /** `999 B`, `1.2 kB`, `32.0 MB`: 1024-byte units, one place, so a screen agrees with the server's
