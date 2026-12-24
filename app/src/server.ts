@@ -348,6 +348,12 @@ export function failureGotNoAnswer(failure: { readonly status?: number }): boole
 
 const isRefusalStatus = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500
 
+/** DID A READ GET NO ANSWER AT ALL: no connection, or something in front of the server replied for it. A refusal, and a
+ *  5xx the server named, are answers. Not `gotNoAnswer`, which asks whether a WRITE may have happened. */
+export function serverDidNotAnswer(failure: { readonly status?: number; readonly code?: string }): boolean {
+  return failure.status === 0 || failure.code === 'http_error'
+}
+
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
  *  write that may already be done, and its raw text stays off the screen. Every pair below is built here, and a screen only places it. */
@@ -906,8 +912,9 @@ function noteBoot(response: Response): void {
  * argues, so reachability is observed here rather than re-derived per screen.
  *
  * FIRES ONLY ON A CHANGE, never on every request — a healthy app makes dozens of successful
- * requests a minute and a listener re-running on each would be noise with no reader. */
-type ReachableListener = (ok: boolean) => void
+ * requests a minute and a listener re-running on each would be noise with no reader. The first
+ * answer is a change too, so `returned` is true only where the server had been gone. */
+type ReachableListener = (ok: boolean, returned: boolean) => void
 const reachableListeners = new Set<ReachableListener>()
 let lastReachable: boolean | null = null
 
@@ -920,8 +927,9 @@ export function onServerReachable(listener: ReachableListener): () => void {
 
 function noteReachable(ok: boolean): void {
   if (lastReachable === ok) return
+  const returned = lastReachable === false
   lastReachable = ok
-  for (const listener of reachableListeners) listener(ok)
+  for (const listener of reachableListeners) listener(ok, returned)
 }
 
 /* Is the server up at all? Deliberately RAW `fetch` rather than `request()` — this is called
@@ -1105,7 +1113,8 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
-      const read = (init?.method ?? 'GET') === 'GET'
+      /* A dropped READ is no refusal of a change: nothing was being saved, and reads are answered from any address. */
+      const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
       throw new ServerError(
         'origin_blocked',
         read
@@ -1564,6 +1573,7 @@ export async function getQueues(): Promise<QueueSnapshot> {
  * The refusals worth branching on are `already_answered` and `not_in_queue` — the two-device
  * case (D5, D13) and a client asking about the wrong card. They are two codes rather than one
  * because the remedies differ, and the screen reads `ServerError.code` to tell them apart.
+ * `card_departed` refuses an answer, and its undo, for a card that has left.
  *
  * Answers one entry, never a batch. `Store.write()` takes the file lock per call, so a caller
  * that fires several at once stacks writes against a lock and gets their failures back out of
@@ -1651,9 +1661,9 @@ async function standDownCall(at: CardAim, body: Record<string, unknown>): Promis
  * Close a queued question without answering it: the card is untouched, only the flag drops.
  *
  * D37. NOT AN ANSWER AND NOT A RETIREMENT — the card keeps its slot, its photograph and its
- * place in the box walk, and stays sellable if it is ever identified properly. What ends is
- * the queue asking about it, permanently, across every future join: `Queue.upsert` refuses to
- * re-queue a position a human has cleared.
+ * place in the box walk. Until `undoStandDown`, or a correction or confirm, brings it back, no
+ * join asks about it and no send carries it: `Queue.upsert` refuses to re-queue a position a
+ * human has cleared.
  *
  * THE REASON IS REQUIRED, which is docs/DESIGN.md's wording and not a preference — "a real
  * defer that RECORDS A REASON". It is also the instrument that file says has never been read:
@@ -1666,8 +1676,9 @@ export async function standDown(at: CardAim, reason: StandDownReason): Promise<S
 /**
  * Put a stood-down question back on the screen. The twenty-second window's other half.
  *
- * It puts back nothing but the flag, because the flag is all the stand-down wrote — no SKU,
- * no state, no count. Refuses `not_stood_down` when the question was closed by an answer.
+ * It puts back only the queue entry (the flag and the reason), because that is all the
+ * stand-down wrote — no SKU, no state, no count. Refuses `not_stood_down` when the question
+ * was closed by an answer.
  */
 export async function undoStandDown(at: CardAim): Promise<StandDownResult> {
   return standDownCall(at, { undo: true })
@@ -2571,8 +2582,9 @@ export async function getGraveyard(options: { buriedOnly?: boolean } = {}): Prom
  * and reported after the write. An operator releasing from box 1's header learned box 3 was
  * involved once it was already done.
  *
- * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies, so
- * more can stay out than the other boxes hold, and the box stays refused afterwards. That is
+ * `frees_box` IS THE FIELD TO DRAW MOST LOUDLY. The release is capped at this box's copies and
+ * what a stood-down copy elsewhere cannot back, so more can stay out than the other boxes hold,
+ * and the box stays refused afterwards. That is
  * the intended behaviour and it is the one thing a person would otherwise assume had gone wrong.
  *
  * Zero rows is ordinary — most boxes have never been listed — and is not an error.
