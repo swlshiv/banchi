@@ -372,6 +372,12 @@ export function unconfirmedLine(said: Unconfirmed): string {
   return `${said.title}. ${said.body}`
 }
 
+/** A Move whose section closed or filled. Both Move dialogs read the boxes again, so the next step is another pick.
+ *  `section` is the label the person saw, never a divider key. */
+export function sectionGoneLine(section: string): string {
+  return `${section} is gone. Choose another, then press Move.`
+}
+
 /** THE WRITE ON A NAMED COPY, WHERE THE ROW HAS ONE BUTTON FOR IT (a sale, an undo, a retirement, a move). The body names the card and
  *  its place (after a committed sale the selection has moved to the next copy, so "this copy" would point at the wrong card), the
  *  control to press again if it is still on its row, and what a second press says if the write went through. `place` is already said

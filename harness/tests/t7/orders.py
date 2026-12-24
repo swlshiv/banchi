@@ -3728,6 +3728,108 @@ def check_order_screen(checks: Checks) -> None:
                 "drawing `Section 4 · Card 48`, with nothing saying which is which",
             )
 
+    # ---------------------- a sale counts only when it happened after the reading
+    #
+    # A READING TAKEN AFTER A SALE ALREADY HOLDS IT. The sale's time is the order's `placed_at`, or
+    # the press for a hand mark, so a pull or a mark that records an older sale takes nothing off
+    # again. Every stamp below is fixed, and `at` sets the clock of each press.
+    sku = "9191486"
+
+    @contextmanager
+    def at(day):
+        moment = datetime(2026, 9, day, 12, 0, 0, tzinfo=timezone.utc)
+        stamp = moment.isoformat(timespec="milliseconds")
+        with mock.patch.object(master, "now", lambda: stamp), \
+                mock.patch.object(order_store, "now", lambda: stamp), \
+                mock.patch.object(store_clock, "now", lambda: moment):
+            yield
+
+    def stamp_of(day):
+        return f"2026-09-{day:02d}T12:00:00.000+00:00"
+
+    def read_live(quantity, day):
+        """An export read, as a live check or `reconcile --live` writes it."""
+        with Store().write() as snapshot:
+            snapshot.inventory.listings[sku].observe_live(quantity, stamp_of(day))
+
+    def for_sale():
+        return Store().read().inventory.listings[sku].live_estimate
+
+    def first_reading():
+        stock(3, 3, sku, prefix="t")
+        with Store().write() as snapshot:
+            listing = snapshot.inventory.listing(sku)
+            listing.set(master.LIVE, 3)
+            listing.live_as_of = stamp_of(1)
+
+    def order(number, day):
+        capture_server.do_order_ingest(paste(number, line(sku, 1), placed_at=stamp_of(day)))
+
+    def pull(number, index, day):
+        body = {"source": "TCGplayer", "number": number, "sku": sku, "targets": [target(3, index)]}
+        with at(day):
+            capture_server.do_order_pull(body)
+
+    def mark(index, day, **extra):
+        with at(day):
+            capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index), **extra})
+
+    # BOTH UNDO ROUTES of a card an order holds. The later hand mark still counts, and must stay.
+    for screen, undo_pull in (
+        ("Orders", lambda: capture_server.do_order_pull({"undo": True, "targets": [target(3, 1)]})),
+        ("Inventory", lambda: capture_server.do_mark_sold(3, 1, {"undo": True, "cid": cid_at(3, 1)})),
+    ):
+        with isolated_home():
+            first_reading()
+            order("READ-HOLDS-IT", 2)
+            read_live(2, 3)
+            pull("READ-HOLDS-IT", 1, 4)
+            checks.equal(for_sale(), 2, "A SALE THE READING ALREADY HOLDS is not taken off again by its pull")
+            mark(2, 5)
+            checks.equal(for_sale(), 1, "and a hand mark after the reading takes exactly one off")
+            with at(6):
+                undo_pull()
+            checks.equal(
+                for_sale(), 1,
+                f"AN UNDO ON {screen.upper()} gives back only a sale that still counts: this one did not",
+            )
+
+    # A BOX RELEASE IS NO READING, so an order placed before it has still sold its copy.
+    with isolated_home():
+        first_reading()
+        order("BEFORE-THE-RELEASE", 2)
+        with at(3), Store().write() as snapshot:
+            gave = snapshot.inventory.listings[sku].release(1)
+        checks.equal((gave, for_sale()), ({"live": 1}, 2), "control: the release reached `live`")
+        pull("BEFORE-THE-RELEASE", 1, 4)
+        checks.equal(
+            for_sale(), 1,
+            "A PULL AFTER A BOX RELEASE is counted: the order was placed after the last reading",
+        )
+
+    with isolated_home():
+        first_reading()
+        order("AFTER-THE-READING", 3)
+        pull("AFTER-THE-READING", 1, 5)
+        checks.equal(for_sale(), 2, "control: a sale after the reading is taken off by its pull")
+        read_live(2, 4)
+        checks.equal(
+            for_sale(), 2,
+            "A READING TAKEN BETWEEN THE ORDER AND ITS PULL holds the sale, so it is not counted twice",
+        )
+
+    with isolated_home():
+        first_reading()
+        mark(1, 2)
+        read_live(2, 3)
+        mark(2, 4)
+        checks.equal(for_sale(), 1, "control: the second sale, after the reading, takes one off")
+        mark(1, 5, undo=True)
+        checks.equal(
+            for_sale(), 1,
+            "UNDOING A MARK THE READING ALREADY COVERED leaves the later sale counted",
+        )
+
     # ---------------------- 7b. `open` vs RESOLVED (D63 amended 2026-09-13, then 2026-09-16)
     #
     # The owner's `open` rulings are UNCHANGED: a Canceled order is never open, and a
@@ -3912,6 +4014,8 @@ def check_order_screen(checks: Checks) -> None:
         stock(3, 5, "9191486", prefix="p")
         with Store().write() as snapshot:
             snapshot.inventory.listing("9191486").set(master.LIVE, 3)
+            # READ BEFORE THE ORDER WAS PLACED, so the reading does not hold its sale yet.
+            snapshot.inventory.listings["9191486"].live_as_of = "2026-08-01T00:00:00.000+00:00"
             # D24's pooled copy: a count, never a place. It holds the ordered SKU and must
             # still never be walked to.
             snapshot.inventory.cards["3/5"].game = "pokemon_code"
@@ -6460,10 +6564,11 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
 
 
 def check_order_sync_time(checks: Checks) -> None:
-    """Only an order read moves the time the live check compares with, and a sync is recorded.
+    """Only an order read moves the newest ingest time, and a complete sync is recorded.
 
-    `Ledger.latest_ingest()` is what `send_routes` compares a live reading against.
-    `Ledger.last_sync()` is the last successful order sync, one that brought nothing new included."""
+    `Ledger.last_sync()` is what `send_routes` compares a live reading against: the last complete
+    order sync, one that brought nothing new included.
+    An order's `changed_at` is when a read added or changed it."""
     checks.note("")
     checks.note("ORDER SYNC TIME — names leave it, a sync with nothing new is recorded")
 
@@ -6481,7 +6586,8 @@ def check_order_sync_time(checks: Checks) -> None:
         return str(said)[:13] if said else None
 
     def moved() -> str:
-        return str(Store().read().ledger.latest_ingest())[:13]
+        """The newest `changed_at` over the ledger's orders, to the hour."""
+        return max(str(record.changed_at) for record in Store().read().ledger.orders.values())[:13]
 
     body = {"all_statuses": True, "skip_known": True}
     with order_portal(portal_window(["Ready to Ship"] * 2)) as canned:

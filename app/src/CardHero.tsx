@@ -41,7 +41,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { ReadingAge } from './CardLocations'
 import { collectorNumber } from './cardNumber'
-import { forSale, IDENTIFIED, readingAgo, readingExact, stateLabel, stateTone, staleReading } from './cardState'
+import { figureWrittenAt, forSale, IDENTIFIED, readingAgo, readingExact, stateLabel, stateTone, staleReading } from './cardState'
 import { Button, Icon, IconButton, Meter, Money, Pill, ProductLink, Skeleton } from './kit'
 import { afterWrite } from './afterWrite'
 import { toast } from './kit/toast'
@@ -235,7 +235,7 @@ function listingFact(card: InventoryCard, listings: Readonly<Record<string, List
     node: (
       <span className="browse-fact-live">
         <span className="bn-tnum">{listing.live}</span> live
-        <ReadingAge at={listing.live_as_of} />
+        <ReadingAge at={figureWrittenAt(listing)} />
       </span>
     ),
   }
@@ -606,7 +606,8 @@ export function CardHeroHead({
 }) {
   const name = nameOf(card)
   const number = numberCell(card)
-  const heroParts = [number === 'none' ? null : number, card.set_hint, game].filter(
+  /* The catalog's set first: a correction moves it and never the set hint typed at the shutter. */
+  const heroParts = [number === 'none' ? null : number, card.set_name || card.set_hint, game].filter(
     (part): part is string => typeof part === 'string' && part !== '',
   )
   return (
