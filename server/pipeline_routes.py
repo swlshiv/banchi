@@ -8543,9 +8543,13 @@ def do_price_facts(sku: str) -> dict:
     # the same read and wins too, and so does a row off a later export than that one. A row off an
     # older export never replaces the reading.
     said = row
-    if said is not None and reading is not None and int(said.get("snap_at") or 0) < int(reading.at):
-        if own_row is None or int(said.get("snap_at") or 0) < int(own_row.get("snap_at") or 0):
-            said = own_row
+    if (
+        said is not None
+        and reading is not None
+        and int(said.get("snap_at") or 0) < int(reading.at)
+        and (own_row is None or int(said.get("snap_at") or 0) < int(own_row.get("snap_at") or 0))
+    ):
+        said = own_row
     if said is not None and said.get("snap_at"):
         at = int(said["snap_at"])
         snap = said.get("snap") or {}

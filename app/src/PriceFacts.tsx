@@ -101,7 +101,7 @@ function percent(fraction: string | null | undefined): string {
 
 /** WHAT A CELL DRAWS WHILE THE READ IS OUT: a dash in the same place, so the block holds its size
  *  from the first paint (D313). */
-const BLANK: PriceFacts = { sku: '', name: null, at: null, through: null, prices: { market: '', low: null, low_with_shipping: null, direct_low: null }, shelf: { on_hand: null, can_be_sent: null, listed_now: null, asking: null }, days: [], facts: {} }
+const BLANK: PriceFacts = { sku: '', name: null, at: null, through: null, prices: { market: '', low: null, low_with_shipping: null, direct_low: null }, market_now: null, shelf: { on_hand: null, can_be_sent: null, listed_now: null, asking: null }, days: [], facts: {} }
 
 export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readonly onSales?: (sold: boolean) => void }) {
   const [facts, setFacts] = useState<PriceFacts | null>(null)
