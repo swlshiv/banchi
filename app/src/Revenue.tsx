@@ -566,7 +566,7 @@ function writeUrlState(state: UrlState): void {
  *  window is wider than it is tall, so it rides up to the art and the name. A board thumbnail has the
  *  card's own shape, so the card's middle shows all of it. */
 const PODIUM_FOCUS = 0.34
-const BOARD_FOCUS = 0.5
+const BOARD_FOCUS = 0.34
 
 /** A printing's thumbnail: `photos[sku]` when the lookup answered, cropped to the card the
  *  same way every other screen crops one (D125), a plain tile otherwise — never a guess.
@@ -609,7 +609,7 @@ function RowThumb({
     host.current = node?.parentElement ?? null
     setFrame(host.current)
   }, [])
-  const artWidth = usePhotoWidth(frame, cropZoom(crop))
+  const artWidth = usePhotoWidth(frame)
   const width = size === 'lg' ? artWidth : 480
   const own = entry !== undefined && width !== null ? photoUrl(entry.box, entry.index, entry, null, width) : null
   const src = entry !== undefined ? own : (stockPhotos[sku] ?? null)

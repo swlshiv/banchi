@@ -769,7 +769,7 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
 /* THE ROW THUMBNAILS ARE CROPPED TO THE CARD (D125): one card per call, only what an observer
    has brought near the viewport, answered once per session. The 36x48 window is almost as tall as
    the card, so 0.48 starts it at the card's top edge and cuts a little off the bottom. */
-const THUMB_FOCUS = 0.48
+const THUMB_FOCUS = 0.34
 
 function PricingThumb({
   at,
