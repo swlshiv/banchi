@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, getSubmissions, releaseSubmission, type Failure, refusalToast } from './server'
+import { describeFailure, getRun, getSubmissions, releaseSubmission, type Failure, refusalToast } from './server'
 import type { SubmissionClaim } from './types'
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
@@ -49,6 +49,11 @@ function cardCount(n: number): string {
   return `${n} card${n === 1 ? '' : 's'}`
 }
 
+/** A row's count and start. A collected row whose saved count is not read says no count. */
+function metaLine(claim: SubmissionClaim, cards: number | undefined): string {
+  return cards === undefined ? `Started ${started(claim.started_at)}` : `${cardCount(cards)} (started ${started(claim.started_at)})`
+}
+
 /** The held cards a bill may exist for. `mixed` says other held cards were never bought. */
 function billSentence(cards: number, mixed: boolean): string {
   const one = cards === 1
@@ -79,6 +84,9 @@ export function SubmissionClaims() {
   const [released, setReleased] = useState<ReadonlySet<string>>(() => new Set())
   /** Claims a Collect let go while this panel was up, one per run. Their rows stay, reading Collected. */
   const [collected, setCollected] = useState<readonly SubmissionClaim[]>([])
+  /** By run name, how many cards the run says it saved answers for. A claim counts what it held, which
+   *  takes in cards never sent. */
+  const [saved, setSaved] = useState<ReadonlyMap<string, number>>(() => new Map())
   /** The runs seen being collected, by run name: a Collect takes a new claim of its own, so a receipt
    *  that leaves says nothing. The run is collected once no claim of it is left. */
   const collectingRuns = useRef(new Map<string, SubmissionClaim>())
@@ -108,7 +116,16 @@ export function SubmissionClaims() {
     /* A claim with no run named yet may be the Collect's own, so nothing is judged done beside one. */
     const unnamed = next.some((claim) => claim.run === null)
     const done = unnamed ? [] : [...seen].filter(([run]) => !next.some((claim) => claim.run === run))
-    for (const [run] of done) seen.delete(run)
+    for (const [run] of done) {
+      seen.delete(run)
+      void getRun(run).then(
+        (detail) => {
+          const count = detail.saved_answers
+          if (typeof count === 'number') setSaved((held) => new Map(held).set(run, count))
+        },
+        () => {}, // unread: the row says no count
+      )
+    }
     if (done.length > 0) {
       setCollected((rows) => [
         ...rows.filter((row) => !done.some(([run]) => run === row.run)),
@@ -289,7 +306,7 @@ export function SubmissionClaims() {
             <div className="claims-what">
               <span className="claims-who">{claim.run ?? 'Starting up'}</span>
               <span className="claims-meta">
-                {cardCount(claim.cards)} (started {started(claim.started_at)})
+                {metaLine(claim, done.has(claim.receipt) ? saved.get(claim.run ?? '') : claim.cards)}
                 {/* With both kinds drawn, the row says which one the notice calls safe. */}
                 {mixed && !claim.holder_alive && claim.nothing_bought === true ? ', nothing bought' : null}
               </span>
@@ -297,7 +314,9 @@ export function SubmissionClaims() {
                   is what tells a double-click from a drawer you had forgotten about. */}
               <span className="claims-sample">
                 {claim.sample.join(', ')}
-                {claim.cards > claim.sample.length ? ` and ${claim.cards - claim.sample.length} more` : ''}
+                {!done.has(claim.receipt) && claim.cards > claim.sample.length
+                  ? ` and ${claim.cards - claim.sample.length} more`
+                  : ''}
               </span>
             </div>
             <div className="claims-act">

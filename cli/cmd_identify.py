@@ -2411,9 +2411,12 @@ def _run(args, say) -> int:
             creating_batch.clear()
             run_dir.set(unconfirmed=sorted(unconfirmed))
 
-    def note_batch(batch_id: str) -> None:
-        run_dir.add_batch_id(batch_id)
-        create_answered()
+    def note_batch(batch_id: str, **counted) -> None:
+        # ONE WRITE: a stop between two would leave a batch whose cards read as never sent.
+        if creating_batch:
+            creating_batch.clear()
+            counted["unconfirmed"] = sorted(unconfirmed)
+        run_dir.add_batch_id(batch_id, **counted)
         reopen()
 
     def out_now() -> List[str]:
@@ -2451,9 +2454,10 @@ def _run(args, say) -> int:
             sizes = batch.chunk_sizes(requests)
 
             def note_chunk(batch_id: str) -> None:
-                note_batch(batch_id)
                 if sizes:
-                    run_dir.set(batched=int(run_dir.manifest.get("batched") or 0) + sizes.pop(0))
+                    note_batch(batch_id, batched=int(run_dir.manifest.get("batched") or 0) + sizes.pop(0))
+                else:
+                    note_batch(batch_id)
 
             first = len(run_dir.batch_ids)
             result = batch.run_batch(

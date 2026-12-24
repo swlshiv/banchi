@@ -2380,6 +2380,12 @@ def do_run_collect(name: str, payload: dict) -> Tuple[HTTPStatus, dict]:
         manifest = _manifest(directory)
         if _live_pid(directory) is not None:
             raise PipelineRefusal(HTTPStatus.CONFLICT, "run_still_running", "This run is still going. Watch it here.")
+        if _read_elsewhere(directory.name):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "run_still_running",
+                "A read started on the Mac itself is still going on this run. Collect when it ends.",
+            )
         if not _collectable(manifest, directory.name):
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
@@ -2469,13 +2475,14 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     with _PRESS_LOCK:
         conflict = _claim_conflict(captures)
         if conflict is not None:
+            # A read that is only starting holds no claim yet, so there is none to release.
+            way = ", or release its claim on this screen if its holder is gone" if conflict["receipts"] else ""
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "cards_already_claimed",
                 conflict["sentence"]
                 + ". Two live batches over one card is two invoices for one answer. Watch that "
-                "run, or release its claim on this screen if its holder is gone. Nothing in this "
-                "send was started.",
+                f"run{way}. Nothing in this send was started.",
             )
         return HTTPStatus.ACCEPTED, {"started": [_spawn(send, captures)], "failed": []}
 
@@ -2697,6 +2704,15 @@ def _holds_claim(name: str) -> bool:
         return True
 
 
+def _read_elsewhere(name: str) -> bool:
+    """Whether a read this server did not start, such as one typed at a terminal, is still going on this
+    run. Its claim is the one record of it, since it writes no pid into the run."""
+    try:
+        return bool(Store().read().submissions.held_by_another(name, os.getpid()))
+    except files.UnreadableClaim:
+        return False  # unknown: the child refuses a run it cannot claim
+
+
 def _answers_expired(manifest: dict) -> bool:
     """Counted from the latest batch. A run that recorded no batch time counts from when it was made."""
     sent = clock.parse(manifest.get("sent_at") or manifest.get("created_at"))
@@ -2738,7 +2754,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     drawer = _run_drawer(box, bid, directory.name, manifest.get("created_at"), names)
     phase = _phase(manifest, pid is not None)
     cut_off = pid is None and _cut_off(manifest)
-    collectable = _collectable(manifest, directory.name)
+    elsewhere = cut_off and _read_elsewhere(directory.name)
+    collectable = _collectable(manifest, directory.name) and not elsewhere
     unsure = len(manifest.get("unconfirmed") or [])
     if not unsure and phase == "ready" and _send_unsure(manifest):
         unsure = len(manifest.get("submitted") or manifest["sent_games"])
@@ -2775,6 +2792,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # A COLLECT: whether one is offered now, when the running one was pressed, whether the last one
         # stopped, and whether the answers are past their keeping time.
         "collectable": collectable,
+        "read_elsewhere": elsewhere,
         "collecting_since": manifest.get("collect_started") if pid is not None else None,
         "collect_stopped": bool(cut_off and manifest.get("collect_started") and _unbanked(manifest)),
         "answers_expired": bool(cut_off and _answers_expired(manifest)),
@@ -2793,8 +2811,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "joined": bool(manifest.get("joined")),
         # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
         "unconfirmed": unsure,
-        # Whether a claim of this run still holds cards: the screen says to release it only then.
-        "claim_held": bool(unsure and not manifest.get("collected")) and _holds_claim(directory.name),
+        # Whether a claim of this run still holds cards: the screen says to release it only then. A cut-off
+        # run says it by `collectable`, so the store is not read again for it.
+        "claim_held": bool(unsure and not cut_off and not manifest.get("collected")) and _holds_claim(directory.name),
         # Cards whose send got no reply and which are not held for it: the run may be billed for them.
         "may_be_billed": len(manifest.get("may_be_billed") or []),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.

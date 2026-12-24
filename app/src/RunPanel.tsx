@@ -462,11 +462,13 @@ function RunBecame({
       ? 'saved'
       : collecting
         ? waited >= 60 ? 'long' : 'waiting'
-        : detail.collectable === false
-          ? 'held'
-          : detail.collect_stopped
-            ? 'stopped'
-            : detail.answers_pending === false ? 'finish' : 'offer'
+        : detail.read_elsewhere
+          ? 'elsewhere'
+          : detail.collectable === false
+            ? 'held'
+            : detail.collect_stopped
+              ? 'stopped'
+              : detail.answers_pending === false ? 'finish' : 'offer'
     const sentences: Record<string, string> = {
       offer:
         `${sent === null ? 'These cards were' : `${cards(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and their answers are not saved yet. ` +
@@ -475,6 +477,7 @@ function RunBecame({
           : 'Collecting sends nothing new and costs nothing more.') +
         (unsure > 0 ? ` The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : ''),
       held: `The answers that came back are saved. The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run.`,
+      elsewhere: 'A read started on the Mac itself is still going on this run. This step updates when it ends.',
       finish: 'The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.',
       stopped: 'Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.',
       waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
@@ -485,7 +488,7 @@ function RunBecame({
     return (
       <div className="runs-became-block">
         <div className="runs-became">
-          <div className="runs-became-state" {...off(shown === 'saved' || shown === 'held')}>
+          <div className="runs-became-state" {...off(shown === 'saved' || shown === 'held' || shown === 'elsewhere')}>
             <Button variant="primary" busy={pressed} disabled={pressed} onClick={onCollect}>
               Collect Answers
             </Button>
@@ -721,7 +724,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   useEffect(() => {
     if (openRun === null) setDetail(null)
   }, [openRun, setDetail])
-  const openIsLive = real?.live ?? runs.find((row) => row.run === openRun)?.live ?? false
+  const openState = real ?? runs.find((row) => row.run === openRun)
+  const openIsLive = openState?.live === true || openState?.read_elsewhere === true
   usePoll<RunDetail>({
     enabled: openRun !== null,
     restartKey: openIsLive ? `${openRun} live` : openRun,
@@ -731,7 +735,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       if (!next.live) void loadRuns()
     },
     onError: (err) => setTrouble({ key: 'detail', failure: describeFailure(err) }),
-    isLive: (next) => next.live,
+    /* A read the app did not start ends with no press here, so it is watched too. */
+    isLive: (next) => next.live || next.read_elsewhere === true,
     stopWhenNotLive: true,
     liveMs: POLL_MS,
     idleMs: POLL_MS,

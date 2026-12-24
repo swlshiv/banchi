@@ -416,12 +416,13 @@ class Run:
             }
         )
 
-    def add_batch_id(self, batch_id: str) -> None:
+    def add_batch_id(self, batch_id: str, **also) -> None:
+        """Record a batch, and in the same write whatever `also` says of it."""
         ids = list(self.manifest.get("batch_ids") or [])
         if batch_id not in ids:
             ids.append(batch_id)
         # WHEN THE LATEST BATCH WAS TAKEN: its answers are kept from then, however old the run is.
-        self.set(batch_ids=ids, sent_at=clock.now_iso())
+        self.set(batch_ids=ids, sent_at=clock.now_iso(), **also)
 
     @property
     def batch_ids(self) -> List[str]:
@@ -524,13 +525,12 @@ class Run:
         caller that holds the name matches the one and the caller that holds the bytes the other. An entry with neither,
         such as a legacy `photo` path from a run before the move to content names, has no identity
         here, so the answer is None and the caller reads the run by its keys. Only the frozen
-        `identifications.json` is read, so a store-backed run (which holds none) answers None and this
-        opens no store.
+        `identifications.json` and the manifest's `sent_cards` are read, so a store-backed run (which
+        holds neither) answers None and this opens no store.
         """
         payload = files.read_json(self.path(IDENTIFICATIONS))
         cards = payload.get("cards") if isinstance(payload, dict) else None
-        if not isinstance(cards, dict) or not cards:
-            return None
+        cards = cards if isinstance(cards, dict) else {}
         found = set()
         for entry in cards.values():
             entry = entry if isinstance(entry, dict) else {}
@@ -541,8 +541,12 @@ class Run:
         # AND WHAT WAS SENT: a card still out has no saved answer yet, and is the run's all the same.
         for record in (self.manifest.get("sent_cards") or {}).values():
             photo = photos.digest_of(Path(str(record.get("photo") or "")).stem)
-            found |= {record.get("digest"), photo} - {None, ""}
-        return found
+            digests = {record.get("digest"), photo} - {None, ""}
+            # With no saved answer at all, a sent card that cannot be named leaves the run read by keys.
+            if not digests and not cards:
+                return None
+            found |= digests
+        return found or None
 
     def write_identifications(self, payload: Dict[str, Any]) -> None:
         files.write_json(self.path(IDENTIFICATIONS), payload)

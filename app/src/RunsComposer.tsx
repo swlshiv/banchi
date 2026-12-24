@@ -1610,12 +1610,16 @@ export function RunsComposer({
                   tone="warn"
                   /* The count is on the line (D174): two cards is a double-click, four hundred is a
                      different mistake. */
-                  title={`${nounCount(quote.claimed.cards, 'card')} already being paid for`}
+                  /* A read that is only starting holds no claim yet: nothing is bought, and none can be released. */
+                  title={`${nounCount(quote.claimed.cards, 'card')} ${
+                    quote.claimed.receipts.length > 0 ? 'already being paid for' : 'in a read that is starting'
+                  }`}
                   /* Which runs or receipts hold them are machine names (D196), so they sit
                      behind "What the server said" (D269). */
                   detail={quote.claimed.runs.length > 0 ? quote.claimed.runs.join(', ') : quote.claimed.receipts.join(', ')}
                 >
-                  {quote.claimed.sentence}. Watch that run, or release its claim if its holder is gone.
+                  {quote.claimed.sentence}. Watch that run
+                  {quote.claimed.receipts.length > 0 ? ', or release its claim if its holder is gone' : ''}.
                 </Notice>
               ) : quote.total.to_send === 0 ? (
                 <Notice tone="ok" title="Nothing to send">

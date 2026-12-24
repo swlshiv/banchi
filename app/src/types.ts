@@ -3030,8 +3030,11 @@ export type RunSummary = {
    *  sentence the screen says for it. */
   failed_reason?: string | null
   failed_sentence?: string | null
-  /** Whether a collect can move this run now. False where only an unconfirmed send's claim holds it open. */
+  /** Whether a collect can move this run now. False where only an unconfirmed send's claim holds it open,
+   *  and while another process reads it. */
   collectable?: boolean
+  /** A read the app did not start is still going on this run. */
+  read_elsewhere?: boolean
   /** Whether a sent batch has answers no save has written. */
   answers_pending?: boolean
   /** How many of the run's cards a batch holds, and how many a save has written an answer for. */

@@ -419,6 +419,7 @@ def run(args, say) -> int:
             "reconciled",
             "nothing_to_join",
             "unconfirmed",
+            "may_be_billed",
             "submitted",
             "sent_cards",
             "sent_games",
