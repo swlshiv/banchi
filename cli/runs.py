@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pipeline import games
 from store import clock, files, photos
@@ -116,7 +116,7 @@ class RunError(RuntimeError):
 
 
 def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return clock.central_day(clock.now()).isoformat()
 
 
 def _slug(text: str) -> str:
@@ -584,12 +584,25 @@ def open_run(path) -> Run:
     return Run(directory=directory, manifest=manifest)
 
 
-def latest(root: Optional[Path] = None) -> Optional[Run]:
+def made_order(name: str, created_at: Optional[str]) -> Tuple[datetime, str]:
+    """The key that sorts runs from made first to made last: the manifest's `created_at`, then the
+    folder name. The name alone cannot answer this: it holds a calendar day and not a moment, and
+    that day may be ahead of a later folder's. A run with no readable stamp counts as oldest."""
+    return (clock.parse(created_at) or datetime.min.replace(tzinfo=timezone.utc), name)
+
+
+def latest(root: Optional[Path] = None, pattern: str = "*") -> Optional[Run]:
+    """The run made last (`made_order`) among the folders `pattern` names. A folder with no
+    readable manifest is passed over."""
     base = Path(root) if root else files.runs_dir()
     if not base.is_dir():
         return None
-    candidates = sorted(
-        (d for d in base.iterdir() if d.is_dir() and (d / MANIFEST).is_file()),
-        key=lambda d: d.name,
-    )
-    return open_run(candidates[-1]) if candidates else None
+    made = []
+    for directory in base.glob(pattern):
+        try:
+            manifest = files.read_json(directory / MANIFEST)
+        except (files.StoreError, OSError, ValueError):
+            continue
+        if manifest is not None:
+            made.append((made_order(directory.name, manifest.get("created_at")), directory))
+    return open_run(max(made)[1]) if made else None

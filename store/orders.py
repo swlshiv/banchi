@@ -175,7 +175,12 @@ FILL_REASONS = (FILL_SEALED, FILL_OFF_SYSTEM, FILL_SOLD_SEPARATELY)
 # counted, and D113 records that this is where it went.
 CLOSE_SHIPPED_ELSEWHERE = "shipped_elsewhere"  # it went out; this store did not track it
 CLOSE_NOT_SHIPPING = "not_shipping"            # refunded, cancelled — nothing will go
-CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING)
+# THE WHOLE ORDER IS NOT GOING OUT, stood down in one press. A SEPARATE WORD from `not_shipping`,
+# which closes one line's owed copies while the copies already pulled for it still ship. A line
+# carrying this word holds back every copy recorded on the order, so the press writes it on every
+# open line, fully pulled ones included.
+CLOSE_ORDER_NOT_SHIPPING = "order_not_shipping"
+CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
 
 # THE TERMINAL-STATUS VOCABULARY, D63 amended 2026-09-13 on the owner's two rulings: a
 # Canceled order is never open, and an order the feed reports Shipped or Delivered closes on
@@ -563,16 +568,22 @@ class OrderRecord:
 
 
 def _seen_shipped(existing: Optional["OrderRecord"], incoming: "OrderRecord") -> Optional[bool]:
-    """`OrderRecord.seen_shipped` after this ingest. A status read as shipped sets it for good. A
-    known pre-ship status settles an unknown (None) flag to False: the feed was read after the field
-    existed and had not shipped the order. Any other word, a cancel included, leaves the flag as it
-    was, so a cancel read first, or after an order held before the field existed, stays unknown."""
+    """`OrderRecord.seen_shipped` after this ingest. A status read as shipped sets it for good, and
+    so does a stored status that reads as shipped under an unknown (None) flag: the order was held at
+    that word before the field existed. A known pre-ship status settles any other unknown flag to
+    False: the feed was read after the field existed and had not shipped the order. Any other word, a
+    cancel included, leaves the flag as it was, so a cancel read first, or after an order held before
+    the field existed, stays unknown."""
     if is_shipped_status(incoming.status):
         return True
-    held = existing.seen_shipped if existing is not None else None
-    if held is None and is_pre_ship_status(incoming.status):
-        return False
-    return held
+    if existing is None:
+        return False if is_pre_ship_status(incoming.status) else None
+    if existing.seen_shipped is None:
+        if is_shipped_status(existing.status):
+            return True
+        if is_pre_ship_status(incoming.status):
+            return False
+    return existing.seen_shipped
 
 
 def _parse_order(key: Any, record: Any) -> Optional[OrderRecord]:
@@ -1077,11 +1088,15 @@ class Ledger:
     def never_shipped(self, key: str) -> bool:
         """Whether this order is KNOWN never to have shipped: `seen_shipped` is False, no line was filled
         by hand or closed as shipped elsewhere, and no label row exists for it. A label is keyed by the
-        bare order number (`LabelRow`, D326), and a claim with no answer counts as one, since the create
-        may have gone out. False for an unknown order, for one held before `seen_shipped` existed, and
-        for a missing one, because "cannot tell" must read as shipped."""
+        bare order number (`LabelRow`, D326) as the shipping file spells it, so both sides are folded
+        (`fold_number`), and a claim with no answer counts as one, since the create may have gone out.
+        False for an unknown order, for one held before `seen_shipped` existed, and for a missing one,
+        because "cannot tell" must read as shipped."""
         record = self.orders.get(str(key))
-        if record is None or record.seen_shipped is not False or record.number in self.labels:
+        if record is None or record.seen_shipped is not False:
+            return False
+        number = fold_number(record.number)
+        if any(fold_number(order) == number for order in self.labels):
             return False
         for line in self.fulfilment.get(str(key), {}).values():
             if int(line.by_hand) > 0 or line.closed_reason == CLOSE_SHIPPED_ELSEWHERE:
