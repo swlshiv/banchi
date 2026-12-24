@@ -295,7 +295,7 @@ function sentence(entry: QueueEntryWire): Segment[] {
     case 'no_position':
       return [say('This card has no box or index recorded — this screen can\'t say where it is.')]
 
-    case 'claim_changed':
+    case 'claim_changed_off':
       return [say('A claim on this card changed, so its listing came off. Press Join again on its run, or pick the listing here.')]
 
     case 'game_changed':

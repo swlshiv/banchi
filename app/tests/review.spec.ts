@@ -1665,6 +1665,16 @@ test('a card whose game changed after its read says so, not that the read return
   await expect(page.locator('.review-question-sub')).toHaveText('The game changed after the read')
 })
 
+test('a card whose claim took its listing off says so, and names the press that ends it', async ({ page }) => {
+  await open(page, [entry(14, 'claim_changed', null, [])], [], [])
+
+  await expect(page.locator('.review-sentence')).toContainText(
+    'A claim on this card changed, so its listing came off. Press Join again on its run, or pick the listing here.',
+  )
+  await expect(page.locator('.review-question-title')).toHaveText('Which listing is this card?')
+  await expect(page.locator('.review-question-sub')).toHaveText('The claim no longer fits the listing')
+})
+
 /* ------------------------------------------------- the group press, and what suppresses it */
 
 /* BOX 1'S PARKED QUEUE, IN MINIATURE: entries that share one reason, one row and one
@@ -2116,6 +2126,38 @@ test('with no recorded spend on the model in use, the press takes the free check
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(checked?.body?.keys, 'the figure is for the cards the press sends').toEqual(spends[0]?.body.keys)
+})
+
+/* NEITHER FIGURE CAN BE READ: the run list fails, then the free check. No press spends with no named cost. */
+test('a run list and a cost check that fail leave a press that checks again and spends nothing', async ({ page }) => {
+  await waiting(page, 12)
+  await runsReads(page, [], keysOf(12))
+  await page.route(/\/pipeline\/runs$/, (route) => route.fulfill({ status: 500, body: 'no run list' }))
+  let checks = 0
+  await page.route(/\/pipeline\/preflight$/, (route) => {
+    checks += 1
+    if (checks === 1) return route.fulfill({ status: 500, body: 'no check' })
+    return route.fulfill(
+      routeJson({
+        ok: true,
+        exit_code: 0,
+        selection: { keys: keysOf(12) },
+        sentence: '12 cards',
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: 'estimated cost $0.07\n',
+        claimed: null,
+        total: { photographs: 12, cache_hits: 0, to_send: 12, estimate_usd: 0.07, cards: 12, ...NO_FREE_FIELDS },
+      }),
+    )
+  })
+  const spends = await spendRoute(page, { cards: 12 })
+  await paidWait(page, keysOf(12))
+  await open(page)
+  await expect(press(page), 'with no cost, the press offers the check again').toHaveText(/^Check the Cost Again$/i)
+  await press(page).click()
+  await expect(press(page), 'a second check prices the press').toHaveText(/^Read the 12 left, about \$0\.07$/i)
+  expect(spends, 'checking the cost spends nothing').toHaveLength(0)
 })
 
 /* A REFUSED COUNT IS SAID, NOT SWALLOWED. The server refuses `/pipeline/waiting` over a claim it

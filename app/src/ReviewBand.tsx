@@ -171,7 +171,7 @@ export function ReviewBand({
   }, [rate, paidSig, asked])
   const checking = rate === null && quote !== null && quote.sig !== paidSig
   const about = rate === undefined ? null : rate === null ? (quote?.usd ?? null) : rate * left
-  const unchecked = rate === null && quote?.sig === paidSig && quote.usd === null
+  const unchecked = false
   const checkAgain = () => {
     setQuote(null)
     setAsked((n) => n + 1)
