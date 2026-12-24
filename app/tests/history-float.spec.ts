@@ -8,6 +8,7 @@ import { markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { afterPaint, settleMotion } from './motionSettled'
 import { scanMoneyFace } from './moneyFace'
 import { seedPopulatedPricing, order, line, payloadOf, sendSummary } from './routeFixtures'
+import { unreadableWords } from './inventoryWire'
 import type { AskingPosting, LiveListing, ProductHistoryPayload } from '../src/types'
 
 /* THE CONTRACT THIS FILE PINS. `#/gallery` and `app/src/HistoryFloat.tsx` must match it.
@@ -1131,6 +1132,35 @@ test.describe('#/pricing card words', () => {
       await retry.click()
       await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
     })
+  }
+
+  /* THE FAILED CARD HAS A HELD SIZE, and the sentence of a full disk or a damaged store is long. */
+  for (const width of [1024, 1099]) {
+    for (const [code, status, message] of [
+      ['disk_full', 507, "The Mac's disk is full. Free some space, then check what was saved and try again."],
+      ['store_damaged', 500, "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."],
+    ] as const) {
+      test(`a history read that failed as ${code} keeps its notice inside the card's own room at ${width}`, async ({ page }) => {
+        await setViewport(page, { width, height: 900 })
+        await page.route(HISTORY, (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }))
+        await page.goto(PRICING)
+        await expect(page.locator('.pricing-row')).toHaveCount(2)
+        await settleMotion(page)
+        await listPrice(page, 0).click()
+        await expect(card(page)).toHaveAttribute('data-state', 'ready')
+        const notice = card(page).locator('.hfloat-chart .bn-notice')
+        await expect(notice).toHaveCount(1)
+        await settleMotion(page)
+        const said = await boxOf(notice)
+        /* The heading line draws no words on a failed read, so only what the card still says is measured. */
+        for (const part of ['.hfloat-name', '.hfloat-legend', '.hfloat-facts']) {
+          expect(meets(said, await boxOf(card(page).locator(part))), `the notice lies over ${part}`).toBe(false)
+        }
+        const room = await boxOf(card(page))
+        expect(said.y + said.height, 'the notice spills past the foot of the card').toBeLessThanOrEqual(room.y + room.height + 0.5)
+        expect(await unreadableWords(card(page), message), 'the sentence that says what to do cannot be read').toBe('')
+      })
+    }
   }
 
   test('a card with no history at all is not said to be unread', async ({ page }) => {
