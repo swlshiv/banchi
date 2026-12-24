@@ -10,6 +10,8 @@ import type { OrderLineProgress, OrderLineWire, OrderRow, OrdersPayload } from '
 import { setViewport } from './phoneSwitch'
 import { describeShifts, readShifts, watchShifts } from './layoutShift'
 import { afterPaint, settleMotion } from './motionSettled'
+import { THEMES } from '../src/deviceMemory'
+import { wear } from './themeAttrs'
 
 /* `#/revenue` (SALES) BECOMES A TOOL — sort, filter, cross-filter, deep-link and drill down
  * (`D217`), over the same `GET /orders` payload D214 already reshapes. Nothing here
@@ -1604,13 +1606,15 @@ test('a sale with no recorded finish has its own share, never Normal', async ({ 
   await expect(legend, 'the share is in the legend, without the sealed line').toContainText('$499.00')
   await expect(page.locator('.revenue-mix-split'), 'and in the bar\'s own words').toHaveAttribute('aria-label', /finish not recorded \$499\.00/i)
   await expect(page.locator('.revenue-mix-split > span')).toHaveCount(3)
-  for (const theme of ['light', 'dark', 'abyssal-bloom', 'carnival-midway']) {
-    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
-    await settleMotion(page)
+  const grounds = new Set<string>()
+  for (const { id } of THEMES) {
+    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), id)
+    grounds.add(await page.evaluate(() => getComputedStyle(document.body).backgroundColor))
     const { onCard, fromNormal } = await page.locator('.revenue-mix-split').evaluate(paintedContrast)
-    expect(onCard, `${theme}: the share's fill on the card`).toBeGreaterThanOrEqual(3)
-    expect(fromNormal, `${theme}: the share's fill is not Normal's`).toBeGreaterThanOrEqual(2)
+    expect(onCard, `${id}: the share's fill on the card`).toBeGreaterThanOrEqual(3)
+    expect(fromNormal, `${id}: the share's fill is not Normal's`).toBeGreaterThanOrEqual(2)
   }
+  expect(grounds.size, 'control: each theme painted its own ground').toBe(THEMES.length)
 })
 
 /* The WCAG contrast of the split bar's third fill, as painted over the card's ground: against that
