@@ -3151,6 +3151,7 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
 
     _check_shipped_order_rows(checks, cards)
     _check_shipped_order_dates(checks)
+    _check_shipped_order_statements(checks)
     _check_shipped_order_old_send(checks, cards)
     _check_shipped_order_taken_back(checks, cards)
 
@@ -3236,6 +3237,29 @@ def _check_shipped_order_dates(checks: Checks) -> None:
         counted = {order.number for order, _ in Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)}
         for number, placed_at, wanted in rows:
             checks.equal(number in counted, wanted, f"A DATE WITH NO TIME ({number}, {placed_at}): counted since the press")
+
+
+def _check_shipped_order_statements(checks: Checks) -> None:
+    """The ledger walks behind the check cost the same statements however many orders hold the SKU."""
+    since = clock.parse("2026-12-18T19:00:00+00:00")
+
+    def cost(orders: int) -> Tuple[int, int]:
+        with isolated_home():
+            for index in range(orders):
+                _open_order(ARTICUNO_SKU, 1, f"O-COST-{index}", "2026-12-19T12:00:00+00:00", "Shipped - In Transit")
+                _open_order(ARTICUNO_SKU, 1, f"O-OPEN-{index}", "2026-12-19T12:00:00+00:00")
+            with _Meter() as shipped:
+                named = Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)
+            with _Meter() as still_open:
+                owed = Store().read().ledger.open_quantity(ARTICUNO_SKU)
+            checks.equal((len(named), owed), (orders, orders), f"control: each walk reads all {orders} orders")
+            return shipped.counts["sql"], still_open.counts["sql"]
+
+    with _case(checks, "shipped orders: statement count"):
+        few, many = cost(2), cost(40)
+        checks.ok(min(few) > 0, "control: the meter sees each walk's statements")
+        checks.equal(many[0], few[0], "SHIPPED_UNPULLED costs the same statements with 2 orders and with 40")
+        checks.equal(many[1], few[1], "OPEN_QUANTITY costs the same statements with 2 orders and with 40")
 
 
 def _newer_sends(count: int) -> None:
@@ -4065,11 +4089,11 @@ def check_send_snapshot_release_not_reading(checks: Checks) -> None:
     """F3-iii: `Listing.release` (a D34 correction) is not a reading.
 
     The check read one of two copies live, so one is missing and offered back. A D34 release
-    then gives up a live copy and stamps `live_as_of` now, with no reading behind it. The gate
-    must not take that stamp as a read: the offer stays what the check read.
+    then gives up a live copy and stamps `released_at`, with no reading behind it. The gate
+    must not take the release as a read: the offer stays what the check read.
     """
     checks.note("")
-    checks.note("SEND SNAPSHOT F3-iii — a D34 release stamps live_as_of, and is not a reading")
+    checks.note("SEND SNAPSHOT F3-iii — a D34 release is not a reading")
     with send_portal() as portal, synced_home():
         stamp = _press_and_age(
             checks,

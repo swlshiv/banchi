@@ -1600,11 +1600,19 @@ def check_correct_answer_live_release(checks: Checks) -> None:
         with Store().write() as snapshot:
             snapshot.inventory.set_state("7/2", master.RETIRED)
         correct()
+        later_reading = "2030-01-01T00:00:00+00:00"
+        with Store().write() as snapshot:
+            snapshot.inventory.listings[old_sku].live_as_of = later_reading
         undo()
         checks.equal(
             Store().read().inventory.listings[old_sku].pushed,
             2,
             "a retired copy still counts as sent: the undo gives the released copy back",
+        )
+        checks.equal(
+            Store().read().inventory.listings[old_sku].live_as_of,
+            later_reading,
+            "A READING TAKEN BETWEEN THE CORRECTION AND ITS UNDO keeps its time",
         )
 
     # An unsent copy of the old SKU turns up after the first undo, so the card test and the

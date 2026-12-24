@@ -888,7 +888,7 @@ const fetchFailure = (fetched: OrderFetch | undefined): Failure | undefined =>
 
 const NO_ORDERS: readonly UnreadOrder[] = []
 
-const ORDERS_WAIT = 'Your orders have not all been fetched since this check, so a missing copy may have sold.'
+const ORDERS_WAIT = 'Your orders have not all been fetched since TCGplayer was last read, so a missing copy may have sold.'
 
 const shippedSays = (n: number): string =>
   n === 1

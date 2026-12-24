@@ -2262,10 +2262,16 @@ def check_boxes_and_listings(checks: Checks) -> None:
         "stamp where the last reading put it",
     )
     releasing.release(3)
-    checks.ok(
-        releasing.live == 0 and releasing.live_as_of == releasing.at
-        and releasing.live_as_of != "2020-01-01T00:00:00+00:00",
-        "and one that reached `live` dates the reading now — an observation like a sale",
+    checks.equal(
+        (releasing.live, releasing.live_as_of, releasing.released_at, releasing.live_observed_at),
+        (0, "2020-01-01T00:00:00+00:00", releasing.at, releasing.at),
+        "one that reached `live` is no reading from TCGplayer: `live_as_of` stays, and the "
+        "release has its own stamp",
+    )
+    checks.equal(
+        (releasing.observe_live(2, "2021-01-01T00:00:00+00:00"), releasing.live),
+        (master.KEPT, 0),
+        "AN EXPORT OLDER THAN THE RELEASE is still KEPT out, though it is newer than the reading",
     )
     checks.raises(
         master.UnknownState,
