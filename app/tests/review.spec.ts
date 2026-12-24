@@ -2856,7 +2856,7 @@ test.describe('the Review summary band', () => {
         const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
         if (left === 0) {
           await expect.soft(toast, 'no card moved, so the toast never says that cards left').not.toContainText(/has left Review/i)
-          await expect.soft(toast, 'the toast says that no card moved').toContainText(/\bno (waiting )?cards?\b|\bnothing\b|\bnone\b/i)
+          await expect.soft(toast.locator('.bn-toast-body'), 'the toast says that no card moved').toContainText(/\bno (waiting )?cards?\b|\bnothing\b|\bnone\b/i)
         } else {
           await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
         }
