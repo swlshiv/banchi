@@ -497,10 +497,12 @@ function useServerPresence(enabled: boolean): { state: ServerState; retry: () =>
     },
     /* A REFUSAL THE SERVER SENT IS AN ANSWER. `/status` shares the photo lane and can be
      * turned away `photo_busy` (503) under a photo flood: the server is up, so the shell stays
-     * online. Only "no response at all" (`status` 0) is offline. */
+     * online. So does a read that dropped while the client's own probe was answered
+     * (`origin_blocked`). Every other "no response at all" (`status` 0) is offline. */
     onError: (err) => {
       setRetrying(false)
-      setState(err instanceof ServerError && !serverDidNotAnswer(err) ? 'online' : 'offline')
+      const up = err instanceof ServerError && (err.code === 'origin_blocked' || !serverDidNotAnswer(err))
+      setState(up ? 'online' : 'offline')
     },
     liveMs: 15000,
     idleMs: 15000,
