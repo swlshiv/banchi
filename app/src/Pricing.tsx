@@ -3505,7 +3505,7 @@ export function Pricing() {
       {/* A FIXED SLOT FOR UNDO (UX-135): always drawn, disabled until there is something to take
           back, so the first write moves nothing beside it. `U` works from anywhere (UX-075). */}
       <IconButton icon="undo" label="Undo" kbd="U" onClick={undoLast} disabled={undo.length === 0} />
-      <ReloadButton onReload={pressReload} busy={loading} hotkey={!phone} />
+      <ReloadButton onReload={reload} busy={loading} hotkey={!phone} />
     </>
   )
 
