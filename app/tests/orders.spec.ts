@@ -4651,7 +4651,7 @@ test('Stand down this order stands down only that order, with a receipt and an U
   /* ONE ORDER, NEVER THE BUYER'S WHOLE SET, AND THE REASON IS THE BUYER'S CANCEL. */
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
     lines: [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }],
-    reason: 'not_shipping',
+    reason: 'order_not_shipping',
   })
 
   const receipt = page.locator('.bn-toast-receipt')
@@ -4666,32 +4666,44 @@ test('Stand down this order stands down only that order, with a receipt and an U
 })
 
 /* UNDO IS EXACT. A line closed earlier is not the stand-down's to reopen: `reopen_line` reopens every
- * closed line it is given, so the stand-down names only the lines open now, and Undo names that list. */
+ * closed line it is given, so the stand-down names only the lines open now, and Undo names that list. A whole order
+ * that is not going out names its fully pulled lines too, so their cards are held back; one that shipped elsewhere
+ * names only what is still owed. */
 const SIBLING_SKU = '9197754'
-function halfClosedOrder(closedBoth = false): OrderRow {
+const PULLED_SKU = '9199579'
+function halfClosedOrder(closedBoth = false, withPulledLine = false): OrderRow {
   const base = order()
   const sibling = { ...line().line, sku: SIBLING_SKU, name: 'Sunrise', number: '030' }
+  const pulled = { ...line().line, sku: PULLED_SKU, name: 'Dusk', number: '031' }
   const row = base.progress[0]!
   return order({
-    wanted: 2,
-    lines: [base.lines[0]!, sibling],
+    wanted: withPulledLine ? 3 : 2,
+    recorded: withPulledLine ? 1 : 0,
+    lines: [base.lines[0]!, sibling, ...(withPulledLine ? [pulled] : [])],
     progress: [
       { ...row, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'shipped_elsewhere' },
       { ...row, sku: SIBLING_SKU, closed_at: closedBoth ? '2026-09-01T10:00:00+00:00' : null, closed_reason: closedBoth ? 'not_shipping' : null },
+      ...(withPulledLine ? [{ ...row, sku: PULLED_SKU, recorded: 1, outstanding: 0, copies: ['cap-pulled'], closed_at: null, closed_reason: null }] : []),
     ],
   })
 }
 
 test('stand down plus Undo leaves a line closed earlier alone', async ({ page }) => {
-  const wire = await open(page, { orders: payloadOf([halfClosedOrder()], []) })
+  const wire = await open(page, { orders: payloadOf([halfClosedOrder(false, true)], []) })
   await openManage(page)
-  await page.locator('.orders-manage-sheet').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
-  await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
-  const aim = [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SIBLING_SKU }]
-  expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({ lines: aim, reason: 'not_shipping' })
+  const sheet = page.locator('.orders-manage-sheet')
+  const closes = () => wire.filter((one) => one.path === '/orders/close')
+  await sheet.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await expect.poll(() => closes().length).toBe(1)
+  const owed = { source: 'TCGplayer', number: ORDER_NUMBER, sku: SIBLING_SKU }
+  const aim = [owed, { source: 'TCGplayer', number: ORDER_NUMBER, sku: PULLED_SKU }]
+  expect(closes()[0]?.body, 'the whole order names its open line and its fully pulled one').toEqual({ lines: aim, reason: 'order_not_shipping' })
   await page.locator('.bn-toast-receipt button.bn-toast-action').click()
-  await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(2)
-  expect(wire.filter((one) => one.path === '/orders/close')[1]?.body).toEqual({ lines: aim, undo: true })
+  await expect.poll(() => closes().length).toBe(2)
+  expect(closes()[1]?.body, 'Undo names the same lines').toEqual({ lines: aim, undo: true })
+  await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+  await expect.poll(() => closes().length).toBe(3)
+  expect(closes()[2]?.body, 'an order shipped elsewhere names only the line still owed').toEqual({ lines: [owed], reason: 'shipped_elsewhere' })
 })
 
 test('standing down an order with nothing open says so plainly, with no write and no Undo', async ({ page }) => {
@@ -6030,23 +6042,27 @@ test('a buyer whose two orders were both canceled reads "Orders Canceled", never
   await expect(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
 })
 
-const STOOD_CASES = [
-  { title: 'a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"', besideCanceled: false, pulled: 0 },
-  { title: 'a canceled order with a pulled copy beside a stood-down one never reads "All 1 Sold", and offers no Shipping', besideCanceled: true, pulled: 0 },
-  { title: 'a stood-down order with a pulled copy reads "Not Shipping", offers no Shipping, and lists the card to put back', besideCanceled: false, pulled: 1 },
+/* `lines` is each closed line of the stood-down order as [wanted, pulled]. `order_not_shipping` is the whole-order
+ * press; `not_shipping` is It Isn't Shipping on one line, whose pulled copies still ship. */
+const STOOD_CASES: { title: string; besideCanceled: boolean; reason: 'not_shipping' | 'order_not_shipping'; lines: [number, number][] }[] = [
+  { title: 'a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"', besideCanceled: false, reason: 'order_not_shipping', lines: [[1, 0]] },
+  { title: 'a canceled order with a pulled copy beside a stood-down one never reads "All 1 Sold", and offers no Shipping', besideCanceled: true, reason: 'order_not_shipping', lines: [[1, 0]] },
+  { title: 'a stood-down order with a pulled copy reads "Not Shipping", offers no Shipping, and lists the card to put back', besideCanceled: false, reason: 'order_not_shipping', lines: [[1, 1], [1, 0]] },
+  { title: 'a line closed as not shipping with copies pulled still reads "All 2 Sold", offers Go to Shipping, and puts nothing back', besideCanceled: false, reason: 'not_shipping', lines: [[3, 2]] },
 ]
-for (const { title, besideCanceled, pulled } of STOOD_CASES) {
+for (const { title, besideCanceled, reason, lines } of STOOD_CASES) {
   test(title, async ({ page }) => {
     /* Several soft asserts each wait out their own timeout on a red run. */
     test.slow()
     /* A stand-down writes the line's `closed_reason`, not the feed's status: the feed still says
        Ready to ship, and `open` and `terminal` stay false. The done line must read the operator's close. */
-    /* A stand-down closes a line that still owes a copy, so the pulled line wants two and holds one. */
-    const wanted = pulled + 1
-    const stood = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, open: false, terminal: false, wanted, recorded: pulled, lines: [{ ...line().line, quantity: wanted }] })
-    stood.progress = [
-      { ...stood.progress[0]!, wanted, recorded: pulled, outstanding: 1, copies: pulled === 0 ? [] : ['cap-a'], closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' },
-    ]
+    const skus = [SKU, SIBLING_SKU]
+    const captures = lines.map(([, taken], at) => Array.from({ length: taken }, (_, copy) => `cap-${at}-${copy}`))
+    const pulled = captures.flat()
+    const wanted = lines.reduce((sum, [asked]) => sum + asked, 0)
+    const stood = order({ buyer: 'Grace Hopper', number: OTHER_ORDER, key: `TCGplayer:${OTHER_ORDER}`, open: false, terminal: false, wanted, recorded: pulled.length, lines: lines.map(([asked], at) => ({ ...line().line, sku: skus[at]!, quantity: asked })) })
+    const row = stood.progress[0]!
+    stood.progress = lines.map(([asked, taken], at) => ({ ...row, sku: skus[at]!, wanted: asked, recorded: taken, outstanding: asked - taken, copies: captures[at]!, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: reason }))
     const number = 'C52B1D8E-0002B3-00422'
     const canceled = order({
       buyer: 'Grace Hopper',
@@ -6063,14 +6079,17 @@ for (const { title, besideCanceled, pulled } of STOOD_CASES) {
         besideCanceled ? [order(), stood, canceled] : [order(), stood],
         [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
       ),
-      inventoryCards: pulled === 0 ? {} : { '3/21': inventoryCard({ photo: null, state: 'sold', capture_id: 'cap-a', cid: 'cap-a', name: 'Volcanion' }) },
+      inventoryCards: Object.fromEntries(pulled.map((capture, at) => [`3/${21 + at}`, inventoryCard({ photo: null, state: 'sold', capture_id: capture, cid: capture, name: 'Volcanion' })])),
     })
     await pickFacet(page, 'Show', /^Open/)
     await pickFacet(page, 'Show', /^Done/)
     await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
 
     const done = page.locator('.orders-walk-done')
-    if (pulled > 0) {
+    const ships = reason === 'not_shipping'
+    if (ships) {
+      await expect.soft(done.locator('p'), 'the pulled copies of a one-line close still ship').toHaveText('All 2 Sold')
+    } else if (pulled.length > 0) {
       await expect.soft(done.locator('p'), 'the pulled copy is named apart, not counted as a sale to ship').toHaveText('Not Shipping, 1 Already Sold')
     } else if (besideCanceled) {
       await expect.soft(done, 'the canceled order and its sold copy are named').toContainText(/cancel/i)
@@ -6089,12 +6108,23 @@ for (const { title, besideCanceled, pulled } of STOOD_CASES) {
       return { own: getComputedStyle(el).backgroundColor, ok }
     })
     expect(grounds.ok, 'control: the ok tint resolves to a color').not.toBe('rgba(0, 0, 0, 0)')
-    expect.soft(grounds.own, 'a buyer with nothing to ship stands on a plain ground').not.toBe(grounds.ok)
-    await expect.soft(done.locator('.bn-icon'), 'nothing was sold to ship, so no tick').toHaveCount(0)
-    await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
-    if (pulled === 0) return
+    if (ships) {
+      expect.soft(grounds.own, 'a buyer with cards to ship stands on the ok ground').toBe(grounds.ok)
+      await expect.soft(done.locator('p .bn-icon'), 'the sold copies carry the tick').toHaveCount(1)
+      await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'the pulled copies are to ship').toBeVisible()
+    } else {
+      expect.soft(grounds.own, 'a buyer with nothing to ship stands on a plain ground').not.toBe(grounds.ok)
+      await expect.soft(done.locator('.bn-icon'), 'nothing was sold to ship, so no tick').toHaveCount(0)
+      await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
+    }
+    if (pulled.length === 0) return
     await openManage(page)
     const opened = page.locator('.orders-manage-sheet .orders-order')
+    await expect(opened.locator('.orders-order-stood'), 'the order says why it was stood down').toHaveText('Stood down, cancelled or refunded')
+    if (ships) {
+      await expect(opened.getByRole('region', { name: 'Cards to put back' }), 'a card that ships is not listed to put back').toHaveCount(0)
+      return
+    }
     await expect(opened, 'the list says why the card goes back').toContainText('Stood down as not shipping. Put each card')
     await expect(opened.getByRole('button', { name: 'Put Back: Volcanion' }), 'the pulled card can be put back').toBeEnabled()
   })
