@@ -1152,12 +1152,11 @@ test('the run picker leads with the box, and the directory is what tells two run
      already applies to its reason codes, pointed at a picker. */
   await open(page, {
     runs: [
-      /* ONE SITTING OVER TWO DRAWERS, WHICH IS D180's CART AS IT ACTUALLY LANDS — the owner's
-         2026-09-01 send joined three boxes in the same SECOND, so `created_at` cannot separate
-         them and the box number is what orders them. Given here out of order deliberately: the
-         server answers in directory order and the strip is what puts them on a shelf. */
-      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-30T07:37:30+00:00' },
-      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T07:37:30+00:00' },
+      /* ONE DAY OVER TWO DRAWERS, AT 19:30 AND 17:00 CENTRAL: the later stamp is already the next day in
+         UTC, and both chips say Aug 30, so the box number orders them. Given here out of order
+         deliberately: the server answers in directory order and the strip puts them on a shelf. */
+      { run: '2026-08-30-box3-01', box: 3, box_name: 'RB Epics', skus: 15, created_at: '2026-08-31T00:30:00+00:00' },
+      { run: '2026-08-30-box1-04', box: 1, box_name: 'UNL Rares', skus: 20, created_at: '2026-08-30T22:00:00+00:00' },
       { run: '2026-08-29-box1-01', box: 1, box_name: 'UNL Rares', skus: 50, created_at: '2026-08-29T22:37:47+00:00' },
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
@@ -1173,7 +1172,7 @@ test('the run picker leads with the box, and the directory is what tells two run
   const chips = page.locator('.pricing-run')
   await expect(chips).toHaveCount(4)
 
-  /* NEWEST SITTING FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
+  /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
      against the rule `Runs.tsx` states for the same choice: *"Boxes ascending, which is the
      order they sit on a shelf and the order the strip on `#/inventory` already draws."* Two
@@ -1185,6 +1184,8 @@ test('the run picker leads with the box, and the directory is what tells two run
   await expect(chips.nth(1).locator('.pricing-run-name')).toContainText('RB Epics')
   await expect(chips.nth(2).locator('.pricing-run-name')).toContainText('UNL Rares')
   await expect(chips.nth(3).locator('.pricing-run-name')).toContainText('Box 2')
+  /* The order agrees with the day each chip shows. */
+  await expect(chips.locator('.pricing-run-day')).toHaveText(['Aug 30, 2026', 'Aug 30, 2026', 'Aug 29, 2026', 'Aug 23, 2026'])
 
   /* THE DIRECTORY IS STILL DRAWN, and on the two chips whose headline is identical it is the
      whole of the difference. An assertion on the headline alone would go green against a chip
@@ -2599,7 +2600,7 @@ for (const [state, takeable, orders] of [
       const rows = line.getByRole('listitem')
       await expect(rows, 'the list has one row for each order').toHaveCount(3)
       for (const [index, buyer, names, figure, number] of [
-        [0, 'Ada Birch', 'Dunsparce, Articuno', '2 copies', 'ORDER-1'],
+        [0, 'Ada Birch', 'Dunsparce; Articuno', '2 copies', 'ORDER-1'],
         [1, 'Order ORDER-2', LONG_CARD_TITLE, '1 copy', 'ORDER-2'],
         [2, 'Cy Dale', 'Eevee', '1 copy', 'ORDER-3'],
       ] as const) {
@@ -2647,19 +2648,21 @@ const checkedReceipt = (over: Record<string, unknown> = {}) =>
     ...over,
   })
 
-test('send card: the receipts it does not draw share one line of unpulled copies, one row for each order', async ({ page }) => {
+test('send card: every receipt’s unpulled copies share one line, one row for each order and each name once', async ({ page }) => {
   const names = (...orders: ReturnType<typeof unpulledOrder>[]) => ({
     sold_unpulled: orders.reduce((sum, one) => sum + one.copies, 0),
     sold_unpulled_orders: orders,
   })
   const sends = [
-    shortReceipt({ stamp: '20260924-150000' }),
+    /* A drawn receipt with unpulled copies of its own: they join the one line. */
+    shortReceipt({ stamp: '20260924-150000', ...names(unpulledOrder('ORDER-3', 'Eve Fox', ['Wattrel'], 1)) }),
     shortReceipt({ stamp: '20260924-140000' }),
     shortReceipt({ stamp: '20260924-130000' }),
     shortReceipt({ stamp: '20260924-120000', ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 4)) }),
     checkedReceipt({
       stamp: '20260924-110000',
-      ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 1), unpulledOrder('ORDER-2', 'Cy Dale', ['Pikachu'], 1)),
+      /* Dunsparce again, as a second printing of one name reads. */
+      ...names(unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno', 'Dunsparce'], 1), unpulledOrder('ORDER-2', 'Cy Dale', ['Pikachu'], 1)),
     }),
     checkedReceipt({
       stamp: '20260924-100000',
@@ -2670,16 +2673,23 @@ test('send card: the receipts it does not draw share one line of unpulled copies
   ]
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.locator('.send-short-check').first(), 'the open receipts are drawn').toBeVisible()
-  const line = unpulledLine(page, 7)
-  await expect(line, 'one line says the copies of every receipt that is not drawn, a taken-back one included').toHaveCount(1)
   await expect(page.locator('.send-standing'), 'only the three receipts with a press are drawn').toHaveCount(3)
-  await line.getByRole('button', { name: 'Show 2 Orders', exact: true }).click()
+  const line = unpulledLine(page, 8)
+  await expect(line, 'one line says the copies of every receipt, drawn, not drawn and taken back').toHaveCount(1)
+  await expect(
+    page.locator('.send-orders.send-moves').filter({ hasText: 'sold and shipped, and' }),
+    'no receipt says a part figure of its own',
+  ).toHaveCount(1)
+  await line.getByRole('button', { name: 'Show 3 Orders', exact: true }).click()
   const rows = line.getByRole('listitem')
-  await expect(rows, 'an order named on two receipts has one row').toHaveCount(2)
-  await expect(rows.nth(0), 'the first order has the cards of both receipts').toContainText('Dunsparce, Articuno')
-  await expect(rows.nth(0), 'and their copies summed').toContainText('5 copies')
-  await expect(rows.nth(1), 'the second order too').toContainText('Pikachu, Eevee')
-  await expect(rows.nth(1), 'with its copies summed').toContainText('2 copies')
+  await expect(rows, 'an order named on several receipts has one row').toHaveCount(3)
+  const ada = rows.filter({ hasText: 'Ada Birch' })
+  await expect(ada.locator('.send-owed-set'), 'each name once, joined with a semicolon').toHaveText('Dunsparce; Articuno')
+  await expect(ada, 'and the copies of both receipts summed').toContainText('5 copies')
+  const cy = rows.filter({ hasText: 'Cy Dale' })
+  await expect(cy.locator('.send-owed-set'), 'the second order too').toHaveText('Pikachu; Eevee')
+  await expect(cy, 'with its copies summed').toContainText('2 copies')
+  await expect(rows.filter({ hasText: 'Eve Fox' }), 'the drawn receipt’s order has its row').toContainText('1 copy')
 })
 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
@@ -2818,9 +2828,62 @@ for (const [label, before, after] of [
   })
 }
 
+/* A FETCH STOPPED BY THE SELLER KEY OR THE SAVED SIGN-IN stops the same way on a second press, so the
+   card says what to fix. */
+const SIGN_IN_FIX = 'No usable TCGplayer sign-in is saved, so no orders were fetched. Press Use Chrome’s Sign-in under Add Orders on Orders.'
+for (const [code, fix] of [
+  [
+    'order_seller_key_missing',
+    'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.',
+  ],
+  [
+    'order_seller_key_rejected',
+    'The order service refused the fetch, usually because of the seller key. Check the seller key in the Mac’s settings file.',
+  ],
+  ['order_cookie_missing', SIGN_IN_FIX],
+  ['order_cookie_malformed', SIGN_IN_FIX],
+] as const) {
+  test(`send card, a Fetch Orders press stopped by ${code}: says what to fix, not to press again`, async ({ page }) => {
+    await openForFetch(page, heldForOrders(), heldForOrders(), {
+      status: 400,
+      body: { error: { code, message: 'The server said no.' } },
+    })
+    const card = page.locator('.send-standing')
+    await card.getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+    await expect(card.getByText(fix, { exact: true }), 'the card says what to fix').toBeVisible()
+    await expect(card, 'and does not say to press again').not.toContainText('Press Fetch Orders again')
+    await expect(card.getByText('What the server said'), 'with what the server said').toBeVisible()
+    /* The saved sign-in is pressed on Orders, so the card gives the way there. The seller key is in the Mac's settings. */
+    const way = card.getByRole('link', { name: 'Open Orders', exact: true })
+    if (fix !== SIGN_IN_FIX) {
+      await expect(way, 'no way to Orders where Orders cannot fix it').toHaveCount(0)
+      return
+    }
+    await expect(way, 'the card offers the way to Orders').toBeVisible()
+    /* The Orders screen reads the boxes when it opens. */
+    await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
+    await way.click()
+    await expect(page, 'the link opens Orders').toHaveURL(/#\/orders/)
+  })
+}
+
+/* Where the first letter of the orders line's sentence stands, from the corner of its own line. */
+const sentencePlace = async (card: Locator, says: string): Promise<{ x: number; y: number }> => {
+  const sentence = card.locator('.send-orders.send-moves > span:first-child').filter({ hasText: says })
+  await settledBox(sentence)
+  return sentence.evaluate((el) => {
+    const range = document.createRange()
+    range.setStart(el.firstChild!, 0)
+    range.setEnd(el.firstChild!, 1)
+    const letter = range.getBoundingClientRect()
+    const line = el.closest('.send-line')!.getBoundingClientRect()
+    return { x: Math.round(letter.x - line.x), y: Math.round(letter.y - line.y) }
+  })
+}
+
 /* AN ORDER BANCHI CANNOT READ holds its copies until it is pasted, so the card names it and gives that way out. */
 for (const width of [1440, 820]) {
-  test(`send card at ${width}, an unread order: a count, a list with its reason, the paste step and a link, at one height`, async ({
+  test(`send card at ${width}, an unread order: a count, a list with its reason, the paste step and a link, at one height, the sentence in one place`, async ({
     page,
   }) => {
     await setViewport(page, { width, height: 900 })
@@ -2837,9 +2900,13 @@ for (const width of [1440, 820]) {
     const press = card.getByRole('button', { name: 'Fetch Orders', exact: true })
     await expect(press).toBeVisible()
     const before = (await settledBox(card))!.height
+    const waiting = await sentencePlace(card, HELD_SENTENCE)
     await press.click()
     await expect(card, 'the card says how many orders were not read').toContainText('1 order could not be read')
     expect((await settledBox(card))!.height, 'the answer to a fetch does not change the height of the card').toBe(before)
+    expect.soft(await sentencePlace(card, '1 order could not be read'), 'the fetched sentence starts where the waiting one did').toEqual(
+      waiting,
+    )
 
     const show = card.getByRole('button', { name: 'Show 1 Unread Order', exact: true })
     await expect(show, 'the card offers the list of unread orders').toBeVisible()
@@ -2855,6 +2922,31 @@ for (const width of [1440, 820]) {
     const way = card.getByRole('link', { name: 'Open Orders', exact: true })
     await expect(way, 'and links to Orders').toBeVisible()
     expect((await settledBox(card))!.height, 'the open list floats and leaves the card its height').toBe(before)
+    await expect(way, 'the link stands in the open list').toHaveAttribute('href', /^#\/orders$/)
+    await show.or(card.getByRole('button', { name: 'Hide 1 Unread Order', exact: true })).click()
+    /* A failed fetch draws a disclosure beside its sentence, and a missing sign-in draws a link too. */
+    for (const [status, code, says] of [
+      [500, 'internal', 'Banchi could not finish fetching your orders.'],
+      [400, 'order_cookie_missing', 'No usable TCGplayer sign-in is saved'],
+    ] as const) {
+      await page.route(/\/orders\/fetch$/, (route) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'The server said no.' } }) }),
+      )
+      await press.click()
+      await expect(card, `the card answers ${code}`).toContainText(says)
+      expect.soft(await sentencePlace(card, says), `the sentence for ${code} starts where the waiting one did`).toEqual(waiting)
+    }
+    /* The list comes back with the next fetch that leaves an order unread, and its link opens Orders. */
+    await page.route(/\/orders\/fetch$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ orders: [], names: [], remaining: 0, unread: [{ source: 'TCGplayer', number: 'ORDER-77', reason: 'It names no product line.', remedy: 'Paste it by hand.' }] }),
+      }),
+    )
+    await press.click()
+    await show.or(card.getByRole('button', { name: 'Hide 1 Unread Order', exact: true })).waitFor()
+    if (await show.isVisible()) await show.click()
     /* The Orders screen reads the boxes when it opens. */
     await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
     await way.click()
@@ -7476,6 +7568,17 @@ test('7b-17: a failed refresh says why, keeps the last good time, and Try again 
   expect(wire.find((call) => call.method === 'POST')?.body).toEqual({ force: true })
 })
 
+/* THE NIGHTLY JOB SKIPS OUTSIDE ANY PRESS. It writes its note and the server's own state stays `idle`, so the note
+   alone has to put the sentence on screen. */
+test('a skip the nightly job noted is said at rest, beside the last good time', async ({ page }) => {
+  const sentence = 'The nightly price read was skipped because this Mac is not on main.'
+  await open(page, {
+    refresh: refreshState('idle', { note: { ...refreshNote(CATALOG_AT()), skipped: { at: CATALOG_AT(), message: sentence } } }),
+  })
+  await expect(page.getByText(AS_OF)).toBeVisible()
+  await expect(page.getByText(sentence)).toBeVisible()
+})
+
 test('7b-17: a visit presses nothing: no refresh POST at first paint', async ({ page }) => {
   const wire = await open(page)
   expect(wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')).toHaveLength(0)
@@ -9719,6 +9822,18 @@ test('a price save the server answers with a 5xx after it committed says the sto
   }).toBe(true)
 })
 
+test('a price save that got no answer names a damaged store', async ({ page }) => {
+  const message = "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."
+  await open(page, { corpusSave: { status: 500, code: 'store_damaged', message } })
+  await field(page).fill('19.99')
+  await field(page).press('Tab')
+  await expect(page.getByText('The store did not confirm the price save', { exact: true }).first()).toBeVisible()
+  await expect(
+    page.getByText(`The change may or may not be saved. ${message}`, { exact: true }).first(),
+    'the body names the cause in place of what to change',
+  ).toBeVisible()
+})
+
 test('a price save the server refuses keeps the server sentence', async ({ page }) => {
   await open(page, { corpusSave: { status: 409, code: 'revision_moved', message: 'The file moved under this screen.' } })
   await field(page).fill('19.99')
@@ -11259,4 +11374,106 @@ test('release toast: it says a row goes out only when the send carries it', asyn
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
+})
+
+test('a failed read of the worklist offers Try Again, and the press reads it again', async ({ page }) => {
+  await open(page)
+  let down = true
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    down
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The store did not answer.' } }) })
+      : route.fallback(),
+  )
+  await page.reload()
+  /* `exact`, or the name match ignores case. */
+  const again = page.locator('.bn-retry').getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again).toHaveCount(1)
+  down = false
+  await again.click()
+  await expect(page.locator('.bn-retry')).toHaveCount(0)
+  await expect(page.locator('.pricing-row').first()).toBeVisible()
+})
+
+/* A LOST OR DAMAGED PRICES FILE, or a setting that cannot be used, is said in the screen's own words. The server's sentence
+   names a file, a command or the setting's key, so it waits behind "What the server said". */
+const LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const DAMAGED_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SETTING_LINE =
+  'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.'
+const SERVER_SAID = 'prices.json is missing. The server says so.'
+const SERVER_SAID_KEY = 'The setting "sub_threshold" cannot be used. The server says so.'
+
+for (const [code, line, said] of [
+  ['prices_lost', LOST_LINE, SERVER_SAID],
+  ['corpus_unreadable', DAMAGED_LINE, SERVER_SAID],
+  ['setting_unusable', SETTING_LINE, SERVER_SAID_KEY],
+] as const) {
+  test(`a price read refused as ${code} is titled in the screen's own words`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pricing$/, (route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: said } }) }),
+    )
+    await page.reload()
+    await expect(page.getByText(line, { exact: true })).toBeVisible()
+    await expect(page.getByText(said), 'the server\'s sentence is closed away').toBeHidden()
+    await page.getByText('What the server said', { exact: true }).click()
+    await expect(page.getByText(said), 'the server\'s sentence is one press away').toBeVisible()
+  })
+}
+
+test('a Clear refused over a lost prices file says so in the sheet, in the screen\'s own words', async ({ page }) => {
+  await open(page, { skus: CLEAR_ROWS, clearable: CLEARABLE })
+  await page.route(/\/pricing\/clear$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'prices_lost', message: SERVER_SAID } }) }),
+  )
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+  await sheet.getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ }).click()
+  await expect(sheet.getByText(LOST_LINE, { exact: true })).toBeVisible()
+})
+
+test('a restore refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    lastClear: { count: 49, at: CLEAR_AT },
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.locator('.pricing-restore-clear').getByRole('button').first().click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-body')).toHaveText(LOST_LINE)
+})
+
+test('a Clear whose Undo is refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    skus: CLEAR_ROWS,
+    clearable: CLEARABLE,
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+    .getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ })
+    .click()
+  await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-title')).toHaveText(LOST_LINE)
+})
+
+test('a second press on Restore while the first is in flight sends no second restore', async ({ page }) => {
+  const wire = await open(page, { lastClear: { count: 49, at: CLEAR_AT } })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let posts = 0
+  await page.route(/\/pricing\/restore$/, async (route) => {
+    posts += 1
+    await held
+    await route.fallback()
+  })
+  const restore = page.locator('.pricing-restore-clear').getByRole('button').first()
+  await restore.click()
+  await expect.poll(() => posts, { message: 'the restore reached the server' }).toBe(1)
+  await expect(restore, 'Restore is off while its restore is in flight').toBeDisabled()
+  await restore.click({ force: true })
+  release()
+  await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
+  expect(posts, 'one restore, not two').toBe(1)
 })

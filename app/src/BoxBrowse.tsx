@@ -1,6 +1,6 @@
 import { sinceText, toDate } from './dates'
 import { count } from './kit/dataRules'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
@@ -13,6 +13,7 @@ import type {
   Inventory,
   InventoryCard,
   Listing,
+  MovedCard,
   QueueEntryWire,
   QueueSnapshot,
   RemoveResult,
@@ -42,6 +43,7 @@ import {
   undoRetire,
   undoSale,
   failureTone,
+  storeFaultSentence,
   SALE_BUILT_ON,
   cardAim,
 } from './server'
@@ -49,6 +51,8 @@ import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
+import { WantedWho } from './CardLocations'
+import type { CopyClaim } from './orderBuyers'
 import {
   CardDetailsSection,
   CardPane,
@@ -58,6 +62,7 @@ import {
   marketTable,
   nameOf,
   photoSrc,
+  useStandDown,
   type MarketRead,
   type Row,
 } from './CardHero'
@@ -67,13 +72,13 @@ import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
-import { Button, Chip, EmptyState, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
+import { Button, Chip, EmptyState, FailureNotice, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Pill, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import type { FilterFacet, FilterValue, PickOption } from './kit/data'
 import { queryTokens } from './kit/match'
 import { patchViewQuery, useFacetParams } from './kit/viewState'
 import { storedBoxRecency, touchBox } from './deviceMemory'
-import { dismissToast, toast, ToastLine, ToastPress, toastStands } from './kit/toast'
+import { afterFade, dismissToast, toast, ToastLine, ToastPress, toastStands, useSaidByToast } from './kit/toast'
 import { Dialog as Overlay } from './kit/overlay'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
 import './BoxBrowse.css'
@@ -101,6 +106,46 @@ export type WalkTo = {
   readonly from?: readonly { readonly key: string; readonly box: number }[]
 }
 
+const OLD_LIST = 'This is the old box list.'
+
+/* Whether the box list on screen is the old one, the failed read of it that another toast speaks for, and a count of
+   the times that toast was lost. A toast is drawn outside this component, so all three live here. */
+let listIsOld = false
+let saidRead: Failure | null = null
+let timesLost = 0
+const listWatchers = new Set<() => void>()
+function tellListWatchers(): void {
+  for (const watcher of listWatchers) watcher()
+}
+function noteListOld(old: boolean): void {
+  listIsOld = old
+  tellListWatchers()
+}
+function watchList(watcher: () => void): () => void {
+  listWatchers.add(watcher)
+  return () => void listWatchers.delete(watcher)
+}
+
+/** The line that says the list is old, for as long as it is. It keeps its box while the list is current. */
+function SaidOldList() {
+  const old = useSyncExternalStore(watchList, () => listIsOld)
+  return <ToastLine current={old ? 'old' : 'current'} states={{ old: { text: OLD_LIST }, current: { text: '' } }} />
+}
+
+/** What a toast that says the boxes could not be read carries. While it stands it is the one toast for that read. Gone
+ *  with nothing in its place (`onLost`), it speaks for no read, so the screen says an old list itself, once that toast
+ *  has faded. */
+export const SAYS_BOXES_UNREAD = {
+  about: 'boxes-unread',
+  extra: <SaidOldList />,
+  onLost: () =>
+    afterFade(() => {
+      saidRead = null
+      timesLost += 1
+      tellListWatchers()
+    }),
+}
+
 /** The press on the old-box-list toast. It reads the boxes again, and a good read takes the toast down. */
 function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
   const [busy, setBusy] = useState(false)
@@ -119,7 +164,7 @@ function OldBoxList({ onRetry }: { readonly onRetry: () => Promise<boolean> }) {
     <ToastLine
       current={again ? 'again' : 'old'}
       states={{
-        old: { text: 'This is the old box list.', press: button },
+        old: { text: OLD_LIST, press: button },
         again: { text: 'Still the old box list.', press: button },
       }}
     />
@@ -543,6 +588,11 @@ function hasDeparted(card: InventoryCard): boolean {
   return isDeparted(card.place)
 }
 
+/** The store has no earlier state to put a sold or retired card back to, so the reversal is refused for good. */
+function isOriginUnknown(code: string): boolean {
+  return code === 'sold_origin_unknown' || code === 'retired_origin_unknown'
+}
+
 /* `nameOf` moved to `CardHero.tsx` (imported above), for the reason its own header gives. */
 
 // -------------------------------------------------------------- stepping through the list
@@ -595,6 +645,9 @@ type BoxBrowseProps = {
   /** The box registry, as this component's own `GET /boxes` answered it. */
   onBoxes?: (records: readonly BoxRecord[]) => void
 
+  /** The cards a Move from the box sheet took. */
+  onCardsMoved?: (taken: readonly MovedCard[]) => void
+
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
    *  map this component reads for the card facts and hands to the box sheet. */
@@ -627,6 +680,9 @@ type BoxBrowseProps = {
    *  let the old order go: nothing has been worked down under a query that was just typed, and
    *  a `2 copies stale` chip over a fresh answer would be counting the previous search's cards. */
   onQuery?: (query: string) => void
+
+  /** What the open orders still owe, by SKU: a walk row for an owed card names who waits. */
+  wanted?: ReadonlyMap<string, CopyClaim>
 }
 
 /* Bring a row into view without moving the page: each scrollable ancestor from the row up to
@@ -878,12 +934,14 @@ export function BoxBrowse({
   onSelect,
   onBoxes,
   onListings,
+  onCardsMoved,
   goTo,
   reloadToken = 0,
   hideSold = false,
   onHideSold,
   frozen = RANK_IS_CURRENT,
   onQuery,
+  wanted: owed,
 }: BoxBrowseProps) {
   const [rows, setRows] = useState<Row[] | null>(null)
   /** Which shelf `rows` currently answers for (D192, item 2).
@@ -947,21 +1005,30 @@ export function BoxBrowse({
    * here re-fetches on a write the way `boxRecords` does. */
   const [sort, setSort] = useState<SortValue<'recent' | 'value'>>({ key: 'recent', dir: 'desc' })
   const [valueByBox, setValueByBox] = useState<ReadonlyMap<number, number> | null>(null)
+  /* A read that failed is said above the boxes, which fall back to box order. A read still out, or failed, is
+     never "no reading": that says the box has no price. */
+  const [valueFailure, setValueFailure] = useState<Failure | null>(null)
+  const [valueAsked, setValueAsked] = useState(0)
+  const [valueBusy, setValueBusy] = useState(false)
   useEffect(() => {
     if (sort.key !== 'value' || valueByBox !== null) return
     let live = true
     getValueAggregates()
       .then((aggregates) => {
-        if (live) setValueByBox(new Map(aggregates.boxes.map((box) => [box.box, Number(box.total)])))
+        if (!live) return
+        setValueByBox(new Map(aggregates.boxes.map((box) => [box.box, Number(box.total)])))
+        setValueFailure(null)
+        setValueBusy(false)
       })
-      .catch(() => {
-        // Deliberately nothing — the rail falls back to box order below (D18's own reason:
-        // a sort with no data to sort by is not a failure the operator asked to hear about).
+      .catch((err: unknown) => {
+        if (!live) return
+        setValueFailure(describeFailure(err))
+        setValueBusy(false)
       })
     return () => {
       live = false
     }
-  }, [sort.key, valueByBox])
+  }, [sort.key, valueByBox, valueAsked])
   /* Every SKU's listing record, off the same read as the cards. Read for `at` — how old the
      live figures are — and never for a second copy of the counts. */
   const [listings, setListings] = useState<Readonly<Record<string, Listing>>>(NO_LISTINGS)
@@ -1620,12 +1687,19 @@ export function BoxBrowse({
   }, [reloads, reloadToken, readBoxes])
 
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
-     read of the box's own cards: `rows` is cleared then, so no old list is drawn. */
+     read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes
+     could not be read is that one toast (`SAYS_BOXES_UNREAD`). A press on it writes, and the write reads the boxes
+     again, so the read it spoke for gets no toast here. A press that sends nothing reads nothing: its sender calls
+     `onLost`, and the old list is said here. */
   const oldList = boxesAnswered && failure === null ? boxesFailure : null
   const oldListToast = useRef<number | null>(null)
+  const saidElsewhere = useSaidByToast(SAYS_BOXES_UNREAD.about)
+  const lost = useSyncExternalStore(watchList, () => timesLost)
   useEffect(() => {
+    noteListOld(oldList !== null)
+    if (saidElsewhere) saidRead = oldList
     const standing = oldListToast.current
-    if (oldList === null) {
+    if (oldList === null || oldList === saidRead) {
       if (standing !== null) dismissToast(standing)
       oldListToast.current = null
     } else if (standing === null || !toastStands(standing)) {
@@ -1633,13 +1707,15 @@ export function BoxBrowse({
         kind: 'refusal',
         tone: failureTone(oldList),
         title: 'Could not read your boxes.',
+        body: storeFaultSentence(oldList) ?? undefined,
         keep: true,
         extra: <OldBoxList onRetry={readBoxes} />,
       })
     }
-  }, [oldList, readBoxes])
+  }, [oldList, readBoxes, saidElsewhere, lost])
   useEffect(
     () => () => {
+      noteListOld(false)
       if (oldListToast.current !== null) dismissToast(oldListToast.current)
     },
     [],
@@ -2088,6 +2164,7 @@ export function BoxBrowse({
   const dimPanel = held.current !== null && ((awaitingRows && selectedRow === null) || detailLag)
   const panelRow = dimPanel ? held.current : selectedRow
   const panelDetail = dimPanel ? heldDetail.current : detail
+  const standDown = useStandDown(panelRow?.card ?? null)
   /* THE HERO'S FIGURES STAND WITH THE ROW. They come from the screen above, which knows only the
    * selected card's search group, so they go null the instant the press lands and the hero would
    * lose its figures column (28px) while the dimmed row above them stands. `useHeld` keeps the
@@ -2426,7 +2503,7 @@ export function BoxBrowse({
   // ---------------------------------------------------------------------------- the rail
 
   const rail = (
-    <RailFrame ref={mapRef}>
+    <RailFrame ref={mapRef} className="browse-map bn-narrow-column">
       {/* THE KIT'S FILTER BAR (FLT-09): the search, the three facets in any order and the one
           count line. In stock only sits in the Filters menu, its resting state on. The rail is narrow, so the facets sit behind one Filters
           press: a popover beside it on a desk, a sheet on a phone. */}
@@ -2441,6 +2518,7 @@ export function BoxBrowse({
           onChange: setQuery,
           loading,
           failure: searchFailure,
+          onRetry: reloadSearch,
           /* ENTER ASKS WHICH CARD when the answer names two or more by name (`cardPickOpen`
              opens it once the answer is in); on one card it does nothing new. */
           onEnter: () => setCardPickAsked(query),
@@ -2541,6 +2619,20 @@ export function BoxBrowse({
         />
       )}
 
+      {sort.key !== 'value' || valueFailure === null ? null : (
+        <FailureNotice
+          failure={valueFailure}
+          title="Could not read the box values."
+          onRetry={() => {
+            setValueBusy(true)
+            setValueAsked((n) => n + 1)
+          }}
+          busy={valueBusy}
+          retryLabel="Try Again"
+          compact
+        />
+      )}
+
       {cells.length === 0 ? null : (
         <div className="browse-boxes bn-panel" role="group" aria-label="Choose a box to walk" ref={boxesRef}>
           {cells.map(({ shelf: cell, reachable }) => {
@@ -2606,7 +2698,9 @@ export function BoxBrowse({
                       : matches !== undefined
                       ? `${count(matches, 'match', 'matches')}`
                       : record && sort.key === 'value' && typeof cell === 'number'
-                        ? valueByBox?.has(cell) ? <Money value={valueByBox.get(cell)} /> : 'no reading'
+                        ? valueByBox === null
+                          ? valueFailure === null ? 'Reading value' : 'Value not read'
+                          : valueByBox.has(cell) ? <Money value={valueByBox.get(cell)} /> : 'no reading'
                         : record
                           ? <span data-value>{(onHand ?? 0).toLocaleString()} on hand</span>
                           : cell === 'pooled'
@@ -2795,6 +2889,7 @@ export function BoxBrowse({
                       <ul className="browse-group-rows">
                         {section.rows.map((row) => {
                           const departed = hasDeparted(row.card)
+                          const claim = departed || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
                           return (
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}
@@ -2847,6 +2942,14 @@ export function BoxBrowse({
                                 >
                                   {nameOf(row.card) ?? 'Not Identified Yet'}
                                 </span>
+                                {/* WHO WAITS FOR THIS CARD. The row is a button, so this is a mark and not a link:
+                                    the pane beside it carries the link and the word. */}
+                                {claim === null ? null : (
+                                  <Pill tone="warn" size="sm" icon="cart" className="browse-row-wanted" title={claim.said}>
+                                    <span className="bn-sr">Wanted by </span>
+                                    <WantedWho claim={claim} />
+                                  </Pill>
+                                )}
                                 {/* A ROW THAT LEFT THE BOX (UX-222): the headstone, the product's one mark
                                     for a card that left (`ICON_MEANINGS`), named by its state. It
                                     was the arrow that means "opens a new tab". */}
@@ -2941,7 +3044,7 @@ export function BoxBrowse({
       {failure === null ? null : (
         <Notice tone={failureTone(failure)} title={failure.message} code={failure.code}>
           <Button size="sm" icon="refresh" onClick={() => setReloads((n) => n + 1)}>
-            Try again
+            Try Again
           </Button>
         </Notice>
       )}
@@ -2950,7 +3053,7 @@ export function BoxBrowse({
       {buriedFailure === null || unread !== null ? null : (
         <Notice tone={failureTone(buriedFailure)} title={`The records from deleted boxes could not be read. ${buriedFailure.message}`} code={buriedFailure.code}>
           <Button size="sm" icon="refresh" onClick={retryBuried}>
-            Try again
+            Try Again
           </Button>
         </Notice>
       )}
@@ -2966,7 +3069,9 @@ export function BoxBrowse({
             retryLabel="Try Again"
             busy={boxesBusy}
             onRetry={() => setReloads((n) => n + 1)}
-          />
+          >
+            {storeFaultSentence(unread)}
+          </Retry>
         </div>
       ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape
@@ -3189,6 +3294,7 @@ export function BoxBrowse({
                       ),
                     }}
                     detail={panelDetail}
+                    standDown={standDown}
                     figures={panelFigures}
                     figuresPending={panelFiguresPending}
                     figuresEmpty={panelFiguresEmpty}
@@ -3205,6 +3311,7 @@ export function BoxBrowse({
                     // defaults false — an allow-list of one screen — so this is the one call
                     // site that opts in. The smallest edit that ruling reaches into this file for.
                     correctable
+                    standDown={standDown}
                   />
                 </>
               )}
@@ -3254,6 +3361,7 @@ export function BoxBrowse({
           listings={listings}
           open={manage}
           onClose={() => setManage(false)}
+          onMoved={onCardsMoved}
         />
       )}
 
@@ -3429,7 +3537,7 @@ function CardOps({
       setMenu(false)
     } catch (err) {
       const failure = describeFailure(err)
-      if (failure.code === 'sold_origin_unknown' || failure.code === 'retired_origin_unknown') {
+      if (isOriginUnknown(failure.code)) {
         setOriginUnknown(true)
       }
       if (failure.code === SALE_BUILT_ON) setBuiltOn(true)
@@ -3438,7 +3546,6 @@ function CardOps({
       setBusy(false)
     }
   }
-
   /* THE FIX AFTER "BUILT ON" (UN-7): the ordinary reversal refused ON PURPOSE, because the
    * photo is gone or the order it was pulled for has shipped or closed. This is a DIFFERENT
    * write — never a retry of the same one.
@@ -3522,8 +3629,8 @@ function CardOps({
                   {originUnknown ? (
                     <p className="browse-menu-note">
                       {row.card.state === 'sold'
-                        ? 'The store has no earlier state for this card, so the sale cannot be reversed here. Set it by hand instead.'
-                        : 'The store has no earlier state for this card, so the retirement cannot be reversed here. Set it by hand instead.'}
+                        ? 'The store has no earlier state for this card, so the sale cannot be reversed.'
+                        : 'The store has no earlier state for this card, so the retirement cannot be reversed.'}
                     </p>
                   ) : builtOn ? (
                     /* UN-7: the ordinary reversal is refused ON PURPOSE — its photo is gone or
@@ -3552,10 +3659,18 @@ function CardOps({
                 </>
               )}
               <p className="browse-menu-note">
-                This card has left inventory, so it cannot be removed from its box.
+                {terminal
+                  ? 'This card has left inventory, so it cannot be removed from its box.'
+                  : 'This card has no usable place in its box, so it cannot be removed from here.'}
               </p>
+              {/* The note above says why an unknown origin is refused, so the server's sentence sits behind its fold. */}
               {trouble === null ? null : (
-                <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />
+                <Notice
+                  tone={failureTone(trouble)}
+                  title={isOriginUnknown(trouble.code) ? 'Nothing was changed.' : trouble.message}
+                  detail={isOriginUnknown(trouble.code) ? trouble.message : undefined}
+                  code={trouble.code}
+                />
               )}
             </>
           ) : (

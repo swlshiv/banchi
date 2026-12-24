@@ -14,6 +14,7 @@ import type {
   Listing,
   ListingReleaseResult,
   MoveCardsResult,
+  MovedCard,
   PhotoReclaimResult,
   Place,
   ProductEntry,
@@ -32,12 +33,13 @@ import {
   releaseBoxListings,
   updateBox,
   cardAim,
+  sectionGoneLine,
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
-import { readingAgo, readingBound } from './cardState'
+import { figureWrittenAt, readingAgo, readingBound } from './cardState'
 import {
-  Button, CardPicker, type PickOption, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
+  Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
 } from './kit'
 import { UNNAMED_BOX } from './kit/data'
@@ -298,8 +300,11 @@ export function BoxOps({
   listings = NO_LISTINGS,
   open,
   onClose,
+  onMoved,
 }: {
   record: BoxRecord
+  /** The cards a Move from this sheet took. */
+  onMoved?: (taken: readonly MovedCard[]) => void
   /** The box's on-hand cards by section, for narrowing a Move or a Claims write inside its own
    *  sheet. The default is the whole box; the scope sentence on the control says which. */
   cards?: readonly PickGroup[]
@@ -340,9 +345,7 @@ export function BoxOps({
      box the hand was likeliest to reach for. */
   const others = boxesMostRecentFirst(boxes.filter((candidate) => candidate.box !== record.box))
 
-  /* The chosen destination's own sections, for the picker beside it. `moveTo` is free text
-   * (the no-registry fallback above), so this looks it up by number rather than reading
-   * `others`'s own list directly. */
+  /* The chosen destination's own sections, for the picker beside it. */
   const moveToNumber = moveTo.trim() === '' ? null : Number.parseInt(moveTo.trim(), 10)
   const moveTarget =
     moveToNumber === null || !Number.isInteger(moveToNumber)
@@ -364,7 +367,6 @@ export function BoxOps({
   const sectionStillThere =
     sectionDiv !== null && moveTargetToken !== null && moveTargetSections.some((detail) => detail.div === sectionDiv)
   const [proposed, setProposed] = useState<number[] | null>(null)
-  const moveId = useId()
   const readAt = oldestReading(listings)
   /* Said in full once, so the note and its hover cannot drift apart. */
   const boundHelp =
@@ -497,6 +499,7 @@ export function BoxOps({
       ),
     )
     if (result !== null) {
+      onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
       setMoved(result)
       setEditing(null)
     }
@@ -528,7 +531,7 @@ export function BoxOps({
         : `Section ${movedSection.section}${movedSection.name ? ` (${movedSection.name})` : ''}`
     setRefused(
       trouble.code === 'section_gone'
-        ? `${label} is gone. Read the box again and choose a section.`
+        ? sectionGoneLine(label)
         : 'Choose a section — there is no default place inside the box.',
     )
     setSectionTrouble(trouble)
@@ -754,7 +757,7 @@ export function BoxOps({
               onApply={(patch) => void applyClaims(patch)}
               onCancel={closeEdit}
             />
-            <SettingsTrouble failure={trouble} />
+            <SettingsTrouble failure={trouble} reveal />
           </SettingsEditor>
         ) : editing === 'name' ? (
           <SettingsEditor title="Rename" onBack={closeEdit}>
@@ -779,8 +782,11 @@ export function BoxOps({
         ) : editing === 'move' ? (
           <SettingsEditor title="Move to box" onBack={closeEdit}>
             {picker}
-            <div className="bn-field">
-              {others.length > 0 ? (
+            {/* With no other box no destination can ever work, so the sheet says so and draws no field and no Move. */}
+            {others.length === 0 ? (
+              <Notice tone="info" title="There is no other box to move these cards to." />
+            ) : (
+              <div className="bn-field">
                 <Select
                   label="Destination box"
                   value={moveTo === '' ? null : moveTo}
@@ -794,39 +800,19 @@ export function BoxOps({
                     setSectionDiv(null)
                   }}
                 />
-              ) : (
-                <input
-                  id={moveId}
-                  className="bn-input bn-input-mono"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="e.g. 7"
-                  autoComplete="off"
-                  value={moveTo}
-                  onChange={(event) => {
-                    setMoveTo(event.target.value)
-                    setSectionDiv(null)
-                  }}
-                />
-              )}
-              <p className="bn-field-hint">
-                {selection.length > 0
-                  ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
-                  : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
-              </p>
-            </div>
-            {/* F6 — SAY WHY MOVE IS DISABLED. With no other registered box, nothing below
-                this field will ever draw, so a box and a section have to come from
-                somewhere else on screen — this is the one sentence saying so. */}
-            {others.length > 0 ? null : (
-              <Notice tone="info" title="There is no other box in the registry yet. Type its number above, then choose a section." />
+                <p className="bn-field-hint">
+                  {selection.length > 0
+                    ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
+                    : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
+                </p>
+              </div>
             )}
             {/* NO AUTO DEFAULT (D300, the owner's own ruling): once a box
                 is picked, the owner picks its section too — a box with one section still
                 shows that single choice, so the owner confirms it rather than a screen
                 deciding quietly. */}
             {moveTarget === null ? null : moveTargetSections.length === 0 || moveTargetToken === null ? (
-              <Notice tone="warn" title="Its sections could not be drawn. Read the box again and choose a section." />
+              <Notice tone="warn" title="That box has no sections to draw. Press Cancel, then fix that box under Manage." />
             ) : (
               <SectionPicker sections={moveTargetSections} value={sectionDiv} onChange={setSectionDiv} />
             )}
@@ -843,14 +829,16 @@ export function BoxOps({
               <Button variant="ghost" onClick={closeEdit} data-autofocus="">
                 Cancel
               </Button>
-              <Button
-                variant="primary"
-                busy={busy}
-                disabled={moveTo.trim() === '' || !sectionStillThere}
-                onClick={() => void doMove()}
-              >
-                Move
-              </Button>
+              {others.length === 0 ? null : (
+                <Button
+                  variant="primary"
+                  busy={busy}
+                  disabled={moveTo.trim() === '' || !sectionStillThere}
+                  onClick={() => void doMove()}
+                >
+                  Move
+                </Button>
+              )}
             </div>
           </SettingsEditor>
         ) : editing === 'section-names' ? (
@@ -1084,13 +1072,18 @@ export function ClaimEditor({
   const [note, setNote] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
 
-  /* The registry, once. If the read fails the two chip rows say they have no vocabulary, and
-     the product row is not drawn at all — `productGame` stays null, so nothing equals it. */
+  /* The registry, once per ask. A failed read says so with Try Again. Meanwhile the two chip rows say they have no
+     vocabulary, and the product row is not drawn at all — `productGame` stays null, so nothing equals it. */
+  const [gamesFailure, setGamesFailure] = useState<Failure | null>(null)
+  const [gamesBusy, setGamesBusy] = useState(false)
+  const [gamesAsked, setGamesAsked] = useState(0)
   useEffect(() => {
     let live = true
     getGames()
       .then((registry) => {
         if (!live) return
+        setGamesFailure(null)
+        setGamesBusy(false)
         setEntries(registry.games)
         setFallback(registry.default)
         /* `?? []` AND `?? null` BECAUSE THE COMMENT ABOVE ALREADY PROMISES THIS, and until
@@ -1105,14 +1098,20 @@ export function ClaimEditor({
         setProductList(registry.products ?? [])
         setProductGame(registry.product_game ?? null)
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!live) return
+        setGamesFailure(describeFailure(err))
+        setGamesBusy(false)
         setEntries([])
       })
     return () => {
       live = false
     }
-  }, [])
+  }, [gamesAsked])
+  const askGames = () => {
+    setGamesBusy(true)
+    setGamesAsked((n) => n + 1)
+  }
 
   const key = pickedGame ?? fallback
   const entry = entries?.find((candidate) => candidate.key === key) ?? null
@@ -1157,6 +1156,9 @@ export function ClaimEditor({
     <div className="boxops-claims">
       <p className="boxops-claim-scope">Change claims on {scope}</p>
       <p className="bn-field-hint">Switch a field on to change it. Empty clears it.</p>
+      {gamesFailure === null ? null : (
+        <FailureNotice failure={gamesFailure} title="Could not read the game list." onRetry={askGames} busy={gamesBusy} retryLabel="Try Again" compact />
+      )}
 
       <ClaimRow field="game" label="Game" armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">
         <Select
@@ -1524,7 +1526,7 @@ function ReleaseListings({
           )}
         </Notice>
         {receipt.listings.map((row) => (
-          <ListingLine key={row.sku} row={row} at={listings[row.sku]?.live_as_of} boxes={boxes} />
+          <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
         ))}
       </div>
     )
@@ -1559,7 +1561,11 @@ function ReleaseListings({
           {plan === null ? null : (
             <>
               <Notice tone={plan.frees_box ? 'info' : 'warn'}>
-                Each SKU gives up at most the copies this box holds.{' '}
+                Each SKU gives up only what other boxes cannot cover.{' '}
+                {/* A SKU gives up more than this box holds only where a copy elsewhere is closed on Review. */}
+                {plan.listings.some((row) => Object.values(row.releases).reduce<number>((sum, n) => sum + (n ?? 0), 0) > row.copies_here)
+                  ? 'A copy closed on Review covers no listing. '
+                  : null}
                 {plan.frees_box ? (
                   <>This releases {record.name ?? UNNAMED_BOX} completely.</>
                 ) : (
@@ -1575,7 +1581,7 @@ function ReleaseListings({
               </Notice>
               <div className="boxops-lines">
                 {plan.listings.map((row) => (
-                  <ListingLine key={row.sku} row={row} at={listings[row.sku]?.live_as_of} boxes={boxes} />
+                  <ListingLine key={row.sku} row={row} at={figureWrittenAt(listings[row.sku])} boxes={boxes} />
                 ))}
               </div>
             </>

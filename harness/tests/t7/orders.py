@@ -3094,6 +3094,43 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             "UNDO REOPENS EXACTLY WHAT THE PRESS CLOSED, HOWEVER MANY",
         )
 
+    with isolated_home():
+        capture_server.do_order_ingest(paste("G-1", line("sku-stays"), line("sku-gone")))
+        pressed = capture_server.do_order_close({
+            "orders": [{"source": "TCGplayer", "number": "G-1"}],
+            "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
+        })
+        # A later fetch of the same order no longer carries one of the two lines.
+        capture_server.do_order_ingest(paste("G-1", line("sku-stays")))
+        answer = answers(
+            checks,
+            lambda: capture_server.do_order_close({"lines": pressed["closed"], "undo": True}),
+            "an Undo is not refused whole when one of its lines has left the order",
+        )
+        if answer is not None:
+            key = order_store.order_key("TCGplayer", "G-1")
+            checks.ok(
+                not Store().read().ledger.recorded(key, "sku-stays").closed,
+                "and the line the order still holds is open again",
+            )
+            checks.ok(
+                "sku-gone" in json.dumps(answer),
+                "and the answer names the line it could not reopen",
+                f"got {answer!r}",
+            )
+        refusal(
+            checks,
+            lambda: capture_server.do_order_close({
+                "lines": [
+                    {"source": "TCGplayer", "number": "G-1", "sku": sku}
+                    for sku in ("sku-stays", "sku-gone")
+                ],
+                "reason": order_store.CLOSE_NOT_SHIPPING,
+            }),
+            "sku_not_on_order",
+            "control: a stand-down that names a line the order does not carry is still refused whole",
+        )
+
 
 def check_order_line_sealed_from_title(checks: Checks) -> None:
     """A sold sealed box whose SKU left the `skus` table, on a paste with no condition cell,
@@ -6619,6 +6656,15 @@ def check_order_reads_retry_through_the_one_home(checks: Checks) -> None:
         isinstance(caught, order_transport.FetchRefusal) and len(wire.requests) == 1 and not wire.pauses,
         "a plain 500 is one request with no pause, refused as before",
         f"got {got!r} {caught!r} after {len(wire.requests)} requests, pauses {wire.pauses}",
+    )
+
+    _, caught = attempt(lambda: order_transport._check_status(429, {}, b""))
+    said = str(caught)
+    checks.ok(
+        getattr(caught, "code", None) == "order_rate_limited"
+        and "Wait a minute, then fetch again." in said and "date range" not in said,
+        "a slower-pace refusal says to wait and fetch again, and names no date range the screen cannot ask for",
+        f"got {caught!r}: {said!r}",
     )
 
 

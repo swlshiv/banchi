@@ -254,20 +254,40 @@
    nothing (D313). CSS draws the held words, so the page's text holds only what is shown. */
 .send-words::before { content: attr(data-words); }
 .send-words[data-off] { visibility: hidden; }
-.send-line { display: grid; margin: var(--bn-1) 0 0; }
+/* Outside a receipt the line keeps the receipt's own type size. */
+.send-line { display: grid; margin: var(--bn-1) 0 0; font-size: var(--bn-fs-md); }
 .send-line > * { grid-area: 1 / 1; min-width: 0; }
 .send-line > [data-off] { visibility: hidden; }
-.send-orders { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
+.send-orders { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: var(--bn-2); }
+/* THE SENTENCE STARTS AT ONE HEIGHT, on one line or more: the space above it is what centers one line
+   in one press height, at any length, and one line is one press tall, so a press beside it does not move it.
+   The space below is what is left of the held words' row gap, and the shown rows take no gap of their own,
+   so a wrapped sentence with a row under it stays inside the held box. */
+.send-orders.send-moves { row-gap: 0; }
+.send-orders.send-moves > span:first-child {
+  min-height: var(--bn-control-h-sm);
+  padding-block: calc((var(--bn-control-h-sm) - 1lh) / 2) calc(var(--bn-2) - (var(--bn-control-h-sm) - 1lh) / 2);
+}
+/* A failed fetch's disclosure takes its own width, so it goes to the next row only under a long sentence. */
+.send-orders .bn-notice-said { flex: none; }
 /* The open orders list floats over the worklist (`.send-moves`), one row per order. */
-.send-orders.send-moves .send-names { right: auto; width: min(36rem, 100%); }
+.send-orders.send-moves .send-names { right: auto; width: min(36rem, 100%); gap: var(--bn-2); }
 .send-orders .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
 .send-orders .send-figure { text-align: end; }
+/* Each row's press is over a thumb's 44px on a touch screen. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .send-orders .send-names .bn-btn { --btn-h: var(--bn-control-h-lg); }
+}
 /* A row's card names wrap rather than cut off: they are what tells one order from another, and the list floats. */
 .send-orders .send-names .send-name { white-space: normal; overflow-wrap: anywhere; }
 /* The orders a fetch could not read, floating over the worklist: the Orders screen's own list, then the way out. */
 .send-orders .send-refused-orders { gap: var(--bn-2); justify-items: start; }
 .send-orders .send-refused-orders p { margin: 0; }
 .send-orders .send-refused-orders .orders-unread li { display: block; min-height: 0; }
+
+/* The take press and the box it holds share one cell, so another count moves nothing. */
+.send-take { display: inline-grid; }
+.send-take > * { grid-area: 1 / 1; }
 
 /* THE TAKE-OFFS STILL OWED (a master-set pull TCGplayer still lists). The line is a compact notice.
    Its sentence and its press hold every state of one entry in one grid cell, only the current one

@@ -1824,13 +1824,23 @@ price-refresh:
 price-refresh-agent:
 	@python3 scripts/price-refresh-daily.py --agent $(ARGS)
 
-# THE ONE-TIME BACKUP (DEBT67): photos/, captures/ and a SQLite snapshot of the store copied to the iCloud
-# Drive folder `Banchi backup`, never deleting or overwriting there. `backup` runs one copy now over THIS
-# checkout's store; ARGS=--verify checks the copy read-only. `backup-agent` installs the launchd job
-# (owner's Mac, main tree only; the owner has not installed it), ARGS=--remove removes it.
+# THE ONE-TIME BACKUP (DEBT67): photos/, captures/, a SQLite snapshot of the store, and the typed prices,
+# codes, send receipts, markdowns and runs copied to the iCloud Drive folder `Banchi backup`. A changed
+# answer keeps its earlier copy under `earlier/<date>/`. `backup` runs one copy now over THIS checkout's
+# store; ARGS=--verify checks the copy read-only. `backup-agent` installs the launchd job (owner's Mac,
+# main tree only; the owner has not installed it), ARGS=--remove removes it.
 # `BANCHI_BACKUP_DEST` overrides the folder; its parent must exist. Nothing is ever deleted there.
 backup:
 	@$(PYTHON) scripts/backup-daily.py $(ARGS)
+# THE WAY BACK: `make restore ARGS="<a store snapshot file in the backup folder>"`, with the app down
+# (`make down`). It refuses while the store is in use, moves store.sqlite with its -wal and -shm aside into
+# inventory/before-restore-<time>/, copies the named snapshot in, then copies back what else the backup holds
+# (a differing prices.json and a damaged .json or .jsonl are replaced, the old ones kept). Nothing is deleted.
+# Never run by the app.
+.PHONY: restore
+restore:
+	@$(PYTHON) scripts/backup-daily.py --restore "$(ARGS)"
+
 # The nightly launchd job `com.banchi.backup` for `backup` (owner's Mac, main tree only; not installed); ARGS=--remove removes it.
 backup-agent:
 	@python3 scripts/backup-daily.py --agent $(ARGS)

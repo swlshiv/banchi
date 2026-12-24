@@ -1,9 +1,9 @@
 // Protects: The floating price-history card opens by focus or by its door, sits above its row by default, covers neither the row nor the next price field, keeps focus where its mode says, holds its size while history loads, and draws the product chart with the owner's asking step line and the suggestion dot. Its name carries the full card name as a title. On `#/pricing` it opens above the focused row, follows that row when the list above changes, and stays open while focus is in the list. It reads a row's history and prices once, only for the row where focus rests, and tries a failed sales read again on the next open. A send ends its kept reads, so the next open reads again, and a read begun before the send is not served after it. With no room above a row it opens below, inside the list, ending 8px left of the price column and clear of the sidebar or rail, and opened above it never overlaps the Send bar. Its title names the row whose price field has focus. Esc closes it and leaves focus in the price field. Each `#/pricing` row, a kept-off one too, has a history door that opens the card for that row, takes focus and gives it back on Esc.
 // Governs: D313, D278, D227
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
-import { productHistory } from './routeFixtures'
+import { marketVertices, priceScale, productHistory } from './routeFixtures'
 import { markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { afterPaint, settleMotion } from './motionSettled'
 import { scanMoneyFace } from './moneyFace'
@@ -26,7 +26,7 @@ import type { AskingPosting, LiveListing, ProductHistoryPayload } from '../src/t
  *   data-row        the index of the row it is anchored to
  * A focus-opened card has no tab stop, so its close button is `tabIndex={-1}`.
  * Its close button is `[data-history-float-close]`. Its right edge sits on the row's history door.
- * Its legend holds "Low to high, each week". Its heading is "Last 90 days". "Full History" (a button takes Title Case, docs/DESIGN.md R5) is a
+ * Its legend and heading name the drawn range's own bucket width and span. "Full History" (a button takes Title Case, docs/DESIGN.md R5) is a
  * text button (`role=button`), and its facts are four `dt` labels: Market, Lowest, Lowest,
  * shipped, and Direct Low.
  *
@@ -42,6 +42,9 @@ import type { AskingPosting, LiveListing, ProductHistoryPayload } from '../src/t
  */
 
 sealEveryTest({ store: true })
+
+/* The day these cases run on: their fixtures sit inside the card's 90 days of it. */
+const ON = new Date('2026-09-05T18:00:00Z')
 
 const GALLERY = '/#/gallery'
 const CARD = '[data-history-float]'
@@ -174,6 +177,7 @@ function payloadAfterSend(): ProductHistoryPayload {
 for (const size of SIZES) {
   test.describe(`at ${size.width} wide`, () => {
     test.beforeEach(async ({ page }) => {
+      await page.clock.setFixedTime(ON)
       await setViewport(page, size)
       await watchShifts(page)
       await page.route(HISTORY, (route) =>
@@ -347,6 +351,7 @@ for (const size of SIZES) {
       const t0 = await markNow(page)
       await priceOf(page, 1).click()
       await expect(card(page)).toHaveAttribute('data-state', 'loading')
+      await expect(card(page).locator('.hfloat-h'), 'a range heading is drawn with no range, while loading').toHaveText('')
       const first = await boxOf(card(page))
 
       release()
@@ -411,16 +416,6 @@ for (const size of SIZES) {
         await expect(thumb, `row ${i} shows its thumb`).toHaveCount(1)
         expect(meets(c, await boxOf(thumb)), `the card does not cover the thumb in row ${i}`).toBe(false)
       }
-    })
-
-    test('the legend names the spread as Low to high, each week', async ({ page }) => {
-      await openByFocus(page)
-      await expect(card(page).locator('.hfloat-legend > span', { hasText: 'Low to high, each week' })).toHaveCount(1)
-    })
-
-    test('the card has a Last 90 days heading', async ({ page }) => {
-      await openByFocus(page)
-      await expect(card(page).getByRole('heading', { name: 'Last 90 days', exact: true })).toHaveCount(1)
     })
 
     test('Full History is a text button in the card, in Title Case (R5)', async ({ page }) => {
@@ -588,12 +583,14 @@ for (const size of SIZES) {
  * never reaches the sidebar (1440) or the rail (1200 and 820). "Price column" is the cell the caption's Price sits
  * over or the field in it: the card's right edge is at the cell's left less 8px or at the field's left less 8px.
  *
+ * NO ROOM EITHER SIDE: the card shrinks to the larger side rather than cover its row or the bar.
+ *
  * THE BAR: "room above" ends under the Send bar once it has stuck at the top of the viewport. The card above a row
  * never overlaps the bar; a row with no room under the bar opens it below (the first case); a row with room under it
  * opens it above (the second case, which passes today and keeps a fix from always opening below).
  *
  * Sixteen filler rows, the two stored rows and one live listing, so the page scrolls far enough to put a row at any height. The viewport is 1200
- * tall so a card fits below the row at every width: at 900 the 385px card at 820 fits neither above the row under the
+ * tall so a card fits below the row at every width: at 900 the card at 820 fits neither above the row under the
  * bar nor below it, and a case that no placement can pass says nothing about the placement. */
 for (const size of SIZES) {
   test.describe(`#/pricing card placement at ${size.width} wide`, () => {
@@ -604,6 +601,7 @@ for (const size of SIZES) {
     const FILLER = 16
     const barOf = (page: Page) => page.locator('.pricing-bar')
     test.beforeEach(async ({ page }) => {
+      await page.clock.setFixedTime(ON)
       await setViewport(page, { width: size.width, height: 1200 })
       await seedPopulatedPricing(page, FILLER, () => [liveListing()])
       await page.route(HISTORY, (route) =>
@@ -667,6 +665,45 @@ for (const size of SIZES) {
       expect(meets(c, await boxOf(listRow(page, ROW))), 'the card does not cover the row').toBe(false)
       expect(meets(c, await boxOf(listPrice(page, ROW))), 'the card does not cover the price field').toBe(false)
     })
+
+    /* A window's height and the row's place in it. A null place is 40px short of room for the whole card above the
+       row, so the card is capped there. At 260 in 660 the card is capped below the row. */
+    const above = { 1440: [660, 620], 1200: [660], 820: [800, 660, 620] }[size.width].map((height) => [height, null] as const)
+    for (const [height, place] of [...above, [660, 260] as const]) {
+      test(`with room on neither side at ${height} tall${place === null ? '' : `, the row at ${place}`}, the card covers neither its row nor the Send bar, and its labels stay full size`, async ({ page }) => {
+        const tick = () => card(page).locator('.producthistory-chart text').first()
+        const h = await cardHeight(page)
+        /* The label of a card with room, to hold the capped card's label against. */
+        await listPrice(page, 0).focus()
+        const full = (await boxOf(tick())).height
+        await page.keyboard.press('Escape')
+        await expect(card(page)).toHaveCount(0)
+        await listPrice(page, 0).blur()
+        const top = place ?? Math.min(height - 125, Math.round(h + (await boxOf(barOf(page))).height - 40))
+        await setViewport(page, { width: size.width, height })
+        await settleMotion(page)
+        await putRowAt(page, ROW, top)
+        const at = await boxOf(listRow(page, ROW))
+        const bar = await boxOf(barOf(page))
+        expect(at.y - (bar.y + bar.height) - 2 * GAP_PX, 'the whole card does not fit above the row').toBeLessThan(h)
+        expect(height - (at.y + at.height) - 2 * GAP_PX, 'the whole card does not fit below the row').toBeLessThan(h)
+        await listPrice(page, ROW).focus()
+        await expect(card(page)).toHaveAttribute('data-mode', 'focus')
+        await expect(card(page)).toHaveAttribute('data-state', 'ready')
+        const c = await boxOf(card(page))
+        expect(meets(c, await boxOf(listRow(page, ROW))), `the card (y ${Math.round(c.y)} to ${Math.round(c.y + c.height)}) covers its own row`).toBe(false)
+        /* Above the row, half a pixel of slack: the card is placed by its whole-pixel height against a fractional row. */
+        const under = await boxOf(barOf(page))
+        const slack = (await card(page).getAttribute('data-placement')) === 'above' ? 0.5 : 0
+        expect(c.y, 'the card covers the Send bar').toBeGreaterThanOrEqual(under.y + under.height - slack)
+        /* Where not even the smallest chart fits, the card draws none, so it has no label to measure. */
+        if ((await card(page).getAttribute('data-chart')) === 'off') {
+          expect(size.width, 'only the narrow card gives up its chart at these sizes').toBe(820)
+          return
+        }
+        await expect.poll(async () => Math.abs((await boxOf(tick())).height - full), 'the capped card draws its chart labels at another size').toBeLessThanOrEqual(1)
+      })
+    }
 
     test('with room above under the Send bar, the card opens above the row and clear of the bar', async ({ page }) => {
       const h = await cardHeight(page)
@@ -763,6 +800,7 @@ test.describe('#/pricing card reads', () => {
     new URL(url).searchParams.get('sku') ?? /\/products\/([^/]+)\/history$/.exec(new URL(url).pathname)?.[1] ?? ''
 
   test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(ON)
     reads = { history: [], facts: [], orders: 0 }
     await setViewport(page, SIZES[0])
     await seedPopulatedPricing(page, 8)
@@ -970,5 +1008,338 @@ test.describe('#/pricing card reads', () => {
       await afterPaint(page)
       await reopenedAfterSend(page)
     })
+  })
+})
+
+/* The card's Market figure and its chart, over dates the cases state. The clock is pinned, so the
+ * 90 days never depend on the day the run happens. */
+
+/** A quarter range of one point each given day, market rising by one from $10, with a wide spread. */
+function quarterOf(days: readonly string[]): ProductHistoryPayload {
+  const points = days.map((at, i) => ({ at, market: `${10 + i}.00`, quantity: 1, low: '1.00', high: '30.00' }))
+  return {
+    ...productHistory(),
+    history_begins: days[0]!,
+    ranges: [{ range: 'quarter', width_days: 3, buckets: days.length, from: days[0]!, to: days[days.length - 1]!, latest_market: points[points.length - 1]!.market, points }],
+  }
+}
+
+type MarketFrom = { at: string; source: 'archive' | 'live' } | null
+
+/* One `price-facts` answer. */
+const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom) =>
+  JSON.stringify({
+    sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through: null,
+    prices: readingAt === null ? null : { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null },
+    market_now: marketNow, market_now_at: from === null ? null : Date.parse(from.at) / 1000, market_now_source: from?.source ?? null,
+    shelf: null, days: [], facts: {},
+  })
+
+/** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
+ *  `from` dates it. With no `readingAt` the card has no saved reading. `fails` answers the price read
+ *  with a 503. `whileHeld` runs with the history drawn and the price read still out. */
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0] }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number] } = {}) {
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  if (whileHeld === undefined) release()
+  await page.clock.setFixedTime(ON)
+  await setViewport(page, size)
+  await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
+  await page.route(/\/pipeline\/price-facts/, async (route) => {
+    await held
+    if (fails) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_busy', message: 'The server is busy.' } }) })
+    return route.fulfill({
+      contentType: 'application/json',
+      body: factsBody(readingAt, marketNow, from),
+    })
+  })
+  await page.goto(GALLERY)
+  await openByFocus(page)
+  if (whileHeld !== undefined) {
+    await expect(card(page)).toHaveAttribute('data-state', 'ready')
+    await whileHeld()
+    release()
+  }
+  await cardLoaded(page)
+}
+
+const marketFact = (page: Page) => card(page).locator('.hfloat-facts div', { hasText: /^Market/ }).locator('dd')
+/* The line under the Market figure. */
+const marketDayOf = (page: Page) => marketFact(page).locator('.hfloat-day')
+
+/* The sheet's sales read: no copy sold. */
+const answerRealized = (page: Page) =>
+  page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ sku: '0', configured: false }) }))
+
+/** The product sheet of the same card, read over the same stubs as the history card. */
+async function openSheet(page: Page): Promise<Locator> {
+  await answerRealized(page)
+  await page.route(/\/orders$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payloadOf([], [])) }))
+  await page.route(/\/search\?/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ query: '', groups: [] }) }))
+  await page.goto('/#/product?sku=GALLERY-1')
+  const sheet = page.locator('main.producthistory')
+  await expect(sheet.locator('.pricefacts-section[aria-labelledby="pricefacts-now"]')).toBeVisible()
+  await expect(sheet.locator('.pricefacts[aria-busy]'), 'the sheet has its answer').toHaveCount(0)
+  return sheet
+}
+
+/* The Sales section has a line of the same class, so this is the one under Prices Now. */
+const whenOf = (sheet: Locator) => sheet.locator('.pricefacts-section[aria-labelledby="pricefacts-now"] .pricefacts-when')
+
+const sheetPrice = (sheet: Locator, label: string) =>
+  sheet.locator('.pricefacts-cell', { has: sheet.page().locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd')
+
+test('the history card and the product sheet show the reading as Market when it is newer than the archive', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z', '2.72', { at: '2026-09-04T12:00:00Z', source: 'live' })
+  await expect(marketFact(page), 'the reading\'s own figure has no day under it').toHaveText('$2.72')
+  const sheet = await openSheet(page)
+  await expect(sheetPrice(sheet, 'Market')).toHaveText('$2.72')
+  await expect(whenOf(sheet), 'one read dates all four prices').toContainText(/^Read /)
+})
+
+test('the history card and the product sheet show the archive as Market when it is newer than the reading', async ({ page }) => {
+  // The history ends at $12.00 and the reading is $2.72, so only `market_now` can say $11.00.
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29', '2026-09-01']), '2026-08-01T12:00:00Z', '11.00', { at: '2026-09-01T00:00:00Z', source: 'archive' })
+  await expect(marketFact(page)).toContainText('$11.00')
+  await expect(marketDayOf(page), 'the archive Market has its day under it').toHaveText('Sep 1, 2026')
+  const sheet = await openSheet(page)
+  await expect(sheetPrice(sheet, 'Market'), 'the sheet and the history card say one Market').toHaveText('$11.00')
+  await expect(whenOf(sheet), 'the Market carries its own day').toContainText('Market from Sep 1, 2026. Other prices read ')
+})
+
+test('the product sheet shows the archive Market, dated, for a card with no saved reading', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29', '2026-09-01']), null, '11.00', { at: '2026-09-01T00:00:00Z', source: 'archive' })
+  const sheet = await openSheet(page)
+  await expect(whenOf(sheet)).toHaveText('Market from Sep 1, 2026. No other price has been read.')
+  await expect(sheetPrice(sheet, 'Market')).toHaveText('$11.00')
+  for (const label of ['Lowest', 'Lowest with Shipping', 'Direct Low']) await expect(sheetPrice(sheet, label)).toHaveText('—')
+})
+
+/* A Market that is not the saved reading's own, by where it came from. The history's figure is dated by
+ * its own point: the May points are older than every point the chart draws. */
+for (const c of [
+  { how: 'a live figure that differs from the saved reading', days: ['2026-08-26', '2026-08-29'], marketNow: '2.90', from: { at: '2026-09-04T12:00:00Z', source: 'live' }, fails: false, market: '$2.90', day: 'Sep 4, 2026' },
+  { how: 'the history figure, when the server sends no Market', days: ['2026-05-01', '2026-05-20'], marketNow: null, from: null, fails: false, market: '$11.00', day: 'May 20, 2026' },
+  { how: 'the history figure, when the price read fails', days: ['2026-08-26', '2026-08-29'], marketNow: null, from: null, fails: true, market: '$11.00', day: 'Aug 29, 2026' },
+] as const) {
+  test(`the history card dates ${c.how}`, async ({ page }) => {
+    await openOver(page, quarterOf(c.days), '2026-08-01T12:00:00Z', c.marketNow, c.from, { fails: c.fails })
+    await expect(marketFact(page)).toContainText(c.market)
+    await expect(marketDayOf(page)).toHaveText(c.day)
+  })
+}
+
+/* Below 1100px the four prices sit two by two, so Market's day line is what holds the card's height. */
+for (const size of [SIZES[0], SIZES[2]]) {
+  test(`the history card keeps its height and its prices stay put when a dated Market lands, at ${size.width}`, async ({ page }) => {
+    /* The card's height, and how far down it the Market label sits. */
+    const held = async () => {
+      const box = await boxOf(card(page))
+      return { height: box.height, label: (await boxOf(card(page).locator('.hfloat-facts dt').first())).y - box.y }
+    }
+    let before = { height: 0, label: 0 }
+    await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-08-01T12:00:00Z', '11.00', { at: '2026-09-01T00:00:00Z', source: 'archive' }, {
+      size,
+      whileHeld: async () => {
+        await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
+        await settleMotion(page)
+        await expect(marketFact(page), 'the price read is still out').not.toContainText('$')
+        before = await held()
+      },
+    })
+    await expect(marketFact(page)).toContainText('$11.00')
+    await afterPaint(page)
+    expect(await held(), 'the card or its prices moved when the facts landed').toEqual(before)
+  })
+}
+
+test('the product sheet\'s price grid stays put when a long dated Market sentence lands', async ({ page }) => {
+  /* The 420px sheet a card's name opens, where the sentence wraps. The product page is too wide for that. */
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.clock.setFixedTime(ON)
+  await setViewport(page, SIZES[0])
+  await seedPopulatedPricing(page)
+  await answerRealized(page)
+  await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(productHistory()) }))
+  await page.route(/\/pipeline\/price-facts/, async (route) => {
+    await held
+    await route.fulfill({ contentType: 'application/json', body: factsBody('2026-09-05T17:20:00Z', '2.90', { at: '2026-08-30T12:00:00Z', source: 'live' }) })
+  })
+  await page.goto(PRICING)
+  await page.locator('.pricing-row a.pricing-name').first().click()
+  const now = page.locator('.bn-sheet .pricefacts-section[aria-labelledby="pricefacts-now"]')
+  const gridDrop = async () => (await boxOf(now.locator('.pricefacts-grid'))).y - (await boxOf(now.locator('h3'))).y
+  await expect(page.locator('.bn-sheet .pricefacts[aria-busy]'), 'the sheet\'s price read is still out').toHaveCount(1)
+  await settleMotion(page)
+  const before = await gridDrop()
+  release()
+  const when = now.locator('.pricefacts-when')
+  await expect(when).toHaveText(/^Market from Aug 30, 2026\. Other prices read 40 minutes ago, /)
+  const lines = await when.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+  })
+  expect(lines, 'the sentence wraps, so the case reaches the second line').toBe(2)
+  expect(await gridDrop(), 'the price grid moved when the sentence landed').toBeCloseTo(before, 0)
+})
+
+test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-05-01', '2026-05-20', '2026-07-01', '2026-08-01', '2026-09-01']), '2026-09-04T12:00:00Z')
+  await expect(card(page).locator('.producthistory-spread'), 'the two May buckets are outside the span').toHaveCount(3)
+  await expect(card(page).locator('.producthistory-chart')).not.toContainText('May')
+})
+
+test('the card draws the market line on the scale of its price axis', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z')
+  const chart = card(page).locator('.producthistory-chart')
+  const y = await priceScale(chart)
+  const drawn = await marketVertices(chart)
+  expect(drawn).toHaveLength(2)
+  expect(Math.abs(drawn[0]!.y - y(10)), 'the $10 point sits at $10 on the axis').toBeLessThanOrEqual(1)
+  expect(Math.abs(drawn[1]!.y - y(11)), 'the $11 point sits at $11 on the axis').toBeLessThanOrEqual(1)
+})
+
+/* ---- `#/pricing`: WHAT THE CARD SAYS ABOUT ITS RANGE AND ITS FAILED READS ----
+ *
+ * On `#/pricing`, so the card's reads are the mocked ones whatever the gallery specimen draws. */
+test.describe('#/pricing card words', () => {
+  const refuse = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
+  const SALES_UNREAD = /sales?[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales?/i
+  /* What any route answers when every request slot is taken. `price-facts` swallows a store it cannot read, so this is a failure it can send. */
+  const busy = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_busy', message: 'The server is busy. Nothing was read or written. Try again in a moment.' } }) }
+  const factsOf = (route: Route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ sku: new URL(route.request().url()).searchParams.get('sku'), name: null, at: null, through: null, prices: { market: '1.31', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+    })
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(ON)
+    await setViewport(page, SIZES[0])
+    await seedPopulatedPricing(page)
+    await page.route(HISTORY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(productHistory()) }))
+    await page.route(/\/pipeline\/price-facts/, factsOf)
+  })
+
+  async function openCard(page: Page): Promise<void> {
+    await page.goto(PRICING)
+    await expect(page.locator('.pricing-row')).toHaveCount(2)
+    await settleMotion(page)
+    await listPrice(page, 0).click()
+    await expect(card(page)).toHaveAttribute('data-state', 'ready')
+    await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
+  }
+
+  test('a month of days is not called 90 days or weeks', async ({ page }) => {
+    await openCard(page)
+    await expect(card(page).locator('.hfloat-h'), 'one month of days is headed as 90 days').not.toContainText('90')
+    await expect(card(page).locator('.hfloat-legend'), 'one-day buckets are called weeks').not.toContainText(/week/i)
+  })
+
+  test('a 90-day range of 3-day buckets says 90 days and 3 days, never weeks', async ({ page }) => {
+    await page.route(HISTORY, (route) => {
+      const payload = productHistory()
+      const month = payload.ranges[0]!
+      payload.ranges = [{ ...month, range: 'quarter', width_days: 3, from: '2026-06-01', to: '2026-08-29' }]
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) })
+    })
+    await openCard(page)
+    await expect(card(page).locator('.hfloat-h')).toContainText('90')
+    await expect(card(page).locator('.hfloat-legend'), '3-day buckets are called weeks').not.toContainText(/week/i)
+    await expect(card(page), 'the card does not say how wide a bucket is').toContainText(/\b3[ -]days?/i)
+  })
+
+  test('prices that answered empty read "not carried", and nothing says the sales failed', async ({ page }) => {
+    await openCard(page)
+    await expect(card(page).locator('.hfloat-facts .hfloat-quiet').first()).toHaveText('not carried')
+    await expect(card(page)).not.toContainText(SALES_UNREAD)
+  })
+
+  test('prices that could not be read are never called "not carried", and Try Again draws them', async ({ page }) => {
+    let failing = true
+    let asked = 0
+    await page.route(/\/pipeline\/price-facts/, (route) => {
+      asked += 1
+      return failing ? route.fulfill(busy) : factsOf(route)
+    })
+    await openCard(page)
+    await expect.poll(() => asked).toBeGreaterThan(0)
+    const facts = card(page).locator('.hfloat-facts')
+    /* The history still carries Market, so its figure shows the facts have settled. */
+    await expect(facts.locator('.bn-money').first()).toBeVisible()
+    await expect(facts, 'a failed read says TCGplayer does not carry the price').not.toContainText('not carried')
+    failing = false
+    await card(page).getByRole('button', { name: /try again|retry/i }).click()
+    await expect(facts.locator('.hfloat-quiet').first(), 'Try Again did not read the prices again').toHaveText('not carried')
+  })
+
+  test('prices nobody has read are not called "not carried"', async ({ page }) => {
+    let asked = 0
+    await page.route(/\/pipeline\/price-facts/, (route) => {
+      asked += 1
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sku: 'x', name: null, at: null, through: null, prices: null, shelf: null, days: [], facts: {} }) })
+    })
+    await openCard(page)
+    await expect.poll(() => asked).toBeGreaterThan(0)
+    const facts = card(page).locator('.hfloat-facts')
+    await expect(facts.locator('.bn-money').first()).toBeVisible()
+    await afterPaint(page)
+    await expect(facts, 'no price was read, and the card says TCGplayer does not carry it').not.toContainText('not carried')
+  })
+
+  test('sales that could not be read are said so on the card, and Try Again draws the sale marks', async ({ page }) => {
+    let failing = true
+    let sku = ''
+    await page.route(/\/orders$/, (route) => {
+      const sale = order({ placed_at: '2026-08-27T12:00:00+00:00', lines: [{ ...line().line, sku, unit_price: '1.40' }] })
+      return failing ? route.fulfill(refuse) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([sale], [])) })
+    })
+    await page.goto(PRICING)
+    await expect(page.locator('.pricing-row')).toHaveCount(2)
+    sku = await skuOfRow(page, 0)
+    await openCard(page)
+    await expect(card(page), 'the card draws no sale marks and says nothing').toContainText(SALES_UNREAD)
+    failing = false
+    await card(page).getByRole('button', { name: /try again|retry/i }).click()
+    await expect(card(page).locator('.producthistory-fill-mark').first(), 'Try Again did not read the sales again').toBeAttached()
+  })
+
+  for (const [how, fail] of [
+    ['that the mirror did not answer', (route: Route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'history_unreachable', message: 'A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.' } }) })],
+    ['that was dropped', (route: Route) => route.abort()],
+    ['answered with no error body', (route: Route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<html>Not Found</html>' })],
+  ] as const) {
+    test(`a history read ${how} offers Try Again, which draws it`, async ({ page }) => {
+      let failing = true
+      await page.route(HISTORY, (route) =>
+        failing ? fail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(productHistory()) }),
+      )
+      await page.goto(PRICING)
+      await expect(page.locator('.pricing-row')).toHaveCount(2)
+      await listPrice(page, 0).click()
+      await expect(card(page)).toHaveAttribute('data-state', 'ready')
+      const retry = card(page).getByRole('button', { name: /try again|retry/i })
+      await expect(retry, 'the card says Try again and has nothing to press').toBeVisible()
+      await expect(card(page).locator('.hfloat-h'), 'a range heading is drawn with no range, after a failed read').toHaveText('')
+      failing = false
+      await retry.click()
+      await expect(card(page).locator('.producthistory-chart')).toHaveCount(1)
+    })
+  }
+
+  test('a card with no history at all is not said to be unread', async ({ page }) => {
+    await page.route(HISTORY, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...productHistory(), source: 'live', history_begins: null, never_sold: true, ranges: [] }) }),
+    )
+    await page.goto(PRICING)
+    await expect(page.locator('.pricing-row')).toHaveCount(2)
+    await listPrice(page, 0).click()
+    await expect(card(page)).toHaveAttribute('data-state', 'ready')
+    const box = card(page).locator('.hfloat-chart')
+    await expect(box).toContainText(/\w/)
+    await expect(box, 'the history was read and is empty, and the card says it has not been read').not.toContainText(/has been read|not (been )?read/i)
   })
 })

@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { Icon, type IconName } from './Icon'
 import { Button, Notice, Segmented, useTip } from './index'
-import { describeFailure, failureParts, failureTone, type Failure } from '../server'
+import { describeFailure, failureParts, failureTone, screenLine, type Failure } from '../server'
 
 /* THE SETTINGS SHEET'S PARTS (D275, every screen inherits the scaffold; the owner: "Kit first").
  * Manage box was the first sheet built as rows of one-line settings that each open an editor, and
@@ -52,20 +52,43 @@ export function useSheetWrite(onChanged?: () => void): {
 
 /** The refusal panel: the server's sentence, then the greppable code beneath it. A write that got no answer (`failureParts`) draws its
  *  title and then its body. `children` follow the body: a press that answers the failure. */
-export function SettingsTrouble({ failure, compact, children }: { failure: Failure | null; compact?: boolean; children?: ReactNode }) {
+export function SettingsTrouble({
+  failure,
+  compact,
+  reveal,
+  children,
+  action,
+}: {
+  failure: Failure | null
+  compact?: boolean
+  /** Scroll the refusal into view when it arrives: it stands below a press that may sit at the foot of the sheet. */
+  reveal?: boolean
+  children?: ReactNode
+  action?: ReactNode
+}) {
+  const at = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (failure !== null) at.current?.scrollIntoView({ block: 'nearest' })
+  }, [failure])
   if (failure === null) return null
+  const shown = (notice: ReactNode) => (reveal ? <div ref={at} className="bn-set-reveal">{notice}</div> : notice)
+  /* A REFUSAL WITH ITS OWN SCREEN WORDS (`screenLine`) draws them; the server's sentence sits behind "What the server said". */
+  const line = screenLine(failure)
+  if (line !== failure.message) {
+    return shown(<Notice tone={failureTone(failure)} title={line} code={failure.code} detail={failure.message} compact={compact} action={action} />)
+  }
   const said = failureParts(failure)
   /* `Notice` draws its body block for any truthy `children`, and an array is always truthy: an empty body would still take a box. */
   const hasBody = said.body !== null || (children !== undefined && children !== null && children !== false)
-  return (
-    <Notice tone={failureTone(failure)} title={said.title} code={failure.code} detail={failure.detail} compact={compact}>
+  return shown(
+    <Notice tone={failureTone(failure)} title={said.title} code={failure.code} detail={failure.detail} compact={compact} action={action}>
       {hasBody ? (
         <>
           {said.body}
           {children}
         </>
       ) : null}
-    </Notice>
+    </Notice>,
   )
 }
 

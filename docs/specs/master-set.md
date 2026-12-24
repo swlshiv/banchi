@@ -48,12 +48,14 @@ Inside the Sets view, under the set picker:
 
 - **A filter, "Hide your master set"** (the kit toggle names what it hides). It lives in the URL, as `?master=open` (D285, filter,
   sort and search live in the URL). Off by default. On, it hides every collected row.
-- **Each tile carries one of three marks**, drawn by CSS and named in words, never a typed dot
+- **Each tile carries one of four marks**, drawn by CSS and named in words, never a typed dot
   (D218, a typed dot is a defect):
+  - **Wanted** and the buyer's name, for a row on hand whose SKU an open order still owes. It comes before
+    the two marks below, because a buyer waits.
   - **In master set**, for a collected row.
   - **Last copy**, for a row with `qty: 1` and not collected. This is the one the owner asked to
     see fast.
-  - No mark, for a row with two or more copies and not collected.
+  - No mark, for a row with two or more copies, not collected and not wanted.
 - **The set header adds one count**, "38 of 190 in your master set". The denominator is on-hand
   rows plus collected rows until section 6 lands. It is never shown as the set's printed size.
 - **Order stays printed order.** The filter narrows the grid. It never re-sorts it.
@@ -80,7 +82,8 @@ in the existing outbound log (`inventory/sends/<stamp>/`, `server/send_routes.py
 The press follows D100's phantom take-off exactly:
 
 - **It reads live first**, through `server/tcg_export.fetch_live`, and sizes the row as live
-  minus on hand, less copies sold since that read, never above live. At 0 or below it sends
+  minus on hand, less copies sold since that read, never above live. A stood-down card is not
+  counted on hand (D37). At 0 or below it sends
   nothing and says the listing already matches.
 - **One row**: `Add to Quantity` minus that excess, price unchanged, through
   `server/tcg_import.push_to_staged` with `listing=True` and a `take_off` mapping of exactly that

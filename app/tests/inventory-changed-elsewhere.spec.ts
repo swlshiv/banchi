@@ -5,6 +5,7 @@ import { card as inventoryCard } from './cardFixtures'
 import { sealEveryTest, settleAnimations } from './shell'
 import { afterPaint } from './motionSettled'
 import { markNow, watchShifts } from './layoutShift'
+import { addStatusToast } from './statusToast'
 import { changedToast, gate, rectOf, returnToWindow, shiftsSince, showAgain } from './changedElsewhere'
 import { POUNCING, RENGAR_BOXES, RENGAR_CARDS, UNSEEN_ALT, UNSEEN_PLAIN, openInventory, searchFor, type InventoryStore } from './inventoryWire'
 
@@ -44,6 +45,32 @@ for (const width of [1440, 820]) {
     })
   })
 }
+
+/* AN ORDER FETCHED ELSEWHERE. The copies are the same, and the return reads `/orders` too: the copy is now wanted. The
+ * toast shows, and the buyer's mark waits for the press. */
+test.describe('a return that finds a new order for the card on screen, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('shows the toast, and "Show it again" draws the buyer\'s mark', async ({ page }) => {
+    const store = rengarStore()
+    store.owed = []
+    const read = page.waitForResponse(/\/orders$/)
+    await openInventory(page, store)
+    await read
+    const mark = page.locator('.card-locations-owner .card-locations-claim')
+    await expect(page.locator('.card-locations-owner .card-locations-row').first(), 'the copies are drawn before the return').toBeVisible()
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+    await expect(mark, 'no order wants the card yet').toHaveCount(0)
+
+    store.owed = [{ number: '90201', buyer: 'Older Buyer', lines: [{ sku: '9300001', outstanding: 1 }] }]
+    await returnToWindow(page)
+
+    await expect(changedToast(page), 'a return that reads a new order shows no toast').toBeVisible()
+    await expect(mark, 'the mark is drawn before the press').toHaveCount(0)
+    await showAgain(page).click()
+    await expect(mark, 'the press does not draw the buyer on the wanted copy').toContainText('Older Buyer')
+  })
+})
 
 /* BOX BROWSE WITH THE MANAGE SHEET OPEN. Another window added a card to box 1. The toast sits left of the
  * sheet, and the box stays as it was until the press. */
@@ -129,12 +156,7 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     await returnToWindow(page)
     await expect(changedToast(page), 'a return that reads a different search answer shows the toast').toBeVisible()
 
-    await page.evaluate(async () => {
-      const kit = (await import('/src/kit/toast.tsx' as string)) as {
-        toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
-      }
-      for (let n = 1; n <= 5; n += 1) kit.toast({ kind: 'status', title: `Another toast ${n}`, ttlMs: 0 })
-    })
+    for (let n = 1; n <= 5; n += 1) await addStatusToast(page, `Another toast ${n}`)
     await expect(page.locator('.bn-toast', { hasText: 'Another toast 5' }), 'the five later toasts are drawn').toBeVisible()
 
     await expect(changedToast(page), 'a later toast pushed the changed toast out of the stack').not.toHaveAttribute('data-leaving', 'true')
@@ -161,15 +183,6 @@ async function recordPress(page: Page): Promise<void> {
 }
 const pressFinished = (page: Page) => page.evaluate(() => (window as unknown as { __press?: { finished: boolean } }).__press?.finished === true)
 
-/** A standing status toast that stays until it is dismissed, added by the case as the other toasts are. */
-async function addStatusToast(page: Page, title: string): Promise<void> {
-  await page.evaluate(async (words) => {
-    const kit = (await import('/src/kit/toast.tsx' as string)) as {
-      toast: (input: { kind: 'status'; title: string; ttlMs: number }) => number
-    }
-    kit.toast({ kind: 'status', title: words, ttlMs: 0 })
-  }, title)
-}
 const dismissStatusToast = (page: Page, title: string) =>
   page.locator('.bn-toast', { hasText: title }).getByRole('button', { name: 'Dismiss', exact: true }).click()
 
