@@ -117,7 +117,7 @@ test('every refusal the press raises before TCGplayer has its own sentence, and 
     const title = refusalTitle(code)
     expect.soft(title, `${code} reads as the TCGplayer line`).not.toContain(TCG_LINE)
     expect.soft(title, `${code} falls through to the default`).not.toBe(fallback)
-    if (!SAYS_ANOTHER_THING.has(code)) expect.soft(title, `${code} does not say nothing was sent`).toMatch(/nothing was sent/i)
+    if (!SAYS_ANOTHER_THING.has(code)) expect.soft(title, `${code} does not say nothing was sent`).toMatch(/nothing was (priced or )?sent/i)
   }
 })
 

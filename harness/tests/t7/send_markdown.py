@@ -8808,7 +8808,7 @@ def _check_clear_cut_short(checks: Checks) -> None:
         book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
         book.write()
         older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
-        corpus.write_last_clear(corpus.kept_rows(book, typed), 2000)
+        corpus.write_last_clear({sku: {"value": value} for sku, value in typed.items()}, 2000)
         return older
 
     def listed():

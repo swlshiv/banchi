@@ -5486,7 +5486,7 @@ def _lost_prices_reprice(checks: Checks, priced_before, banchi) -> None:
                 for sku in (ARTICUNO_SKU, DUNSPARCE_SKU):
                     book.answers[sku] = corpus.Answer(value="33.33")
                 book.write()
-                corpus.write_last_clear(corpus.kept_rows(book, (ARTICUNO_SKU, DUNSPARCE_SKU)), 2000)
+                corpus.write_last_clear({sku: {"value": "33.33"} for sku in (ARTICUNO_SKU, DUNSPARCE_SKU)}, 2000)
             code, said = banchi("reprice", "apply", str(made / cmd_reprice.WORKLIST), "--write")
             written = (made / cmd_reprice.IMPORT).exists()
             if not lost:
@@ -5630,7 +5630,7 @@ def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
         free_adopt._seed_export(at=day.timestamp())
         with mock.patch.object(cmd_join, "seed_corpus", side_effect=full):
             try:
-                free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}))
+                free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}), expect_code=1)
             except OSError:
                 pass
         checks.ok(bool(Store().read().inventory.cards[card].sku), "(precondition) the reader was cut after its store write")
