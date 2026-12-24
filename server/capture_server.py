@@ -4260,6 +4260,17 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
     if "note" in payload:
         incoming["note"] = _optional_text(payload, "note")
 
+    # THE SET HINT IS LOOKED UP ONCE FOR EACH GAME, BEFORE THE LOCK: `known_sets` reads the game's
+    # exports off disk. A game that only appears after this read keeps the hint as typed (D213).
+    hints: Dict[str, str] = {}
+    if incoming.get("set_hint"):
+        in_box = [incoming["game"]] if "game" in incoming else [
+            card.game for _at, _key, card in Store().read().inventory.records_in(box)
+            if card.state not in master.TERMINAL_STATES
+        ]
+        for game in {name or games.DEFAULT_GAME for name in in_box}:
+            hints[game] = _resolve_set_hint(incoming["set_hint"], game)
+
     with Store().write() as snapshot:
         inventory = snapshot.inventory
         if inventory.box(box) is None and not _box_holds_cards(inventory, box):
@@ -4351,8 +4362,8 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             # (D213,
             # "the two `set_hint` patch paths".)
             if fields.get("set_hint"):
-                fields["set_hint"] = _resolve_set_hint(
-                    fields["set_hint"], incoming.get("game", card.game)
+                fields["set_hint"] = hints.get(
+                    incoming.get("game", card.game) or games.DEFAULT_GAME, fields["set_hint"]
                 )
             changed = {}
             for field, value in fields.items():

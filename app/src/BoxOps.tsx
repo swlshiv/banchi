@@ -1381,7 +1381,11 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
                These cards were not touched, so none has a slot in the result to count to, and an
                operator matching this line against the store needs the key it was aimed by. */
             // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
-            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}`}
+            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${
+              result.skipped_terminal > result.skipped.length
+                ? `, and ${result.skipped_terminal - result.skipped.length} more`
+                : ''
+            }`}
       </Notice>
     </div>
   )
