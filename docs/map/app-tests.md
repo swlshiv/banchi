@@ -132,6 +132,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D313`, `D16`, `D50`
 - `app/tests/nav.spec.ts` — The shell's keyboard, and the first test this app has had of the strip every screen sits under: D51's Cmd-arrow steps the ring in the order the nav draws it, both ends stop, and the three refusals hold — a bare arrow belongs to the screens, a held Cmd in a text field belongs to the caret, and a screen outside the ring keeps the browser's key.
   - Decisions: `D20`, `D43`, `D51`, `D70`, `D86`, `D105`, `D134`, `D192`, `D298`, `D174`, `D291`, `D109`, `D275`, `D276`, `D95`, `D5`, `D31`, `D39`, `D69`, `D100`
+- `app/tests/noticePresses.ts` — One helper, `expectPressesReach`: each press of a notice lies inside the notice and the window, and a real click at its center reaches it, because a cut button still reads as visible.
 - `app/tests/ordersFilterSheet.ts` — The Orders page's Filters sheet picks (open, close, pick a facet option, Open only, Done only), shared by `orders.spec.ts` and `order-walk.spec.ts` so neither copies them.
 - `app/tests/storeReads.ts` — The one count of the store reads a spec's wire holds after a write, shared by `order-walk.spec.ts` and `inventory.spec.ts` so neither copies it.
 - `app/tests/order-walk.spec.ts` — `OrdersWalkPane.tsx`'s OWN undo, and nothing else `tests/orders.spec.ts` already covers (that file's own docstring names this file so a reader is not sent looking for two copies of the same case).
@@ -198,6 +199,11 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D284`
 - `app/tests/textShape.ts` — `measureTextShape`, the one measurement `text-checks.spec.ts` runs through `page.evaluate` — a self-contained function (Playwright serializes it by `toString()`, so it closes over nothing outside itself).
   - Decisions: `D284`, `D18`, `D269`
+- `app/tests/axe.ts` — The one axe run: loads `axe-core` into the page, runs it over the elements a spec names and says how many it judged.
+- `app/tests/routeTable.ts` — `ROUTES` of `App.tsx` as data, read through `scripts/kit-adoption.mjs --routes`, so no sweep types its own screen list.
+- `app/tests/themeAttrs.ts` — The attributes each `THEMES` entry puts on `<html>`, for a spec that draws a theme without pressing the button.
+- `app/tests/theme-contrast.spec.ts` — Every screen of `ROUTES` drawn in every theme of `THEMES` at `1440`: axe's color-contrast rule finds nothing outside its short known list, and `.claude/shoot.json` names every screen.
+  - Decisions: `D50`, `D313`
 - `app/tests/themes.spec.ts` — The theme button over four themes: it cycles light, dark, Abyssal Bloom and Carnival Midway in that order, names the next one in its title, keeps the choice over a reload and ignores an unknown stored value.
   - Decisions: `D50`, `D313`
 - `app/tests/unit/copy-rules.unit.ts` — Unit cases for `copyRules.ts`: each rule, true and false, in isolation.

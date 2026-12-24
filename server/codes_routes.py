@@ -146,7 +146,7 @@ def do_codes_scan(payload: dict, captures_root) -> Tuple[HTTPStatus, dict]:
         "photographs": reading.photographs,
         "code_cards": reading.code_cards,
         "decoded": len(reading.entries),
-        "unread": reading.problems,
+        "unread": reading.problems + reading.skipped,
         "malformed": [e.code for e in reading.malformed],
         "preview": preview,
     }
