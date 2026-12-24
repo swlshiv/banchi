@@ -1,6 +1,7 @@
 import { count } from './kit/dataRules'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
+  describeFailure,
   getBoxes,
   getOrders,
   getPricingCorpus,
@@ -9,7 +10,9 @@ import {
   getRecentCards,
   getRuns,
   getRecentStatus,
+  onServerBoot,
   photoUrl,
+  type Failure,
 } from './server'
 import type {
   BoxRecord,
@@ -46,7 +49,7 @@ import './Home.css'
    `RunsStage.stageOf`, the pull backlog from the ledger's own `wanted − recorded`, the pricing
    count from the worklist's roster — so Home can never be a step ahead of the screen it links. */
 
-type Loaded<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'failed' }
+type Loaded<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'failed'; failure: Failure }
 
 function useLoad<T>(load: () => Promise<T>, again = 0, ready = true): Loaded<T> {
   const [result, setResult] = useState<Loaded<T>>({ state: 'loading' })
@@ -57,8 +60,8 @@ function useLoad<T>(load: () => Promise<T>, again = 0, ready = true): Loaded<T> 
       .then((value) => {
         if (alive) setResult({ state: 'ready', value })
       })
-      .catch(() => {
-        if (alive) setResult({ state: 'failed' })
+      .catch((err: unknown) => {
+        if (alive) setResult({ state: 'failed', failure: describeFailure(err) })
       })
     return () => {
       alive = false
@@ -68,6 +71,22 @@ function useLoad<T>(load: () => Promise<T>, again = 0, ready = true): Loaded<T> 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [again, ready])
   return result
+}
+
+/* A FAILED READ SAYS WHAT HAPPENED. "Did not answer" is true only where no answer came (status 0). A full disk and a
+ * damaged store are the server's own answers, and each says what to do. */
+function unreadSentence(failure: Failure): string {
+  if (!failure.status) return 'The server did not answer.'
+  if (failure.code === 'disk_full' || failure.code === 'store_damaged') return failure.message
+  return 'The server could not read this.'
+}
+
+/** The standing line's short reason for its reads, or null where its own words are true. */
+function standingReason(status: Loaded<unknown>, reads: readonly Loaded<unknown>[]): string | null {
+  const codes = [status, ...reads].map((read) => (read.state === 'failed' ? read.failure.code : null))
+  if (codes.includes('disk_full')) return 'the Mac’s disk is full.'
+  if (codes.includes('store_damaged')) return 'the store on the Mac is damaged.'
+  return status.state === 'failed' && status.failure.status ? 'the server could not read the store.' : null
 }
 
 /* ---- the hero deck ----------------------------------------------------------------------
@@ -503,6 +522,8 @@ export function Home() {
   }, [boxes, recency])
   const [runsRead, setRunsRead] = useState(0)
   const runs = useLoad<RunSummary[]>(getRuns, runsRead)
+  /* A restart can cut a match off (`autoMatch.ts`), so an open Home reads the runs again. */
+  useEffect(() => onServerBoot(() => setRunsRead((n) => n + 1)), [])
   const orders = useLoad<OrdersPayload>(getOrders)
   /* THE TWO WHOLE-STORE READS START AFTER FIRST PAINT: once the cheap reads that draw the tiles have
      answered. They feed one figure and the standing line, and the standing line is held until they
@@ -598,6 +619,7 @@ export function Home() {
     unconfirmed: liveCheck.status?.unconfirmed.copies ?? null,
     book: book.state === 'ready' ? book.value : null,
     bookFailed: book.state === 'failed',
+    failedWhy: standingReason(status, [orders, pricing, runs, book]),
   })
 
   /* Shipping: the export the hub last read, if one is in hand. */
@@ -840,7 +862,7 @@ export function Home() {
             {boxes.state === 'loading' ? (
               <Loading rows={4} shape="rows" className="home-skel-rows" />
             ) : boxes.state === 'failed' ? (
-              <p className="home-empty">The server did not answer.</p>
+              <p className="home-empty">{unreadSentence(boxes.failure)}</p>
             ) : boxes.value.length === 0 ? (
               <p className="home-empty">No boxes yet. Capture a card to make the first one.</p>
             ) : (
@@ -887,7 +909,7 @@ export function Home() {
             {runs.state === 'loading' ? (
               <Loading rows={4} shape="rows" className="home-skel-rows" />
             ) : runs.state === 'failed' ? (
-              <p className="home-empty">The server did not answer.</p>
+              <p className="home-empty">{unreadSentence(runs.failure)}</p>
             ) : runs.value.length === 0 ? (
               <p className="home-empty">No runs yet. Identify cards from Review.</p>
             ) : (

@@ -94,6 +94,8 @@ export type StandingInput = {
    *  while loading, like every reading above. */
   readonly book?: PricingCorpus | null
   readonly bookFailed?: boolean
+  /** Why the reads fail, where the server said (a full disk, a damaged store). Said in place of which read it was. */
+  readonly failedWhy?: string | null
 }
 
 /** A held or unlisted answer: the row stays back on purpose. */
@@ -252,7 +254,7 @@ export function standing(input: StandingInput): Standing | null {
      a fresh store from a store whose readers are merely slow, and every branch below reads
      one of the two. */
   if (status === null) return input.statusFailed
-    ? unknown('status-failed', 'the server did not answer.', null)
+    ? unknown('status-failed', input.failedWhy ?? 'the server did not answer.', null)
     : null
 
   const problem = status.problem ?? null
@@ -353,7 +355,7 @@ export function standing(input: StandingInput): Standing | null {
   if (orders === null) {
     return unknown(
       'orders-unknown',
-      input.ordersFailed ? 'the order ledger did not answer.' : 'the order ledger is still loading.',
+      input.ordersFailed ? (input.failedWhy ?? 'the order ledger could not be read.') : 'the order ledger is still loading.',
       problem,
     )
   }
@@ -405,7 +407,7 @@ export function standing(input: StandingInput): Standing | null {
     return unknown(
       'pricing-unknown',
       input.pricingFailed
-        ? 'the pricing worklist did not answer.'
+        ? (input.failedWhy ?? 'the pricing worklist could not be read.')
         : 'the pricing worklist is still loading.',
       problem,
     )
@@ -524,11 +526,11 @@ export function standing(input: StandingInput): Standing | null {
          A FAILED READ OF TYPED PRICES IS NOT A COMPLETE READING (R8-1). Ranks above drew from
          the worklist's own counts, but nothing owed is a claim about every card, and it cannot
          be made while the answers are unknown. */
-  if (bookFailed) return unknown('pricing-answers-failed', 'your typed prices could not be read.', problem)
+  if (bookFailed) return unknown('pricing-answers-failed', input.failedWhy ?? 'your typed prices could not be read.', problem)
   if (runs === null) {
     return unknown(
       'runs-unknown',
-      input.runsFailed ? 'the run list did not answer.' : 'the run list is still loading.',
+      input.runsFailed ? (input.failedWhy ?? 'the run list could not be read.') : 'the run list is still loading.',
       problem,
     )
   }
