@@ -4064,14 +4064,18 @@ test('while a Prepare runs the line says how far, and the press cannot be made t
   await expect(page.getByRole('button', { name: 'Prepare matching' })).toBeDisabled()
 })
 
-test('a prepared reader says how many stock photos it holds, and the quote is open to ask', async ({ page }) => {
-  await open(page)
-  await atReading(page, 9, 'free')
-  await expect(page.locator('.runs-match-ready')).toContainText(
-    /Ready\. 52,?000 stock photos read, 120 printings have none/,
-  )
-  await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
-})
+for (const [title, state, said] of [
+  ['many printings with none', {}, /Ready\. 52,?000 stock photos read, 120 printings have none/],
+  ['one of each', { no_image: 1, unreadable: 1 }, /, 1 printing has none\. 1 stock photo could not be read yet and is asked again\./],
+  ['several unread', { unreadable: 3 }, /3 stock photos could not be read yet and are asked again\./],
+] as const) {
+  test(`a prepared reader says how many stock photos it holds, and the quote is open to ask: ${title}`, async ({ page }) => {
+    await open(page, { matchState: state })
+    await atReading(page, 9, 'free')
+    await expect(page.locator('.runs-match-ready')).toContainText(said)
+    await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
+  })
+}
 
 for (const [unresolved, said] of [
   [1, 'The card list for 1 set could not be read. Press Refresh stock photos to try again.'],
@@ -4090,13 +4094,13 @@ for (const [unresolved, said] of [
   })
 }
 
-test('the sets line names the sets the card catalog does not have, with no press for them, before the failed read', async ({ page }) => {
+test('the sets line names the sets not found in the card catalog, with no press for them, before the failed read', async ({ page }) => {
   await open(page, {
     matchState: { progress: { state: 'done', phase: 'fingerprints', done: 3, total: 3, message: '', unresolved: 1, absent: ['Jumbo Cards', 'Trick or Trade'] } },
   })
   await atReading(page, 9, 'free')
   await expect(page.locator('.runs-match-ready')).toContainText(
-    '2 sets are not in the card catalog, so their cards are not matched for free: Jumbo Cards, Trick or Trade. The card list for 1 set could not be read. Press Refresh stock photos to try again.',
+    '2 sets were not found by name in the card catalog, so their cards are not matched for free: Jumbo Cards, Trick or Trade. The card list for 1 set could not be read. Press Refresh stock photos to try again.',
   )
 })
 

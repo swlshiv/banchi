@@ -22,6 +22,7 @@ from harness.tests.t7 import free_adopt as fa
 from harness.tests.t7.common import ARTICUNO_SKU, answers, cid_at, isolated_home, quiet
 from identify import match, sweep
 from store.queues import QueueEntry
+from pipeline import tcgcsv
 from store import files, master
 from store.session import Store
 
@@ -327,14 +328,14 @@ def check_match_audit_answers(checks: Checks) -> None:
     from server import capture_server
 
     with isolated_home():
-        takes, keeps, unlisted = keys = [fa._shoot(fa.ARTICUNO) for _ in range(3)]
-        fa._seed_export()  # holds listings for Dunsparce 120, none for Death from Below
+        takes, keeps, unlisted, corrects = keys = [fa._shoot(fa.ARTICUNO) for _ in range(4)]
+        export = fa._seed_export()  # holds listings for Dunsparce 120, none for Death from Below
         fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
-        checks.equal({Store().read().inventory.cards[k].sku for k in keys}, {ARTICUNO_SKU}, "(precondition) all three are filed as the one Articuno listing")
-        _audit(["--write"], {takes: fa.DUNSPARCE, keeps: fa.DUNSPARCE, unlisted: DEATH})
+        checks.equal({Store().read().inventory.cards[k].sku for k in keys}, {ARTICUNO_SKU}, "(precondition) all four are filed as the one Articuno listing")
+        _audit(["--write"], {takes: fa.DUNSPARCE, keeps: fa.DUNSPARCE, unlisted: DEATH, corrects: fa.DUNSPARCE})
 
         rows = {f"{row['box']}/{row['index']}": row for row in capture_server.do_queues()["review"]}
-        checks.equal(sorted(rows), sorted(keys), "(precondition) the queue read serves all three rows")
+        checks.equal(sorted(rows), sorted(keys), "(precondition) the queue read serves all four rows")
         served = {k: rows[k]["candidates"] if k in rows else [] for k in keys}
         checks.ok(all(c.get("sku") for offered in served.values() for c in offered),
                   "1. the queue read serves no candidate without a SKU", repr(served[unlisted]))
@@ -358,6 +359,29 @@ def check_match_audit_answers(checks: Checks) -> None:
 
         answer(takes, filed=False)
         answer(keeps, filed=True)
+
+        # THE SAME ANSWER GIVEN ON INVENTORY, as a correction rather than on the row.
+        pick_sku = next((c["sku"] for c in served[corrects] if c.get("sku") != ARTICUNO_SKU), None)
+        other_sku = next((r["TCGplayer Id"] for r in tcgcsv.read_export(export).rows
+                          if r[tcgcsv.NAME_COLUMN] == "Articuno" and r["TCGplayer Id"] != ARTICUNO_SKU), None)
+        checks.ok(bool(pick_sku and other_sku), "(precondition) the export holds the pick's listing and a second Articuno one")
+        box, index = map(int, corrects.split("/"))
+
+        def closed() -> bool:
+            entry = Store().read().review.entries.get(corrects)
+            return bool(entry and entry.cleared_by_human)
+
+        def correct(body: dict, label: str) -> None:
+            answers(checks, lambda: capture_server.do_correct_answer(box, index, {**body, "cid": cid_at(box, index)}), label)
+
+        correct({"sku": other_sku}, "5. the card takes a correction that is not the pick")
+        checks.equal(closed(), False, "5. a correction to another listing of the filed card leaves the row open")
+        sweep.set_aside({corrects: ("shot", "an earlier cause")})
+        correct({"sku": pick_sku}, "6. the card takes a correction to the pick")
+        checks.equal(closed(), True, "6. filing the card as the free reader's pick closes the audit row")
+        checks.ok(corrects not in sweep.aside() and corrects not in sweep.aside_causes(), "6. and drops the card's set-aside mark")
+        correct({"undo": True}, "7. the correction is taken back")
+        checks.equal(closed(), False, "7. and the audit row is open again")
 
 
 CHECKS = (check_match_audit, check_match_audit_edges, check_match_audit_sku, check_match_audit_entry_outlives_join,

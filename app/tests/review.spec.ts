@@ -2601,6 +2601,28 @@ test.describe('the Review summary band', () => {
       expect(new Set(wire.asked.at(-1)), 'the keys are the unidentified captured cards').toEqual(new Set(EVERY_OPEN.filter((key) => FATES[key] !== 'review')))
     })
 
+    for (const [left, after] of [
+      [2, ' To give each a product and a price, open Runs, open its run and press Fetch from TCGplayer. Its run: Band box'],
+      [0, ''],
+    ] as const) {
+      test(`Re-Check Every Waiting Card says which press prices what left Review, with ${left} gone`, async ({ page }) => {
+        await seed(page)
+        await page.route(/\/queues\/refresh$/, (route) => {
+          const write = (route.request().postDataJSON() as { write: boolean }).write
+          const moved = write ? { left, runs: left === 0 ? [] : [runRow({ box: 3, box_name: 'Band box' })] } : {}
+          return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...moved }))
+        })
+        await openReview(page)
+        await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+        const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+        await expect(recheck).toContainText('open Runs, open its run and press Fetch from TCGplayer.')
+        await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+        const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
+        await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
+        if (left === 0) await expect(toast).not.toContainText('Fetch from TCGplayer')
+      })
+    }
+
     test('the health line says matching now while a worker runs', async ({ page }) => {
       await seed(page, { running: true })
       await openReview(page)
@@ -2823,7 +2845,10 @@ test.describe('the Review band sheets', () => {
       const why = wire.why[key]
       const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
-      if (fate === 'matched' || fate === 'unadopted') return { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+      if (fate === 'matched' || fate === 'unadopted') {
+        const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+        return fate === 'unadopted' ? { ...said, game: 'Pokémon' } : said
+      }
       /* the first card has no product and a kept cause; any other keeps its product */
       if (fate === 'aside') return index === 1
         ? { ...base, name: '', set: '', number: '', has_product: false, cause: 'ValueError: bad claim' }
@@ -3057,8 +3082,9 @@ test.describe('the Review band sheets', () => {
           await expect(sheet(page)).toHaveAccessibleName(/^2 matched but not filed$/i)
           await expect(sheet(page).getByRole('listitem')).toHaveCount(2)
           await expect(sheet(page).getByRole('listitem').first()).toContainText('Snorlax')
+          await expect(sheet(page).getByRole('group'), 'the group names the game that needs a price list').toHaveAccessibleName('Mega Evolution (Pokémon)')
           await expect(sheet(page).locator('.rbs-pointer')).toHaveText(
-            `Each waits for a TCGplayer price list of its whole game. To get one, open a run of that game on Runs, open its Match step, press Options, pick Every set in the category, then press Fetch from TCGplayer. ${next} If the set named on a card is wrong, press its row to correct it.`,
+            `Each waits for a TCGplayer price list of its whole game. To get one, open a run of that game on Runs, open its Match step, press Options, pick Every set in the category, then press Fetch from TCGplayer. ${next} If the game has no run yet, start a run over these cards on Runs. If the set named on a card is wrong, press its row to correct it.`,
           )
         })
       }
@@ -3077,7 +3103,10 @@ test.describe('the Review band sheets', () => {
         await expect(held).toContainText('The free reader leaves it until then.')
         await expect(kept.getByRole('listitem')).toHaveCount(1)
         await expect(kept).toContainText('Snorlax')
-        await expect(kept).toContainText('Correct what is wrong on the card.')
+        await expect(kept).toContainText('Correct what is wrong on the card. It then leaves this list.')
+        const said = held.locator('summary', { hasText: 'What the server said' })
+        await expect(said, 'the summary reads as a press').toHaveCSS('text-decoration-line', 'underline')
+        await expect(said).toHaveCSS('text-decoration-style', 'dotted')
         await expect(held.getByText('ValueError: bad claim')).toBeHidden()
         await held.getByText('What the server said').click()
         await expect(held.getByText('ValueError: bad claim')).toBeVisible()
