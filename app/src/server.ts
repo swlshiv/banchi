@@ -348,6 +348,12 @@ export function failureGotNoAnswer(failure: { readonly status?: number }): boole
 
 const isRefusalStatus = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500
 
+/** DID A READ GET NO ANSWER AT ALL: no connection, or something in front of the server replied for it. A refusal, and a
+ *  5xx the server named, are answers. Not `gotNoAnswer`, which asks whether a WRITE may have happened. */
+export function serverDidNotAnswer(failure: { readonly status?: number; readonly code?: string }): boolean {
+  return failure.status === 0 || failure.code === 'http_error'
+}
+
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
  *  write that may already be done, and its raw text stays off the screen. Every pair below is built here, and a screen only places it. */
@@ -906,8 +912,9 @@ function noteBoot(response: Response): void {
  * argues, so reachability is observed here rather than re-derived per screen.
  *
  * FIRES ONLY ON A CHANGE, never on every request — a healthy app makes dozens of successful
- * requests a minute and a listener re-running on each would be noise with no reader. */
-type ReachableListener = (ok: boolean) => void
+ * requests a minute and a listener re-running on each would be noise with no reader. The first
+ * answer is a change too, so `returned` is true only where the server had been gone. */
+type ReachableListener = (ok: boolean, returned: boolean) => void
 const reachableListeners = new Set<ReachableListener>()
 let lastReachable: boolean | null = null
 
@@ -920,8 +927,9 @@ export function onServerReachable(listener: ReachableListener): () => void {
 
 function noteReachable(ok: boolean): void {
   if (lastReachable === ok) return
+  const returned = lastReachable === false
   lastReachable = ok
-  for (const listener of reachableListeners) listener(ok)
+  for (const listener of reachableListeners) listener(ok, returned)
 }
 
 /* Is the server up at all? Deliberately RAW `fetch` rather than `request()` — this is called
@@ -1105,7 +1113,8 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
-      const read = (init?.method ?? 'GET') === 'GET'
+      /* A dropped READ is no refusal of a change: nothing was being saved, and reads are answered from any address. */
+      const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
       throw new ServerError(
         'origin_blocked',
         read
