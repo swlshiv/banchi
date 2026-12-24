@@ -649,8 +649,10 @@ function StatusPicker({
               {/* The two figures are the whole point of the panel: what the press will take, out
                   of what is there. Drawn from the preview, which spent nothing to get them. */}
               Taking <b>{picked.toLocaleString()}</b> of <b>{total.toLocaleString()}</b>{' '}
-              {total === 1 ? 'order' : 'orders'} in this window. An order you already hold whose status changed comes in too,
-              whatever is ticked.
+              {total === 1 ? 'order' : 'orders'} in this window.{' '}
+              {filter.statuses?.length === 0
+                ? 'With every status unticked, nothing is fetched, not even a held order that changed.'
+                : 'An order you already hold whose status changed comes in too, whatever is ticked.'}
             </p>
             <Button
               size="sm"
