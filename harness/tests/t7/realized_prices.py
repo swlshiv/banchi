@@ -112,12 +112,15 @@ def check_realized_prices(checks: Checks) -> None:
         pipeline_routes.productview.row_for_sku = lambda snap, sku: {"Condition": "Near Mint Foil"}
         try:
             payload = pipeline_routes.do_product_realized("SKU1")
+            unsaved = pipeline_routes.do_product_realized("SKU2")  # no saved market
         finally:
             pipeline_routes.productview.row_for_sku = real
             del os.environ["BANCHI_SALES_EXPORT"]
         checks.ok(payload["product_id"] == int(PID) and payload["realized_avg"] == "3.00"
             and payload["file"] == "synthetic-sales.csv", "the route answers by the archive's product id")
         checks.ok(not any(s_ in json.dumps(payload) for s_ in SENTINELS), "no dropped column survives to the route payload")
+        checks.ok(payload.get("no_saved_market") is not True, "a SKU with a saved market is not said to have none", str(payload.get("no_saved_market")))
+        checks.ok(unsaved.get("no_saved_market") is True, "a SKU with no saved market says so, never that the file holds no sale", str(sorted(unsaved)))
         checks.ok(pipeline_routes.do_product_realized("SKU1") == {"sku": "SKU1", "configured": False}, "no export chosen answers configured false")
 
 
