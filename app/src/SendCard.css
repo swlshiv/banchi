@@ -262,6 +262,9 @@
 .send-orders.send-moves .send-names { right: auto; width: min(36rem, 100%); }
 .send-orders .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
 .send-orders .send-figure { text-align: end; }
+/* The orders a fetch could not read: the Orders screen's own list, with its way out under it. */
+.send-unread-orders { margin: var(--bn-1) 0 0; }
+.send-unread-orders .orders-unread { flex: 1 1 100%; min-width: 0; margin: 0; }
 /* "Fetch Orders" and "Take N Copies Back" share one cell. */
 .send-press-cell { display: grid; }
 .send-press-cell > * { grid-area: 1 / 1; }

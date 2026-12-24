@@ -37,8 +37,9 @@ import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
 import { fetchOrderBatch } from './orderBatch'
+import { UnreadOrders } from './Orders'
 import type { Failure } from './server'
-import type { EmptySend, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim } from './types'
+import type { EmptySend, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
 import { current as liveState, readIfUnanswered, refresh as refreshLive, useLiveCheck } from './liveCheck'
@@ -875,9 +876,20 @@ function MissingList({ send, kept = [] }: { readonly send: SendSummary; readonly
  *  missing cards as they stood at the press. */
 type OrderFetch = { readonly rows: MissingRows } & (
   | { readonly phase: 'busy' }
-  | { readonly phase: 'done'; readonly at: string; readonly unread: number; readonly more: boolean }
+  | { readonly phase: 'done'; readonly at: string; readonly unread: readonly UnreadOrder[]; readonly more: boolean }
   | { readonly phase: 'failed'; readonly failure: Failure }
 )
+
+/** A Fetch Orders press that failed, where the card says so itself: an expired sign-in has its own
+ *  notice, with its own press. */
+const fetchFailure = (fetched: OrderFetch | undefined): Failure | undefined =>
+  fetched?.phase === 'failed' && !isSignInExpired(fetched.failure.code) ? fetched.failure : undefined
+
+/** What lets go of a copy that waits on an order Banchi cannot read: the order pasted by hand,
+ *  then one more fetch, which skips it and completes. */
+const unreadSays = (n: number): string =>
+  `${count(n, 'order', 'orders')} could not be read, so a missing copy may have sold. ` +
+  `If ${n === 1 ? 'it' : 'one'} stays unread, paste it on Orders under Add Orders, with the status TCGplayer shows. Then press Fetch Orders.`
 
 const ORDERS_WAIT = 'Your orders have not all been fetched since this check, so a missing copy may have sold.'
 
@@ -899,12 +911,24 @@ function waitSays(send: SendSummary, fetched: OrderFetch | undefined): string | 
             : ''
       return `Orders fetched ${atClockTime(fetched.at)}.${found}`
     }
-    if (fetched.unread > 0) return `${count(fetched.unread, 'order', 'orders')} could not be read, so a missing copy may have sold.`
+    if (fetched.unread.length > 0) return unreadSays(fetched.unread.length)
     if (fetched.more) return 'More orders remain. Press Fetch Orders again.'
   }
-  /* An expired sign-in has its own notice, with its own press. */
-  if (fetched?.phase === 'failed' && !isSignInExpired(fetched.failure.code)) return 'Banchi could not finish fetching your orders. Press Fetch Orders again.'
+  if (fetchFailure(fetched) !== undefined) return 'Banchi could not finish fetching your orders. Press Fetch Orders again.'
   return waits ? ORDERS_WAIT : null
+}
+
+/** The orders the last fetch could not read, each by number with why, and the way to paste one. */
+function UnreadHeld({ send, fetched }: { readonly send: SendSummary; readonly fetched: OrderFetch | undefined }) {
+  if (send.awaiting_order_read !== true || fetched?.phase !== 'done' || fetched.unread.length === 0) return null
+  return (
+    <div className="send-orders send-unread-orders">
+      <UnreadOrders orders={fetched.unread} />
+      <a className="bn-btn bn-btn-quiet bn-btn-sm" href="#/orders">
+        Open Orders
+      </a>
+    </div>
+  )
 }
 
 /** Words drawn to hold a box and never read: CSS draws them, so no sentence that is not shown is in the page's text. */
@@ -933,6 +957,7 @@ function ShippedLine({ send }: { readonly send: SendSummary }) {
   const many = count(orders.length, 'Order')
   return (
     <div className="send-line">
+      {/* The space keeps this sentence a word apart from the line above where the card is read as text. */}{' '}
       <div className="send-orders" data-off="" aria-hidden="true">
         <Held words={shippedSays(3)} />
         <Held words="Show 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
@@ -981,7 +1006,10 @@ function ShippedLine({ send }: { readonly send: SendSummary }) {
   )
 }
 
-/** "Fetch Orders" and "Take N Copies Back" share one cell, so the answer to a fetch never widens the actions. */
+/** "Fetch Orders" and "Take N Copies Back" share one cell, so the answer to a fetch never widens the
+ *  actions. A receipt that offers both, one card waiting on the orders and another able to come back,
+ *  draws Fetch Orders beside the cell. It is offered while a copy waits, while a fetch runs, and after
+ *  one failed, so the card never names a press it does not draw. */
 function OrdersPress({
   send,
   fetched,
@@ -998,18 +1026,21 @@ function OrdersPress({
   readonly take: ReactNode
 }) {
   const busy = fetched?.phase === 'busy'
-  const offered = take === undefined && (busy || send.awaiting_order_read === true)
+  const offered = busy || send.awaiting_order_read === true || fetchFailure(fetched) !== undefined
+  const press = offered ? (
+    <Button size="sm" busy={busy} disabled={fetching} onClick={fetchOrders}>
+      Fetch Orders
+    </Button>
+  ) : undefined
+  const beside = take === undefined ? undefined : press
   return (
-    <span className="send-press-cell">
-      {offered ? (
-        <Button size="sm" busy={busy} disabled={fetching} onClick={fetchOrders}>
-          Fetch Orders
-        </Button>
-      ) : (
-        <Held words="Fetch Orders" className="bn-btn bn-btn-sm" />
-      )}
-      {take ?? <Held words="Take 1 Copy Back" className="bn-btn bn-btn-sm" />}
-    </span>
+    <>
+      {beside}
+      <span className="send-press-cell">
+        {(beside === undefined ? press : undefined) ?? <Held words="Fetch Orders" className="bn-btn bn-btn-sm" />}
+        {take ?? <Held words="Take 1 Copy Back" className="bn-btn bn-btn-sm" />}
+      </span>
+    </>
   )
 }
 
@@ -1136,7 +1167,7 @@ function SendStanding({
   readonly fetchOrders: (send: SendSummary) => void
 }) {
   const says = waitSays(send, fetched)
-  const failed = fetched?.phase === 'failed' && !isSignInExpired(fetched.failure.code) ? fetched.failure : undefined
+  const failed = fetchFailure(fetched)
   /* A RECEIPT THAT WAITS ON ITS ORDERS, or was fetched for this visit, keeps the two presses' one cell. */
   const orderStep = send.awaiting_order_read === true || fetched !== undefined
   const copies = carried(send.copies, send.prices)
@@ -1219,6 +1250,7 @@ function SendStanding({
             <>
               <MissingList send={send} kept={fetched.rows} />
               <WaitLine says={says} />
+              <UnreadHeld send={send} fetched={fetched} />
             </>
           )}
           <ShippedLine send={send} />
@@ -1255,6 +1287,7 @@ function SendStanding({
           <MissingList send={send} kept={fetched?.rows} />
           <PriceMisses send={send} />
           <WaitLine says={says} />
+          <UnreadHeld send={send} fetched={fetched} />
           <ShippedLine send={send} />
         </Notice>
       )
@@ -1615,7 +1648,9 @@ export function SendCard({
       const batch = await afterWrite(() => fetchOrderBatch({ storeOrders: (orders) => ingestOrders(orders), nameBuyers: (names) => nameOrders(names) }))
       await refreshLive()
       if (batch === null) return
-      const unread = (batch.found.unread?.length ?? 0) + (batch.written?.unread?.length ?? 0)
+      /* ONE ROW PER ORDER, the fetch's and the store's refusals together, as Orders lists them. */
+      const refused = [...(batch.found.unread ?? []), ...(batch.written?.unread ?? [])]
+      const unread = [...new Map(refused.map((one) => [one.number || one.reason, one])).values()]
       set({ phase: 'done', rows, at: new Date().toISOString(), unread, more: batch.found.remaining > 0 })
     } catch (err) {
       await refreshLive()

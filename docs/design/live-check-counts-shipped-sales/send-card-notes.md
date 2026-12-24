@@ -100,6 +100,7 @@ measured moves: the Send button, Prices as of, and the press beside Send.
   still count as sold, so no press offers them back. The reminder alone is lost.
 - The fetch belongs in one place. Lift the batch step out of `app/src/Orders.tsx` `runFetch`
   rather than write a second one.
-- An order that can never be read keeps its copies waiting for good. "Send Anyway" opens Send, and
-  the copies stay counted as sent. A way to release them is a server rule that this mockup does not
-  invent.
+- An order that cannot be read keeps its copies waiting. It is let go when the order is pasted on
+  Orders at its TCGplayer status and a later fetch completes. After a fetch, the card names each
+  unread order with its reason, in the Orders screen's own list, and links to Orders. "Send Anyway"
+  opens Send meanwhile, and the copies stay counted as sent.

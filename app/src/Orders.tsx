@@ -350,8 +350,9 @@ function heldAsOnScreen(orders: readonly UnreadOrder[], ledger: readonly OrderRo
 
 /** Each order a fetch or a paste could not take, by number, with why. One the store already holds
  *  is still there as it was, so it was not updated. An order with no number is named by `reason`.
- *  `queued`: the app is fetching again itself, so no remedy asks him to. */
-function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrder[]; readonly queued?: boolean }) {
+ *  `queued`: the app is fetching again itself, so no remedy asks him to. The send card lists the
+ *  orders its own fetch could not read with it too. */
+export function UnreadOrders({ orders, queued }: { readonly orders: readonly UnreadOrder[]; readonly queued?: boolean }) {
   if (orders.length === 0) return null
   return (
     <div className="orders-paste-dropped orders-unread" role="status">
