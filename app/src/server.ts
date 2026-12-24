@@ -912,8 +912,9 @@ function noteBoot(response: Response): void {
  * argues, so reachability is observed here rather than re-derived per screen.
  *
  * FIRES ONLY ON A CHANGE, never on every request — a healthy app makes dozens of successful
- * requests a minute and a listener re-running on each would be noise with no reader. */
-type ReachableListener = (ok: boolean) => void
+ * requests a minute and a listener re-running on each would be noise with no reader. The first
+ * answer is a change too, so `returned` is true only where the server had been gone. */
+type ReachableListener = (ok: boolean, returned: boolean) => void
 const reachableListeners = new Set<ReachableListener>()
 let lastReachable: boolean | null = null
 
@@ -926,8 +927,9 @@ export function onServerReachable(listener: ReachableListener): () => void {
 
 function noteReachable(ok: boolean): void {
   if (lastReachable === ok) return
+  const returned = lastReachable === false
   lastReachable = ok
-  for (const listener of reachableListeners) listener(ok)
+  for (const listener of reachableListeners) listener(ok, returned)
 }
 
 /* Is the server up at all? Deliberately RAW `fetch` rather than `request()` — this is called

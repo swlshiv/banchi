@@ -628,8 +628,28 @@ export function Home() {
   const retryFailed = useCallback(() => {
     for (const read of latestReads.current) if (read.failure !== null) read.retry()
   }, [])
-  /* THE SERVER IS BACK: every failed read runs again by itself. It fires only on a change. */
-  useEffect(() => onServerReachable((ok) => (ok ? retryFailed() : undefined)), [retryFailed])
+  /* THE SERVER IS BACK: every failed read runs again by itself. That is heard only on a change, which can come
+     before a failure just ahead of it is drawn. So a read still out then is owed one more ask if it fails, one
+     for each return, so a route that always fails cannot loop. */
+  const owed = useRef(new Set<number>())
+  useEffect(
+    () =>
+      onServerReachable((ok, returned) => {
+        if (!ok) return
+        if (returned)
+          latestReads.current.forEach((read, i) => {
+            if (read.state === 'loading' || (read.failure === null && read.busy)) owed.current.add(i)
+          })
+        retryFailed()
+      }),
+    [retryFailed],
+  )
+  useEffect(() => {
+    reads.forEach((read, i) => {
+      if (read.state === 'loading' || read.busy || !owed.current.delete(i)) return
+      if (read.failure !== null) read.retry()
+    })
+  })
   /* A RUN THAT ENDED MOVED THE COUNTS, so they are read again. */
   const wasLive = useRef(0)
   useLayoutEffect(() => {
