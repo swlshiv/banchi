@@ -323,12 +323,13 @@ function noCopiesLineOrder(): OrdersPayload {
 }
 
 /** Two orders the marketplace already settled and one still to ship: the backlog panel's cutoff starts on the live one.
- *  Each is placed at 8 or 9 PM Central, when UTC is already on the next day, so a date cut from the UTC stamp differs. */
-function backlogOrders(): OrdersPayload {
+ *  Each is placed at 8 or 9 PM Central, when UTC is already on the next day, so a date cut from the UTC stamp differs.
+ *  A shipped `settled` status draws the already-shipped panel in the sheet as well as the old-orders one. */
+function backlogOrders(settled = 'Completed - Paid'): OrdersPayload {
   return payloadOf(
     [
-      order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2020-01-02T02:00:00+00:00' }),
-      order({ key: 'TCGplayer:A-3', number: 'A-3', buyer: 'Older Buyer', status: 'Completed - Paid', recorded: 0, placed_at: '2019-06-02T02:00:00+00:00' }),
+      order({ key: 'TCGplayer:A-1', number: 'A-1', buyer: 'Old Buyer', status: settled, recorded: 0, placed_at: '2020-01-02T02:00:00+00:00' }),
+      order({ key: 'TCGplayer:A-3', number: 'A-3', buyer: 'Older Buyer', status: settled, recorded: 0, placed_at: '2019-06-02T02:00:00+00:00' }),
       order({ key: 'TCGplayer:A-2', number: 'A-2', buyer: 'Live Buyer', status: 'Ready to Ship', recorded: 0, placed_at: '2020-03-02T02:00:00+00:00' }),
     ],
     [
@@ -1832,6 +1833,10 @@ async function expectSaidInNotice(page: Page, said: Said, why: string): Promise<
   ).toHaveText(said.title)
   await expect(notice.locator('.bn-notice-body'), `${why}: the body says what to press, in its own element`).toHaveText(said.body)
 }
+/** The Add Orders sheet says a failure directly after the thing that was pressed: `.orders-paste` for a fetch or a paste,
+ *  a stand-down panel for its own press. */
+const troubleUnder = (page: Page, pressed: string) => page.locator(`.orders-store-sheet ${pressed} + .orders-store-trouble`)
+
 const SERVER_500_ANSWER = { status: 500, code: 'server_error', message: SERVER_500 }
 const REFUSED_ANSWER = { status: 409, code: 'refused', message: 'The store refused that write.' }
 
@@ -2080,21 +2085,17 @@ test('the backlog stand-down the server answers with a 5xx after it committed sa
 })
 
 test('the backlog stand-down the server refuses with a 4xx keeps the server sentence', async ({ page }) => {
-  const shipped = order({ status: 'Shipped - In Transit' })
-  const wire = await open(page, {
-    orders: payloadOf(
-      [shipped],
-      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }],
-    ),
-  })
+  const wire = await open(page, { orders: backlogOrders('Shipped - In Transit') })
   await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo !== true, REFUSED_ANSWER)
   await openStore(page)
   const prompt = page.locator('.orders-backlog')
   await expect(prompt).toBeVisible()
+  await expect(page.locator('.orders-reconcile'), 'scope: a second panel sits below the pressed one').toBeVisible()
   await prompt.getByRole('button', { name: /Stand down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
 
   await expect(page.getByText(REFUSED_ANSWER.message, { exact: true }).first(), 'a refusal is the server\'s "no": its own sentence stays on screen').toBeVisible()
+  await expect(troubleUnder(page, '.orders-backlog'), 'the refusal is said directly under the panel that was pressed').toContainText(REFUSED_ANSWER.message)
   await expect(page.getByText(STAND_DOWN_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
@@ -2150,6 +2151,7 @@ test('the backlog reconcile the server refuses with a 4xx keeps the server sente
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog' && (one.body as { preview?: boolean }).preview !== true).length, { message: 'the reconcile press reached the server' }).toBe(1)
 
   await expect(page.getByText(REFUSED_ANSWER.message, { exact: true }).first(), 'a refusal is the server\'s "no": its own sentence stays on screen').toBeVisible()
+  await expect(troubleUnder(page, '.orders-reconcile'), 'the refusal is said directly under the panel that was pressed').toContainText(REFUSED_ANSWER.message)
   await expect(page.getByText(RECONCILE_NOT_CONFIRMED.title, { exact: false }), 'a refusal says nothing about the store having failed to confirm').toHaveCount(0)
 })
 
@@ -2480,12 +2482,16 @@ async function readPaste(page: Page, wire: Wire[]): Promise<void> {
 }
 
 test('a paste the server answers with a 5xx says the store did not confirm the paste, and what the list holds now', async ({ page }) => {
-  const wire = await open(page, { orders: unseenLineOrder() })
+  await setViewport(page, { width: 1440, height: 800 })
+  const wire = await open(page, { orders: backlogOrders('Shipped - In Transit') })
   await answerWhen(page, wire, /\/orders\/ingest$/, () => true, SERVER_500_ANSWER)
   await openStore(page)
+  await expect(page.locator('.orders-backlog'), 'scope: the already-shipped panel is in the sheet too').toBeVisible()
   await readPaste(page, wire)
 
   await expectSaidInNotice(page, PASTE_NOT_CONFIRMED, 'a 5xx after the paste may have written the orders, so the list is the place to look')
+  await expect(troubleUnder(page, '.orders-paste'), 'the failed paste is said directly under the paste well').toContainText(PASTE_NOT_CONFIRMED.title)
+  await expect(troubleUnder(page, '.orders-paste').locator('.bn-notice'), 'the whole notice is in an 800 px tall window').toBeInViewport({ ratio: 0.99 })
   await expect(page.getByText(SERVER_500, { exact: true }), 'the generic server sentence is not an answer about the paste').toHaveCount(0)
 })
 
@@ -2823,12 +2829,15 @@ for (const later of [false, true]) {
   const batch = later ? 'a later batch' : 'the first batch'
   const said = { title: later ? 'The earlier orders came in' : 'No orders were fetched', body: [KEY_REMEDY] }
   test(`a seller key refused on ${batch} of a fetch keeps the server's remedy, and says only what is true`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 800 })
     const wire = await open(page, {
+      orders: backlogOrders('Shipped - In Transit'),
       allStatuses: { orders: [], matched: 1, skipped_known: 0, detailed: 0, remaining: 2, names: [] },
     })
     let asked = 0
     await answerWhen(page, wire, /\/orders\/fetch$/, () => ++asked > (later ? 1 : 0), KEY_REFUSED)
     await openStore(page)
+    await expect(page.locator('.orders-backlog'), 'scope: the already-shipped panel is in the sheet too').toBeVisible()
     await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
 
     const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: KEY_REFUSED.code }) })
@@ -2836,6 +2845,8 @@ for (const later of [false, true]) {
     await expect(page.locator('.orders-receipt'), 'a receipt stands only over a batch that was read').toHaveCount(later ? 1 : 0)
     await expect(notice.locator('.bn-notice-title'), `${batch}: the title`).toHaveText(said.title)
     await expect(notice.locator('.bn-notice-body'), `${batch}: the body`).toHaveText(said.body)
+    await expect(troubleUnder(page, '.orders-paste'), `${batch}: the refusal is said directly under the fetch buttons`).toContainText(said.title)
+    await expect(notice, `${batch}: the whole notice is in an 800 px tall window`).toBeInViewport({ ratio: 0.99 })
   })
 }
 
