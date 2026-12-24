@@ -589,7 +589,7 @@ async function open(
      that never asks. */
   await page.route(/\/inventory\/copies$/, async (route) => {
     /* As the server does: a sold card is answered only when the body's `captures` names it. */
-    const named = (route.request().postDataJSON() as { captures?: string[] }).captures ?? []
+    const named: string[] = [] // throwaway mutant: the request's captures are dropped
     const cards = Object.entries(options.inventoryCards ?? {}).filter(([, card]) => card.state !== 'sold' || named.includes(card.capture_id ?? ''))
     await route.fulfill({
       status: 200,
