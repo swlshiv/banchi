@@ -88,7 +88,7 @@ const BAD_GATEWAY = refuse(502, 'cardladder_failed', BAD_GATEWAY_SAID)
  *  for word. One names two jobs of the Mac and the other names a file; neither is the owner's to read as a title. */
 const STORE_BUSY_SAID = 'The inventory is being used by another job, most likely an identify or a send that is still running. Wait for it to finish, then try again.'
 const STORE_BUSY = refuse(503, 'store_busy', STORE_BUSY_SAID)
-const STORE_UNAVAILABLE_SAID = 'The store file store.sqlite is damaged and could not be read. Restore it from a backup.'
+const STORE_UNAVAILABLE_SAID = 'The store file store.sqlite is damaged and could not be read. If your backup holds it, make restore puts it back.'
 const STORE_UNAVAILABLE = refuse(503, 'store_unavailable', STORE_UNAVAILABLE_SAID)
 
 /** Card Ladder's grader for each name `store/slabs.GRADERS` accepts. */

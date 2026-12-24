@@ -7,6 +7,7 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import http.server
 import os
@@ -36,9 +37,10 @@ from store import files, master
 # table module (`KIND_RUN`/`KIND_LIVE`), aliased for the same reason.
 from store import readings as store_readings
 from store.session import Store
-from harness.tests.t7 import free_adopt, send_markdown
+from harness.tests.t7 import cli_identify, free_adopt, send_markdown
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
+    CANDIDATES,
     DUNSPARCE_REVERSE_SKU,
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
@@ -46,11 +48,14 @@ from harness.tests.t7.common import (
     QuietHandler,
     REPO_ROOT,
     _STRATEGY_BY_GAME,
+    _bind,
     _live_export_bytes,
+    _seed_sku_table,
     _spawn_server,
     capture_payload,
     cid_at,
     command,
+    entry as queue_entry,
     error_code,
     error_message,
     fake_cid,
@@ -5427,6 +5432,7 @@ def _lost_prices_screen(checks: Checks, priced_before) -> None:
             keep_a_clear,
             lambda: pipeline_routes.do_pricing_restore({"last_clear": True}),
         ),
+        ("POST /pricing/clear", lambda: None, lambda: pipeline_routes.do_pricing_clear({})),
     )
     for label, prepare, act in doors:
         for lost in (False, True):
@@ -5441,6 +5447,17 @@ def _lost_prices_screen(checks: Checks, priced_before) -> None:
                     continue
                 checks.equal(code, "prices_lost", f"{label} over a lost prices.json is refused")
                 checks.ok(not files.prices_path().exists(), f"{label} over a lost file writes no prices.json")
+    with isolated_home():
+        files.inventory_dir().mkdir(parents=True, exist_ok=True)
+        files.prices_path().write_bytes(b"{")
+        try:
+            code = code_of(pipeline_routes.do_pricing_corpus)
+        except (ValueError, RuntimeError) as raised:
+            code = type(raised).__name__
+        checks.equal(
+            code, "corpus_unreadable",
+            "GET /pricing over a damaged prices.json is refused by name, not as a server fault",
+        )
 
 
 def _lost_prices_reprice(checks: Checks, priced_before, banchi) -> None:
@@ -5463,15 +5480,223 @@ def _lost_prices_reprice(checks: Checks, priced_before, banchi) -> None:
             priced_before("a listing")
             if lost:
                 files.prices_path().unlink()
+            else:
+                # A CLEAR CUT SHORT: its record is kept and its rows never left the file.
+                book = corpus.Corpus.read()
+                for sku in (ARTICUNO_SKU, DUNSPARCE_SKU):
+                    book.answers[sku] = corpus.Answer(value="33.33")
+                book.write()
+                corpus.write_last_clear(corpus.kept_rows(book, (ARTICUNO_SKU, DUNSPARCE_SKU)), 2000)
             code, said = banchi("reprice", "apply", str(made / cmd_reprice.WORKLIST), "--write")
             written = (made / cmd_reprice.IMPORT).exists()
             if not lost:
                 checks.ok(code == 0 and written, "reprice apply with prices.json there writes its file", said[-600:])
+                now = corpus.Corpus.read().answers
+                checks.ok(
+                    any(now[sku].value != "33.33" for sku in (ARTICUNO_SKU, DUNSPARCE_SKU)),
+                    "(precondition) reprice apply changed a row the cut-short clear holds",
+                )
+                checks.equal(
+                    corpus.read_clears(), [],
+                    "reprice apply forgets a clear that never ran before it changes the clear's rows",
+                )
                 continue
             checks.ok(code != 0, "reprice apply over a lost prices.json exits non-zero", said[-600:])
             checks.ok("prices defaults" in said, "reprice apply names the way to accept the defaults", said[-600:])
             checks.ok(not written, "reprice apply over a lost file writes no import file")
             checks.ok(not files.prices_path().exists(), "reprice apply over a lost file writes no prices.json")
+
+
+def _capture_queued(count: int) -> None:
+    """`count` captured cards in box 3, identified and waiting in Review on the Articuno row."""
+    for _ in range(count):
+        capture_server.do_capture(capture_payload(3))
+    with Store().write() as snapshot:
+        _seed_sku_table(snapshot, [dict(CANDIDATES[0])])
+        for index in range(1, count + 1):
+            snapshot.inventory.set_state(f"3/{index}", master.IDENTIFIED)
+            snapshot.review.upsert(queue_entry(3, index, candidates=[dict(CANDIDATES[0])]))
+
+
+def _chosen(index: int) -> dict:
+    return {"sku": ARTICUNO_SKU, "condition": CANDIDATES[0]["condition"], "cid": cid_at(3, index)}
+
+
+def _name_by_answer(home) -> None:
+    _capture_queued(1)
+    capture_server.do_review_answer(3, 1, _chosen(1))
+
+
+def _name_by_group_answer(home) -> None:
+    _capture_queued(2)
+    capture_server.do_review_group_answer(
+        {"answers": [dict(_chosen(index), box=3, index=index) for index in (1, 2)]}
+    )
+
+
+def _bound_on_its_read() -> None:
+    """Card 3/1 with the SKU a join gave it, and the camera's read still its identity."""
+    capture_server.do_capture(capture_payload(3))
+    with Store().write() as snapshot:
+        snapshot.inventory.set_state("3/1", master.IDENTIFIED)
+        _bind(snapshot, "3/1", ARTICUNO_SKU, bound_by="join")
+        snapshot.inventory.cards["3/1"].identity_source = master.IDENTITY_READ
+
+
+def _name_by_confirm(home) -> None:
+    _bound_on_its_read()
+    capture_server.do_confirm_identity(3, 1, {"cid": cid_at(3, 1)})
+
+
+def _name_by_correction(home) -> None:
+    cli_identify._sent_wrong_card(home, 6, "8926937", bound_by="join")
+    capture_server.do_correct_answer(6, 1, {"sku": "8925897", "cid": cid_at(6, 1)})
+
+
+def _name_by_migration(home) -> None:
+    from cli import __main__ as entry
+
+    _bound_on_its_read()
+    with Store().write() as snapshot:
+        snapshot.inventory.cards["3/1"].bound_by = None
+    with quiet():
+        entry.main(["cards", "identity", "--write"])
+
+
+def _lost_prices_however_named(checks: Checks, banchi, refusal) -> None:
+    """A card with a SKU counts as priced before, however it got the SKU. Review's answer and group
+    answer can also give a new store its first SKU, so each writes the store's price file first."""
+    ways = (
+        ("answer", _name_by_answer, "answer", "3/1"),
+        ("group answer", _name_by_group_answer, "group_answer", "3/1"),
+        ("confirm", _name_by_confirm, "confirm", "3/1"),
+        ("correction", _name_by_correction, "correction", "6/1"),
+        ("migration", _name_by_migration, "migration", "3/1"),
+    )
+    for way, name_it, bound_by, key in ways:
+        if way in ("answer", "group answer"):
+            with isolated_home() as home:
+                name_it(home)
+                checks.ok(
+                    files.prices_path().is_file(),
+                    f"named by {way} on a new store: the store's price file is written",
+                )
+                run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
+                code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+                checks.ok(code == 0, f"named by {way} on a new store: the first join works", f"exit {code}\n{said[-600:]}")
+        with isolated_home() as home:
+            name_it(home)
+            card = Store().read().inventory.cards[key]
+            checks.equal(card.bound_by, bound_by, f"(precondition) the card is bound by {way}")
+            _m_hold([card.sku])
+            files.prices_path().unlink()
+            listings = Store().read().inventory.listings.values()
+            checks.ok(
+                not Store().postings_count() and not any(e.pushed or e.staged for e in listings),
+                f"(precondition) {way}: nothing was posted or sent, so only the card's SKU counts",
+            )
+            run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
+            export = str(run_dir.path("export.csv"))
+            for label, verb in (("join", "join"), ("a send", "emit")):
+                code, said = banchi(verb, str(run_dir.directory), "--export", export)
+                refusal(f"{label}, the only card named by {way} and held", code, said)
+                files.prices_path().unlink(missing_ok=True)
+
+
+def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
+    """A new store's price file is on disk before a join, the reader or a send writes the store,
+    so a write cut short after it leaves a store that is not refused."""
+    from cli import cmd_join
+
+    cards = [(3, 1, "Articuno", "161", None)]
+    full = OSError(errno.ENOSPC, "No space left on device")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        argv = ("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        with mock.patch.object(cmd_join, "seed_corpus", side_effect=full):
+            try:
+                banchi(*argv)
+            except OSError:
+                pass
+        checks.ok(bool(Store().read().inventory.cards["3/1"].sku), "(precondition) the join was cut after its store write")
+        checks.ok(files.prices_path().is_file(), "a join cut short on a new store has left the price file")
+        code, said = banchi(*argv)
+        checks.ok(code == 0, "and the join run again works", f"exit {code}\n{said[-600:]}")
+
+    day = free_adopt._central(2026, 10, 22, 15, 0)
+    with isolated_home(), free_adopt._pinned_day(day):
+        card = free_adopt._shoot(free_adopt.ARTICUNO)
+        free_adopt._seed_export(at=day.timestamp())
+        with mock.patch.object(cmd_join, "seed_corpus", side_effect=full):
+            try:
+                free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}))
+            except OSError:
+                pass
+        checks.ok(bool(Store().read().inventory.cards[card].sku), "(precondition) the reader was cut after its store write")
+        checks.ok(files.prices_path().is_file(), "the reader cut short on a new store has left the price file")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        code, said = banchi("emit", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        checks.ok(code == 0, "a send over a run never joined works on a new store", f"exit {code}\n{said[-600:]}")
+        checks.ok(
+            any(e.pushed for e in Store().read().inventory.listings.values()),
+            "(precondition) that send counted a copy sent",
+        )
+        checks.ok(files.prices_path().is_file(), "and that send wrote the store's price file")
+
+
+def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
+    """The send route names the lost file, the run panel says it short, and a master-set take-off
+    over it sends nothing. On a new store a take-off is sent and the first join still works."""
+    cards = [(3, 1, "Articuno", "161", None)]
+
+    with send_markdown.send_portal() as portal, send_markdown.synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        files.prices_path().unlink()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            code = None
+        except pipeline_routes.PipelineRefusal as refused:
+            code = refused.code
+        checks.equal(code, "prices_lost", "a send over a lost prices.json is refused as the lost file")
+        checks.ok(not portal["rows"], "and nothing reaches TCGplayer")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        priced_before("a listing")
+        answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
+        checks.equal(
+            (answer["ok"], answer["console"].strip()),
+            (False, "Your typed prices are missing, so nothing was matched."),
+            "a join from Runs stopped by the lost file says one short line with no file name",
+        )
+
+    for lost in (False, True):
+        with send_markdown.send_portal() as portal, send_markdown.synced_home():
+            _capture_queued(1)
+            capture_server.do_review_answer(3, 1, _chosen(1))
+            capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "master_set"})
+            if lost:
+                files.prices_path().unlink(missing_ok=True)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            try:
+                send_routes.do_master_take_off(3, 1, {"confirm": True, "cid": cid_at(3, 1)})
+                code = None
+            except pipeline_routes.PipelineRefusal as refused:
+                code = refused.code
+            if lost:
+                checks.equal(code, "prices_lost", "a master-set take-off over a lost prices.json is refused")
+                checks.ok(not portal["calls"], "and TCGplayer is not asked at all")
+                checks.ok(not files.prices_path().exists(), "and no new price file ends the refusal")
+                continue
+            checks.equal(code, None, "a master-set take-off on a new store is sent")
+            checks.ok(bool(Store().postings_count()), "(precondition) the take-off recorded its posting")
+            run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
+            code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+            checks.ok(code == 0, "and the store's first join after it works", f"exit {code}\n{said[-600:]}")
 
 
 def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
@@ -5483,7 +5708,7 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
 
     THE CONTRACT THE BUILD MEETS:
 
-      what counts as priced before   a posted price, copies sent or staged, or a matched card. A
+      what counts as priced before   a posted price, copies sent or staged, or a card with a SKU. A
                                      listing alone does not: a live read makes those.
       the doors                      `join`, `emit` of one run, `emit` of several, the background
                                      reader, `reprice apply`, and the pricing screen's read, save
@@ -5612,6 +5837,9 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
         code, said = banchi("emit", str(run_dir.directory))
         checks.ok(code == 0, "and then emit works", f"exit {code}\n{said[-600:]}")
 
+    _lost_prices_however_named(checks, banchi, refusal)
+    _price_file_before_the_store_write(checks, banchi)
+    _lost_prices_routes(checks, priced_before, banchi)
     _lost_prices_reader(checks, priced_before)
     _lost_prices_screen(checks, priced_before)
     _lost_prices_reprice(checks, priced_before, banchi)

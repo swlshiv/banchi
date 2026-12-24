@@ -332,6 +332,7 @@ test('R10: manual mode, a server halt with a held photo keeps its banner and Res
   const resume = page.getByRole('button', { name: /^Resume captures/ })
   await expect(resume).toBeVisible()
   await expect(unsaved(page).first()).toContainText(/Box 5, Card 1 was not saved/)
+  await expect(resume, 'with a photo held, Resume is not the main button').not.toHaveClass(/bn-btn-primary/)
   await resume.click()
   await captureButton(page).click({ force: true })
   await page.waitForTimeout(800) // keep: a wrongly sent POST gets time to land
@@ -366,6 +367,11 @@ test('in Manual a full disk is named on the halt banner, and the notice does not
   await expect(halt).toContainText('Captures stopped — the disk on the Mac is full.')
   await expect(halt).toContainText('Free some space, then press Retry saving.')
   await expect(unsaved(page)).toContainText('Nothing after it was sent. Press Retry saving.')
+  await page.getByRole('button', { name: /^Resume captures/ }).click()
+  await expect(halt).toHaveCount(0)
+  await expect(unsaved(page), 'after Resume drops the banner, the notice still names the full disk').toContainText(
+    'The disk on the Mac is full. Free some space, then press Retry saving.',
+  )
 })
 
 test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {

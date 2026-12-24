@@ -8802,6 +8802,53 @@ def _check_clear_cut_short(checks: Checks) -> None:
             "the next clear replaces it, so one record holds each cleared price",
         )
 
+    # ---- a cut-short clear whose rows are then changed
+    def cut_short():
+        book = corpus.Corpus()
+        book.answers = {sku: corpus.Answer(value=value) for sku, value in typed.items()}
+        book.write()
+        older = corpus.write_last_clear({"9000": {"value": "1.00"}}, 1000)
+        corpus.write_last_clear(corpus.kept_rows(book, typed), 2000)
+        return older
+
+    def listed():
+        return [row["id"] for row in pipeline_routes.do_pricing_corpus()["clears"]]
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        book.answers = {"2000": corpus.Answer(value="9.00")}  # every row edited, one emptied
+        pipeline_routes.do_pricing_corpus_write({"corpus": book.to_payload()})
+        checks.equal(
+            listed(), [older],
+            "after PUT /pricing edits every row and empties one, a clear that never ran stays unlisted",
+        )
+
+    with synced_home():
+        older = cut_short()
+        made = runs.create("t7-legacy")
+        (made.directory / runs.DECISIONS).write_text(json.dumps({"overrides": {"2000": "9.00"}}), "utf-8")
+        command(checks, "prices", "adopt", "--write", "--force")
+        checks.equal(corpus.Corpus.read().answers["2000"].value, "9.00", "(precondition) adopt changed a row")
+        checks.equal(
+            [row["id"] for row in corpus.read_clears()], [older],
+            "prices adopt forgets a clear that never ran before it changes the clear's rows",
+        )
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        del book.answers["2001"]  # a writer that forgets no record: one row stays as it was kept
+        book.write()
+        checks.equal(listed(), [older], "a clear with a row still in the file as kept is not offered")
+
+    with synced_home():
+        older = cut_short()
+        book = corpus.Corpus.read()
+        book.answers = {sku: corpus.Answer(value="9.00") for sku in typed}
+        book.write()
+        checks.equal(listed(), [older], "a clear whose every card has a price again is not offered")
+
 
 def _check_clear_on_a_full_disk(checks: Checks) -> None:
     """A clear whose write meets a full disk loses no typed price and offers no false Undo.
