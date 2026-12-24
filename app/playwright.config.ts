@@ -29,7 +29,7 @@ process.env.BANCHI_HARNESS ??= '1'
 // live worktrees shared one. Design-check in one of them reused the other's Vite and passed.
 // So reuse now needs proof, not a port: `globalSetup` runs after the `webServer` is up and
 // refuses the whole run unless that server names THIS checkout (`checkoutIdentity.ts`).
-export default defineConfig({
+export default defineConfig({ repeatEach: 30,
   testDir: './tests',
   globalSetup: './checkoutIdentity.ts',
   fullyParallel: true,

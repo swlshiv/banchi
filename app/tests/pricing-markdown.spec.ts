@@ -4,7 +4,7 @@ import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTE
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { settleMotion } from './motionSettled'
-import { stubHistoryCard } from './routeFixtures'
+import { sendSummary, stubHistoryCard } from './routeFixtures'
 import { readAfterWrite, recordSent } from './wireOrder'
 
 import type { MarkdownSku } from '../src/types'
@@ -141,8 +141,8 @@ async function open(
     answers?: Record<string, { value: string; at?: string }>
     /** What `GET /pipeline/trends-saved` answers: the strips the daily job saved (spec 7b, check 19). */
     saved?: { skus: Record<string, unknown>; note: unknown }
-    /** `GET /pipeline/markdowns` answers 503: the list of reads cannot be had. */
-    listFails?: boolean
+    /** `GET /pipeline/markdowns` gives no list of reads: a 503, or (`no_body`) a 200 whose body is `null`. */
+    listFails?: boolean | 'no_body'
     /** The read's push receipt as the list of reads carries it (`_markdown_summary`), asked anew on each read. */
     pushed?: () => Record<string, unknown> | null
     /** The batches the worklist could not read, as `do_pipeline_worklist` answers them. */
@@ -151,6 +151,8 @@ async function open(
     runs?: Record<string, unknown>[]
     /** The answers `prices.json` holds once an apply is in the wire, as another tab left them. Default: `answers`. */
     answersAfterApply?: Record<string, { value: string; at?: string }>
+    /** Do not wait for the screen and its rows: for a case where the defect stops the screen, so its own assert says so. */
+    noWait?: boolean
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
@@ -351,7 +353,9 @@ async function open(
   /* THE ONE LIST READS THE LIST OF READS (D277, Q6): it names the newest one on its line. */
   await page.route(/\/pipeline\/markdowns$/, async (route) =>
     route.fulfill(
-      options.listFails === true
+      options.listFails === 'no_body'
+        ? { status: 200, contentType: 'application/json', body: 'null' }
+        : options.listFails === true
         ? { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The server said no.' } }) }
         : {
             status: 200,
@@ -371,6 +375,7 @@ async function open(
   await stubHistoryCard(page)
 
   await page.goto(options.route ?? ROUTE)
+  if (options.noWait === true) return wire
   await page.locator(VIEW).waitFor()
   await page.locator('.pricing-row').first().waitFor()
   return wire
@@ -884,6 +889,10 @@ const toastSaying = (page: Page, title: string | RegExp) => page.locator('.bn-to
 const STAYS_OFF = /stays off|has not confirmed these prices|could not check what is live/i
 const count = (wire: Wire[], end: string) => wire.filter((row) => row.path.endsWith(end)).length
 
+/** The result the check writes for a held read it has settled, and the sentence it draws. */
+const heldResult = (state: string) => ({ ...checked('11.60', '11.60'), state })
+const HELD_SAYS = 'Zapdos ex - 202/165 did not change, still $11.60.'
+
 /* THE HOLD ENDS on a check that answered and a status read that settles this mark-down. A read found live was sent, so Send
    stays off; one found not live goes again. */
 for (const settled of [
@@ -908,7 +917,7 @@ for (const settled of [
         return sends === 1 ? { status: 0, drop: true } : { status: 200 }
       },
       publishedAt: () => publishedAt,
-      sends: () => (pressed ? sendsSaying(word) : SENDS_CLEAN),
+      sends: () => (pressed ? { ...sendsSaying(word), markdown_outcomes: word === 'unknown' ? [] : [heldResult(word)] } : SENDS_CLEAN),
       liveCheck: () => ({ status: 200 }),
     })
     await pressOnePrice(page)
@@ -923,6 +932,7 @@ for (const settled of [
     await expect(toastSaying(page, settled.said), `the release says the mark-down is ${settled.word}`).toBeVisible()
     await expect(toastSaying(page, STAYS_OFF), 'no toast still says the send stays off').toHaveCount(0)
     await expect(checkButton(page), 'the hold line is gone').toHaveCount(0)
+    await expect(sendCard(page).getByText(HELD_SAYS), 'the check\u2019s result is in view').toBeInViewport()
     if (settled.word === 'live') {
       await expect(sendCard(page).locator('.pricing-bar-says'), 'the read view says the held prices went').toHaveText('The prices in that send are live')
       await expect(send, 'what went is not offered again').toBeDisabled()
@@ -1015,7 +1025,7 @@ for (const found of [
         published_at: word === 'live' ? WENT : null,
         unknown: { stage: 'publish', at: WENT, resolved: word === 'unknown' ? undefined : word },
       }),
-      sends: () => ({ ...sendsSaying(word), due: word === 'unknown' }),
+      sends: () => ({ ...sendsSaying(word), due: word === 'unknown', markdown_outcomes: word === 'unknown' ? [] : [heldResult(word)] }),
       liveCheck: async () => {
         await check.wait
         word = found.word
@@ -1028,6 +1038,7 @@ for (const found of [
     await expect(send).toBeDisabled()
     check.end()
     await expect(says).toHaveText(found.says)
+    await expect(sendCard(page).getByText(HELD_SAYS), 'the check\u2019s result is in view').toBeInViewport()
     if (found.sends === 'on') await expect(send, 'Send is on again').toBeEnabled()
     else await expect(send, 'what went is not offered again').toBeDisabled()
   })
@@ -2531,11 +2542,16 @@ test('a live read that worked is used even when a later step of the refresh fail
   expect(await outsideList(page), 'and the app is not said to have a problem').not.toContain('The app hit a problem')
 })
 
-test('a list of reads that cannot be had never says nothing was read', async ({ page }) => {
-  await open(page, { listFails: true })
-  await expect.poll(() => outsideList(page), { message: 'the failure is named' }).toMatch(/could not (be )?(load|read)/i)
-  expect(await outsideList(page), 'a read is on screen').not.toContain('Nothing read from TCGplayer yet')
-})
+for (const list of [
+  { what: 'cannot be had', fails: true },
+  { what: 'comes back empty of any list', fails: 'no_body' },
+] as const) {
+  test(`a list of reads that ${list.what} never says nothing was read`, async ({ page }) => {
+    await open(page, { listFails: list.fails })
+    await expect.poll(() => outsideList(page), { message: 'the failure is named' }).toMatch(/could not (be )?(load|read)/i)
+    expect(await outsideList(page), 'a read is on screen').not.toContain('Nothing read from TCGplayer yet')
+  })
+}
 
 test('a batch left out of the list says why', async ({ page }) => {
   await open(page, {
@@ -2663,6 +2679,7 @@ test('a price file that moved under the press sends nothing, says so, and takes 
   await typePrice(page, '19.99')
   await expect.poll(() => puts().length, { message: 'the next save reached the server' }).toBeGreaterThan(before)
   expect((puts().at(-1)?.body as { revision?: string }).revision, 'the next save names the digest of the prices read again').toBe('rev-moved')
+  expect(count(wire, '/apply'), 'one press writes the file once').toBe(1)
 })
 
 test('a new read that fails after a price is typed keeps the price, and Try Again sends nothing', async ({ page }) => {
@@ -2749,4 +2766,38 @@ test('Read Again after TCGplayer moved a price carries the typed price to the ne
   await sendCard(page).getByRole('button', { name: 'Read Again' }).click()
   await expect(page, 'the new read is opened').toHaveURL(new RegExp(NEW_STAMP))
   await expect(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'the typed price rides on the new read').toBeEnabled()
+})
+
+/* A SERVER THAT SENDS NONE OF THE NEWER FIELDS: a status with no check results, a receipt with no take-off count, and a list of
+   reads whose push holds only what the publish wrote. */
+test('a status, a receipt and a list of reads with none of the newer fields draw as before, with no invented figure', async ({ page }) => {
+  await open(page, {
+    noWait: true,
+    route: '/#/pricing',
+    sends: () => ({ ...SENDS_CLEAN, sends: [sendSummary()] }),
+    pushed: () => ({ upload_id: 'u-1', rows: 1, accepted: 1, messages: [], pushed_at: WENT, published_at: WENT }),
+  })
+  const receipt = page.locator('.send-standing')
+  await expect(receipt, 'the receipt says what went').toContainText('3 copies went live at')
+  await expect(receipt).toContainText('Banchi checks TCGplayer again after')
+  await expect(sendCard(page), 'no take-off and no unknown figure is claimed').not.toContainText(/came off|are off|is off|undefined|NaN/)
+})
+
+test('a check result or a published read with no card list or live price claims nothing about them', async ({ page }) => {
+  const row = { sku: '999999', name: 'Zapdos ex - 202/165', was: '11.60', sent: '12.00' }
+  await open(page, {
+    noWait: true,
+    pushed: () => ({ upload_id: 'u-1', rows: 1, accepted: 1, messages: [], pushed_at: WENT, published_at: WENT, outcome: {} }),
+    sends: () => ({
+      ...SENDS_CLEAN,
+      markdown_outcomes: [
+        { stamp: STAMP, state: 'live', at: WENT, unchanged: [row], staged: false },
+        { stamp: STAMP, state: 'live', at: WENT, staged: false },
+      ],
+    }),
+  })
+  const result = sendCard(page).locator('.pricing-send-trouble')
+  await expect(result, 'the card is named with no price').toContainText('Zapdos ex - 202/165 did not change.')
+  await expect(result, 'no price is stated for it').not.toContainText(/still|shows|\$/)
+  await expect(sendCard(page).locator('.pricing-bar-says'), 'the published read says it went').toContainText('These prices went live at')
 })
