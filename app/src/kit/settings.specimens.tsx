@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { ServerError } from '../server'
+
 import {
   CardPicker,
   SettingsCensus,
@@ -42,7 +44,7 @@ export function SettingsSpecimens() {
     void write(
       () =>
         new Promise<string>((resolve, reject) =>
-          window.setTimeout(() => (kind === 'ok' ? resolve('done') : reject(new Error('The write was refused.'))), 900),
+          window.setTimeout(() => (kind === 'ok' ? resolve('done') : reject(new ServerError('write_refused', 'The write was refused.', 409))), 900),
         ),
     ).finally(() => setRunning(null))
   }
