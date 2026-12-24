@@ -8,7 +8,8 @@ view, and `p=` for a later moment.
 
 - `inventory.html#s=wanted` (also `in=sets`)
 - `inventory.html#s=unread` (also `in=sets`; moments `p=busy`, `p=read`)
-- `inventory.html#s=refused` (moment `p=pick`)
+- `inventory.html#s=refused` (moment `p=pick`). Add `c=<code>` for any one sentence of items 9 and 10, such as
+  `c=card_sold`.
 - `inventory.html#s=nomap`
 
 Themes: `light`, `dark`, `abyssal-bloom`, `carnival-midway`. Sizes: 1440 and 820 wide. The frame heights (900 and
@@ -35,7 +36,8 @@ No item needs the owner.
 
 2. **The buyer.** The pill reads "Wanted" and the buyer's name (D193). The hover title says how many copies the order
    still needs. It links to the order, as today.
-   Two buyers: the oldest order's buyer and "+1", with every name in the title. No buyer name: the order number, in
+   Two buyers: the oldest order's buyer and "+1", with every name in the title. In the walk list and Sets the
+   "+1" is its own part, so a cut name never hides it. No buyer name: the order number, in
    mono, as today.
    Departs from: the pill shows the order number (`app/src/CardLocations.tsx`, `card-locations-claim-id`), and hides
    it under 470px. The name now replaces it and shows at every width, in the UI face.
@@ -124,12 +126,13 @@ No item needs the owner.
 
 ## Map with no boxes
 
-12. **The List view's own empty block**: the box mark, "No boxes yet", "Capture a card to make one." and the press to
-    Capture. No mode bar and no Layout button. It draws only when the read answered with no box. A failed read keeps
-    "Try Again".
-    Gain: both views say the same words. Give the block one home for both.
-    Loss: a heading stands over the one sentence.
-    Pick: reuse it whole.
+12. **One sentence and one press**: the kit `EmptyState` with the box mark, the title "No boxes yet, so capture a card
+    to make one." and no body, and "Capture a Card" to `#/capture`. No mode bar and no Layout button. It draws only
+    when the read answered with no box. A failed read keeps "Try Again".
+    Gain: it says what is missing and what fills it, in one sentence.
+    Loss: the List view's empty block says it in two lines and writes its button "Capture a card", so the two views
+    differ until that block takes these words.
+    Pick: one sentence, and a Title Case button (`docs/DESIGN.md` R5).
 
 ## For the builder
 

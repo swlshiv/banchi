@@ -8135,7 +8135,8 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 .browse-row-wanted { max-width: 128px; min-width: 0; }
 @media (max-width: 1279px) { .browse-row-wanted { max-width: 84px; } }
 .browse-row-wanted > .bn-icon, .sets-tile-mark .bn-icon { flex: none; }
-.browse-row-wanted > span:not(.bn-sr) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: var(--bn-lh-snug); }
+.wanted-more { flex: none; line-height: var(--bn-lh-snug); }
+.browse-row-wanted > span:not(.bn-sr, .wanted-more) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: var(--bn-lh-snug); }
 
 /* app/src/InventorySets.css: the tile's mark never wraps, and the buyer's name ends in an ellipsis. */
 .sets-tile-mark { max-width: 100%; }
@@ -8189,6 +8190,7 @@ const iconBtn = (n, label, size = 'md', cls = '', attrs = '', width = '') => {
   return `<button type="button" class="bn-btn bn-icon-btn ${cls}" aria-label="${label}" title="${label}" style="width:${width || face + 'px'};height:${face}px" ${attrs}>${icon(n, glyph)}</button>`
 }
 const zone = (name) => ` data-zone="${name}"`
+const more = (order) => (order.more ? `<span class="wanted-more">${order.more}</span>` : '')
 
 const STATES = [
   { id: 'wanted', name: 'An order wants the card', say: 'Open orders still owe copies of some cards.' },
@@ -8216,11 +8218,12 @@ function readHash() {
     in: pick(['list', 'sets'], p.get('in'), 'list'),
     t: pick(THEMES, p.get('t'), matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
     w: pick(Object.keys(SIZES), p.get('w'), innerWidth >= 1280 ? '1440' : '820'),
+    c: p.get('c') || '',
     v: pick(['pair', 'new', 'today'], p.get('v'), 'pair'),
     bare: p.get('bare') === '1',
   }
 }
-const hashOf = (st) => new URLSearchParams(Object.entries(st).filter(([k, v]) => k !== 'bare' || v).map(([k, v]) => [k, k === 'bare' ? '1' : v])).toString()
+const hashOf = (st) => new URLSearchParams(Object.entries(st).filter(([k, v]) => (k !== 'bare' && k !== 'c') || v).map(([k, v]) => [k, k === 'bare' ? '1' : v])).toString()
 
 function setTheme(t) {
   const r = document.documentElement
@@ -8233,7 +8236,7 @@ function setTheme(t) {
 const ORDERS = {
   'Hollow Heron': { who: 'Ada Lindqvist', title: 'Ada Lindqvist still needs 1 of this card.' },
   'Ember Wisp': { who: 'Bartholomew Featherstonehaugh', title: 'Bartholomew Featherstonehaugh still needs 2 of this card.' },
-  'Tidecaller': { who: 'Mo Tanaka +1', title: 'Mo Tanaka and Priya Natarajan still need this card.' },
+  'Tidecaller': { who: 'Mo Tanaka', more: '+1', title: 'Mo Tanaka and Priya Natarajan still need this card.' },
 }
 
 /* ---- the page frame ---- */
@@ -8247,7 +8250,7 @@ const WALK = ['Hollow Heron', 'Glimmer Fox', 'Ember Wisp', 'Tidecaller', 'Stone 
 
 function walkRow(name, i, marks) {
   const order = marks ? ORDERS[name] : undefined
-  const mark = order === undefined ? '' : `<span class="bn-pill bn-pill-warn bn-pill-sm browse-row-wanted" title="${order.title}">${icon('cart', 10)}<span class="bn-sr">Wanted by </span><span>${order.who}</span></span>`
+  const mark = order === undefined ? '' : `<span class="bn-pill bn-pill-warn bn-pill-sm browse-row-wanted" title="${order.title}">${icon('cart', 10)}<span class="bn-sr">Wanted by </span><span>${order.who}</span>${more(order)}</span>`
   return `<li class="browse-rowline"${zone('Walk row ' + (i + 1))}><button type="button" class="browse-row"${i === 0 ? ' aria-current="true"' : ''}><span class="browse-row-position"><span class="browse-row-slot">${17 + i}</span></span><span class="browse-row-name">${name}</span>${mark}</button></li>`
 }
 function rail(marks) {
@@ -8308,7 +8311,7 @@ const TILES = [
 ]
 function tileMark(name, own, mode, first) {
   const order = mode === 'wanted' ? ORDERS[name] : undefined
-  if (order !== undefined) return `<span class="bn-pill bn-pill-warn"${first ? ' id="new-wanted-set"' : ''} title="Wanted. ${order.title}">${icon('cart', 12)}Wanted <span class="sets-wanted-buyer">${order.who}</span></span>`
+  if (order !== undefined) return `<span class="bn-pill bn-pill-warn"${first ? ' id="new-wanted-set"' : ''} title="Wanted. ${order.title}">${icon('cart', 12)}Wanted <span class="sets-wanted-buyer">${order.who}</span>${more(order)}</span>`
   if (own === 'master') return '<span class="bn-pill bn-pill-ok">In master set</span>'
   if (own === 'last') return '<span class="bn-pill bn-pill-warn">Last copy</span>'
   return ''
@@ -8342,25 +8345,39 @@ const PICK = (num, count, tag, on, off = false) => `<button type="button" role="
 const MOVED_SERVER = 'Drawer A, Section 2, Card 17 was already moved to 11/690. Use the card at 11/690 instead.'
 const GONE_SERVER = 'The sections of Spares changed since they were read.'
 const said = (text, code) => `<details class="bn-notice-said"><summary>What the server said</summary><div class="bn-notice-said-body"><div>${text}</div><code class="bn-notice-code">${code}</code></div></details>`
+const REFUSALS = {
+  card_moved: ['This card was already moved. Press Cancel, then pick it where it is now.', MOVED_SERVER],
+  card_changed: ['This place holds a different card now. Press Cancel, then find it again.', 'This place holds a different card than the one on your screen.'],
+  card_not_found: ['That card is gone from this place. Press Cancel, then find it again.', 'No card at that place in Drawer A.'],
+  card_sold: ['This card is sold, so it did not move. Press Cancel, then undo the sale.', 'Drawer A, Section 2, Card 17 is sold.'],
+  card_retired: ['This card is retired and did not move. Press Cancel, then undo that.', 'Drawer A, Section 2, Card 17 is retired.'],
+  box_not_found: ['That box is gone. Press Cancel, then press Move again.', 'That box does not exist.'],
+  other: ['The store did not move this card. Press Cancel, then try again.', 'The move was refused.'],
+  section_gone: ['That section is gone. Choose another, then press Move.', GONE_SERVER],
+  section_required: ['Choose a section, then press Move.', 'A move has no default place.'],
+  card_being_read: ['This card is being read by a paid run. Press Move when that ends.', 'Drawer A, Section 2, Card 17 is being read by a paid run.'],
+}
 function refusal(title, text, code, id) {
   return `<div class="bn-notice bn-notice-warn" role="status"${id}${zone('Refusal')}>${icon('alert', 16)}<div class="bn-notice-text"><div class="bn-notice-title">${title}</div></div>${said(text, code)}</div>`
 }
 /* phase: before (a section is picked, not yet pressed), final, pick (section gone), todayFinal, todayPick */
-function dialog(phase) {
-  const final = phase === 'final', pick = phase === 'pick', gone = pick || phase === 'todayPick'
+function dialog(phase, code) {
+  /* A live paid read ends, so it keeps the picker, the pick and Move. */
+  const reading = phase === 'final' && code === 'card_being_read'
+  const final = phase === 'final' && !reading, pick = phase === 'pick' || reading, gone = (pick && !reading) || phase === 'todayPick'
   const rows = gone
     ? PICK(1, 70, 'back', false) + PICK(2, 69, 'front', false)
     : PICK(1, 71, 'back', false, final) + PICK(2, 70, '', true, final) + PICK(3, 69, 'front', false, final)
   /* The picker keeps the height it had, so a shorter list after the re-read does not shrink the dialog. */
-  const holder = phase === 'pick' ? `<div style="visibility:hidden" aria-hidden="true">${PICK(3, 69, '', false)}</div>` : ''
-  const notice = final ? refusal('This card was already moved. Press Cancel, then pick it where it is now.', MOVED_SERVER, 'card_moved', ' id="new-refused"')
-    : pick ? refusal('That section is gone. Choose another, then press Move.', GONE_SERVER, 'section_gone', ' id="new-refused"') : ''
+  const holder = phase === 'pick' && !reading ? `<div style="visibility:hidden" aria-hidden="true">${PICK(3, 69, '', false)}</div>` : ''
+  const shownCode = code || (pick ? 'section_gone' : 'card_moved')
+  const notice = final || pick ? refusal(REFUSALS[shownCode][0], REFUSALS[shownCode][1], shownCode, ' id="new-refused"') : ''
   const todayNote = phase === 'todayPick'
     ? refusal('Section 2 is gone. Read the box again and choose a section.', GONE_SERVER, 'section_gone', '') : ''
   const head = `<p class="bn-muted">It goes to the end of the section you pick. No other card changes box.</p>
     <button type="button" class="bn-pick"${zone('Box press')}><span class="bn-pick-label">Box</span><span class="bn-pick-slot"><span class="bn-pick-value">Spares</span></span>${icon('chevronDown', 14, 'bn-pick-chev')}</button>`
   const top = phase.startsWith('today') ? head : `<div class="inventory-refused"${final || pick ? ' data-refused' : ''}><div class="inventory-refused-held"${final || pick ? ' inert' : ''}>${head}</div>${notice}</div>`
-  const off = final || pick || phase === 'todayPick'
+  const off = final || (pick && !reading) || phase === 'todayPick'
   return `<div class="bn-scrim"></div><div class="bn-dialog inv-dialog inventory-confirm" role="dialog" aria-modal="true" aria-label="Move: Drawer A, Section 2, Card 17"${zone('Dialog')}>
     <div class="inv-dialog-head"${zone('Dialog head')}><span class="bn-eyebrow">Move</span><h2 class="inv-dialog-title">Which box, and which section, does this copy go to?</h2></div>
     <div class="inv-dialog-body">${top}
@@ -8374,8 +8391,8 @@ const todayToast = () => `<div class="bn-toasts" aria-live="polite"><div class="
 const mapLoading = () => `<div class="bn-loading bn-loading-rows" role="status" aria-busy="true"><span class="bn-sr">Reading the boxes</span>
   ${Array.from({ length: 4 }, () => `<div class="bn-loading-row" aria-hidden="true"><span class="bn-skeleton bn-loading-thumb"></span><span class="bn-loading-lines"><span class="bn-skeleton bn-loading-line"></span><span class="bn-skeleton bn-loading-line bn-loading-line-short"></span></span></div>`).join('')}</div>`
 const mapEmpty = () => `<div class="bn-panel" id="new-nomap"><div class="bn-empty"><div class="bn-empty-art">${icon('box', 24)}</div>
-  <p class="bn-empty-title">No boxes yet</p><p class="bn-empty-body">Capture a card to make one.</p>
-  <div class="bn-empty-actions"><button type="button" class="bn-btn bn-btn-primary">${icon('camera', 16)}Capture a card</button></div></div></div>`
+  <p class="bn-empty-title">No boxes yet, so capture a card to make one.</p>
+  <div class="bn-empty-actions"><button type="button" class="bn-btn bn-btn-primary">${icon('camera', 16)}Capture a Card</button></div></div></div>`
 const mapToday = () => `<div class="shelf-mode-bar"><button type="button" class="bn-btn bn-btn-primary">${icon('grip', 16)}Layout</button></div><div class="shelf-boxes"></div>`
 
 /* What one screen holds: `before` is the moment before the state appears, `now` is the state. */
@@ -8394,7 +8411,7 @@ function screenParts(st) {
   if (st.s === 'refused') {
     const under = listScreen(today ? 'today' : 'none')
     if (today) return { now: list(st.p === 'pick' ? under + dialog('todayPick') : under + dialog('before') + todayToast()) }
-    return { before: list(under + dialog('before')), now: list(under + dialog(st.p === 'pick' ? 'pick' : 'final')), against: 'the dialog at the press' }
+    return { before: list(under + dialog('before')), now: list(under + dialog(st.p === 'pick' ? 'pick' : 'final', st.c)), against: 'the dialog at the press' }
   }
   const map = (body) => ({ page: 'shelf', view: 'Map', body })
   if (today) return { now: map(mapToday()) }
@@ -8451,9 +8468,9 @@ function renderPair(st) {
     <iframe title="${tag}" data-v="${v}" width="${st.w}" height="${h}" src="${location.pathname}#${hashOf({ ...st, v, bare: true })}"></iframe></section>`
   root.innerHTML = `${banner()}
     <nav class="mk-controls" aria-label="Mockup controls">
-      <span class="mk-group">State ${STATES.map((x) => btn(x.name, x.id === st.s, { s: x.id, p: 'rest' })).join('')}</span>
+      <span class="mk-group">State ${STATES.map((x) => btn(x.name, x.id === st.s, { s: x.id, p: 'rest', c: '' })).join('')}</span>
       ${VIEWS[st.s].length ? `<span class="mk-group">View ${VIEWS[st.s].map(([id, name]) => btn(name, id === st.in, { in: id })).join('')}</span>` : ''}
-      ${MOMENTS[st.s].length ? `<span class="mk-group">Moment ${MOMENTS[st.s].map(([id, name]) => btn(name, id === st.p, { p: id })).join('')}</span>` : ''}
+      ${MOMENTS[st.s].length ? `<span class="mk-group">Moment ${MOMENTS[st.s].map(([id, name]) => btn(name, id === st.p, { p: id, c: '' })).join('')}</span>` : ''}
       <span class="mk-group">Theme ${THEMES.map((t) => btn(t, t === st.t, { t })).join('')}</span>
       <span class="mk-group">Width ${Object.keys(SIZES).map((w) => btn(w, w === st.w, { w })).join('')}</span>
     </nav>
