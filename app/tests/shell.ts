@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { CAPTURE_PORT, DEV_PORT } from '../devPort'
 import { NO_FREE_FIELDS, stubMatchState, stubSlabs } from './routeFixtures'
 
@@ -942,6 +942,12 @@ export async function settleAnimations(page: Page): Promise<void> {
       }
     }
   })
+}
+
+/** Opens every closed "What the server said" under `scope`, so a case can read the raw text kept there. */
+export async function revealServerSaid(scope: Page | Locator): Promise<void> {
+  const closed = scope.locator('details:not([open]) > summary').filter({ hasText: 'What the server said' })
+  while ((await closed.count()) > 0) await closed.first().click()
 }
 
 /** The owner's ruling for the Pricing header: Item's label stays on the column's left edge; every other

@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
-import { sealEveryTest } from './shell'
+import { revealServerSaid, sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 
 /* THE FOURTH COMMAND, OVER THE WHOLE STORE — asserted where nothing else can see it (D87).
@@ -273,6 +273,7 @@ test('a refused live check match is unconfirmed, never called a preview', async 
 
   const console_ = page.locator('.livecheck-console')
   await expect(console_).toContainText(REFUSAL)
+  await revealServerSaid(panel(page))
   await settleFonts(page)
   expect(await console_.evaluate((el) => el.scrollHeight - el.clientHeight), 'PRECONDITION: the trace is taller than its log').toBeGreaterThan(0)
   await expect
@@ -294,6 +295,7 @@ test('the report is the command stdout, verbatim, and no row is summarised', asy
   const console_ = page.locator('.livecheck-console')
   await expect(console_).toContainText('agreed           400 SKU(s)')
   await expect(console_).toContainText('9027215')
+  await revealServerSaid(panel(page))
   await expect(console_).toHaveCSS('white-space', 'pre-wrap')
 })
 
@@ -304,6 +306,7 @@ for (const width of [1440, 820]) {
     await pick(page)
     const console_ = page.locator('.livecheck-console')
     await expect(console_).toContainText('named here')
+    await revealServerSaid(panel(page))
     await settleFonts(page)
 
     const hidden = await console_.evaluate((el) => el.scrollWidth - el.clientWidth)
@@ -316,12 +319,14 @@ test('the live check report opens at its first line, before and after the match'
   await pick(page)
   const console_ = page.locator('.livecheck-console')
   await expect(console_).toContainText('named here')
+  await revealServerSaid(panel(page))
   const hiddenBelow = () => console_.evaluate((el) => el.scrollHeight - el.clientHeight)
   expect(await hiddenBelow(), 'PRECONDITION: the report is taller than its log').toBeGreaterThan(0)
   await expect.poll(() => console_.evaluate((el) => el.scrollTop), { message: 'the preview opened below its first line' }).toBe(0)
 
   await settle(page).click()
   await expect(console_).toContainText('settled')
+  await revealServerSaid(panel(page))
   await expect.poll(() => console_.evaluate((el) => el.scrollTop), { message: 'the match receipt opened below its first line' }).toBe(0)
 })
 
@@ -341,6 +346,8 @@ test('the log well fold toggle is a thumb target on a phone, outside the markdow
 }) => {
   await open(page)
   await pick(page)
+  await expect(page.locator('.livecheck-console')).toContainText('agreed')
+  await revealServerSaid(panel(page))
   await expect(page.locator('.livecheck .runslog')).toBeVisible()
 
   await setViewport(page, { width: 390, height: 844 })
@@ -482,5 +489,37 @@ test('the fetch press keeps its place and size while it runs', async ({ page }) 
   for (const side of ['x', 'y', 'width', 'height'] as const) {
     expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
   }
+})
+
+test('the live check report sits behind What the server said, before and after the match', async ({ page }) => {
+  await open(page)
+  await pick(page)
+  const raw = panel(page).getByText('Boots of Swiftness').locator('visible=true')
+  const fold = panel(page).locator('summary').filter({ hasText: 'What the server said' })
+  await expect(settle(page)).toBeVisible()
+  await expect(fold.first(), 'there is a closed "What the server said" to open').toBeVisible()
+  await expect(raw, 'the preview report is in plain view').toHaveCount(0)
+  await settle(page).click()
+  await expect(panel(page)).toContainText('The store now matches TCGplayer')
+  await expect(raw, 'the match report is in plain view').toHaveCount(0)
+  await revealServerSaid(panel(page))
+  await expect(raw.first()).toBeVisible()
+})
+
+/* `live_read_at` is the store's own reading time on the answer, the field `LiveReconcile.tsx` names.
+   `harness/tests/t7/emit_pricing.py` pins that the route sends it. */
+test('a store already checked is not called Not checked yet', async ({ page }) => {
+  await open(page)
+  await page.route(/\/pipeline\/reconcile-live$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, exit_code: 0, wrote: false, console: REPORT, live_read_at: '2026-09-20T10:00:00+00:00' }),
+    }),
+  )
+  await pick(page)
+  await expect(settle(page)).toBeVisible()
+  await expect(panel(page)).not.toContainText('Not checked yet')
+  await expect(panel(page)).toContainText('Last checked')
 })
 

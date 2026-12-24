@@ -3,11 +3,11 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore } from './shell'
+import { revealServerSaid, sealEveryTest, settleAnimations, stubStore } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
-import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
+import{ describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { setViewport } from './phoneSwitch'
 
 /* THE REVIEW QUEUE, ASSERTED — AND UNTIL THIS FILE EXISTED, NOTHING ASSERTED IT AT ALL.
@@ -234,6 +234,7 @@ async function open(
   parked: Entry[] = [],
   catalogRows: Candidate[] = CATALOG_ROWS,
   holdAnswers: AnswerHold = () => null,
+  catalogFails: () => boolean = () => false,
 ): Promise<Sent[]> {
   const sent: Sent[] = []
 
@@ -256,6 +257,10 @@ async function open(
   await page.route(/\/catalog\?/, async (route) => {
     const request = route.request()
     sent.push({ method: request.method(), url: request.url(), body: null })
+    if (catalogFails()) {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) })
+      return
+    }
     const url = new URL(request.url())
     const q = url.searchParams.get('q') ?? ''
     const rows = q === '' || catalogRows.some((r) => r.name.toLowerCase().includes(q.toLowerCase()))
@@ -3532,4 +3537,130 @@ test('the Close the Queue tooltip goes when Escape closes the drawer under the p
   await page.keyboard.press('Escape')
   await expect(rail, 'Escape left the queue drawer open').toBeHidden()
   await expect(tip, 'the Close the Queue tooltip stayed on screen with no button under it').not.toHaveAttribute('data-tip-visible', /.*/)
+})
+
+/* ---------------------------------------- words and states that were false or led nowhere */
+
+test('progress counts the cards done out of all the cards, not out of those left', async ({ page }) => {
+  await open(page)
+  const progress = page.getByText(/^Progress \d+ of \d+/).first()
+  await expect(progress).toContainText(`Progress 0 of ${REVIEW.length}`)
+  await page.keyboard.press('1')
+  await expect(progress).toContainText(`Progress 1 of ${REVIEW.length}`)
+})
+
+test('a queue that did not load offers Try again, and no dismiss that leaves it loading', async ({ page }) => {
+  let fail = true
+  await page.route(/\/queues$/, (route) =>
+    route.fulfill(
+      fail
+        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) }
+        : { status: 200, contentType: 'application/json', body: JSON.stringify({ review: REVIEW, parked: [] }) },
+    ),
+  )
+  await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
+  await page.goto(VIEW_ROUTE)
+  const notice = page.locator('.review-refusal')
+  await expect(notice).toBeVisible()
+  await expect.soft(notice.getByRole('button', { name: 'Dismiss' }), 'Dismiss leaves an endless skeleton').toHaveCount(0)
+  const again = notice.getByRole('button', { name: /try again|reload the queue/i })
+  await expect(again, 'no way to ask again from the notice').toBeVisible()
+  fail = false
+  await again.click()
+  await expect(page.locator('.review-card')).toBeVisible()
+})
+
+test('a catalog lookup that failed offers Try again, and the press asks again', async ({ page }) => {
+  let fail = true
+  const sent = await open(page, NO_ROWS, [], CATALOG_ROWS, () => null, () => fail)
+  const lookups = () => sent.filter((call) => call.url.includes('/catalog?')).length
+  await expect(page.getByText('The server said no.').first()).toBeAttached()
+  const again = page.locator('main.review').getByRole('button', { name: /try again/i }).first()
+  await expect(again, 'the failed lookup has no retry').toBeVisible()
+  const before = lookups()
+  fail = false
+  await again.click()
+  await expect.poll(lookups).toBeGreaterThan(before)
+  await expect(page.getByText('Master Yi, Wuju Master (Overnumbered)')).toBeVisible()
+})
+
+test('Needs setup leads to the sheet that holds Prepare', async ({ page }) => {
+  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ on: true, running: false, blocked: 'runtime_missing', aside: 0, matched: 0, matched_here: 0, paid: 0, paid_keys: [], unread: 2 }),
+    }),
+  )
+  await stubStore(page)
+  await page.route(/\/pipeline\/runs$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"runs":[]}' }))
+  await page.route(/\/pipeline\/submissions$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{"claims":[],"counts":{"claims":0,"keys":0,"stale":0}}' }),
+  )
+  await open(page)
+  const band = page.locator('.review-band')
+  await expect(band).toContainText(/needs setup/i)
+  const way = band.getByRole('button', { name: /set ?up|prepare/i }).or(band.getByRole('link', { name: /set ?up|prepare/i }))
+  await expect(way, '"Needs setup" leads nowhere').toBeVisible()
+  await way.click()
+  await expect(page.locator('.review-runs-sheet')).toBeVisible()
+})
+
+test('the shortcuts sheet does not say G needs every card left to ask one question', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('?')
+  const sheet = page.getByRole('dialog')
+  await expect(sheet).toContainText('Answer the whole group at once')
+  await expect(sheet).not.toContainText('every card left')
+})
+
+/** Re-Check, with the command's answer for a preview and for a write. `wrote` is the server's: true only
+ *  where the store changed. */
+async function openRecheck(page: Page, over: { ok?: boolean; wroteOnWrite?: boolean; console: string }) {
+  await page.route(/\/queues\/refresh$/, (route) => {
+    const write = Boolean((route.request().postDataJSON() as { write?: boolean }).write)
+    const ok = over.ok ?? true
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok, exit_code: ok ? 0 : 1, wrote: write && ok && (over.wroteOnWrite ?? true), console: over.console }),
+    })
+  })
+  await open(page)
+  await page.locator('.review-recheck-open').click()
+  const sheet = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+  await expect(sheet).toBeVisible()
+  return sheet
+}
+
+const WOULD = 'DRY RUN — nothing written. 2 entry(ies) would change.'
+
+for (const answer of [
+  { what: 'a preview', ok: true, console: WOULD },
+  { what: 'a refusal', ok: false, console: 'no export to resolve against.' },
+]) test(`what Re-Check printed for ${answer.what} sits behind What the server said`, async ({ page }) => {
+  const sheet = await openRecheck(page, answer)
+  const raw = sheet.getByText(answer.console).locator('visible=true')
+  await expect(sheet.locator('summary').filter({ hasText: 'What the server said' }).first()).toBeVisible()
+  await expect(raw, 'the raw output is in plain view').toHaveCount(0)
+  await expect(sheet).not.toContainText('Output is below')
+  await revealServerSaid(sheet)
+  await expect(raw.first()).toBeVisible()
+})
+
+test('the Re-Check eyebrow draws one separator between its two words', async ({ page }) => {
+  const sheet = await openRecheck(page, { console: WOULD })
+  const drawn = await sheet.locator('.bn-eyebrow').first().evaluate((el) =>
+    [el, ...el.querySelectorAll('*')].flatMap((node) => ['::before', '::after'].map((at) => getComputedStyle(node, at).content)).filter((content) => content.includes('·')).length,
+  )
+  expect(drawn, 'separators between Store-wide and free').toBe(1)
+})
+
+test('an Apply that wrote nothing never says the queues were written', async ({ page }) => {
+  const sheet = await openRecheck(page, { wroteOnWrite: false, console: 'nothing to write — every open entry already reads the way this pass resolves it.' })
+  const apply = sheet.getByRole('button', { name: 'Apply the refresh' })
+  await apply.click()
+  await expect(apply, 'the sheet still offers the Apply that was pressed').toHaveCount(0)
+  await expect(sheet).not.toContainText('Queues written')
+  await expect(sheet).not.toContainText('Preview — nothing written yet')
 })
