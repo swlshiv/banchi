@@ -133,7 +133,7 @@ function pickedByOf(
   waived: ReadonlyMap<string, number> = NO_WAIVED,
 ): ReadonlyMap<string, number> {
   const out = new Map<string, number>()
-  const roomOf = (line: PickLine) => Math.max(0, line.take.wanted - (waived.get(line.takeKey) ?? 0))
+  const roomOf = (line: PickLine) => Math.max(0, line.take.wanted)
   for (const card of cardLinesOf(lines)) {
     const listed = new Set(card.flatMap((line) => line.take.copies.map((copy) => copy.key)))
     const pressed = new Map<string, number>()

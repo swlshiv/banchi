@@ -789,8 +789,8 @@ for (const width of [1440, 820]) {
 }
 
 /* The seeded walk is a Riftbound Epic card: the row holds the parts, the finish, the rarity, then the For and pick chips. The plan has
-   two takes of the same card, so the REAL set text stays and only the pick chip changes: "Pick 1", then "Pick 1" and "2 short".
-   "Pick N" counts only the copies the store can supply, so the second take's two missing copies show only in "2 short".
+   two takes of the same card, so the REAL set text stays and only the pick chip changes: "Pick 1", then "Pick 1" and "2 Short".
+   "Pick N" counts only the copies the store can supply, so the second take's two missing copies show only in "2 Short".
    `wide` is Verdana with the web fonts blocked, the face that wraps on Linux. */
 for (const width of [1440, 820]) for (const wide of [false, true]) {
   test(`L3 S13: stepping to a bigger pick moves no chip left of the pick chip, real set text${wide ? ', wide face' : ''}, at ${width}`, async ({ page }) => {
@@ -812,6 +812,7 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
     const plan = severalOrdersWalkPlan()
     const first = plan.stops[0]!.takes[0]!
     plan.stops[0]!.takes.push({ ...first, sku: '9191487', wanted: 3, copies: [{ ...first.copies[0]!, key: '3/22', place: { ...first.copies[0]!.place, index: 22 } }] })
+    plan.shortfall.push({ sku: '9191487', name: first.name, wanted: 3, on_hand: 1, short: 2, for: first.for })
     await page.route(/\/orders\/walk-plan$/, (route) => json(route, plan))
     /* The second take's card: three owed and one in the boxes, so two are not in boxes. */
     const ledger = severalOrders()
@@ -842,12 +843,12 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
       })
     const a = await read()
     await page.keyboard.press('ArrowRight')
-    await expect(page.locator('.orders-pick-chip')).toContainText('2 short')
+    await expect(page.locator('.orders-pick-chip')).toContainText('2 Short')
     await settleMotion(page)
     const b = await read()
     expect(a.text.replace(/\s+/g, ' ').trim(), 'the first pick says Pick 1, with no copy waiting at another stop').toBe('Pick 1')
     expect(b.text, 'the bigger take still says Pick 1, and its two missing copies show only in the short count').toContain('Pick 1')
-    expect(b.text).toContain('2 short')
+    expect(b.text).toContain('2 Short')
     expect(a.last && b.last, 'the pick chip is the last thing in the facts row').toBe(true)
     expect(a.kinds.some((k) => k.includes('bn-pill-outline')), 'the card has a finish and a rarity chip').toBe(true)
     expect(b.lefts, 'the parts, finish, rarity or For chip moved when the pick chip grew').toEqual(a.lefts)
