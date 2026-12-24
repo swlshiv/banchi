@@ -169,6 +169,18 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
   })
 
+  test('the shelf is reached while the boxes are unread', async ({ page }) => {
+    await openInventory(page, DEPARTED, {
+      boxesRoute: (route) =>
+        route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+    })
+    await expect(page.getByText('Could not read your boxes')).toBeVisible()
+    const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
+    await expect(shelf, 'the shelf is hidden although its own read worked').toBeVisible()
+    await shelf.click()
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+  })
+
   test('a late answer moves nothing: the screen waits for it before drawing the rail (D313)', async ({ page }) => {
     // The answer is held until the case has measured the walk, so "late" is a state the case holds, not a guessed delay.
     let release = () => {}
@@ -329,7 +341,7 @@ function searchAnswer(query: string): { query: string; groups: unknown[] } {
 async function openInventory(
   page: Page,
   departedRows: unknown[] = [],
-  options: { boxes?: unknown; graveyard?: (route: Route) => unknown } = {},
+  options: { boxes?: unknown; boxesRoute?: (route: Route) => unknown; graveyard?: (route: Route) => unknown } = {},
 ): Promise<void> {
   // Inventory reads the burial lines for its Deleted boxes shelf, so every case answers `GET /graveyard`.
   await page.route(
@@ -344,8 +356,10 @@ async function openInventory(
   await page.route(/\/pipeline\/runs$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
   )
-  await page.route(/\/boxes$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(options.boxes ?? BOXES) }),
+  await page.route(
+    /\/boxes$/,
+    options.boxesRoute ??
+      ((route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(options.boxes ?? BOXES) })),
   )
   // BOTH BOXES, NOT ONLY THE ONE THE FIRST TEST NEEDS. `BOXES` registers two open boxes
   // (`Common bulk` and the empty `Rares`), and the rail's own recency/prefetch can ask for
