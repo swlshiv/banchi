@@ -1910,27 +1910,33 @@ test('Undo stands in Mark sold\'s own frame, and the sale never moves the row', 
   const markSold = await box('.card-locations-sell')
   const before = await rowBox()
 
+  /* Listening is armed BEFORE the press, and each bill is heard from the moment it is inserted: a slow
+     runner can end the first bill before a listener added afterwards exists. THE BURST ENDS WITH ITS LAST BILL,
+     whatever the clock says: count each bill's own end and read the count at the moment the bills leave. Ending
+     on the FIRST bill's animationend, or on a child's bubbling up, removes them with most still in flight. */
+  await row.evaluate((el) => {
+    ;(window as unknown as { burst: Promise<number> }).burst = new Promise<number>((done) => {
+      let ends = 0
+      const heard = new Set<Element>()
+      const watch = new MutationObserver(() => {
+        el.querySelectorAll('.card-locations-bill').forEach((bill) => {
+          if (heard.has(bill)) return
+          heard.add(bill)
+          bill.addEventListener('animationend', () => (ends += 1))
+        })
+        if (heard.size > 0 && el.querySelector('.card-locations-bill') === null) {
+          watch.disconnect()
+          done(ends)
+        }
+      })
+      watch.observe(el, { childList: true, subtree: true })
+    })
+  })
   await row.getByRole('button', { name: /^Mark Sold/ }).click()
   sell('2/1')
   /* The burst is on screen: a bill never takes a pointer event, and nothing about the row moves. */
   await expect(row.locator('.card-locations-bill').first()).toBeAttached()
-  /* Listening starts the moment the bills exist. THE BURST ENDS WITH ITS LAST BILL, whatever the clock says: count each bill's own end and
-     read the count at the moment the bills leave. Ending on the FIRST bill's animationend, or on
-     a child's bubbling up, removes them with most of the bills still in flight. */
-  const ended = row.evaluate(
-    (el) =>
-      new Promise<number>((done) => {
-        let ends = 0
-        el.querySelectorAll('.card-locations-bill').forEach((bill) => bill.addEventListener('animationend', () => (ends += 1)))
-        const watch = new MutationObserver(() => {
-          if (el.querySelector('.card-locations-bill') === null) {
-            watch.disconnect()
-            done(ends)
-          }
-        })
-        watch.observe(el, { childList: true, subtree: true })
-      }),
-  )
+  const ended = page.evaluate(() => (window as unknown as { burst: Promise<number> }).burst)
   const pe = await row.locator('.card-locations-bill').evaluateAll((els) => els.map((el) => getComputedStyle(el).pointerEvents))
   expect(pe.length).toBeGreaterThan(1)
   expect(new Set(pe)).toEqual(new Set(['none']))
@@ -6600,10 +6606,16 @@ test('a Move refused for a sale made elsewhere names no Undo the screen does not
 
 test('UN-14 back — a move’s Undo refused for a sale made elsewhere leads to the sold card', async ({ page }) => {
   const { cards, moved } = await movedWithNamedCard(page)
+  let sold = true
   await answerMoves(page, (path, body) => {
-    if (body.undo === true || path !== '/inventory/7/41/move') return null
+    if (body.undo === true || path !== '/inventory/7/41/move' || !sold) return null
     cards['7/41'] = card({ ...IN_SPARES, state: 'sold', name: 'Inteleon', sku: '8937373', cid: CID_14 })
     return soldMove('ME01 spares, Section 1, Card 41')
+  })
+  await page.route(/\/inventory\/7\/41\/sold$/, async (route) => {
+    sold = false
+    cards['7/41'] = inteleon({ ...IN_SPARES, cid: CID_14 })
+    await route.fallback()
   })
   await moved.getByRole('button', { name: 'Undo' }).click()
 
@@ -6614,8 +6626,18 @@ test('UN-14 back — a move’s Undo refused for a sale made elsewhere leads to 
   if ((await page.getByRole('button', { name: /^Undo (the )?sale/i }).count()) === 0) {
     await expect(told, 'the refusal says to undo a sale, and nothing on screen undoes it').not.toContainText(/\bundo (it|the sale)\b/i)
   }
+  /* A touch screen has no U key, so the toast itself keeps the press that takes the move back. */
+  const again = told.getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again, 'the refused Undo leaves no press to take the move back').toBeVisible()
   await told.getByRole('button', { name: 'Show Card' }).click()
-  await expect(currentIdentity(page), 'Show Card did not land on the sold card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
+  await expect(currentIdentity(page), 'Show Card did not land on the sold card').toHaveAttribute('aria-label', 'Was at Box 7, Section 1, Card 41')
+  await expect(again, 'the press on Show Card took Try Again away').toBeVisible()
+
+  await page.getByRole('button', { name: 'Actions' }).click()
+  await page.getByRole('menuitem', { name: 'Bring this card back' }).click()
+  await expect(toastSaying(page, 'Sale undone'), 'the sale was not undone from the card’s own menu').toBeVisible()
+  await again.click()
+  await expect(toastSaying(page, 'Move undone'), 'Try Again did not take the move back once the card was brought back').toContainText('Section 2, Card 3')
 })
 
 test('UN-14 back — a card that slid, with its box unread, is not said to have left the box', async ({ page }) => {
