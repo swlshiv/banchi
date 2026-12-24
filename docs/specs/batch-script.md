@@ -152,7 +152,16 @@ Submission uses `identify.batch.run_batch` unchanged: one submission, one poll, 
 Batch ids are written to `manifest.json` before the first poll. Re-running `identify` on a run
 directory with an unfinished batch reattaches and collects by default. Results stay retrievable for
 29 days. A re-submit would pay twice for an answer already owned. `--force-resubmit` pays again on
-purpose, for example after a prompt change.
+purpose, for example after a prompt change. A batch is waited for past the service's 24 hour limit.
+
+`--run-dir` with no cards named is a **collect**. It reads the run's own cards from its manifest, collects
+its sent batches, sends nothing and buys no retry. A free run applies its free matches again. A card that
+was never sent and has no free match is left unread and its claim goes with the save. The screen starts it
+with `POST /pipeline/runs/<name>/collect`, which takes a `confirm` and is refused while the run is live. It
+is also refused where every batch is already saved and the run's claim still holds an unconfirmed card: a
+collect can finish that run only after the claim is released. A run that recorded no card list is offered
+no collect: name its cards at the terminal to resume it. A run that sent nothing records why
+(`failed_reason`, and `failed_sentence` for the screen), and reads as `failed`.
 
 A resume finishes the run. It reads the run's own cards, whatever its selection holds now. It reads with
 the run's engine, applies the free matches, sends what no batch holds, and does not buy a retry twice.
@@ -165,20 +174,40 @@ An answer belongs to the card whose photograph was sent (`cid` and `capture_id`)
 Where that card was removed or re-shot, nothing is written and the report names the place. A card that
 moved or was removed while a press was preparing is left out of it and named; a resume follows the card. A card that
 already exists keeps its claims, and a claim corrected during the read is the one the run records and
-joins with.
+joins with. A join reads each card's finish, set hint and rarity as the card holds them then
+(`cli/resolve.py` `current_claims`). A claim the card never held keeps the run's record. A claim a person
+emptied stays empty. A card whose game was changed to another one after its read is not joined: it goes
+to the review queue.
 
-A retry batch that was taken and has not answered leaves the run open and holds only its cards. A create
-that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the claim and
-says the send is not confirmed. Only a definite refusal releases it: a 4xx, or a missing key.
+A correction of one of those claims or of the game drops the SKU a join bound, so the next join reads the
+card again (`server/capture_server.py` `_unbind_join_match`). A SKU a person chose stays. The SKU of a copy
+that may be out at TCGplayer stays too: Correct Answer moves it.
+
+Every first answer is saved before a retry is sent, and that save lets go of each card the retry does not
+hold. A retry batch that was taken and has not answered leaves the run open and holds only its cards. What
+is saved is matched while the run is open (`read_open` in the manifest), the run still reads as unfinished,
+and the match is made again once the read ends. The run records its open counts at that save and at each
+create, so a run stopped in a wait says what is read, out and not sent. A match of an open read names the
+second-look cards with no answer (`paid_read_out`), so the receipt does not count them as settled.
+
+A create that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the
+claim and says the send is not confirmed. So does a process stopped or killed inside a create. The manifest
+names the places of each create before it starts (`in_flight`, read while `sending` is true), and no resume
+sends them unasked. A process that is told to stop also records them as unconfirmed. That holds for a second send into a
+collected run too, which is out again. A record with no `in_flight` key is not read so where it holds a batch
+id for its send, which a resume collects. Only a definite refusal releases the claim: a
+4xx, a missing key, or a connection that was refused or never opened. After a later part is refused, the
+report says to resume first, because a release before that buys the earlier part again.
 
 A lost create holds what may have been bought. Cards never sent are let go, except on a resume that has
 answers to save: there they stay held. A card whose answer is saved
 is let go by that save, even where its retry got no reply. A card with no answer stays held and its run
-stays open. After the operator releases the claim, a resume sends it.
+stays open. After the operator releases the claim, the run reads that card as released and maybe billed, and
+a resume sends it.
 The report names a card that was never sent apart from a card still out. A send with no reply stays on the
-run's record after its card is saved, and the run panel says that it may be billed. An open run says how many
-cards are read, still out and not sent. The claims panel says that a release is safe only where no send of
-the held cards was taken.
+run's record after its card is saved or released, and the run panel says that it may be billed. An open run
+says how many cards are read, still out and not sent. The claims panel says that a release is safe only where
+no send of the held cards was taken, and a refused re-shoot names the console first where one may be billed.
 
 Per-request failures are `errored`, `expired`, `canceled`, `max_tokens` and `malformed`. Each is
 retried within a bounded budget: default 1, `--retry-budget`. The run report gives the count and the

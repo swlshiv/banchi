@@ -19,6 +19,7 @@ import {
   getSession,
   noAnswerToast,
   saveSession,
+  SELLER_KEY_LINE,
   undoSession,
   unconfirmedWrite,
   type Failure,
@@ -192,7 +193,7 @@ function offered(failure: Failure): SessionProfile[] {
 function sellerKeySays(code: string | undefined, refused: 'check' | 'fetch'): string | null {
   switch (code) {
     case 'order_seller_key_missing':
-      return 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
+      return SELLER_KEY_LINE
     case 'order_seller_key_rejected':
       return `The order service refused the ${refused}, usually because of the seller key. Check the seller key in the Mac’s settings file.`
     default:

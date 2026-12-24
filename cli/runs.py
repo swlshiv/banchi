@@ -21,7 +21,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from pipeline import games
 from store import clock, files, photos
@@ -238,6 +238,37 @@ def describe_source(path) -> Dict[str, Any]:
     }
 
 
+OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")  # the counts of a run whose read is not finished
+
+
+def in_flight(manifest: Dict[str, Any]) -> List[str]:
+    """The places of a create whose end the record does not hold, so the send may have gone. Empty once
+    the run noted how it ended.
+
+    A record with no `in_flight` key noted no create of its own, and its `sending` covers the wait for
+    the answers too. A batch id taken for it shows that the create ended and that a resume can collect
+    it. With no batch id, it names every place its send may have held."""
+    if not manifest.get("sending"):
+        return []
+    places = manifest.get("in_flight")
+    if places is None:
+        if len(manifest.get("batch_ids") or []) > int(manifest.get("batches_before") or 0):
+            return []
+        places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
+    return sorted(places)
+
+
+def written_before(written: Sequence, record: Optional[Dict[str, Any]]) -> bool:
+    """Whether a save of this run wrote an answer for the card a send record names (`sent_cards`).
+    `written` is the manifest's list of `(cid, capture_id)`, one for each row saved with an answer."""
+    if record is None:
+        return False
+    rows = {tuple(row) for row in written or []}
+    if "cid" in record:
+        return (record["cid"], record["capture_id"]) in rows
+    return any(cid == record["digest"] for cid, _ in rows)
+
+
 def _merge(base: Any, new: Any, disk: Any) -> Any:
     """Three-way merge of one manifest value: what this caller changed (`base` -> `new`) laid over
     what another process wrote since (`disk`). A dict merges key by key and a list of scalars by
@@ -416,11 +447,13 @@ class Run:
             }
         )
 
-    def add_batch_id(self, batch_id: str) -> None:
+    def add_batch_id(self, batch_id: str, **also) -> None:
+        """Record a batch, and in the same write whatever `also` says of it."""
         ids = list(self.manifest.get("batch_ids") or [])
         if batch_id not in ids:
             ids.append(batch_id)
-        self.set(batch_ids=ids)
+        # WHEN THE LATEST BATCH WAS TAKEN: its answers are kept from then, however old the run is.
+        self.set(batch_ids=ids, sent_at=clock.now_iso(), **also)
 
     @property
     def batch_ids(self) -> List[str]:
@@ -523,13 +556,12 @@ class Run:
         caller that holds the name matches the one and the caller that holds the bytes the other. An entry with neither,
         such as a legacy `photo` path from a run before the move to content names, has no identity
         here, so the answer is None and the caller reads the run by its keys. Only the frozen
-        `identifications.json` is read, so a store-backed run (which holds none) answers None and this
-        opens no store.
+        `identifications.json` and the manifest's `sent_cards` are read, so a store-backed run (which
+        holds neither) answers None and this opens no store.
         """
         payload = files.read_json(self.path(IDENTIFICATIONS))
         cards = payload.get("cards") if isinstance(payload, dict) else None
-        if not isinstance(cards, dict) or not cards:
-            return None
+        cards = cards if isinstance(cards, dict) else {}
         found = set()
         for entry in cards.values():
             entry = entry if isinstance(entry, dict) else {}
@@ -537,7 +569,15 @@ class Run:
             if not digests:
                 return None
             found |= digests
-        return found
+        # AND WHAT WAS SENT: a card still out has no saved answer yet, and is the run's all the same.
+        for record in (self.manifest.get("sent_cards") or {}).values():
+            photo = photos.digest_of(Path(str(record.get("photo") or "")).stem)
+            digests = {record.get("digest"), photo} - {None, ""}
+            # With no saved answer at all, a sent card that cannot be named leaves the run read by keys.
+            if not digests and not cards:
+                return None
+            found |= digests
+        return found or None
 
     def write_identifications(self, payload: Dict[str, Any]) -> None:
         files.write_json(self.path(IDENTIFICATIONS), payload)
@@ -546,6 +586,17 @@ class Run:
         target = self.path(name)
         files.write_atomic(target, text.encode("utf-8"))
         return target
+
+
+def out_ids(batch_ids, manifest: dict) -> List[str]:
+    """The batches of a run's latest send. A second send into a used run starts after the older ids,
+    whose answers belong to the cards as they were then."""
+    return list(batch_ids)[int(manifest.get("batches_before") or 0):]
+
+
+def names_cards(manifest: dict) -> bool:
+    """Whether the run recorded which cards it sent. A collect reads them from that record."""
+    return bool(manifest.get("sent_cards") or manifest.get("submitted"))
 
 
 def create(label: str, root: Optional[Path] = None) -> Run:

@@ -3282,23 +3282,24 @@ def check_send_snapshot_open_order(checks: Checks) -> None:
 def _check_snapshot_shipped_order(checks: Checks) -> None:
     """A copy that sold and was shipped, with no pull recorded here, is sold too.
 
-    Four copies are sent and one shows live. Each row says what order stands for the other three,
-    and what the check may then offer back. Only an order that is shipped, not canceled, not stood
+    Four copies are sent and one shows live, or all four in the row for a card that is not short.
+    Each row says what order stands for copies, and what the check may then offer back. Only an order that is shipped, not canceled, not stood
     down and placed since the press takes a copy off.
     """
     checks.note("")
     checks.note("SEND SNAPSHOT 2 — shipped orders with no pull recorded here")
     cards = _articuno_cards(range(1, 5))
     shipped = "Shipped - In Transit"
-    #        label, status, copies ordered, seconds from the press, stood down, takeable, sold unpulled
+    #        label, status, copies ordered, seconds from the press, stood down, live, takeable, sold unpulled
     rows = (
-        ("three shipped and never pulled here", shipped, 3, 1, False, 0, 3),
-        ("one shipped, two never landed", shipped, 1, 1, False, 2, 1),
-        ("control: a canceled order", "Canceled", 3, 1, False, 3, 0),
-        ("control: a line stood down", shipped, 3, 1, True, 3, 0),
-        ("control: an order placed before the oldest press", shipped, 3, -86400, False, 3, 0),
+        ("three shipped and never pulled here", shipped, 3, 1, False, 1, 0, 3),
+        ("one shipped, two never landed", shipped, 1, 1, False, 1, 2, 1),
+        ("one shipped, every sent copy still live", shipped, 1, 1, False, 4, 0, 1),
+        ("control: a canceled order", "Canceled", 3, 1, False, 1, 3, 0),
+        ("control: a line stood down", shipped, 3, 1, True, 1, 3, 0),
+        ("control: an order placed before the oldest press", shipped, 3, -86400, False, 1, 3, 0),
     )
-    for label, status, ordered, offset, stood_down, takeable, sold in rows:
+    for label, status, ordered, offset, stood_down, live, takeable, sold in rows:
         with _case(checks, f"shipped orders: {label}"), send_portal() as portal, synced_home():
             stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
             _open_order(ARTICUNO_SKU, ordered, "O-SHIPPED", _from_press(stamp, offset), status)
@@ -3307,11 +3308,16 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
                     snapshot.ledger.close_line(
                         order_store.order_key("TCGplayer", "O-SHIPPED"), ARTICUNO_SKU, order_store.CLOSE_NOT_SHIPPING
                     )
-            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
             send_routes.do_live_check({})
             summary = _banner_send(stamp)
             checks.equal(summary["takeable"], takeable, f"SOLD COPIES NEVER GO BACK ({label}): copies offered back")
             checks.equal(summary.get("sold_unpulled") or 0, sold, f"({label}) copies the send names as sold and not pulled")
+            checks.equal(
+                [row["key"] for row in summary.get("sold_unpulled_orders") or ()],
+                [order_store.order_key("TCGplayer", "O-SHIPPED")] if sold else [],
+                f"({label}) the orders the send names",
+            )
             if takeable:
                 continue
             checks.equal(summary["state"], "checked", f"({label}) the send is all accounted for, never short")

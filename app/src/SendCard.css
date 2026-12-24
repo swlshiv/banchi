@@ -272,9 +272,15 @@
 .send-line > * { grid-area: 1 / 1; min-width: 0; }
 .send-line > [data-off] { visibility: hidden; }
 .send-orders { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: var(--bn-2); }
-/* THE SENTENCE KEEPS THE FIRST ROW IN EVERY STATE: the rows pack at the top, and it is one press
-   tall, so a press that shares its row does not move it. */
-.send-orders.send-moves > span:first-child { display: flex; align-items: center; min-height: var(--bn-control-h-sm); }
+/* THE SENTENCE STARTS AT ONE HEIGHT, on one line or more: the space above it is what centers one line
+   in one press height, at any length, and one line is one press tall, so a press beside it does not move it.
+   The space below is what is left of the held words' row gap, and the shown rows take no gap of their own,
+   so a wrapped sentence with a row under it stays inside the held box. */
+.send-orders.send-moves { row-gap: 0; }
+.send-orders.send-moves > span:first-child {
+  min-height: var(--bn-control-h-sm);
+  padding-block: calc((var(--bn-control-h-sm) - 1lh) / 2) calc(var(--bn-2) - (var(--bn-control-h-sm) - 1lh) / 2);
+}
 /* A failed fetch's disclosure takes its own width, so it goes to the next row only under a long sentence. */
 .send-orders .bn-notice-said { flex: none; }
 /* The open orders list floats over the worklist (`.send-moves`), one row per order. */
