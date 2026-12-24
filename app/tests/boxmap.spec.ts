@@ -507,6 +507,41 @@ test('the whole box queues as a merge, and New box queues a split', async ({ pag
   expect(sent[0]?.body).toMatchObject({ moves: [{ kind: 'section', first: 2, last: 3, new_box: true }] })
 })
 
+/* A split section sits in a box the server has not made yet. The route answers 404 `box_not_found` to a
+   move out of it, so the draft must never send one: the lift is not offered, or it confirms. */
+test('a section split into a new box and lifted again never leaves a draft that cannot be confirmed', async ({ page }) => {
+  const sent = await openShelf(page)
+  await page.route(/\/boxes\/sections\/move-batch$/, async (route) => {
+    const body = route.request().postDataJSON() as { moves: { box: number }[] }
+    if (!body.moves.some((move) => move.box < 0)) return route.fallback()
+    sent.push({ path: new URL(route.request().url()).pathname, body })
+    await route.fulfill({
+      status: 404,
+      json: { error: { code: 'box_not_found', message: 'That box does not exist.' } },
+    })
+  })
+  await page.getByRole('button', { name: 'Layout' }).click()
+  await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+  await page.getByRole('button', { name: 'New box' }).click()
+  await page.getByRole('button', { name: /Put Uncommons into a new box/ }).click()
+  await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
+
+  const again = page.getByRole('button', { name: /Move section Uncommons of New box/ })
+  if ((await again.count()) > 0) {
+    await again.click()
+    const destination = page.getByRole('button', { name: 'Mixed Singles', exact: true })
+    if ((await destination.count()) > 0) {
+      await destination.click()
+      await page.getByRole('button', { name: /^Put Uncommons/ }).first().click()
+    }
+  }
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect.poll(() => sent.length).toBeGreaterThan(0)
+  const moves = (sent[0]?.body as { moves: { box: number }[] }).moves
+  expect(moves.filter((move) => move.box < 0), 'a move out of a box the server has never heard of').toEqual([])
+  await expect(page.getByText('That layout did not save.')).toHaveCount(0)
+})
+
 test('every press on the map is 40px or more', async ({ page }) => {
   await openShelf(page)
   await page.getByRole('button', { name: 'Layout' }).click()
