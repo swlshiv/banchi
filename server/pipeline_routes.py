@@ -8347,12 +8347,11 @@ def _refresh_worker(history: Optional[str]) -> None:
         files.mark_activity()  # a running refresh is a change: the supervisor holds a restart over it
 
     state = "failed"
-    skipped = False
+    skip: Optional[dict] = None
     try:
         answer = do_prices_refresh(progress, history=history)
-        skipped = bool(answer.get("running"))
         if answer.get("running"):
-            pricerefresh.note_skip(SKIPPED_SENTENCE, busy=True)
+            skip = pricerefresh.note_skip(SKIPPED_SENTENCE, busy=True)
         state = "failed" if answer.get("running") or not answer["ok"] else "done"
     except Exception as caught:  # noqa: BLE001 - named in the note, never silent
         files.log_cause("prices refresh", caught)
@@ -8366,7 +8365,7 @@ def _refresh_worker(history: Optional[str]) -> None:
     finally:
         with _REFRESH_LOCK:
             # ONLY A "Refresh now" THAT RAN ARMS THE DOUBLE-PRESS GUARD; the Live tab's press is its own, and a skip fetched nothing.
-            _REFRESH.update(state=state, step=None, **({"finished_at": time.time()} if history is not None and not skipped else {}))
+            _REFRESH.update(state=state, step=None, skip=skip, **({"finished_at": time.time()} if history is not None and skip is None else {}))
 
 
 def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> Tuple[HTTPStatus, dict]:
@@ -8386,16 +8385,19 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
                 "refresh_too_soon",
                 "Prices were refreshed a moment ago. Wait a few minutes before pressing again.",
             )
-        _REFRESH.update(state="running", step="listings", done=0, total=0)
+        _REFRESH.update(state="running", step="listings", done=0, total=0, skip=None)
     threading.Thread(target=_refresh_worker, args=(history,), name="prices-refresh", daemon=True).start()
     return HTTPStatus.ACCEPTED, {"state": "running", "started": True}
 
 
 def do_prices_refresh_state() -> dict:
-    """`GET /pipeline/prices/refresh` — `{state, step, done, total, note}`. A local read."""
+    """`GET /pipeline/prices/refresh` — `{state, step, done, total, note, skipped?}`. A local read.
+    `skipped` is there where this server's last press was turned away. The note carries a skip too, but
+    the lock holder drops that copy as its run ends, which may be before the press has read it."""
     with _REFRESH_LOCK:
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
-    return {**state, "note": pricerefresh.read_status()}
+        skip = _REFRESH.get("skip")
+    return {**state, "note": pricerefresh.read_status(), **({"skipped": skip} if skip else {})}
 
 
 def _export_words(moment) -> str:

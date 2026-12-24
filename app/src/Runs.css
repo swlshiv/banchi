@@ -99,6 +99,15 @@
   transition: color var(--bn-t-fast) var(--bn-ease);
 }
 .runslog-toggle:hover { color: var(--bn-ink); }
+/* The head's line for a copy that failed. In a narrow head it wraps inside the head's own height, and the log's
+   label gives up the width. */
+.runslog-failed {
+  flex: 0 1 auto;
+  min-width: 20ch;
+  font-size: var(--bn-fs-2xs);
+  line-height: 1.2;
+  color: var(--bn-warn);
+}
 /* THE THUMB LIFT LIVES HERE BECAUSE IT HAS TO WIN. A `@media` block does not raise specificity,
    so a phone height written before the 28px above at the same specificity loses to it — and one
    was, at the top of this file, from the day it was written. Every `LogWell` in the product drew a

@@ -18,6 +18,7 @@ import {
   describeFailure,
   applyMarkdown,
   fetchLiveExport,
+  LIVE_READ_CODES,
   getMarkdownTable,
   getMarkdowns,
   getOrders,
@@ -3762,7 +3763,17 @@ export function Pricing() {
           }
         />
       ) : (
-        <Retry compact title="Banchi could not read what is live." code={liveFailure.code} detail={liveFailure.message} busy={liveBusy} onRetry={() => setLiveSettings(true)} />
+        /* A sentence no server wrote is read in the open, with no "What the server said" around it. */
+        <Retry
+          compact
+          title="Banchi could not read what is live."
+          code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
+          detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
+          busy={liveBusy}
+          onRetry={() => setLiveSettings(true)}
+        >
+          {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
+        </Retry>
       )}
     </>
   )
@@ -5022,7 +5033,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />)}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} />)}
     </Sheet>
   )
 }

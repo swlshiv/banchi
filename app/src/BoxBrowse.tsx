@@ -1002,8 +1002,11 @@ export function BoxBrowse({
         if (live) setValueByBox(new Map(aggregates.boxes.map((box) => [box.box, Number(box.total)])))
       })
       .catch((err: unknown) => {
-        /* The rail keeps box order below, under a sort that says Value: say so. */
-        if (live) toast(refusalToast(err, 'The boxes were not sorted by value.'))
+        if (!live) return
+        /* BACK TO THE ORDER THE RAIL CAN DRAW, so the control names it, no box says it has no reading, and
+           picking Value again asks again. */
+        setSort({ key: 'recent', dir: 'desc' })
+        toast(refusalToast(err, 'The boxes were not sorted by value.'))
       })
     return () => {
       live = false

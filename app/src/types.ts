@@ -5006,6 +5006,8 @@ export type PricesRefreshState = {
   done: number
   total: number
   note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string; busy?: boolean }; steps?: Record<string, RefreshStep | undefined> } | null
+  /** Set where the server's last press was turned away: the note's own copy may be dropped by then. */
+  skipped?: { at: number; message: string }
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and

@@ -493,6 +493,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     try {
       showRuns(await getRuns())
     } catch (err) {
+      announced.current = true
       setListDown(describeFailure(err))
       setLoaded(true)
     }
@@ -563,16 +564,35 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   useEffect(() => {
     if (openRun === null) setDetail(null)
   }, [openRun, setDetail])
+  /* The run that is open, and how many of its reads have answered: a failure that waited on the list's
+     read is dropped once either has moved. */
+  const openNow = useRef(openRun)
+  openNow.current = openRun
+  const runAnswers = useRef(0)
   usePoll<RunDetail>({
     enabled: openRun !== null,
     restartKey: openRun,
     fn: () => getRun(openRun as string),
     onData: (next) => {
+      runAnswers.current += 1
       setDetail(next)
       setRunDown(null)
       if (!next.live) void loadRuns()
     },
-    onError: (err) => setRunDown(describeFailure(err)),
+    onError: (err) => {
+      const said = describeFailure(err)
+      if (announced.current) {
+        setRunDown(said)
+        return
+      }
+      /* ONE OUTAGE IS SAID IN ONE PLACE FROM ITS FIRST PAINT. The list is asked before the run's banner is
+         drawn, so an outage that takes both never draws here and then moves to the list's column. */
+      const asked = openRun
+      const answered = runAnswers.current
+      void loadRuns().then(() => {
+        if (openNow.current === asked && runAnswers.current === answered) setRunDown(said)
+      })
+    },
     isLive: (next) => next.live,
     stopWhenNotLive: true,
     liveMs: POLL_MS,

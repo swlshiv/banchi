@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon, IconButton } from './kit'
-import { toast } from './kit/toast'
 import './Runs.css'
 
 /* A COMMAND'S STDOUT, VERBATIM, in a well: a mono log that follows its tail, counts its
@@ -26,6 +25,8 @@ export function LogWell({
   const box = useRef<HTMLPreElement | null>(null)
   const [open, setOpen] = useState(defaultOpen)
   const [copied, setCopied] = useState(false)
+  /* The log a failed copy was pressed on, by its label, so the words do not stand over another report. */
+  const [failedOn, setFailedOn] = useState<string | null>(null)
 
   useEffect(() => {
     if (box.current !== null) box.current.scrollTop = fromTop ? 0 : box.current.scrollHeight
@@ -35,13 +36,14 @@ export function LogWell({
   const lines = text.replace(/\n$/, '').split('\n').length
 
   const copy = async () => {
+    setFailedOn(null)
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     } catch {
-      /* A plain-http address has no clipboard and a browser may refuse it. A toast draws over a sheet. */
-      toast({ kind: 'refusal', title: 'The text was not copied.', body: 'Select the text in the log and copy it by hand.' })
+      /* A plain-http address has no clipboard and a browser may refuse it. */
+      setFailedOn(label)
     }
   }
 
@@ -55,6 +57,12 @@ export function LogWell({
             {lines} line{lines === 1 ? '' : 's'}
           </span>
         </button>
+        {/* IN THE HEAD, BESIDE THE PRESS: it covers no control, and the head keeps its height. */}
+        {failedOn === label ? (
+          <span className="runslog-failed" role="alert">
+            Not copied. Select the text by hand.
+          </span>
+        ) : null}
         <IconButton size="sm" icon={copied ? 'check' : 'copy'} label="Copy" name={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} />
         <span className="bn-sr" role="status">
           {copied ? 'Copied' : ''}

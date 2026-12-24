@@ -851,6 +851,7 @@ function SwitchRow({
   title: string
   onToggle: () => void
 }) {
+  const unread = on === null && down
   return (
     <button
       type="button"
@@ -858,18 +859,19 @@ function SwitchRow({
       role="switch"
       aria-checked={on === true}
       disabled={(on === null && !down) || busy}
-      title={on === null && down ? 'Could not read the switch. Press to try again.' : title}
+      title={unread ? 'Could not read the switch. Press to try again.' : title}
       onClick={onToggle}
     >
       <span aria-hidden="true" />
       <Icon name={icon} size={15} className="capture-row-icon" />
       <span className="capture-lab">{label}</span>
-      <span className="capture-right">
+      <span className={unread ? 'capture-right is-unread' : 'capture-right'}>
         <span className={on === true ? 'capture-val is-armed' : 'capture-val'}>
           {on === null ? (down ? 'Unavailable' : '\u00a0') : on ? 'On' : 'Off'}
         </span>
       </span>
-      <span aria-hidden="true" className="capture-track" />
+      {/* A switch nothing has read has no position to draw, and the word takes its column. */}
+      {unread ? null : <span aria-hidden="true" className="capture-track" />}
     </button>
   )
 }
@@ -1440,7 +1442,7 @@ export function CaptureScreen() {
           .then((answer) => answer.on)
           .catch(() => null)
         setSweepOn(held)
-        const shows = held === null ? 'The switch shows it again once the store answers.' : 'The switch shows what the store holds now.'
+        const shows = held === null ? 'The switch shows what the store holds once the store answers.' : 'The switch shows what the store holds now.'
         toast(noAnswerToast(err, () => unconfirmedWrite('Background Match change', shows)))
       })
       .finally(() => setSweepBusy(false))

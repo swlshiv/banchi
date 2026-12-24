@@ -3166,24 +3166,45 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
        never this device's clock), or the press joined a run already under way (`started: false`). */
     const ours = (at: number | undefined, was: number | undefined): boolean =>
       at !== undefined && (started.started === false || (before !== null && at !== was))
+    const listings = now.note?.steps?.['listings']
+    const listingsWas = before?.note?.steps?.['listings']?.at
+    const noted = now.note?.skipped
+    const skipped =
+      now.skipped !== undefined ||
+      (now.state !== 'done' && noted !== undefined && ours(noted.at, before?.note?.skipped?.at))
+    /* A death is this run's where its stamp moved during the wait, a joined run's too: it was still running
+       at the read above. */
+    const died = now.note?.steps?.['refresh']
+    const death =
+      now.state !== 'done' && before !== null && died !== undefined && died.at !== before.note?.steps?.['refresh']?.at
+        ? died.message
+        : undefined
+    /* A JOINED RUN MAY END WITH NO READ OF ITS OWN: turned away, or dead before the listings step. The note
+       then still holds an earlier run's file, told by a listings time that did not move during the wait. */
+    const unread =
+      started.started === false && (skipped || death !== undefined) && (before === null || listings?.at === listingsWas)
     /* The listings step answers first, and for itself: neither a later step that failed nor a skip note another
        job left while this run worked drops the file it saved. A run that failed never hands back an earlier run's file. */
-    const listings = now.note?.steps?.['listings']
-    if (listings !== undefined && (now.state === 'done' || ours(listings.at, before?.note?.steps?.['listings']?.at))) {
+    if (!unread && listings !== undefined && (now.state === 'done' || ours(listings.at, listingsWas))) {
       if (listings.ok && listings.fetched !== undefined) return { ok: true, fetched: listings.fetched } as LiveExportFetched
       throw liveReadFailure(listings.code, listings.message)
     }
-    const skipped = now.note?.skipped
-    if (now.state !== 'done' && skipped !== undefined && ours(skipped.at, before?.note?.skipped?.at)) {
-      throw liveReadFailure('refresh_skipped', skipped.message)
-    }
     /* The run ended before it read the listings. */
-    const died = now.note?.steps?.['refresh']
-    const why = died !== undefined && ours(died.at, before?.note?.steps?.['refresh']?.at) ? died.message : undefined
-    throw liveReadFailure(undefined, why === undefined ? undefined : `The live listings were not read. ${why}`)
+    if (death !== undefined) throw liveReadFailure(undefined, `The live listings were not read. ${death}`)
+    if (skipped) {
+      throw liveReadFailure(
+        'refresh_skipped',
+        'The live listings were not read because another refresh is running. Try again when it ends.',
+      )
+    }
+    throw liveReadFailure(undefined, undefined)
   }
   throw liveReadFailure('live_read_slow', 'The live listings are still being read. Try again in a minute.')
 }
+
+/** The codes the live read makes up. No server sent them, so a screen draws such a failure with no
+ *  "What the server said". */
+export const LIVE_READ_CODES: ReadonlySet<string> = new Set(['refresh_skipped', 'live_read_failed', 'live_read_slow'])
 
 /* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.
  * The status is 200: the refusal came inside an answer. Always a `ServerError`: `describeFailure` reads a
