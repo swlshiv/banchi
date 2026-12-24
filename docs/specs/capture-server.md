@@ -174,8 +174,10 @@ photo route serves every view).
 
 **A small picture loads a small file.** Both photo routes take `width=480` or `width=960`, and
 refuse any other value. The answer is a JPEG that shows that wide, scaled down and never up, of
-the photo or, with `crop=card`, of its crop. A scaling that fails answers the whole photo
-(`identify/images.py` `scaled_jpeg`).
+the photo or, with `crop=card`, of its crop. Two answers are stopgaps. A busy or failed finder
+answers the whole photo, scaled to the width. A scaling that fails answers the whole photo
+unscaled (`identify/images.py` `scaled_jpeg`). By card with `?v=`, a stopgap is cached for 15
+seconds (`server/capture_server.py` `_photo_by_card`).
 
 **`GET /inventory` and `PUT /inventory/<box>/<position>`.** `GET` returns the card map. `PUT`
 is per position and never a whole-document replace. A replace would rebuild every card from a
