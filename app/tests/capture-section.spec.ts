@@ -2749,6 +2749,7 @@ test('an S with no answer and a card behind it, in a section of twelve cards: th
   await page.keyboard.press('c')
   await release()
   await page.clock.runFor(10_000)
+  await afterPaint(page) // the question the pause brings is drawn by now
   await expect(page.getByText('Start a new section?'), 'the question covers the note about the S').toBeHidden()
   await expect(sectionNoteLine(page)).toBeVisible()
   await expect(sectionNoteLine(page)).toContainText('The store did not confirm the new section')
