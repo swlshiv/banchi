@@ -9215,6 +9215,7 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
             (0, 2, "Charizard", [], True),
             f"{label}: a resume lands the second answer over the first and sends nothing",
         )
+        checks.equal(runs.latest().manifest.get("joined"), True, f"{label}: the finished run is matched (control)")
 
 
 def _create_errors():
