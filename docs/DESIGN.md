@@ -361,7 +361,7 @@ theme button cycles it in that order. A palette rides on dark, so `data-theme="d
 `:root[data-theme='dark'][data-palette='...']` block that redefines the dark tokens, the palette
 slots above and some stage accents. `app/src/kit/index.tsx` holds `readTheme`/`applyTheme`; `app/src/App.tsx` follows the
 system until a choice is stored and remembers the choice (the theme id) in `localStorage` under
-`banchi.theme`. A stored value that names no theme is ignored. That key is device-local by nature, like the camera's `deviceId`. It is not inventory. The rule it must not break is that nothing about a card or the store lives in browser storage.
+`banchi.theme`. A stored value that names no theme is ignored. That key is device-local by nature, like the camera's `deviceId`. It is not inventory. The rule it must not break is that nothing about a card or the store lives in `localStorage`. The Fulfiller's sitting, which names cards, places and order numbers, is in `sessionStorage` (D27, session state is device-local).
 
 **Dark redefines the surfaces, the inks, the three lines, the brand, the semantics, the
 shadows and the button ground. It redefines nothing else.** Some component sheets set their own
@@ -992,7 +992,7 @@ Two things this does not cover. The requirement under the table rather than in i
 | Two-step pull | the sale control may occupy no part of the pull control's footprint, and begins below where it ended |
 | Jargon | copy passes a banned-word list: SKU, CSV, import, sync, batch, queue, staged |
 
-**Fulfillment (B23), built.** The count bar is sticky. It shows `N Left` beside the search, and it stays on screen. Each location card has a small round ordinal badge in place of the `Pick N` label. The `Pick` heading is removed. The count slot is never blank (R18). With no orders it reads `0 Left`. A failed load keeps the last count it showed. A load that never answered shows the same loading count the screen starts with. The bar and the search keep one box across the loading, no-order, failed and loaded states. The stale notice is a floating banner over the bottom of the screen (R19). It takes no room in the page, stays until it is dismissed or its cause clears, always shows `Try again` at 40px or more, and moves nothing. The count slot shows the last known count on a return, and a skeleton only when none is known. It reads `0 Left` when orders wait but none of their cards are on hand.
+**Fulfillment (B23), built.** The count bar is sticky. It shows `N Left` beside the search, and it stays on screen. Each location card has a small round ordinal badge in place of the `Pick N` label. The `Pick` heading is removed. The count slot is never blank (R18). With no orders it reads `0 Left`. A failed load keeps the last count it showed. A load still out shows the same loading count the screen starts with. A first orders read that failed, with no count known, reads `? Left`. The bar and the search keep one box across the loading, no-order, failed and loaded states. The stale notice is a floating banner over the bottom of the screen (R19). It takes no room in the page, is not drawn for a first orders read that failed (the list's own room says that, with Try Again), stays until it is dismissed or its cause clears, always shows `Try Again` at 40px or more, and moves nothing. The count slot shows the last known count on a return, and a skeleton only when none is known. It reads `0 Left` when orders wait but none of their cards are on hand.
 
 **The numbers in that table are the spec's own constants**. They are `BODY_FLOOR` 20, `PLACE_FLOOR`
 32, `PHOTO_FLOOR` 320, `TARGET_FLOOR` 44, `GAP_FLOOR` 12, `CONTRAST_FLOOR` 7,
@@ -1006,11 +1006,23 @@ failures were geometry rather than color.**
 - **The photograph's column is 408px above 768px (a whole 9/16 photo in a 63/88 frame paints 0.786 of it, so 320px on the short edge for either answer), NOT 300.** `app/src/Fulfillment.css` had it at
   `minmax(0, 300px)` above 768px, chosen so the text column would end near the photograph's
   foot. It bought that tidiness by painting the one thing he checks before pulling 20px under the floor. That floor is in the table above. The tidiness is not a trade this view is allowed to make.
-- **The action block reserves 152px — 64 + 24 + 64 — from the start, and grows downward.**
-  It holds one 64px control before the pull and two after it, the acknowledgement and the
-  sale, `--bn-6` apart. Left to size itself, it grew by 88px on the press. The grid re-laid out around the taller block, and the whole block travelled UP the page. Measured at 768px and above, `Pull` at {624, 920, 356x64} and `Mark it sold` at {624, 926, 356x64} were six pixels apart. They had identical heights. So the second control landed on the first one's rectangle. A finger that pressed twice SOLD THE CARD. Pressing twice is the ordinary response to a button that did not seem to react. Anchoring alone does not fix it, because the movement
-  came from the block changing size. Reserving both steps means that the block is the same size before and after. Nothing reflows. The sale can only ever appear below the acknowledgement. `align-self: start` is the other half — the wide-screen rule sets the
-  block's row and must never set `end`. This is the displacement guard the two-step exists to be, defeated by geometry rather than by logic. The table's "Two-step pull" row is what now catches it.
+- **The action is one cell, with room kept from the first paint.** `Pull`, the acknowledgement with the sale,
+  the words that stand in the sale's place while the orders are not read, and a refusal all stand in it
+  (`app/src/Fulfillment.css`, `.ff-stack`). The room kept is for the waiting faces and for the two final refusals.
+  A refusal that says to press again, and the order line of a card opened before the orders were read, make the
+  cell taller, downward. Left to size itself, the block grew on the press. The grid re-laid out around
+  the taller block, and the whole block travelled UP the page. Measured at 768px and above, `Pull` at {624, 920, 356x64}
+  and `Mark it sold` at {624, 926, 356x64} were six pixels apart. So the second control landed on the first one's
+  rectangle. A finger that pressed twice SOLD THE CARD. A cell that grows only downward means that the sale can only
+  appear below the acknowledgement, and `Try Again` below the sale's place. `align-self: start` is the other
+  half: the wide-screen rule sets the block's row and must never set `end`. The table's "Two-step pull" row catches it.
+- **A sale waits for the orders.** While the orders are unread, or the last read failed and no known order asks for the
+  card, a sentence and `Try Again` stand where `Mark it sold` would be. A card with a known order sells through it.
+  An Undo of an order's sale makes the orders unread until the next read lands.
+- **A failed sale is said where he is.** Its words stand on the copy's cell and name a control that is there. When no
+  cell on screen draws them, or he cannot see them there when the answer lands (off screen, or under the receipt or a
+  notice), the receipt says them and names the card. A copy refused for good keeps its card's place on the list. A
+  sale refused because the list changed puts the copy back to `Pull`.
 
 Default view on the Fulfiller's device. Sorted in box-walk order. Photo-confirm before each
 pull. One-tap mark-sold.

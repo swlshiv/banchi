@@ -3883,24 +3883,22 @@ def do_inventory_recent(limit: int) -> dict:
     handful of candidates that survive the filter below, rather than inventing a smaller
     shape for one screen.
 
-    OVER-FETCHES 3x (OR AT LEAST 12 OVER) `limit`, because a captured-but-unidentified or
-    photo-less card is skipped by the screen — `deckFromCards`'s own filter, re-stated here
-    so a stale, unidentified capture never displaces a real card from the hero. `cid`/`name`/
-    `photo` absence is exactly what `Inventory.newest_captured`'s docstring names as the
-    reason to over-fetch.
+    READS NEWEST FIRST UNTIL `limit` CARDS PASS, however many captures wait for their read in
+    front of them. A departed, unidentified or photo-less card is skipped by the screen,
+    `deckFromCards`'s own filter, re-stated here so it never displaces a real card from the
+    hero. State and name are columns, so only an on-hand, named card is loaded.
     """
     snapshot = Store().read()
     inventory = snapshot.inventory
-    candidates = inventory.newest_captured(max(limit * 3, limit + 12))
     places = _Places(inventory)
     cards: dict = {}
-    for key, _box, _index, _cid in candidates:
+    for key, state, name in inventory.newest_captured():
         if len(cards) >= limit:
             break
-        card = inventory.cards.get(key)
-        if card is None or card.state in master.TERMINAL_STATES:
+        if state in master.TERMINAL_STATES or not name:
             continue
-        if not card.name or card.photo is None:
+        card = inventory.cards.get(key)
+        if card is None or card.photo is None:
             continue
         cards[key] = _decorate_card(asdict(card), places)  # no listing facts: read budget
     return {"cards": cards}
