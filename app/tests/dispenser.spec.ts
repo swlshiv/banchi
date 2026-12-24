@@ -709,6 +709,45 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
 })
 
+/* ---- an S that got no answer, and the card the dispenser brings after it ---- */
+for (const answer of ['lost', 'given'] as const) {
+  test(`the card dealt after an S whose answer is ${answer} ${answer === 'lost' ? 'waits, or is named with its section' : 'goes into the new section'}`, async ({ page }) => {
+    await ready(page, true)
+    await page.route(/\/boxes\/5\/sections/, (route) =>
+      answer === 'lost'
+        ? route.abort('connectionreset')
+        : route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
+    )
+    const wire = await slowCapture(page, 100)
+    const start = control(page, 'Start dispenser')
+    await expect(start).toBeEnabled({ timeout: 5_000 })
+    await start.click()
+    await cardLanded(page, 1)
+    await sceneTo(page, CARD)
+    await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+    await page.keyboard.press('s')
+    await expect(page.locator('.capture-section-note')).toContainText(answer === 'lost' ? 'did not confirm' : 'from card 2')
+    await cardLanded(page, 2)
+    await sceneTo(page, CARD - 40)
+    if (answer === 'given') {
+      await expect.poll(wire.answered, { timeout: 8_000 }).toBe(2)
+      expect(wire.sections()[1]).toBe('2')
+      return
+    }
+    const words = () =>
+      page.locator('.capture-section-note, .capture-stage-warn').allTextContents().then((all) => all.join(' '))
+    // The fire has its end: the card was answered for, or the screen says it was not saved.
+    await expect
+      .poll(async () => wire.answered() === 2 || /passed|not (saved|photographed|recorded)/i.test(await words()), { timeout: 8_000 })
+      .toBe(true)
+    await expect
+      .poll(async () => wire.posts() === 1 || /Section 1\b/.test(await words()), {
+        message: 'the card was saved behind the S, and the words speak only of the S',
+      })
+      .toBe(true)
+  })
+}
+
 /* ---- S between two cards: only a card pressed before it can stop it ---- */
 /** Card 1's save is held, S is pressed behind it, and card 2 lands while S waits. */
 async function sectionBetweenCards(page: Page, wire: Awaited<ReturnType<typeof slowCapture>>, beforeCard2?: () => Promise<void>) {
