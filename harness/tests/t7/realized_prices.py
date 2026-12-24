@@ -122,3 +122,5 @@ def check_realized_prices(checks: Checks) -> None:
 
 
 CHECKS = (check_realized_prices,)
+
+# A line of the throwaway proof: this file is edited, so the draft run runs it.

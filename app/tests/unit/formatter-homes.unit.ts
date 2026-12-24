@@ -229,3 +229,5 @@ test('no screen builds its own day key from getFullYear/getMonth/getDate', () =>
 test('BoxBrowse keeps no days/hours phrase of its own', () => {
   expect(src('BoxBrowse.tsx')).not.toMatch(/\/\s*86_?400_?000|\/\s*3_?600_?000/)
 })
+
+// A line of the throwaway proof: this file is edited, so the draft run runs it.
