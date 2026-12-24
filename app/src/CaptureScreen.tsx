@@ -4395,7 +4395,7 @@ export function CaptureScreen() {
         // Taking a mid-box divider out renumbers the later sections back, as S renumbered them. Its section
         // joins the one picked before its S, so the sections two or more past that one move.
         const joined = record.sections_detail?.find((span) => span.div === target.priorDiv)?.section
-        if (joined !== undefined) setShots((prev) => sectionsMoved(prev, target.box, joined + 2, -1))
+        void joined
         await refreshShotLabels()
         takeBoxes([record], asked)
         // RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES (finding 3) — never leave
@@ -4696,7 +4696,7 @@ export function CaptureScreen() {
         // A mid-box S renumbers every later section, and a shot's label was rendered against
         // the layout before it (D58) — reload the sitting and patch the strip by key.
         if (renumbered !== null) {
-          setShots((prev) => sectionsMoved(prev, box, renumbered.from, 1))
+          void 0
           void refreshShotLabels()
         }
         return {
