@@ -3466,6 +3466,36 @@ def check_send_snapshot_shared_sku(checks: Checks) -> None:
             "and the two sold copies are named once across the two sends",
         )
 
+    # A SHIPPED ORDER WITH NO PULL STAYS NAMED WHILE A NEWER SEND OF THE CARD IS IN ITS WAIT, when the
+    # card cannot be judged, and after that send's check.
+    with _case(checks, "shipped orders: a newer send in its wait"), send_portal() as portal, synced_home():
+        first = _press_and_age(
+            checks, portal, [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)], {ARTICUNO_SKU: 0}
+        )
+        send_routes.do_live_check({})
+        _open_order(ARTICUNO_SKU, 1, "O-WAITING", _from_press(first, 1), "Shipped - In Transit")
+
+        def named() -> tuple:
+            sends = send_routes.do_sends()["sends"]
+            return (
+                sum(row.get("sold_unpulled") or 0 for row in sends),
+                [order["key"] for row in sends for order in row.get("sold_unpulled_orders") or ()],
+            )
+
+        wanted = (1, [order_store.order_key("TCGplayer", "O-WAITING")])
+        checks.equal(named(), wanted, "PRECONDITION: the checked send names the shipped copy")
+        run_dir, _ = seam_run(checks, [(4, 1, "Articuno", "161", None)])
+        second = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]["stamp"]
+        checks.equal(
+            (_banner_send(second)["state"], _banner_send(second)["copies"]),
+            ("waiting", 1),
+            "PRECONDITION: the second send of the card is in its wait",
+        )
+        checks.equal(named(), wanted, "INSIDE THE WAIT of a newer send the shipped copy and its order stay named, once")
+        _age_receipt(second)
+        send_routes.do_live_check({})
+        checks.equal(named(), wanted, "AFTER ITS CHECK the shipped copy and its order are named, once")
+
 
 def check_send_snapshot_order_sync_older(checks: Checks) -> None:
     """Snapshot case 6: the order sync is older than the live reading, so the check holds.
@@ -9893,7 +9923,7 @@ def check_send_live_check_keeps_a_sale_made_meanwhile(checks: Checks) -> None:
 
 
 def _sends_read_cost(checks: Checks, names: int) -> Tuple[int, int, int]:
-    """(order lines looked up, newest-sync reads, copies offered back) by ONE `do_sends` over
+    """(order lines looked up, last-sync reads, copies offered back) by ONE `do_sends` over
     three open orders, with `names` card names sent and none live."""
     with send_portal() as portal, synced_home():
         for number in ("O-1", "O-2"):
@@ -9906,18 +9936,18 @@ def _sends_read_cost(checks: Checks, names: int) -> Tuple[int, int, int]:
         send_routes.do_live_check({})
         lines: list = []
         syncs: list = []
-        real_line, real_sync = order_store.OrderRecord.line_for, order_store.Ledger.latest_ingest
+        real_line, real_sync = order_store.OrderRecord.line_for, order_store.Ledger.last_sync
 
         def line_for(self, sku):
             lines.append(1)
             return real_line(self, sku)
 
-        def latest_ingest(self):
+        def last_sync(self):
             syncs.append(1)
             return real_sync(self)
 
         with mock.patch.object(order_store.OrderRecord, "line_for", line_for), \
-                mock.patch.object(order_store.Ledger, "latest_ingest", latest_ingest):
+                mock.patch.object(order_store.Ledger, "last_sync", last_sync):
             answer = send_routes.do_sends()
         offered = next(row for row in answer["sends"] if row["stamp"] == stamp)["takeable"]
         return len(lines), len(syncs), offered
@@ -9935,7 +9965,7 @@ def check_send_sends_read_reads_orders_once(checks: Checks) -> None:
             one_lines,
             "A SECOND CARD NAME WALKS NO ORDER AGAIN: the order lines looked up do not grow with the names sent",
         )
-        checks.ok(two_syncs <= 1, "THE NEWEST SYNC IS READ ONCE per request", f"read {two_syncs} times")
+        checks.equal(two_syncs, 1, "THE LAST SYNC IS READ ONCE per request")
         checks.equal(
             (one_offered, two_offered),
             (2, 4),
