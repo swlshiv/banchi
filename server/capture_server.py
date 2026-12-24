@@ -349,6 +349,7 @@ from pipeline import orders as order_engine  # noqa: E402
 from pipeline import routing  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import walkplan  # noqa: E402
+from cli import cmd_prices  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
 from cli import runs as cli_runs  # noqa: E402
 from server import match  # noqa: E402
@@ -8836,6 +8837,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
 
     key = master.position_key(box, index)
 
+    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         # EVERY REFUSAL LIVES IN `_answer_target`, which is this route's validation moved
         # whole so the group route can run the identical checks — card before queue, one
@@ -9684,6 +9686,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
 
     key = master.position_key(box, index)
 
+    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         if card.state in master.TERMINAL_STATES:
@@ -9966,6 +9969,7 @@ def do_confirm_identity(box: int, index: int, payload: dict) -> dict:
     _reject_unknown(payload, CONFIRM_FIELDS)
     key = master.position_key(box, index)
 
+    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         if card.state in master.TERMINAL_STATES:
@@ -10330,6 +10334,7 @@ def do_review_group_answer(payload: dict) -> dict:
     """
     parsed = _require_group_answers(payload)
 
+    cmd_prices.start_new_store_prices_file()  # before the store write: see the helper
     with Store().write() as snapshot:
         # PHASE ONE — every position validated, nothing touched. `_answer_target` writes
         # nothing, so a group refused here leaves the block having made no edit for

@@ -71,18 +71,27 @@ def start_prices_file() -> None:
             corpus.Corpus().write()
 
 
+def start_new_store_prices_file() -> None:
+    """`start_prices_file` for a write that can give a store its first SKU outside a join or a
+    send: a card named on Review, or bound by the identity migration. It writes nothing over a
+    lost file, so that store stays refused. Call it before the `Store.write`, never inside one.
+    """
+    if lost_prices() is None:
+        start_prices_file()
+
+
 def _priced_before(store: Store) -> bool:
-    """A posted price, copies sent or staged, or a card a join matched.
+    """A posted price, copies sent or staged, or a card with a SKU.
 
     A listing alone is not one: reading what is live records TCGplayer's own listings, which a
-    new seller does before the first join. A card a person named is not one either: an answer
-    in Review binds a SKU before any join has run.
+    new seller does before the first join. A SKU counts however it was bound, so every write that
+    binds one in a new store starts the file first.
     """
     if store.postings_count():
         return True
     inventory = store.read().inventory
     return any(entry.pushed or entry.staged for entry in inventory.listings.values()) or any(
-        card.sku and card.bound_by == "join" for card in inventory.cards.values()
+        card.sku for card in inventory.cards.values()
     )
 
 

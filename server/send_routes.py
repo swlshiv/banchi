@@ -83,7 +83,7 @@ from typing import Any, Callable, Dict, Iterator, List, NamedTuple, NoReturn, Op
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cli import cmd_emit, cmd_reprice, resolve, runs  # noqa: E402
+from cli import cmd_emit, cmd_prices, cmd_reprice, resolve, runs  # noqa: E402
 from pipeline import corpus, decisions, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
 from server import tcg_session  # noqa: E402
@@ -3517,6 +3517,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "A take-off of this card is already on its way to TCGplayer. Nothing was sent again; "
             "the live check says when it landed.",
         )
+    pipeline_routes._refuse_lost_prices()  # the posting below would end that refusal's own question
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
@@ -3582,6 +3583,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
         # THE PRICE THIS FILE CARRIES IS A POSTING (D243), recorded once the file and receipt are
         # on disk and before the push, the gate `emit` keeps for a send. A failed store write
         # removes the file, so no file goes out without its posting.
+        cmd_prices.start_prices_file()  # before the store write: see the helper
         with Store().write() as writable:
             # AIMED AGAIN: the live read takes long enough for the position to come to hold another card.
             writable.inventory.aimed_card(box, index, card.cid)

@@ -39,7 +39,7 @@ Each command's `--help` says what it writes.
   `banchi prices adopt` migrates legacy run files. `join` and `emit` refuse over an unadopted one.
   They also refuse over a store that has priced before and has no `prices.json` (`cli/cmd_prices.py` `lost_prices`), and so
   do `reprice apply`, a send and the pricing screen's read, save, clear and restore. Priced before is a posted price, copies
-  sent or staged, or a card a join matched. Restore the file, or accept default settings with `banchi prices defaults --write`.
+  sent or staged, or a card with a SKU. Restore the file, or accept default settings with `banchi prices defaults --write`.
 - **The free reader sets itself up** (D301, stock photos are hotlinked, never mirrored). `match prepare` downloads the pinned model file
   and reads each stock photo once, and `serve` starts it whenever the store holds a card from an unread set (never with the runtime missing). Env `BANCHI_AUTO_SETUP=on`
   forces auto-start. Unset, it is refused when `CI` or `BANCHI_HARNESS` is set (`make harness` sets it) and in a linked worktree.
