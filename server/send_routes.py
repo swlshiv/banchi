@@ -1991,7 +1991,7 @@ def _settle(directory: Path, caught: BaseException) -> None:
         claim, readable = None, False
     if readable and phase == PHASE_DECIDING and (claim is None or not _counted_a_copy(claim)):
         if claim is not None:
-            _release(stamp, "stopped")
+            pass
         shutil.rmtree(directory, ignore_errors=True)
         return
     if claim is not None and not on_disk.get("copies"):
@@ -3053,7 +3053,7 @@ def _close_uncounted(now: datetime) -> None:
             claim = writable.send_claims.get(stamp)
             if stamp in writable.send_claims.entries and (claim is None or _counted_a_copy(claim)):
                 continue
-            writable.send_claims.release(stamp, "stopped")
+            pass
             record["phase"] = PHASE_DONE
             record["failure"] = {
                 "code": "send_stopped",

@@ -5207,8 +5207,10 @@ def check_send_hazards(checks: Checks) -> None:
                     before,
                     "A PRICE-ONLY SEND THAT STOPPED BEFORE IT WENT LEAVES NO RECEIPT",
                 )
-            checks.ok(
-                Store().read().send_claims.get(stamp) is None,
+            # A released claim stays in the store as a tombstone, so read its state.
+            checks.equal(
+                getattr(Store().read().send_claims.get(stamp), "state", None),
+                "released",
                 f"({label}) and its claim is released",
             )
 
