@@ -1777,7 +1777,7 @@ HANG_SHELL = f"_actions/swlshiv/claude-settings/{CLAUDE_SETTINGS_REF}/{HANG_NAME
 def _default_shell(text: str) -> Optional[Tuple[int, str]]:
     """The line and value of a workflow's `defaults.run.shell`, or None. A `bash` before `{0}` is
     left out of the value: it keeps `pipefail` and changes nothing else."""
-    return next(((line, re.sub(r" bash \{0\}$", " {0}", value))
+    return next(((line, value)
                  for line, path, key, value in _yaml_keys(text)
                  if key == "shell" and path == ("defaults", "run")), None)
 
