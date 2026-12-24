@@ -1132,10 +1132,6 @@ def _needed_games(
     )
 
 
-# The status `current_claims` gives a record whose card changed game after it was read.
-GAME_CHANGED = "game_changed"
-
-
 # The claims a join takes from the card as it stands.
 _JOIN_CLAIMS = ("metadata_finish", "set_hint", "rarity_claim")
 
@@ -1191,7 +1187,7 @@ def current_claims(payload: Dict[str, Any], inventory: master.Inventory, *, by_k
             now.update(
                 game=held.game,
                 identification=None,
-                status=GAME_CHANGED,
+                status=routing.GAME_CHANGED,
                 error="the game on this card was changed after it was read, so that answer is not used",
             )
         cards[key] = now
@@ -2644,14 +2640,20 @@ def _resolve(
             continue
 
         if not identification:
+            # A CARD THAT WAS READ AS ANOTHER GAME is not a failed read, and says so.
+            if record.get("status") == routing.GAME_CHANGED:
+                reason = routing.GAME_CHANGED
             # THE FREE READER SAW AN EMPTY SLOT and the paid read was never asked: a named
             # "no card" entry for the owner to look at, never retired and never identified.
-            slot_is_empty = (record.get("second_look") or {}).get("code") == UNREAD_EMPTY_SLOT
+            elif (record.get("second_look") or {}).get("code") == UNREAD_EMPTY_SLOT:
+                reason = routing.CARD_NOT_DETECTED
+            else:
+                reason = routing.IDENTIFICATION_FAILED
             failures.append(
                 PreJoinFailure(
                     key=key,
                     photo=record.get("photo"),
-                    reason=routing.CARD_NOT_DETECTED if slot_is_empty else routing.IDENTIFICATION_FAILED,
+                    reason=reason,
                     box=box,
                     index=index,
                     read={"status": record.get("status"), "error": record.get("error")},

@@ -177,12 +177,15 @@ already exists keeps its claims, and a claim corrected during the read is the on
 joins with. A join reads each card's finish, set hint and rarity as the card holds them then
 (`cli/resolve.py` `current_claims`). A claim the card never held keeps the run's record. A claim a person
 emptied stays empty. A card whose game was changed to another one after its read is not joined: it goes
-to the review queue.
+to the review queue as `game_changed`.
 
 A correction of one of those claims or of the game that disagrees with the SKU's own game, set, rarity or
-finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). The card waits in Review,
-and a send of its run is refused until a join or a person settles it. A SKU a person chose stays. The SKU of
-a copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
+finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). The card waits in Review
+as `claim_changed`. A join or a send of its run matches the new claim. A match gives the card that listing and
+closes the question, and a person's answer closes it too. Where no listing matches, a send of that run alone
+is refused and names the card until a join queues the card's own question. A send of several runs is not
+refused for it: it leaves the card out, and the card stays in Review. A SKU a person chose stays. The SKU of a
+copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
 corrected records the game each card was sent as, so the card goes to Review. A run with no card record takes
 an answer only onto a photograph whose digest it saved.
 

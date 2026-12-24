@@ -121,8 +121,13 @@ CLEARED_ANSWER_UNREADABLE = "cleared_answer_unreadable"
 
 # A claim or game correction that disagrees with the listing a join bound takes the listing off
 # (`server/capture_server.py` `_unbind_join_match`), which opens this so the card stands on a list.
-# The next join, or a person's answer, settles it. Until then a send of its run is refused.
+# A join or a send that matches the new claim closes it, and so does a person's answer.
 CLAIM_CHANGED = "claim_changed"
+
+# A card whose game was changed after it was read, so that answer is not used
+# (`cli/resolve.py` `current_claims`). It is also the status of that record. Same shape as
+# `FREE_READER_DISAGREES`: in `ROUTING_REASONS` as a destination this module owns.
+GAME_CHANGED = "game_changed"
 
 # ROUTING'S OWN REVIEW REASONS, PUBLISHED AS A SET. The ladder's six live in
 # `pipeline/variant.py:LADDER_REASONS`; together the two tuples are the whole vocabulary, and
@@ -148,6 +153,7 @@ ROUTING_REASONS = (
     SECOND_LOOK_UNSURE,
     CLEARED_ANSWER_UNREADABLE,
     CLAIM_CHANGED,
+    GAME_CHANGED,
 )
 
 # Hard failures: no usable answer at all, so no price can be reasoned about. Always main,

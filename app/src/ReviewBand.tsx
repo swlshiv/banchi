@@ -155,13 +155,14 @@ export function ReviewBand({
   const left = figures.paid
   /* THE PRESS NEVER SPENDS WITHOUT A NAMED COST. With no past rate, the figure is the free check's, at the
      paid model's own rates, over exactly the keys the press sends. */
-  const paidSig = (sweep?.paid_keys ?? []).join(',')
+  const paidSig = JSON.stringify(sweep?.paid_keys ?? [])
   const [quote, setQuote] = useState<{ sig: string; usd: number | null } | null>(null)
   const [asked, setAsked] = useState(0)
   useEffect(() => {
-    if (rate !== null || paidSig === '') return
+    const keys = JSON.parse(paidSig) as string[]
+    if (rate !== null || keys.length === 0) return
     let live = true
-    void preflightRun({ ...sendOfKeys(paidSig.split(',')), engine: 'haiku' })
+    void preflightRun({ ...sendOfKeys(keys), engine: 'haiku' })
       .then((answer) => live && setQuote({ sig: paidSig, usd: answer.total.estimate_usd }))
       .catch(() => live && setQuote({ sig: paidSig, usd: null }))
     return () => {
