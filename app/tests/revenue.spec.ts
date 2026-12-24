@@ -1253,19 +1253,26 @@ test('the shelf states two distinct counts: priced at the last reading, and neve
   await expect(shelf).not.toContainText(/\d+ unpriced/)
 })
 
-test('a partial first sweep is left off the line, said in words, and never drawn as a zero (defect 2)', async ({ page }) => {
+/* The newest reading of the line, on a clock of Sep 19: "the last N days" is true of today's only. */
+for (const c of [
+  { age: 'today', days: ['2026-09-17', '2026-09-18', '2026-09-19'], words: 'Daily, over the last 2 days' },
+  { age: 'five days old', days: ['2026-09-12', '2026-09-13', '2026-09-14'], words: 'Daily, 2 days ending Sep 14, 2026' },
+]) test(`a partial first sweep is left off the line, never drawn as a zero, and a newest reading of ${c.age} is said as such (defect 2)`, async ({ page }) => {
   await stub(page, generalOrders())
-  await stubShelf(page)
+  await stubShelf(page, {
+    totals: [
+      { start: c.days[0], value: '1.00', priced_names: 1, unpriced_names: 9, gap_before: false },
+      { start: c.days[1], value: '100.00', priced_names: 9, unpriced_names: 1, gap_before: false },
+      { start: c.days[2], value: '110.00', priced_names: 8, unpriced_names: 2, gap_before: false },
+    ],
+  })
   await open(page, '?period=all')
   const shelf = page.locator('.revenue-shelf')
   // Two full days draw one polyline of two points; the $1 day is not a point on it.
   const points = await page.locator('.revenue-spark polyline').getAttribute('points')
   expect(points?.trim().split(/\s+/)).toHaveLength(2)
   await expect(shelf).toContainText(/1 early reading left off because too few of your cards had prices\./)
-  // A relative span, no calendar date.
-  const span = shelf.locator('.revenue-shelf-note', { hasText: 'over the last' })
-  await expect(span).toContainText('Daily, over the last 2 days')
-  await expect(span).not.toContainText(/Aug|2026/)
+  await expect(shelf.locator('.revenue-shelf-note', { hasText: 'Daily' })).toHaveText(c.words)
 })
 
 test('the shelf range uses the page picker words (defect 3)', async ({ page }) => {
@@ -1697,7 +1704,7 @@ const CARDS: Wire[] = [
   wire(), wire(), wire({ rarity: 'Epic', sku: 'S2', price: 6 }), wire({ rarity: 'Common', sku: 'S3', price: 0.4 }),
   wire({ set: 'Spirit', rarity: 'Epic', sku: 'S4', price: 12 }), wire({ set: 'Spirit', box: 'Beta', sku: 'S5' }),
   wire({ state: 'Sold', soldWeek: '2026-09-14', soldRecent: 1 }), wire({ state: 'Sold', soldWeek: '2026-08-31', rarity: 'Epic', sku: 'S2', price: 6 }),
-  wire({ state: 'Not listed yet', sku: null, price: null, rarity: 'Rare or Epic' }),
+  wire({ state: 'Not matched yet', sku: null, price: null, rarity: 'Rare or Epic' }),
   wire({ game: 'pokemon', set: 'Scarlet', rarity: 'Uncommon', sku: 'P1', price: 0.8, box: 'Beta' }),
   wire({ game: 'pokemon', set: 'Scarlet', rarity: 'Rare', sku: 'P2', price: 22, box: 'Beta' }),
 ]

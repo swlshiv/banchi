@@ -1068,7 +1068,7 @@ function SalesView() {
               : `${holdings.width_days === 1 ? 'Daily' : `Every ${holdings.width_days} days`}, ${
                   /* "The last N days" is true only of a line that reaches the newest reading, taken
                      today. Any other line names the day it stops on. */
-                  drawnLast === undefined || (leftLate === 0 && drawnLast.start === localDay())
+                  drawnLast === undefined || leftLate === 0
                     ? `over the last ${drawnDays} days`
                     : `${drawnDays} days ending ${dayDate(drawnLast.start)}`
                 }`}

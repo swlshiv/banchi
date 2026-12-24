@@ -4013,7 +4013,6 @@ def do_inventory_copies(
         sku_row = snapshot.skus.entries.get(str(card.sku).strip())
         row["image_url"] = pipeline_routes.stock_image_url(
             images, card.game, card.set_name, card.number, display_number=row.get("number_display"),
-            product_name=None if sku_row is None else sku_row.product_name,
         )
         cards[key] = row
 
@@ -12389,7 +12388,6 @@ def _group_image(images, copies, sku_rows, sku: str) -> Optional[str]:
         _agreed(card.set_name for card in copies),
         _agreed(card.number for card in copies),
         _agreed(_number_display(card) for card in copies),
-        product_name=None if sku_row is None else sku_row.product_name,
     )
 
 

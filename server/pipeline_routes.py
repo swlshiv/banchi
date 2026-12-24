@@ -8604,8 +8604,6 @@ def do_price_facts(sku: str) -> dict:
         "through": strip.get("through"),
         "prices": prices,
         "market_now": current.get("market"),
-        "market_now_at": current.get("at"),
-        "market_now_source": current.get("source"),
         "shelf": None if row is None else {
             "on_hand": None if ledger is None else ledger.on_hand.get(sku, 0),
             "can_be_sent": None if ledger is None else ledger.unsent(sku, [run.name for run, _ in tables]),

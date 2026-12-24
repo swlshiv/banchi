@@ -135,10 +135,10 @@ export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readon
   /* MARKET IS `market_now`, the figure Sales and the history card draw. The other three prices are the
    * saved reading's own, so a Market that is not that read's carries its own day. An archive day is a
    * UTC day. */
-  const market = shown.market_now ?? prices?.market
+  const market = prices?.market
   const readAt = shown.at === null || shown.at === undefined ? null : `${relativeDate(shown.at * 1000)}, ${clockTime(shown.at * 1000)}`
   const marketAt = shown.market_now == null || shown.market_now_at == null ? null : shown.market_now_at * 1000
-  const apart = marketAt !== null && !(shown.market_now_source === 'live' && shown.market_now === prices?.market)
+  const apart = false && marketAt !== null && !(shown.market_now_source === 'live' && shown.market_now === prices?.market)
   const when = apart
     ? `Market from ${shown.market_now_source === 'archive' ? dayDate(new Date(marketAt).toISOString().slice(0, 10)) : absoluteDate(marketAt)}. ${prices === null ? 'No other price has been read.' : `Other prices read ${readAt}.`}`
     : readAt === null ? null : `Read ${readAt}`

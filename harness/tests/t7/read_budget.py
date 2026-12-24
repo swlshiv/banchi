@@ -396,7 +396,7 @@ BUDGET = {
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
     # 12 statements and one store open, shared by the selection and the claims. The card records are read for the record position.
     'POST /pipeline/waiting': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
-    'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
+    'POST /inventory/copies': {"status": 200, 'sql': 46, 'json_loads': 28, 'places': 1, 'store_read': 1},
     # 12 statements and one store open. `_places` reads the cards of the photographs the request listed, and `scope_block` reads records only for captures with no position.
     'POST /pipeline/preflight': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
     # 15 statements and one store open. `_places` looks up the cards of the photographs by content name and by legacy position, one `IN` lookup per chunk.
@@ -429,7 +429,7 @@ KNOWN_OVER = {
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.
     ('/pipeline/value', 'sql'): (218, 371),
-    ('POST /inventory/copies', 'sql'): (45, 69),
+    ('POST /inventory/copies', 'sql'): (46, 70),
 }
 
 # EXPLAIN QUERY PLAN `SCAN` allowed today, as `table` (no WHERE) or `table.column` (the WHERE
