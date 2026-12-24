@@ -1611,6 +1611,31 @@ export function CaptureScreen() {
      reads it, and only because judging a restore against a list that has not arrived would
      clear a good box on every slow fetch. */
   const [boxesSeen, setBoxesSeen] = useState(false)
+  /* The newest read a held pick waits on brought nothing back: the Section row says so and asks again. */
+  const [pickReadFailed, setPickReadFailed] = useState(false)
+
+  /* THE WHOLE BOX LIST, READ. A failed read keeps the rows on screen. `wanted` is false once the caller no longer
+     wants the answer. */
+  const readBoxes = useCallback(
+    async (wanted: () => boolean = () => true) => {
+      setPickReadFailed(false)
+      try {
+        const asked = nextAsk()
+        const answer = await getBoxes()
+        if (!wanted()) return
+        takeBoxes(answer.boxes, asked, true)
+        setBoxesSeen(true)
+        setBoxesFailed(false)
+      } catch {
+        // The field degrades to numbers. `boxesSeen` stays false on purpose — a restored box must
+        // never be judged against a list that did not arrive.
+        if (!wanted()) return
+        setBoxesFailed(true)
+        setPickReadFailed(true)
+      }
+    },
+    [nextAsk, takeBoxes],
+  )
 
   /* WHY THE RESTORED BOX WAS LET GO OF, if it was. Separate from `boxNote` on purpose: that
      one explains ONE REJECTED ENTRY and is cleared by every change of `openField`, including
@@ -2322,11 +2347,11 @@ export function CaptureScreen() {
     setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
   }, [box, pickAhead])
   /* The row on screen is older than the pick, so nothing is picked off its list: the box is read again, and
-   * the Section row says why. */
+   * the Section row says why. The read starts here, whichever field is open. */
   const readBeforePick = useCallback(() => {
-    setBoxesAsk((n) => n + 1)
+    void readBoxes()
     setSectionPickNote(UNREAD_PICK_NOTE)
-  }, [])
+  }, [readBoxes])
 
   /** A STORED PICK'S OWN VERDICT — fresh-and-known, expired, or gone — shared by the restore
    *  effect below and by `doCapture`'s live check (the Opus review's finding 5: "check
@@ -2506,6 +2531,9 @@ export function CaptureScreen() {
     pickedSection !== null && !pickedIsLast
       ? (sectionsDetail.find((span) => span.section === pickedSection.section + 1)?.section ?? null)
       : null
+
+  /* The row could not be read for a pick it lags: said on the row, with its own press to ask again. */
+  const boxUnread = aheadNow !== null && pickReadFailed
 
   /** A dropped pick's sentence, drawn as the Section row's second line while it is set. */
   const sectionWarn = sectionPickNote === null ? null : <span className="capture-refused">{sectionPickNote}</span>
@@ -2862,24 +2890,11 @@ export function CaptureScreen() {
   useEffect(() => {
     if (openField !== null && openField !== 'box') return
     let live = true
-    void (async () => {
-      try {
-        const asked = nextAsk()
-        const answer = await getBoxes()
-        if (!live) return
-        takeBoxes(answer.boxes, asked, true)
-        setBoxesSeen(true)
-        setBoxesFailed(false)
-      } catch {
-        // The field degrades to numbers. `boxesSeen` stays false on purpose — a restored box must
-        // never be judged against a list that did not arrive.
-        if (live) setBoxesFailed(true)
-      }
-    })()
+    void readBoxes(() => live)
     return () => {
       live = false
     }
-  }, [openField, boxesAsk, nextAsk, takeBoxes])
+  }, [openField, boxesAsk, readBoxes])
 
   /* A RESTORED BOX IS CHECKED AGAINST THE STORE, ONCE, AND FAILS SOFTLY
      (D142).
@@ -3905,6 +3920,7 @@ export function CaptureScreen() {
             }
           }
           const asked = nextAsk()
+          setPickReadFailed(false)
           void getBoxes()
             .then((answer) => {
               const fresh = answer.boxes.find((entry) => entry.box === card.box)
@@ -3912,7 +3928,7 @@ export function CaptureScreen() {
             })
             /* Unread, the row stays as it was, under its old token: the pick is drawn from what the answer said,
              * and an old key is refused by the server. A new token on old keys could name another section. */
-            .catch(() => {})
+            .catch(() => setPickReadFailed(true))
         } else {
           // THE TOKEN DID NOT MOVE — REFRESH THE PICK'S OWN CLOCK (finding 5): a capture into
           // it is the act that proves the sitting is still going, so it re-arms the 30-minute
@@ -5129,9 +5145,17 @@ export function CaptureScreen() {
                 ? 'Nothing after it was sent.'
                 : `Nothing after it was sent. ${stuckLine}`}
           </Notice>
-          <Button variant="primary" size="lg" onClick={() => void retrySaving()}>
-            Retry saving
-          </Button>
+          {/* A photo that cannot be sent is refused again by the same send, so the press offered is a fresh page.
+              A page on the wrong address is not mended by a reload. */}
+          {way === null ? (
+            <Button variant="primary" size="lg" onClick={() => void retrySaving()}>
+              Retry saving
+            </Button>
+          ) : way.open === undefined ? (
+            <Button variant="primary" size="lg" icon="refresh" onClick={() => window.location.reload()}>
+              Reload Page
+            </Button>
+          ) : null}
         </section>
   )
   /* A READ OF THE STRIP THAT FAILED, in one line with one press for both reads. */
@@ -5690,7 +5714,7 @@ export function CaptureScreen() {
             </div>
             <div className="bn-actions-stack">
               <Button
-                variant={camera.ready ? 'default' : 'primary'}
+                variant={camera.ready || way !== null ? 'default' : 'primary'}
                 size="lg"
                 icon="refresh"
                 className="capture-resume"
@@ -5699,7 +5723,7 @@ export function CaptureScreen() {
                 Reopen the camera
               </Button>
               <Button
-                variant={camera.ready ? 'primary' : 'default'}
+                variant={camera.ready && way === null ? 'primary' : 'default'}
                 size="lg"
                 icon="play"
                 className="capture-resume capture-resume-go"
@@ -5763,7 +5787,8 @@ export function CaptureScreen() {
               ) : null}
             </div>
             <Button
-              variant="primary"
+              // Resuming sends nothing and frees no press while a photo cannot be sent.
+              variant={way === null ? 'primary' : 'default'}
               size="lg"
               icon="play"
               className="capture-resume"
@@ -6434,7 +6459,7 @@ export function CaptureScreen() {
                 </span>
               ) : pickUndrawn ? (
                 // Drawn from what the pick itself holds: the list on screen cannot say which section it is.
-                <span className="capture-section-val">
+                <span className={boxUnread ? 'capture-section-val is-unread' : 'capture-section-val'}>
                   {aheadNow === null ? (
                     <strong>{STALE_PICK_NOTE.gone}</strong>
                   ) : (
@@ -6445,7 +6470,14 @@ export function CaptureScreen() {
                       {aheadNow.name === null ? null : <span className="capture-list-part">{aheadNow.name}</span>}
                     </strong>
                   )}
-                  {sectionWarn ?? <span>{aheadNow === null ? 'Choose a section' : `next card ${aheadNow.next ?? '?'}`}</span>}
+                  {boxUnread ? (
+                    <span>
+                      <span className="capture-list-part">{`next card ${aheadNow?.next ?? '?'}`}</span>
+                      <span className="capture-list-part capture-section-unread">Box not read yet</span>
+                    </span>
+                  ) : (
+                    (sectionWarn ?? <span>{aheadNow === null ? 'Choose a section' : `next card ${aheadNow.next ?? '?'}`}</span>)
+                  )}
                 </span>
               ) : pickedSection === null ? (
                 <span className="capture-section-val is-default">
@@ -6480,6 +6512,12 @@ export function CaptureScreen() {
               if (box !== null) toggleField('section')
             }}
           />
+          {/* Beside the row and not inside it: the row is itself a button. */}
+          {boxUnread && openField !== 'section' ? (
+            <Button size="sm" className="capture-section-again" onClick={() => void readBoxes()}>
+              Ask Again
+            </Button>
+          ) : null}
           {openField !== 'section' ? null : (
             <OpenField k={SECTION_STEP_KEYS} label="Section" meta="Pick one" pin onClose={closeField}>
               <div className="capture-opts">
@@ -6656,7 +6694,8 @@ export function CaptureScreen() {
             >
               Section
             </Button>
-            {held ? <p className="capture-quiet">{blockerWord.unsaved}</p> : null}
+            {/* A photo that cannot be sent is already said once above, in Setup. */}
+            {held && way === null ? <p className="capture-quiet">{blockerWord.unsaved}</p> : null}
             {/* ALWAYS DRAWN, two lines tall (D313): a note that lands after a box change must not
                 push Review down. */}
             <div className={askShown ? 'capture-section-cell is-asking' : 'capture-section-cell'}>
