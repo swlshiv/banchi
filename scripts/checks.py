@@ -529,7 +529,8 @@ CHECKS = (
                    "on reporting a count while proving nothing, which is precisely how the "
                    "PROSE arm counts rotted (the sentence at :378 in this file says its own "
                    "number was wrong once). A behaviour-preserving reword of one anchored line "
-                   "takes this from 35 verified to `1 of 35 stale`, exit 1.",
+                   "takes this from 35 verified to `1 of 35 stale`, exit 1. It also fails when a "
+                   "tracked product file holds a leftover `# MUTATED` comment.",
         "needs": ("python3",),
         "writes": "",
         "commit_path": False,

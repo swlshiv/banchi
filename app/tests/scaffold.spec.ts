@@ -1,11 +1,11 @@
 // Protects: Every route inherits the page frame: one Page, one h1, the page width and top gap tokens, no sideways scroll, one fixed document title.
 // Governs: D121, D275, D276, D291
 import { test, expect, type Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { routesFromNav } from './routes'
+import { ROUTE_TABLE, type RouteRow } from './routeTable'
 import { settleFonts } from './fontsReady'
 import { tabTitle } from '../src/tabTitle'
 import { sealEveryTest } from './shell'
@@ -60,20 +60,6 @@ sealEveryTest({ store: true, cards: 40 })
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '..', '..')
-
-type RouteRow = {
-  readonly path: string
-  readonly label: string
-  readonly title: string | null
-  readonly persona: string | null
-  readonly redirect: boolean
-  readonly view: string
-  readonly file: string
-}
-
-const ROUTE_TABLE: readonly RouteRow[] = JSON.parse(
-  execFileSync(process.execPath, [resolve(ROOT, 'scripts/kit-adoption.mjs'), '--routes'], { encoding: 'utf8' }),
-) as RouteRow[]
 
 type Allow = Record<string, Record<string, string>>
 const ALLOW: Allow =

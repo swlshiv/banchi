@@ -68,7 +68,7 @@ export type Sale = {
  *  is recorded by a person during fulfilment, so a line can be a real refund the operator
  *  never got around to closing, and this can only ever undercount, never overcount. */
 function isClosedNotShipping(order: OrderRow, sku: string): boolean {
-  return order.progress.some((p) => p.sku === sku && p.closed_reason === 'not_shipping')
+  return order.progress.some((p) => p.sku === sku && (p.closed_reason === 'not_shipping' || p.closed_reason === 'order_not_shipping'))
 }
 
 /** `null` for a `unit_price` this screen cannot read as a real number: TCGplayer's `null`

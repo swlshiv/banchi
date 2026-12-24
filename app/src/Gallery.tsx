@@ -221,6 +221,8 @@ const SPECIMEN_SVG =
 const SPECIMEN_PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent(SPECIMEN_SVG)}`
 
 const SECTIONS: readonly { id: string; label: string; group: string }[] = [
+  { id: 'mark', label: 'The mark', group: 'Foundations' },
+  { id: 'lockup', label: 'Lockup', group: 'Foundations' },
   { id: 'page', label: 'Page', group: 'Foundations' },
   { id: 'color', label: 'Color', group: 'Foundations' },
   { id: 'type', label: 'Type', group: 'Foundations' },
@@ -229,6 +231,8 @@ const SECTIONS: readonly { id: string; label: string; group: string }[] = [
   { id: 'motion', label: 'Motion', group: 'Foundations' },
   { id: 'icons', label: 'Icons', group: 'Foundations' },
   { id: 'buttons', label: 'Buttons', group: 'Primitives' },
+  { id: 'icon-button', label: 'Icon button', group: 'Primitives' },
+  { id: 'icon-glyphs', label: 'Icon button glyphs', group: 'Primitives' },
   { id: 'kbd', label: 'Keycaps', group: 'Primitives' },
   { id: 'pills', label: 'Pills & dots', group: 'Primitives' },
   { id: 'fields', label: 'Fields', group: 'Primitives' },
@@ -243,12 +247,14 @@ const SECTIONS: readonly { id: string; label: string; group: string }[] = [
   { id: 'data', label: 'Data', group: 'Primitives' },
   { id: 'surfaces', label: 'Surfaces & menu', group: 'Primitives' },
   { id: 'data-kit', label: 'Money, filters & links', group: 'Primitives' },
+  { id: 'filtering', label: 'Filter bar', group: 'Primitives' },
   { id: 'settings', label: 'Settings sheet', group: 'Primitives' },
   { id: 'pull-confirm', label: 'Pull-confirm', group: 'Screen pieces' },
   { id: 'position', label: 'Position bar', group: 'Screen pieces' },
   { id: 'position-label', label: 'Position label', group: 'Screen pieces' },
   { id: 'search', label: 'Search field', group: 'Screen pieces' },
   { id: 'locations', label: 'Card locations', group: 'Screen pieces' },
+  { id: 'history-float', label: 'Price history card', group: 'Screen pieces' },
 ]
 
 const COLORS: readonly { name: string; token: string; ink?: boolean }[] = [
@@ -917,7 +923,7 @@ export function Gallery() {
           <Section id="kit-buttons" data-kit-section="buttons" className="kit-section" title="Buttons" lede="Eight variants, four sizes. Tint is the one worded act in a repeated row. Primary is the one thing to do; danger is red; money moments carry the figure in the label.">
             <div className="kit-grid">
               {VARIANTS.map((v) => (
-                <Spec key={v} label={v}>
+                <Spec key={v} name={`button-${v}`} label={v}>
                   <div className="kit-row kit-row-wrap">
                     {SIZES.map((s) => (
                       <Button key={s} variant={v} size={s}>
@@ -940,6 +946,9 @@ export function Gallery() {
                     </Button>
                     <Button variant={v} busy>
                       Busy
+                    </Button>
+                    <Button variant={v} icon="refresh" busy="labeled">
+                      Running
                     </Button>
                   </div>
                 </Spec>

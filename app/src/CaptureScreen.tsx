@@ -212,6 +212,10 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string }> = {
     headline: 'Captures stopped — the server hit a problem.',
     resume: 'Wait a moment, then resume. If it repeats, restart the app on the Mac.',
   },
+  disk_full: {
+    headline: 'Captures stopped — the disk on the Mac is full.',
+    resume: 'Free some space, then press Retry saving.',
+  },
 }
 
 /** A finish member drawn as a word. The KEY — `reverse_holo` — is what the claim stores,
@@ -1523,6 +1527,8 @@ export function CaptureScreen() {
 
   const [shots, setShots] = useState<Shot[]>([])
   const [halt, setHalt] = useState<Halt | null>(null)
+  /* Why the held save failed. It outlives the halt: Resume drops the banner, not the cause. */
+  const [unsavedCode, setUnsavedCode] = useState<string | null>(null)
   const haltRef = useRef<HTMLElement>(null)
   /* Display only. When a halt lands the keyboard goes to Resume — `role="alert"` already
    * speaks it; this is for the hands. The halt is an overlay out of the flow (CaptureScreen.css,
@@ -3602,7 +3608,9 @@ export function CaptureScreen() {
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
         // a position.
-        setHalt({ where: 'server', ...describe(err) })
+        const failed = describe(err)
+        setUnsavedCode(failed.code)
+        setHalt({ where: 'server', ...failed })
       }
     } finally {
       if (saving) {
@@ -3671,7 +3679,9 @@ export function CaptureScreen() {
       try {
         await held.run()
       } catch (err) {
-        setHalt({ where: 'server', ...describe(err) })
+        const failed = describe(err)
+        setUnsavedCode(failed.code)
+        setHalt({ where: 'server', ...failed })
         ok = false
         break
       }
@@ -4539,12 +4549,17 @@ export function CaptureScreen() {
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
+  // This panel names a full disk itself wherever no banner does: with the dispenser, and after Resume.
+  const unsavedNext =
+    unsavedCode === 'disk_full' && !(haltShown && halt?.code === 'disk_full')
+      ? 'The disk on the Mac is full. Free some space, then press Retry saving.'
+      : 'Press Retry saving.'
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
             {heldView.length === 1
-              ? 'Nothing after it was sent. Press Retry saving.'
-              : `${heldView.length} photos were not saved in all. Nothing after it was sent. Press Retry saving.`}
+              ? `Nothing after it was sent. ${unsavedNext}`
+              : `${heldView.length} photos were not saved in all. Nothing after it was sent. ${unsavedNext}`}
           </Notice>
           <Button variant="primary" size="lg" onClick={() => void retrySaving()}>
             Retry saving
@@ -5031,7 +5046,8 @@ export function CaptureScreen() {
               ) : null}
             </div>
             <Button
-              variant="primary"
+              // With a photo held, Retry saving is the one way on.
+              variant={heldView.length > 0 ? 'default' : 'primary'}
               size="lg"
               icon="play"
               className="capture-resume"

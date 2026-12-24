@@ -1,7 +1,7 @@
 // Protects: The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there.
 // Governs: D24, D68, D41, D313, D119, D269, D272
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { createRequire } from 'node:module'
+import { addAxe, runAxe } from './axe'
 import { sealEveryTest } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
@@ -1185,7 +1185,6 @@ const AXE_KNOWN: readonly { readonly rule: string; readonly selector: string; re
 
 test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is listed with its owner', async ({ page }) => {
   test.setTimeout(90_000)
-  const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
   const seen = new Set<number>()
   const unlisted: string[] = []
   for (const theme of ['light', 'dark'] as const) {
@@ -1193,7 +1192,7 @@ test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is l
       if (phoneOff(width)) continue
       await setViewport(page, { width, height: 900 })
       await setTheme(page, theme)
-      await page.addScriptTag({ path: axePath })
+      await addAxe(page)
       /* two states: the page at rest, and the page with a layer open over it (a layer is
          portalled to <body>, so it is audited with the page, landmarks and all) */
       for (const state of ['rest', 'layer'] as const) {
@@ -1204,14 +1203,8 @@ test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is l
           await expect(page.locator('[data-bn-overlay="sheet"]')).toBeVisible()
           await settleMotion(page)
         }
-        const violations = await page.evaluate(async () => {
-          const w = window as unknown as {
-            axe: { run: (ctx: object, opts: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> }
-          }
-          const include = [['main[data-bn-page]'], ...(document.querySelector('[data-bn-overlay]') === null ? [] : [['[data-bn-overlay]']])]
-          const r = await w.axe.run({ include }, { resultTypes: ['violations'] })
-          return r.violations.flatMap((v) => v.nodes.map((n) => ({ rule: v.id, target: n.target.join(' ') })))
-        })
+        const layer = (await page.locator('[data-bn-overlay]').count()) > 0 ? [['[data-bn-overlay]']] : []
+        const { violations } = await runAxe(page, [['main[data-bn-page]'], ...layer], { resultTypes: ['violations'] })
         for (const v of violations) {
           const at = AXE_KNOWN.findIndex((k) => k.rule === v.rule && v.target.includes(k.selector))
           if (at >= 0) seen.add(at)
@@ -1290,4 +1283,34 @@ test('the fulfiller photograph holds the whole image, clear of the 320px floor',
   expect(box.nw).toBeGreaterThan(0)
   expect(Math.abs(box.w / box.h - box.nw / box.nh)).toBeLessThan(0.01)
   expect(Math.min(box.w, box.h)).toBeGreaterThanOrEqual(320)
+})
+
+test('the index lists every section the sheet draws', async ({ page }) => {
+  const sections = await page.locator('[data-kit-section]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.kitSection))
+  expect(sections.length).toBeGreaterThan(20)
+  await expect(page.locator('.kit-index-link'), `the index misses some of: ${sections.join(', ')}`).toHaveCount(sections.length)
+})
+
+test('the sample of a refused write shows its refusal, never an app fault', async ({ page }) => {
+  const specimen = page.locator('[data-specimen="SettingsGroup and SettingsOp"]')
+  await specimen.getByRole('button', { name: /Write that refuses/ }).click()
+  const notice = specimen.locator('.bn-notice')
+  await expect(notice).toBeVisible()
+  await expect(notice, 'the sample reads as a fault in the app').not.toContainText(/failed before the server|hit a problem|Reload the page/i)
+  await expect(notice).toContainText(/refused/i)
+})
+
+test('the price history card sample draws a chart when the store has never held its made-up cards', async ({ page }) => {
+  /* What the real routes answer for a SKU no card has carried. */
+  await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) =>
+    route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'sku_unknown', message: 'No card in this store has ever carried SKU GALLERY-1.' } }) }),
+  )
+  await page.route(/\/pipeline\/price-facts/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sku: 'GALLERY-1', name: null, at: null, through: null, prices: null, shelf: null, days: [], facts: {} }) }),
+  )
+  await page.locator('[data-float-row="1"] [data-float-price]').click()
+  const card = page.locator('[data-history-float]')
+  await expect(card).toHaveAttribute('data-state', 'ready')
+  await expect(card, 'the sample shows a refusal about a made-up card').not.toContainText('No card in this store')
+  await expect(card.locator('.producthistory-chart')).toHaveCount(1)
 })
