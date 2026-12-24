@@ -341,8 +341,8 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
             session.keys = [k for k in session.keys if k in cards and cards[k].state != "captured"]
             # THE JOIN WALKS THE RUN'S CARDS TOO, so their games need an export as the new cards' do.
             held = {str(cards[k].game or games.DEFAULT_GAME) for k in session.keys}
-            if wanted and _from_today(wanted) and not _from_today(held):
-                session.close()  # another game's old export does not hold these cards back
+            if wanted and not session.recover and _from_today(wanted) and not _from_today(held):
+                session.close()  # a joined run: another game's old export does not hold these cards back
             else:
                 wanted |= held
         for game in wanted:
