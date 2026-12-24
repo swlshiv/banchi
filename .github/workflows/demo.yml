@@ -78,6 +78,14 @@ concurrency:
   group: demo-pages
   cancel-in-progress: true
 
+# Each `run:` step goes through claude-settings' `bin/hang-shell`, which stops it only on a hang (claude-settings
+# decision hang-stop). No job and no step has a time cap. GitHub downloads the repository of every `uses:` line of a
+# job before its first step, an `if: false` step included, so a job with no claude-settings action of its own holds a
+# download step.
+defaults:
+  run:
+    shell: python3 -I -c "import glob,os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}
+
 jobs:
   # THE HOLD (D295). The committed mirror records the wire digest it was taken against. When this
   # tree's digest differs, the recording may not cover the screens on main, so nothing below runs
@@ -85,10 +93,13 @@ jobs:
   # fires on a failed job only. The next weekly refresh, or `make demo-mirror` by hand, ends it.
   hold:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     outputs:
       publish: ${{ steps.hold.outputs.publish }}
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -105,7 +116,6 @@ jobs:
     if: ${{ needs.hold.outputs.publish == 'true' }}
     # ubuntu-latest (26.04) needs Playwright 1.61 or newer for chromium; app/package.json holds it.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -156,7 +166,6 @@ jobs:
       # Playwright version. It owns the setup; do not re-add a cache or an apt step here.
       # `npm-ci` is off because the Install step above already ran `npm ci --prefix app`.
       - name: Install the browser
-        timeout-minutes: 5
         uses: swlshiv/claude-settings/actions/playwright-setup@stable # tracks claude-settings stable
         with:
           package-dir: app
@@ -259,7 +268,6 @@ jobs:
     needs: [hold, build]
     if: ${{ needs.hold.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       pages: write
       id-token: write
@@ -324,10 +332,13 @@ jobs:
     needs: [hold, build, deploy]
     if: ${{ always() && (github.event_name == 'push' || inputs.report_failure) && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       issues: write
     steps:
+      - name: Download claude-settings stable for the hang stop
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
       - name: Open or update the demo-failure issue
         env:
           GH_TOKEN: ${{ github.token }}
