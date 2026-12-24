@@ -577,7 +577,6 @@ def check_identify_free_first(checks: Checks) -> None:
                 "with no index every card is a certain second look: the pool rules cannot read any",
             )
             checks.equal(spoken(lines, "free read"), "free read       0 of 4 certain", "and the free read is certain too: nothing is read")
-            no_index_figure = spoken(lines, "estimated cost").split("$")[-1]
             checks.equal(
                 pipeline_routes._parse_preflight("\n".join(lines)).get("second_look_measured"),
                 False,
