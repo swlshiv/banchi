@@ -2146,6 +2146,7 @@ export type RunPhase =
   | 'emit'
   | 'reconcile'
   | 'done'
+  | 'failed'
 
 /* ------------------------------------------------------------------- pricing (D86)
  *
@@ -2966,6 +2967,9 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
+  /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,
+   *  of expired answers and of a run with no card list; absent or false elsewhere. */
+  claim_held?: boolean
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
   /** Of those, how many have no answer saved, were released by the operator and no resume has taken up. */
@@ -3025,6 +3029,38 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
+   *  sentence the screen says for it. */
+  failed_reason?: string | null
+  failed_sentence?: string | null
+  /** Whether a collect can move this run now. False where only an unconfirmed send's claim holds it open,
+   *  and while another process reads it. */
+  collectable?: boolean
+  /** A read the app did not start is still going on this run. */
+  read_elsewhere?: boolean
+  /** Whether a sent batch has answers no save has written. */
+  answers_pending?: boolean
+  /** How many of the run's cards a batch holds, and how many a save has written an answer for. */
+  batched?: number | null
+  saved_answers?: number | null
+  /** When the collect now running was pressed; null or absent where none is. */
+  collecting_since?: string | null
+  /** A collect was pressed and ended before the answers were saved. */
+  collect_stopped?: boolean
+  /** The answers are older than the service keeps them, so there is nothing to collect. */
+  answers_expired?: boolean
+  /** A sent run that recorded no card list, so its answers cannot be collected. */
+  no_card_list?: boolean
+  /** How many of the run's cards were never sent: a collect leaves them waiting. Null or absent where the
+   *  run did not record it. */
+  unsent?: number | null
+  /** Cards whose send got no reply, released since and in no later batch: a collect leaves them waiting
+   *  too, and they may be billed. */
+  billed_waiting?: number
+  /** Cards a collect gave back to waiting with no answer. */
+  left_waiting?: number
+  /** Whether a paid press now would read with the model that read this run. Absent counts as true. */
+  current_model?: boolean
   /** What the model read, and what that cost.
    *
    *  `cost_usd` IS THE SERVER'S AND IS NEVER DERIVED HERE. `identify/cost.py` holds the only
@@ -3218,6 +3254,10 @@ export type SubmissionClaim = {
   sample: string[]
   capture_dir: string | null
   holder_alive: boolean
+  /** The run offers a Collect now: collect before a release. */
+  collectable?: boolean
+  /** A Collect of this run is running. */
+  collecting?: boolean
   /** True where no send of these cards was taken, so a release buys nothing twice. Absent reads false. */
   nothing_bought?: boolean
 }
