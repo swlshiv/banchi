@@ -4682,6 +4682,83 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
         return json.loads(done.stdout)
 
 
+_RULE_CARDS = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Articuno", "161", None)]
+
+
+def _set_policy(**policy) -> None:
+    """Change the stored pricing policy, as a press on the Pricing screen saves it."""
+    path = files.prices_path()
+    book = json.loads(path.read_text())
+    book["policy"].update(policy)
+    path.write_text(json.dumps(book))
+
+
+def check_rule_saved_after_join_is_the_worklist_price(checks: Checks) -> None:
+    """A custom rule saved after the join gives one price: the worklist's `rule_price`, which the
+    screen shows for a rule no preset names, is the price the file carries."""
+    checks.note("")
+    checks.note("A CUSTOM RULE — the worklist's figure and the file's price are one")
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS)
+        _set_policy(rule="markup:15", basis="market", sub_threshold="floor")
+        work = pipeline_routes.do_pipeline_worklist([])
+        shown = {row["sku"]: row["rule_price"] for row in work["skus"]}
+        command(checks, "emit", str(run_dir.directory))
+        written = {row[tcgcsv.SKU_COLUMN]: row[tcgcsv.PRICE_COLUMN]
+                   for row in tcgcsv.read_export(run_dir.path(runs.IMPORT_MERGED)).rows}
+        checks.equal(len(written), 2, "precondition: both cards are in the file")
+        checks.equal(shown, written, "the screen's figure for each card is the price written for it")
+
+
+def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
+    """A rule on TCG Low cannot price a card whose Low is blank. That card stays behind and is named,
+    and the other card goes."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A RULE THAT CANNOT PRICE ONE CARD — it stays behind, the rest go")
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS, low={DUNSPARCE_SKU: ""})
+        _set_policy(rule="markup:15", basis="low", sub_threshold="floor")
+        try:
+            with quiet() as said:
+                code = entry.main(["emit", str(run_dir.directory)])
+        except Exception as caught:  # noqa: BLE001 - any raise is the defect
+            checks.ok(False, "one card the rule cannot price never stops the send", f"raised {type(caught).__name__}: {caught}")
+            return
+        console = said.getvalue()
+        path = run_dir.path(runs.IMPORT_MERGED)
+        rows = tcgcsv.read_export(path).rows if path.exists() else []
+        checks.equal((code, sorted(row[tcgcsv.SKU_COLUMN] for row in rows)), (0, [ARTICUNO_SKU]),
+                     "the card the rule can price goes, and the other has no row")
+        checks.ok("Dunsparce" in console, "the card left behind is named", console[-800:])
+
+
+def check_batch_floor_refusal_says_why(checks: Checks) -> None:
+    """A send over two batches priced at different floors is refused. The screen's sentence names the
+    floor and the batch that differs, never only the console's last line."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A REFUSAL BY THE PRICING STEP — the reason reaches the screen")
+    with isolated_home():
+        first, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+        second, _ = seam_run(checks, [(4, 1, "Articuno", "161", None)])
+        _set_policy(threshold="0.49", sub_threshold="floor",
+                    per_run={second.directory.name: {"threshold": "3.00"}})
+        with quiet() as said:
+            code = entry.main(["emit", str(first.directory), str(second.directory)])
+        console = said.getvalue()
+        checks.equal(code, 1, "precondition: the two floors refuse the send")
+        sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
+        checks.ok("floor" in sentence.lower(), "the sentence names the setting that differs", sentence)
+        checks.ok(second.directory.name in sentence or "Box 4" in sentence,
+                  "the sentence names the batch whose floor differs", sentence)
+        checks.ok("nothing was sent" in sentence.lower(), "the sentence says nothing was sent", sentence)
+        for never in ("REFUSING", "emit them separately", "no longer in the store", "`threshold`"):
+            checks.ok(never not in sentence, f"the sentence never says {never!r}", sentence)
+
+
 def check_send_matrix(checks: Checks) -> None:
     """THE SEND MATRIX (R6): every store shape and flag set, all four readers, one table."""
     from cli import __main__ as entry
@@ -5383,6 +5460,9 @@ CHECKS = (
     check_emit_claim_decides,
     check_emit_unpriced_left_out,
     check_send_matrix,
+    check_rule_saved_after_join_is_the_worklist_price,
+    check_rule_cannot_price_one_card_and_the_rest_go,
+    check_batch_floor_refusal_says_why,
     check_emit_identity_stamp,
     check_pricing_authority,
     check_prices_adopt,
