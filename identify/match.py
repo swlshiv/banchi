@@ -53,6 +53,7 @@ import time
 from datetime import datetime, timezone
 import urllib.error
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -1294,7 +1295,9 @@ def build_index(
         except Exception as exc:
             return entry, None, "decode_" + type(exc).__name__
 
-    total = len(plan)
+    # PROGRESS IS COUNTED IN SETS, the unit `prepare` starts with and the screen names.
+    left = Counter((game, set_name) for game, set_name, _product in plan)  # printings still to read
+    done_sets = report.sets - len(left)
     batch: List[Tuple[tuple, "object"]] = []
 
     def flush() -> None:
@@ -1317,7 +1320,7 @@ def build_index(
         batch.clear()
 
     with ThreadPoolExecutor(max(1, workers)) as pool:
-        for count, (entry, array, cause) in enumerate(pool.map(one, plan), 1):
+        for entry, array, cause in pool.map(one, plan):
             game, set_name, product = entry
             if array is not None:
                 batch.append((entry, array))
@@ -1337,7 +1340,9 @@ def build_index(
                     (game, set_name, product.product_id, product.number, product.name, product.url, status_, cause, None, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
                 )
                 index.db.commit()
-            progress(count, total, f"{set_name}")
+            left[(game, set_name)] -= 1
+            done_sets += left[(game, set_name)] == 0
+            progress(done_sets, report.sets, f"{set_name}")
     flush()
     return report
 
@@ -1403,6 +1408,8 @@ def recheck_no_photo(
     record = {"state": "running", "phase": "recheck", "done": 0, "total": 0, "message": "Checking printings with no photo", "pid": os.getpid(), "at": time.time()}
     before = store_files.read_json(progress_path(), None)
     before = before if isinstance(before, dict) else {}
+    if before.get("unresolved"):
+        record["unresolved"] = before["unresolved"]  # the sets the last Prepare could not read are still unread
     if not old:
         if before.get("phase") == "recheck" and before.get("state") == "running" and prepare_pid() is None:
             store_files.write_json(progress_path(), {**before, "state": "done", "at": time.time()})  # a look that died

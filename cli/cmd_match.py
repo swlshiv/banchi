@@ -47,7 +47,9 @@ from store.session import Store
 SWEEP_CHUNK = 8
 
 
-def _write_progress(state: str, phase: str, done: int, total: int, message: str = "", started: Optional[float] = None) -> None:
+def _write_progress(
+    state: str, phase: str, done: int, total: int, message: str = "", started: Optional[float] = None, unresolved: int = 0
+) -> None:
     store_files.write_json(
         match.progress_path(),
         {
@@ -56,6 +58,7 @@ def _write_progress(state: str, phase: str, done: int, total: int, message: str 
             "done": done,
             "total": total,
             "message": message,
+            **({"unresolved": unresolved} if unresolved else {}),  # sets the catalog did not list
             "pid": os.getpid(),
             "started": started,
             "at": time.time(),
@@ -129,7 +132,7 @@ def prepare(
             f"{report.no_image} with no stock photo, {report.unreadable} could not be read")
         for name in report.unresolved:
             say(f"                not found in the catalogue: {name}")
-        _write_progress("done", "fingerprints", 1, 1, "The free reader is ready", started)
+        _write_progress("done", "fingerprints", 1, 1, "The free reader is ready", started, unresolved=len(report.unresolved))
         return 0
     except (match.ModelDownloadError, match.IndexError_) as exc:
         say(str(exc))

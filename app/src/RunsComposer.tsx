@@ -401,6 +401,10 @@ function MatchPrepare({
   const running = state.running || preparing
   const progress = state.progress
   const download = byteSize(state.model_bytes)
+  /* A Prepare that ends well can still have left sets out: their cards wait, so the screen says so. */
+  const unresolved = running ? 0 : (progress?.unresolved ?? 0)
+  const missed =
+    unresolved === 0 ? '' : ` ${nounCount(unresolved, 'set')} could not be found in the card catalog, so cards in ${unresolved === 1 ? 'it' : 'them'} are not matched.`
   const line =
     progress !== null && running
       ? progress.phase === 'model'
@@ -415,6 +419,7 @@ function MatchPrepare({
           Ready. {count(state.fingerprints)} stock photos read
           {(state.no_image ?? 0) > 0 ? `, ${state.no_image} printings have none` : ''}.
           {(state.unreadable ?? 0) > 0 ? ` ${state.unreadable} could not be read yet and are asked again.` : ''}
+          {missed}
           {typeof state.matched === 'number' ? ` ${nounCount(state.matched, 'card')} matched for free so far.` : ''}
           {running && progress !== null && progress.phase !== 'model' && progress.total > 0 ? ` ${line}.` : ''}
         </p>
@@ -439,6 +444,7 @@ function MatchPrepare({
         : progress?.state === 'failed'
           ? progress.message
           : `A ${download} download, then a read of the stock photos for the sets you hold and every Riftbound set. It costs nothing and keeps going if you close this sheet.`}
+      {missed}
       {trouble !== null ? <span> {trouble}</span> : null}
     </Notice>
   )

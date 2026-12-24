@@ -3174,6 +3174,8 @@ export type MatchState = {
     done: number
     total: number
     message: string
+    /** Sets a finished Prepare found no card list for, so their cards are not matched. */
+    unresolved?: number
   } | null
   /** Where the model file is fetched from, so the screen can say so before anything downloads. */
   model_url: string
