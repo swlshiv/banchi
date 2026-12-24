@@ -6528,9 +6528,19 @@ def _read_push(directory: Path) -> Optional[dict]:
     if not target.exists():
         return None
     try:
-        return json.loads(target.read_text(encoding="utf-8"))
+        record = json.loads(target.read_text(encoding="utf-8"))
     except ValueError:
         return None
+    # A RECEIPT WITH NO `staged` STILL HOLDS THE TWO FACTS IT COMES FROM, so no reader takes the gap for a no.
+    unknown = record.get("unknown") if isinstance(record, dict) else None
+    if isinstance(unknown, dict):
+        unknown.setdefault("staged", upload_may_wait(unknown.get("upload_id"), unknown.get("rolled_back")))
+    return record
+
+
+def upload_may_wait(upload_id: object, rolled_back: object) -> bool:
+    """A mark-down's upload may still wait in TCGplayer's Staged list: one was opened and no rollback answered."""
+    return bool(upload_id) and not rolled_back
 
 
 # ------------------------------------------------------------------ the pricing corpus

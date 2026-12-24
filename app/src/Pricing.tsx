@@ -997,7 +997,9 @@ export function Pricing() {
   /** Bumped when the hash comes back to the screen, so the one list reads again (the sidebar press). */
   const [visit, setVisit] = useState(0)
   const [push, setPush] = useState<'idle' | 'sending' | 'writing'>('idle')
-  /* THE READ A PRESS WAS MADE ON. It may wait for a save, and a wait that ends on another read sends nothing there. */
+  /* THE READ A PRESS WAS MADE ON. It may wait for a save, and a wait that ends on another read sends nothing there.
+     Cleared when the press starts its work: an effect still pending from an earlier render, run after the work is
+     over, would otherwise start the same press again. */
   const pushedOn = useRef<string | null>(null)
   /* BY READ: what the file a press wrote holds (`fileKey`). Its answer may land over another read, which does not offer it. */
   const [filesWritten, setFilesWritten] = useState<ReadonlyMap<string, string>>(new Map())
@@ -1181,13 +1183,12 @@ export function Pricing() {
   const [listFailed, setListFailed] = useState(false)
   const refreshList = useCallback(
     () =>
-      getMarkdowns().then(
-        (answer) => {
+      getMarkdowns()
+        .then((answer) => {
           setMarkdowns(answer.markdowns)
           setListFailed(false)
-        },
-        () => setListFailed(true),
-      ),
+        })
+        .catch(() => setListFailed(true)),
     [],
   )
   useEffect(() => {
@@ -1927,6 +1928,7 @@ export function Pricing() {
       toast({ kind: 'refusal', title })
     }
     if (book !== null && failedBook.current === book) {
+      pushedOn.current = null
       setPush('idle')
       /* A SAVE THAT GOT NO ANSWER MAY HAVE COMMITTED, so the Send line does not say the answers could not be saved: it says what the save toast says (`shipTroubleTitle`). */
       say(
@@ -1943,6 +1945,7 @@ export function Pricing() {
     if (dirty || saving || inFlight.current) return
     const sending = push === 'sending'
     pressing.current = true
+    pushedOn.current = null
     void (async () => {
       let step: 'write' | 'send' = 'write'
       let refused: readonly PriceRow[] = []
@@ -3847,7 +3850,7 @@ export function Pricing() {
   /* WHAT THE LINE SAYS OF THE READ WHEN NOTHING ELSE TAKES IT. A published read says what TCGplayer took, not what was asked. */
   const took = publishedHere?.stamp === stamp ? publishedHere.took : (readPushed?.accepted ?? 0)
   const asked = publishedHere?.stamp === stamp ? publishedHere.of : (readPushed?.rows ?? 0)
-  const stayed = readPushed?.outcome?.unchanged.length
+  const stayed = readPushed?.outcome?.unchanged?.length
   const wentAt = publishedAt === null ? '' : clockTime(publishedAt)
   /* A SEND THE CHECK AFTER THE WAIT FOUND LIVE CARRIES THE CHECK'S TIME, not the publish's, so it names none. */
   const liveWords =

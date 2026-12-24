@@ -992,9 +992,11 @@ function SendStanding({
   readonly sendAnyway?: (stamp: string) => void
 }) {
   const copies = carried(send.copies, send.prices)
-  /* A receipt that only takes held cards off carries no copy and no price, so it counts the copies coming off. */
-  const takeOffOnly = send.copies === 0 && send.prices === 0 && send.taken_off > 0
-  const off = count(send.taken_off, 'copy', 'copies')
+  /* A receipt that only takes held cards off carries no copy and no price, so it counts the copies coming off. A receipt
+     with no such count takes none off. */
+  const taken = send.taken_off ?? 0
+  const takeOffOnly = send.copies === 0 && send.prices === 0 && taken > 0
+  const off = count(taken, 'copy', 'copies')
   const safeAfter = send.take_back_after ? `You can take them back after ${clockTime(send.take_back_after)}, once Banchi has checked.` : null
   const action =
     send.takeable > 0 ? (
@@ -1064,7 +1066,7 @@ function SendStanding({
           className="send-standing"
           title={
             takeOffOnly
-              ? `TCGplayer accepted: ${off} ${send.taken_off === 1 ? 'is' : 'are'} off.`
+              ? `TCGplayer accepted: ${off} ${taken === 1 ? 'is' : 'are'} off.`
               : `${copies} went live at ${clockTime(send.published_at)}.`
           }
         >

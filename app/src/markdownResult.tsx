@@ -179,13 +179,16 @@ export function PressResultLine({
 /** The results not dismissed as one: every card that did not take its price across them, so a later good result never hides
  *  an older warning. With none failed, the good ones. `stamps` is what one Dismiss dismisses. */
 function joined(list: readonly MarkdownOutcome[]): { outcome: MarkdownOutcome; stamps: readonly string[] } | null {
-  const failed = list.filter((one) => one.unchanged.length > 0 || one.staged)
-  const group = failed.length > 0 ? failed : list
+  /* A RESULT WITH NO LIST OF CARDS says nothing of any price, so it is drawn only for its Staged warning. What comes out
+     of here always carries the list. */
+  const listable = list.filter((one) => one.unchanged !== undefined || one.staged)
+  const failed = listable.filter((one) => (one.unchanged?.length ?? 0) > 0 || one.staged)
+  const group = failed.length > 0 ? failed : listable
   const first = group[0]
   if (first === undefined) return null
   const unchanged = new Map<string, MarkdownOutcome['unchanged'][number]>()
   /* THE LIST IS NEWEST FIRST, so a card two results name keeps the newer one's figures. */
-  for (const row of group.flatMap((one) => one.unchanged)) if (!unchanged.has(row.sku)) unchanged.set(row.sku, row)
+  for (const row of group.flatMap((one) => one.unchanged ?? [])) if (!unchanged.has(row.sku)) unchanged.set(row.sku, row)
   return {
     outcome: {
       ...first,
@@ -226,7 +229,7 @@ type CheckRow = MarkdownOutcome['unchanged'][number]
 const allTook = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length === 0 && !outcome.staged
 
 /** TCGplayer shows neither the price before the send nor the one sent: something else set it since. */
-const shownOther = (row: CheckRow): boolean => row.live !== null && row.was !== undefined && row.was !== null && Number(row.live) !== Number(row.was)
+const shownOther = (row: CheckRow): boolean => known(row.live) && known(row.was) && Number(row.live) !== Number(row.was)
 
 /** How many cards the result's list holds: each card that did not take its price, else each card that never went. */
 const listedIn = (outcome: MarkdownOutcome): number => (outcome.unchanged.length > 0 || outcome.staged ? outcome.unchanged.length : (outcome.left_rows?.length ?? 0))
@@ -241,7 +244,7 @@ function checkWords(outcome: MarkdownOutcome): ReactNode {
       {rows.length === 0 ? (
         outcome.staged ? null : stayed !== undefined ? (
           <>
-            Every price sent is live. <span data-typed>{stayed.name}</span> was not sent: {why(stayed, null)}.
+            Every price sent is live. <span data-typed>{stayed.name || stayed.sku}</span> was not sent: {why(stayed, null)}.
           </>
         ) : left > 0 ? (
           `Every price sent is live. ${count(left, 'card')} ${left === 1 ? 'was' : 'were'} not sent.`
@@ -250,7 +253,7 @@ function checkWords(outcome: MarkdownOutcome): ReactNode {
         )
       ) : one !== undefined ? (
         <>
-          <span data-typed>{one.name}</span>
+          <span data-typed>{one.name || one.sku}</span>
           {one.live === null ? (
             ' has no price live.'
           ) : shownOther(one) ? (
@@ -258,8 +261,10 @@ function checkWords(outcome: MarkdownOutcome): ReactNode {
               {' '}
               shows {money(one.live)} at TCGplayer{known(one.sent) ? <>, not {money(one.sent)}</> : null}.
             </>
-          ) : (
+          ) : known(one.live) ? (
             <> did not change, still {money(one.live)}.</>
+          ) : (
+            ' did not change.'
           )}
         </>
       ) : rows.some(shownOther) ? (
@@ -279,9 +284,11 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
       {outcome.unchanged.map((row) => (
         <li key={row.sku}>
           <span className="send-name" data-typed>
-            {row.name}
+            {row.name || row.sku}
           </span>
-          <span className="send-figure">{row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : <>still {money(row.live)}</>}</span>
+          <span className="send-figure">
+            {row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}
+          </span>
         </li>
       ))}
       {outcome.unchanged.length > 0 || outcome.staged
@@ -289,7 +296,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
         : (outcome.left_rows ?? []).map((row, at) => (
             <li key={`${row.sku}-${at}`}>
               <span className="send-name" data-typed>
-                {row.name}
+                {row.name || row.sku}
               </span>
               <span className="send-figure">{why(row, null)}</span>
             </li>

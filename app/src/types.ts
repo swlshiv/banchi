@@ -4500,7 +4500,7 @@ export type MarkdownPush = {
     /** Set while TCGplayer has not said whether these went live. */
     unknown?: { resolved?: string; staged?: boolean } | null
     /** What the check after the wait found, once it has read this mark-down. */
-    outcome?: { unchanged: MarkdownOutcome['unchanged'] } | null
+    outcome?: { unchanged?: MarkdownOutcome['unchanged'] } | null
   }
   stamp: string
 }

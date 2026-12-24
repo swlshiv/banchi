@@ -3253,8 +3253,7 @@ def _markdown_hold(
     now = store_clock.now()
     record = dict(record)
     record.setdefault("published_at", None)
-    # THE UPLOAD MAY STILL WAIT IN STAGED whenever one was opened and no rollback answered.
-    staged = bool(record.get("upload_id")) and not rolled_back
+    staged = pipeline_routes.upload_may_wait(record.get("upload_id"), rolled_back)
     record["unknown"] = {
         "stage": stage,
         "upload_id": record.get("upload_id"),
