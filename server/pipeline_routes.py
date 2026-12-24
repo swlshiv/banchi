@@ -2724,7 +2724,7 @@ def _answers_expired(manifest: dict) -> bool:
 def _billed_waiting(manifest: dict) -> int:
     """How many cards had a send with no reply, are no longer held for it, and are in no later batch."""
     released = set(manifest.get("may_be_billed") or []) & set(manifest.get("submitted") or [])
-    return len(released - set(manifest.get("resent") or []) - set(manifest.get("unconfirmed") or []))
+    return len(released - set(manifest.get("unconfirmed") or []))
 
 
 def _unsent(manifest: dict) -> Optional[int]:
