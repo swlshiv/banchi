@@ -102,6 +102,7 @@
                                            (D227)
     GET    /pipeline/products/<sku>/realized   what this seller got for that product against the
                                            archived market on each sale date. Read-only (DEBT70)
+    POST   /pipeline/runs/<name>/collect   save a sent run's answers. One child, sends nothing
     POST   /pipeline/runs/<name>/<step>    join | emit | reconcile. Free, run in the request
     GET    /pipeline/markdowns             every stale-listing markdown, newest first (D100)
     POST   /pipeline/markdowns             which live listings are not selling, and what each
@@ -769,6 +770,8 @@ _PRODUCT_REALIZED_RE = re.compile(r"^/pipeline/products/([A-Za-z0-9._-]+)/realiz
 # three above and the same remedy: `scope` is `[a-z]+`, so `_RUN_STEP_RE` would answer it
 # `no_such_step` if this were declared after it. GET only — it presses nothing.
 _RUN_SCOPE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/scope$")
+# A collect of a sent run, before `_RUN_STEP_RE` for the same reason: `collect` is `[a-z]+` too.
+_RUN_COLLECT_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/collect$")
 _RUN_STEP_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/([a-z]+)$")
 
 # The stale-listing markdown (D100). A stamp is `YYYYMMDD-HHMMSS` and nothing else mints one,
@@ -1291,7 +1294,7 @@ UNDOABLE_STATES = (master.CAPTURED, master.IDENTIFIED)
 # line at a position and lifts the pair the card carried BEFORE that answer out of it, which is
 # how a request arriving twenty seconds later knows what to put back — the card itself no longer
 # holds it. The scan stops at an `unanswered` line, so a withdrawn answer is never restored twice.
-CORRECTED = "corrected"
+CORRECTED = master.CORRECTED
 REMOVED = "removed"
 ANSWERED = queues.ANSWERED
 # D37. Outside `master.STATES` like every other event name here — T7 asserts that, and a
@@ -4020,6 +4023,7 @@ def do_inventory_copies(
     # THE BOX SET IS DERIVED FROM THE SCAN ABOVE, NEVER FROM THE REQUEST — see the
     # docstring's "why this is safe" paragraph.
     places = _Places.for_keys(inventory, keys)
+    snapshot.skus.entries.load(skus)  # every SKU row's name in one keyed read
 
     cards: dict = {}
     for key in matched:
@@ -4028,8 +4032,10 @@ def do_inventory_copies(
             continue
         row = _decorate_card(asdict(card), places)  # no listing facts: read budget
         # THE STOCK IMAGE (D301), for EVERY card (the walk's thumbnails), never only a reclaimed one.
+        sku_row = snapshot.skus.entries.get(str(card.sku).strip())
         row["image_url"] = pipeline_routes.stock_image_url(
-            images, card.game, card.set_name, card.number, display_number=row.get("number_display")
+            images, card.game, card.set_name, card.number, display_number=row.get("number_display"),
+            product_name=None if sku_row is None else sku_row.product_name,
         )
         cards[key] = row
 
@@ -4045,6 +4051,32 @@ def do_inventory_copies(
         if sku in inventory.listings
     }
     return {"cards": cards, "listings": listings}
+
+
+# The claims a join reads: `cli/resolve.py` `current_claims`, and the game it partitions by.
+JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
+
+
+def _unbind_join_match(snapshot, key: str, changed) -> None:
+    """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
+    reads the card again. A SKU a person chose stays. So does the SKU of a copy that may be out at
+    TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
+    the SKU goes while the other copies on hand cover every one that is out."""
+    card = snapshot.inventory.cards.get(key)
+    if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
+        return
+    if not set(changed) & set(JOIN_CLAIM_FIELDS):
+        return
+    listing = snapshot.inventory.listings.get(card.sku)
+    out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
+    others = [
+        other for other in snapshot.inventory.cards.where(sku=card.sku)
+        if master.is_on_hand(other) and master.position_key(other.box, other.index) != key
+    ]
+    if out > len(others):
+        return
+    snapshot.inventory.keep_identity_as_read(key)
+    snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
 
 
 def do_put_card(box: int, index: int, payload: dict) -> dict:
@@ -4205,6 +4237,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # shape also carries both fields from one PUT without a second event.
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
+            _unbind_join_match(snapshot, key, changed)
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
@@ -4422,6 +4455,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
 
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
+            _unbind_join_match(snapshot, key, changed)
 
     _requeue_free_read([key for _at, key, _changed in applied])
 
@@ -12457,18 +12491,21 @@ def do_skus_photos(
     return {"photos": out, "stock_photos": stock, "pending": pending}
 
 
-def _group_image(images, copies) -> Optional[str]:
+def _group_image(images, copies, sku_rows, sku: str) -> Optional[str]:
     """`image_url` for one SKU group (D301): only a group holding a reclaimed copy resolves, so an
     ordinary search never wakes the catalog refresh. Keyed on `set_name`, never the operator's
-    `set_hint`, which narrows a search and does not identify a card."""
+    `set_hint`, which narrows a search and does not identify a card. The SKU row's name picks the
+    printing where two products share the number."""
     if not any(card.photo_reclaimed_at for card in copies):
         return None
+    sku_row = sku_rows.get(sku)
     return pipeline_routes.stock_image_url(
         images,
         _agreed(card.game for card in copies),
         _agreed(card.set_name for card in copies),
         _agreed(card.number for card in copies),
         _agreed(_number_display(card) for card in copies),
+        product_name=None if sku_row is None else sku_row.product_name,
     )
 
 
@@ -12523,7 +12560,8 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
     # length first let the 200-character cap be typed around with one repeated character.
     text = _require_query(query)
 
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     places = _Places(inventory)
 
     match_expr = _fts_query(text)
@@ -12743,7 +12781,7 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
                 # compared for equality against another group's.
                 "rank": rank,
                 # D301: the hotlinked stock photo, for a card whose own photograph was reclaimed.
-                "image_url": _group_image(images, copies),
+                "image_url": _group_image(images, copies, snapshot.skus.entries, sku),
             }
         )
 
@@ -17446,7 +17484,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     pipeline_routes.do_pipeline_sets(images=pipeline_routes.STOCK_IMAGES),
                 )
             if path == "/pipeline/price-now":
-                # NAMED SKUs, THE ARCHIVE FIRST AND `readings` AS ITS FALLBACK
+                # NAMED SKUs, THE NEWER OF THE ARCHIVE AND THE `readings` ROW
                 # (D219, D189) — `#/revenue`'s sold-cards comparison
                 # (D225) over a SKU that has long since left the store, which
                 # `/pipeline/value`'s on-hand filter would silently drop, and which
@@ -18169,6 +18207,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.OK,
                     pipeline_routes.do_run_match(match.group(1), self._body()),
                 )
+            match = _RUN_COLLECT_RE.match(path)
+            if match:
+                status, body = pipeline_routes.do_run_collect(match.group(1), self._body())
+                return self._json(status, body)
             match = _RUN_STEP_RE.match(path)
             if match:
                 return self._json(

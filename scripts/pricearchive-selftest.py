@@ -1239,15 +1239,79 @@ def main() -> int:
         ok(productview.archive_payload(Store().read().archive, "no-such-sku") is None,
            "an unseen SKU still answers None, the live-read signal")
 
-        # do_pipeline_price_now's read: newest priced month bucket per SKU.
+        # do_pipeline_price_now's read: newest priced bucket per SKU, in any range.
         priced = pipeline_routes.do_pipeline_price_now([wanted, "no-such-sku"])["prices"]
-        month = [b for b in wanted_rows if b.range == "month" and b.market]
-        newest = max(month, key=lambda b: b.start)
+        newest = max((b for b in wanted_rows if b.market), key=lambda b: b.start)
         ok(priced == {wanted: {"market": newest.market,
                                "at": pipeline_routes._bucket_at(newest.start),
                                "source": "archive"}},
-           "do_pipeline_price_now answers the newest priced month bucket, and omits an unseen SKU",
+           "do_pipeline_price_now answers the newest priced bucket of any range, and omits an unseen SKU",
            priced)
+
+    print("\n-- price-now answers the newer of the reading and the archive --")
+    with isolated_home():
+        from store.readings import Reading
+
+        day = "2026-12-18"  # the archive's bucket
+        with Store().write() as snapshot:
+            snapshot.archive.upsert({
+                _key(sku, "month", day): Bucket(
+                    sku=sku, product_id=1, range="month", width_days=1, start=day,
+                    market="129.63", quantity=1, transactions=1, low="129.63", high="129.63", at=1,
+                )
+                for sku in ("later-reading", "older-reading", "same-day-reading")
+            })
+            snapshot.archive.upsert({
+                _key("quarter-only", "quarter", day): Bucket(
+                    sku="quarter-only", product_id=1, range="quarter", width_days=3, start=day,
+                    market="129.63", quantity=1, transactions=1, low="129.63", high="129.63", at=1,
+                )
+            })
+            for sku, when in (
+                ("later-reading", "2026-12-22"), ("older-reading", "2026-12-01"), ("quarter-only", "2026-12-01"),
+                ("same-day-reading", day),  # an hour after the bucket's midnight stamp
+            ):
+                snapshot.readings.entries[sku] = Reading(
+                    market="149.71", at=pipeline_routes._bucket_at(when) + 3600, source="t", kind="run",
+                )
+        skus = ["later-reading", "older-reading", "quarter-only"]
+        priced = pipeline_routes.do_pipeline_price_now(skus)["prices"]
+        later = priced.get("later-reading") or {}
+        ok(later.get("market") == "149.71"
+           and later.get("at") == pipeline_routes._bucket_at("2026-12-22") + 3600,
+           "a reading taken after the archive's newest day is the answer, with its own time", later)
+        older = priced.get("older-reading") or {}
+        ok(older.get("market") == "129.63" and older.get("at") == pipeline_routes._bucket_at(day),
+           "an archive day newer than the reading stays the answer", older)
+        quarter = priced.get("quarter-only") or {}
+        ok(quarter.get("market") == "129.63" and quarter.get("at") == pipeline_routes._bucket_at(day),
+           "a SKU with only a quarter bucket, newer than the reading, answers the archive", quarter)
+        same = pipeline_routes.do_pipeline_price_now(["same-day-reading"])["prices"].get("same-day-reading") or {}
+        ok(same.get("market") == "129.63" and same.get("source") == "archive",
+           "on the archive's own UTC day, a reading does not replace the archive's figure", same)
+        said = {sku: pipeline_routes.do_price_facts(sku).get("market_now") for sku in skus}
+        ok(said == {"later-reading": "149.71", "older-reading": "129.63", "quarter-only": "129.63"},
+           "price-facts market_now is the figure price-now answers", said)
+        # The sheet dates its Market from these two, for a card with a saved reading and for one with
+        # none ("archive-only").
+        with Store().write() as snapshot:
+            snapshot.archive.upsert({
+                _key("archive-only", "month", day): Bucket(
+                    sku="archive-only", product_id=1, range="month", width_days=1, start=day,
+                    market="129.63", quantity=1, transactions=1, low="129.63", high="129.63", at=1,
+                )
+            })
+        dated = {}
+        for sku in ("later-reading", "quarter-only", "archive-only"):
+            facts = pipeline_routes.do_price_facts(sku)
+            dated[sku] = (facts.get("market_now"), facts.get("market_now_at"), facts.get("market_now_source"))
+        archived = ("129.63", pipeline_routes._bucket_at(day), "archive")
+        ok(dated == {
+               "later-reading": ("149.71", pipeline_routes._bucket_at("2026-12-22") + 3600, "live"),
+               "quarter-only": archived,
+               "archive-only": archived,
+           },
+           "price-facts dates its market_now, with a reading and with none", dated)
 
     # ---------------------------------------------- pipeline: parse_ledger_name (sealed subjects)
     print("\n-- pipeline/pricearchive.py: parse_ledger_name, pure, no store, no network --")
@@ -2709,7 +2773,7 @@ def main() -> int:
             return Bucket(sku, 1, "month", 1, start, market, 1, 1, market, market, 5)
 
         def _summary(sku):
-            return [tuple(p) for p in Store().read().archive.summary_for_sku(sku, "month")[1]]
+            return [tuple(p) for p in Store().read().archive.holding_of(sku, "month")[1]]
 
         with Store().write() as snapshot:
             snapshot.archive.upsert({_key("F1", "month", "2026-01-01"):
@@ -2723,9 +2787,9 @@ def main() -> int:
             })
         ok(_summary("F1") == [("2025-12-31", "0.50", 1), ("2026-01-01", "2.00", 1)],
            "a changed price replaces its point, a new start merges in, ascending", _summary("F1"))
-        ok(Store().read().archive.summary_for_sku("F1", "annual") == (True, []),
+        ok(Store().read().archive.holding_of("F1", "annual")[:2] == (True, []),
            "another range of a priced sku is empty but the sku still reads as priced")
-        ok(Store().read().archive.summary_for_sku("NOPE", "month") == (False, []),
+        ok(Store().read().archive.holding_of("NOPE", "month")[:2] == (False, []),
            "a sku the archive never priced reads as not priced")
         read_back = Store().read().archive
         derived = {}
