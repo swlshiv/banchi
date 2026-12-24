@@ -470,13 +470,16 @@ def _read_plan(directory: Path) -> Tuple["ib.MigrationPlan", "ib.AuditFindings",
 
 def _print_plan(plan: "ib.MigrationPlan", findings: "ib.AuditFindings", say) -> None:
     counts = plan.counts
-    gone = [p.key for p in plan.plans if ib.derives(p.cls) and ib.left_while_held(p)]
-    derive_total = sum(counts[c] for c in ib.DERIVING_CLASSES) - len(gone)
-    held_total = sum(counts[c] for c in ib.HELD_CLASSES)
-    identified_held = sum(
-        1 for p in plan.plans if ib.held(p.cls) and p.state == master.IDENTIFIED
+    # A held card that has left is listed once, apart, whatever its class: neither total
+    # below holds it, and the summary line counts it on its own.
+    gone = [p for p in plan.plans if ib.left_while_held(p)]
+    derive_total = sum(counts[c] for c in ib.DERIVING_CLASSES) - sum(
+        1 for p in gone if ib.derives(p.cls)
     )
-    sold_held = sum(1 for p in plan.plans if ib.held(p.cls) and p.state == master.SOLD)
+    held = [p for p in plan.plans if ib.held(p.cls) and not ib.left_while_held(p)]
+    held_total = len(held)
+    identified_held = sum(1 for p in held if p.state == master.IDENTIFIED)
+    sold_held = sum(1 for p in held if p.state == master.SOLD)
     other_held = held_total - identified_held - sold_held
 
     say("CLASSES (identity-follows-sku.md §7.2)")
@@ -494,18 +497,18 @@ def _print_plan(plan: "ib.MigrationPlan", findings: "ib.AuditFindings", say) -> 
     say("")
     say(f"  {derive_total} derive, {held_total} held "
         f"({identified_held} identified, {sold_held} sold"
-        + (f", {other_held} other" if other_held else "") + ")")
+        + (f", {other_held} other" if other_held else "") + ")"
+        + (f", {len(gone)} held and left" if gone else ""))
     if gone:
         say("")
         say(f"HELD CARDS THAT HAVE LEFT, left as they are ({len(gone)}):")
-        for key in gone:
-            say(f"    {key}")
-    if held_total:
+        for p in gone:
+            say(f"    {p.key}  {p.cls}  {p.state}")
+    if held:
         say("")
         say("HELD CARDS:")
-        for p in plan.plans:
-            if ib.held(p.cls):
-                say(f"    {p.key}  {p.cls}  {p.state}")
+        for p in held:
+            say(f"    {p.key}  {p.cls}  {p.state}")
 
     # §7.2's own test for this list: the READ DISPUTES THE ROW (`ib.name_disputes`, the
     # exact test T5's gate already runs), never a bare string inequality — a T1/T2-shaped
