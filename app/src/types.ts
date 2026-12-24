@@ -2644,14 +2644,9 @@ export type PricingPayload = {
 
 /* ------------------------------------------------- the cross-run pricing worklist (D86) */
 
-/** One run's own row for a SKU the worklist merged — the whole `PricingSku` that run wrote,
- *  plus which run it came out of.
- *
- *  IT NO LONGER CARRIES AN ANSWER, and the absence is D86's amendment. A leg used to bring its
- *  run's own answer so the screen could compare them; there is one answer now, in the corpus,
- *  so there is nothing to compare. What a leg is still for is WHERE the card is — the boxes on
- *  the row — and which runs a merged emit would cover. */
-export type PricingLeg = PricingSku & {
+/** One run that holds a SKU the worklist merged: its name, and nothing else of its row. The row's
+ *  own fields are already the merged ones, and sending each run's copy was most of the answer. */
+export type PricingLeg = {
   run: string
 }
 
@@ -3061,11 +3056,12 @@ export type RunMatchProblem = { code: string; message: string; step: 'fetch' | '
 
 /** `POST /pipeline/runs/<name>/match`. `ran` is false when the run was not waiting for a match,
  *  a match was already running, a problem stands and no retry was asked, or every card in the run
- *  was retired as an empty slot, so there is nothing to join. */
+ *  was retired as an empty slot, so there is nothing to join. `cut_off` comes with `ran` true: the
+ *  join was stopped by a signal, so no problem is recorded and the run still waits. */
 export type RunMatchAnswer = {
   ran: boolean
   ok?: boolean
-  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join'
+  reason?: 'not_waiting' | 'problem_stands' | 'running' | 'nothing_to_join' | 'cut_off'
   problem?: RunMatchProblem
   summary: RunSummary
 }

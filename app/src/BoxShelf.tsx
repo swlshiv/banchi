@@ -3,7 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import { Button, FailureNotice, Icon, IconButton, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
-import { cardAim, describeFailure, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove } from './server'
+import { cardAim, describeFailure, getBoxes, getInventoryBox, moveSectionsBatch, storeFaultSentence, undoSectionMove } from './server'
 import type { Failure } from './server'
 import type {
   BoxRecord,
@@ -597,7 +597,13 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
          never squeezed in beside the h1 (D275, R2). */
       actions={editing ? null : <ShelfSwitch view="shelf" onView={onView} />}
       loading={records === null && readFailure === null}
-      empty={readFailure === null ? null : <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Try Again" onRetry={load} />}
+      empty={
+        readFailure === null ? null : (
+          <Retry title="Could not read your boxes" code={readFailure.code} detail={readFailure.message} retryLabel="Try Again" onRetry={load}>
+            {storeFaultSentence(readFailure)}
+          </Retry>
+        )
+      }
     >
       <div className="shelf-mode-bar">
         {editing ? (
