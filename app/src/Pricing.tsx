@@ -4682,7 +4682,7 @@ function ReasonLine({
   return (
     <span className="pricing-reason" data-tone={tone} id={id} data-held={sized ? 'true' : undefined} title={sized && changed ? changed : undefined}>
       {sized ? <ReasonGhost words={first.drawn} /> : null}
-      {sized && first.room.length > 0 ? <ReasonGhost words={first.room} /> : null}
+      
       <span className="pricing-reason-words" ref={line}>
         {children}
       </span>
