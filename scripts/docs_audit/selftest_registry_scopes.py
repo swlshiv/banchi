@@ -39,7 +39,7 @@ _ROLLUP = ("${{ always() && github.event_name != 'push' && (github.event_name !=
            "|| !github.event.pull_request.draft || needs.scope.outputs.draft_unqueued == 'false') }}")
 # The default shell of every workflow with a run step: claude-settings' `bin/hang-shell` runs the
 # script and stops it only on a hang, so no job and no step carries a time cap.
-_HANG = r'''python3 -I -c "import glob,os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}'''
+_HANG = r'''python3 -I -c "import os,runpy,subprocess,sys; w=os.path.dirname(os.environ['RUNNER_WORKSPACE']); p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is not in this job, so this step has no hang stop',flush=True); s=sys.argv[-1]; sys.exit(subprocess.call(['bash','--noprofile','--norc','-e','-o','pipefail',s] if len(sys.argv)==3 else ['bash','-e',s]))" {0}'''
 # The counted-skip shape written out as literal lines. A change to SKIP_COUNT_STEP must show up
 # here as a red case, never as a silent re-pin of the expectation.
 _STATIC_STEP = [
@@ -1244,6 +1244,11 @@ jobs:
             "      - run: echo one\n"
         )
         default = fill("defaults:\n  run:\n    shell: @HANG@\n")
+        # A line that looks the file up under any ref, and one that names a ref no `uses:` line holds.
+        searched = _HANG.replace("import os,", "import glob,os,").replace(
+            "p=w+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and ",
+            "p=(glob.glob(w+'/_actions/swlshiv/claude-settings/*/bin/hang-shell') or [''])[0]; p and ")
+        other_ref = _HANG.replace("/claude-settings/stable/", "/claude-settings/main/")
 
         def x_row(run_dir, name, text):
             """The findings the live row raises on `x.yaml` holding `text`."""
@@ -1285,11 +1290,27 @@ jobs:
                  mutate("    runs-on: ubuntu-latest\n",
                         "    runs-on: ubuntu-latest\n    defaults:\n      run:\n        shell: bash\n"),
                  "hang-shell"),
+                ("search-line", "a default shell line that finds hang-shell with a search is a finding",
+                 mutate(_HANG, searched), "at its fixed path"),
+                ("other-ref", "a default shell line that names another ref in the path is a finding",
+                 mutate(_HANG, other_ref), "at its fixed path"),
+                ("one-char", "a default shell line one character off the one in checks.yml is a finding",
+                 mutate("has no hang stop'", "has no hang stop.'"), "differs from the one in"),
             ):
                 got = x_row(run_dir, name, text)
                 ok(got is not None and any(needle in message for _, message in got), label, f"findings on x.yaml: {got}")
 
             own_bash = _HANG.replace("{0}", "bash {0}")
+
+            # try.yml's line ends in `bash {0}`, which keeps `pipefail`, and is equal all the same.
+            six = {name: hung for name in ("demo.yml", "dropped-start-alarm.yml", "lane-touched-tests.yml", "mac.yml")}
+            six.update({"checks.yml": FIXTURE, "try.yml": mutate(_HANG, own_bash)})
+            row = live_row(run_dir, "six-fixed", six)
+            ok(
+                row is not None and row.scanned == 6 and not row.findings,
+                "control: the fixed default line in all six workflows, one ending in `bash {0}`, is no finding",
+                NOT_BUILT if row is None else f"scanned {row.scanned}; findings: {[(f.where, f.message) for f in row.findings]}",
+            )
 
             def one_finding(name, text, *needles):
                 """Whether `x.yaml` holding `text` raises exactly one finding, with every needle."""
