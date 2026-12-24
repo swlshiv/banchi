@@ -5,7 +5,7 @@ import { readUpload } from './csvUpload'
 import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
 import { toast } from './kit/toast'
 import { SHIP_LANES, hubState, loseBatch, setHub, useHub, type HubState } from './OrdersHubStore'
-import { describeFailure, failureGotNoAnswer, fetchShippingFile, fillShippingStamps, forgetShippingExport, readShippingExport, shippingFileUrl, failureTone } from './server'
+import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingExport, isServerFault, readShippingExport, shippingFileUrl, failureTone } from './server'
 import type { Failure } from './server'
 import { pulledOf, shipToOf } from './orderBuyers'
 import { isCanceled } from './revenueMath'
@@ -111,7 +111,7 @@ const STATUS_PILL: Record<RowStatus, { readonly tone: PillTone; readonly icon: I
 
 /* An export the server no longer holds. The card names which end it met. */
 const LOST_SAYS: Record<'expired' | 'gone', { readonly label: string; readonly why: string }> = {
-  expired: { label: 'Export expired', why: 'It was held for 30 minutes.' },
+  expired: { label: 'Export expired', why: 'The time Banchi holds a file ran out.' },
   gone: { label: 'Export not held', why: 'Banchi no longer holds this file.' },
 }
 
@@ -457,14 +457,17 @@ export function ShipStage({
 
   const refusal = refused !== null && refused.lost === lost ? refused : null
   /* Both files are named, so a refusal never reads as a fact about the export still held. With
-     no answer from the server, the screen cannot say what was read or what is still held. */
-  const refusedSays =
-    refusal === null
-      ? null
-      : refusal.failure.status !== undefined && failureGotNoAnswer(refusal.failure)
-        ? `No answer came back for ${refusal.name}. ${refusal.failure.message}`
-        : `${refusal.name} did not load. ${refusal.failure.message}` +
-          (lost === null && batch !== null ? ` ${batch.name} is still loaded.` : '')
+     no answer from the server, the screen cannot say what was read or what is still held. A
+     dropped connection may carry a status, and is still no answer. */
+  const refusedSays = (() => {
+    if (refusal === null) return null
+    const { status, code, message } = refusal.failure
+    if (status === 0 || code === 'unreachable') return `No answer came back for ${refusal.name}. ${message}`
+    const stands = lost === null && batch !== null ? ` ${batch.name} is still loaded.` : ''
+    return isServerFault(status)
+      ? `The server could not take ${refusal.name}. ${message}${stands}`
+      : `${refusal.name} did not load. ${message}${stands}`
+  })()
 
   /* THE KIT'S NOTICE, NOT THIS SCREEN'S. Tone, title and the reason code in its own slot: a
      refusal here is drawn exactly as a refusal on Runs or Pricing is.
@@ -525,8 +528,8 @@ export function ShipStage({
             ) : null}
           </label>
           <p className="shipping-empty-note">
-            The file is forgotten after 30 minutes. Reading it saves only the name each order ships to, on the
-            order. The street stays in the file you download.
+            The file is held for a short time, then forgotten. Reading it saves only the name each order ships to,
+            on the order. The street stays in the file you download.
           </p>
           <div className="shipping-lane-guide" aria-label="The three lanes">
             {SHIP_LANES.map((lane) => (

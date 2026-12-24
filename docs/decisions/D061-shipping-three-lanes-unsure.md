@@ -54,7 +54,7 @@ A **playmat cannot go in an envelope, whatever it cost.** A **$600 single cannot
 
 ### A canceled order is left out of the file
 
-The read and the stamps press ask the ledger which orders it holds as canceled. Such an order keeps its row, which says so, and is not in the import file. A shipped order stays in, and its row says that it shipped. The lane does not change.
+The read, the stamps press and the download each ask the ledger which orders it holds as canceled. Such an order keeps its row, which says so, and is not in the import file. A shipped order stays in, and its row says that it shipped. The lane does not change.
 
 ### Three things the emitter never does, all from D86
 

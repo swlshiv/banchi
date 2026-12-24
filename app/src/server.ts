@@ -330,8 +330,8 @@ export function isFinalUndoRefusal(failure: Failure): boolean {
 /** The codes a second press can clear: nothing answered, or the store was mid-write. */
 const RETRY_CODES: ReadonlySet<string> = new Set(['unreachable', 'bad_response', 'store_busy'])
 
-/** ONE RULE FOR "THE SERVER BROKE": a 5xx. `failureKind` and `failureTone` both read it. */
-const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
+/** ONE RULE FOR "THE SERVER BROKE": a 5xx. */
+export const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
 
 /** DID THE WRITE GET NO ANSWER (a 5xx, a lost connection, a body that did not parse)? Such a write may still have
  *  committed, because the server can fail after it writes. A 4xx is the server's "no": it wrote nothing. */
