@@ -1800,7 +1800,7 @@ test('the run picker’s rows carry each run’s card count and time', async ({ 
   await page.locator('.runs-composer').getByRole('button', { name: /Pick one/ }).click()
   const options = page.getByRole('listbox').getByRole('option')
   await expect(options).toHaveCount(2)
-  const [first, second] = await options.allInnerTexts()
+  const [first = '', second = ''] = await options.allInnerTexts()
   expect(first, 'the first run’s row carries its card count').toMatch(/\b37\b/)
   expect(second, 'the second run’s row carries its card count').toMatch(/\b58\b/)
   const clock = /\b\d{1,2}:\d{2}\b/
