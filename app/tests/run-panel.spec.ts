@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest, stubStore } from './shell'
+import { revealServerSaid, sealEveryTest, stubStore } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -1435,7 +1435,7 @@ test('the estimate and the card count are on screen before the confirm is', asyn
      screens. Behind a press since the rebuild, which the owner ruled on: the disclosures stay
      collapsed. What this asserts is that it is REACHABLE and unedited, which is the half D33
      was ever about. */
-  await page.getByRole('button', { name: 'What the preflight printed' }).click()
+  await revealServerSaid(page.locator('.runs-composer'))
   await expect(page.locator('.run-console').first()).toContainText('estimated cost  $0.42')
   /* It follows its tail, where this command's figures are. Only the live check's report opens at its top. */
   await expect
@@ -4878,4 +4878,292 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
   await expect(bar).toHaveClass(/\bruns-stagebar-done\b/)
   await expect(bar.locator(':scope > [data-state="done"]')).toHaveCount(6)
   await expect(page.locator('.runs-detail-side .bn-pill .bn-icon path[d="M5 12l5 5 9-10"]')).toHaveCount(1)
+})
+
+/* ---------------------------------------- every control does what it says, and a run says what it did */
+
+/** A raw line no sentence of the screen would hold, so where it shows says where the raw text is. */
+const RAW = 'batch msgbatch_01RawLine  290470 tokens'
+
+/** The raw text is not on screen until "What the server said" is pressed, and is there once it is. */
+async function expectRawBehindFold(page: Page, scope: string, raw: string) {
+  const shown = page.locator(scope).getByText(raw).locator('visible=true')
+  const fold = page.locator(scope).locator('summary').filter({ hasText: 'What the server said' }).locator('visible=true')
+  await expect(fold.first(), 'there is a closed "What the server said" to open').toBeVisible()
+  await expect(shown, 'the raw text is in plain view').toHaveCount(0)
+  await revealServerSaid(page.locator(scope))
+  await expect(shown.first(), 'the raw text is reachable behind the fold').toBeVisible()
+}
+
+test('the Identify log sits behind What the server said', async ({ page }) => {
+  await open(page, { detail: { console: RAW } })
+  await openFreeRun(page)
+  await expectRawBehindFold(page, '.runs-detail-panel', RAW)
+})
+
+test('what a step printed sits behind What the server said, and a refusal is not explained only by it', async ({ page }) => {
+  await open(page, { detail: { console: '' } })
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: false, exit_code: 1, step: 'join', run: runRow().run, console: RAW, dry_run: true, files: [], summary: runRow() }),
+    }),
+  )
+  await openRun(page)
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await expect(page.locator('.run-result')).toBeVisible()
+  await expect.soft(page.getByText('read it in the step'), 'the toast sends the person to raw output').toHaveCount(0)
+  await expectRawBehindFold(page, '.run-result', RAW)
+})
+
+test('what the preflight printed sits behind What the server said', async ({ page }) => {
+  await open(page, { consoleLead: `${RAW}\n` })
+  await atReading(page)
+  await checkCost(page)
+  await expectRawBehindFold(page, '.runs-composer', RAW)
+})
+
+test('a claim receipt id sits behind What the server said', async ({ page }) => {
+  await open(page, { claims: [claimRow({ holder_alive: false })] })
+  await expect(page.locator('.claims-row')).toHaveCount(1)
+  await expectRawBehindFold(page, '.claims', 'sub-20260912T090000-aaaaaa')
+})
+
+test('a Review count on a joined run closes the Runs sheet over the queue', async ({ page }) => {
+  await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 3, queued_parked: 1 } } })
+  await openRun(page)
+  await page.getByRole('link', { name: 'Answer 3 in the review queue' }).click()
+  await expect(page.locator('.review-runs-sheet'), 'the Runs sheet still covers the queue').toBeHidden()
+})
+
+test('the preview arrows wrap, and never ask for a card before the first', async ({ page }) => {
+  const wire = await open(page)
+  await atReading(page)
+  const offsets = () => wire.filter((row) => row.path === '/pipeline/crop-preview').map((row) => (row.body as { offset?: number }).offset ?? 0)
+  await expect(page.locator('.run-preview-count')).toHaveText(/card 1 of 543/)
+  const asked = offsets().length
+  await page.getByRole('button', { name: 'The card before this one' }).click()
+  await expect.poll(() => offsets().length, 'the press asked for a preview').toBeGreaterThan(asked)
+  expect(offsets().at(-1), 'left of the first card is the last card').toBe(542)
+  await page.getByRole('button', { name: 'The card after this one' }).click()
+  await expect(page.locator('.run-preview-count')).toHaveText(/card 1 of 543/)
+})
+
+test('a half-typed Max edge is not sent, and the range is said in plain words', async ({ page }) => {
+  await page.clock.install()
+  const wire = await open(page)
+  await atReading(page)
+  await page.getByRole('button', { name: 'Custom' }).click()
+  const edge = page.getByRole('spinbutton', { name: 'Max edge' })
+  await edge.fill('9')
+  await page.clock.runFor(1000)
+  const composer = page.locator('.runs-composer')
+  await expect(composer, 'the low end of the range is not said').toContainText(/\b256\b/)
+  await expect(composer, 'the high end of the range is not said').toContainText(/\b4,?096\b/)
+  await edge.fill('900')
+  const edges = () => wire.filter((row) => row.path === '/pipeline/crop-preview').map((row) => (row.body as { max_edge: number }).max_edge)
+  await expect.poll(() => edges().at(-1)).toBe(900)
+  expect(edges().filter((value) => value < 256 || value > 4096), 'a Max edge outside 256 to 4096 was sent').toEqual([])
+})
+
+test('Join again does not spin the Preview button', async ({ page }) => {
+  const wire = await open(page)
+  const held = gate()
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: null })
+    await held.wait
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, exit_code: 0, step: 'join', run: runRow().run, console: 'joined', dry_run: false, files: [], summary: runRow() }),
+    })
+  })
+  await openRun(page)
+  await page.getByRole('button', { name: 'Join again' }).click()
+  await expect.poll(() => wire.filter((row) => row.path.endsWith('/join')).length).toBe(1)
+  try {
+    await expect(page.getByRole('button', { name: 'Preview' }), 'Preview spins for another button').not.toHaveAttribute('data-busy', 'true')
+  } finally {
+    held.open()
+  }
+})
+
+test('a run with no files draws no Files disclosure', async ({ page }) => {
+  await open(page, { detail: { files: [] } })
+  await openRun(page)
+  await expect(page.locator('.runs-steps')).toBeVisible()
+  await expect(page.locator('.runs-detail-files'), 'Files opens to nothing').toHaveCount(0)
+})
+
+/* The server sends `scope: null` and `box: null` for a run over more than one box. */
+test('a run over no single box is never headed Whole box, and says its card count', async ({ page }) => {
+  const several = { scope: null, box: null, photographed: 12 }
+  await open(page, { runs: [runRow(several)], detail: several })
+  await openRun(page)
+  const head = page.locator('.runs-detail-head')
+  await expect(head).toBeVisible()
+  await expect.soft(head, 'headed Whole box with no scope').not.toContainText('Whole box')
+  await expect.soft(head, 'the card count is not said').toContainText(/\b12 cards\b/)
+})
+
+/* INTERFACE ASSUMED for the server's answer to a run with no scope box: `boxes`, the number of boxes its cards
+   stand in now, sent where that is more than one. `harness/tests/t7/emit_pricing.py` pins the same name. */
+test('a run whose cards stand in several boxes says how many, in the list and the panel', async ({ page }) => {
+  const spread = { scope: null, box: null, boxes: 2, photographed: 12 }
+  await open(page, { runs: [runRow(spread)], detail: spread })
+  await expect.soft(page.locator('.run-row').first(), 'the list row').toContainText(/\b2 (boxes|drawers)\b/)
+  await expect.soft(page.locator('.run-row').first()).not.toContainText('no box on record')
+  await openRun(page)
+  await expect.soft(page.locator('.runs-detail-head'), 'the panel head').toContainText(/\b2 (boxes|drawers)\b/)
+  await expect.soft(page.locator('.runs-detail-head')).not.toContainText('no box on record')
+})
+
+/* INTERFACE ASSUMED: `retired_empty`, the position keys this run's read retired as empty slots.
+   `harness/tests/t7/empty_slot.py` pins the same name. */
+test('a run that retired empty slots says how many and links each to its card on Inventory', async ({ page }) => {
+  await open(page, { detail: { retired_empty: ['9/1', '9/3'] } })
+  await openRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel.locator('.runs-steps')).toBeVisible()
+  await expect.soft(panel, 'the panel does not say the cards were retired').toContainText(/\b2\b[^.]*\bretired\b|\bretired\b[^.]*\b2\b/i)
+  await expect(panel.locator('a[href^="#/inventory?box=9"]').locator('visible=true'), 'one link for each retired card').toHaveCount(2)
+})
+
+test('control: a run that retired nothing says nothing about retired cards', async ({ page }) => {
+  await open(page, { detail: { retired_empty: [] } })
+  await openRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel.locator('.runs-steps')).toBeVisible()
+  await expect(panel).not.toContainText(/retired/i)
+  await expect(panel.locator('a[href^="#/inventory?box="]')).toHaveCount(0)
+})
+
+test('the line over the run list names a picked run and game in words, never by id or key', async ({ page }) => {
+  await open(page)
+  await page.route(/\/games$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ games: [{ key: 'riftbound', display: 'Riftbound' }] }) }),
+  )
+  await openComposer(page)
+  await page.locator('.runs-starts').getByRole('button', { name: /previous run/i }).click()
+  await page.locator('.bn-pick', { hasText: 'Run' }).first().click()
+  await page.getByRole('listbox', { name: 'Run' }).getByRole('option', { name: /Box 9/ }).click()
+  await page.locator('.bn-pick', { hasText: 'Game' }).click()
+  await page.getByRole('listbox', { name: 'Game' }).getByRole('option', { name: 'Riftbound' }).click()
+  const line = page.locator('.runs-scope')
+  await expect(line).toContainText(/the cards of/i)
+  await expect.soft(line, 'the raw run id').not.toContainText('2026-08-24-box9-01')
+  await expect.soft(line, 'the box of the picked run').toContainText('Box 9')
+  await expect.soft(line, 'the raw game key').not.toContainText('riftbound')
+  await expect.soft(line, 'the game by its name').toContainText('Riftbound')
+})
+
+test('a games read that failed is said, or asked again when the dialog opens again', async ({ page }) => {
+  await open(page)
+  let asked = 0
+  await page.route(/\/games$/, (route) => {
+    asked += 1
+    return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) })
+  })
+  await openComposer(page)
+  await expect.poll(() => asked).toBeGreaterThan(0)
+  const before = asked
+  const said = page.locator('.runs-composer').getByText(/games?\b[^.]*(could not|did not|not be read)/i)
+  if ((await said.count()) > 0) return
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.runs-composer')).toBeHidden()
+  /* Not `openComposer`: a reopened dialog keeps its quote's stage, so that helper's wait does not apply. */
+  await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  await expect(page.locator('.runs-composer')).toBeVisible()
+  await expect.poll(() => asked, 'no word of the failed games read, and it is not asked again').toBeGreaterThan(before)
+})
+
+test('a scope that could not be read says so beside Fetch, with Try again', async ({ page }) => {
+  await open(page)
+  let fail = true
+  await page.route(/\/pipeline\/runs\/[^/]+\/scope/, (route) =>
+    fail
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) })
+      : route.fallback(),
+  )
+  await openRun(page)
+  await expect(fetchButton(page)).toBeVisible()
+  const again = page.locator('.runs-detail-panel').getByRole('button', { name: /try again/i })
+  await expect(again, 'the sentence vanished with no word and no way to ask again').toBeVisible()
+  fail = false
+  await again.click()
+  await expect(page.locator('.run-scope-says')).toContainText('Will ask TCGplayer for')
+})
+
+test('a Copy the clipboard refuses says so', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('refused')) }, configurable: true })
+  })
+  await open(page, { detail: { console: RAW } })
+  await openFreeRun(page)
+  await revealServerSaid(page.locator('.runs-detail-panel'))
+  const well = page.locator('.runs-detail-panel .runslog').first()
+  await well.getByRole('button', { name: /^Copy/ }).click()
+  await expect
+    .poll(() => well.evaluate((el) => el.outerHTML), { message: 'the refused Copy says nothing' })
+    .toMatch(/could ?n[o']t|not copied|copy failed|refused/i)
+})
+
+test('a step answered after the person moved on draws nothing on the run now open', async ({ page }) => {
+  const first = runRow({ run: '2026-08-24-box9-01' })
+  const second = runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null } })
+  await open(page, { runs: [first, second] })
+  await answerRuns(page, { [first.run]: detailOf(first), [second.run]: detailOf(second) }, () => undefined)
+  const held = gate()
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    await held.wait
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, exit_code: 0, step: 'join', run: first.run, console: RAW, dry_run: true, files: [], summary: first }),
+    })
+  })
+  await page.locator(`.run-row[title="${first.run}"]`).click()
+  await expectLive(page, 'Box 9')
+  const asked = page.waitForRequest(/\/join$/)
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await asked
+  await page.locator(`.run-row[title="${second.run}"]`).click()
+  await expectLive(page, 'codes')
+  held.open()
+  await expect(page.getByText(/Match finished/).first(), 'the answer landed').toBeVisible()
+  await expect(page.locator('.run-result'), 'the other run’s result is drawn on this run').toHaveCount(0)
+})
+
+/* The route's own answer while another caller holds the run's match lock (`do_run_match`). */
+test('a Try again while that match is already running says so', async ({ page }) => {
+  const { wire } = await openStoppedMatch(page, {
+    match: () => ({ ran: false, reason: 'running', summary: runRow({ match_problem: STOPPED_MATCH }) }),
+  })
+  await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length).toBe(1)
+  await expect(page.getByText(/already|still (running|matching|being matched)/i).first(), 'the press did nothing and said nothing').toBeVisible()
+  await expect(page.getByText('The next step is on the run.')).toHaveCount(0)
+})
+
+test('an automatic match that got no answer never reads Matching, and is asked again', async ({ page }) => {
+  await page.clock.install()
+  let answers = false
+  await open(page)
+  let posts = 0
+  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+    posts += 1
+    return answers
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
+      : route.abort()
+  })
+  /* The route above is newer than the page's first ask, so load again with it in place. */
+  await page.reload()
+  await expect.poll(() => posts, 'the match was asked with nobody pressing').toBeGreaterThan(0)
+  const row = page.locator('.run-row').first()
+  await expect(row, 'the row reads Matching while nothing runs').not.toContainText('Matching')
+  const before = posts
+  answers = true
+  await page.clock.runFor(65_000)
+  await expect.poll(() => posts, 'the match that got no answer was never asked again').toBeGreaterThan(before)
 })

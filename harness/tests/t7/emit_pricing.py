@@ -1914,6 +1914,14 @@ def check_live_reconcile(checks: Checks) -> None:
         )
 
         said = command(checks, "reconcile", "--live", str(live_path), "--write")
+        # The screen says how old the reading is after a reload, so the route's answer carries it.
+        upload = {"name": live_path.name, "content": live_path.read_text("utf-8")}
+        answered = pipeline_routes.do_reconcile_live({"export": upload})
+        checks.ok(
+            bool(answered.get("live_read_at")),
+            "a preview over a store already checked answers with when it was checked (`live_read_at`)",
+            f"keys={sorted(answered)}",
+        )
         after = Store().read().inventory.listings
         checks.equal(
             after[ARTICUNO_SKU].live,
@@ -2826,6 +2834,59 @@ def check_unsent_listing_sells_out(checks: Checks) -> None:
         )
 
 # ------------------------------------------------------------------------------------ run
+
+
+def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
+    """A run with no scope box says where its cards stand now, found by cid.
+
+    INTERFACE ASSUMED: one box fills `box` and `box_name`, and several boxes leave `box` null and count
+    themselves in `boxes` (`app/tests/run-panel.spec.ts` mocks the same name).
+    """
+    checks.note("")
+    checks.note("RUN BOXES — a run with no scope box names them off its own cards")
+    with isolated_home():
+        for box, name in ((3, "RB Epics"), (7, "Rares")):
+            capture_server.do_create_box({"box": box, "name": name})
+
+        def run_over(*boxes: int) -> dict:
+            made = runs.create("store")
+            sent = {}
+            with Store().write() as snapshot:
+                for number, box in enumerate(boxes):
+                    tag = f"{made.directory.name}-{number}"
+                    card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
+                    # The send named a place the card does not stand at, so only the cid finds it.
+                    sent[f"1/{number + 1}"] = {"cid": card.cid, "capture_id": card.capture_id, "photo": ""}
+            made.set(submitted=sorted(sent), sent_cards=sent)
+            return pipeline_routes._summary(made.directory)
+
+        one = run_over(3, 3)
+        checks.equal((one["box"], one["box_name"]), (3, "RB Epics"), "cards all in one box: the run is named by it")
+        several = run_over(3, 7)
+        checks.equal((several["box"], several.get("boxes")), (None, 2), "cards in two boxes: a count, and no one box")
+        none = run_over()
+        checks.equal((none["box"], none.get("boxes") or 0), (None, 0), "control: no card found, no box and no count")
+
+
+def check_reused_pid_is_not_a_run(checks: Checks) -> None:
+    """The orphan arm of `_live_pid`: a marker whose pid now belongs to another program is not this run."""
+    checks.note("")
+    checks.note("REUSED PID — a marker pid held by another program does not read as identifying")
+    with isolated_home():
+        waits = "import sys; sys.stdin.read()"
+        for label, own, live in (
+            ("a marker pid held by another program is not a live run", False, False),
+            ("control: a marker pid held by this run's own child is live", True, True),
+        ):
+            made = runs.create("box3")
+            extra = [str(pipeline_routes.BANCHI), "identify", "--run-dir", str(made.directory)] if own else []
+            other = subprocess.Popen([sys.executable, "-c", waits, *extra], stdin=subprocess.PIPE)
+            try:
+                (made.directory / pipeline_routes.PID_FILE).write_text(f"{other.pid}\n")
+                checks.equal(pipeline_routes._live_pid(made.directory), other.pid if live else None, label)
+            finally:
+                other.kill()
+                other.wait()
 
 
 def check_pipeline_routes(checks: Checks) -> None:
@@ -6380,6 +6441,8 @@ CHECKS = (
     check_a_lost_prices_file_releases_no_held_card,
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
+    check_run_names_the_boxes_its_cards_stand_in,
+    check_reused_pid_is_not_a_run,
     check_emit_claim_decides,
     check_emit_unpriced_left_out,
     check_send_matrix,
