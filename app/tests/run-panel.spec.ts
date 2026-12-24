@@ -5077,6 +5077,20 @@ async function restartable(page: Page) {
       await expect.poll(() => reads.list).toBeGreaterThan(before.list)
       await expect.poll(() => reads.run).toBeGreaterThan(before.run)
     },
+    /** The list's next timer stands only once its last good answer is handled, and a banner can go before
+     *  that. So one forward can come too soon: this forwards until one more list read is out. */
+    async nextListRead() {
+      const before = reads.list
+      await expect
+        .poll(
+          async () => {
+            await page.clock.fastForward(21_000)
+            return reads.list
+          },
+          { message: 'the list was never read again' },
+        )
+        .toBeGreaterThan(before)
+    },
   }
 }
 
@@ -5102,7 +5116,7 @@ for (const after of ['up', 'ended'] as const) {
     await expect(banners, 'the server answered and a banner stayed').toHaveCount(0)
 
     server.meanwhile('down')
-    await page.clock.fastForward(21_000)
+    await server.nextListRead()
     await expect(page.locator('.runs-master .runs-trouble'), 'a later outage was not announced').toBeVisible()
 
     /* The server is back before the case ends, so the shell's own offline banner is gone too. */
