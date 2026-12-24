@@ -12,13 +12,17 @@ it. After that, the fix is an ordinary action. A toast fades on a timer. The und
 |---|---|---|---|
 | the fast path | the newest write on a screen | until built on | `U`, the receipt, and the screen's Undo |
 | the slow path | the sale, the retirement, the move, the Review stand-down | until built on | the card's own row on `#/inventory` |
-| the record's control | the hand-fill, the stand-down | for the life of the line | the line's own row |
+| the record's control | the hand-fill, the stand-down | for the life of the line | the line's own row; a stand-down's Reopen row in Manage |
 
 No server enforces a time limit, except on a capture sitting, which ends after `SITTING_GAP_MINUTES`
 (`server/capture_server.py` `_open_sitting`). `undo_too_late` is a state test, not a clock. Every reversal decides
 "built on" from a store fact, and the server refuses with a sentence. The screen never guesses.
 `store/orders.py`'s `reopen_line` has no window or clock. How long an undo stays offered is the screen's business, and no screen offers a fixed window. The receipt has no
 window. `UNDO_WINDOW_MS` is only the toast's TTL (`Inventory.tsx`, `Orders.tsx`).
+
+A stand-down's Undo, and its Reopen row, reopen every named line that is still on its order. A line that has left its
+order since is named back and left as it was (`server/capture_server.py` `do_order_close`, `not_reopened`). Manage
+offers a Reopen row only on a stood-down line that still owes a copy.
 
 ## 2. Two mechanisms, and they are not the same mechanism
 
@@ -152,7 +156,8 @@ and `IconButton` share that face, typed as `kit.Busy`. While its sale is saving,
 disabled, so `U` is the press that takes it. Once a press is taken, the control is queued, not disabled: it has no
 `disabled` attribute, carries `aria-disabled`, and ignores clicks. When no row shows the Undo, `OrdersWalkPane.undoWalkSale` shows a status
 toast, "Undo waits for the sale to save", instead. When the sale lands, the queued reversal runs, and the normal
-"Pull undone" receipt replaces the queued state.
+"Pull undone" receipt replaces the queued state. A reversal stays queued until its own write goes out. Where the sale
+has already saved and it waits behind another press, its words are "Waits for the earlier press to save."
 
 The `U` key on the Pull stage undoes the newest press. A sale still queued in the walk's line is canceled, and the
 server is never called. A sale whose write is in flight takes the press and queues its reversal behind that write,
@@ -161,11 +166,11 @@ since. Once that pull is undone, the next `U` reverses the pull now newest. Whil
 queued or out, a second `U` sends nothing, so it never queues a second reversal of the same copy and never reaches
 past it to an older pull. `U` runs the callback of `useUndoHotkey` in `app/src/Orders.tsx`: `newestWalkSale` finds the newest sale still in the walk's line, which `undoWalkSale` cancels or reverses, and `newestUndoablePull` returns null while `reversalHeld` is true. `undoFromToast` queues its reversal with `inWalkLine` in `app/src/OrdersWalkPane.tsx`, so it runs behind any write in flight. A pull leaves the list, and its receipt loses its `Undo`, once it is undone by any route, once the ledger says it is
 no longer recorded (`pull_not_recorded`), or once the server answers its reversal with any refusal (a 4xx, such as
-`sale_built_on`, whose order has moved on, or `pull_entry_refused`). The next `U` then reaches the pull before it. `forgetPull` in `app/src/Orders.tsx` takes the pull off the list. `undoPullNow` calls it on success, on `pull_not_recorded` and on a final refusal, and `isFinalUndoRefusal` in `app/src/server.ts` is true only for a refusal with a 4xx status. Every undo outcome starts the screen's re-reads (`afterWrite`, not awaited), before the pull's list entry is changed or kept. A
+`sale_built_on`, whose order has moved on, or `pull_entry_refused`). The next `U` then reaches the pull before it. `forgetPull` in `app/src/Orders.tsx` takes the pull off the list, and takes the Undo off its receipt and off the toasts of its failed Undos. `undoPullNow` and the walk's own Undo call it on success and on `pull_not_recorded`, `sayUndoFailed` in the same file calls it on a final refusal, and `isFinalUndoRefusal` in `app/src/server.ts` is true only for a refusal with a 4xx status. Every undo outcome starts the screen's re-reads (`afterWrite`, not awaited), before the pull's list entry is changed or kept. A
 network failure, a server fault (5xx) or a busy store leaves the pull in the list, so `U` retries it. A receipt
 toast's `Undo` follows the same rank: a newer recorded pull takes the control off every older receipt, and a press on
-the newest receipt while its reversal is queued or out does nothing. A receipt whose Undo was spent stays spent, even after the newer write is undone, so the way back to the older write is `U` and the row (and, on Inventory, the card), never the old toast: `clearToastAction` in `app/src/kit/toast.tsx` sets `spent`, and nothing restores it. A sale still queued or in flight is not yet a pull
-that stands, so during that window an older receipt still reverses its own copy, behind the write in flight. `undoFromReceipt` in `app/src/Orders.tsx` acts only when the receipt's pull is the newest and its reversal is idle. `notePull` in the same file calls `clearToastAction` in `app/src/kit/toast.tsx` on every older receipt, which takes its Undo control off.
+the newest receipt while its reversal is queued or out sends nothing and says that one is already waiting. A receipt whose Undo was spent stays spent, even after the newer write is undone, so the way back to the older write is `U` and the row (and, on Inventory, the card), never the old toast: `clearToastAction` in `app/src/kit/toast.tsx` sets `spent`, and nothing restores it. A sale still queued or in flight is not yet a pull
+that stands, so during that window an older receipt still reverses its own copy, behind the write in flight. `undoFromReceipt` in `app/src/Orders.tsx` sends a reversal only when the receipt's pull is the newest and its reversal is idle. Otherwise it says why it sent nothing: a newer sale stands, an undo of the card is already waiting, or the sale can no longer be undone from here. A failed Undo's toast offers Undo again unless the refusal is final (`undoFailureToast`). An Undo that no walk holds has the mounted walk read its plan again (`rereadWalk` in `app/src/OrdersWalkPane.tsx`). `notePull` in `app/src/Orders.tsx` calls `clearToastAction` in `app/src/kit/toast.tsx` on every older receipt, which takes its Undo control off.
 
 ## 11. The undo rules
 

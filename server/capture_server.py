@@ -16088,7 +16088,8 @@ def do_order_close(payload: dict) -> dict:
 
     AN ORDER-SHAPED CLOSE LEAVES A CLOSED LINE AS IT WAS, and every close answers `closed`, the
     `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
-    ceiling of its own, because it must take back whatever one press closed.
+    ceiling of its own, because it must take back whatever one press closed. A line that has left
+    its order since is named in `not_reopened`, and the others are reopened.
     """
     undo = _optional_flag(payload, "undo", "undo_invalid")
 
@@ -16206,11 +16207,19 @@ def do_order_close(payload: dict) -> dict:
         # A SKU THE BUYER DID NOT ORDER IS REFUSED BEFORE ANY LINE MOVES, not skipped: a
         # stand-down aimed at a line that is not there means the screen and the store disagree,
         # and standing the others down would leave the operator believing all of them went.
-        astray = [
-            f"{key} SKU {sku}"
+        gone = [
+            (key, sku)
             for key, sku in aimed
             if sku is not None and ledger.orders[key].line_for(sku) is None
         ]
+        # AN UNDO IS THE EXCEPTION: a line can leave its order between the press and the Undo (a later
+        # fetch no longer carries it). The lines still there are reopened, and the answer names the rest
+        # in `not_reopened`. Refusing whole would leave every other line stood down with no way back.
+        not_reopened: List[dict] = []
+        if undo and gone:
+            not_reopened = [_closed_line(ledger.orders[key], sku) for key, sku in gone]
+            aimed = [one for one in aimed if one not in gone]
+        astray = [f"{key} SKU {sku}" for key, sku in gone] if not undo else []
         if astray:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
@@ -16248,10 +16257,11 @@ def do_order_close(payload: dict) -> dict:
         return {
             "undone": bool(undo),
             "scope": "lines" if by_line else "orders",
-            "orders": len(aimed),
+            "orders": len(raw),
             "moved": int(moved),
             "lines": int(lines),
             "closed": closed,
+            "not_reopened": not_reopened,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.
             "still_open": len(_open_order_keys(ledger.unfulfilled())),

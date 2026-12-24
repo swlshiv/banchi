@@ -168,11 +168,6 @@ function optionalText(value: unknown): string | null | undefined {
   return undefined
 }
 
-/** What went wrong, as a sentence rather than an exception object. */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 type LineReading = { ok: true; line: OrderIngestLine } | { ok: false; problem: string }
 
 function readLine(raw: unknown, where: string): LineReading {
@@ -291,11 +286,9 @@ export function readPaste(text: string): PasteReading {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
-  } catch (error) {
-    return {
-      ok: false,
-      problem: `That is not JSON: ${messageOf(error)}. Paste the order as it came out, braces and all.`,
-    }
+  } catch {
+    /* The parser's own message ("Unexpected token at position 3") is not for a person. */
+    return { ok: false, problem: 'That is not JSON. Paste the order as it came out, braces and all.' }
   }
 
   const dropped = new Set<string>()

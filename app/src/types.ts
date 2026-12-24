@@ -4063,6 +4063,8 @@ export type OrderCloseResult = {
   still_open: number
   /** The lines a close moved, which its Undo sends back. Empty on an undo. */
   closed?: ClosedLine[]
+  /** The lines an undo could not reopen, because they have left their order since. Empty on a close. */
+  not_reopened?: ClosedLine[]
 }
 
 /** One order line a close moved. */

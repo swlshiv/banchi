@@ -207,10 +207,13 @@ function usePhone(): boolean {
 export function ShipStage({
   payload,
   onReread,
+  trouble,
 }: {
   readonly payload: OrdersPayload | null
   /** Read the ledger's orders again. */
   readonly onReread: () => void
+  /** The failed order read, said in this stage's column. */
+  readonly trouble: ReactNode
 }) {
   const hub = useHub()
   const batch = hub.batch
@@ -485,6 +488,7 @@ export function ShipStage({
      different file — and the file control on this stage already is that control. */
   const notices = (
     <>
+      {trouble}
       {gone === null ? null : <Notice tone="warn" className="shipping-note" title={gone} />}
       {failure === null ? null : <Notice tone={failureTone(failure)} className="shipping-note" title={failure.message} code={failure.code} />}
     </>
