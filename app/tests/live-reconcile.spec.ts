@@ -43,6 +43,12 @@ unexplained      55 copy(ies) across 32 SKU(s)
        3    9027215    3    0    0    3  Boots of Swiftness
 `.trim()
 
+/** A sentence longer than the sheet is wide, as the command's warnings and refusals are. */
+const WARNING = `warning          ${'live beyond on hand, so this card is named here. '.repeat(6).trim()}`
+
+/** A report taller than the log, with its warning on the first lines. */
+const LONG_REPORT = [WARNING, ...Array.from({ length: 80 }, (_, i) => `       3    ${9027215 + i}    3    0    0    3  Boots of Swiftness`)].join('\n')
+
 /** The sheet itself. A dialog, so a screen reader is told the rest of the page is behind it. */
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Check what is live' })
 
@@ -55,19 +61,33 @@ const opener = (page: Page) => page.getByRole('button', { name: 'Refresh' })
  *  "Refresh" and this one's is "Match the store" (UX-102: one name per job). */
 const settle = (page: Page) => page.getByRole('button', { name: /^Match the store$/ })
 
-async function open(page: Page): Promise<Wire[]> {
+/** What the command says when it stops on a file it cannot read whole. */
+const REFUSAL = 'not reconciled   The live export has no Total Quantity column. Nothing was written.'
+
+/** A crash trace taller than the log, with the reason on its last line. */
+const LONG_REFUSAL = ['Traceback (most recent call last):', ...Array.from({ length: 80 }, (_, i) => `  File "command", line ${i + 1}, in run`), REFUSAL].join('\n')
+
+/** `refuses` picks the requests the command stops on: an HTTP 200 whose `ok` is false. */
+async function open(
+  page: Page,
+  refuses: (write: boolean, nth: number) => boolean = () => false,
+  report: string = REPORT,
+  refusal: string = REFUSAL,
+): Promise<Wire[]> {
   const wire: Wire[] = []
   await page.route(/\/pipeline\/reconcile-live$/, async (route) => {
     const body = route.request().postDataJSON()
     wire.push({ path: '/pipeline/reconcile-live', body })
+    const refused = refuses(Boolean(body.write), wire.length)
+    const done = body.write ? `${report}\n\nsettled          393 listing(s)` : report
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        ok: true,
-        exit_code: 0,
-        wrote: Boolean(body.write),
-        console: body.write ? `${REPORT}\n\nsettled          393 listing(s)` : REPORT,
+        ok: !refused,
+        exit_code: refused ? 1 : 0,
+        wrote: Boolean(body.write) && !refused,
+        console: refused ? refusal : done,
       }),
     })
   })
@@ -230,6 +250,40 @@ test('the settle press sends the same bytes the preview read, and then goes away
   await expect(page.locator('.livecheck-console')).toContainText('settled')
 })
 
+test('a refused live check preview reads as a refusal, with nothing to match', async ({ page }) => {
+  await open(page, (_write, nth) => nth === 1)
+  await pick(page)
+
+  /* THE ANSWER IS ON SCREEN FIRST: Match is also absent before any answer has arrived. */
+  await expect(page.locator('.livecheck-console')).toContainText(REFUSAL)
+  await expect(panel(page)).toContainText('The check stopped, and nothing was written')
+  await expect(panel(page)).not.toContainText('Preview — nothing written yet')
+  await expect(settle(page)).toHaveCount(0)
+
+  /* AND THE NEXT FILE IS NOT HELD BY THE LAST ONE'S REFUSAL. */
+  await pick(page)
+  await expect(panel(page)).toContainText('Preview — nothing written yet')
+  await expect(settle(page)).toBeVisible()
+})
+
+test('a refused live check match is unconfirmed, never called a preview', async ({ page }) => {
+  await open(page, (write) => write, REPORT, LONG_REFUSAL)
+  await pick(page)
+  await settle(page).click()
+
+  const console_ = page.locator('.livecheck-console')
+  await expect(console_).toContainText(REFUSAL)
+  await settleFonts(page)
+  expect(await console_.evaluate((el) => el.scrollHeight - el.clientHeight), 'PRECONDITION: the trace is taller than its log').toBeGreaterThan(0)
+  await expect
+    .poll(() => console_.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), { message: 'pixels of the stopped match log below the view, where its reason stands' })
+    .toBeLessThanOrEqual(1)
+  await expect(panel(page)).toContainText('The store did not confirm the match')
+  await expect(panel(page)).not.toContainText('nothing was written')
+  await expect(panel(page)).not.toContainText('Preview — nothing written yet')
+  await expect(settle(page)).toHaveCount(0)
+})
+
 test('the report is the command stdout, verbatim, and no row is summarised', async ({ page }) => {
   await open(page)
   await pick(page)
@@ -240,7 +294,35 @@ test('the report is the command stdout, verbatim, and no row is summarised', asy
   const console_ = page.locator('.livecheck-console')
   await expect(console_).toContainText('agreed           400 SKU(s)')
   await expect(console_).toContainText('9027215')
-  await expect(console_).toHaveCSS('white-space', 'pre')
+  await expect(console_).toHaveCSS('white-space', 'pre-wrap')
+})
+
+for (const width of [1440, 820]) {
+  test(`a long warning in the live check report is read whole with no sideways scroll, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, () => false, LONG_REPORT)
+    await pick(page)
+    const console_ = page.locator('.livecheck-console')
+    await expect(console_).toContainText('named here')
+    await settleFonts(page)
+
+    const hidden = await console_.evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(hidden, 'pixels of the report cut off at the right edge of the log').toBeLessThanOrEqual(0)
+  })
+}
+
+test('the live check report opens at its first line, before and after the match', async ({ page }) => {
+  await open(page, () => false, LONG_REPORT)
+  await pick(page)
+  const console_ = page.locator('.livecheck-console')
+  await expect(console_).toContainText('named here')
+  const hiddenBelow = () => console_.evaluate((el) => el.scrollHeight - el.clientHeight)
+  expect(await hiddenBelow(), 'PRECONDITION: the report is taller than its log').toBeGreaterThan(0)
+  await expect.poll(() => console_.evaluate((el) => el.scrollTop), { message: 'the preview opened below its first line' }).toBe(0)
+
+  await settle(page).click()
+  await expect(console_).toContainText('settled')
+  await expect.poll(() => console_.evaluate((el) => el.scrollTop), { message: 'the match receipt opened below its first line' }).toBe(0)
 })
 
 /* THE LOG WELL'S FOLD TOGGLE IS A THUMB TARGET, AND IT WAS 28px EVERYWHERE BUT ONE SHEET.

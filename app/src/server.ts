@@ -302,9 +302,11 @@ export class ServerError extends Error {
 export type Failure = {
   code: string
   message: string
-  /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
+  /** Set when a screen says the failure in its own words (a write that got no answer, a refusal whose sentence names a
+   *  store key): `message` is then its body, and this is its title (`failureParts`). */
   title?: string
-  /** The server's own words, where `message` is a screen's sentence in their place. Drawn behind "What the server said". */
+  /** The server's own words, where a screen's words stand in their place (`message`, with or without `title`). Drawn
+   *  behind "What the server said". */
   detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
@@ -357,8 +359,9 @@ export function serverDidNotAnswer(failure: { readonly status?: number; readonly
 
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
- *  write that may already be done, and its raw text stays off the screen. Every pair below is built here, and a screen only places it. */
-export type Unconfirmed = { readonly title: string; readonly body: string }
+ *  write that may already be done, and its raw text stays off the screen, save for a full disk or a damaged store (`unconfirmedSaid`).
+ *  Every pair below is built here, and a screen only places it. */
+export type Unconfirmed = { readonly title: string; readonly body: string; readonly whose?: string }
 
 /** "The store did not confirm the <thing>", and then what to do about it. */
 export function unconfirmedWrite(thing: string, body: string): Unconfirmed {
@@ -377,7 +380,7 @@ export function unconfirmedLine(said: Unconfirmed): string {
  *  the row draws an icon, so the label words are not on the screen to look for. */
 export function unconfirmedCopyWrite(what: string, name: string, place: string | null, control: string): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
-  return unconfirmedWrite(what, `${whose}. If the ${control} button is still on its row, press it again. If the ${what} went through, the second press says so.`)
+  return { ...unconfirmedWrite(what, `${whose}. If the ${control} button is still on its row, press it again. If the ${what} went through, the second press says so.`), whose }
 }
 
 /** WHAT EACH ICON-ONLY COPY CONTROL LOOKS LIKE ON ITS ROW, as a reader would say it: the seal's $ for Mark Sold, the hooked arrow for
@@ -389,13 +392,16 @@ export const ROW_CONTROL_SEEN = { sale: '$', undo: 'hooked arrow', retire: 'lidd
  *  control. A second press after a committed move is refused by the server, and the body says the card stays where it moved. */
 export function unconfirmedCopyMove(name: string, place: string | null): Unconfirmed {
   const whose = place === null ? name : `${name}, ${place}`
-  return unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`)
+  return { ...unconfirmedWrite('move', `${whose}. If the Move dialog is still open, press Move again. If the move already went through, that press is refused and the card stays where it moved.`), whose }
 }
 
 /** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
- *  press, so a touch screen has one. `place` is where the move put the card. */
-export function unconfirmedMoveUndo(name: string, place: string): Unconfirmed {
-  return unconfirmedWrite('undo', `${name}, ${place}. Press Try Again. A card that already went back is not moved twice.`)
+ *  press, so a touch screen has one. `place` is where the move put the card. `canPress` is false once the screen that
+ *  holds the receipt is gone: the toast then has no press, so it says where to look. */
+export function unconfirmedMoveUndo(name: string, place: string, canPress = true): Unconfirmed {
+  const whose = `${name}, ${place}`
+  const next = canPress ? 'Press Try Again. A card that already went back is not moved twice.' : 'Search for the card to see where it is.'
+  return { ...unconfirmedWrite('undo', `${whose}. ${next}`), whose }
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -438,9 +444,11 @@ export function unconfirmedPressUndo(subject: string, label: string): Unconfirme
   return unconfirmedWrite(`undo for ${subject}`, `If ${label} is not back, press Undo again.`)
 }
 
-/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. */
-export function unconfirmedListRead(thing: string): Unconfirmed {
-  return unconfirmedWrite(thing, 'The list shows what the store holds now.')
+/** A PASTE OR A FETCH THAT GOT NO ANSWER: the list shows what the store holds now. `again` is a fetch's own button, safe
+ *  to press again: the store keeps one order for each source and number. */
+export function unconfirmedListRead(thing: string, again?: string): Unconfirmed {
+  const repeat = again === undefined ? '' : ` Pressing ${again} again adds no order twice.`
+  return unconfirmedWrite(thing, `The list shows what the store holds now.${repeat}`)
 }
 
 /** WHAT THE PRICING SCREEN SAYS OF A WRITE THAT GOT NO ANSWER. The fields are not read back (only the clear lists are), so for an undo,
@@ -455,6 +463,10 @@ export function unconfirmedPriceSave(): Unconfirmed {
 /** The code of the failure a Send holds when the save before it got no answer (`gotNoAnswer`), so its title is the line below. */
 export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
 
+/** The order service's seller key is not set. The server's sentence names the settings file and its path, so a screen
+ *  draws this one and keeps that one behind "What the server said". */
+export const SELLER_KEY_LINE = 'The seller key is missing from the Mac’s settings file, so orders cannot be read. Add the seller key there.'
+
 /** A read, a save, a clear or a send refused because the typed-prices file is gone or damaged, or holds a setting that
  *  cannot be used. The server's sentence names the file, the command or the setting's key, so a screen draws one of
  *  these and keeps that one behind "What the server said". A way out through default settings says what it drops. */
@@ -466,6 +478,7 @@ const PRICES_UNREADABLE_LINE =
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
   corpus_unreadable: PRICES_UNREADABLE_LINE,
+  order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
     'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.',
 }
@@ -493,20 +506,33 @@ export function unconfirmedRestore(count: number): Unconfirmed {
   return unconfirmedWrite('restore', `If Restore ${count} cleared is still on the page, press it again. If it is gone, reload the page to see the prices.`)
 }
 
+/** WHAT A WRITE THAT GOT NO ANSWER SAYS OF THIS FAILURE: the pair it already carries (`noAnswerFailure`), else the pair `said`
+ *  builds. A full disk and a damaged store name their cause, and a second press cures neither: the server's sentence stands where
+ *  the pair says what to press. The write may still have committed, so the body says that too, after the card the pair names. */
+export function unconfirmedSaid(failure: Failure, said: () => Unconfirmed): Unconfirmed {
+  if (failure.title !== undefined) return { title: failure.title, body: failure.message }
+  const pair = said()
+  const fault = storeFaultSentence(failure)
+  if (fault === null) return pair
+  const whose = pair.whose === undefined ? '' : `${pair.whose}. `
+  return { title: pair.title, body: `${whose}The change may or may not be saved. ${fault}` }
+}
+
 /** A failure a screen holds, with the pair of a write that got no answer in place of the server's own. `said` is a function so a
  *  refusal builds nothing. The pair travels as `title` and `message` (`failureParts` reads it). */
 export function noAnswerFailure(err: unknown, said: () => Unconfirmed): Failure {
   const trouble = describeFailure(err)
   if (!gotNoAnswer(err)) return trouble
-  const pair = said()
+  const pair = unconfirmedSaid(trouble, said)
   return { ...trouble, title: pair.title, message: pair.body }
 }
 
 /** A toast for a write that failed: the pair when no answer came back, the refusal's (`refusalToast`) otherwise. */
 export function noAnswerToast(err: unknown, said: () => Unconfirmed) {
   if (!gotNoAnswer(err)) return refusalToast(err)
-  const pair = said()
-  return { kind: 'refusal' as const, tone: failureTone(describeFailure(err)), title: pair.title, body: pair.body }
+  const trouble = describeFailure(err)
+  const pair = unconfirmedSaid(trouble, said)
+  return { kind: 'refusal' as const, tone: failureTone(trouble), title: pair.title, body: pair.body }
 }
 
 /** What a screen draws of a failure it holds: a failure that carries a `title` (a write that got no answer) has a title and a body;
@@ -563,6 +589,12 @@ export function describeFailure(err: unknown): Failure {
     message:
       'The app hit a problem before it could ask the server. Reload the page, and if it repeats, restart the app on the Mac.',
   }
+}
+
+/** A full disk and a damaged store are the server's own answers, and each sentence says what to do, so a screen
+ *  draws it as plain text and not only behind "What the server said". Null for every other failure. */
+export function storeFaultSentence(failure: { readonly code: string; readonly message: string }): string | null {
+  return failure.code === 'disk_full' || failure.code === 'store_damaged' ? failure.message : null
 }
 
 /** Which colour a failure earns. Red is for a real fault: the server did not answer, answered
@@ -970,8 +1002,9 @@ async function serverAnswersReads(): Promise<boolean> {
  * A GET asked while the same URL is still open joins that read, so a screen and the shell
  * asking for `/status` in one tick cost one request. Each read remembers which screen asked
  * (`readScope`); when a screen unmounts (`enterReadScope`'s release) its reads are aborted
- * unless another screen still waits on them, so a long answer nobody wants stops holding one of
- * the server's four slots. `/status` is the shell's own and is never aborted. Only GETs: a
+ * unless another screen still waits on them, so the browser stops waiting for an answer nobody
+ * wants. THE SERVER IS NOT STOPPED BY IT: it runs the read to its end and holds one of its four
+ * slots until then. `/status` is the shell's own and is never aborted. Only GETs: a
  * write is never given a signal (see NO CLIENT-SIDE TIMEOUT above).
  *
  * A WRITE ENDS EVERY SHARING WINDOW, at its start and at its end, so a read asked after a write
@@ -2871,6 +2904,16 @@ export async function releaseSubmission(receipt: string): Promise<ClaimRelease> 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: true }),
   })) as ClaimRelease
+}
+
+/** `POST /pipeline/runs/<name>/collect`: save the answers of a run whose batch was sent and not collected.
+ *  It sends nothing new and costs nothing. */
+export async function collectRun(name: string): Promise<RunStarted> {
+  return (await request(`/pipeline/runs/${encodeURIComponent(name)}/collect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  })) as RunStarted
 }
 
 export async function startRun(send: RunSend): Promise<RunStarted> {

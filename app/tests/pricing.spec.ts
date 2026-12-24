@@ -7382,6 +7382,17 @@ test('7b-17: a failed refresh says why, keeps the last good time, and Try again 
   expect(wire.find((call) => call.method === 'POST')?.body).toEqual({ force: true })
 })
 
+/* THE NIGHTLY JOB SKIPS OUTSIDE ANY PRESS. It writes its note and the server's own state stays `idle`, so the note
+   alone has to put the sentence on screen. */
+test('a skip the nightly job noted is said at rest, beside the last good time', async ({ page }) => {
+  const sentence = 'The nightly price read was skipped because this Mac is not on main.'
+  await open(page, {
+    refresh: refreshState('idle', { note: { ...refreshNote(CATALOG_AT()), skipped: { at: CATALOG_AT(), message: sentence } } }),
+  })
+  await expect(page.getByText(AS_OF)).toBeVisible()
+  await expect(page.getByText(sentence)).toBeVisible()
+})
+
 test('7b-17: a visit presses nothing: no refresh POST at first paint', async ({ page }) => {
   const wire = await open(page)
   expect(wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')).toHaveLength(0)
@@ -9627,6 +9638,18 @@ test('a price save the server answers with a 5xx after it committed says the sto
   }).toBe(true)
 })
 
+test('a price save that got no answer names a damaged store', async ({ page }) => {
+  const message = "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."
+  await open(page, { corpusSave: { status: 500, code: 'store_damaged', message } })
+  await field(page).fill('19.99')
+  await field(page).press('Tab')
+  await expect(page.getByText('The store did not confirm the price save', { exact: true }).first()).toBeVisible()
+  await expect(
+    page.getByText(`The change may or may not be saved. ${message}`, { exact: true }).first(),
+    'the body names the cause in place of what to change',
+  ).toBeVisible()
+})
+
 test('a price save the server refuses keeps the server sentence', async ({ page }) => {
   await open(page, { corpusSave: { status: 409, code: 'revision_moved', message: 'The file moved under this screen.' } })
   await field(page).fill('19.99')
@@ -11167,6 +11190,24 @@ test('release toast: it says a row goes out only when the send carries it', asyn
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
+})
+
+test('a failed read of the worklist offers Try Again, and the press reads it again', async ({ page }) => {
+  await open(page)
+  let down = true
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    down
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The store did not answer.' } }) })
+      : route.fallback(),
+  )
+  await page.reload()
+  /* `exact`, or the name match ignores case. */
+  const again = page.locator('.bn-retry').getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again).toHaveCount(1)
+  down = false
+  await again.click()
+  await expect(page.locator('.bn-retry')).toHaveCount(0)
+  await expect(page.locator('.pricing-row').first()).toBeVisible()
 })
 
 /* A LOST OR DAMAGED PRICES FILE, or a setting that cannot be used, is said in the screen's own words. The server's sentence

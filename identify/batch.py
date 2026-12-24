@@ -40,7 +40,7 @@ MAX_REQUESTS_PER_BATCH = 1_000
 MAX_PAYLOAD_BYTES = 180 * 1024 * 1024
 
 DEFAULT_POLL_SECONDS = 15
-DEFAULT_TIMEOUT_SECONDS = 3_600  # most batches land in minutes; the API's own cap is 24h
+DEFAULT_TIMEOUT_SECONDS = 25 * 3_600  # past the API's own 24h cap: a paid batch is waited for, never given up
 
 # NAMED HERE RATHER THAN LEFT TO THE SDK'S OWN READ OF THE ENVIRONMENT, so the one place this
 # product resolves a paid credential is greppable. `_client` says why it is resolved at all.
@@ -168,14 +168,31 @@ class BatchRun:
 def _may_have_arrived(exc: BaseException) -> bool:
     """True unless a failed create was definitely refused: the service may have taken the batch.
 
-    Two things are definite: a 4xx, which is the service saying no, and the SDK's missing-key
-    refusal, raised while it builds the request, before anything is sent. A dropped connection, a
-    timeout, a 5xx and a reply that will not read all leave it open.
+    Three things are definite: a 4xx, which is the service saying no; the SDK's missing-key
+    refusal, raised while it builds the request, before anything is sent; and a connection that
+    was refused or never opened, which carried nothing. A dropped connection, a timeout after
+    that, a 5xx and a reply that will not read all leave it open.
     """
     status = getattr(exc, "status_code", None)
     if status is not None:
         return not 400 <= status < 500
+    # Read off the class name of the cause: the SDK wraps its HTTP library's error, and has
+    # changed that library's import name before.
+    if type(exc.__cause__).__name__ in ("ConnectError", "ConnectTimeout"):
+        return False
     return not (isinstance(exc, TypeError) and "authentication method" in str(exc))
+
+
+def refusal_sentence(refused: BaseException) -> str:
+    """A definite refusal as the screen says it: what failed and what to do. The raw text of `refused`
+    stays behind it."""
+    cause = refused.__cause__
+    status = getattr(cause, "status_code", None)
+    if status in (401, 403) or (isinstance(cause, TypeError) and "authentication method" in str(cause)):
+        return "The key for the paid read was not accepted. Fix the key on the Mac, then press Identify Again."
+    if status is not None:
+        return "The paid read service refused the cards. Press Identify Again."
+    return "The paid read could not start on this Mac. Press Identify Again."
 
 
 def _client(api_key: Optional[str] = None):
@@ -298,6 +315,11 @@ def _chunks(items: Sequence[ImageRequest]) -> Iterator[List[ImageRequest]]:
         size += item.payload_bytes
     if current:
         yield current
+
+
+def chunk_sizes(items: Sequence[ImageRequest]) -> List[int]:
+    """How many of `items` each batch `run_batch` creates will hold, in the order it creates them."""
+    return [len(chunk) for chunk in _chunks(items)]
 
 
 def _text_of(message) -> str:
@@ -453,6 +475,9 @@ def run_batch(
     first poll. That ordering is the whole point: a script that dies during a four-hour
     poll must be able to reattach rather than pay again, and an id persisted after the poll
     is an id you do not have when you need it.
+
+    An `on_submit` with a `creating` attribute has it called with a chunk's custom ids right before
+    that chunk's create, so a caller can note which cards a create that never returns was for.
     """
     say = log or (lambda _message: None)
     run = BatchRun()
@@ -483,8 +508,11 @@ def run_batch(
     started = time.monotonic()
 
     chunks = list(_chunks(sendable))
+    creating = getattr(on_submit, "creating", None)
     for number, chunk in enumerate(chunks):
         requests = [build_request(item) for item in chunk]
+        if creating is not None:
+            creating([r["custom_id"] for r in requests])
         try:
             # PAID, SO NEVER AUTO-RETRIED (D319, owner ruling): a second create could start a second
             # batch for the same cards. retrieve and results are reads and keep the SDK default.
