@@ -1823,6 +1823,11 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             "and the receipt names how many copies come off (`taken_off`, read by SendCard)",
         )
         checks.equal(
+            (answer.get("send") or {}).get("taken_off_names"),
+            [tcgcsv.read_export(FIXTURE_EXPORT).by_sku()[ARTICUNO_SKU][tcgcsv.NAME_COLUMN]],
+            "AND WHICH CARDS THEY ARE OF, by name (`taken_off_names`)",
+        )
+        checks.equal(
             _listing_counts(),
             start,
             "THE STORE CHANGED NOTHING AT WRITE TIME: `pushed` and `live` wait for the check",
@@ -8484,6 +8489,48 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             "nothing_to_dismiss",
             "and a second dismiss says there is nothing to dismiss",
         )
+
+    for label, resolved in (("read by the check", "live"), ("not read yet", None)):
+        with _case(checks, f"a published receipt with no outcome, {label}"), synced_home() as home:
+            directory = _markdown_dir(home, "20260924-162500")
+            receipt = {"upload_id": "u-1", "published_at": "2000-01-01T00:00:00+00:00", "check_after": "2000-01-01T00:00:00+00:00"}
+            if resolved:
+                receipt["unknown"] = {"resolved": resolved}
+            pipeline_routes._write_push(directory, receipt)
+            checks.equal(
+                send_routes.do_sends()["due"],
+                resolved is None,
+                f"A MARK-DOWN THE CHECK ALREADY RESOLVED IS NOT READ A SECOND TIME, and one it has not is due ({label})",
+            )
+
+    for label, failing, state in (("published", set(), "live"), ("held", {"movetolive"}, "not_live")):
+        with _case(checks, f"a sent file that cannot be read, {label}"), send_portal() as portal, synced_home() as home:
+            directory = _markdown_dir(home, "20260924-162700")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            portal["fail"] = failing
+            _refusal_text_route(lambda directory=directory: send_routes.do_markdown_send(directory.name, {"confirm": True}))
+            record = pipeline_routes._read_push(directory) or {}
+            record["check_after"] = "2000-01-01T00:00:00+00:00"
+            if record.get("published_at"):
+                record["published_at"] = "2000-01-01T00:00:00+00:00"
+            pipeline_routes._write_push(directory, record)
+            # BOTH FILES: with the kept copy gone alone, the check reads the import file in its place.
+            for name in (cmd_reprice.SENT, cmd_reprice.IMPORT):
+                (directory / name).unlink(missing_ok=True)
+            send_routes.do_live_check({})
+            checks.equal(
+                [(row["state"], row["unchanged"], row.get("unread")) for row in send_routes.do_sends().get("markdown_outcomes") or []],
+                [(state, [], True)],
+                f"A CHECK THAT COULD NOT READ WHAT WAS SENT SAYS SO, and names no card ({label})",
+            )
+            record = pipeline_routes._read_push(directory) or {}
+            record.setdefault("outcome", {})["at"] = "2000-01-01T00:00:00+00:00"
+            pipeline_routes._write_push(directory, record)
+            checks.equal(
+                len(send_routes.do_sends().get("markdown_outcomes") or []),
+                1,
+                f"AND IT IS NOT DROPPED WITH AGE as an all-live result is ({label})",
+            )
 
     with _case(checks, "a card priced again since is not named"), send_portal() as portal, synced_home() as home:
         first = _markdown_dir(home, "20260924-163000")
