@@ -3630,6 +3630,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var CLOSED = 'every copy is already at TCGplayer or has left the box'
   var LEDE_N = 'Nothing here goes until you tick it or type a price.'
   var LEDE_S = 'Ticked rows go with the next send. Untick one to keep its live price.'
+  var LEDE_S_NEW = 'Ticked rows and newly typed prices go with the next send. Untick a row to keep its live price.'
   function gap(text) { return '<div class="mk-gap">' + text + '</div>' }
 
   /* ---- the send bar --------------------------------------------------------------------- */
@@ -3756,7 +3757,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       todayText: 'The card sits dimmed at the foot of the list with an empty price.', todayTags: ['no suggestion, no tick'],
       newText: 'The same row, in Suggested Changes.', newTags: ['ticked', 'Now $6.25', 'suggested price', 'reason'],
       today: function () { return shell(list(group(SUG, 37, LEDE_S, liveSug()) + gap('Going at the Rule sits between.') + group(CLOSED, 512, '', atCapSug('today')))) },
-      now: function () { return shell(list(group(SUG, 267, LEDE_S, atCapSug('new') + liveSug()))) } },
+      now: function () { return shell(list(group(SUG, 267, LEDE_S_NEW, atCapSug('new') + liveSug()))) } },
     { id: 'send', tab: 'Send button, about 300 prices', head: 'The send button when about 300 prices move at once',
       why: 'The button counts every price change, the listed suggestions included, beside the live copies that new copies move. Its box comes from the row, so Download and Refresh stay where they are whatever the count.',
       todayText: 'With live copies moving, the button leaves out every listed price change, and the list under it names only the live copies.', todayTags: ['price changes not named'],

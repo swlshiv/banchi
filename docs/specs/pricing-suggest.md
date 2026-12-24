@@ -62,8 +62,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
-  that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field and
-  sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. So
+  that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field,
+  says "Saved, not sent" under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. So
   a price typed over a ticked box forgets the tick, and a tick over a typed price puts the suggestion in the field
   instead of it. A release puts back the price a hold replaced for the next send, and forgets the tick. A restore of
   cleared prices draws each as saved, or as typed where it was typed this visit. On a later visit, a saved price that

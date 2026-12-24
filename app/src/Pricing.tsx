@@ -1820,7 +1820,8 @@ export function Pricing() {
 
   /* ONE CARD HAS ONE PRICE (D273). A listed card with copies to add, whose own price would move nothing (it is the
      live one, or its copies wait for a tick), takes the listing's suggestion with a tick. A row whose price already
-     moves by name keeps it. A row the screen has no rule figure for takes it only once the owner has pressed its box. */
+     moves by name keeps it. A row the screen has no rule figure for takes it only once the owner has pressed its box,
+     whether or not its copies wait for that tick. */
   /* `standing` is the row's answer to judge by: its own, or the one a release is about to put back (`releasedSays`). */
   const offerable = useCallback(
     (row: PricingSku, standing: unknown): LiveListing | null => {
@@ -1831,12 +1832,10 @@ export function Pricing() {
       const own = typeof standing === 'string' ? standing : suggestionFor(row)
       const now = liveOf(row)
       if (now.copies <= 0) return null
-      /* THE SCREEN CAN HAVE NO FIGURE, as under a custom rule. Home reads a tick the server keeps as releasing the copies,
-         so the row takes the suggestion on that tick. An untick keeps the box, so a second press sends the same price. */
-      if (own === '') {
-        const pressed = typeof one.ticked === 'boolean' || listedTicks[row.sku] !== undefined
-        return pressed && tickableWith(row, standing) ? one : null
-      }
+      /* THE SCREEN CAN HAVE NO FIGURE, as under a custom rule. A row takes the suggestion once its box was pressed, so a
+         clear that takes its price leaves the box, the suggested figure and the named move on it, and a reload draws the
+         same. An untick keeps the box, so a second press sends the same price. */
+      if (own === '') return typeof one.ticked === 'boolean' || listedTicks[row.sku] !== undefined ? one : null
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
     [readView, source, listed, liveBySku, listedTicks, suggestionFor, tickableWith],
@@ -2463,7 +2462,7 @@ export function Pricing() {
       ? [{ head: titleCase('Kept off', true), lede: 'Not in this send. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
-          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and typed prices go with the next send. Untick a row to keep its live price.', rows: suggested },
+          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and newly typed prices go with the next send. Untick a row to keep its live price.', rows: suggested },
           { head: titleCase('Going at the rule', true), lede: 'These go at your rule, at the floor, or at a price you typed.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
@@ -4192,6 +4191,7 @@ export function Pricing() {
                     source={source}
                     send={sendOn}
                     standing={standing}
+                    unsent={savedOn(sku) !== null}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
@@ -4388,11 +4388,13 @@ export function Pricing() {
 /* ============================================================================== one row */
 
 /** What the line under a price says, and only where it is NOT the default (UX-084): a held
- *  reason, a missing price, a live listing's move. A typed price is the field's own check. */
+ *  reason, a saved price that will not go, a missing price, a live listing's move. A typed price is the field's own
+ *  check, and a saved one looks the same, so the line is what tells them apart. */
 function fieldState(
   sku: MergedSku,
   standing: unknown,
   asking: string | null | undefined,
+  unsent: boolean,
 ): { text: ReactNode; tone: 'quiet' | 'ok' | 'warn'; title?: string } | null {
   if (isWithheld(standing)) {
     // The human label is drawn; the machine string it stands for travels in the title (D86).
@@ -4401,6 +4403,7 @@ function fieldState(
     const label = reason === 'keeping' ? '' : ((HOLD_SHORT as Record<string, string>)[reason] ?? '')
     return label === '' ? null : { text: label, tone: 'quiet', title: `withheld: ${reason}` }
   }
+  if (unsent) return { text: 'Saved, not sent', tone: 'quiet', title: 'Type the price again to send it.' }
   if (asking !== undefined && asking !== null && typeof standing === 'string') {
     const now = Number(standing)
     const was = Number(asking)
@@ -4478,6 +4481,7 @@ function PricingRow({
   source,
   send,
   standing,
+  unsent,
   flag,
   suggestion,
   fieldKey,
@@ -4514,6 +4518,8 @@ function PricingRow({
   /** The list draws a Send column: every row draws its cell, with the tick in it or empty. */
   send: boolean
   standing: unknown
+  /** The field holds a saved price that no press carries (`savedOn`). */
+  unsent: boolean
   flag: Flag | null
   suggestion: string
   /** A new value draws the field again, for a price that a tick changed. */
@@ -4560,7 +4566,8 @@ function PricingRow({
   const lockedWhy = source.locked(sku.sku)
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
   const first = sku.positions[0] ?? null
-  const state = fieldState(sku, standing, asking)
+  /* A locked row draws no field, so it gets no line about typing the price again. */
+  const state = fieldState(sku, standing, asking, unsent && lockedWhy === null)
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
   /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
