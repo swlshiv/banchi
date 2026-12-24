@@ -791,9 +791,9 @@ function aimOf(line: ResolvedLine, pick: PickRow): PullTarget | null {
  * ON HAND IS THE SERVER'S OWN RULE RESTATED, NOT A NEW ONE INVENTED HERE.
  * `pipeline/orders.py:_Draw.available` keeps a copy whose state is none of
  * `master.TERMINAL_STATES` — sold, retired, moved — and which is at a place at all, a pooled
- * card being a count rather than a location (D24). `Fulfillment.tsx:forSale` and
- * `Inventory.tsx:wantedOf` are the same sentence in TypeScript. Held against the owner's real
- * store, this reproduces the server's own `on_hand` figure on all 59 lines, exactly. */
+ * card being a count rather than a location (D24). `Fulfillment.tsx:forSale` is the same
+ * sentence in TypeScript. Held against the owner's real store, this reproduces the server's own
+ * `on_hand` figure on all 59 lines, exactly. */
 const GONE = new Set(['sold', 'retired', 'moved'])
 
 /** The store's on-hand copies keyed by sku, each already shaped as the pick it would have been —

@@ -1,1 +1,0 @@
-- claims-refusal-below-the-fold: in Manage box, a refused Set Claims write draws its sentence under the Apply button, so on a long sheet it can sit below the fold.

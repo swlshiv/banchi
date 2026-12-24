@@ -3,6 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 
 import { sealEveryTest } from './shell'
+import { ordersBody, owedByTwo, TWO_BUYERS_SAID } from './inventoryWire'
 import { setViewport } from './phoneSwitch'
 import { sameBox, settleMotion } from './motionSettled'
 
@@ -219,6 +220,131 @@ test.describe('the set view', () => {
     await page.route(/\/pipeline\/price-now/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) }),
     )
+  })
+
+  const failed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+
+  /* A FAILED READ SAYS SO, WITH TRY AGAIN: the sets themselves, and the prices, which otherwise draw as no price at all. */
+  for (const [what, path, said] of [
+    ['sets', /\/pipeline\/sets$/, /\bsets?\b/i],
+    ['price', /\/pipeline\/price-now/, /price/i],
+  ] as const) {
+    test(`a failed ${what} read says so with Try Again, and the press reads again`, async ({ page }) => {
+      let down = true
+      let reads = 0
+      await page.route(path, async (route) => {
+        reads += 1
+        if (down) return route.fulfill(failed)
+        return route.fallback()
+      })
+      const answered = page.waitForResponse(path)
+      await page.goto(VIEW_ROUTE)
+      await answered
+      const again = page.getByRole('button', { name: /^try again$/i })
+      await expect(again, 'the failed read offers no Try Again').toHaveCount(1)
+      await expect(page.locator('.bn-notice').filter({ has: again })).toContainText(said)
+      down = false
+      const before = reads
+      await again.click()
+      await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
+      await expect(again).toHaveCount(0)
+      await expect(page.locator('.sets-picker .bn-pick')).toBeVisible()
+    })
+  }
+
+  /* A FULL DISK SAYS WHAT TO DO, so its sentence stands in sight, once, on each read of this view. */
+  const diskFull = "The Mac's disk is full. Free some space, then check what was saved and try again."
+  for (const [what, path] of [
+    ['sets', /\/pipeline\/sets$/],
+    ['price', /\/pipeline\/price-now/],
+    ['orders', /\/orders$/],
+  ] as const) {
+    test(`a full disk is named in sight on a failed ${what} read`, async ({ page }) => {
+      await page.route(path, (route) =>
+        route.fulfill({ status: 507, contentType: 'application/json', body: JSON.stringify({ error: { code: 'disk_full', message: diskFull } }) }),
+      )
+      const answered = page.waitForResponse(path)
+      await page.goto(VIEW_ROUTE)
+      await answered
+      await expect(page.getByText(diskFull).filter({ visible: true }), 'the sentence that says what to do').toHaveCount(1)
+    })
+  }
+
+  const owedThievul = { status: 200, contentType: 'application/json', body: JSON.stringify(ordersBody(owedByTwo('8937370'))) }
+
+  test('a tile for an owed card says Wanted and names who waits', async ({ page }) => {
+    await page.route(/\/orders$/, (route) => route.fulfill(owedThievul))
+    await page.goto(VIEW_ROUTE)
+    const mark = page.locator('.sets-tile', { hasText: 'Thievul' }).locator('.sets-tile-mark .bn-pill')
+    await expect(mark, 'the owed tile has no Wanted mark').toContainText('Wanted')
+    await expect(mark.locator('.sets-wanted-buyer'), 'the tile does not name the buyer of the oldest order').toHaveText('Older Buyer')
+    await expect(mark.locator('.wanted-more'), 'the tile does not count the second buyer').toHaveText('+1')
+    await expect(mark, 'the title of the tile mark does not name every buyer').toHaveAttribute('title', `Wanted. ${TWO_BUYERS_SAID}`)
+    await expect(page.locator('.sets-tile', { hasText: 'Charmander' }), 'a card no order owes says Wanted').not.toContainText('Wanted')
+  })
+
+  test('a failed orders read says so beside the set picker, and Try Again brings the Wanted mark', async ({ page }) => {
+    let down = true
+    await page.route(/\/orders$/, (route) => route.fulfill(down ? failed : owedThievul))
+    const read = page.waitForResponse(/\/orders$/)
+    await page.goto(VIEW_ROUTE)
+    await read
+    await expect(page.locator('.sets-picker .bn-pick')).toBeVisible()
+    const again = page.getByRole('button', { name: /^try again$/i })
+    await expect(again, 'the sets view does not offer Try Again for unread orders').toHaveCount(1)
+    await expect(page.locator('.bn-notice').filter({ has: again })).toContainText('Could not read your orders.')
+    down = false
+    await again.click()
+    await expect(page.locator('.sets-tile', { hasText: 'Thievul' })).toContainText('Wanted')
+    await expect(again).toHaveCount(0)
+  })
+
+  /* The room beside the picker holds one notice, so two failed reads share it. */
+  test.describe('by touch', () => {
+    test.use({ hasTouch: true })
+    test('orders and prices both failed at 820 draw one notice inside the bar, and one press reads both', async ({ page }) => {
+      await setViewport(page, { width: 820, height: 1180 })
+      let down = true
+      const reads = { orders: 0, prices: 0 }
+      for (const [what, path] of [
+        ['orders', /\/orders$/],
+        ['prices', /\/pipeline\/price-now/],
+      ] as const) {
+        await page.route(path, (route) => {
+          reads[what] += 1
+          return down ? route.fulfill(failed) : route.fallback()
+        })
+      }
+      await page.goto(VIEW_ROUTE)
+      const notice = page.locator('.sets-said .bn-notice')
+      await expect(notice.first()).toBeVisible()
+      await expect(notice, 'two failed reads do not share one notice').toHaveCount(1)
+      await expect(notice).toContainText('Could not read your orders or prices.')
+      await settleMotion(page)
+      const bar = await page.locator('.sets-bar').boundingBox()
+      const said = await notice.boundingBox()
+      if (bar === null || said === null) throw new Error('the bar or the notice is not drawn')
+      expect(said.y + said.height, 'the notice runs past the foot of the bar').toBeLessThanOrEqual(bar.y + bar.height + 0.5)
+      const tile = page.locator('.sets-tile').first()
+      const stood = await tile.boundingBox()
+
+      down = false
+      const before = { ...reads }
+      await notice.getByRole('button', { name: 'Try Again', exact: true }).tap()
+      await expect.poll(() => reads.orders, { message: 'the press read no orders' }).toBeGreaterThan(before.orders)
+      await expect.poll(() => reads.prices, { message: 'the press read no prices' }).toBeGreaterThan(before.prices)
+      await expect(notice).toHaveCount(0)
+      await settleMotion(page)
+      expect(sameBox(await tile.boundingBox(), stood), 'a tile moved when the notice left').toBe(true)
+    })
+  })
+
+  test('a price read that holds no price for a card says no failure', async ({ page }) => {
+    const answered = page.waitForResponse(/\/pipeline\/price-now/)
+    await page.goto(VIEW_ROUTE)
+    await answered
+    await expect(page.locator('.sets-picker .bn-pick')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^try again$/i })).toHaveCount(0)
   })
 
   test('one set is on screen at a time, and the picker switches it', async ({ page }) => {
