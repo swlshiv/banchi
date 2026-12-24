@@ -62,7 +62,6 @@ from harness.tests.t7.common import (
 from harness.tests.t7.send_markdown import _markdown_dir, send_portal, synced_home
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
-from store import files
 from store import clock, files, master
 from store.readings import KIND_RUN, Reading, Source, _source_key
 from store.session import Store
