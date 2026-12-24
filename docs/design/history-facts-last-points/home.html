@@ -3905,7 +3905,8 @@ const money = (v) => `<span class="bn-money">$${v.toFixed(2)}</span>`
 function render() {
   const t = applyTheme()
   // Only a name from this page's own list is written into it, never the text of the address.
-  const want = Q().get('s') === 'all' ? 'all' : (STATES.find((s) => s.id === Q().get('s')) || STATES[0]).id
+  const ids = [...STATES.map((s) => s.id), 'all']
+  const want = ids.find((id) => id === Q().get('s')) || ids[0]
   const shown = want === 'all' ? STATES : STATES.filter((s) => s.id === want)
   const nav = `<nav class="mk-nav"><span>State</span>${[...STATES.map((s) => [s.id, s.name]), ['all', 'All']].map(([id, name]) => `<a href="${link(id, t)}"${id === want ? ' aria-current="true"' : ''}>${name}</a>`).join('')}
     <span>Theme</span>${THEMES.map((id) => `<a href="${link(want, id)}"${id === t ? ' aria-current="true"' : ''}>${id}</a>`).join('')}</nav>`
