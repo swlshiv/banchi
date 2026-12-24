@@ -17,8 +17,7 @@
  * transactions this store never saw. The owner's own fills — from `GET /orders`, the same
  * payload `Revenue.tsx` already reshapes — are exact: a price, a quantity, a date, each one
  * real. They are drawn with different marks and a legend, and NEVER joined into one polyline.
- * `sparkSegments`'s break-on-null rule already covers the market series; nothing here
- * interpolates across a bucket with no price.
+ * The market line breaks at a bucket with no price; nothing here interpolates across it.
  *
  * A PRODUCT NAME CAN COVER MORE THAN ONE SKU (D212: a foil and a normal printing are two
  * SKUs of one name). This view shows which printing it is drawing, beside the others sharing
@@ -58,7 +57,6 @@ import { SearchField } from './SearchField'
 import { useSearch, type SearchState } from './useSearch'
 import { money } from './money'
 import { dayDate, saleDate, utcDay } from './dates'
-import { sparkSegments } from './PriceHistory'
 import { PriceFactsBlock } from './PriceFacts'
 import './ProductHistory.css'
 
@@ -121,10 +119,9 @@ function writeSkuToHash(sku: string): void {
   if (window.location.hash !== next) window.history.replaceState(null, '', next)
 }
 
-/** ONE PLOTTED POINT, in real chart-space pixels, over a TIME scale — not the equal-spaced
- *  index scale `PriceHistory.tsx:sparkSegments` uses for its own compact panel. A per-product
- *  view has room to be honest about WHEN a bucket sits relative to WHEN a fill happened, which
- *  the panel's five-figure summary does not need to be. */
+/** ONE PLOTTED POINT, in real chart-space pixels, over a TIME scale and the price axis's own
+ *  height. A per-product view has room to be honest about WHEN a bucket sits relative to WHEN a
+ *  fill happened, which the compact price panel's equal-spaced scale does not need to be. */
 type Plotted = readonly [number, number]
 
 function timeScale(fromMs: number, toMs: number, w: number): (ms: number) => number {
@@ -188,25 +185,19 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
   const step = asking ? askingStep(asking, fromMs, toMs, x, y) : null
   const gutterR = asking || suggestion != null ? GUTTER_R : 0
 
-  const marketByIndex = range.points.map((p) => (p.market === null ? null : Number(p.market)))
-  const runs = sparkSegments(marketByIndex, w, h) // index-spaced runs, re-mapped to time x below
+  /* Every height is `y()`'s, so the line reads off the same axis as the bars and the sales. A run
+     breaks at a bucket with no price, and a run of one point draws no line. */
   const marketSegments: Plotted[][] = []
-  if (runs !== null) {
-    // Re-place each run's points at their bucket's own real time, never the equal-spaced
-    // index `sparkSegments` was built for — the break-on-null behaviour is what is reused,
-    // not the x axis.
-    let cursor = 0
-    for (const run of runs) {
-      const segment: Plotted[] = []
-      for (const [, py] of run) {
-        while (cursor < range.points.length && marketByIndex[cursor] === null) cursor += 1
-        const at = range.points[cursor]?.at
-        if (at) segment.push([x(new Date(at).getTime()), py])
-        cursor += 1
-      }
-      if (segment.length > 1) marketSegments.push(segment)
+  let run: Plotted[] = []
+  for (const point of range.points) {
+    if (point.market === null || point.at === null) {
+      if (run.length > 1) marketSegments.push(run)
+      run = []
+      continue
     }
+    run.push([x(new Date(point.at).getTime()), y(Number(point.market))])
   }
+  if (run.length > 1) marketSegments.push(run)
 
   return (
     <svg
@@ -285,6 +276,13 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
   )
 }
 
+/** A range from `day` (`yyyy-mm-dd`) on: its points and its `from`. `null` cuts nothing. */
+export function rangeSince(range: ProductHistoryRange, day: string | null): ProductHistoryRange {
+  if (day === null) return range
+  const points = range.points.filter((p) => p.at !== null && p.at >= day)
+  return { ...range, points, from: points[0]?.at ?? range.from }
+}
+
 function diamond(cx: number, cy: number, r: number): string {
   return `M${cx} ${cy - r} L${cx + r} ${cy} L${cx} ${cy + r} L${cx - r} ${cy} Z`
 }
@@ -300,7 +298,7 @@ export function bucketDays(range: ProductHistoryRange): number | null {
   return gaps.length === 0 ? null : Math.min(...gaps)
 }
 
-function RangeSection({ range, fills }: { range: ProductHistoryRange; fills: readonly Fill[] }) {
+function RangeSection({ range, fills, live }: { range: ProductHistoryRange; fills: readonly Fill[]; live: boolean }) {
   const label = RANGE_LABEL[range.range] ?? range.range
   const width = bucketDays(range)
   return (
@@ -313,7 +311,7 @@ function RangeSection({ range, fills }: { range: ProductHistoryRange; fills: rea
         <span className="producthistory-span">
           {range.from ? dayDate(range.from) : '?'} → {range.to ? dayDate(range.to) : '?'}
           {width !== null ? (
-            <span className="producthistory-bucket-width">{`${width}-day bucket${width === 1 ? '' : 's'}, as read today`}</span>
+            <span className="producthistory-bucket-width">{`${width}-day bucket${width === 1 ? '' : 's'}${live ? ', as read today' : ''}`}</span>
           ) : null}
         </span>
       </header>
@@ -442,6 +440,9 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
   const { printings, failed: printingsFailed, busy: printingsBusy, retry: retryPrintings } = usePrintings(payload?.name ?? null)
 
   const fills = useMemo(() => (payload && orders ? fillsFor(payload.sku, orders) : []), [payload, orders])
+  /* The charts start where the history begins, the same day the older sales are split at below. */
+  const ranges = useMemo(() => (payload === null ? [] : payload.ranges.map((r) => rangeSince(r, payload.history_begins))), [payload])
+  const through = useMemo(() => payload?.ranges.map((r) => r.to ?? '').sort().pop() ?? '', [payload])
 
   const { withinHistory, beforeHistory } = useMemo(() => {
     if (payload === null || payload.history_begins === null) {
@@ -480,7 +481,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
           {payload.set_name ? <Pill tone="default">{payload.set_name}</Pill> : null}
           {payload.condition ? <Pill tone="default">{payload.condition}</Pill> : null}
           <Pill tone={payload.source === 'archive' ? 'ok' : 'default'}>
-            {payload.source === 'archive' ? 'Read from the saved archive.' : 'Read live, just now'}
+            {payload.source === 'archive' ? (through === '' ? 'Saved history' : `Saved history, through ${dayDate(through)}`) : 'Read live, just now'}
           </Pill>
         </div>
         {/* In the gap under the name, so it moves nothing. A card with one printing draws nothing there. */}
@@ -501,11 +502,11 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
         <Notice tone="info">No sales are on record for this card.</Notice>
       ) : null}
 
-      {payload.ranges.length > 0 ? (
+      {ranges.length > 0 ? (
         <>
           <Legend onRetrySales={sales.failure === null ? undefined : sales.retry} busy={sales.busy} />
-          {payload.ranges.map((range) => (
-            <RangeSection key={range.range} range={range} fills={withinHistory} />
+          {ranges.map((range) => (
+            <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} />
           ))}
         </>
       ) : null}
