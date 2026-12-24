@@ -211,7 +211,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 className="livecheck-console"
                 maxHeight={420}
                 /* A command that stopped prints its reason last, so that log opens at its end. */
-                fromTop={refused === null}
+                fromTop
               />
             </>
           )}
