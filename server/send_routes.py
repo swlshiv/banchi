@@ -2180,7 +2180,7 @@ def do_sends() -> dict:
     # A RECEIPT STILL CARRYING A WARNING, OR NAMING COPIES SOLD AND SHIPPED WITH NO PULL, IS LISTED
     # WHATEVER ITS AGE: each goes when the owner acts on it, never because newer sends pushed it
     # off the list. Only a receipt that carries a SKU a shipped order owes is judged for names.
-    owing = store.ledger.shipped_owing_skus()
+    owing = set()
     listed = receipts[:SENDS_SHOWN] + [
         (stamp, record)
         for stamp, record in receipts[SENDS_SHOWN:]
