@@ -74,6 +74,15 @@ class Row:
     #: see the module header on why it is an observation rather than a second belief.
     ledger_live: int = 0
 
+    #: Copies the export shows live that TCGplayer no longer holds: sold since it was read, or
+    #: already dropped by a newer store reading.
+    gone: int = 0
+
+    @property
+    def excess(self) -> int:
+        """Copies still for sale at TCGplayer beyond the copies on hand."""
+        return max(0, self.live - self.gone - self.on_hand)
+
     @property
     def claim(self) -> int:
         """Copies this pipeline has ever written into an import file for this SKU.
@@ -106,7 +115,7 @@ class Row:
         nobody can fill. A SKU it never sent is not judged, since its stock is kept elsewhere.
 
         `claim + sold` CANNOT SEE THIS: `claim` is cumulative and already holds the sold copies."""
-        return self.claim > 0 and self.live > self.on_hand
+        return self.claim > 0 and self.excess > 0
 
 
 @dataclass
@@ -140,7 +149,7 @@ class Report:
     def live_beyond_on_hand(self) -> List[Row]:
         """Every row that is `Row.beyond_on_hand`, whichever group holds it, worst first."""
         rows = [row for row in self.ledger_rows if row.beyond_on_hand]
-        return sorted(rows, key=lambda r: (r.on_hand - r.live, r.sku))
+        return sorted(rows, key=lambda r: (-r.excess, r.sku))
 
     @property
     def corrected(self) -> int:
@@ -161,6 +170,7 @@ def compare(
     sold: Mapping[str, int],
     on_hand: Mapping[str, int],
     seen: Optional[Sequence[str]] = None,
+    gone: Optional[Mapping[str, int]] = None,
 ) -> Report:
     """Diff the export against the ledger. Reads nothing, writes nothing.
 
@@ -173,6 +183,9 @@ def compare(
     emitted. Without it, every such card's SKU would be reported as "listed outside banchi"
     the moment it appeared in the export, which is the false accusation this parameter exists
     to prevent.
+
+    `gone` is per-SKU `Row.gone`, passed in for the card counts' reason. Without it the export's
+    figure is taken as what TCGplayer holds now.
     """
     known = set(seen or ()) | set(listings)
     report = Report()
@@ -194,6 +207,7 @@ def compare(
             ledger_live=getattr(entry, "live", 0) if entry else 0,
             sold=sold.get(sku, 0),
             on_hand=on_hand.get(sku, 0),
+            gone=(gone or {}).get(sku, 0),
             name=str(raw.get(tcgcsv.NAME_COLUMN, "")),
             line=str(raw.get("Product Line", "")),
             condition=str(raw.get(tcgcsv.CONDITION_COLUMN, "")),
