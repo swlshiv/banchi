@@ -4532,7 +4532,7 @@ function PullStage({
         >
           {drawerPlan === null
             ? 'The list is in date order until the count is read.'
-            : 'The list is sorted by the last count until a new one is read.'}
+            : 'The list keeps the order of the last count.'}
         </Notice>
       ) : null}
       {sharedNumber ? (
@@ -4734,7 +4734,8 @@ function ManagePanel({
       was === null || refused === undefined
         ? answerNow
         : { ...was.answer, lines: was.answer.lines.map((line) => answerNow?.lines.find((now) => now.sku === line.sku) ?? line) }
-    /* A whole-order stand-down also closes the lines already filled. Those owe nothing, so reopening one changes nothing. */
+    /* A whole-order stand-down also closes the lines already filled. Reopened, such a line would still owe nothing, so
+       there is nothing to offer. */
     const stoodDown = order.progress.flatMap((row) => {
       const line = order.lines.find((one) => one.sku === row.sku)
       if (row.closed_at == null || row.outstanding <= 0 || line === undefined) return []
