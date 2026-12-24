@@ -736,6 +736,10 @@ type Aim = { div: string | null; token: string | undefined }
 class SaveHeld extends Error {}
 /** A card pressed behind an S that did not confirm its divider: sent, it could file in front of it. */
 class SectionDropped extends Error {}
+/** A card saved after an S that started no section, as an undo has to take it back. `asked`: it met one of the
+ *  note's asks. `counted`: it left the passed total. `spare`: it was lost or retaken, so in no count. `guessed`:
+ *  the screen took it for an asked card and cannot know that it is one. */
+type Took = { id: string; asked: boolean; counted: boolean; spare: boolean; guessed: boolean }
 /** The box and section a card was aimed at when it was pressed: what a later refusal is about, whatever
  *  is on screen by then. */
 type AimedAt = { box: number; bid: number | null; section: SectionDetail | null }
@@ -1789,30 +1793,27 @@ export function CaptureScreen() {
   behindSRef.current = behindS
   /* The S that started no section: its box, and the last card pressed when the screen said so. A card pressed later
    * and saved there goes on without that S. `ahead`: how many cards the note asks for first, so those do not count.
-   * `took`: the saved ones among them, so an undo asks for that card again. `taking`: a stop's answer is
-   * photographing one of them. */
-  const owedSRef = useRef<{ box: number; after: number; ahead: number; took: string[]; taking?: boolean } | null>(null)
-  /* A card the note asked for first is taken back, so the note asks for it again. */
-  const askAheadAgain = useCallback((target: UndoTarget) => {
-    const owed = owedSRef.current
-    const at = owed?.took.indexOf(target.captureId ?? `${target.box}/${target.index}`) ?? -1
-    if (owed === null || at < 0) return
-    owed.took.splice(at, 1)
-    owed.ahead += 1
-    setSectionNote((note) =>
-      note?.cardAhead === 'captured' || note?.cardAhead === 'retaken' ? { ...note, cardAhead: 'lost' } : note,
-    )
-  }, [])
+   * `spare`: saves still to come that are in no count, of a lost card or one a stop's answer photographs. `took`:
+   * what each saved card did, so an undo takes it back. `taking`: a stop's answer is photographing one now. */
+  const owedSRef = useRef<{ box: number; after: number; ahead: number; spare: number; took: Took[]; taking?: boolean } | null>(null)
+  /* The saved cards of an S that started none, kept for an undo when another S there starts none either. */
+  const tookIn = useCallback(
+    (onBox: number): Took[] =>
+      owedSRef.current?.box === onBox ? owedSRef.current.took.map((took) => ({ ...took, asked: false })) : [],
+    [],
+  )
   /* A card that passes in `onBox` now goes behind an S: cards are counted behind one already, or one is owed there
    * with none behind it yet. */
   const sOwedIn = useCallback((onBox: number | null) => behindSRef.current > 0 || owedSRef.current?.box === onBox, [])
   /* Set while the cards counted on screen include some an S has since caught up with: they are fed again, and only
    * `Set aside` is left to press. */
   const [caughtUp, setCaughtUp] = useState(false)
-  /* What had passed when the S now owed was pressed, so is in front of its divider: `all` the cards on screen or
-   * held by a stop, the `stalls` among them, and the `stop`'s own. `refused`: the stop's refused card is in that
-   * last count already. */
+  /* What had passed when the S now owed was pressed, so is in front of its divider, and is not saved since: `all`
+   * the cards on screen or held by a stop, the `stalls` among them, and the `stop`'s own. `refused`: the stop's
+   * refused card is in that last count already. */
   const [atS, setAtS] = useState({ all: 0, stalls: 0, stop: 0, refused: false })
+  const atSRef = useRef(atS)
+  atSRef.current = atS
   /* A new object for each press that changed the section, so an S still out can tell that one came after it. */
   const pickedRef = useRef<{ box: number; div: string | null } | null>(null)
   const [sectionBusy, setSectionBusy] = useState(false)
@@ -1933,6 +1934,45 @@ export function CaptureScreen() {
   /* Whether a card waits on the owed S, and whether the stop's answer takes its card again. From the render too. */
   const behindOpen = useRef(false)
   const retakesOpen = useRef(false)
+  /* A counted card from in front of the owed S is saved: it leaves the passed total and the number before S. */
+  const countOut = useCallback((): boolean => {
+    const at = atSRef.current
+    if (at.all <= 0) return false
+    const stall = stallsOpen.current > 0 && at.stalls > 0 && (at.all <= at.stalls || declinedRef.current === 0)
+    if (!stall && declinedRef.current === 0) return false
+    const fewer = stall ? 1 : 0
+    // The refs move at once: a second answer can land before the next render.
+    atSRef.current = { ...at, all: at.all - 1, stalls: at.stalls - fewer }
+    if (stall) {
+      stallsOpen.current -= 1
+      setStallsSpent((n) => n + 1)
+    } else {
+      declinedRef.current -= 1
+      setDeclined((n) => n - 1)
+    }
+    setAtS((prev) => ({ ...prev, all: prev.all - 1, stalls: prev.stalls - fewer }))
+    return true
+  }, [])
+  /* A saved card is taken back. A counted one is in the counts again, and one the note asked for is asked for again. */
+  const askAheadAgain = useCallback((target: UndoTarget) => {
+    const owed = owedSRef.current
+    const id = target.captureId ?? `${target.box}/${target.index}`
+    const back = owed?.took.find((took) => took.id === id)
+    if (owed === null || back === undefined) return
+    owed.took.splice(owed.took.indexOf(back), 1)
+    if (back.spare) owed.spare += 1
+    if (back.counted) {
+      declinedRef.current += 1
+      atSRef.current = { ...atSRef.current, all: atSRef.current.all + 1 }
+      setDeclined((n) => n + 1)
+      setAtS((prev) => ({ ...prev, all: prev.all + 1 }))
+    }
+    if (!back.asked) return
+    owed.ahead += 1
+    setSectionNote((note) =>
+      note?.cardAhead === 'captured' || note?.cardAhead === 'retaken' ? { ...note, cardAhead: 'lost' } : note,
+    )
+  }, [])
   /* Fires the SCREEN declined, by reason. The trigger's own suppressions (same card, empty
    * stand) live in the machine's counters; these are the seam's other half — the trigger
    * fired and the screen's guards ate it. Under a key that silence is fine, because the
@@ -4102,11 +4142,15 @@ export function CaptureScreen() {
         // A card saved in that box since the S that started no section.
         const owed = owedSRef.current
         if (owed !== null && owed.box === card.box && press > owed.after) {
+          const id = card.capture_id ?? card.key
+          const spare = owed.spare > 0
+          if (spare) owed.spare -= 1
           if (owed.ahead > 0) {
-            // A card the note asked for first. The last of them ends the ask.
+            // A card the note asked for first. The last of them ends the ask. Only the screen's own retake is
+            // known to be such a card: any other is taken for one, and the note's words hold for either.
+            owed.took.push({ id, asked: true, spare, counted: !spare && countOut(), guessed: owed.taking !== true })
             owed.ahead -= 1
             owed.taking = false
-            owed.took.push(card.capture_id ?? card.key)
             if (owed.ahead === 0)
               setSectionNote((note) => (note?.cardAhead === 'lost' ? { ...note, cardAhead: 'captured' } : note))
           } else {
@@ -4116,6 +4160,9 @@ export function CaptureScreen() {
             if (!behindOpen.current) {
               owedSRef.current = null
               setBehindS(0)
+            } else if (!spare && countOut()) {
+              // Those from in front of the S are fed first, so this one is taken for one of them.
+              owed.took.push({ id, asked: false, spare, counted: true, guessed: false })
             }
             setSectionNote((note) =>
               note === null || note.done || note.quiet
@@ -4245,6 +4292,7 @@ export function CaptureScreen() {
     takeBoxes,
     pickAhead,
     cardNotRecorded,
+    countOut,
     product,
     rarityClaim,
     syncCaptureIds,
@@ -4626,13 +4674,22 @@ export function CaptureScreen() {
      * already says why an S started no section stays, unless a card has saved since. */
     const oweAtStop = () => {
       if (!sOwedIn(box)) {
-        const ahead = markAhead() + (retakesOpen.current ? 1 : 0)
-        owedSRef.current = { box, after: pressRef.current, ahead, took: [] }
+        const retaken = retakesOpen.current ? 1 : 0
+        owedSRef.current = { box, after: pressRef.current, ahead: markAhead() + retaken, spare: retaken, took: [] }
       }
       setSectionNote((note) =>
         note !== null && !note.done && !note.quiet && note.atStop !== true && note.savedSince !== true
           ? note
-          : { done: false, atStop: true, place: null, renumbered: null, code: null, text: '' },
+          : {
+              done: false,
+              atStop: true,
+              place: null,
+              renumbered: null,
+              code: null,
+              text: '',
+              // An S with no answer stays unanswered: this press does not settle it.
+              failed: note?.failed === 'unanswered' ? 'unanswered' : undefined,
+            },
       )
     }
     // The second test raises the stop for an expired pick, and this S is stopped by it too.
@@ -4670,7 +4727,8 @@ export function CaptureScreen() {
         if (photoHeld() || waiting.failed) {
           waiting.dropped = true
           // A lost card is captured again before the S; a held one is sent by Retry saving, an older press.
-          owedSRef.current = { box, after: pressRef.current, ahead: photoHeld() ? 0 : 1, took: [] }
+          const lost = photoHeld() ? 0 : 1
+          owedSRef.current = { box, after: pressRef.current, ahead: lost, spare: lost, took: tookIn(box) }
           setSectionNote({ done: false, place: null, renumbered: null, code: null, text: '', cardAhead: photoHeld() ? 'held' : 'lost' })
           return null
         }
@@ -4795,7 +4853,7 @@ export function CaptureScreen() {
         // An empty section has its divider already, so no card waits on an S any more.
         if (empty && behindSRef.current > 0 && declinedRef.current > 0) setCaughtUp(true)
         if (empty) setBehindS(0)
-        owedSRef.current = empty ? null : { box, after: pressRef.current, ahead: 0, took: [] }
+        owedSRef.current = empty ? null : { box, after: pressRef.current, ahead: 0, spare: 0, took: tookIn(box) }
         const dropsCard = waiting.dropped && waiting.cardBehind
         const unanswered = !empty && gotNoAnswer(err)
         /* A refused section is stale for a card behind the S too, from this press or an earlier one, and pressing S
@@ -4827,7 +4885,7 @@ export function CaptureScreen() {
     })()
     sectionInFlightRef.current = run
     await run
-  }, [aimNow, box, boxBid, halt, haltIfPickExpired, lastSection, nextAsk, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sOwedIn, sectionPickKey, setPendingDivider, takeBoxes])
+  }, [aimNow, box, boxBid, halt, haltIfPickExpired, lastSection, nextAsk, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sOwedIn, sectionPickKey, setPendingDivider, takeBoxes, tookIn])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —
@@ -5003,31 +5061,38 @@ export function CaptureScreen() {
     triggerMode === 'motion' &&
     box === halt.box &&
     boxBid === halt.bid &&
-    halt.lens === lensMark()
+    halt.lens === lensMark() &&
+    // An S with no answer may have written its divider, with this card behind it: the note's reload comes first.
+    sectionNote?.failed !== 'unanswered'
   /* A refused card that motion was to take again is one of the stop's cards once it cannot be taken again. */
   const passedCount = () =>
     swallowed.halted + (halt !== null && halt.where === 'section' && halt.retake === true && !willRetake() ? 1 : 0)
   /* The stop's cards that passed behind an owed S. Those it held at the press are in front of that S, and so is a
    * refused card still owed there. */
-  const passedBehindS = () => {
+  const refusedAhead = () => {
     const owed = owedSRef.current
-    const owedAhead =
+    return (
       halt?.where === 'section' &&
       halt.retake === true &&
       !willRetake() &&
       !atS.refused &&
       owed?.box === halt.box &&
       owed.ahead > 0
-    return passedCount() - atS.stop - (owedAhead ? 1 : 0)
+    )
   }
+  const passedBehindS = () => passedCount() - atS.stop - (refusedAhead() ? 1 : 0)
   /* The banner's cards go to the viewfinder's count when the banner goes, behind the S where one is owed. */
   const carryPassed = () => {
     const carried = passedCount()
     const behind = passedBehindS()
+    // A refused card still owed in front of the S joins the count here, so it joins the number before S too.
+    const owed = owedSRef.current
+    const joins = owed !== null && owed.spare > 0 && refusedAhead() ? 1 : 0
+    if (owed !== null) owed.spare -= joins
     setDeclined((n) => n + carried)
     if (sOwedIn(box)) setBehindS((n) => n + behind)
     setSwallowed((prev) => ({ ...prev, halted: 0 }))
-    setAtS((prev) => ({ ...prev, stop: 0, refused: false }))
+    setAtS((prev) => ({ ...prev, all: prev.all + joins, stop: 0, refused: false }))
   }
   serverStopClearedRef.current = () => {
     if (halt?.where === 'server') carryPassed()
@@ -5056,7 +5121,12 @@ export function CaptureScreen() {
     // A card the stop takes again needs no second capture, so the S note stops asking for one.
     if (again) {
       setSectionNote((note) => (note?.cardAhead === 'lost' ? { ...note, cardAhead: 'retaken' } : note))
-      if (owedSRef.current !== null && owedSRef.current.ahead > 0) owedSRef.current.taking = true
+      const owed = owedSRef.current
+      if (owed !== null) {
+        // The retaken card is in no count.
+        owed.spare = Math.max(owed.spare, 1)
+        if (owed.ahead > 0) owed.taking = true
+      }
     }
     setHalt(null)
     carryPassed()
@@ -5642,12 +5712,19 @@ export function CaptureScreen() {
       return 'No section was started. Cards saved since are in an old section. Press S before you feed cards for the new one.'
     }
     const after = waitingCards === 0 ? '' : ` ${waitingSaid} Capture ${waitingCards === 1 ? 'it' : 'them'} after that S.`
-    if (cardAheadSaid !== null) return `No section was started${cardAheadSaid}${after}`
+    // A saved card was taken for one the note asked for. It may be another, so the words hold for either.
+    const unsure =
+      owedNow?.box === box && owedNow.took.some((took) => took.asked && took.guessed)
+        ? ' If a card that passed before S is not captured yet, capture it first.'
+        : ''
+    if (cardAheadSaid !== null) return `No section was started${cardAheadSaid}${unsure}${after}`
     if (note.atStop === true) {
       const first =
         aheadAsked === 0 ? '' : aheadAsked === 1 ? 'capture the card set aside, then ' : 'capture the cards set aside, then '
-      if (halt?.where === 'section') return `No section was started. Choose a section above, ${first || 'then '}press S.${after}`
-      return `No section was started. ${first === '' ? 'Press S again.' : `${sentence(first)}press S.`}${after}`
+      const press = halt?.where === 'section'
+        ? `Choose a section above, ${first || 'then '}press S.`
+        : first === '' ? 'Press S again.' : `${sentence(first)}press S.`
+      return `No section was started. ${press}${unsure}${after}`
     }
     if (note.failed === 'stopped') {
       const press = halt?.where === 'section' ? 'Choose a section, press S' : 'Press S'
