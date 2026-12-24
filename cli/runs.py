@@ -169,7 +169,7 @@ def recorded_digest_file(run: "Run", missing: Path) -> Optional[Path]:
     if len(wanted) != 64:
         return None
     root = files.inventory_dir() / files.EXPORTS_DIRNAME
-    kept = sorted(root.glob(f"*/*-{wanted[:8]}.csv")) if root.is_dir() else []
+    kept = []
     for candidate in [run.path(missing.name), *kept]:
         if candidate.is_file() and _DIGESTS.get(candidate, sha256_of) == wanted:
             return candidate
