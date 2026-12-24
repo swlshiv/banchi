@@ -231,6 +231,7 @@ summary::-webkit-details-marker { display: none; }
      "loading" by itself; the live dot is vermilion whether it pulses or not. Both used to run
      here at 1.4s, which made the dot pulse FASTER than its own 1.8s. */
   .bn-btn[data-busy='true']::after,
+  .bn-btn-ring,
   .capture-frame-spinner,
   .review-spinner {
     animation-duration: var(--bn-t-shimmer) !important;

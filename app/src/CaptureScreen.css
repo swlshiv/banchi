@@ -1433,6 +1433,10 @@
 .capture-servernote { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-1-5); padding: var(--bn-1-5) var(--bn-1) 0; }
 /* The open Box list scrolls inside a capped height: the failed read holds its bottom edge, in view at rest, and moves no row (D313). */
 .capture-boxes-failed { position: sticky; bottom: 0; z-index: 1; padding-block-end: var(--bn-1-5); background: var(--bn-surface); box-shadow: 0 -1px 0 var(--bn-line); }
+/* The not-saved notice and its press, clear of each other and of the panels under them. */
+.capture-unsaved { display: flex; flex-direction: column; gap: var(--bn-2); }
+.capture-unsaved > .bn-btn { align-self: flex-start; }
+.capture-unsaved:not(:last-child) { margin-block-end: var(--bn-2); }
 /* The section stop's "Keep" place once the read found nothing to keep: it holds the other button still (D313). */
 .capture-resume[data-none] { visibility: hidden; }
 /* `flex: none` — the count marks are a fixed-width sibling of `.capture-val-name` and never

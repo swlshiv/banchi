@@ -121,7 +121,7 @@ const STALE_PICK_NOTE: Record<'gone', string> = {
 }
 /** A pick pressed while the box row lags moves nothing. It stands until the next pick or capture, so a read that
  *  lands after the press does not take the word away. */
-const UNREAD_PICK_NOTE = 'Section not changed'
+const UNREAD_PICK_NOTE = 'Not changed'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -752,8 +752,9 @@ type AimedAt = { box: number; bid: number | null; section: SectionDetail | null 
 /** A box row, stamped with when the store was asked for it. */
 type BoxRow = BoxRecord & { readonly asked?: number }
 /** The section a write's answer named, held while the box row on screen was asked for before it (`at`).
- *  `next` is that section's next card, null where it cannot be known. */
-type PickAhead = { box: number; div: string; token: string; at: number; section: number | null; name: string | null; next: number | null }
+ *  `div` is null for a pick of the last section made meanwhile. `next` is that section's next card, null where it
+ *  cannot be known. */
+type PickAhead = { box: number; div: string | null; token: string; at: number; section: number | null; name: string | null; next: number | null }
 /** What a capture answer says of the section its card is in. */
 const sectionSaid = (card: CardSummary) => ({
   section: card.place.section ?? null,
@@ -1633,11 +1634,14 @@ export function CaptureScreen() {
   /* The newest read a held pick waits on brought nothing back: the Section row says so and asks again. */
   const [pickReadFailed, setPickReadFailed] = useState(false)
 
+  /* How many box reads are out: Ask Again stays drawn and busy while one is. */
+  const [boxReads, setBoxReads] = useState(0)
+
   /* THE WHOLE BOX LIST, READ. A failed read keeps the rows on screen. `wanted` is false once the caller no longer
      wants the answer. */
   const readBoxes = useCallback(
     async (wanted: () => boolean = () => true) => {
-      setPickReadFailed(false)
+      setBoxReads((n) => n + 1)
       try {
         const asked = nextAsk()
         const answer = await getBoxes()
@@ -1645,12 +1649,15 @@ export function CaptureScreen() {
         takeBoxes(answer.boxes, asked, true)
         setBoxesSeen(true)
         setBoxesFailed(false)
+        setPickReadFailed(false)
       } catch {
         // The field degrades to numbers. `boxesSeen` stays false on purpose — a restored box must
         // never be judged against a list that did not arrive.
         if (!wanted()) return
         setBoxesFailed(true)
         setPickReadFailed(true)
+      } finally {
+        setBoxReads((n) => n - 1)
       }
     },
     [nextAsk, takeBoxes],
@@ -2554,6 +2561,12 @@ export function CaptureScreen() {
       ? lastSection
       : (sectionsDetail.find((span) => span.div === selectedDiv) ?? lastSection)
 
+  /* A read that shows the pick is gone takes the unread word down: the row then says what to do. */
+  const pickGone = pickUndrawn && aheadNow === null
+  useLayoutEffect(() => {
+    if (pickGone) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
+  }, [pickGone])
+
   const pickedIsLast = pickedSection !== null && lastSection !== null && pickedSection.section === lastSection.section
 
   /** THE NEXT CARD NUMBER WITHIN THE PICKED SECTION — `start` is the section's own first card
@@ -2595,7 +2608,10 @@ export function CaptureScreen() {
         readBeforePick()
         return
       }
-      aheadRef.current = null
+      /* The last section has no key, so it can be picked off an older row. That row cannot say its next card,
+         so the pick stays undrawn until the box is read. */
+      const lagging = !answering && token === undefined ? pickAhead() : null
+      aheadRef.current = lagging === null ? null : { ...lagging, div: null, section: null, name: null, next: null }
       setSelectedDiv(div)
       setSectionPickNote(null)
       if (box === null) return
@@ -3294,6 +3310,28 @@ export function CaptureScreen() {
     },
     { repeats: true, inFields: true },
   )
+  /* THE CONTROL THE PERSON MOVED THE FOCUS TO, with Tab or an arrow. A focus the screen set, or a click, is not
+     one. Where the focus was is read on the way down, and compared once the key is up. */
+  const focusFromRef = useRef<Element | null>(null)
+  const keyReachedRef = useRef<Element | null>(null)
+  const movesFocus = (key: string) => key === 'Tab' || key.startsWith('Arrow')
+  useScreenKeys(
+    (event) => {
+      if (movesFocus(event.key)) focusFromRef.current = document.activeElement
+    },
+    { capture: true, inFields: true, underLayers: true, withModifiers: true },
+  )
+  useEffect(() => {
+    const reached = (event: KeyboardEvent) => {
+      const from = focusFromRef.current
+      if (!movesFocus(event.key) || from === null) return
+      focusFromRef.current = null
+      if (document.activeElement !== from) keyReachedRef.current = document.activeElement
+    }
+    window.addEventListener('keyup', reached, true)
+    return () => window.removeEventListener('keyup', reached, true)
+  }, [])
+
   useScreenKeys(
     (event) => {
       /* THE MOTION PAUSE KEY (owner, 2026-09-24, verbatim): "i'd love it if when i'm on
@@ -3308,8 +3346,12 @@ export function CaptureScreen() {
        * on a resume is exactly what happens here too. `event.repeat` is guarded so a
        * finger left on the bar cannot machine-gun the toggle. */
       if (event.key === ' ') {
-        if (event.repeat) return
+        /* Space presses a button the person moved to, and Reload Page, where nothing else can be done. */
+        const control = event.target instanceof Element ? event.target.closest('button, summary') : null
+        if (control !== null && (control === keyReachedRef.current || control.matches('.capture-reload'))) return
         event.preventDefault()
+        // A stop that rose under a pause press is not answered unread, and stays up.
+        if (event.repeat || control?.closest('.capture-halt') != null) return
         switchTrigger(triggerMode === 'motion' ? 'manual' : 'motion')
         return
       }
@@ -3738,6 +3780,8 @@ export function CaptureScreen() {
   const photoTakenRef = useRef<(save: () => Promise<unknown>) => Promise<unknown>>((save) => save())
   /* The dispenser's `photosSaved`, for `retrySaving`, which is built above `useDealer`. */
   const photosSavedRef = useRef<() => void>(() => {})
+  /* Hands on the cards of a server stop that `retrySaving` takes down. */
+  const serverStopClearedRef = useRef<() => void>(() => {})
   /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
   const mayPhotographRef = useRef<() => boolean>(() => true)
@@ -4005,6 +4049,8 @@ export function CaptureScreen() {
         setFlash((prev) => prev + 1)
         if (card.created) setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
+        // A saved card ends the word that a section is still empty.
+        if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
         // Not the word about a pick pressed while this card was saving: that stands until the next press.
         if (onScreen) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? note : null))
         // A card saved in that box without the S: the cards behind it stay counted, and nothing asks for S.
@@ -4169,6 +4215,7 @@ export function CaptureScreen() {
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
     if (ok) {
       setHalt((prev) => (prev?.where === 'server' ? null : prev))
+      serverStopClearedRef.current()
       photosSavedRef.current()
     }
   }, [haltOnFailure, showHeld])
@@ -4880,6 +4927,27 @@ export function CaptureScreen() {
     box === halt.box &&
     boxBid === halt.bid &&
     halt.lens === lensMark()
+  /* A refused card that motion was to take again is one of the stop's cards once it cannot be taken again. */
+  const passedCount = () =>
+    swallowed.halted + (halt !== null && halt.where === 'section' && halt.retake === true && !willRetake() ? 1 : 0)
+  /* The stop's cards that passed behind an owed S. A refused card still owed in front of that S is not one of them. */
+  const passedBehindS = () => {
+    const owed = owedSRef.current
+    const owedAhead =
+      halt?.where === 'section' && halt.retake === true && !willRetake() && owed?.ahead === true && owed.box === halt.box
+    return passedCount() - (owedAhead ? 1 : 0)
+  }
+  /* The banner's cards go to the viewfinder's count when the banner goes, behind the S where one is owed. */
+  const carryPassed = () => {
+    const carried = passedCount()
+    const behind = passedBehindS()
+    setDeclined((n) => n + carried)
+    if (behindSRef.current > 0) setBehindS((n) => n + behind)
+    setSwallowed((prev) => ({ ...prev, halted: 0 }))
+  }
+  serverStopClearedRef.current = () => {
+    if (halt?.where === 'server') carryPassed()
+  }
   const answerSectionStop = (div: string | null) => {
     if (halt === null || halt.where !== 'section') return
     const again = willRetake()
@@ -4906,22 +4974,27 @@ export function CaptureScreen() {
     // The line an S left while this stop was up is answered with it.
     setSectionNote((note) => (note?.atStop === true ? null : note))
     setHalt(null)
-    setSwallowed((prev) => ({ ...prev, halted: 0 }))
+    carryPassed()
     void loadStatus()
     if (again) setRetake((n) => n + 1)
   }
 
   /* Takes a stop banner down, where a press can: Resume, or Close while a photo cannot be sent. */
   const closeHalt = () => {
+    if (halt !== null && halt.where !== 'section' && halt.lost === true && camera.lost) lostClosedRef.current = true
     setHalt(null)
-    setSwallowed((prev) => ({ ...prev, halted: 0 }))
+    carryPassed()
     void loadStatus()
   }
+
+  /* A closed banner stays closed until the camera is back. */
+  const lostClosedRef = useRef(false)
 
   /* A LOST CAMERA IN MOTION MODE STOPS THE RUN. No card is at a shutter to fail on, and nobody at a
      feeder reads the viewfinder. */
   useEffect(() => {
-    if (!camera.lost || triggerMode !== 'motion' || halt !== null) return
+    if (!camera.lost) lostClosedRef.current = false
+    if (!camera.lost || triggerMode !== 'motion' || halt !== null || lostClosedRef.current) return
     setHalt({ where: 'camera', lost: true, code: null, text: '' })
   }, [camera.lost, triggerMode, halt])
   const lostHalt = halt !== null && halt.where !== 'section' && halt.lost === true
@@ -5310,11 +5383,9 @@ export function CaptureScreen() {
   const dealerIdle = dealer.state === 'connected' || dealer.state === 'stopped'
   const pressSaid = pressNote === null || (pressNote.kind === 'dealer' && dealer.state !== 'dealing') ? null : pressNote.text
 
-  /* THE STOP SAYS HOW MANY CARDS PASSED. A refused card that motion was to take again is one of them
-     once it cannot be taken again. Only motion counts into `halted`, so the line stands through a mode switch. */
-  const stopRetake = halt !== null && halt.where === 'section' && halt.retake === true
+  /* THE STOP SAYS HOW MANY CARDS PASSED. Only motion counts into `halted`, so the line stands through a mode switch. */
   const retakes = willRetake()
-  const passed = swallowed.halted + (stopRetake && !retakes ? 1 : 0)
+  const passed = passedCount()
   /* Which box a stop is about, named only when another box is on screen. */
   const stopBox =
     halt !== null && halt.where === 'section' && (halt.box !== box || halt.bid !== boxBid)
@@ -5349,23 +5420,6 @@ export function CaptureScreen() {
   stallsOpen.current = stalledNow
   const missedNow = stalledNow + declined
   const them = missedNow === 1 ? 'it' : 'them'
-  /* The stop's cards are not the stage warning's cards. With both counts up, the stop says its own are more, or
-     the two lines read as one card said twice. */
-  const stageWarned = !emptyStand && missedNow > 0
-  const passedThem = passed === 1 ? 'it' : 'them'
-  const passedAside = `Set ${passedThem} aside${stageWarned ? ' too' : ''}`
-  // A stop with a photo that cannot be sent has no Resume to name.
-  const noResume = way !== null && halt?.where !== 'section'
-  const passedLine =
-    passed > 0 ? (
-      <p className="capture-halt-message capture-halt-count">
-        <span className="capture-inline-count">{count(passed, stageWarned ? 'more card' : 'card')}</span> may have passed
-        the lens unrecorded while captures were stopped.{' '}
-        {sOwed
-          ? `${passedAside}. ${noResume ? 'Once captures run again' : 'After you resume'}, do what the note under Section says, then feed ${passedThem} again.`
-          : `${passedAside}${stageWarned ? ',' : ''} and re-feed ${passedThem} ${noResume ? 'once captures run again' : 'after you resume'}.`}
-      </p>
-    ) : null
   /* A card pressed behind an S that started no section goes after the S, so the line says that order. An S that
      got no answer may have started it, a stopped one needs a section chosen, and a card ahead of the S has a step
      of its own first: those lines send the person to the note. A card declined before the S goes in front of it. */
@@ -5389,9 +5443,41 @@ export function CaptureScreen() {
           : toNote
             ? `Set ${them} aside. Do what the note under Section says, then feed ${them} again.`
             : `Set ${them} aside. Press S again first, then feed ${them} again.`
+  /* ONE TOTAL UNDER A BANNER. The banner covers the viewfinder's warning, so it counts those cards with its own,
+     gives their order, and the warning is not drawn. */
+  const oneTotal = haltShown && !emptyStand && missedNow > 0
+  const inBanner = passed + (oneTotal ? missedNow : 0)
+  const passedThem = inBanner === 1 ? 'it' : 'them'
+  // A stop with a photo that cannot be sent has no Resume to name.
+  const noResume = way !== null && halt?.where !== 'section'
+  const onceRunning = noResume ? 'Once captures run again' : 'After you resume'
+  const passedSteps =
+    oneTotal && behindS > 0 && sectionBusy
+      ? `Set ${passedThem} aside and wait for the new section to save.`
+      : oneTotal && beforeS > 0
+        ? `Set ${passedThem} aside. ${beforeS} of them passed before S. ${onceRunning}, feed ` +
+          `${beforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
+          `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+        : sOwed
+          ? `Set ${passedThem} aside. ${onceRunning}, do what the note under Section says, then feed ${passedThem} again.`
+          : oneTotal && caughtUp && behindS === 0
+            ? `Set ${passedThem} aside. ${onceRunning}, feed ${passedThem} again if you have not.`
+            : `Set ${passedThem} aside and re-feed ${passedThem} ${noResume ? 'once captures run again' : 'after you resume'}.`
+  const passedLine =
+    inBanner > 0 ? (
+      <p className="capture-halt-message capture-halt-count">
+        <span className="capture-inline-count">{count(inBanner, 'card')}</span>{' '}
+        {oneTotal
+          ? `passed and ${inBanner === 1 ? 'was' : 'were'} not saved.`
+          : 'may have passed the lens unrecorded while captures were stopped.'}{' '}
+        {passedSteps}
+      </p>
+    ) : null
   /* HOW MANY CARDS WAIT ON THAT S. Only those that passed behind it: the note asks for them after the S. A reload
-     drops the count, so the note says the number before it asks for one. */
-  const waitingCards = behindS > 0 ? behindS : sectionNote?.cardBehind === true ? 1 : 0
+     drops the count, so the note says the number before it asks for one. A drawn banner counts its stop's cards,
+     so the note counts those behind the S too. */
+  const waitingCards =
+    behindS > 0 ? behindS + (haltShown ? passedBehindS() : 0) : sectionNote?.cardBehind === true ? 1 : 0
   const waitingNotSaved = waitingCards === 1 ? 'the next card was not saved' : `${waitingCards} cards were not saved`
   const waitingSaid = `${waitingNotSaved.charAt(0).toUpperCase()}${waitingNotSaved.slice(1)}.`
   const waitingThose = waitingCards === 1 ? 'that card' : 'those cards'
@@ -5908,7 +5994,6 @@ export function CaptureScreen() {
                   label="Close"
                   size="lg"
                   className="capture-resume capture-resume-go"
-                  disabled={!camera.ready}
                   aria-describedby="capture-lost-why"
                   onClick={closeHalt}
                 />
@@ -6188,7 +6273,7 @@ export function CaptureScreen() {
                 photographed now (`rescueK`), so what reaches here is a card whose scene never
                 came near still for the whole stall clock — genuinely dropped, and rarer,
                 which is exactly when a sentence beats a counter. */}
-            {!emptyStand && missedNow > 0 ? (
+            {!emptyStand && !haltShown && missedNow > 0 ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
@@ -6638,7 +6723,11 @@ export function CaptureScreen() {
                   ) : (
                     <strong>
                       <span className="capture-list-part">
-                        {aheadNow.section === null ? 'Picked section' : `Section ${aheadNow.section}`}
+                        {aheadNow.div === null
+                          ? 'Last section'
+                          : aheadNow.section === null
+                            ? 'Picked section'
+                            : `Section ${aheadNow.section}`}
                       </span>
                       {aheadNow.name === null ? null : <span className="capture-list-part">{aheadNow.name}</span>}
                     </strong>
@@ -6688,7 +6777,14 @@ export function CaptureScreen() {
           />
           {/* Beside the row and not inside it: the row is itself a button. */}
           {boxUnread && openField !== 'section' ? (
-            <Button size="sm" className="capture-section-again" onClick={() => void readBoxes()}>
+            <Button
+              size="sm"
+              className="capture-section-again"
+              busy={boxReads > 0}
+              onClick={() => {
+                if (boxReads === 0) void readBoxes()
+              }}
+            >
               Ask Again
             </Button>
           ) : null}
