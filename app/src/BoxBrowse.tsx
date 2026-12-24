@@ -546,6 +546,11 @@ function hasDeparted(card: InventoryCard): boolean {
   return isDeparted(card.place)
 }
 
+/** The store has no earlier state to put a sold or retired card back to, so the reversal is refused for good. */
+function isOriginUnknown(code: string): boolean {
+  return code === 'sold_origin_unknown' || code === 'retired_origin_unknown'
+}
+
 /* `nameOf` moved to `CardHero.tsx` (imported above), for the reason its own header gives. */
 
 // -------------------------------------------------------------- stepping through the list
@@ -2443,7 +2448,7 @@ export function BoxBrowse({
   // ---------------------------------------------------------------------------- the rail
 
   const rail = (
-    <RailFrame ref={mapRef}>
+    <RailFrame ref={mapRef} className="browse-map bn-narrow-column">
       {/* THE KIT'S FILTER BAR (FLT-09): the search, the three facets in any order and the one
           count line. In stock only sits in the Filters menu, its resting state on. The rail is narrow, so the facets sit behind one Filters
           press: a popover beside it on a desk, a sheet on a phone. */}
@@ -3474,7 +3479,7 @@ function CardOps({
       setMenu(false)
     } catch (err) {
       const failure = describeFailure(err)
-      if (failure.code === 'sold_origin_unknown' || failure.code === 'retired_origin_unknown') {
+      if (isOriginUnknown(failure.code)) {
         setOriginUnknown(true)
       }
       if (failure.code === SALE_BUILT_ON) setBuiltOn(true)
@@ -3600,12 +3605,12 @@ function CardOps({
                   ? 'This card has left inventory, so it cannot be removed from its box.'
                   : 'This card has no usable place in its box, so it cannot be removed from here.'}
               </p>
-              {/* The note above already answers an unknown origin, so the server's sentence sits behind its fold. */}
+              {/* The note above says why an unknown origin is refused, so the server's sentence sits behind its fold. */}
               {trouble === null ? null : (
                 <Notice
                   tone={failureTone(trouble)}
-                  title={originUnknown ? undefined : trouble.message}
-                  detail={originUnknown ? trouble.message : undefined}
+                  title={isOriginUnknown(trouble.code) ? 'Nothing was changed.' : trouble.message}
+                  detail={isOriginUnknown(trouble.code) ? trouble.message : undefined}
                   code={trouble.code}
                 />
               )}

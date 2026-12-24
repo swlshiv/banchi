@@ -2,7 +2,7 @@ import { count } from './kit/dataRules'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { BoxRecord, SearchCopy, SearchGroup, SectionDetail } from './types'
-import { isDeparted, placeSentence, previewUrl } from './server'
+import { isDeparted, placeSentence, previewUrl, type Failure } from './server'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
@@ -81,15 +81,37 @@ export function WantedWho({ claim, className }: { readonly claim: CopyClaim; rea
   )
 }
 
-/** The one sentence and the one press for orders that could not be read, on a copy row and beside the set picker. */
-export function OrdersUnreadNotice({ unread, compact }: { readonly unread: OrdersUnread; readonly compact?: boolean }) {
+/** The one sentence and the one press for orders that could not be read, on a copy row and beside the set picker.
+ *  `prices` is a price read that failed too. The room beside the picker holds one notice, so one sentence names both
+ *  and one press reads both. */
+export function OrdersUnreadNotice({
+  unread,
+  prices,
+  compact,
+}: {
+  readonly unread: OrdersUnread
+  readonly prices?: (OrdersUnread & { readonly failure: Failure }) | null
+  readonly compact?: boolean
+}) {
+  const busy = unread.busy || (prices?.busy ?? false)
   return (
     <Notice
       tone="warn"
       compact={compact}
-      title="Could not read your orders."
+      title={prices ? 'Could not read your orders or prices.' : 'Could not read your orders.'}
+      detail={prices?.failure.message}
+      code={prices?.failure.code}
       action={
-        <Button size="sm" icon="refresh" busy={unread.busy} disabled={unread.busy} onClick={unread.onRetry}>
+        <Button
+          size="sm"
+          icon="refresh"
+          busy={busy}
+          disabled={busy}
+          onClick={() => {
+            unread.onRetry()
+            prices?.onRetry()
+          }}
+        >
           Try Again
         </Button>
       }

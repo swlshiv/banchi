@@ -1323,6 +1323,13 @@ span.bn-slot { display: inline-block; }
   box-shadow: var(--bn-shadow-3);
 }
 
+/* A NARROW COLUMN TAKES THE TWO-ROW FORM AT ANY WINDOW WIDTH (`.bn-narrow-column` on the column): in a 300px rail
+   one row leaves the sentence a word wide, under "What the server said". The rows are the ones below 1024 draws. */
+.bn-narrow-column .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto; }
+.bn-narrow-column .bn-notice-compact .bn-notice-text { grid-column: 2 / -1; min-height: 0; padding-block: 0; }
+.bn-narrow-column .bn-notice-compact .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
+.bn-narrow-column .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 2; }
+
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
    what the one-line notice above draws at this tier. */

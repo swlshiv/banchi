@@ -1570,8 +1570,9 @@ def _refuse_unmoved_photos(inventory: "master.Inventory") -> None:
             HTTPStatus.CONFLICT,
             "photos_not_moved",
             "Some photographs are still filed by box and card number, so removing or moving "
-            "a card would give cards the wrong photograph. Run banchi cards photos --write in "
-            "Terminal and follow what it says, then try again. Nothing was changed.",
+            "a card would give cards the wrong photograph. Run ./banchi cards photos --write in "
+            "Terminal, in the app's folder, and follow what it says, then try again. Nothing was "
+            "changed.",
         )
 
 

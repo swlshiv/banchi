@@ -239,6 +239,19 @@ export function InventorySets({
     // landed a different card list), which `?.key` alone would have missed.
   }, [current, pricesAsked])
 
+  /* The price failure of the set on screen. A read the app dropped itself has nothing to say. */
+  const pricesUnread =
+    priceFailure === null || priceFailure.of !== current?.key || priceFailure.failure.code === 'aborted'
+      ? null
+      : {
+          failure: priceFailure.failure,
+          busy: pricesBusy,
+          onRetry: () => {
+            setPricesBusy(true)
+            setPricesAsked((n) => n + 1)
+          },
+        }
+
   const collected = current === null ? 0 : current.cards.filter(isCollected).length
   /* The filter narrows the grid and never re-sorts it: printed order holds (spec section 4). */
   const shown = current === null ? [] : hideMaster ? current.cards.filter((card) => !isCollected(card)) : current.cards
@@ -298,20 +311,18 @@ export function InventorySets({
         </div>
         {/* The room beside the picker, so a failed read moves no tile (D313). */}
         <div className="sets-said">
-          {ordersUnread === null ? null : <OrdersUnreadNotice unread={ordersUnread} compact />}
-          {priceFailure === null || priceFailure.of !== current?.key ? null : (
+          {ordersUnread !== null ? (
+            <OrdersUnreadNotice unread={ordersUnread} prices={pricesUnread} compact />
+          ) : pricesUnread !== null ? (
             <FailureNotice
-              failure={priceFailure.failure}
+              failure={pricesUnread.failure}
               title="Could not read the prices."
-              onRetry={() => {
-                setPricesBusy(true)
-                setPricesAsked((n) => n + 1)
-              }}
-              busy={pricesBusy}
+              onRetry={pricesUnread.onRetry}
+              busy={pricesUnread.busy}
               retryLabel="Try Again"
               compact
             />
-          )}
+          ) : null}
         </div>
       </div>
       {current === null ? null : (
