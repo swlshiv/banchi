@@ -2978,7 +2978,8 @@ def _from_press(stamp: str, seconds: int) -> str:
 
 
 def _open_order(
-    sku: str, quantity: int, number: str, placed_at: str = "2026-10-06T23:00:00+00:00", status: str = "Pending"
+    sku: str, quantity: int, number: str, placed_at: str = "2026-10-06T23:00:00+00:00", status: str = "Pending",
+    buyer: Optional[str] = None, name: Optional[str] = None,
 ) -> None:
     """An order for `sku`, open unless `status` says otherwise, written through the ledger's own
     `ingest`, as a sync writes it."""
@@ -2990,7 +2991,8 @@ def _open_order(
                     number=number,
                     status=status,
                     placed_at=placed_at,
-                    lines=[order_store.OrderLine(sku=sku, quantity=quantity)],
+                    buyer=buyer,
+                    lines=[order_store.OrderLine(sku=sku, quantity=quantity, name=name)],
                 )
             ]
         )
@@ -3144,6 +3146,90 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
                 f"ONE SALE IS TAKEN OFF ONCE ({label}): the copy that never landed is offered back",
             )
             checks.equal(summary.get("sold_unpulled") or 0, sold, f"({label}) copies the send names as sold and not pulled")
+
+    _check_shipped_order_rows(checks, cards)
+    _check_shipped_order_dates(checks)
+    _check_shipped_order_old_send(checks, cards)
+
+
+def _check_shipped_order_rows(checks: Checks, cards) -> None:
+    """The screen's way to the orders: one row per shipped order, with what names it."""
+    shipped = "Shipped - In Transit"
+    for label, orders in (("one order", 1), ("two orders", 2)):
+        with _case(checks, f"shipped order rows: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, 2, "O-NAMED", _from_press(stamp, 1), shipped, "Ada Birch", "Articuno, as ordered")
+            # No buyer and no name on the line: the row takes the receipt's name for the SKU.
+            if orders == 2:
+                _open_order(ARTICUNO_SKU, 1, "O-BARE-LINE", _from_press(stamp, 2), shipped)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            send_routes.do_live_check({})
+            sent_as = send_routes._read(send_routes.sends_dir() / stamp)["names"][ARTICUNO_SKU]
+            wanted = [
+                {"key": order_store.order_key("TCGplayer", "O-NAMED"), "buyer": "Ada Birch",
+                 "names": ["Articuno, as ordered"], "copies": 2},
+                {"key": order_store.order_key("TCGplayer", "O-BARE-LINE"), "buyer": None,
+                 "names": [sent_as], "copies": 1},
+            ][:orders]
+            checks.equal(
+                _banner_send(stamp).get("sold_unpulled_orders"), wanted,
+                f"THE SEND NAMES THE ORDERS ({label}): key, buyer, card names and copies of each",
+            )
+
+
+def _check_shipped_order_dates(checks: Checks) -> None:
+    """A shipped order stored with a date and no time may have been placed after a press that day.
+
+    The press is 1 PM Central on December 18, fixed, so no case depends on when it runs.
+    """
+    since = clock.parse("2026-12-18T19:00:00+00:00")
+    #        number, placed_at, counted as placed since the press
+    rows = (
+        ("O-DATE-BARE", "2026-12-18", True),
+        ("O-DATE-NOON", clock.utc_stamp("2026-12-18"), True),
+        ("O-DAY-BEFORE-BARE", "2026-12-17", False),
+        ("O-DAY-BEFORE-NOON", clock.utc_stamp("2026-12-17"), False),
+        ("O-TIMED-BEFORE", "2026-12-18T18:30:00+00:00", False),
+    )
+    with _case(checks, "shipped orders: a date and no time"), isolated_home():
+        for number, placed_at, _ in rows:
+            _open_order(ARTICUNO_SKU, 1, number, placed_at, "Shipped - In Transit")
+        counted = {order.number for order, _ in Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)}
+        for number, placed_at, wanted in rows:
+            checks.equal(number in counted, wanted, f"A DATE WITH NO TIME ({number}, {placed_at}): counted since the press")
+
+
+def _newer_sends(count: int) -> None:
+    """`count` receipts stamped far ahead, so none can sort before a real press."""
+    for index in range(count):
+        stamp = f"29990101-{index:06d}-aaaaaa"
+        send_routes._write(
+            send_routes.sends_dir() / stamp,
+            {"stamp": stamp, "kind": "send", "phase": "done", "failure": {"code": "x", "message": "x"},
+             "taken_back_at": "2026-09-24T12:00:00+00:00"},
+        )
+
+
+def _check_shipped_order_old_send(checks: Checks, cards) -> None:
+    """A send older than the newest `SENDS_SHOWN` stays listed while it names unpulled copies."""
+    shipped = "Shipped - In Transit"
+    with _case(checks, "shipped orders: an old send"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        send_routes.do_live_check({})
+        _newer_sends(send_routes.SENDS_SHOWN)
+        # Shipped and owing the SKU, but placed before the press: the send names nothing.
+        _open_order(ARTICUNO_SKU, 1, "O-EARLIER", _from_press(stamp, -86400), shipped)
+        checks.ok(
+            stamp not in [row["stamp"] for row in send_routes.do_sends()["sends"]],
+            "control: an old send that names no unpulled copy ages off the list",
+        )
+        _open_order(ARTICUNO_SKU, 2, "O-LATE", _from_press(stamp, 1), shipped)
+        listed = {row["stamp"]: row.get("sold_unpulled") for row in send_routes.do_sends()["sends"]}
+        checks.equal(
+            listed.get(stamp), 2,
+            "AN OLD SEND THAT NAMES UNPULLED COPIES IS STILL LISTED, however many newer sends there are",
+        )
 
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:
@@ -5966,13 +6052,7 @@ def check_send_review_r4(checks: Checks) -> None:
             "it now would list the copies twice",
         )
         # TWENTY NEWER SENDS, stamped a day later so none can sort before it.
-        for index in range(send_routes.SENDS_SHOWN):
-            stamp = f"29990101-{index:06d}-aaaaaa"
-            send_routes._write(
-                send_routes.sends_dir() / stamp,
-                {"stamp": stamp, "kind": "send", "phase": "done", "failure": {"code": "x", "message": "x"},
-                 "taken_back_at": "2026-09-24T12:00:00+00:00"},
-            )
+        _newer_sends(send_routes.SENDS_SHOWN)
         listed = [s["stamp"] for s in send_routes.do_sends()["sends"]]
         checks.ok(
             staged in listed and len(listed) == send_routes.SENDS_SHOWN + 1,

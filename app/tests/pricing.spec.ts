@@ -2529,39 +2529,135 @@ test('send card, short: names the last send', async ({ page }) => {
 })
 
 /* COPIES SOLD AND SHIPPED WITH NO PULL HERE are counted as sold by the check, so the send offers
-   none of them back. The card says how many there are and gives a way to the orders. `sold_unpulled`
-   is that count on `GET /pipeline/sends`. */
-for (const [state, takeable, found] of [
-  ['checked', 0, 4],
-  ['short', 2, 2],
+   none of them back. The card says how many there are and gives a way to their orders: one link for
+   one order, a list with a link each for several. */
+const unpulledOrder = (number: string, buyer: string | null, names: string[], copies: number) => ({
+  key: `TCGplayer:${number}`,
+  buyer,
+  names,
+  copies,
+})
+const orderLink = (number: string) => `#/orders?order=TCGplayer%3A${number}`
+/* The receipt's orders line that says `n` copies left unpulled. */
+const unpulledLine = (page: Page, n: number) =>
+  page.locator('.send-orders.send-moves').filter({ hasText: `${n} copies were sold and shipped, and are not marked pulled here.` })
+
+for (const [state, takeable, orders] of [
+  ['checked', 0, [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 2)]],
+  [
+    'short',
+    2,
+    [
+      unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce', 'Articuno'], 2),
+      unpulledOrder('ORDER-2', null, ['Pikachu'], 1),
+      unpulledOrder('ORDER-3', 'Cy Dale', ['Eevee'], 1),
+    ],
+  ],
 ] as const) {
   test(`send card, ${state}: names the copies sold and shipped but not pulled, with a way to the orders`, async ({ page }) => {
+    const copies = orders.reduce((sum, one) => sum + one.copies, 0)
     const send = sendSummary({
       state,
       takeable,
-      sold_unpulled: 3,
+      sold_unpulled: copies,
+      sold_unpulled_orders: orders,
       checked_at: new Date().toISOString(),
       check: {
         export: 'live.csv',
-        found,
-        expected: 4,
-        missing: found === 4 ? [] : [{ sku: '8608459', name: 'Dunsparce', sent: 4, found }],
+        found: 6 - takeable,
+        expected: 6,
+        missing: takeable === 0 ? [] : [{ sku: '8608459', name: 'Dunsparce', sent: 6, found: 6 - takeable }],
       },
     })
     await open(page, { sends: () => ({ ...SENDS_NONE, sends: [send] }) })
     const card = page.locator('.send-standing')
-    await expect(card, 'the card says how many copies were sold').toContainText(/\b3\b[^.]*\bsold\b/i)
-    await expect(card, 'and that they are not marked pulled').toContainText(/\bpulled\b/i)
+    const line = unpulledLine(page, copies)
+    await expect(line, 'the card says how many copies were sold and are not pulled').toBeVisible()
     await expect(card.getByRole('button', { name: /^Take .* back$/i }), 'only the missing copies can come back').toHaveCount(
       takeable === 0 ? 0 : 1,
     )
-    const way = card.getByRole('link', { name: /orders?/i }).or(card.getByRole('button', { name: /orders?/i }))
+    let way = line.getByRole('link', { name: 'Open the Order', exact: true })
+    if (orders.length === 1) {
+      await expect(way, 'one order has one link, to that order').toHaveAttribute('href', orderLink('ORDER-1'))
+    } else {
+      await line.getByRole('button', { name: 'Show 3 Orders', exact: true }).click()
+      const rows = line.getByRole('listitem')
+      await expect(rows, 'the list has one row for each order').toHaveCount(3)
+      for (const [index, buyer, names, figure, number] of [
+        [0, 'Ada Birch', 'Dunsparce, Articuno', '2 copies', 'ORDER-1'],
+        [1, 'Order ORDER-2', 'Pikachu', '1 copy', 'ORDER-2'],
+        [2, 'Cy Dale', 'Eevee', '1 copy', 'ORDER-3'],
+      ] as const) {
+        const row = rows.nth(index)
+        await expect(row, `row ${number} names its buyer`).toContainText(buyer)
+        await expect(row, `row ${number} names its cards`).toContainText(names)
+        await expect(row, `row ${number} says its copies`).toContainText(figure)
+        await expect(row.getByRole('link', { name: 'Open Order', exact: true }), `row ${number} links to its order`).toHaveAttribute(
+          'href',
+          orderLink(number),
+        )
+      }
+      way = rows.nth(0).getByRole('link', { name: 'Open Order', exact: true })
+    }
     /* The Orders screen reads the boxes when it opens. */
     await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
     await way.click()
     await expect(page).toHaveURL(/#\/orders/)
   })
 }
+
+/* A RECEIPT THAT NAMES UNPULLED COPIES IS DRAWN WHEREVER IT SITS: the server names each card's
+   copies on one receipt, so a receipt that is not drawn loses them. */
+const namesUnpulled = (copies: number) => ({
+  sold_unpulled: copies,
+  sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], copies)],
+})
+const shortReceipt = (over: Record<string, unknown> = {}) =>
+  sendSummary({
+    state: 'short',
+    takeable: 1,
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+    ...over,
+  })
+const checkedReceipt = (over: Record<string, unknown> = {}) =>
+  sendSummary({
+    state: 'checked',
+    checked_at: new Date().toISOString(),
+    check: { export: 'live.csv', found: 3, expected: 3, missing: [] },
+    ...over,
+  })
+
+test('send card: an older receipt that names unpulled copies is drawn behind three open ones', async ({ page }) => {
+  const sends = [
+    shortReceipt({ stamp: '20260924-150000' }),
+    shortReceipt({ stamp: '20260924-140000' }),
+    shortReceipt({ stamp: '20260924-130000' }),
+    shortReceipt({ stamp: '20260924-120000', ...namesUnpulled(4) }),
+    checkedReceipt({ stamp: '20260924-110000', ...namesUnpulled(2) }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.locator('.send-short-check').first(), 'the receipts are drawn').toBeVisible()
+  await expect(unpulledLine(page, 4), 'the fourth open receipt, past the cap of three, is drawn').toHaveCount(1)
+  await expect(unpulledLine(page, 2), 'and the older checked receipt is drawn').toHaveCount(1)
+})
+
+test('send card, checked 25 hours ago with unpulled copies: the card stays', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-25T14:00:00Z'))
+  const done = checkedReceipt({ checked_at: '2026-09-24T13:00:00+00:00', ...namesUnpulled(2) })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [done] }) })
+  await expect(unpulledLine(page, 2)).toBeVisible()
+})
+
+test('send card, a short send behind a download: its unpulled copies are named once', async ({ page }) => {
+  const sends = [
+    sendSummary({ stamp: '20260924-130000', kind: 'download', state: 'written' }),
+    shortReceipt({ takeable: 0, ...namesUnpulled(2) }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.locator('.send-short-check').first(), 'the short send is drawn').toBeVisible()
+  await expect(unpulledLine(page, 2), 'and its line is drawn once').toHaveCount(1)
+})
 
 /* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
    card says why and offers that step. An older send keeps its card for it, behind a newer one. */
