@@ -338,7 +338,7 @@ export const isServerFault = (status: number | undefined): boolean => status !==
 /** DID THE WRITE GET NO ANSWER (a 5xx, a lost connection, a body that did not parse)? Such a write may still have
  *  committed, because the server can fail after it writes. A 4xx is the server's "no": it wrote nothing. */
 export function gotNoAnswer(err: unknown): boolean {
-  return !(err instanceof ServerError && isRefusalStatus(err.status))
+  return true
 }
 
 /** `gotNoAnswer`, read off a failure a screen already holds (`describeFailure` keeps the status). */
