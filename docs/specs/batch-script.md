@@ -167,18 +167,30 @@ moved or was removed while a press was preparing is left out of it and named; a 
 already exists keeps its claims, and a claim corrected during the read is the one the run records and
 joins with.
 
-A retry batch that was taken and has not answered leaves the run open and holds only its cards. A create
-that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the claim and
-says the send is not confirmed. Only a definite refusal releases it: a 4xx, or a missing key.
+Every first answer is saved before a retry is sent, and that save lets go of each card the retry does not
+hold. A retry batch that was taken and has not answered leaves the run open and holds only its cards. What
+is saved is matched while the run is open (`read_open` in the manifest), the run still reads as unfinished,
+and the match is made again once the read ends. The run records its open counts at that save and at each
+create, so a run stopped in a wait says what is read, out and not sent. A match of an open read names the
+second-look cards with no answer (`paid_read_out`), so the receipt does not count them as settled.
+
+A create that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the
+claim and says the send is not confirmed. So does a process stopped inside a create: the manifest names the
+places in it (`in_flight`), and no resume sends them unasked. That holds for a second send into a
+collected run too, which is out again. A record with no `in_flight` key is not read so where it holds a batch
+id for its send, which a resume collects. Only a definite refusal releases the claim: a
+4xx, a missing key, or a connection that was refused or never opened. After a later part is refused, the
+report says to resume first, because a release before that buys the earlier part again.
 
 A lost create holds what may have been bought. Cards never sent are let go, except on a resume that has
 answers to save: there they stay held. A card whose answer is saved
 is let go by that save, even where its retry got no reply. A card with no answer stays held and its run
-stays open. After the operator releases the claim, a resume sends it.
+stays open. After the operator releases the claim, the run reads that card as released and maybe billed, and
+a resume sends it.
 The report names a card that was never sent apart from a card still out. A send with no reply stays on the
-run's record after its card is saved, and the run panel says that it may be billed. An open run says how many
-cards are read, still out and not sent. The claims panel says that a release is safe only where no send of
-the held cards was taken.
+run's record after its card is saved or released, and the run panel says that it may be billed. An open run
+says how many cards are read, still out and not sent. The claims panel says that a release is safe only where
+no send of the held cards was taken, and a refused re-shoot names the console first where one may be billed.
 
 Per-request failures are `errored`, `expired`, `canceled`, `max_tokens` and `malformed`. Each is
 retried within a bounded budget: default 1, `--retry-budget`. The run report gives the count and the
