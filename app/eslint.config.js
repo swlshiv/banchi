@@ -162,9 +162,9 @@ const LOCAL_STORAGE =
   'remembered on the device. `banchi.session.captureId` is the exception and keeps the old ' +
   'clock: it is the in-flight id of a capture whose response was lost, and a stale one ' +
   'restored into a new shift asks for a card nobody is holding. Nothing about a card, a ' +
-  'position or the inventory goes in either store: D13 puts that one truth on the Mac so two ' +
-  "devices cannot disagree about where a card is, which is what CLAUDE.md's ban on browser " +
-  'storage has always been about.'
+  'position or the inventory goes in `localStorage`, and `sessionStorage` holds only the keys ' +
+  'D27 names: D13 puts that one truth on the Mac so two devices cannot disagree about where ' +
+  "a card is, which is what CLAUDE.md's ban on browser storage has always been about."
 
 /* Two selectors, the same pair the facingMode guard needs and for the same reason:
  * `Identifier` covers `window.localStorage` and a bare `localStorage`, `Literal` covers

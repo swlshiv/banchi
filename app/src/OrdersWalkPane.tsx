@@ -22,7 +22,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
 import { dismissToast, toast } from './kit/toast'
 import { sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
-import { orderBuyerLabel } from './orderView'
+import { orderBuyerLabel, withOwed } from './orderView'
 import { SectionTitle } from './SectionTitle'
 import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
@@ -700,23 +700,6 @@ function newestOf(receipts: ReadonlyMap<string, Receipt>): string | null {
 /* ------------------------------------------------------------------------ owed, kept on the plan */
 
 const owedKeyOf = (sku: string, orderKey: string): string => `${sku}\u0000${orderKey}`
-
-/** The plan with `owed` set on every ref of `orderKey` under `sku`: the same object when nothing changes. */
-function withOwed(held: WalkPlan, sku: string, orderKey: string, owed: number): WalkPlan {
-  let changed = false
-  const stops = held.stops.map((stop) => {
-    let stopChanged = false
-    const takes = stop.takes.map((take) => {
-      if (take.sku !== sku || !take.for.some((ref) => ref.key === orderKey && ref.owed !== owed)) return take
-      stopChanged = true
-      return { ...take, for: take.for.map((ref) => (ref.key === orderKey ? { ...ref, owed } : ref)) }
-    })
-    if (!stopChanged) return stop
-    changed = true
-    return { ...stop, takes }
-  })
-  return changed ? { ...held, stops } : held
-}
 
 /** The owed figure the plan holds for an order's line, or null when it names none. */
 function owedOf(held: WalkPlan, sku: string, orderKey: string): number | null {
