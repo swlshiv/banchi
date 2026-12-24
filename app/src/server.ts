@@ -348,6 +348,12 @@ export function failureGotNoAnswer(failure: { readonly status?: number }): boole
 
 const isRefusalStatus = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500
 
+/** DID A READ GET NO ANSWER AT ALL: no connection, or something in front of the server replied for it. A refusal, and a
+ *  5xx the server named, are answers. Not `gotNoAnswer`, which asks whether a WRITE may have happened. */
+export function serverDidNotAnswer(failure: { readonly status?: number; readonly code?: string }): boolean {
+  return failure.status === 0 || failure.code === 'http_error'
+}
+
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
  *  write that may already be done, and its raw text stays off the screen. Every pair below is built here, and a screen only places it. */
@@ -448,6 +454,24 @@ export function unconfirmedPriceSave(): Unconfirmed {
 /** The code of the failure a Send holds when the save before it got no answer (`gotNoAnswer`), so its title is the line below. */
 export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
 
+/** A read, a save, a clear or a send refused because the typed-prices file is gone or damaged, or holds a setting that
+ *  cannot be used. The server's sentence names the file, the command or the setting's key, so a screen draws one of
+ *  these and keeps that one behind "What the server said". A way out through default settings says what it drops. */
+export const PRICES_LOST_CODE = 'prices_lost'
+export const PRICES_LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const PRICES_UNREADABLE_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SCREEN_LINES: Readonly<Record<string, string>> = {
+  [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_unreadable: PRICES_UNREADABLE_LINE,
+  setting_unusable:
+    'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.',
+}
+export function screenLine(failure: { readonly code?: string | null; readonly message: string }): string {
+  return SCREEN_LINES[failure.code ?? ''] ?? failure.message
+}
+
 /** A Send pressed after such a save: nothing was sent, and the field is what to change. Drawn as one line (`unconfirmedLine`). */
 export function unconfirmedPriceSaveAtSend(): Unconfirmed {
   return { title: 'The store did not confirm your last price save', body: 'Change the field to save it again before you send.' }
@@ -477,7 +501,7 @@ export function noAnswerFailure(err: unknown, said: () => Unconfirmed): Failure 
   return { ...trouble, title: pair.title, message: pair.body }
 }
 
-/** A toast for a write that failed: the pair when no answer came back, the server's own (`refusalToast`) otherwise. */
+/** A toast for a write that failed: the pair when no answer came back, the refusal's (`refusalToast`) otherwise. */
 export function noAnswerToast(err: unknown, said: () => Unconfirmed) {
   if (!gotNoAnswer(err)) return refusalToast(err)
   const pair = said()
@@ -563,14 +587,15 @@ export function failureTone(failure: { readonly code?: string | null; readonly s
 }
 
 /** A refusal toast for a caught failure: amber for a refusal, red for a real fault, by the same
- *  `failureTone` a Notice uses. With `title` given it is the headline and the server's sentence is the body. */
+ *  `failureTone` a Notice uses. With `title` given it is the headline and the refusal's sentence (`screenLine`) is the body. */
 export function refusalToast(err: unknown, title?: string) {
   const f = describeFailure(err)
+  const line = screenLine(f)
   return {
     kind: 'refusal' as const,
     tone: failureTone(f),
-    title: title ?? f.message,
-    ...(title === undefined ? {} : { body: f.message }),
+    title: title ?? line,
+    ...(title === undefined ? {} : { body: line }),
   }
 }
 
@@ -906,8 +931,9 @@ function noteBoot(response: Response): void {
  * argues, so reachability is observed here rather than re-derived per screen.
  *
  * FIRES ONLY ON A CHANGE, never on every request — a healthy app makes dozens of successful
- * requests a minute and a listener re-running on each would be noise with no reader. */
-type ReachableListener = (ok: boolean) => void
+ * requests a minute and a listener re-running on each would be noise with no reader. The first
+ * answer is a change too, so `returned` is true only where the server had been gone. */
+type ReachableListener = (ok: boolean, returned: boolean) => void
 const reachableListeners = new Set<ReachableListener>()
 let lastReachable: boolean | null = null
 
@@ -920,8 +946,9 @@ export function onServerReachable(listener: ReachableListener): () => void {
 
 function noteReachable(ok: boolean): void {
   if (lastReachable === ok) return
+  const returned = lastReachable === false
   lastReachable = ok
-  for (const listener of reachableListeners) listener(ok)
+  for (const listener of reachableListeners) listener(ok, returned)
 }
 
 /* Is the server up at all? Deliberately RAW `fetch` rather than `request()` — this is called
@@ -1105,7 +1132,8 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
     const answering = await serverAnswersReads()
     if (answering) {
       noteReachable(true)
-      const read = (init?.method ?? 'GET') === 'GET'
+      /* A dropped READ is no refusal of a change: nothing was being saved, and reads are answered from any address. */
+      const read = (init?.method ?? 'GET').toUpperCase() === 'GET'
       throw new ServerError(
         'origin_blocked',
         read

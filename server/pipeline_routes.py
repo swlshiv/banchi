@@ -132,6 +132,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # `AGENT_ENV`): the caller that knows about `.env` supplies the value, the way this file
 # already supplies `Market` a cache directory it cannot discover for itself.
 import envfile  # noqa: E402
+from cli import cmd_prices  # noqa: E402
 from cli import cmd_reprice  # noqa: E402
 from cli import cmd_rescue  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
@@ -5786,20 +5787,28 @@ def do_live_export() -> dict:
 
     name = f"{LIVE_PREFIX}{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.csv"
     path = directory / name
-    path.write_bytes(body)
 
+    # COLUMNS AND CELLS ARE CHECKED BEFORE THE FILE IS KEPT OR ANY ROW IS WRITTEN. A kept file is
+    # the newest reading every later read takes, and a missing column zeroed the stored counts.
     try:
-        export = tcgcsv.read_export(path)
-    except (tcgcsv.MalformedCsv, OSError) as exc:
-        # A REFUSAL TEARS DOWN WHAT IT BUILT — `do_pipeline_export`'s rule again. A directory
-        # accumulating one dead file per mis-timed press stops explaining itself.
-        path.unlink(missing_ok=True)
+        export = tcgcsv.parse(body, source=path)
+    except (tcgcsv.MalformedCsv, UnicodeDecodeError) as exc:
         files.log_cause('export read', exc)
         raise PipelineRefusal(
             HTTPStatus.BAD_GATEWAY,
             "tcg_unexpected_response",
             "TCGplayer answered with something that is not an export. Nothing was kept. Try again.",
         ) from None
+    try:
+        sendguard.live_by_sku(export.rows, export.header)  # the send guard's own read
+    except sendguard.BadLiveExport as said:
+        files.log_cause('export read', said)
+        raise PipelineRefusal(
+            HTTPStatus.BAD_GATEWAY,
+            "tcg_unexpected_response",
+            f"{said} Nothing was kept. Try again.",
+        ) from None
+    path.write_bytes(body)
 
     live_rows = 0
     live_copies = 0
@@ -6494,18 +6503,69 @@ def do_pricing_corpus() -> dict:
     one answers what has been decided, and it is the same document whatever is on screen. Two
     facts, two routes, and the screen holds them apart the same way.
     """
-    book = corpus.Corpus.read()
+    _refuse_lost_prices()
+    book = _read_corpus()
     return {
         "corpus": book.to_payload(),
         "path": str(files.prices_path()),
         "revision": _corpus_revision(),
         "clearable": _clearable_block(book),
-        "last_clear": _last_clear_block(),
-        "clears": _clears_block(),
+        "last_clear": _last_clear_block(book),
+        "clears": _clears_block(book),
     }
 
 
-def _last_clear_block() -> Optional[dict]:
+def _read_corpus() -> corpus.Corpus:
+    """The corpus, or a refusal that says why: a file that cannot be read, or one setting in a sound
+    file that cannot be used. Neither is a fault of the server's."""
+    try:
+        return corpus.Corpus.read()
+    except ValueError as said:  # a `MalformedDecisions` is one
+        if key := getattr(said, "setting", None):
+            files.log_cause(f"price setting {key}", said)
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT, "setting_unusable",
+                f'The price setting "{key}" cannot be used, so nothing was saved and nothing was priced or '
+                "sent. Remove it from the price settings file to use the default, then try again.",
+            ) from None
+        if isinstance(said, decisions.MalformedDecisions):
+            raise PipelineRefusal(HTTPStatus.CONFLICT, "corpus_unreadable", str(said)) from None
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT, "corpus_unreadable",
+            f"The price settings file could not be read. {files.BACKUP_HOLDS_IT} {files.DEFAULT_SETTINGS_WAY_OUT}",
+        ) from None
+
+
+def _refuse_lost_prices() -> None:
+    """The refusal `join` and `emit` give, at the pricing screen's read and its writers: an empty
+    screen would show no card held, and a write would make a new file that ends the refusal."""
+    if lost := cmd_prices.lost_prices():
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_lost", lost)
+
+
+def _kept_clears(book: Optional[corpus.Corpus] = None) -> List[dict]:
+    """Every kept clear with something to put back, oldest first.
+
+    ONE ROW STILL IN THE FILE AS KEPT MEANS THE CLEAR NEVER RAN: a kill landed between its two
+    writes, and the removal is one write, all rows or none. One whose every SKU has an answer has
+    nothing to put back, since a restore fills only a SKU with none."""
+    clears = corpus.read_clears()
+    if not clears:
+        return clears
+    if book is None:
+        try:
+            book = corpus.Corpus.read()
+        except (decisions.MalformedDecisions, ValueError):
+            return clears
+    return [
+        stored
+        for stored in clears
+        if not corpus.never_removed(stored["cleared"], corpus.kept_rows(book, stored["cleared"]))
+        and not all(sku in book.answers for sku in stored["cleared"])
+    ]
+
+
+def _last_clear_block(book: corpus.Corpus) -> Optional[dict]:
     """The newest kept clear a restore can still undo, or None (UN-11).
 
     ONE, THE NEWEST, even when several are kept. The notice is one line on the screen, and an
@@ -6513,27 +6573,27 @@ def _last_clear_block() -> Optional[dict]:
     clear a send has built on is never offered: the fix after it is to type the prices again.
     The server decides this, never the screen.
     """
-    stored = _newest_restorable()
+    stored = _newest_restorable(book)
     if stored is None:
         return None
     return {"count": len(stored["cleared"]), "at": stored["at"], "id": stored["id"]}
 
 
-def _clears_block() -> List[dict]:
+def _clears_block(book: corpus.Corpus) -> List[dict]:
     """EVERY kept clear a restore can still undo, newest first (the owner's standing undo
     ruling, "Anytime, from a history"). A kept clear with no control on the screen is not
     reachable, so the notice draws each one with its own Restore. A clear a send has built on
     is left out."""
     return [
         {"count": len(stored["cleared"]), "at": stored["at"], "id": stored["id"]}
-        for stored in reversed(corpus.read_clears())
+        for stored in reversed(_kept_clears(book))
         if not _clear_built_on(stored)
     ]
 
 
-def _newest_restorable() -> Optional[dict]:
+def _newest_restorable(book: Optional[corpus.Corpus] = None) -> Optional[dict]:
     """The newest kept clear no send has built on, or None."""
-    for stored in reversed(corpus.read_clears()):
+    for stored in reversed(_kept_clears(book)):
         if not _clear_built_on(stored):
             return stored
     return None
@@ -6671,6 +6731,7 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     # "before" read that decides what gets stamped, and the write that replaces the file, must
     # happen as one unit or a concurrent writer's edit — `POST /pricing/clear`, `POST
     # /pricing/restore`, or either CLI writer — can land in the gap and be silently discarded.
+    _refuse_lost_prices()
     with files.exclusive(files.inventory_dir()):
         if isinstance(offered, str) and offered:
             current = _corpus_revision()
@@ -6686,6 +6747,7 @@ def do_pricing_corpus_write(payload: dict) -> dict:
             previous = corpus.Corpus.read()
         corpus.stamp_answers(previous, book, master.now())
 
+        corpus.drop_unrun_clears(previous)  # while the file still shows which clears never ran
         written = book.write()
     return {
         "ok": True,
@@ -6825,38 +6887,19 @@ def do_pricing_clear(payload: dict) -> dict:
     # waiting for another writer's lock — a check made before the wait reads a revision that
     # goes stale the instant it waits, and would pass right past the writer this is guarding
     # against.
+    _refuse_lost_prices()
     with files.exclusive(files.inventory_dir()):
         _clear_revision_guard(payload)
-        try:
-            book = corpus.Corpus.read()
-        except decisions.MalformedDecisions as said:
-            # A CORPUS THIS PARSER CANNOT READ IS A REFUSAL HERE, WHERE `PUT /pricing` LETS THE
-            # WRITE THROUGH. That route REPLACES the document, so an unreadable one is what is
-            # being fixed; this one reads the document to decide what to destroy inside it, and
-            # deciding that against a file nothing could parse is the one thing it must not do.
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", str(said)
-            ) from None
-        except ValueError:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
-            ) from None
+        # A CORPUS THIS PARSER CANNOT READ IS A REFUSAL HERE, WHERE `PUT /pricing` LETS THE
+        # WRITE THROUGH. That route REPLACES the document, so an unreadable one is what is
+        # being fixed; this one reads the document to decide what to destroy inside it, and
+        # deciding that against a file nothing could parse is the one thing it must not do.
+        book = _read_corpus()
 
         plan = corpus.clearable(
             book, now=master.now(), skus=scope, older_than_days=window
         )
-        cleared = {
-            sku: {
-                "value": book.answers[sku].value,
-                **({"at": book.answers[sku].at} if book.answers[sku].at else {}),
-                **(
-                    {"from_run": book.answers[sku].from_run}
-                    if book.answers[sku].from_run
-                    else {}
-                ),
-            }
-            for sku in plan.skus
-        }
+        cleared = corpus.kept_rows(book, plan.skus)
 
         if plan.skus:
             # WRITTEN ONLY WHEN SOMETHING GOES. A press that selects nothing must not move the
@@ -6865,10 +6908,20 @@ def do_pricing_clear(payload: dict) -> dict:
             # open tab stale for a press that did nothing.
             for sku in plan.skus:
                 del book.answers[sku]
-            book.write()
             # THE UNDO OUTLIVES THE TOAST (UN-11). The answers go to a side file, so a reload
             # can still restore them. A clear that removes nothing leaves the older one alone.
+            # KEPT BEFORE ANYTHING IS REMOVED: a crash or a full disk between the two writes
+            # loses no price. A removal that fails drops the record again, so no Undo is
+            # offered for prices that were never cleared.
             clear_id = corpus.write_last_clear(cleared, int(time.time()))
+            try:
+                book.write()
+            except Exception:
+                try:
+                    corpus.drop_clear(clear_id)
+                except OSError as exc:  # the same full disk: the write's own failure is the answer
+                    files.log_cause("a kept clear for a removal that failed could not be dropped", exc)
+                raise
 
     return {
         "ok": True,
@@ -6920,12 +6973,13 @@ def do_pricing_restore(payload: dict) -> dict:
     # `_clear_revision_guard` runs INSIDE it, for the same reason `do_pricing_clear` moved it
     # in: checked before the wait for another writer's lock, it reads a revision that is
     # stale by the time the wait ends, and passes right past the writer it exists to catch.
+    _refuse_lost_prices()
     with files.exclusive(files.inventory_dir()):
         _clear_revision_guard(payload)
         if payload.get("last_clear") is True and answers is None:
             # THE NEWEST CLEAR NO SEND HAS BUILT ON, READ BACK OFF THE SERVER (UN-11), so a reload
             # or an expired toast does not lose the way back.
-            kept = corpus.read_clears()
+            kept = _kept_clears()
             if not kept:
                 raise PipelineRefusal(
                     HTTPStatus.CONFLICT,
@@ -6985,16 +7039,7 @@ def do_pricing_restore(payload: dict) -> dict:
             if _clear_built_on(stored):
                 _refuse_built_on(stored)
 
-        try:
-            book = corpus.Corpus.read()
-        except decisions.MalformedDecisions as said:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", str(said)
-            ) from None
-        except ValueError:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT, "corpus_unreadable", "The price settings could not be read. Restore them from a backup."
-            ) from None
+        book = _read_corpus()
 
         # A NEWER KEPT CLEAR THAT TOOK THE SAME SKU HOLDS THE LATER ANSWER ("until it's built
         # on"). Clear A took 5.00, the owner typed 6.00, clear B took 6.00: restoring A first must
@@ -7606,7 +7651,13 @@ def do_product_history(sku: str) -> dict:
             "A public price mirror did not answer, so the reading is missing. Nothing is wrong with this card. Try again.",
         ) from None
     except pricehistory.NotResolvable as exc:
-        raise PipelineRefusal(HTTPStatus.CONFLICT, "history_unresolved", str(exc)) from None
+        # The reader's own words name its mirror and its files, so they go to the log, not the screen.
+        files.log_cause("price mirror", exc)
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "history_unresolved",
+            "Banchi could not match this card to a price listing.",
+        ) from None
 
     ranges = [
         _history_series(reading.series[r])
@@ -8506,36 +8557,41 @@ def do_price_facts(sku: str) -> dict:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")
     # ONLY THIS SKU'S OWN RUN LEGS: the runs holding a copy of it, and nothing of any other run, so the
     # cost does not grow with the store.
+    # A STORE THAT CANNOT BE READ IS A REFUSAL, NEVER AN EMPTY ANSWER: empty values read on the screen
+    # as "no price has been read" and "no sale is saved", and neither is known here.
     try:
-        snapshot: Optional[Snapshot] = Store().read()
-    except (files.StoreError, OSError, ValueError, TypeError):
-        snapshot = None
-    reading = None if snapshot is None else snapshot.readings.entries.get(sku)
-    saved = pricerefresh.read_trends().get(sku) or {}
+        snapshot: Snapshot = Store().read()
+        saved = pricerefresh.read_trends(strict=True).get(sku) or {}
+    except (files.StoreError, OSError, ValueError, TypeError, AttributeError) as exc:
+        files.log_cause("price facts", exc)
+        raise PipelineRefusal(
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            "store_unavailable",
+            "The saved prices and sales could not be read.",
+        ) from None
+    reading = snapshot.readings.entries.get(sku)
     row = None
     ledger: Optional[UnsentLedger] = None
-    if snapshot is not None:
-        legs = {str(card.run) for card in snapshot.inventory.copies_on_hand(sku) if card.run}
-        # THE READING'S OWN RUN IS A LEG TOO: a copy no run has claimed yet still has a reading from
-        # a run table, and its read time is that table's export second, the one the worklist row
-        # carries, never the join's own moment (the table's mtime).
-        if reading is not None and reading.kind == store_readings.KIND_RUN:
-            legs.add(str(reading.source))
-        legs = sorted(legs)
-        tables: List[Tuple["run_files.Run", dict]] = []
-        for leg in legs:
-            try:
-                directory = _open_run(leg)
-                parsed = json.loads((directory / run_files.PRICING).read_text("utf-8"))
-            except (PipelineRefusal, OSError, ValueError):
-                continue
-            mine = [one for one in parsed.get("skus") or [] if str(one.get("sku")) == sku]
-            if not mine:
-                continue
-            row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
-            tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
-        if tables:
-            ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
+    legs = {str(card.run) for card in snapshot.inventory.copies_on_hand(sku) if card.run}
+    # THE READING'S OWN RUN IS A LEG TOO: a copy no run has claimed yet still has a reading from
+    # a run table, and its read time is that table's export second, the one the worklist row
+    # carries, never the join's own moment (the table's mtime).
+    if reading is not None and reading.kind == store_readings.KIND_RUN:
+        legs.add(str(reading.source))
+    tables: List[Tuple["run_files.Run", dict]] = []
+    for leg in sorted(legs):
+        try:
+            directory = _open_run(leg)
+            parsed = json.loads((directory / run_files.PRICING).read_text("utf-8"))
+        except (PipelineRefusal, OSError, ValueError):
+            continue
+        mine = [one for one in parsed.get("skus") or [] if str(one.get("sku")) == sku]
+        if not mine:
+            continue
+        row = {**mine[0], "snap_at": _row_snap_at(_export_seconds(directory), mine[0])}
+        tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
+    if tables:
+        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down())
     at = None if reading is None else int(reading.at)
     prices = None if reading is None else {
         "market": reading.market,
@@ -8570,6 +8626,8 @@ def do_price_facts(sku: str) -> dict:
         },
         "days": saved.get("days") or [],
         "facts": saved.get("facts") or {},
+        # THE CARD'S SALES HISTORY WAS READ, so no sale in `days` means none sold.
+        "sales_read": "facts" in saved,
     }
 
 
@@ -10065,6 +10123,17 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv.append(str(_store_upload(directory, staged, "staged-")))
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
+    # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
+    # The command keeps its whole message for a terminal.
+    if step == "join" and code != 0:
+        if (lost := cmd_prices.lost_prices()) and lost in text:
+            text = cmd_prices.LOST_JOIN_LINE
+        elif f"{corpus.FILENAME} is unusable: " in text:
+            try:
+                corpus.Corpus.read()
+            except ValueError as said:
+                setting = hasattr(said, "setting")
+                text = cmd_prices.SETTING_JOIN_LINE if setting else cmd_prices.UNREADABLE_JOIN_LINE
     return {
         "ok": code == 0,
         "exit_code": code,

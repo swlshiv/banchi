@@ -55,6 +55,7 @@ import {
   confirmIdentity,
   correctAnswer,
   describeFailure,
+  getPriceFacts,
   getPricing,
   previewUrl,
   reviewCatalog,
@@ -391,26 +392,39 @@ export function useMarketRead(card: InventoryCard): { price: number | null; cuto
   return { price: Number.isNaN(price) ? null : price, cutoff: Number.isNaN(cut) ? null : cut }
 }
 
-/** The run's pricing read for one card, once per run; null until it lands, on a failed read, and for
- *  a card no run has read. */
+/** The run's pricing read for one card, once per run; null until it lands and on a failed read. A card
+ *  with a SKU and no run has no run table, so the store's held reading for that SKU is read alone:
+ *  no snapshot and no cutoff. */
 function useMarketTable(card: InventoryCard): Extract<MarketRead, { kind: 'table' }> | null {
   const run = card.run ?? null
-  const [read, setRead] = useState<{ run: string; table: MarketRead } | null>(null)
+  const sku = run === null && card.sku ? card.sku : null
+  const key = run ?? (sku === null ? null : `sku:${sku}`)
+  const [read, setRead] = useState<{ key: string; table: MarketRead } | null>(null)
   useEffect(() => {
-    if (run === null) return
+    if (key === null) return
     let live = true
-    getPricing(run)
-      .then((payload) => {
-        if (live) setRead({ run, table: marketTable(payload) })
+    const table: Promise<MarketRead> =
+      run !== null
+        ? getPricing(run).then(marketTable)
+        : getPriceFacts(sku!).then((facts): MarketRead => ({
+            kind: 'table',
+            at: facts.at,
+            rows: {},
+            cutoff: null,
+            readings: facts.prices?.market ? { [sku!]: facts.prices.market } : {},
+          }))
+    table
+      .then((answer) => {
+        if (live) setRead({ key, table: answer })
       })
       .catch(() => {
-        if (live) setRead({ run, table: { kind: 'absent', why: 'could not be read' } })
+        if (live) setRead({ key, table: { kind: 'absent', why: 'could not be read' } })
       })
     return () => {
       live = false
     }
-  }, [run])
-  if (run === null || read === null || read.run !== run || read.table.kind !== 'table') return null
+  }, [key, run, sku])
+  if (key === null || read === null || read.key !== key || read.table.kind !== 'table') return null
   return read.table
 }
 
