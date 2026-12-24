@@ -930,14 +930,14 @@ def check_store_of_record(checks: Checks) -> None:
         )
 
         # --------------------------------------------------- one transaction, or nothing
-        real_upsert = db.SqliteSource.upsert
+        real_upsert = db.SqliteSource.upsert_many
 
-        def torn(self, key, columns, payload):
-            if self.table == "queues":
+        def torn(self, rows):
+            if self.table == "queues" and rows:
                 raise RuntimeError("deliberate: the queue write fails after the card write")
-            return real_upsert(self, key, columns, payload)
+            return real_upsert(self, rows)
 
-        db.SqliteSource.upsert = torn
+        db.SqliteSource.upsert_many = torn
         try:
             with Store().write() as snapshot:
                 snapshot.inventory.allocate_capture(3, capture_id="torn", cid=fake_cid("torn"))
@@ -945,7 +945,7 @@ def check_store_of_record(checks: Checks) -> None:
         except RuntimeError:
             pass
         finally:
-            db.SqliteSource.upsert = real_upsert
+            db.SqliteSource.upsert_many = real_upsert
         after = Store().read()
         checks.equal(
             after.inventory.next_index(3),

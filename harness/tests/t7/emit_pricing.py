@@ -10,10 +10,11 @@ import contextlib
 import errno
 import json
 import http.server
+import itertools
 import os
 import shutil
-import sqlite3
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -26,12 +27,13 @@ import envfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List, Tuple
 from unittest import mock
 from harness.tests import Checks
 from cli import cmd_emit, cmd_reconcile, cmd_reprice, runs
 from identify import cost
-from pipeline import corpus, join, merge, pricing, routing, selection, tcgcsv
+from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
 # `readings` above is already `pipeline.readings` — the walk. This is the store-side
@@ -39,6 +41,7 @@ from store import files, master
 from store import readings as store_readings
 from store.session import Store
 from harness.tests.t7 import cli_identify, free_adopt, send_markdown
+from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
     CANDIDATES,
@@ -1577,7 +1580,7 @@ def check_readings_writer_after_live_export(checks: Checks) -> None:
     # fetches inside the same wall-clock second would collide on one filename and this test
     # would never see two sources to begin with.
     base = datetime.now(timezone.utc).replace(microsecond=0)
-    moments = iter([base, base + timedelta(seconds=2)])
+    moments = (base + timedelta(seconds=2 * n) for n in itertools.count())
 
     class _FakeDatetime:
         @staticmethod
@@ -1652,6 +1655,48 @@ def check_readings_writer_after_live_export(checks: Checks) -> None:
                     entries_after_second[DUNSPARCE_SKU].market, "2.00",
                     "and the surviving SKU's reading is the NEW file's own price",
                 )
+
+            # THE STORE'S WRITE COSTS THE SAME STATEMENTS AT ANY FILE SIZE. A statement a row held the
+            # write past a capture's wait. A new file re-dates every row, so the second fetch of each
+            # size writes them all.
+            def many(count: int) -> Tuple[List[str], str]:
+                made = [dict(by_sku[DUNSPARCE_SKU], **{tcgcsv.SKU_COLUMN: str(7_000_000 + n)}) for n in range(count)]
+                path = Path(tempfile.mkdtemp()) / "many-live.csv"
+                tcgcsv.write_csv(path, source.header, made)
+                stub["body"] = path.read_bytes()
+                return [row[tcgcsv.SKU_COLUMN] for row in made], pipeline_routes.do_live_export()["fetched"]
+
+            def dated(skus: List[str], name: str) -> Tuple[int, int]:
+                after = Store().read()
+                readings, facts = after.readings.entries, after.skus.entries
+                return (
+                    sum(1 for sku in skus if sku in readings and readings[sku].source == name),
+                    sum(1 for sku in skus if sku in facts and facts[sku].source == name),
+                )
+
+            statements = []
+            for count in (5, 60):
+                many(count)
+                with _Meter() as meter:
+                    skus, name = many(count)
+                statements.append(meter.counts["sql"])
+                checks.equal(dated(skus, name), (count, count), f"every row of the {count}-row file is re-dated, in both tables")
+            checks.equal(
+                statements[1], statements[0],
+                "a live fetch of 60 rows runs as many statements as one of 5: none is run once a row",
+            )
+
+            # AND A FILE LARGER THAN ONE STATEMENT'S VARIABLES IS STILL WRITTEN WHOLE.
+            real_connect = sqlite3.connect
+
+            def narrow(*args, **kwargs):
+                conn = real_connect(*args, **kwargs)
+                conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 40)
+                return conn
+
+            with mock.patch.object(sqlite3, "connect", narrow):
+                skus, name = many(60)
+            checks.equal(dated(skus, name), (60, 60), "with 40 variables a statement, all 60 rows are still written")
     finally:
         pipeline_routes.datetime = real_datetime
         portal.shutdown()
@@ -5433,6 +5478,195 @@ def check_prices_from_today_names_another_refresh(checks: Checks) -> None:
         )
 
 
+def check_live_reconcile_over_listed_is_never_agreed(checks: Checks) -> None:
+    """A CARD WITH MORE COPIES FOR SALE THAN ON HAND IS NEVER "agreed" (an oversell in waiting).
+
+    `pushed` is cumulative and already holds the sold copies, so `live > pushed + sold` misses a
+    SKU listed above its shelf. A SKU this pipeline never sent stays where it was.
+    """
+    checks.note("")
+    checks.note("LIVE RECONCILE — more for sale than on hand is named")
+    shapes = {
+        # sku: (live, pushed, sold, on hand, stored live)
+        "9000001": (14, 16, 16, 8, 0),
+        "9000002": (2, 2, 2, 0, 0),
+        "9000003": (2, 4, 2, 2, 2),  # as many for sale as on hand
+        "9000004": (5, 0, 0, 0, 5),  # never sent from here
+    }
+    report = livecheck.compare(
+        [{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: str(s[0])} for sku, s in shapes.items()],
+        {sku: SimpleNamespace(pushed=s[1], staged=0, live=s[4]) for sku, s in shapes.items()},
+        {sku: s[2] for sku, s in shapes.items()},
+        {sku: s[3] for sku, s in shapes.items()},
+    )
+    agreed = sorted(row.sku for row in report.agreed)
+    checks.equal(
+        [sku for sku in agreed if sku in ("9000001", "9000002")],
+        [],
+        "LISTED ABOVE THE SHELF IS NOT AGREED: 14 for sale with 8 on hand, and 2 with none",
+    )
+    checks.equal(
+        ("9000003" in agreed, [row.sku for row in report.beyond]),
+        (True, ["9000004"]),
+        "CONTROL: a SKU at its shelf agrees, and one never sent stays beyond",
+    )
+    checks.equal(report.corrected, 16, "and a write still counts the over-listed rows it corrects")
+    _check_shelf_warning_counts_what_left_since(checks)
+
+
+def _check_shelf_warning_counts_what_left_since(checks: Checks) -> None:
+    """THE COMMAND NAMES A CARD ONLY FOR COPIES TCGplayer STILL HOLDS.
+
+    Telling the person to lower a quantity that a sale or a later reading already lowered takes a
+    real copy off sale. Every SKU here reads 2 live in a file of a fixed time, with 1 on hand.
+    """
+    before, after = "2026-08-31T12:00:00+00:00", "2026-09-02T12:00:00+00:00"
+    file_time = datetime(2026, 9, 1, 12, tzinfo=timezone.utc).timestamp()
+    sold_after, sold_before, undatable = "9300001", "9300002", "9300003"
+    just_sent, read_since = "9300004", "9300005"
+    skus = (sold_after, sold_before, undatable, just_sent, read_since)
+    sales = {sold_after: after, sold_before: before, undatable: "unknown"}
+    with isolated_home() as home:
+        with Store().write() as writable:
+            made_count = 0
+            for sku in skus:
+                writable.inventory.listing(sku).bump(master.PUSHED, 2)
+                for state_at in [None] + ([sales[sku]] if sku in sales else []):
+                    made_count += 1
+                    made, _ = writable.inventory.allocate_capture(
+                        1, cid=f"nophoto:1/{made_count}@fixture"
+                    )
+                    made.sku = sku
+                    if state_at is not None:
+                        made.state, made.state_at = master.SOLD, state_at
+            # The store read this one AFTER the file, and saw one live.
+            writable.inventory.listing(read_since).observe_live(1, after)
+        stored = [
+            card.state_at
+            for card in Store().read().inventory.positions_for_sku(undatable)
+            if card.state == master.SOLD
+        ]
+        checks.equal(
+            [master.newer_stamp(after, stamp) for stamp in stored],
+            [None],
+            "PRECONDITION: the undatable sale is still undatable after the store round trip",
+        )
+        receipt = files.inventory_dir() / "sends" / "just-sent"
+        receipt.mkdir(parents=True)
+        files.write_json(
+            receipt / "send.json",
+            {"published_at": datetime.now(timezone.utc).isoformat(), "files": ["import.csv"]},
+        )
+        (receipt / "import.csv").write_text(f"{tcgcsv.SKU_COLUMN}\n{just_sent}\n", encoding="utf-8")
+
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        template = source.by_sku()[ARTICUNO_SKU]
+        path = Path(home) / "live.csv"
+        tcgcsv.write_csv(
+            path,
+            source.header,
+            [dict(template, **{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: "2"}) for sku in skus],
+        )
+        os.utime(path, (file_time, file_time))
+        said = command(checks, "reconcile", "--live", str(path))
+
+    def section(title: str) -> str:
+        found = re.search(rf"^{title}.*?(?=\n\n|\Z)", said, re.MULTILINE | re.DOTALL)
+        return found.group(0) if found else ""
+
+    warned = section("live beyond on hand")
+    checks.ok(sold_before in warned, "CONTROL: a sale dated before the file leaves the card named", said)
+    checks.ok(sold_after not in warned, "A SALE MADE AFTER THE FILE IS COUNTED, the card is not named", said)
+    checks.ok(undatable not in warned, "A SALE THAT CANNOT BE DATED COUNTS AS AFTER THE FILE", said)
+    checks.ok(
+        read_since not in warned,
+        "A NEWER STORE READING IS BELIEVED over an older file, the card is not named",
+        said,
+    )
+    checks.equal(
+        (just_sent in warned, just_sent in section("held back")),
+        (False, True),
+        "A CARD JUST PUBLISHED IS HELD BACK, never named for lowering",
+    )
+
+
+def check_live_reconcile_names_every_card(checks: Checks) -> None:
+    """THE REPORT NAMES EVERY CARD IT CANNOT ACCOUNT FOR, not the first twenty.
+
+    Twenty-five SKUs are for sale with none on hand, and twenty-five were sent and are neither
+    live nor sold. The person acts on each by name, so none may hide behind a count.
+    """
+    checks.note("")
+    checks.note("LIVE RECONCILE — every unaccounted card is named")
+    over = [str(9100001 + i) for i in range(25)]
+    gone = [str(9200001 + i) for i in range(25)]
+    with isolated_home() as home:
+        with Store().write() as writable:
+            for sku in over + gone:
+                writable.inventory.listing(sku).bump(master.PUSHED, 1)
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        template = source.by_sku()[ARTICUNO_SKU]
+        rows = [
+            dict(template, **{tcgcsv.SKU_COLUMN: sku, tcgcsv.LIVE_QUANTITY_COLUMN: quantity})
+            for skus, quantity in ((over, "1"), (gone, "0"))
+            for sku in skus
+        ]
+        path = Path(home) / "live.csv"
+        tcgcsv.write_csv(path, source.header, rows)
+        for label, extra in (("preview", ()), ("write", ("--write",))):
+            said = command(checks, "reconcile", "--live", str(path), *extra)
+            checks.equal(
+                [sku for sku in over if sku not in said],
+                [],
+                f"EVERY CARD FOR SALE ABOVE THE SHELF IS NAMED ({label})",
+            )
+            checks.equal(
+                [sku for sku in gone if sku not in said], [], f"EVERY UNEXPLAINED CARD IS NAMED ({label})"
+            )
+        listings = Store().read().inventory.listings
+        checks.equal(
+            [sku for sku in over if listings[sku].live != 1],
+            [],
+            "CONTROL: the write still records what TCGplayer holds for them",
+        )
+
+
+def check_live_reconcile_refuses_a_bad_export(checks: Checks) -> None:
+    """`reconcile --live --write` ON A FILE IT CANNOT READ WHOLE WRITES NOTHING."""
+    checks.note("")
+    checks.note("LIVE RECONCILE — a bad column or cell writes nothing")
+    column = tcgcsv.LIVE_QUANTITY_COLUMN
+    source = tcgcsv.read_export(FIXTURE_EXPORT)
+    for label, cell in (("no quantity column", None), ("a quantity of 3.0", "3.0")):
+        with isolated_home() as home:
+            with Store().write() as writable:
+                listing = writable.inventory.listing(ARTICUNO_SKU)
+                listing.bump(master.PUSHED, 3)
+                listing.set(master.LIVE, 3)
+            row = dict(source.by_sku()[ARTICUNO_SKU])
+            header = [name for name in source.header if cell is not None or name != column]
+            if cell is None:
+                row.pop(column, None)
+            else:
+                row[column] = cell
+            path = Path(home) / "live.csv"
+            tcgcsv.write_csv(path, header, [row])
+            # Dated after the stored figure, so nothing but the check itself can keep it.
+            later = time.time() + 3600
+            os.utime(path, (later, later))
+            said = command(checks, "reconcile", "--live", str(path), "--write", exits=1)
+            checks.equal(
+                Store().read().inventory.listings[ARTICUNO_SKU].live,
+                3,
+                f"THE STORED LIVE COUNT STAYS ({label})",
+            )
+            checks.ok(
+                column in said and "Traceback" not in said,
+                f"and the refusal names the column, with no traceback ({label})",
+                said,
+            )
+
+
 def _lost_prices_reader(checks: Checks, priced_before) -> None:
     """The background reader, the other production writer of the join-time seed. It names a card,
     joins it where prices.json is there, and only names it where the file is lost."""
@@ -6062,6 +6296,9 @@ CHECKS = (
     check_merged_cap_is_the_tightest,
     check_threshold_and_file_shape,
     check_live_reconcile,
+    check_live_reconcile_over_listed_is_never_agreed,
+    check_live_reconcile_names_every_card,
+    check_live_reconcile_refuses_a_bad_export,
     check_phantom_worklist,
     check_unsent_listing_sells_out,
     check_pricing_reach,
