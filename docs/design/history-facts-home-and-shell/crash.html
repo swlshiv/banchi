@@ -5021,7 +5021,7 @@ const Q = () => new URLSearchParams(location.hash.slice(1))
 const THEMES = ['light', 'dark', 'abyssal-bloom', 'carnival-midway']
 const prefers = () => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 function applyTheme() {
-  const t = THEMES.includes(Q().get('t')) ? Q().get('t') : prefers()
+  const t = THEMES.find((id) => id === Q().get('t')) || prefers()
   const el = document.documentElement
   el.dataset.theme = t === 'light' ? 'light' : 'dark'
   if (t === 'light' || t === 'dark') delete el.dataset.palette
@@ -5047,7 +5047,8 @@ const skel = (rows, cls = '') => `<div class="bn-loading bn-loading-rows ${cls}"
 
 function render() {
   const t = applyTheme()
-  const want = Q().get('s') || STATES[0].id
+  // Only a name from this page's own list is written into it, never the text of the address.
+  const want = Q().get('s') === 'all' ? 'all' : (STATES.find((s) => s.id === Q().get('s')) || STATES[0]).id
   const shown = want === 'all' ? STATES : STATES.filter((s) => s.id === want)
   const nav = `<nav class="mk-nav"><span>State</span>${[...STATES.map((s) => [s.id, s.name]), ['all', 'All']].map(([id, name]) => `<a href="${link(id, t)}"${id === want ? ' aria-current="true"' : ''}>${name}</a>`).join('')}
     <span>Theme</span>${THEMES.map((id) => `<a href="${link(want, id)}"${id === t ? ' aria-current="true"' : ''}>${id}</a>`).join('')}</nav>`
