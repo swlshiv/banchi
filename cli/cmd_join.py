@@ -256,18 +256,7 @@ def _bind_matched(writable, resolved) -> list:
                 if queued is not None:
                     disputed.append(queued)
                     continue
-                # A card with no stored read reads as its identity, which the bind replaces.
-                # Keep it, or the next join finds no reading (`cli/resolve.py` `card_reading`).
-                if card.read_name is None and (card.name or card.number):
-                    writable.inventory.record_identification(
-                        key,
-                        name=card.name or "",
-                        number=card.number,
-                        printed_total=card.printed_total,
-                        confidence=card.confidence,
-                        detected_finish=card.detected_finish,
-                        set_code=card.read_set_code,
-                    )
+                writable.inventory.keep_identity_as_read(key)
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
