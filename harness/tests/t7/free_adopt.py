@@ -651,6 +651,18 @@ def check_game_price_list_with_no_run(checks: Checks) -> None:
             status, _said, code = press(port, "riftbound")
             checks.equal((status, code), (502, "tcg_export_rejected"), "7. a refused download keeps its own code")
 
+    with isolated_home():
+        passed = "The download passed the limit and was abandoned."
+
+        def too_large(_scope):
+            raise pipeline_routes.tcg_export.FetchRefusal("tcg_export_too_large", passed)
+
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", too_large), engine_sweep._serving() as port:
+            status, said, code = press(port, "pokemon")
+            checks.equal((status, code), (502, "tcg_export_too_large"), "8. a list over the download limit keeps its own code")
+            checks.equal((said.get("error") or {}).get("message"), passed,
+                         "8. and gets no advice about narrowing it: a game's own list is whole on purpose")
+
 
 def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
     """A queue refresh reads the ladder again over every open entry. A free match stays one signal there."""
