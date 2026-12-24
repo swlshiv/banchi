@@ -3783,6 +3783,24 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
             "PRECONDITION: one card is offered back and the other waits on the orders",
         )
         checks.equal(send_routes.do_take_back(stamp, {"confirm": True})["moved"], 1, "control: the first press moves one")
+
+        # A SECOND WINDOW STILL SHOWING THE FIRST COUNT PRESSES AGAIN.
+        def written() -> tuple:
+            receipt = send_routes._read(send_routes.sends_dir() / stamp)
+            return receipt, _pushed(ARTICUNO_SKU), _pushed(DUNSPARCE_SKU)
+
+        before = written()
+        _, again = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
+        checks.equal(
+            getattr(again, "code", None), "not_takeable",
+            "A PRESS FOR COPIES ALREADY BACK IS NOT ANSWERED AS A HOLD",
+        )
+        checks.ok(
+            "1 copy of this send was already taken back." in str(again),
+            f"and it says how many copies are already back: {again}",
+        )
+        checks.ok(str(again).endswith("Nothing changed."), f"and that nothing changed: {again}")
+        checks.equal(written(), before, "and nothing is written")
         summary = _banner_send(stamp)
         checks.ok(
             summary["state"] != "taken_back" and summary["taken_back_at"] is None,

@@ -2678,14 +2678,79 @@ test('send card: every receipt’s unpulled copies share one line, one row for e
   await expect(rows.filter({ hasText: 'Eve Fox' }), 'the drawn receipt’s order has its row').toContainText('1 copy')
 })
 
-test('send card: every receipt that offers Take Back is drawn, not only three', async ({ page }) => {
-  const sends = ['150000', '140000', '130000', '120000'].map((time) => shortReceipt({ stamp: `20260924-${time}` }))
-  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+/* THE STICKY BAR STAYS SHORT: it draws the newest three receipts, and one press reaches the rest. */
+test('send card: every receipt that offers Take Back is reachable, the newest three drawn and the rest behind one press', async ({ page }) => {
+  const sends = [
+    ...['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}` })),
+    shortReceipt({ stamp: '20260924-120000', takeable: 2 }),
+  ]
+  const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
+    wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+    const send = sendSummary({ ...sends[3], state: 'taken_back', takeable: 0, taken_back_at: '2026-09-24T12:20:00+00:00' })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ send, moved: 2 }) })
+  })
   await expect(page.locator('.send-short-check').first(), 'the receipts are drawn').toBeVisible()
-  await expect(
-    page.getByRole('button', { name: /^Take 1 copy back$/i }),
-    'each of the four receipts that still offers a copy has its button',
-  ).toHaveCount(4)
+  const newest = page.getByRole('button', { name: /^Take 1 copy back$/i })
+  const fourth = page.getByRole('button', { name: /^Take 2 copies back$/i })
+  await expect(newest, 'the newest three are drawn').toHaveCount(3)
+  await expect(fourth, 'the fourth is not drawn in the bar').toHaveCount(0)
+  await page.getByRole('button', { name: 'Show 1 More Send', exact: true }).click()
+  await expect(fourth, 'one press reaches it').toBeVisible()
+  await fourth.click()
+  await expect.poll(() => wire.filter((r) => r.path === '/pipeline/sends/20260924-120000/take-back').length).toBe(1)
+  await expect(page.locator('.send-took-back'), 'the answer is said').toBeVisible()
+  await expect(fourth, 'and the older receipts close off the answer').toHaveCount(0)
+})
+
+for (const height of [800, 1180]) {
+  test(`send card, ${height} px tall: the older sends open upward, in a list that scrolls and moves nothing`, async ({ page }) => {
+    await setViewport(page, { width: height === 800 ? 1440 : 820, height })
+    const sends = [19, 18, 17, 16, 15, 14, 13, 12, 11].map((hour) => shortReceipt({ stamp: `20260924-${hour}0000` }))
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+    const show = page.getByRole('button', { name: 'Show 6 More Sends', exact: true })
+    await expect(show, 'six receipts wait behind one press').toBeVisible()
+    const bar = (await settledBox(page.locator('.pricing-bar')))!
+    await show.click()
+    const list = page.locator('.send-older-list')
+    await expect(list.getByRole('button', { name: /^Take 1 copy back$/i }), 'the six are in the list').toHaveCount(6)
+    const box = (await settledBox(list))!
+    const press = (await page.getByRole('button', { name: 'Hide 6 More Sends', exact: true }).boundingBox())!
+    expect(box.height, 'the list is capped').toBeLessThanOrEqual(Math.min(height * 0.4, 360) + 1)
+    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight), 'and scrolls to the rest').toBe(true)
+    expect(box.y + box.height, 'it opens above its press').toBeLessThanOrEqual(press.y + 1)
+    expect(box.y, 'and stays inside the window').toBeGreaterThanOrEqual(0)
+    expect((await settledBox(page.locator('.pricing-bar')))!.height, 'the bar keeps its height').toBe(bar.height)
+  })
+}
+
+/* THE RECEIPT THAT HOLDS SEND IS DRAWN HOWEVER OLD: it is why the press is off. */
+test('send card: the send that holds Send is drawn behind three newer downloads', async ({ page }) => {
+  const sends = [
+    ...['150000', '140000', '130000'].map((time) => sendSummary({ stamp: `20260924-${time}`, kind: 'download', state: 'written' })),
+    shortReceipt({ stamp: '20260924-120000' }),
+    shortReceipt({ stamp: '20260924-110000', takeable: 2 }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.getByRole('button', { name: 'Show 1 More Send', exact: true }), 'an older one waits behind the press').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Take 1 copy back$/i }), 'the send that holds Send is drawn').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Take 2 copies back$/i }), 'the older one is not').toHaveCount(0)
+})
+
+/* THE SIGN-IN NOTICE IS DRAWN ABOVE THE RECEIPTS, so the open list closes off it. */
+test('send card: a sign-in that stops Fetch Orders on an older send closes the older sends', async ({ page }) => {
+  const newer = ['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}` }))
+  const older = heldForOrders({ stamp: '20260924-120000', takeable: 2 })
+  const answer = { status: 400, body: { error: { code: 'order_session_expired', message: 'The server said no.' } } }
+  const wire = await openForFetch(page, older, older, answer, newer)
+  const show = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
+  await expect(show, 'the older send is behind the press').toBeVisible()
+  await show.click()
+  const list = page.locator('.send-older-list')
+  await list.getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length).toBe(1)
+  await expect(page.getByText(/sign-in has expired/i).first(), 'the sign-in notice is said').toBeVisible()
+  await expect(list, 'and the list is closed off it').toBeHidden()
 })
 
 /* THE SERVER OFFERS A COPY ON A RECEIPT IT READS AS `checked` TOO: a newer receipt of the same card
@@ -2700,9 +2765,21 @@ test('send card: a checked receipt that still offers copies has its Take Back bu
   await expect(page.getByRole('button', { name: /^Take 2 copies back$/i }), 'and the older checked one can be taken back').toBeVisible()
 })
 
-test('send card: after Take Back the card says how many copies moved', async ({ page }) => {
+test('send card: after Take Back the card says how many copies moved, and names each card not taken back on a row', async ({ page }) => {
   const short = shortReceipt({ takeable: 4 })
-  const taken = sendSummary({ ...short, state: 'taken_back', takeable: 0, taken_back_at: '2026-09-24T12:20:00+00:00' })
+  /* EIGHT CARDS STILL HELD, their names with commas: the send is not taken back yet. */
+  const held = [
+    'Lillia, Bashful Bloom',
+    'Diana, Scorn of the Moon',
+    'Ivern, Green Father',
+    'Vi, Piltover Enforcer',
+    'Ahri, Nine-Tailed Fox',
+    'Jinx, Loose Cannon',
+    'Teemo, Swift Scout',
+    'Garen, Might of Demacia',
+  ]
+  const missing = held.map((name, i) => ({ sku: String(8608459 + i), name, sent: 1, found: 0 }))
+  const taken = sendSummary({ ...short, takeable: 0, check: { export: 'live.csv', found: 0, expected: 12, missing } })
   const wire = await open(page, {
     sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path.endsWith('/take-back')) ? taken : short] }),
   })
@@ -2720,6 +2797,11 @@ test('send card: after Take Back the card says how many copies moved', async ({ 
   const notice = page.locator('.send-took-back')
   await expect(notice, 'the screen says the number the server moved').toContainText(/\b2 copies back on the list/i)
   await expect(notice, 'and not the number the button named').not.toContainText(/\b4 copies\b/i)
+  await expect(notice.getByRole('listitem'), 'one row a card, at most six, then the count of the rest').toHaveText([
+    ...held.slice(0, 6),
+    'and 2 more',
+  ])
+  await expect(notice, 'it says that some are not back yet').toContainText('Not taken back yet. Banchi offers Take Back again once it can tell.')
 })
 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
