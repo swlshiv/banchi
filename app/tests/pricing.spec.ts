@@ -2561,7 +2561,9 @@ for (const [whose, master] of [
     await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sent] }) })
     const card = page.locator('.send-standing')
     await expect(card).toContainText('1 copy came off TCGplayer')
-    await (master ? expect(card).not : expect(card)).toContainText(/stay in their box, held/i)
+    /* ONE COPY IS "THE CARD". */
+    if (master) await expect(card).not.toContainText(/stays? in (its|their) box, held/i)
+    else await expect(card).toContainText('The card stays in its box, held.')
   })
 }
 
@@ -2924,27 +2926,47 @@ test('a master-set take-off press that leaves nothing owed keeps the send bar', 
 })
 
 /* A RECEIPT FROM AN EARLIER VISIT THAT STILL ASKS SOMETHING keeps the bar too, a file or not. */
-const askingTakes: [string, Record<string, unknown>, string][] = [
-  ['an unconfirmed take-off', { state: 'unknown', held: true, published_at: null, unknown: null }, '.send-unknown'],
-  ['a take-off with a row turned away', { turned_away: 1, accepted: 1, rows: 2 }, '.send-turned-away'],
+const askingTakes: [string, Record<string, unknown>, string, string][] = [
+  ['an unconfirmed take-off', { state: 'unknown', held: true, published_at: null, unknown: null }, '.send-unknown', ''],
+  ['a take-off with a row turned away', { turned_away: 1, accepted: 1, rows: 2 }, '.send-turned-away', 'Any still for sale go with your first send after that check.'],
 ]
-for (const [what, receipt, card] of askingTakes) {
+for (const [what, receipt, card, says] of askingTakes) {
   test(`${what} is drawn with nothing left to send`, async ({ page }) => {
     await open(page, { ...NOTHING_LOADED, sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ copies: 0, taken_off: 3, ...receipt })] }) })
     await expect(page.locator(card), 'the receipt is on screen').toBeVisible()
+    await expect(page.locator(card)).toContainText(says)
   })
 }
 
-/* A TAKE-OFF ALONE HOLDS NO COPY, so a refusal that finds nothing says there is nothing to take off. */
-for (const [code, says] of [
-  ['nothing_to_send', 'Nothing was sent. There is nothing to take off.'],
-  ['nothing_to_take_off', 'Nothing was sent. TCGplayer shows no held card for sale, so there is nothing to take off.'],
-] as const) {
-  test(`a take-off alone refused as ${code}, with a run loaded, says there is nothing to take off`, async ({ page }) => {
+/* A SEND RECORD THAT CANNOT BE READ STOPS SENDING, and only the bar draws its release and the Undo after it. */
+test('an unreadable send record alone keeps the send bar, before and after its release', async ({ page }) => {
+  const claim = { key: 'claim-1', kind: 'download', started_at: '2026-09-24T12:00:00+00:00' }
+  let released = false
+  await open(page, { ...NOTHING_LOADED, sends: () => (released ? SENDS_NONE : { ...SENDS_NONE, unreadable_claims: 1, unreadable: [claim] }) })
+  await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => {
+    released = true
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: claim, status: SENDS_NONE }) })
+  })
+  await page.getByRole('button', { name: 'Release this record' }).click()
+  await page.getByRole('button', { name: 'Release it anyway' }).click()
+  await expect(page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i }), 'the Undo stays on the bar').toBeVisible()
+})
+
+/* A TAKE-OFF ALONE HOLDS NO COPY, so its refusal speaks of the take-off: nothing found, already waiting, or still for sale. */
+const takeRefusals: [string, string, unknown, string][] = [
+  ['nothing_to_send', 'nothing_to_send', undefined, 'Nothing was sent. There is nothing to take off.'],
+  ['nothing_to_take_off', 'nothing_to_take_off', undefined, 'Nothing was sent. TCGplayer shows no held card for sale, so there is nothing to take off.'],
+  ['nothing_to_take_off beside a card no send can file', 'nothing_to_take_off', { unfiled: true }, 'Nothing was sent. TCGplayer shows no held card for sale that Banchi can take off.'],
+  ['runs_required', 'runs_required', undefined, 'Nothing was sent. There is nothing to take off.'],
+  ['prices_stale', 'prices_stale', undefined, 'These prices are from an earlier day and could not be refreshed, so nothing was sent. 3 copies are still for sale.'],
+  ['copies_in_file', 'copies_in_file', { take: true }, 'Nothing was sent. The take-off is in a file written earlier.'],
+]
+for (const [what, code, data, says] of takeRefusals) {
+  test(`a take-off alone refused as ${what}, with a run loaded, is titled for the take-off`, async ({ page }) => {
     await open(page, {
       skus: [liveSku('8608459', 'Dunsparce')],
       heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies: 3 }],
-      send: () => ({ status: 409, code }),
+      send: () => ({ status: 409, code, data }),
     })
     await page.locator('.send-press').click()
     await expect(page.locator('.send-failure .bn-notice-title')).toHaveText(says)
@@ -2954,23 +2976,25 @@ for (const [code, says] of [
 test('a held card of a game with no list is named apart, to be taken off by hand', async ({ page }) => {
   await open(page, { ...NOTHING_LOADED, heldUnfiled: [{ sku: '9000001', name: 'Black Lotus', copies: 2 }] })
   const notice = page.locator('.send-unfiled')
-  await expect(notice).toContainText('2 held copies are still for sale, and Banchi files no list for their game. Take them off at TCGplayer yourself.')
+  await expect(notice).toContainText('2 held copies are still for sale, and Banchi cannot take them off. Take them off at TCGplayer yourself.')
   await expect(notice).toContainText('Black Lotus')
   await expect(page.locator('.send-press'), 'no send takes it off, so Send stays off').toBeDisabled()
   await expect(page.locator('[data-tile="held"]'), 'and it is counted as kept off').toContainText('1 kept off TCGplayer')
 })
 
 /* A PRICE CHANGE THAT ALSO TAKES A HELD CARD OFF never calls a doubted take-off done. */
-const doubted: [string, Record<string, unknown>, string][] = [
-  ['with a row turned away', { turned_away: 1, accepted: 1 }, 'TCGplayer took 1 of 2 cards.'],
+/* A TURNED-AWAY ROW STAYS OUTSTANDING until the check, so only a send after that check writes it again. A lapsed one goes with the next. */
+const doubted: [string, Record<string, unknown>, string, string][] = [
+  ['with a row turned away', { turned_away: 1, accepted: 1 }, 'TCGplayer took 1 of 2 cards.', 'first send after that check'],
   [
     'with the take-off lapsed',
     { state: 'checked', take_lapsed: true, checked_at: '2026-09-24T13:00:00+00:00', check: { export: 'live.csv', found: 0, expected: 0, missing: [] } },
     'Not every held card came off TCGplayer.',
+    'next send',
   ],
 ]
-for (const [when, over, title] of doubted) {
-  test(`a price change and a take-off ${when} says the held copies go with the next send`, async ({ page }) => {
+for (const [when, over, title, goes] of doubted) {
+  test(`a price change and a take-off ${when} says which send the held copies go with`, async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-09-24T14:00:00Z'))
     const sent = sendSummary({ copies: 0, prices: 1, rows: 2, taken_off: 2, ...over })
     await open(page, {
@@ -2980,7 +3004,7 @@ for (const [when, over, title] of doubted) {
     await sendPress(page).click()
     const card = page.locator('.send-card')
     await expect(card).toContainText(title)
-    await expect(card).toContainText('Any held copies still for sale go with your next send.')
+    await expect(card).toContainText(`Any held copies still for sale go with your ${goes}.`)
     await expect(card).not.toContainText(/cop(y|ies) came off/i)
     await expect(card).not.toContainText('Your last send is live.')
   })
@@ -2989,16 +3013,19 @@ for (const [when, over, title] of doubted) {
 test('copies in an older file are titled with its day, and point at nothing below', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-24T14:00:00Z'))
   await open(page, { send: () => ({ status: 409, code: 'copies_in_file', data: { file_at: '2026-09-20T14:00:00+00:00' } }) })
+  const sent = recordSent(page)
   await sendPress(page).click()
   const title = page.locator('.send-failure .bn-notice-title')
   await expect(title).toContainText(/Copies on this list are in the file written at .+(days ago|Sep)/)
   await expect(title).not.toContainText(/below/i)
+  /* THE TAB WAS READ BEFORE THAT FILE, so it still offers the copies: the list is read again. */
+  await expect.poll(() => readAfterPost(sent, '/pipeline/send', '/pipeline/pricing'), { message: 'the list is read again after the refusal' }).toBe(true)
 })
 
-/* ONE HELD COPY IS "IT", on the tile, on the press and while the press runs. */
+/* THE TILE SAYS WHAT THE PRESS TAKES OFF. One held copy is "it" while the press runs. */
 for (const [copies, tile, label, doing] of [
-  [1, '1 copy still for sale. This send takes it off.', 'Take 1 Copy Off', 'Checking TCGplayer, then taking it off…'],
-  [3, '3 copies still for sale. This send takes them off.', 'Take 3 Copies Off', 'Checking TCGplayer, then taking them off…'],
+  [1, 'This send takes off 1 copy.', 'Take 1 Copy Off', 'Checking TCGplayer, then taking it off…'],
+  [3, 'This send takes off 3 copies.', 'Take 3 Copies Off', 'Checking TCGplayer, then taking them off…'],
 ] as const) {
   test(`a take-off of ${copies} is worded by its count before and during the press`, async ({ page }) => {
     await open(page, { skus: [liveSku('8608459', 'Dunsparce')], heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies }], sendDelayMs: 3000 })
@@ -3024,7 +3051,7 @@ test('a hold that is saved reads the owed take-offs again, and the send bar coun
   await page.locator('.pricing-hold').first().click()
   await page.getByRole('button', { name: /Bullish/ }).click()
   await page.getByRole('button', { name: 'Keep it off' }).click()
-  await expect(page.locator('.pricing-bar')).toContainText('3 copies still for sale')
+  await expect(page.locator('.pricing-bar')).toContainText('This send takes off 3 copies.')
 })
 
 test('a dropped connection reads the receipt: a press still running shows, and no second press is offered', async ({
@@ -3190,8 +3217,8 @@ test('a hold writes a reason and a watch, and never a price', async ({ page }) =
 
   await page.locator('.pricing-hold').first().click()
   await expect(page.locator('.pricing-holdpanel')).toBeVisible()
-  await expect(page.locator('.pricing-holdpanel-says'), 'the panel says what the next send does to copies for sale').toHaveText(
-    'Until you release it, no send lists this card, and your next send takes off any copies for sale.',
+  await expect(page.locator('.pricing-holdpanel-says'), 'the panel says what a send does to copies for sale').toHaveText(
+    'Until you release it, no send lists this card. A send takes off its copies for sale, unless Banchi says to take them off yourself.',
   )
 
   /* LETTERS AND NOT DIGITS in this panel, and the reason is specific rather than borrowed:
@@ -6020,8 +6047,8 @@ test('Kept off shows only the kept-off rows, and its count is the bar’s count'
   await expect(page.locator('.pricing-name')).toHaveText(['Articuno'])
   const held = keptOffPress(page, 1)
   await showKeptOff(page, 1)
-  await expect(page.locator('.pricing-group-lede'), 'the group says that a send takes off what is still for sale').toHaveText(
-    'No send lists these, and a send takes off any still for sale. Release one to put it back.',
+  await expect(page.locator('.pricing-group-lede'), 'the group promises no take-off that a send may not make').toHaveText(
+    'No send lists these. Release one to put it back.',
   )
   await expect(page.locator('.pricing-name')).toHaveText(['Dunsparce'])
   await held.click()
@@ -9233,7 +9260,9 @@ for (const [state, worklist] of [
           : { status: 200, body: { send: sendSummary({ copies: 0, prices: prices.length }), console: '' } }
       },
     })
-    await expect(sendFigures(page)).toContainText('1 copy ready to send.')
+    /* A SEND WITH NO NEW COPY SPEAKS OF PRICE CHANGES, on the bar and on the press. */
+    await expect(sendFigures(page)).toContainText('1 price change ready to send.')
+    await expect(oneListSend(page)).toContainText('Send 1 Price Change to TCGplayer')
     await oneListSend(page).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
     expect(sentBody(wire).prices, 'the ticked suggestion is named, with its source').toEqual([{ sku: '9000002', price: '4.01', was: '3.40', source: 'suggested' }])
@@ -9296,10 +9325,10 @@ test('one list: a new copy with no group on the wire files under Needs You and d
   await expect(needs.getByRole('textbox', { name: 'Price for Plain', exact: true }), 'filed under Needs You').toHaveCount(1)
   await expect(listGroup(page, 'Going at the Rule').getByRole('textbox', { name: 'Price for Plain', exact: true }), 'not going at the rule').toHaveCount(0)
   await expect(needs.getByRole('checkbox', { name: 'Send the new price for Plain', exact: true })).not.toBeChecked()
-  await expect(sendFigures(page)).toContainText('1 copy ready to send.')
+  await expect(sendFigures(page)).toContainText('1 price change ready to send.')
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
-  expect(sentBody(wire).quantities?.['plain'] ?? 0, 'none of its copies ride the press').toBe(0)
+  expect(sentBody(wire).quantities?.['plain'] ?? 0,'none of its copies ride the press').toBe(0)
 })
 
 /* ------------------------------------------------------------------------------------------------
