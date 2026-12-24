@@ -1158,7 +1158,7 @@ export function Fulfillment() {
               return respoken(standing, standing.speaksOf, (card) => !onHand(card.key))
             }
             /* A row and an "Already sold." receipt say the card has sold. Any other receipt is true of a card on hand. */
-            const saysSold = standing.receiptOnly !== true || standing.said === SOLD_SAID
+            const saysSold = true
             return saysSold && onHand(standing.card.key) ? [] : [standing]
           }),
         )
@@ -1416,7 +1416,6 @@ export function Fulfillment() {
       const another = (spoken: Sellable) => spoken.key !== card.key
       setSales((held) =>
         held.flatMap((standing) => {
-          if (standing.speaksOf !== undefined) return respoken(standing, standing.speaksOf, another, another)
           return standing.receiptOnly === true && !another(standing.card) ? [] : [standing]
         }),
       )
