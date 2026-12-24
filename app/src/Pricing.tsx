@@ -865,12 +865,17 @@ function without<T>(all: ReadonlyMap<string, T>, read: string): ReadonlyMap<stri
   return next
 }
 
-const NONE_TYPED: ReadonlySet<string> = new Set()
+/** The prices typed on one read: SKU -> the price as a send carries it (`asSent`). */
+type TypedMarks = ReadonlyMap<string, string>
+const NONE_MARKED: TypedMarks = new Map()
 
-/** The typed marks with none of these SKUs on any read. A read that held none keeps its own set. */
-function unmarked(all: ReadonlyMap<string, ReadonlySet<string>>, skus: ReadonlySet<string>): ReadonlyMap<string, ReadonlySet<string>> {
+/** A saved answer as a send carries it: to the cent, as the field shows it. */
+const asSent = (answer: string): string => moneyField(answer) ?? answer.trim()
+
+/** The typed marks with none of these SKUs on any read. A read that held none keeps its own map. */
+function unmarked(all: ReadonlyMap<string, TypedMarks>, skus: ReadonlySet<string>): ReadonlyMap<string, TypedMarks> {
   return new Map(
-    [...all].map(([read, typed]) => [read, [...typed].some((sku) => skus.has(sku)) ? new Set([...typed].filter((sku) => !skus.has(sku))) : typed]),
+    [...all].map(([read, marks]) => [read, [...marks.keys()].some((sku) => skus.has(sku)) ? new Map([...marks].filter(([sku]) => !skus.has(sku))) : marks]),
   )
 }
 
@@ -887,8 +892,9 @@ function holdOutcome(hold: SendHold, sends: LiveCheckState): 'live' | 'not_live'
   return markdownOutcome(sends.status, hold.stamp)
 }
 
-/* A HELD SEND'S WORDS. `lead` says what is not known. `send_unknown` is also Banchi's own failed write after TCGplayer
-   answered, so TCGplayer's silence is named only where the server says TCGplayer gave no answer (`silent`). */
+/* A HELD SEND'S WORDS. `lead` says what is not known. A held send is also Banchi's own failure after TCGplayer answered.
+   The press's answer says which (`silent`), and after a reload the held receipt does (stage `error`): TCGplayer's silence
+   is not named over either. */
 const TCG_SILENT = 'TCGplayer did not confirm these prices'
 const heldWaits = (lead: string): string => `${lead}. Do not send them again. Banchi checks after the wait.`
 /** A held send whose upload may still wait at TCGplayer. */
@@ -1609,17 +1615,31 @@ export function Pricing() {
 
   /* THE PRICES THE OWNER TYPED THIS VISIT, KEPT BY READ ('' is the one list). Only these may ride a send as a
      price change, and what was typed over one read is not typed over another. Remembered nowhere, and spent by a send. */
-  const [typedByRead, setTypedByRead] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map())
+  const [typedByRead, setTypedByRead] = useState<ReadonlyMap<string, TypedMarks>>(() => new Map())
   const readKey = stamp ?? ''
-  const typedHere = typedByRead.get(readKey) ?? NONE_TYPED
+  const marksHere = typedByRead.get(readKey) ?? NONE_MARKED
+  /* A MARK IS FOR ONE PRICE. A saved answer that now says anything else (another tab or device, `reprice apply`, an Undo
+     that put an older one back) was not typed here, whichever read of the store brought it in. */
+  const overwritten = [...marksHere]
+    .filter(([sku, price]) => {
+      const value = book?.skus?.[sku]?.value
+      return book !== null && (typeof value !== 'string' || asSent(value) !== price)
+    })
+    .map(([sku]) => sku)
+    .join('\n')
+  const typedHere: ReadonlySet<string> = useMemo(() => {
+    const gone = new Set(overwritten.split('\n'))
+    return new Set([...marksHere.keys()].filter((sku) => !gone.has(sku)))
+  }, [marksHere, overwritten])
   const readKeyNow = useRef(readKey)
   readKeyNow.current = readKey
   /* A CHANGED ANSWER ENDS ITS SKU'S MARK ON EVERY READ. `typed` is then marked on the read on screen. */
-  const markTyped = useCallback((typed: readonly string[], cleared: readonly string[] = []) => {
+  const markTyped = useCallback((typed: readonly (readonly [sku: string, price: string])[], cleared: readonly string[] = []) => {
     const key = readKeyNow.current
     setTypedByRead((all) => {
-      const next = unmarked(all, new Set([...typed, ...cleared]))
-      return new Map(next).set(key, new Set([...(next.get(key) ?? []), ...typed]))
+      const next = unmarked(all, new Set([...typed.map(([sku]) => sku), ...cleared]))
+      const added = typed.map(([sku, price]) => [sku, asSent(price)] as const)
+      return new Map(next).set(key, new Map([...(next.get(key) ?? []), ...added]))
     })
   }, [])
   /* WHAT THE LAST PRESS OF THE MARK-DOWN'S BAR CAME TO, kept until the next typed price or a new read. */
@@ -1627,7 +1647,7 @@ export function Pricing() {
   /* THE READ WHOSE PRICES THIS VISIT MADE LIVE, before the list of reads says so. */
   const [publishedHere, setPublishedHere] = useState<{ stamp: string; at: string; took: number; of: number } | null>(null)
   /* WHAT CARRIES INTO THE READ A TYPED PRICE STARTS: the typed prices and the field that had focus. */
-  const carried = useRef<{ from: string; skus: ReadonlySet<string>; focus: string } | null>(null)
+  const carried = useRef<{ from: string; marks: TypedMarks; focus: string } | null>(null)
   /* The book as drawn now, read after a wait: an unsaved keystroke is never read over. */
   const bookNow = useRef<PricingCorpus | null>(null)
   bookNow.current = book
@@ -1705,9 +1725,9 @@ export function Pricing() {
       const id = nextUndoId.current++
       setUndo((stack) => [{ id, kind: 'answer' as const, writes }, ...stack].slice(0, UNDO_DEPTH))
       if (ops.some((op) => typeof op.value === 'string' && op.value !== 'unlisted')) setPressResult(null)
-      const priced = (value: unknown): boolean => typeof value === 'string' && value !== 'unlisted'
+      const priced = (value: unknown): value is string => typeof value === 'string' && value !== 'unlisted'
       markTyped(
-        ops.filter((op) => priced(op.value)).map((op) => op.sku),
+        ops.flatMap(({ sku, value }) => (priced(value) ? [[sku, value] as const] : [])),
         ops.filter((op) => !priced(op.value)).map((op) => op.sku),
       )
       return id
@@ -1795,7 +1815,7 @@ export function Pricing() {
     const held = carried.current
     if (held === null) return
     const to = stamp ?? ''
-    setTypedByRead((all) => new Map(without(all, held.from)).set(to, new Set([...(all.get(to) ?? []), ...held.skus])))
+    setTypedByRead((all) => new Map(without(all, held.from)).set(to, new Map([...(all.get(to) ?? []), ...held.marks])))
   }, [stamp])
   useEffect(() => {
     const held = carried.current
@@ -1912,7 +1932,7 @@ export function Pricing() {
       const now = centsOf(answer)
       const was = centsOf(askingOf.get(row.sku))
       if (now !== null && was !== null && now === was) continue
-      const price = moneyField(answer) ?? answer.trim()
+      const price = asSent(answer)
       if (!typedHere.has(row.sku)) {
         if (publishedAt !== null || now === null || was === null || now < was) continue
         earlier.push({ sku: row.sku, name: row.name, price, was: moneyField(askingOf.get(row.sku)) ?? '' })
@@ -2185,7 +2205,8 @@ export function Pricing() {
       dismissStaysOff()
     }
   }, [sendHold, dismissStaysOff])
-  const ownFailure = sendHold?.failure.code === 'send_unknown' && (sendHold.failure.data as { silent?: boolean } | undefined)?.silent !== true
+  const silent = (sendHold?.failure.data as { silent?: boolean } | undefined)?.silent === true
+  const ownFailure = (recordHeld && readPushed?.unknown?.stage === 'error') || (sendHold?.failure.code === 'send_unknown' && !silent)
   const heldLead = ownFailure ? 'These prices may be live' : TCG_SILENT
   /* A CHECK THAT FAILED, OR SENDS THAT COULD NOT BE READ: nothing now says a check will follow. */
   const checkFailed = sendHold !== null && (sends.unread !== null || (sends.failure !== null && sends.failure !== sendHold.checkFailure))
@@ -2681,7 +2702,7 @@ export function Pricing() {
         flash(input)
         touched.current.delete(row.sku)
       }
-      markTyped(moving.map((row) => row.sku))
+      markTyped(moving.map((row) => [row.sku, row.presets[key] as string] as const))
       setNote(null)
       toast({
         kind: 'receipt',
@@ -2710,7 +2731,7 @@ export function Pricing() {
         },
       })
     },
-    [rows, copyRows, table, answerFor, source, book, recordUndo],
+    [rows, copyRows, table, answerFor, source, book, recordUndo, markTyped],
   )
 
   /** The live rows a floor press would move: under the line, and nobody answered them. */
@@ -2765,7 +2786,7 @@ export function Pricing() {
       flash(input)
       touched.current.delete(sku)
     }
-    markTyped(moving.map(({ sku }) => sku))
+    markTyped(moving.map(({ sku, price }) => [sku, price] as const))
     toast({
       kind: 'receipt',
       title: `${moving.length} ${moving.length === 1 ? 'listing' : 'listings'} marked down`,
@@ -2816,7 +2837,7 @@ export function Pricing() {
       flash(input)
       touched.current.delete(sku)
     }
-    markTyped(moved)
+    markTyped(moved.map((sku) => [sku, price] as const))
     toast({
       kind: 'receipt',
       title: `${moved.length} ${moved.length === 1 ? 'row' : 'rows'} priced at the floor`,
@@ -3474,10 +3495,11 @@ export function Pricing() {
   const signIn = useSignIn(liveFailure, liveExpired !== null)
   const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
 
-  const toCarry = useRef<{ from: string; skus: ReadonlySet<string> }>({ from: '', skus: NONE_TYPED })
+  const toCarry = useRef<{ from: string; marks: TypedMarks }>({ from: '', marks: NONE_MARKED })
   /* TCGplayer moved a price under the last press: its Read Again takes the typed prices with it. */
   const priceMoved = pressResult !== null && pressResult.stamp === stamp && pressResult.rows.some((row) => row.why === 'live_moved')
-  toCarry.current = { from: readKey, skus: closed === 'published' || priceMoved ? typedHere : NONE_TYPED }
+  const carries = closed === 'published' || priceMoved
+  toCarry.current = { from: readKey, marks: carries ? new Map([...marksHere].filter(([sku]) => typedHere.has(sku))) : NONE_MARKED }
   /** READ WHAT IS LIVE AGAIN: fetch the live export, then write a new read with these settings.
    *  A read opened by its stamp opens the new one; the one list reads its rows again. The
    *  Mark-down sheet's two presses, as one (D277, Q6). */
@@ -3519,7 +3541,7 @@ export function Pricing() {
         const typed = toCarry.current
         await refreshList()
         if (answer.stamp !== null) {
-          if (typed.skus.size > 0) carried.current = { ...typed, focus: [...typed.skus].at(-1) ?? '' }
+          if (typed.marks.size > 0) carried.current = { ...typed, focus: [...typed.marks.keys()].at(-1) ?? '' }
           if (readView) window.location.hash = `#/pricing?markdown=${answer.stamp}`
           else reload()
         }

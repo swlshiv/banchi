@@ -4502,8 +4502,8 @@ export type MarkdownPush = {
     messages: string[]
     pushed_at?: string
     published_at?: string | null
-    /** Set while TCGplayer has not said whether these went live. */
-    unknown?: { resolved?: string; staged?: boolean } | null
+    /** Set while nothing has confirmed whether these went live. `stage` is where the press stopped: `error` is Banchi's own failure. */
+    unknown?: { resolved?: string; staged?: boolean; stage?: string } | null
     /** What the check after the wait found, once it has read this mark-down. */
     outcome?: { unchanged?: MarkdownOutcome['unchanged'] } | null
   }

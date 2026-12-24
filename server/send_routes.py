@@ -1943,9 +1943,11 @@ def _took_rows(accepted: Any, refused: Callable[[str, str], NoReturn]) -> None:
 
 def _held_first(stage: str, what: str) -> str:
     """The first sentence of a held press, by the stage it stopped at. A listing send (`what` is its copies)
-    and a price change (its prices) say the same one."""
-    if stage in ("publish", "error"):
+    and a price change (its prices) say the same one. `error` is Banchi's own failure, so it says nothing of TCGplayer."""
+    if stage == "publish":
         return f"TCGplayer did not say whether these {what} went live."
+    if stage == "error":
+        return f"Banchi could not finish recording this send, so these {what} may be live."
     if stage == "deciding":
         return "Banchi stopped partway through this send, after it counted the copies."
     return "TCGplayer did not finish this send."
