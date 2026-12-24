@@ -25,10 +25,10 @@ from __future__ import annotations
 import csv
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Tuple
+from typing import Dict, Tuple
 
 from cli import cmd_reprice, runs
-from pipeline import join, livecheck, tcgcsv
+from pipeline import join, livecheck, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from store import master
 from store.session import Store
@@ -72,7 +72,32 @@ def _card_counts(inventory):
     return sold, hand, seen
 
 
-def _say_rows(say, rows, head, note, limit=20):
+def _gone_since(offered, hand, inventory, as_of: str) -> Dict[str, int]:
+    """SKU -> the copies `offered` (the export's live figures) still counts that TCGplayer no
+    longer holds (`livecheck.Row.gone`): sold since the reading, or already dropped by a newer
+    store reading (`Listing.live_reading`). Only a SKU that reads above its shelf is worked out.
+
+    A SALE COUNTS AS SINCE THE READING UNLESS IT IS DATED BEFORE IT, `phantom_worklist`'s way: one
+    that cannot be dated must not have the report tell the person to lower a real copy.
+    `cmd_emit._sold_since` counts the other way, because it sizes a take-off."""
+    gone = {}
+    for sku, live in offered.items():
+        listing = inventory.listings.get(sku)
+        if listing is None or live <= hand.get(sku, 0):
+            continue
+        taken = listing.reading_taken_at(live, as_of)
+        since = sum(
+            1
+            for card in inventory.positions_for_sku(sku)
+            if card.state == master.SOLD and master.newer_stamp(taken, card.state_at) is not True
+        )
+        gone[sku] = max(0, live - (listing.live_reading(live, as_of) - since))
+    return gone
+
+
+def _say_rows(say, rows, head, note, limit=20, copies=lambda row: row.unexplained or row.live):
+    """One group of the report. `limit=None` names every row: a group the person acts on card by
+    card may not hide any behind a count. `copies` is the figure its first column shows."""
     if not rows:
         return
     say("")
@@ -80,10 +105,9 @@ def _say_rows(say, rows, head, note, limit=20):
     say(f"  {note}")
     say(f"  {'copies':>6} {'sku':>10} {'push':>4} {'live':>4} {'sold':>4} {'hand':>4}  card")
     for row in rows[:limit]:
-        n = row.unexplained or row.live
-        say(f"  {n:>6} {row.sku:>10} {row.pushed:>4} {row.live:>4} {row.sold:>4} "
+        say(f"  {copies(row):>6} {row.sku:>10} {row.pushed:>4} {row.live:>4} {row.sold:>4} "
             f"{row.on_hand:>4}  {(row.name or row.condition)[:38]}")
-    if len(rows) > limit:
+    if limit is not None and len(rows) > limit:
         say(f"  ... and {len(rows) - limit} more")
 
 
@@ -132,13 +156,30 @@ def run_live(args, say) -> int:
         return 1
 
     export = tcgcsv.read_export(path)
+    # CHECKED BEFORE ANY ROW IS WRITTEN: `livecheck.compare` reads a missing column or a cell that
+    # is not a whole number as 0 live, and a write would keep that 0.
+    try:
+        offered = sendguard.live_by_sku(export.rows, export.header)
+    except sendguard.BadLiveExport as said:
+        say(f"not reconciled   {said} Nothing was written.")
+        return 1
     source = runs.describe_source(path)
     store = Store()
     snapshot = store.read()
     sold, hand, seen = _card_counts(snapshot.inventory)
+    # THE READING'S TIME IS THE FILE'S, and the report, the preview and the write are computed
+    # from this one local so they cannot disagree about which rows the store outranks.
+    as_of = str(source["mtime"])
     report = livecheck.compare(
-        export.rows, snapshot.inventory.listings, sold, hand, seen
+        export.rows, snapshot.inventory.listings, sold, hand, seen,
+        gone=_gone_since(offered, hand, snapshot.inventory, as_of),
     )
+    # WHAT THIS PIPELINE PUBLISHED TOO RECENTLY FOR THE EXPORT TO KNOW ABOUT (D273), read
+    # BEFORE the preview and not just before the write. `_settlement`'s own docstring says the
+    # preview and the write are computed from one rule so the preview "cannot promise a
+    # correction the write then refuses" — a skip applied only on the write path would break
+    # exactly that, and silently, because the dry run is what the operator reads first.
+    just_published = cmd_reprice.published_recently()
 
     say("")
     say(f"live export      {source['path']}")
@@ -148,12 +189,24 @@ def run_live(args, say) -> int:
     say("")
     say(f"agreed           {len(report.agreed)} SKU(s) — every pushed copy is live or marked sold")
 
+    # A SKU inside the publish window is "held back" below: its reading may predate the publish,
+    # so the person is never told to lower it off that reading.
+    over = [row for row in report.live_beyond_on_hand if row.sku not in just_published]
+    _say_rows(
+        say, over,
+        f"live beyond on hand  {len(over)} SKU(s)",
+        "more copies are live at TCGplayer than are on hand, so an order could be one you cannot "
+        "fill. Count the copies you hold, then lower the quantity at TCGplayer. Nothing here changes it.",
+        limit=None,
+        copies=lambda row: row.excess,
+    )
     _say_rows(
         say, report.unexplained,
         f"unexplained      {report.unexplained_copies} copy(ies) across "
         f"{len(report.unexplained)} SKU(s)",
         "this pipeline pushed them, TCGplayer does not hold them, and no card is marked sold. "
         "Sold and unmarked, pulled by hand, or a row the portal rejected.",
+        limit=None,
     )
     _say_rows(
         say, report.beyond,
@@ -173,23 +226,8 @@ def run_live(args, say) -> int:
         "not even a zero-quantity row — check the export covers every Product Line you sell.",
     )
 
-    # THE READING'S TIME IS THE FILE'S, and the preview and the write are computed by one
-    # local so they cannot disagree about which rows the store outranks.
-    as_of = str(source["mtime"])
-    # WHAT THIS PIPELINE PUBLISHED TOO RECENTLY FOR THE EXPORT TO KNOW ABOUT (D273), read
-    # BEFORE the preview and not just before the write. `_settlement`'s own docstring says the
-    # preview and the write are computed from one rule so the preview "cannot promise a
-    # correction the write then refuses" — a skip applied only on the write path would break
-    # exactly that, and silently, because the dry run is what the operator reads first.
-    just_published = cmd_reprice.published_recently()
-    settling = [
-        row for row in report.agreed + report.unexplained + report.beyond
-        if row.sku not in just_published
-    ]
-    held_back = [
-        row for row in report.agreed + report.unexplained + report.beyond
-        if row.sku in just_published
-    ]
+    settling =[row for row in report.ledger_rows if row.sku not in just_published]
+    held_back = [row for row in report.ledger_rows if row.sku in just_published]
     adopt, kept, caught_up = _settlement(settling, snapshot.inventory.listings, as_of)
 
     def _say_held(stored_of) -> None:
