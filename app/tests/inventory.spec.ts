@@ -608,6 +608,8 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
         state_at: held.state_at,
         has_photo: true,
         place: held.place,
+        /* As `_copy_row` sends it: a named card's copy carries its `cid`. */
+        ...(held.cid === undefined ? {} : { cid: held.cid }),
       }))
 
   return {
@@ -6072,7 +6074,7 @@ function aimedBoxes(token: string, second: { start: number; end: number; count: 
   return {
     boxes: TWO_BOXES.boxes.map((record) =>
       record.box !== 2
-        ? record
+        ? { ...record, on_hand: record.cards }
         : {
             ...record,
             sections: [1, 6],
@@ -6100,8 +6102,8 @@ async function moveToSpares(page: Page) {
 
 /** `ACROSS` with its own copy of the cards, so a write can change what the next read answers, and boxes that
  *  `respace` re-draws under a new token. The re-space puts card 2/6's old place in section 1. */
-async function openAimed(page: Page) {
-  const cards: Cards = { ...ELSEWHERE }
+async function openAimed(page: Page, over: Cards = {}) {
+  const cards: Cards = { ...ELSEWHERE, ...over }
   let changed = false
   await open(
     page,
@@ -6727,19 +6729,28 @@ test('UN-14 back — a card that only slid one number in its box is moved back f
   await expect(toastSaying(page, 'This press did not move')).toHaveCount(0)
 })
 
-test('UN-14 back — a card that was moved again is not moved back by the old Undo', async ({ page }) => {
-  const { cards, moved } = await movedWithNamedCard(page)
-  /* Another device moved it on inside box 7: the old key holds that move's record. */
-  cards['7/41'] = { ...inteleon({ ...IN_SPARES, state: 'moved', cid: CID_14 }), moved_to: '7/55' } as Cards[string]
-  cards['7/55'] = inteleon({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, cid: CID_14 })
-  const seen = await answerMoves(page, (path, body) =>
-    body.undo !== true && path === '/inventory/7/41/move' ? refusedMove(409, 'card_changed', 'The card at that place is not this one. Nothing was written.') : null,
-  )
-  await moved.getByRole('button', { name: 'Undo' }).click()
-  await expect(toastSaying(page, 'This press did not move Inteleon.')).toContainText('Section 1, Card 55')
-  await afterPaint(page)
-  expect(seen.map((s) => s.path), 'the old Undo moved a card that had moved on').toEqual(['/inventory/2/6/move', '/inventory/7/41/move'])
-})
+for (const records of ['two records', 'one record with a higher number'] as const) {
+  test(`UN-14 back — a card that was moved again is not moved back by the old Undo, told by ${records}`, async ({ page }) => {
+    const { cards, moved } = await movedWithNamedCard(page)
+    if (records === 'two records') {
+      /* Another device moved it on inside box 7: the old key holds that move's record. */
+      cards['7/41'] = { ...inteleon({ ...IN_SPARES, state: 'moved', cid: CID_14 }), moved_to: '7/55' } as Cards[string]
+    } else {
+      /* The first undo's reply was lost and the card was moved there again: one record leads to it, at a higher number. */
+      cards['2/6'] = { ...cards['2/6']!, moved_to: '7/55' } as Cards[string]
+      cards['7/41'] = card({ ...IN_SPARES, state: 'identified', name: 'Eiscue', sku: '8937371' })
+    }
+    cards['7/55'] = inteleon({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, cid: CID_14 })
+    const seen = await answerMoves(page, (path, body) =>
+      body.undo !== true && path === '/inventory/7/41/move' ? refusedMove(409, 'card_changed', 'The card at that place is not this one. Nothing was written.') : null,
+    )
+    await moved.getByRole('button', { name: 'Undo' }).click()
+    await expect(standingToasts(page).filter({ hasText: /This press did not move|Move undone/ })).toBeVisible()
+    await afterPaint(page)
+    expect(seen.map((s) => s.path), 'the old Undo moved a card that had moved on').toEqual(['/inventory/2/6/move', '/inventory/7/41/move'])
+    await expect(toastSaying(page, 'This press did not move Inteleon.')).toContainText('Section 1, Card 55')
+  })
+}
 
 test('UN-14 back — a reload while a move’s Undo is out asks first, or the Undo is offered again', async ({ page }) => {
   const { moved } = await movedWithNamedCard(page)
@@ -6870,6 +6881,116 @@ for (const said of [
     await expect(told, 'the toast still names the place he moved the card from').toHaveCount(0)
   })
 }
+
+/** Answers the box sheet's own Move with the one card `key` as the card it took. */
+async function answerSheetMove(page: Page, key: string) {
+  const [box, index] = key.split('/').map(Number)
+  await page.route(/\/inventory\/\d+\/move$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ box, to_box: box === 2 ? 7 : 2, moved: 1, cards: [{ moved: key, to: box === 2 ? '7/42' : '2/11', box, index, new_box: box === 2 ? 7 : 2, new_index: box === 2 ? 42 : 11 }] }),
+    }),
+  )
+}
+
+/** Moves box `from` out through its Manage sheet, then closes the sheet. */
+async function sheetMoveBox(page: Page, from: 2 | 7) {
+  if (from === 7) {
+    await page.locator('.browse-boxcell[aria-label^="ME01 spares"]').click()
+    await expect(page.locator('.browse-boxcell[aria-current="true"]')).toHaveAttribute('aria-label', /^ME01 spares/)
+  }
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Move,/ }).click()
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.locator('.bn-field .bn-pick').click()
+  await page.locator('.bn-pick-opt', { hasText: from === 2 ? 'ME01 spares' : 'ME01 commons' }).click()
+  await sheet.locator('.bn-section-pick-item').first().click()
+  await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+  await expect(sheet).toContainText('Moved 1 card')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+}
+
+/* `key` is where the card stands when the sheet takes it. `named` gives the card a `cid`, which names it at a place the
+ * receipt never held. */
+for (const taken of [
+  { where: 'back where it was', key: '2/6', named: false },
+  { where: 'still where the move put it', key: '7/41', named: false },
+  { where: 'at a place this receipt never held', key: '7/55', named: true },
+] as const) {
+  test(`UN-14 back — a Move from the box sheet takes the card’s Try Again and its U with it, the card ${taken.where}`, async ({ page }) => {
+    const { cards } = await openAimed(page, taken.named ? { '2/6': inteleon({ index: 6, at: 4, section: 2, sectionStart: 4, sectionEnd: 5, cid: CID_14 }) } : {})
+    const before = cards['2/6']!
+    await builtOnMoves(page, cards, null)
+    const seen = await answerMoves(page, (_path, body) => {
+      if (body.undo !== true) return null
+      if (taken.named) {
+        /* Another device moved it on inside box 7, and the read after this refusal shows it there. */
+        delete cards['7/41']
+        cards['7/55'] = inteleon({ ...IN_SPARES, index: 55, boxTotal: 55, sectionEnd: 55, cid: CID_14 })
+      }
+      if (taken.key !== '2/6') return BUSY_UNDO
+      /* The store put the card back, and the reply was lost. */
+      cards['2/6'] = before
+      delete cards['7/41']
+      return 'lost'
+    })
+    const moved = await moveFromSectionTwo(page)
+    await moved.getByRole('button', { name: 'Undo' }).click()
+    await expect(standingTryAgain(page)).toHaveCount(1)
+    await answerSheetMove(page, taken.key)
+    await sheetMoveBox(page, taken.key === '2/6' ? 2 : 7)
+    await expect(standingTryAgain(page), 'a Try Again still stands for a card the sheet moved').toHaveCount(0)
+    await expect(standingToasts(page).getByRole('button', { name: 'Undo' }), 'an Undo still stands for a card the sheet moved').toHaveCount(0)
+    const out = seen.length
+    await page.keyboard.press('u')
+    await afterPaint(page)
+    expect(seen, 'U still undid a move of a card the sheet moved').toHaveLength(out)
+  })
+}
+
+test('UN-14 back — a Move from the box sheet of another card leaves the receipt standing', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, null)
+  const seen = await answerMoves(page, (_path, body) => (body.undo === true ? BUSY_UNDO : null))
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(standingTryAgain(page)).toHaveCount(1)
+  await answerSheetMove(page, '2/1')
+  await sheetMoveBox(page, 2)
+  await expect(standingTryAgain(page), 'the Move of another card took the Try Again').toHaveCount(1)
+  const out = seen.length
+  await page.keyboard.press('u')
+  await expect.poll(() => seen.length, { message: 'U no longer reaches the receipt after the Move of another card' }).toBe(out + 1)
+})
+
+test('UN-14 back — Try Again waiting behind another write, when the box sheet moves its card, undoes nothing and says so', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, null)
+  const seen = await answerMoves(page, (_path, body) => (body.undo === true ? BUSY_UNDO : null))
+  await page.route(/\/inventory\/2\/1\/retire$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'already_retired', message: 'This copy is already retired.' } }) }),
+  )
+  const write = await holdWrite(page, /\/inventory\/2\/1\/retire$/, () => true)
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(standingTryAgain(page)).toHaveCount(1)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: 'Retire' }).click()
+  await page.locator('.inventory-retire-reason').first().click()
+  await expect.poll(() => write.sent.length).toBe(1)
+  await standingTryAgain(page).click()
+  await answerSheetMove(page, '7/41')
+  await sheetMoveBox(page, 7)
+  const out = seen.length
+  write.release()
+  await expect(standingToasts(page).filter({ hasText: /This press undid nothing|The store was busy/ })).toBeVisible()
+  await afterPaint(page)
+  expect(seen, 'the waiting press undid a move of a card the sheet moved').toHaveLength(out)
+  await expect(toastSaying(page, 'This press undid nothing.'), 'the press does not say it undid nothing').toContainText('Inteleon has changed since that move.')
+})
 
 for (const late of [
   { what: 'the card stays', movedOn: false, where: 'the Map' },
