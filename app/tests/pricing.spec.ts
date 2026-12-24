@@ -2839,12 +2839,37 @@ for (const [code, fix] of [
     await expect(card.getByText(fix, { exact: true }), 'the card says what to fix').toBeVisible()
     await expect(card, 'and does not say to press again').not.toContainText('Press Fetch Orders again')
     await expect(card.getByText('What the server said'), 'with what the server said').toBeVisible()
+    /* The saved sign-in is pressed on Orders, so the card gives the way there. The seller key is in the Mac's settings. */
+    const way = card.getByRole('link', { name: 'Open Orders', exact: true })
+    if (fix !== SIGN_IN_FIX) {
+      await expect(way, 'no way to Orders where Orders cannot fix it').toHaveCount(0)
+      return
+    }
+    await expect(way, 'the card offers the way to Orders').toBeVisible()
+    /* The Orders screen reads the boxes when it opens. */
+    await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
+    await way.click()
+    await expect(page, 'the link opens Orders').toHaveURL(/#\/orders/)
+  })
+}
+
+/* Where the first letter of the orders line's sentence stands, from the corner of its own line. */
+const sentencePlace = async (card: Locator, says: string): Promise<{ x: number; y: number }> => {
+  const sentence = card.locator('.send-orders.send-moves > span:first-child').filter({ hasText: says })
+  await settledBox(sentence)
+  return sentence.evaluate((el) => {
+    const range = document.createRange()
+    range.setStart(el.firstChild!, 0)
+    range.setEnd(el.firstChild!, 1)
+    const letter = range.getBoundingClientRect()
+    const line = el.closest('.send-line')!.getBoundingClientRect()
+    return { x: Math.round(letter.x - line.x), y: Math.round(letter.y - line.y) }
   })
 }
 
 /* AN ORDER BANCHI CANNOT READ holds its copies until it is pasted, so the card names it and gives that way out. */
 for (const width of [1440, 820]) {
-  test(`send card at ${width}, an unread order: a count, a list with its reason, the paste step and a link, at one height`, async ({
+  test(`send card at ${width}, an unread order: a count, a list with its reason, the paste step and a link, at one height, the sentence in one place`, async ({
     page,
   }) => {
     await setViewport(page, { width, height: 900 })
@@ -2861,9 +2886,13 @@ for (const width of [1440, 820]) {
     const press = card.getByRole('button', { name: 'Fetch Orders', exact: true })
     await expect(press).toBeVisible()
     const before = (await settledBox(card))!.height
+    const waiting = await sentencePlace(card, HELD_SENTENCE)
     await press.click()
     await expect(card, 'the card says how many orders were not read').toContainText('1 order could not be read')
     expect((await settledBox(card))!.height, 'the answer to a fetch does not change the height of the card').toBe(before)
+    expect.soft(await sentencePlace(card, '1 order could not be read'), 'the fetched sentence starts where the waiting one did').toEqual(
+      waiting,
+    )
 
     const show = card.getByRole('button', { name: 'Show 1 Unread Order', exact: true })
     await expect(show, 'the card offers the list of unread orders').toBeVisible()
@@ -2879,6 +2908,31 @@ for (const width of [1440, 820]) {
     const way = card.getByRole('link', { name: 'Open Orders', exact: true })
     await expect(way, 'and links to Orders').toBeVisible()
     expect((await settledBox(card))!.height, 'the open list floats and leaves the card its height').toBe(before)
+    await expect(way, 'the link stands in the open list').toHaveAttribute('href', '#/orders')
+    await show.or(card.getByRole('button', { name: 'Hide 1 Unread Order', exact: true })).click()
+    /* A failed fetch draws a disclosure beside its sentence, and a missing sign-in draws a link too. */
+    for (const [status, code, says] of [
+      [500, 'internal', 'Banchi could not finish fetching your orders.'],
+      [400, 'order_cookie_missing', 'No usable TCGplayer sign-in is saved'],
+    ] as const) {
+      await page.route(/\/orders\/fetch$/, (route) =>
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'The server said no.' } }) }),
+      )
+      await press.click()
+      await expect(card, `the card answers ${code}`).toContainText(says)
+      expect.soft(await sentencePlace(card, says), `the sentence for ${code} starts where the waiting one did`).toEqual(waiting)
+    }
+    /* The list comes back with the next fetch that leaves an order unread, and its link opens Orders. */
+    await page.route(/\/orders\/fetch$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ orders: [], names: [], remaining: 0, unread: [{ source: 'TCGplayer', number: 'ORDER-77', reason: 'It names no product line.', remedy: 'Paste it by hand.' }] }),
+      }),
+    )
+    await press.click()
+    await show.or(card.getByRole('button', { name: 'Hide 1 Unread Order', exact: true })).waitFor()
+    if (await show.isVisible()) await show.click()
     /* The Orders screen reads the boxes when it opens. */
     await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
     await way.click()
@@ -11240,4 +11294,88 @@ test('release toast: it says a row goes out only when the send carries it', asyn
   await oneListSend(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sentBody(wire).prices ?? []).map((one) => one.sku), 'the listings the send carries').toEqual(['9000101'])
+})
+
+/* A LOST OR DAMAGED PRICES FILE, or a setting that cannot be used, is said in the screen's own words. The server's sentence
+   names a file, a command or the setting's key, so it waits behind "What the server said". */
+const LOST_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again. Default settings also work, but they release every card you keep off TCGplayer and drop every typed price.'
+const DAMAGED_LINE =
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
+const SETTING_LINE =
+  'One of your price settings cannot be used, so nothing was saved and nothing was priced or sent. Remove it from the price settings file to use the default, then try again.'
+const SERVER_SAID = 'prices.json is missing. The server says so.'
+const SERVER_SAID_KEY = 'The setting "sub_threshold" cannot be used. The server says so.'
+
+for (const [code, line, said] of [
+  ['prices_lost', LOST_LINE, SERVER_SAID],
+  ['corpus_unreadable', DAMAGED_LINE, SERVER_SAID],
+  ['setting_unusable', SETTING_LINE, SERVER_SAID_KEY],
+] as const) {
+  test(`a price read refused as ${code} is titled in the screen's own words`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/pricing$/, (route) =>
+      route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: said } }) }),
+    )
+    await page.reload()
+    await expect(page.getByText(line, { exact: true })).toBeVisible()
+    await expect(page.getByText(said), 'the server\'s sentence is closed away').toBeHidden()
+    await page.getByText('What the server said', { exact: true }).click()
+    await expect(page.getByText(said), 'the server\'s sentence is one press away').toBeVisible()
+  })
+}
+
+test('a Clear refused over a lost prices file says so in the sheet, in the screen\'s own words', async ({ page }) => {
+  await open(page, { skus: CLEAR_ROWS, clearable: CLEARABLE })
+  await page.route(/\/pricing\/clear$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'prices_lost', message: SERVER_SAID } }) }),
+  )
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+  await sheet.getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ }).click()
+  await expect(sheet.getByText(LOST_LINE, { exact: true })).toBeVisible()
+})
+
+test('a restore refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    lastClear: { count: 49, at: CLEAR_AT },
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.locator('.pricing-restore-clear').getByRole('button').first().click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-body')).toHaveText(LOST_LINE)
+})
+
+test('a Clear whose Undo is refused over a lost prices file says so in the toast, in the screen\'s own words', async ({ page }) => {
+  await open(page, {
+    skus: CLEAR_ROWS,
+    clearable: CLEARABLE,
+    restoreFailure: { status: 409, code: 'prices_lost', message: SERVER_SAID },
+  })
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+    .getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ })
+    .click()
+  await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast-refusal .bn-toast-title')).toHaveText(LOST_LINE)
+})
+
+test('a second press on Restore while the first is in flight sends no second restore', async ({ page }) => {
+  const wire = await open(page, { lastClear: { count: 49, at: CLEAR_AT } })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let posts = 0
+  await page.route(/\/pricing\/restore$/, async (route) => {
+    posts += 1
+    await held
+    await route.fallback()
+  })
+  const restore = page.locator('.pricing-restore-clear').getByRole('button').first()
+  await restore.click()
+  await expect.poll(() => posts, { message: 'the restore reached the server' }).toBe(1)
+  await expect(restore, 'Restore is off while its restore is in flight').toBeDisabled()
+  await restore.click({ force: true })
+  release()
+  await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
+  expect(posts, 'one restore, not two').toBe(1)
 })
