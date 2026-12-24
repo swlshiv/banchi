@@ -1461,6 +1461,23 @@ test('a live claim on these cards blocks the confirm rather than racing it', asy
   await expect(quote).toContainText('3 cards')
 })
 
+test('a read that is only starting is not called paid for, and names no release', async ({ page }) => {
+  await open(page, {
+    claimed: {
+      cards: 3,
+      receipts: [],
+      runs: ['2026-08-24-box9-01'],
+      sentence: '3 of these cards are in a read that is starting',
+    },
+  })
+  await atReading(page)
+  await checkCost(page)
+  const quote = page.locator('.run-quote')
+  await expect(quote).toContainText('3 cards in a read that is starting')
+  await expect(quote).not.toContainText('already being paid for')
+  await expect(quote).not.toContainText('release')
+})
+
 // ------------------------------------------------------------------------- the free steps
 
 test('join offers a preview that writes nothing', async ({ page }) => {
@@ -1880,6 +1897,120 @@ test('a press that died before sending reads failed, never waiting', async ({ pa
   await expect(row).not.toContainText(/pending|unknown|matching/i)
   await openRun(page)
   await expect(page.locator('.runs-detail-panel')).toContainText(why)
+})
+
+/* Every state a sent, unfinished run draws. `collect` is what its one button does there. */
+const WAITING = { ...CUT_OFF, batched: 2, unsent: 0, answers_pending: true, collectable: true }
+for (const state of [
+  { name: 'held', over: { collectable: false, unconfirmed: 1, answers_pending: false }, says: /then release the claim above and collect here/, collect: 'hidden' },
+  { name: 'finish', over: { answers_pending: false }, says: /Collect Answers finishes this run/, collect: 'ready' },
+  { name: 'stopped', over: { collect_stopped: true }, says: /Collecting stopped before the answers were saved/, collect: 'ready' },
+  {
+    name: 'long',
+    over: { phase: 'identifying', live: true, pid: 999, collecting_since: '2000-01-01T00:00:00+00:00' },
+    says: /Still waiting after/,
+    collect: 'busy',
+  },
+  { name: 'expired', over: { answers_expired: true }, says: /sent more than 29 days ago/, collect: 'hidden' },
+  { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
+] as const) {
+  test(`a sent run in the ${state.name} state says what became of it`, async ({ page }) => {
+    const fields = { ...WAITING, ...state.over }
+    await open(page, { runs: [runRow(fields)], detail: fields })
+    await openRun(page)
+    const panel = page.locator('.runs-detail-panel')
+    await expect(panel.getByText(state.says).filter({ visible: true })).toHaveCount(1)
+    const collect = panel.getByRole('button', { name: /^Collect/ })
+    if (state.collect === 'hidden') await expect(collect).toHaveCount(0)
+    else if (state.collect === 'busy') await expect(collect).toBeDisabled()
+    else await expect(collect).toBeEnabled()
+  })
+}
+
+/** Answers the open run's read with whatever `fields` returns at that moment. */
+async function liveDetail(page: Page, fields: () => Record<string, unknown> | Promise<Record<string, unknown>>) {
+  await page.route(/\/pipeline\/runs\/[^/]+$/, async (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...runRow(), console: '', files: [], manifest: {}, ...(await fields()) }),
+    }),
+  )
+}
+
+test('a read started on the Mac is watched until it ends, with no press', async ({ page }) => {
+  const busy = { ...WAITING, collectable: false, read_elsewhere: true }
+  await open(page, { runs: [runRow(busy)], detail: busy })
+  let reads = 0
+  await liveDetail(page, () => (++reads > 1 ? WAITING : busy))
+  await openRun(page)
+  await expect(page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })).toBeVisible({ timeout: 15_000 })
+})
+
+test('releasing a held claim brings up Collect Answers with no reload', async ({ page }) => {
+  const held = { ...WAITING, collectable: false, unconfirmed: 1, answers_pending: false }
+  await open(page, { runs: [runRow(held)], claims: [claimRow({ run: runRow().run, cards: 1, holder_alive: false })] })
+  let released = false
+  await liveDetail(page, () => (released ? { ...held, collectable: true } : held))
+  await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => {
+    released = true
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ receipt: 'sub-one', run: runRow().run, released: true, cards: 1, claims: [] }),
+    })
+  })
+  await openRun(page)
+  const collect = page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })
+  await expect(page.locator('.runs-detail-panel').getByText(/then release the claim above/).filter({ visible: true })).toHaveCount(1)
+  await expect(collect).toHaveCount(0)
+  await page.locator('.claims').getByRole('button', { name: /^Release 1 card/ }).click()
+  await expect(collect).toBeVisible()
+})
+
+for (const at of [
+  { name: 'while a claim holds the cards', held: true, says: /release these cards above, then press Identify Again/ },
+  { name: 'once no claim holds them', held: false, says: /If it is not there, press Identify Again/ },
+]) {
+  test(`an unconfirmed send draws the Identify Again button that its sentence names, ${at.name}`, async ({ page }) => {
+    const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: 2, claim_held: at.held, usage: {} }
+    await open(page, { runs: [runRow(unsure)], detail: unsure })
+    await openRun(page)
+    const panel = page.locator('.runs-detail-panel')
+    await expect(panel.getByText(at.says).filter({ visible: true })).toHaveCount(1)
+    const again = panel.getByRole('button', { name: 'Identify Again' })
+    if (at.held) {
+      await expect(again).toBeDisabled()
+    } else {
+      await again.click()
+      await expect(page.locator('.runs-composer')).toBeVisible()
+    }
+  })
+}
+
+test('the Collected row counts the answers saved, not the cards claimed', async ({ page }) => {
+  const claim = { ...claimRow({ run: runRow().run, cards: 8, holder_alive: true }), collecting: true }
+  await open(page, { claims: [claim] })
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await liveDetail(page, async () => {
+    await held
+    return { collected: true, phase: 'join', saved_answers: 5 }
+  })
+  const row = page.locator('.claims-row')
+  await expect(row).toContainText('8 cards')
+  await page.route(/\/pipeline\/submissions$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ claims: [], counts: { claims: 0, keys: 0, stale: 0 } }),
+    }),
+  )
+  /* The claims poll is eight seconds apart. */
+  await expect(row).toContainText('Collected', { timeout: 20_000 })
+  await expect(row, 'no count is shown before the saved count is read').not.toContainText(/\d+ cards?\b/)
+  answer()
+  await expect(row).toContainText('5 cards')
 })
 
 // ------------------------------------------------------ no spend notice, no threshold setting
@@ -2543,8 +2674,9 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
      Manage box → Rarity rewrites a whole box's claim and its capture sidecars, and on its own
      it changes nothing on this run: the run's rows and queue are what the last Join wrote. A
      Join reads each card's claims as the card makes them now (`current_claims` in
-     `cli/resolve.py`), so for a card no Join has bound to a SKU, such as one still in Review,
-     pressing Join again is enough, and it is free. A bound card keeps its SKU. Without this
+     `cli/resolve.py`), so pressing Join again is enough, and it is free. A correction drops the
+     SKU a join bound (`server/capture_server.py` `_unbind_join_match`), but not one a person
+     chose, nor one whose copy may be at TCGplayer, and the sentence says so. Without this
      sentence the operator corrects the box, sees the same questions, and concludes the
      correction did not work. */
   await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 12, queued_parked: 3 } } })
@@ -2555,7 +2687,11 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
   await expect(page.locator('.runs-correction')).toHaveCount(0)
   const head = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head')
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
-  await expect(page.getByText('Fixed a rarity or a finish on Inventory? Press Join again. It is free.')).toBeVisible()
+  await expect(
+    page.getByText(
+      'Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not change.',
+    ),
+  ).toBeVisible()
 })
 
 test('and it is not drawn on a run that has never been joined', async ({ page }) => {
@@ -3474,7 +3610,9 @@ test('a Start from the composer that the server fails with a 5xx re-reads the ru
   const wire = await open(page, { startFailure: { status: 503, code: 'store_unavailable' } })
   const sent = recordSent(page)
   await atReading(page)
+  const quoted = page.waitForResponse(/\/pipeline\/preflight$/)
   await checkCost(page)
+  const quote = (await (await quoted).json()) as Record<string, unknown>
   await page.locator('.run-button-money').click()
   await expect.poll(() => wire.filter((row) => row.path === '/pipeline/identify' && (row.body as { confirm?: unknown }).confirm === true).length, {
     message: 'the Start reached the server',
@@ -3482,6 +3620,21 @@ test('a Start from the composer that the server fails with a 5xx re-reads the ru
   await expect.poll(() => readAfterPost(sent, '/pipeline/identify', '/pipeline/runs'), {
     message: 'the Start that failed with a 5xx is followed by a read of the runs list: no GET /pipeline/runs reached the server after it',
   }).toBe(true)
+
+  /* The reply was lost, so the screen does not say that nothing was paid for, and the way on is a new check. */
+  const composer = page.locator('.runs-composer')
+  await expect(composer.getByText('The cards may have been sent and billed.').filter({ visible: true })).toHaveCount(1)
+  const claimed = {
+    cards: 3,
+    receipts: ['sub-7f3a'],
+    runs: ['2026-08-24-box9-01'],
+    sentence: 'Run 2026-08-24-box9-01 is already paying to read 3 of these cards',
+  }
+  await page.route(/\/pipeline\/preflight$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...quote, claimed }) }),
+  )
+  await composer.getByRole('button', { name: 'Check Cost Again' }).click()
+  await expect(page.locator('.run-quote')).toContainText('3 cards already being paid for')
 })
 
 test('a refused Start from the composer re-reads the runs list', async ({ page }) => {
