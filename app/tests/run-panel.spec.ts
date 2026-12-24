@@ -2,7 +2,7 @@
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
+import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
 import { expectOneStagger } from './staggerCheck'
@@ -123,49 +123,6 @@ function inventoryPayload() {
         retire_reason: null,
         run: null,
       },
-    },
-  }
-}
-
-/** A 1x1 GIF, standing in for the sent bytes. The assertions here are about GEOMETRY and
- *  about which reading was asked for, never about what a photograph looks like — so the
- *  smallest decodable image is the honest fixture, and a real JPEG would be a large constant
- *  nothing reads. It differs per reading so a case can assert the picture CHANGED. */
-const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
-
-/** What `POST /pipeline/crop-preview` answers, in the shape the route really returns.
- *
- *  ONE CARD, WALKED BY `offset`. `rect` is in the ORIGINAL frame's pixels and the screen turns
- *  it into percentages, so the numbers here are chosen to divide cleanly: 216/2160 is 10%, and
- *  1728/2160 is 80%. An assertion that reads the rendered `left` back out is then checking the
- *  mapping rather than restating a magic string.
- *
- *  `band_absent` is the registry's refusal, and it has a fixture because it is a real state
- *  this route shipped without: `pipeline/games.py` holds which bands a game claims and only
- *  `pokemon` claims a number band, so a Riftbound card gets a cut and no strip. */
-function cropPreviewPayload(crop: boolean, maxEdge: number, offset: number, game = 'pokemon') {
-  const claimsBand = game === 'pokemon'
-  return {
-    scope: { box: 9, whole_box: true, cards: null },
-    capture_dir: '/tmp/captures/cards/box9',
-    crop,
-    max_edge: maxEdge,
-    total: 543,
-    offset,
-    sample: {
-      box: 9,
-      index: offset + 1,
-      game,
-      frame: [2160, 3840],
-      sent: crop ? [859, maxEdge] : [882, maxEdge],
-      rect: crop ? [216, 384, 1944, 3456] : null,
-      method: 'edges',
-      sent_image: `${PIXEL}#${crop ? 'crop' : 'whole'}-${maxEdge}`,
-      band_rect: claimsBand ? [59, 931, 800, 1117] : null,
-      band_px: claimsBand ? (crop ? [741, 186] : [704, 177]) : null,
-      band_absent: claimsBand
-        ? null
-        : `\`${game}\` claims no number band. \`geometry/crop.py\`'s bands are fractions measured on a Pokemon card.`,
     },
   }
 }
@@ -3048,6 +3005,11 @@ test('a claim with no send says a release is safe, in singular words for one car
   await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
   await expect.soft(notice).not.toContainText('billed')
   await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask, 'Release acts on one click with no question').toBeVisible()
+  /* Nothing was bought for this claim, so the question names no bill. */
+  await expect.soft(ask).not.toContainText(/billed/i)
+  await ask.getByRole('button', { name: /^Release/ }).click()
   await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
 })
 
@@ -3131,11 +3093,30 @@ test('the release names its receipt and confirms, and the page does not move und
   await panel.getByRole('button', { name: /^Release 3 cards/ }).scrollIntoViewIfNeeded()
   await settled()
 
+  /* IT ASKS FIRST, because a release can buy the same cards again. One press writes nothing, and
+     Cancel writes nothing. */
+  const releases = () => wire.filter((call) => call.path.endsWith('/release'))
+  const ask = page.getByRole('alertdialog')
+  await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await expect(ask, 'Release acts on one click with no question').toBeVisible()
+  expect(releases(), 'the release was sent before the person answered').toHaveLength(0)
+  await expect(ask, 'the question does not say the cards can be bought again').toContainText(/again/i)
+  await expect(ask, 'the question does not say that it can cost money').toContainText(
+    /\b(pay|paid|bill|billed|cost|costs|buy|buys|bought|money)\b/i,
+  )
+  await expect(ask).not.toContainText(/\bsafe\b/i)
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(releases(), 'Cancel sent the release').toHaveLength(0)
+  await settled()
+
   const beforePanel = await panelHeight()
   const beforeShape = await pageShape()
   const beforeRows = await rowCount()
 
   await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await ask.getByRole('button', { name: /^Release/ }).click()
+  await expect(ask).toHaveCount(0)
 
   /* THE CONTROL BECOMES ITS OWN RESULT, IN THE SLOT IT STOOD IN (D57). */
   await expect(panel.getByText('Released 3 cards')).toBeVisible()
@@ -3227,13 +3208,14 @@ test('a failed poll elsewhere flips the offline banner before the next status ch
  * asserted by its OWN words, never by a substring of a stub's `log`/`reason` value.
  */
 
-async function rescueStub(page: Page, wire: Wire[], answers: unknown[]): Promise<void> {
+async function rescueStub(page: Page, wire: Wire[], answers: unknown[], holdWrite?: Promise<void>): Promise<void> {
   let call = 0
   await page.route(/\/pipeline\/runs\/[^/]+\/rescue$/, async (route) => {
     const body = route.request().postDataJSON()
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body })
     const answer = answers[Math.min(call, answers.length - 1)]
     call += 1
+    if (holdWrite !== undefined && (body as { write?: boolean }).write === true) await holdWrite
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
   })
 }
@@ -3286,40 +3268,59 @@ test('rebind: the sheet previews on open, and Apply is absent until it answers',
 
 test('rebind: the write lands a receipt with a way back to the new run, never console', async ({ page }) => {
   const wire: Wire[] = []
+  let answer = () => {}
+  const held = new Promise<void>((done) => {
+    answer = done
+  })
   await open(page, { detail: { box_former: true, box_bid: 1 } })
-  await rescueStub(page, wire, [
-    {
-      ok: true,
-      exit_code: 0,
-      wrote: false,
-      run: '2026-08-24-box9-01',
-      reason: null,
-      counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
-      destination: { box: 3, box_name: 'RB Epics' },
-      already_rescued: null,
-      new_run: null,
-      log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
-    },
-    {
-      ok: true,
-      exit_code: 0,
-      wrote: true,
-      run: '2026-08-24-box9-01',
-      reason: null,
-      counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
-      destination: { box: 3, box_name: 'RB Epics' },
-      already_rescued: null,
-      new_run: 'box3-rescue-01',
-      log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
-    },
-  ])
+  await rescueStub(
+    page,
+    wire,
+    [
+      {
+        ok: true,
+        exit_code: 0,
+        wrote: false,
+        run: '2026-08-24-box9-01',
+        reason: null,
+        counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+        destination: { box: 3, box_name: 'RB Epics' },
+        already_rescued: null,
+        new_run: null,
+        log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+      },
+      {
+        ok: true,
+        exit_code: 0,
+        wrote: true,
+        run: '2026-08-24-box9-01',
+        reason: null,
+        counts: { records: 2, rebound: 2, not_on_shelf: 0, ambiguous: 0 },
+        destination: { box: 3, box_name: 'RB Epics' },
+        already_rescued: null,
+        new_run: 'box3-rescue-01',
+        log: '2026-08-24-box9-01/logs/rescue-20260913-000000.log',
+      },
+    ],
+    held,
+  )
   await openRun(page)
   await page.getByRole('button', { name: 'Rebind' }).click()
 
   const sheet = page.locator('.rescue-sheet')
-  await sheet.getByRole('button', { name: 'Rebind these cards' }).click()
+  const rebind = sheet.getByRole('button', { name: 'Rebind these cards' })
+  const sentWrites = () =>
+    wire.filter((call) => call.path.endsWith('/rescue') && (call.body as { write?: boolean }).write === true)
+  await rebind.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => sentWrites().length, 'the first Enter sends the write').toBe(1)
+  await expect(rebind, 'the button keeps the focus while the write is out').toBeFocused()
+  /* THE SECOND ENTER, with the first write still unanswered. */
+  await page.keyboard.press('Enter')
+  answer()
   await expect(sheet.getByText(/rebound into/)).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Open the new run' })).toBeVisible()
+  expect(sentWrites(), 'a second Enter while the write is out sends no second write').toHaveLength(1)
 
   const writes = wire.filter((call) => call.path.endsWith('/rescue'))
   expect(writes.map((call) => call.body)).toEqual([{ write: false }, { write: true }])

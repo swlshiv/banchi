@@ -6,7 +6,7 @@ import { iconTip } from './iconTooltip'
 import { sealEveryTest, settleAnimations, stubStore } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
-import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
+import { NO_FREE_FIELDS, cropPreviewPayload, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { setViewport } from './phoneSwitch'
 
@@ -1827,6 +1827,48 @@ async function spendRoute(
 }
 
 const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
+
+/* A REFUSAL TOAST STAYS until dismissed, and it sits in the corner the Identify dialog's own Cost press is in. */
+test('a refusal toast that stays leaves the Identify dialog’s Cost button pressable', async ({ page }) => {
+  await waiting(page, 12)
+  const { asked } = await runsReads(page, PAST, keysOf(12))
+  await paidWait(page, keysOf(12))
+  await spendRoute(page, { refuse: true })
+  await page.route(/\/pipeline\/crop-preview$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cropPreviewPayload(true, 1200, 0)) }),
+  )
+  await open(page)
+  await setViewport(page, { width: 1440, height: 900 })
+  await press(page).click()
+  const refusal = page.locator('.bn-toast', { hasText: 'Nothing was paid for' })
+  await expect(refusal).toBeVisible()
+
+  await page.getByRole('button', { name: 'Past Runs' }).click()
+  await page.locator('.review-runs-sheet .runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  const composer = page.locator('.runs-composer')
+  /* The sheet runs the free check as it opens and lands on Cost. Step back and pick the paid reading, whose picture makes
+     the dialog tall enough to reach the toast's corner. */
+  await expect(composer.locator('.run-quote')).toBeVisible()
+  await composer.locator('.runs-composer-foot').getByRole('button', { name: 'Photos' }).click()
+  await composer.locator('.run-engines').getByRole('button', { name: 'Read from the photo' }).click()
+  await expect(composer.locator('.run-readings').first()).toBeVisible()
+  const cost = composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ })
+  await expect(cost).toBeEnabled()
+  await settleAnimations(page)
+
+  /* What is under the middle of the button, which is what a person's press lands on. */
+  const onTop = () =>
+    cost.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      if (hit !== null && button.contains(hit)) return 'the button'
+      return hit !== null && hit.closest('.bn-toast') !== null ? 'a toast' : 'something else'
+    })
+  await expect.poll(onTop, 'a refusal toast covers the Cost button of the Identify dialog').toBe('the button')
+  const before = asked.filter((row) => row.path === '/pipeline/preflight').length
+  await cost.click()
+  await expect.poll(() => asked.filter((row) => row.path === '/pipeline/preflight').length).toBeGreaterThan(before)
+})
 
 /* THE BAND REPLACED THE IDENTIFY STRIP (identify-engine-pick.md section 8). Its one press reads "Read the N left, about $X",
  * N is the cards waiting for a paid look (the sweep's `paid`), and the press spends at once. The cases below are the
