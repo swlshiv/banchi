@@ -8928,7 +8928,7 @@ def _preload_live(
     # ONE CALL: the reader keeps its own courtesy pace per product, and it never raises per product.
     try:
         answer = _trends_for_entries(
-            listed, wanted, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=True
+            listed, wanted, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=False
         )
     except Exception as caught:  # noqa: BLE001 - named, never silent; the strips already read stay
         return wanted, {}, {sku: str(caught) for sku in wanted}, [f"live listings: {caught}"], live
