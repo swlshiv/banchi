@@ -622,6 +622,27 @@ def check_history_blocked_route(checks: Checks) -> None:
                 "reaches the request through `server/pipeline_routes.py:_history_user_agent`, "
                 "not only through `pipeline/pricehistory.py`'s own default",
             )
+
+            # A SAVED PRODUCT LIST THAT LACKS THE CARD, past its life, whose refresh is refused:
+            # the refusal carries a report line for the commands, and neither screen route says it.
+            path = directory / "tcgcsv/89/24560/products.json"
+            other = {"productId": 1, "name": "Another Card",
+                     "extendedData": [{"name": "Number", "value": "001/219"}]}
+            path.write_text(json.dumps({"fetched_at": 0, "payload": {"results": [other]}}), "utf-8")
+            for route, press in (
+                ("the run's history", lambda: pipeline_routes.do_pipeline_history(name, "9189317")),
+                ("Product History", lambda: pipeline_routes.do_product_history("9189317")),
+            ):
+                try:
+                    press()
+                    checks.ok(False, f"{route} refuses a stale-list miss under a 403", "it answered")
+                except pipeline_routes.PipelineRefusal as refusal:
+                    checks.equal(
+                        (refusal.code, str(refusal)),
+                        ("history_blocked", pricehistory.BLOCKED_MESSAGE),
+                        f"{route}: a stale-list miss under a 403 shows the plain blocked "
+                        "sentence, never the command's report line",
+                    )
         finally:
             urllib.request.urlopen = real_urlopen
             envfile.ENV_FILE, restore_from_file, envfile._loaded = env_before
