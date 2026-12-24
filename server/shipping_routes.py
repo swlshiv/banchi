@@ -690,7 +690,7 @@ _IN_FLIGHT: set = set()
 # Batch id -> the stop flags of the confirms running on it. A stop sets them and creates none.
 _PRESS_LOCK = threading.Lock()
 # One create at a time across every press of this process: paid calls go one by one. Held around the
-# create call alone, NEVER around a `Store.write` (the store lock has four request slots to share).
+# create call alone, NEVER around a `Store.write` (the store lock is one for every writer).
 # So no thread waits on the store lock while it holds `_CREATE_LOCK`, and the two never form a cycle.
 _CREATE_LOCK = threading.Lock()
 _PRESSES: Dict[str, List[threading.Event]] = {}
@@ -916,7 +916,7 @@ def _make_one(order: str, shipment: shipping.Shipment, insured: bool, stop: thre
     the label is bought, and its answer is stored BEFORE the PDF is fetched.
 
     THE STORE LOCK IS NEVER HELD ACROSS A CALL: the claim is one `Store.write`, the create runs
-    outside it, and the answer is a second `Store.write`. `REQUEST_SLOTS` is four.
+    outside it, and the answer is a second `Store.write`. `WRITE_SLOTS` is four.
 
     ONCE A CREATE HAS ANSWERED, THE CLAIM IS NEVER RELEASED. The label is paid for. The answer goes
     into `_HELD` as soon as it is in hand, and its write is tried twice. If both fail, it stays held,

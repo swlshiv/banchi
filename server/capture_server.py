@@ -355,6 +355,7 @@ from store import Store, clock, db, files, master, numbers, photos, queues  # no
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
+from store import submissions as submission_store  # noqa: E402
 
 # The pipeline seam, in its own module because it is the one part of this server that can
 # cause money to be spent — see its header for what replaced the promise this file's own
@@ -527,6 +528,9 @@ NOT_A_CHANGE_POSTS = (
     "/orders/walk-plan",
     "/inventory/copies",
 )
+# Those of the above that write the store, so they take a write slot. They still mark no activity: the
+# app starts a live check on a timer, as well as on the "Check what is live" press.
+WRITING_NOT_A_CHANGE_POSTS = ("/pipeline/live-check",)
 ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS")
 
 # The Vite dev server (`make dev`), on both spellings of this machine. Two entries and not
@@ -4803,6 +4807,8 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # answer and often a queue entry, and a card whose identification FAILED —
         # `identification_failed`, `card_not_detected` — queues while still `captured`.
         review_deleted, parked_deleted, cache_deleted = _drop_from_stores(snapshot, key)
+        # Undo moves no other card, so it is allowed under a paid read: the claim lets this place go.
+        snapshot.submissions.drop_keys([key], submission_store.BY_OPERATOR)
 
         photo_deleted = _unlink(photo)
         sidecar_deleted = _unlink(sidecar)
@@ -5004,6 +5010,16 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 "retirement, or leave the gap.",
             )
         movers.sort()
+        # The removed card and every card that would slide must be out of every paid read.
+        aimed = bool(snapshot.submissions.overlap([key]))
+        _refuse_being_read(
+            snapshot,
+            [key] + [other_key for _at, other_key, _other in movers],
+            join.said_place(inventory, box, index) if aimed
+            else f"A card behind {join.said_place(inventory, box, index)}",
+            "Delete this card",
+            "deleted",
+        )
 
         # ------------------------------------------------------------------- the files
         # THE RENUMBER MOVES NO FILE, AND THIS IS THE PAYOFF
@@ -5158,6 +5174,29 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     }
 
 
+def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, nothing: str) -> None:
+    """Refuse `card_being_read` when a live paid run holds any of `keys` (D174).
+
+    A move, a removal or a box delete takes a held card off its place, and a re-shoot replaces the
+    photograph that is being paid for. Call it inside the write, before any file is touched.
+    """
+    held = snapshot.submissions.overlap(keys)
+    if not held:
+        return
+    # Runs draws no Release control while a claim's process is alive, so the way out names it only after.
+    live = [sub for sub, _ in held if submission_store.holder_alive(sub)]
+    runs_named = ", ".join(sub.run or sub.receipt for sub in live or [sub for sub, _ in held])
+    if live:
+        why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
+    else:
+        claim = "claim" if len(held) == 1 else "claims"
+        why = (
+            f"{subject} is held by a paid run ({runs_named}) whose read stopped before it finished. "
+            f"To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
+        )
+    raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
+
+
 def _move_one(
     snapshot,
     inventory: master.Inventory,
@@ -5218,20 +5257,8 @@ def _move_one(
             "card_moved",
             f"{join.said_place(inventory, box, index)} was already moved to {card.moved_to}. Use the card at {card.moved_to} instead.",
         )
-    # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174). The claim holds this
-    # key, and the batch writes its answer onto that key when it lands. Moved, the key is a
-    # tombstone: the answer lands there and the card stays unidentified, with the money
-    # spent. `Submissions.overlap` is the check every paid press already makes.
-    held = snapshot.submissions.overlap([key])
-    if held:
-        runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_being_read",
-            f"{join.said_place(inventory, box, index)} is being read by a paid run "
-            f"({runs_named}). Move it after that reading lands, or release the claim on "
-            f"Runs first. Nothing was moved.",
-        )
+    # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
+    _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
     tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
     new_key = transplant.key
@@ -5377,6 +5404,10 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
             "move_built_on",
             f"This move can no longer be undone: {why}. Move the card back instead.",
         )
+    # The undo takes the card off its new key, so a paid read of either key holds it (D262, D174).
+    _refuse_being_read(
+        snapshot, [key, new_key], "The card this undo would move back", "Undo the move", "put back"
+    )
     try:
         restored, new_key = inventory.unmove_card(
             key, sections_at_move=_arrival_layout(store, key, new_key)
@@ -6433,14 +6464,7 @@ def do_undo_section_move(payload: dict) -> dict:
         # card off its new key and gives it back its old one. A claim on either key would see
         # its answer land on the wrong record, so the undo refuses, as the move itself does.
         touched_keys = [key for pair in undo.get("pairs") or [] for key in pair[:2]]
-        held = snapshot.submissions.overlap(touched_keys)
-        if held:
-            runs_named = ", ".join(sub.run or sub.receipt for sub, _ in held)
-            raise BadRequest(
-                HTTPStatus.CONFLICT, "card_being_read",
-                f"A paid run ({runs_named}) is reading a card this undo would move back. "
-                f"Undo it after that reading lands. Nothing was put back.",
-            )
+        _refuse_being_read(snapshot, touched_keys, "A card this undo would move back", "Undo it", "put back")
         for tomb_key, new_key, state, state_at, photo in undo.get("pairs") or []:
             arrived = inventory.cards[new_key]
             tomb = inventory.cards[tomb_key]
@@ -6982,6 +7006,13 @@ def do_delete_box(box: int) -> dict:
         # (D259).
         _, _view = join.box_view(inventory, box)
         holds = list(inventory.records_in(box))
+        _refuse_being_read(
+            snapshot,
+            [card_key for _at, card_key, _card in holds],
+            f"A card in {inventory.box_title(box)}",
+            "Delete the box",
+            "deleted",
+        )
         # D134: a departed record (sold, retired, moved) no longer blocks — it is buried below.
         # Only the ON-HAND copies can leave a listing short, SUMMED PER SKU: two copies of one
         # SKU do not fit in one unsent copy (D147).
@@ -11435,6 +11466,9 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
                 )
 
         previous_capture_id = card.capture_id
+        # A new photograph under a paid read would take the old one's answer. The same id is a replay.
+        if capture_id != previous_capture_id:
+            _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Re-shoot it", "replaced")
 
         # A BACKGROUND-READER ROW HOLDS THE DIGEST OF BYTES THAT ARE ABOUT TO EXIST NOWHERE, so it
         # goes in the same transaction as the new photograph, and the reader reads the new one.
@@ -16389,19 +16423,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
     #: contexts across a long session, and every one of them is behaving correctly.
     #:
     #: FIFTEEN SECONDS, AND IT IS NOT A DEADLINE ON A REQUEST. It is the socket's timeout, so it
-    #: bounds each read and write and not the handler's own work: a capture waiting out
+    #: bounds each read and each `sendall` and not the handler's own work: a capture waiting out
     #: `files.LOCK_TIMEOUT_SECONDS` (30) behind `./banchi identify` performs no socket
     #: operation while it waits and is never cut off mid-refusal. What it bounds is a thread
     #: parked on `readline` for a request that is not coming, which is every connection a closed
-    #: tab leaves behind.
+    #: tab leaves behind. A `sendall` spends one timeout on all it is given, so `_send` hands the
+    #: body over in pieces.
     #:
-    #: WHAT IT DOES NOT FIX, said plainly so the next session does not mistake this for a cure:
-    #: a burst of genuinely concurrent clients. Measured immediately after this landed — 80
-    #: Playwright browsers under `make design-check`, 969 threads inside ten minutes at 338% CPU.
-    #: Those connections are ACTIVE, and no idle timeout touches them. Bounding them needs a
-    #: worker pool, and a pool over HTTP/1.1 keep-alive has to answer what happens when every
-    #: worker is held by an idle connection — this class's own docstring records what happened
-    #: the last time connections were refused rather than queued. That is its own task.
+    #: IT BOUNDS NO COUNT. `CaptureServer`'s pools bound the threads and `REQUEST_SLOTS`,
+    #: `WRITE_SLOTS` and `PHOTO_SLOTS` bound what executes.
     timeout = 15
 
     #: IS THE REQUEST IN HAND A HEAD? Set by `do_HEAD` for the length of one request and read
@@ -16412,6 +16442,24 @@ class CaptureHandler(BaseHTTPRequestHandler):
     #: verbs depend on this one, which is a coupling nothing would notice until an
     #: `AttributeError` reached a 500 on an ordinary GET.
     _head = False
+
+    #: HAS THIS REPLY BEGUN? Set when the headers go out. A failure after that has no way to be
+    #: answered: a second status line would land inside the first reply.
+    _replied = False
+
+    #: A write's body, read off the socket before a slot is taken (`_read_ahead`), and the time the
+    #: read took.
+    _ahead: Optional[bytes] = None
+    _ahead_seconds = 0.0
+
+    #: THE SLOT THIS REQUEST STILL HOLDS, or None (`_free_slot`).
+    _slot: Optional[threading.BoundedSemaphore] = None
+
+    def _free_slot(self) -> None:
+        """Give the request's slot back, once. A slot bounds the making of an answer, not its sending."""
+        slot, self._slot = self._slot, None
+        if slot is not None:
+            slot.release()
 
     # -------------------------------------------------------------------- responding
 
@@ -16502,6 +16550,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         the next hand-rolled branch from repeating it silently.
         """
         self.send_header("Connection", "close")
+        self._replied = True
         super().end_headers()
 
     def _send(
@@ -16538,8 +16587,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # is one flag HERE rather than a second set of headers in `do_HEAD`. `Content-Length`
         # is still the length this body WOULD have had, because it was written before the flag
         # was consulted.
+        # IN PIECES, BECAUSE `timeout` BOUNDS ONE WHOLE `sendall`: a large body written at once is cut
+        # on a slow link that is still taking it. A piece that does not move is still cut.
+        # THE SLOT IS FREED FIRST: the answer is whole, and a client that takes it slowly keeps no
+        # other request waiting for a turn.
+        self._free_slot()
         if not self._head:
-            self.wfile.write(body)
+            view = memoryview(body)
+            for at in range(0, len(view), SEND_PIECE_BYTES):
+                self.wfile.write(view[at : at + SEND_PIECE_BYTES])
 
     def _photo(self, box: int, index: int) -> None:
         """`GET /photo/<box>/<index>`, as a conditional request. See `do_photo`.
@@ -16624,7 +16680,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
     def _fail(self, status: HTTPStatus, code: str, message: str, data=None) -> None:
         """Every error says what happened and what to do next — DESIGN.md's copy rule
         reaches here, because step 7 shows these strings to a person. `data` is what a screen
-        can act on beside the sentence, when a refusal carries any (round 7)."""
+        can act on beside the sentence, when a refusal carries any.
+
+        A REPLY THAT HAS BEGUN GETS NOTHING MORE: the connection closes short of its length."""
+        if self._replied:
+            self.close_connection = True
+            return
         error = {"code": code, "message": message}
         if data is not None:
             error["data"] = data
@@ -16632,7 +16693,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------------ input
 
-    def _body(self) -> dict:
+    def _body_length(self) -> int:
+        """The length of the body this request announces, or the refusal for one that will not be read."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -16646,8 +16708,27 @@ class CaptureHandler(BaseHTTPRequestHandler):
             raise BadRequest(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body_too_large", "Request body is too large."
             )
+        return length
+
+    def _read_ahead(self) -> None:
+        """Read the body BEFORE a slot is taken, so an upload that is slow or has stopped holds none.
+
+        A length `_body_length` refuses is left unread: `_body` refuses it in the same words, on the
+        routes that read a body at all.
+        """
         try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            length = self._body_length()
+        except BadRequest:
+            return
+        began = time.perf_counter()
+        self._ahead = self.rfile.read(length)
+        self._ahead_seconds = time.perf_counter() - began
+
+    def _body(self) -> dict:
+        length = self._body_length()
+        raw = self.rfile.read(length) if self._ahead is None else self._ahead
+        try:
+            payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise BadRequest(
                 HTTPStatus.BAD_REQUEST, "body_invalid", "The request content could not be read."
@@ -16672,32 +16753,45 @@ class CaptureHandler(BaseHTTPRequestHandler):
         methods would be four places to remember; putting it here means a mutating route
         cannot be written that skips it.
         """
-        # THE SLOT IS TAKEN BEFORE THE REQUEST COUNTS AS IN FLIGHT, AND THE ORDER IS
-        # LOAD-BEARING. `_inflight` is what `drain()` waits on, and a request queued for a slot
+        # THE SLOT IS TAKEN AFTER THE HEAD AND THE BODY ARE READ, so a client that has sent only part
+        # of a request holds none. AND IT IS TAKEN BEFORE THE REQUEST COUNTS AS IN FLIGHT, AND THE ORDER
+        # IS LOAD-BEARING. `_inflight` is what `drain()` waits on, and a request queued for a slot
         # has not started and cannot finish — counting it would make the drain wait on work that
         # is not happening and then kill it, which is the failure this whole bound is about.
+        #
+        # THE SLOT IS FREED BEFORE THE REPLY'S BODY GOES OUT (`_send`), or else at the end of the
+        # request. The request stays in flight until its reply has ended.
+        #
         # THE LANE IS DECIDED BY THE PATH THE HANDLER PARSED, NEVER BY THE SORTER'S GUESS. The
         # sorter (`CaptureServer._sort`) only picks which pool runs this; a photo it sent to the
-        # slot pool (a slow client) still takes the photo gate here, so the bound holds either way.
-        photo = self.command == "GET" and photo_lane_path(self.path)
-        gate = _photo_slots if photo else _slots
+        # slot pool (a slow client) still takes a photo slot here, so the bound holds either way.
+        #
+        # A WRITE HAS SLOTS OF ITS OWN, so it never waits for a read and a writer parked on the store
+        # lock never holds a read's slot. A write is a method outside `SAFE_METHODS`, save a POST that
+        # only reads. It is not the same set as the owner's changes: see `WRITING_NOT_A_CHANGE_POSTS`.
+        #
+        # THE WAIT IS COUNTED FROM WHEN THE REQUEST REACHED THE POOL (`_IN_LINE`): its time in line for
+        # a worker, then for a slot, is one limit, and what it spends comes off the store lock's.
         began = time.monotonic()
+        queued = getattr(_IN_LINE, "seconds", 0.0)
+        waited = queued
         busy_before = _supervisor_busy()
-        got_slot = gate.acquire(timeout=files.LOCK_TIMEOUT_SECONDS)
-        slot_wait = time.monotonic() - began
+        photo = self.command == "GET" and photo_lane_path(self.path)
+        route = _route_of(self.path)
+        unsafe = self.command not in SAFE_METHODS
+        changes = unsafe and route not in NOT_A_CHANGE_POSTS
+        writes = changes or (unsafe and route in WRITING_NOT_A_CHANGE_POSTS)
+        if photo:
+            slots, pool, held = _photo_slots, "photo", f"{PHOTO_SLOTS} photo, file and status requests"
+        elif writes:
+            slots, pool, held = _write_slots, "write", f"{WRITE_SLOTS} changes"
+        else:
+            slots, pool, held = _slots, "read", f"{REQUEST_SLOTS} requests"
+        taken = refused = False
+        # An interim `100 Continue` ends headers too: what counts is the reply made from here on.
+        self._replied = False
+        self._ahead, self._ahead_seconds = None, 0.0
         files.lock_wait_reset()
-        if not got_slot:
-            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before, refused=True)
-            self._fail(
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "photo_busy" if photo else "server_busy",
-                f"The server is busy with {PHOTO_SLOTS if photo else REQUEST_SLOTS} "
-                f"{'photo, file and status ' if photo else ''}requests already, and this one "
-                f"waited {files.LOCK_TIMEOUT_SECONDS:.0f} seconds for a turn. Nothing was read or "
-                f"written. Try again in a moment.",
-            )
-            return
-        _inflight_enter()
         try:
             if not session_routes.names_this_mac(self.headers.get("Host"), allowed_origins()):
                 raise BadRequest(
@@ -16741,14 +16835,31 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     f"another address, add it to {ORIGINS_ENV} — comma or space separated — "
                     f"and restart nothing: it is read on every request.",
                 )
-            # MARKED BEFORE THE HANDLER AS WELL AS AFTER: a long write that starts once the owner
-            # has been idle for the window is itself a change, and a restart due mid-write drains it.
-            changes = (
-                self.command not in SAFE_METHODS
-                and (urlparse(self.path).path.rstrip("/") or "/") not in NOT_A_CHANGE_POSTS
-            )
+            # MARKED BEFORE THE BODY AND THE HANDLER AS WELL AS AFTER: a long write that starts once the
+            # owner has been idle for the window is itself a change, and a restart due mid-write drains it.
             if changes:
                 files.mark_activity()
+            if self.command not in SAFE_METHODS:
+                self._read_ahead()
+            asked = time.monotonic()
+            taken = slots.acquire(timeout=max(0.0, files.LOCK_TIMEOUT_SECONDS - queued))
+            waited = queued + (time.monotonic() - asked)
+            if not taken:
+                refused = True
+                self._fail(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    "photo_busy" if photo else "server_busy",
+                    f"The server is busy with {held} already, and this one "
+                    f"waited {files.LOCK_TIMEOUT_SECONDS:.0f} seconds for a turn. Nothing was read or "
+                    f"written. Try again in a moment.",
+                )
+                return
+            self._slot = slots
+            _inflight_enter()
+            files.lock_wait_reset(spent=waited)
+            # FROM BEFORE THE BODY WAS READ, so a slow upload shows as its own phase of a save.
+            if self.command == "POST" and _route_of(self.path) == "/capture":
+                _PHASES.marks = [("start", time.perf_counter() - self._ahead_seconds)]
             handler()
             # A REQUEST THAT CHANGES STATE IS THE OWNER'S LAST CHANGE; the supervisor holds an
             # auto-restart while it is fresh. HERE AND NOT IN THE STORE'S WRITE PATH, because the
@@ -16831,9 +16942,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 "Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.",
             )
         finally:
-            _inflight_leave()
-            gate.release()
-            self._note_slow(began, slot_wait, "photo" if photo else "slot", busy_before)
+            if taken:
+                _inflight_leave()
+                self._free_slot()
+            self._note_slow(began - queued, waited, pool, busy_before, refused)
             # The pool reuses this thread: a save's marks must not reach the next request's line.
             _PHASES.marks = None
 
@@ -16841,9 +16953,11 @@ class CaptureHandler(BaseHTTPRequestHandler):
         """ONE LINE TO THE SERVER LOG when a request outlasts `SLOW_REQUEST_SECONDS`, naming why.
 
         The owner sees stalls and the log said nothing. The line splits the total into the two
-        waits this server knows about, the slot (which pool) and the store lock, and says whether
-        the supervisor was rebuilding, syncing or restarting (`_supervisor_busy`). What is left of
-        the total is the work itself. Route only, no query string, no body: nothing about a card.
+        waits this server knows about, the slot and the store lock, and says whether the supervisor
+        was rebuilding, syncing or restarting (`_supervisor_busy`). `began` is when the request
+        reached the pool and `slot_wait` is all its time in line, for a worker and then for a slot.
+        What is left of the total is the upload, the work and the send. Route only, no query string, no
+        body: nothing about a card.
         `make status` prints the last few.
         """
         try:  # runs in `_dispatch`'s `finally`: a logging fault must never replace the answer
@@ -16854,7 +16968,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             route = urlparse(self.path).path[:80]
             files.log_note(
                 f"{SLOW_LINE_PREFIX} {self.command} {route} total={total:.2f}s "
-                f"slot_wait={slot_wait:.2f}s ({pool} pool) lock_wait={files.lock_wait_seconds():.2f}s "
+                f"slot_wait={slot_wait:.2f}s ({pool} slots) lock_wait={files.lock_wait_seconds():.2f}s "
                 f"supervisor_busy={busy}" + (" refused" if refused else "")
                 + (_phase_line() if route == "/capture" else "")
             )
@@ -17459,8 +17573,6 @@ class CaptureHandler(BaseHTTPRequestHandler):
         def run():
             path = urlparse(self.path).path.rstrip("/") or "/"
             if path == "/capture":
-                # FROM BEFORE THE BODY IS READ, so a slow upload shows as its own phase.
-                _PHASES.marks = [("start", time.perf_counter())]
                 status, body = do_capture(self._body())
                 return self._json(status, body)
             if path == "/boxes":
@@ -18089,9 +18201,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
 #      one request, and `BaseHTTPRequestHandler.timeout` is None — so the join would block
 #      forever on an idle browser tab sitting on the review queue.
 #
-# Counting at `_dispatch` is the version that terminates. It is entered after the request line
-# is parsed and before the body is read, so it counts a request being served and never an idle
-# connection waiting for the next one.
+# Counting at `_dispatch` is the version that terminates. It is entered once the request holds its
+# slot, after its head and body are read, and left when its reply has ended. So it counts a request
+# being served and never an idle connection, a stopped upload or a request waiting its turn.
 #
 # WHAT IT IS FOR: `scripts/serve.py` restarts this process whenever a watched Python file
 # changes, which is many times a day rather than once. `store/session.py:Store.write()` replaces
@@ -18110,30 +18222,39 @@ _inflight = 0
 # not for the store and not for the network — at 338% CPU, holding the port and answering
 # nothing. The contended resource was Python itself.
 #
-# So the cap is on requests EXECUTING, and it is deliberately not a thread pool. A pool bounds
-# thread count, which is the wrong number: a thread parked on `readline` between keep-alive
-# requests consumes no interpreter at all, and `CaptureHandler.timeout` already reaps those. A
-# pool would also have to answer what happens when idle connections hold every worker — N idle
-# browser tabs starving a pool of N — which is the hardest question in this file and is not one
-# this failure asks. A semaphore here composes with what exists instead: the timeout bounds idle
-# connections, this bounds active ones, and neither needs a new lifetime concept.
-#
-# WHAT IT DOES NOT DO, said plainly so section 11 does not have to be read to learn it: it does
-# not bound thread count. Under the same fleet the threads are still created — they park on this
-# semaphore, releasing the GIL while they wait, so the server goes on answering. If thread count
-# ever becomes the cost that bites, that is memory rather than CPU and only a real pool fixes it.
+# So the cap is on answers BEING MADE: a slot is freed before its reply's body goes out. It is a
+# semaphore and not the size of a pool: a thread that waits for a slot, or on its client, consumes
+# no interpreter at all. The pool (`POOL_WORKERS`) bounds the thread count, and so the slow clients,
+# which is the memory half.
 #
 # THE WAIT IS THE STORE LOCK'S, NEVER A NEW CONSTANT. `files.LOCK_TIMEOUT_SECONDS` is what every
 # other wait in this process is derived from, including `serve.py`'s drain grace, which is that
-# plus ten — so a request queued for a slot either gets one and completes or refuses INSIDE the
-# drain window, which is exactly the guarantee the drain needs and did not have.
+# plus ten. It is counted from when the request reached the pool, and the store lock waits that much
+# less, so a request gets a slot and completes or refuses INSIDE the drain window.
 REQUEST_SLOTS = 4
 _slots = threading.BoundedSemaphore(REQUEST_SLOTS)
 
+# THE WRITES' OWN BOUND (DEBT11): every POST, PUT and DELETE, save a POST that only reads
+# (`NOT_A_CHANGE_POSTS` less `WRITING_NOT_A_CHANGE_POSTS`). A press does not queue behind reads, and
+# writers parked on the store lock hold no read's slot.
+WRITE_SLOTS = 4
+_write_slots = threading.BoundedSemaphore(WRITE_SLOTS)
+
+# THE WORKERS BEHIND BOTH BOUNDS, far more than the two together: a request that waits for its slot,
+# or on its client to send or to take, holds a worker and no slot. A browser opens six connections
+# to a host.
+POOL_WORKERS = 32
+
+# How much of a reply one `sendall` is given (`CaptureHandler._send`).
+SEND_PIECE_BYTES = 64 * 1024
+
+# How long this pooled thread's request was in line for a worker (`CaptureServer._serve_one`).
+_IN_LINE = threading.local()
+
 # THE PHOTO LANE (owner's ruling, 2026-09-28, reopening DEBT11 for these GETs only). Photograph and
 # built-app GETs touch no store and no lock (`do_photo` is a lock-free WAL read), so they get a
-# bound of their own instead of queueing behind writers that hold a slot up to
-# `LOCK_TIMEOUT_SECONDS`. Its own pool, its own semaphore, its own refusal (`photo_busy`).
+# bound of their own instead of queueing behind requests that keep a slot. Its own pool, its own
+# semaphore, its own refusal (`photo_busy`).
 # The value and the measurement are DEBT11's.
 PHOTO_SLOTS = 4
 _photo_slots = threading.BoundedSemaphore(PHOTO_SLOTS)
@@ -18141,13 +18262,12 @@ _photo_slots = threading.BoundedSemaphore(PHOTO_SLOTS)
 # and an indexed key lookup on a read-only connection, no lock and no probe. A prefix, so the sorter's
 # 64-byte peek sees it whole. The keyless GET and the PUT are NOT here: they probe the watcher's lock.
 PHOTO_LANE_PREFIXES = ("/photo/", "/assets/", "/pipeline/match/sweep?keys=")
-# THE SAME LANE CARRIES THE LOCK-FREE READS THE APP POLLS (DEBT11). Four writers parked on
-# the store lock hold all four slots for up to `LOCK_TIMEOUT_SECONDS`, and `/status` is what the
-# app asks "is the server alive" with. Each route below was probed on a scratch store with the
-# lock held and answers without it. NOT HERE ON PURPOSE: the heavy lock-free reads (`/orders`,
-# `/inventory`, `/boxes`, `/pipeline/*` except `/pipeline/match`, which is a stat, one cached
-# hash verdict and a count query, polled every few seconds). They are GIL-bound, and sharing the photo bound with
-# them would give back the photo starvation this lane exists to remove. That is DEBT11's open gap.
+# THE SAME LANE CARRIES THE LOCK-FREE READS THE APP POLLS (DEBT11), so they do not wait behind the
+# heavy reads; `/status` is what the app asks "is the server alive" with. Each route below was probed
+# on a scratch store with the lock held and answers without it. NOT HERE ON PURPOSE: the heavy
+# lock-free reads (`/orders`, `/inventory`, `/boxes`, `/pipeline/*` except `/pipeline/match`, which
+# is a stat, one cached hash verdict and a count query, polled every few seconds). They are GIL-bound,
+# and sharing the photo bound with them would give back the photo starvation this lane exists to remove.
 PHOTO_LANE_EXACT = ("/status", "/queues", "/capture/sitting", "/games", "/pipeline/match")
 # How many bytes the sorter peeks: enough for the request line of every route above.
 _SORT_PEEK_BYTES = 64
@@ -18174,6 +18294,15 @@ def _supervisor_busy() -> str:
         return ""
 
 
+def _route_of(target: str) -> str:
+    """The path a request line names, as the routes compare it: query and trailing slash dropped.
+    Empty for a target that is not a URL (`//[`), which `_dispatch` reads before its `try`."""
+    try:
+        return urlparse(target).path.rstrip("/") or "/"
+    except ValueError:
+        return ""
+
+
 def photo_lane_path(target: str) -> bool:
     """One predicate for both sides: the sorter's peek and `_dispatch`'s gate.
 
@@ -18181,21 +18310,19 @@ def photo_lane_path(target: str) -> bool:
     """
     if target.startswith(PHOTO_LANE_PREFIXES):
         return True
-    try:
-        return (urlparse(target).path.rstrip("/") or "/") in PHOTO_LANE_EXACT
-    except ValueError:  # `//[` is not a URL. `_dispatch` runs this before its `try`, so it must not raise.
-        return False
+    return _route_of(target) in PHOTO_LANE_EXACT
 
 
 def _sorted_to_photo_lane(peeked: bytes) -> bool:
     """The sorter's side of `photo_lane_path`, over the first bytes of the request line.
 
-    An exact route needs the whole target, so it counts only once the space after it has arrived;
-    a prefix route needs no more than its prefix. A short read routes to the slot pool, and
-    `_dispatch` still gates by the parsed path, so a wrong sort costs a lane and never the bound.
+    Only a request line that has arrived whole, or fills the peek, goes to the photo pool: that pool
+    is no wider than its bound, so part of a line must not hold one of its workers. An exact route also
+    needs the space after its target. Everything else goes to the slot pool, and `_dispatch` still
+    bounds it by the parsed path, so a wrong sort costs a lane and never the bound.
     """
     parts = peeked.split(b" ", 2)
-    if len(parts) < 2 or parts[0] != b"GET":
+    if len(parts) < 2 or parts[0] != b"GET" or (b"\n" not in peeked and len(peeked) < _SORT_PEEK_BYTES):
         return False
     target = parts[1].decode("latin-1")
     return target.startswith(PHOTO_LANE_PREFIXES) or (len(parts) == 3 and photo_lane_path(target))
@@ -18207,7 +18334,8 @@ def photo_slots_in_use() -> int:
 
 
 def slots_in_use() -> int:
-    """For the harness: how many requests hold a slot right now. Never more than `REQUEST_SLOTS`."""
+    """For the harness: how many reads hold a slot right now. Never more than `REQUEST_SLOTS`.
+    A read whose reply's body is going out holds none."""
     return REQUEST_SLOTS - _slots._value  # noqa: SLF001 — the counter has no public reader
 
 
@@ -18292,23 +18420,14 @@ class CaptureServer(ThreadingHTTPServer):
     # ------------------------------------------------------------------ the worker pool
     #
     # ONE WORKER PER REQUEST, NOT PER CONNECTION, AND `Connection: close` IS WHAT MAKES THAT TRUE.
-    # `ThreadingMixIn.process_request` spawns a thread per CONNECTION and bounds nothing, which is
-    # the half `REQUEST_SLOTS` deliberately does not fix — a parked thread costs memory rather than
-    # the interpreter. A fixed pool bounds the count. But a pool over keep-alive is the trap this
-    # file already wrote down: a worker holding an idle connection serves nobody, so N idle browser
-    # tabs starve a pool of N completely. Closing after every response is the answer, and it is why
-    # a pool is safe here and would not have been before.
+    # `ThreadingMixIn.process_request` spawns a thread per CONNECTION and bounds nothing. A fixed pool
+    # bounds the count. But a pool over keep-alive is the trap this file already wrote down: a worker
+    # holding an idle connection serves nobody, so N idle browser tabs starve a pool of N completely.
+    # Closing after every response is the answer, and it is why a pool is safe here.
     #
-    # MEASURED ON THE OWNER'S STORE, 150 concurrent connections, against the semaphore alone:
-    # 45.5 requests/sec against 45.6, probe p50 3.94s against 3.84s — identical within noise — and
-    # PEAK THREADS 5 AGAINST 153. The bound on threads is what this buys, and it costs nothing
-    # measurable.
-    #
-    # THE SEMAPHORE STAYS, AND IT IS NOT A SECOND MECHANISM FOR ONE JOB. With one request per
-    # worker the pool size is also the bound on concurrent execution, so `REQUEST_SLOTS` never
-    # blocks today. It is the INVARIANT rather than the implementation: `protocol_version` is one
-    # edit from restoring keep-alive, and on that day the pool bounds threads and the semaphore is
-    # the only thing still bounding execution. T7 asserts the invariant, not the transport.
+    # THE SEMAPHORES STAY, AND THEY ARE NOT THE POOL'S JOB TWICE. The slot pool is `POOL_WORKERS`
+    # wide so that a wait or a send costs a worker and no slot; `REQUEST_SLOTS` and `WRITE_SLOTS`
+    # bound what executes. T7 asserts the bounds, not the transport.
     _pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
     _photo_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
     _sorter: Optional[threading.Thread] = None
@@ -18319,16 +18438,15 @@ class CaptureServer(ThreadingHTTPServer):
     # watches them all with `selectors` (no thread per connection, so DEBT11's thread bound holds),
     # and when a connection has bytes it PEEKS them (`MSG_PEEK`, nothing consumed) and routes it to
     # the photo pool or the slot pool. WORST CASE OF A SLOW OR SILENT CLIENT: one open file
-    # descriptor for `SORT_SECONDS` (1s), then it goes to the slot pool exactly as it did before
-    # this lane existed. It stalls nobody: not accept, not the sorter, not another connection. A
-    # client that drips the request line a byte at a time is routed on its first byte and, if that
-    # is not a photo prefix, lands in the slot pool, where `_dispatch` still gates by the parsed
-    # path — so a wrong guess costs a lane, never the bound.
+    # descriptor for `SORT_SECONDS` (1s), then it goes to the slot pool. It holds one of that pool's
+    # `POOL_WORKERS` and no slot, so fewer such clients than the pool is wide stall nobody. A client
+    # that drips the request line a byte at a time is routed on its first byte, lands in the slot pool,
+    # and `_dispatch` still bounds it by the parsed path — so a wrong guess costs a lane, never the bound.
     def _start_pools(self) -> None:
         # `is None` because a harness leg hands an instance a wider pool BEFORE the first request.
         if self._pool is None:
             self._pool = concurrent.futures.ThreadPoolExecutor(
-                max_workers=REQUEST_SLOTS, thread_name_prefix="capture"
+                max_workers=POOL_WORKERS, thread_name_prefix="capture"
             )
         if self._photo_pool is None:
             self._photo_pool = concurrent.futures.ThreadPoolExecutor(
@@ -18370,13 +18488,16 @@ class CaptureServer(ThreadingHTTPServer):
 
     def _route(self, request, client_address, peeked: bytes) -> None:
         """Pick a pool. Never raises: a connection that cannot be routed is closed, not lost."""
+        # THE START OF THE TIME IN LINE, and not the accept: a browser's spare connection is silent
+        # for seconds before it sends anything, and the sorter holds it meanwhile.
+        arrived = time.monotonic()
         try:
             pool = self._photo_pool if _sorted_to_photo_lane(peeked) else self._pool
-            pool.submit(self._serve_one, request, client_address)
+            pool.submit(self._serve_one, request, client_address, arrived)
         except Exception:  # noqa: BLE001 — one bad connection must not end the sorter
             traceback.print_exc()
             try:
-                self._pool.submit(self._serve_one, request, client_address)
+                self._pool.submit(self._serve_one, request, client_address, arrived)
             except Exception:  # noqa: BLE001 — pool shut down: close it
                 self.shutdown_request(request)
 
@@ -18441,8 +18562,9 @@ class CaptureServer(ThreadingHTTPServer):
             with contextlib.suppress(Exception):
                 self._wake_r.close()
 
-    def _serve_one(self, request, client_address) -> None:
+    def _serve_one(self, request, client_address, arrived: float) -> None:
         """`ThreadingMixIn.process_request_thread`'s body, run on a pooled worker instead."""
+        _IN_LINE.seconds = time.monotonic() - arrived
         try:
             self.finish_request(request, client_address)
         except Exception:  # noqa: BLE001 — matches ThreadingMixIn's own contract
