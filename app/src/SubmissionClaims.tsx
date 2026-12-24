@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, getSubmissions, releaseSubmission, type Failure, refusalToast } from './server'
+import {
+  describeFailure,
+  getSubmissions,
+  gotNoAnswer,
+  noAnswerToast,
+  refusalToast,
+  releaseSubmission,
+  unconfirmedWrite,
+  type Failure,
+} from './server'
 import type { SubmissionClaim } from './types'
 import { usePoll } from './usePoll'
-import { Button, Notice, Pill } from './kit'
+import { Button, ConfirmSheet, Notice, Pill } from './kit'
 import { toast } from './kit/toast'
 import { clockTime } from './dates'
 import './SubmissionClaims.css'
@@ -23,6 +32,9 @@ import './SubmissionClaims.css'
  * and the release button does not exist until it has answered — so the receipt, the run, the
  * card count and whether the holder is still alive are all on screen before anything can be
  * pressed.
+ *
+ * THE PRESS ASKS FIRST. A release cannot be undone, and the next send may buy the same cards
+ * again, so a `ConfirmSheet` says which of the two it is before anything is written.
  *
  * A LIVE HOLDER IS NOT OFFERED A RELEASE. Releasing a claim whose run is still submitting
  * re-opens those cards to a second press, and that press is the double invoice the claim
@@ -67,6 +79,8 @@ export function SubmissionClaims() {
   const [claims, setClaims] = useState<readonly SubmissionClaim[] | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [releasing, setReleasing] = useState<string | null>(null)
+  /** The claim the release question is about. It stays set while the closed question leaves. */
+  const [asking, setAsking] = useState<{ readonly claim: SubmissionClaim; readonly open: boolean } | null>(null)
   /** Receipts this session has released, whose ROW IS STILL DRAWN (D313).
    *
    *  A PRESS CHANGES WHAT IS ON THE SCREEN AND NEVER WHERE THE REST OF IT IS. Adopting the
@@ -132,6 +146,8 @@ export function SubmissionClaims() {
        than a correctness fix; the set is pruned because an ever-growing one in a panel that
        lives as long as the screen does is how a leak starts. */
     if (claims === null) return
+    /* A question about a claim that has gone would open again under the next one. */
+    setAsking((held) => (held !== null && claims.some((claim) => claim.receipt === held.claim.receipt) ? held : null))
     setReleased((held) => {
       if (held.size === 0) return held
       const live = new Set(claims.map((claim) => claim.receipt))
@@ -167,9 +183,15 @@ export function SubmissionClaims() {
               },
         )
       } catch (err) {
-        toast({ ...refusalToast(err, 'That claim was not released') })
-        // A refused release leaves the list as it was, so re-read rather than guess: the most
-        // likely cause is a stale screen, and the list is what says so.
+        /* A release with no answer may have landed. A second one releases nothing twice. */
+        toast(
+          gotNoAnswer(err)
+            ? noAnswerToast(err, () =>
+                unconfirmedWrite('release', `${claim.run ?? claim.receipt}. If its Release button is still there, press it again.`),
+              )
+            : refusalToast(err, 'That claim was not released'),
+        )
+        // Re-read rather than guess: the list is what says whether the claim still stands.
         await read()
       } finally {
         setReleasing(null)
@@ -201,6 +223,8 @@ export function SubmissionClaims() {
   const unboughtCards = unbought.reduce((sum, claim) => sum + claim.cards, 0)
   const boughtCards = staleCards - unboughtCards
   const mixed = unboughtCards > 0 && boughtCards > 0
+
+  const closeQuestion = () => setAsking((held) => (held === null ? null : { ...held, open: false }))
 
   return (
     <section className="claims bn-panel" aria-labelledby="claims-heading">
@@ -270,7 +294,7 @@ export function SubmissionClaims() {
                     variant="danger"
                     icon="unlock"
                     words="irreversible"
-                    onClick={() => void release(claim)}
+                    onClick={() => setAsking({ claim, open: true })}
                     disabled={releasing !== null}
                     busy={releasing === claim.receipt}
                   >
@@ -287,6 +311,26 @@ export function SubmissionClaims() {
             so it is the one string that joins this panel to the sentence an operator met. */}
         Receipts: {claims.map((claim) => claim.receipt).join(', ')}
       </p>
+      <ConfirmSheet
+        open={asking?.open === true}
+        onClose={closeQuestion}
+        onConfirm={() => {
+          if (asking === null || !asking.open) return
+          closeQuestion()
+          void release(asking.claim)
+        }}
+        title={asking === null ? '' : `Release ${cardCount(asking.claim.cards)}?`}
+        confirmLabel={asking === null ? '' : `Release ${cardCount(asking.claim.cards)}`}
+      >
+        {asking === null ? null : (
+          <p>
+            {/* The server says when nothing was bought. Without that word a bill may exist. */}
+            {asking.claim.nothing_bought === true
+              ? freeSentence(asking.claim.cards, false)
+              : billSentence(asking.claim.cards, false)}
+          </p>
+        )}
+      </ConfirmSheet>
     </section>
   )
 }
