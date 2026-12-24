@@ -1384,7 +1384,7 @@ test('the estimate and the card count are on screen before the confirm is', asyn
 
 /* THE PRESS BUYS THE CARDS THE QUOTE NAMED. A selection by box or state is re-read when the run starts, so a card
  * photographed after the quote would be bought with no figure for it. The Start sends the quote's own `keys`. */
-test('the confirm sends confirm:true and exactly the cards the quote named', async ({ page }) => {
+test('the confirm sends exactly the cards the quote named, and the start message counts the cards to send', async ({ page }) => {
   const wire = await open(page)
   await atReading(page)
   await checkCost(page)
@@ -1392,6 +1392,15 @@ test('the confirm sends confirm:true and exactly the cards the quote named', asy
   /* The cost stage is left behind by the press, and what replaces it is the receipt. */
   await expect(page.locator('.run-quote')).toHaveCount(0)
   await expect(page.locator('.runs-receipt')).toBeVisible()
+
+  /* THE PRICE IS FOR THE CARDS TO SEND. The quote counted 36 of 40 cards, and the server took all 40: the toast and
+   * the receipt put the money beside 36. Short waits, because the toast leaves by itself. */
+  const brief = { timeout: 2000 }
+  const toastBody = page.locator('.bn-toast', { hasText: 'started' })
+  const line = page.locator('.runs-receipt-line')
+  await expect.soft(toastBody, 'the toast counts the cards to send').toContainText('(36 cards)', brief)
+  await expect.soft(line, 'the receipt counts the cards to send').toContainText('36 cards sent to be read', brief)
+  await expect.soft(line, 'an exact count is not called a ceiling').not.toContainText(/at most/i, brief)
 
   const spend = wire.find((row) => row.path === '/pipeline/identify')
   expect(spend).toBeTruthy()
@@ -1432,6 +1441,9 @@ test('the estimate is spent by the confirm, and the start message gives the serv
   await expect.soft(toastBody).not.toContainText(/\b36 cards\b/, brief)
   await expect.soft(line, 'the receipt gives the server’s count').toContainText(/\b34 cards\b/, brief)
   await expect.soft(line).not.toContainText(/\b36 cards\b/, brief)
+  /* The quote held answered cards and the server took fewer than it, so 34 is only a ceiling. */
+  await expect.soft(toastBody, 'the toast calls the count a ceiling').toContainText('(at most 34 cards)', brief)
+  await expect.soft(line, 'the receipt calls the count a ceiling').toContainText('At most 34 cards sent to be read', brief)
 
   /* The quote is cleared on success rather than left standing. Without this, pressing the
      confirm twice would start two runs on one estimate — and the second would be a second
