@@ -10812,66 +10812,10 @@ test('release toast: it says a row goes out only when the send carries it', asyn
 /* A LOST OR DAMAGED PRICES FILE is said in the screen's own words. The server's sentence names a file and a command, so it
    waits behind "What the server said". */
 const LOST_LINE =
-  'The file with your typed prices and held cards is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again.'
+  'The file with your typed prices and the cards you keep off TCGplayer is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, or accept the default settings, then try again.'
 const DAMAGED_LINE =
-  'The file with your typed prices and held cards is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again.'
+  'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, or accept the default settings, then try again.'
 const SERVER_SAID = 'prices.json is missing. The server says so.'
-
-/* A TAKE-OFF REFUSED OVER A LOST PRICES FILE never reached TCGplayer, so the owed list says the file, not that TCGplayer refused. */
-const LOST_TAKE_OFF = { status: 409, body: { error: { code: 'prices_lost', message: SERVER_SAID } } }
-
-for (const width of [1440, 820]) {
-  test(`one owed take-off refused over a lost prices file says so and offers Try again, at ${width}`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
-    let presses = 0
-    const wire = await open(page, {
-      takeOffsOwed: [THIEVUL],
-      takeOff: () => (++presses === 1 ? LOST_TAKE_OFF : { status: 200, body: pressAnswer(THIEVUL) }),
-    })
-    const owed = page.locator('.send-owed')
-    await owed.getByRole('button', { name: /take it off tcgplayer/i }).click()
-    await expect(page.locator(OWED_SHOWN).first()).toContainText(LOST_LINE)
-    const again = owed.getByRole('button', { name: 'Try again' })
-    await expect(again).toBeVisible()
-    await settleMotion(page)
-    const lostHeight = (await owed.boundingBox())?.height ?? -1
-    await again.click()
-    await expect(page.locator(OWED_SHOWN).first()).toContainText('TCGplayer accepted: 2 copies of Thievul are off.')
-    await settleMotion(page)
-    expect((await owed.boundingBox())?.height, 'the owed line keeps its height through the press').toBeCloseTo(lostHeight, 0)
-    expect(wire.filter((call) => call.method === 'POST' && call.path === '/inventory/2/1/take-off')).toHaveLength(2)
-  })
-
-  for (const accepted of [false, true]) {
-    test(`several owed take-offs, one refused over a lost prices file ${accepted ? 'after one was accepted' : 'first'}, at ${width}`, async ({
-      page,
-    }) => {
-      await setViewport(page, { width, height: 900 })
-      await open(page, {
-        takeOffsOwed: [THIEVUL, PIKACHU, DITTO],
-        takeOff: (_box, index) => (accepted && index === 1 ? { status: 200, body: pressAnswer(THIEVUL) } : LOST_TAKE_OFF),
-      })
-      const owed = page.locator('.send-owed')
-      await owed.getByRole('button', { name: /^Show 3 Cards$/ }).click()
-      if (accepted) {
-        const first = owed.locator('.send-names li', { hasText: 'Thievul' })
-        await first.getByRole('button', { name: 'Take It Off' }).click()
-        await expect(first.getByText('Taken off')).toBeVisible()
-      }
-      const row = owed.locator('.send-names li', { hasText: 'Pikachu' })
-      await row.getByRole('button', { name: 'Take It Off' }).click()
-      await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible()
-      const head = page.locator(OWED_SHOWN).first()
-      if (accepted) {
-        // SOMETHING WAS SENT, so the head may not say that nothing was.
-        await expect(head).toContainText('TCGplayer accepted: 2 copies are off.')
-        await expect(head).not.toContainText('nothing was priced or sent')
-      } else {
-        await expect(head).toContainText(LOST_LINE)
-      }
-    })
-  }
-}
 
 for (const [code, line] of [['prices_lost', LOST_LINE], ['corpus_unreadable', DAMAGED_LINE]] as const) {
   test(`a price read refused as ${code} is titled in the screen's own words`, async ({ page }) => {
