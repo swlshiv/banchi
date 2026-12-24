@@ -3285,6 +3285,28 @@ export function CaptureScreen() {
     },
     { repeats: true, inFields: true },
   )
+  /* THE CONTROL THE PERSON MOVED THE FOCUS TO, with Tab or an arrow. A focus the screen set, or a click, is not
+     one. Where the focus was is read on the way down, and compared once the key is up. */
+  const focusFromRef = useRef<Element | null>(null)
+  const keyReachedRef = useRef<Element | null>(null)
+  const movesFocus = (key: string) => key === 'Tab' || key.startsWith('Arrow')
+  useScreenKeys(
+    (event) => {
+      if (movesFocus(event.key)) focusFromRef.current = document.activeElement
+    },
+    { capture: true, inFields: true, underLayers: true, withModifiers: true },
+  )
+  useEffect(() => {
+    const reached = (event: KeyboardEvent) => {
+      const from = focusFromRef.current
+      if (!movesFocus(event.key) || from === null) return
+      focusFromRef.current = null
+      if (document.activeElement !== from) keyReachedRef.current = document.activeElement
+    }
+    window.addEventListener('keyup', reached, true)
+    return () => window.removeEventListener('keyup', reached, true)
+  }, [])
+
   useScreenKeys(
     (event) => {
       /* THE MOTION PAUSE KEY (owner, 2026-09-24, verbatim): "i'd love it if when i'm on
@@ -3299,13 +3321,12 @@ export function CaptureScreen() {
        * on a resume is exactly what happens here too. `event.repeat` is guarded so a
        * finger left on the bar cannot machine-gun the toggle. */
       if (event.key === ' ') {
-        /* A button the keyboard is on takes its own Space: one reached by keys, or one a stop put the keyboard
-           on. A button clicked by mouse does not, so Space stays the pause key after a click. */
-        const onButton =
-          event.target instanceof Element &&
-          event.target.matches('button:focus-visible, button.capture-reload, button.capture-resume')
-        if (onButton || event.repeat) return
+        /* Space presses a button the person moved to, and Reload Page, where nothing else can be done. */
+        const control = event.target instanceof Element ? event.target.closest('button, summary') : null
+        if (control !== null && (control === keyReachedRef.current || control.matches('.capture-reload'))) return
         event.preventDefault()
+        // A stop that rose under a pause press is not answered unread, and stays up.
+        if (event.repeat || control?.closest('.capture-halt') != null) return
         switchTrigger(triggerMode === 'motion' ? 'manual' : 'motion')
         return
       }

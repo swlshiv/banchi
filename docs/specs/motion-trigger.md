@@ -160,7 +160,9 @@ button and not a letter. The operator presses it after clearing the stand, with 
 
 The `C` key is disarmed in motion mode, so one trigger sits behind the seam at a time. The capture
 button stays live in both modes. A manual fire past a hesitant machine is an override and not a mode.
-`Space` pauses and resumes the machine, save on a button the keyboard is on, which it presses. Undo never automates.
+`Space` pauses and resumes the machine. On a button the person reached with `Tab` or an arrow, and on
+`Reload Page`, it presses the button instead. On any other button of a stop banner it does nothing. Undo never
+automates.
 
 **The replay guard outranks the machine.** While a halted photograph's id is held (`captureIdRef`),
 the next capture goes out under that id. On a replay, the server ignores the image. A machine fire in that window would send the next card's frame under the halted card's id. The card would then pass the lens recorded in name only. Machine fires are swallowed as `held` until the id clears. The halt banner
