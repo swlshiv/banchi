@@ -8269,6 +8269,13 @@ def _game_lookup(card) -> Tuple[str, dict]:
     return catalog_game, games.get(catalog_game)
 
 
+#: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
+SKU_UNKNOWN_SENTENCE = (
+    "That listing is in no export on this Mac. Nothing was written. Open Past Runs, pick a run of this game, "
+    "press Fetch from TCGplayer, then try again."
+)
+
+
 def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
     """The `skus` table's own row for `sku`, or the refusal identity-follows-sku.md §3.2's
     review round names for a SKU the table does not (yet) hold.
@@ -8290,7 +8297,7 @@ def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.Sk
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            f"{sku} is not in the SKU list yet. Fetch this game's export or the live export, then try again.",
+            SKU_UNKNOWN_SENTENCE,
         )
     return row
 
@@ -8441,7 +8448,7 @@ def _bind_identity(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            f"{sku} is not in the SKU list yet. Fetch this game's export or the live export, then try again.",
+            SKU_UNKNOWN_SENTENCE,
         ) from exc
     except master.GameMismatch as exc:
         raise BadRequest(HTTPStatus.CONFLICT, "game_mismatch", str(exc)) from exc
@@ -8518,6 +8525,13 @@ def do_review_catalog(box: int, index: int, query: str) -> dict:
             "truncated": False,
         }
     matches = _catalog_matches(catalog, game, term, card)
+    if not matches and not query.strip():
+        # A read can write a name the export writes otherwise ("Volibear, Freijord"), and a panel nobody typed
+        # into must not open empty. The first word is searched in its place, and `query` says so.
+        first = (term.split() or [""])[0].strip(",.;:")
+        wider = _catalog_matches(catalog, game, first, card) if first else []
+        if wider:
+            term, matches = first, wider
     return {
         "box": box,
         "index": index,

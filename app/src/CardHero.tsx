@@ -592,7 +592,8 @@ export function CardHeroHead({
 }) {
   const name = nameOf(card)
   const number = numberCell(card)
-  const heroParts = [number === 'none' ? null : number, card.set_hint, game].filter(
+  /* The catalog's set first: a correction moves it and never the set hint typed at the shutter. */
+  const heroParts = [number === 'none' ? null : number, card.set_name || card.set_hint, game].filter(
     (part): part is string => typeof part === 'string' && part !== '',
   )
   return (
