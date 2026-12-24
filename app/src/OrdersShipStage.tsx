@@ -623,9 +623,9 @@ export function ShipStage({
     lost === null ? null : `${LOST_SAYS[lost].why}${going > 0 ? ' Read it again to download.' : ''}`
 
   /* CANCELED AFTER A DOWNLOAD. A file saved here still holds the parcel, and may already be in
-     Pirate Ship, so a newer download does not end the warning. The sentence names that earlier
-     file, so it stays true once a newer one is saved, and it speaks of a new download only where
-     there is a press for it. */
+     Pirate Ship, so a newer download does not end the warning. More than one saved file may hold
+     the order, so the sentence names no single file. It speaks of a new download only where there
+     is a press for it. */
   const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
   const canceledSince = batch.rows.filter(inSavedFile).length
   /* The card holds this room from the first read, so neither a download nor a later cancel
@@ -636,7 +636,7 @@ export function ShipStage({
         {canceledSince === 0 ? null : (
           <span className="shipping-file-meta shipping-note-warn" role="status">
             <Icon name="alert" size={13} />
-            {`${count(canceledSince, 'canceled order')} ${canceledSince === 1 ? 'is' : 'are'} in an earlier file. Do not import that file. If you did, remove ${canceledSince === 1 ? 'the order' : 'the orders'} in Pirate Ship.${lost === null && going > 0 ? ` A new download leaves ${canceledSince === 1 ? 'it' : 'them'} out.` : ''}`}
+            {`${count(canceledSince, 'canceled order')} ${canceledSince === 1 ? 'is in a file' : 'are in files'} you saved. Do not import any file saved before the cancel. If you did, remove ${canceledSince === 1 ? 'the order' : 'the orders'} in Pirate Ship.${lost === null && going > 0 ? ` A new download leaves ${canceledSince === 1 ? 'it' : 'them'} out.` : ''}`}
           </span>
         )}
       </div>

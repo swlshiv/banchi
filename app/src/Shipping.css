@@ -394,13 +394,16 @@
 /* A foot's room is held before its sentence arrives, in lines of the sentence's own type: four
    for a refused replacement. An order canceled after a download holds what the longest form of its
    sentence takes in the card's own width, asked of the foot because a phone and two cards abreast
-   are both narrow: two lines, or three. */
+   are both narrow: two lines, three or four. */
 .shipping-card-foot { font-size: var(--bn-fs-sm); line-height: 1.45; }
 .shipping-refusal { min-block-size: 4lh; }
 .shipping-since { container-type: inline-size; container-name: shipping-since; }
 .shipping-since-room { min-block-size: 2lh; }
-@container shipping-since (max-width: 439px) {
+@container shipping-since (max-width: 539px) {
   .shipping-since-room { min-block-size: 3lh; }
+}
+@container shipping-since (max-width: 379px) {
+  .shipping-since-room { min-block-size: 4lh; }
 }
 
 /* Download is off on a device that is not the Mac: the reason is the line directly under the button. */
