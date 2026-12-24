@@ -1835,7 +1835,7 @@ export function Pricing() {
          so the row takes the suggestion on that tick. An untick keeps the box, so a second press sends the same price. */
       if (own === '') {
         const pressed = typeof one.ticked === 'boolean' || listedTicks[row.sku] !== undefined
-        return pressed && tickableWith(row, standing) ? one : null
+        return tickableWith(row, standing) ? one : null
       }
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
