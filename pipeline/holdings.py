@@ -65,6 +65,7 @@ from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from pipeline import tcgcsv
+from store import clock
 from store.master import TERMINAL_STATES, Inventory
 from store.orders import Ledger
 from store.pricearchive import Point, PriceArchive, RANGE_WIDTH_DAYS
@@ -87,6 +88,9 @@ def on_hand_quantities(inventory: Inventory) -> Dict[str, int]:
 
 #: THE SHARE OF HELD SKUS THAT GLINT. The owner's ruling: the top tenth by market price.
 TOP_SHARE = Decimal("0.10")
+
+#: The days each range's own label names. A drawn series holds no reading older than this.
+RANGE_SPAN_DAYS = {"month": 31, "quarter": 92, "semiannual": 183, "annual": 366}
 
 
 def held_market_cutoff(inventory: Inventory, readings: Mapping[str, object]) -> Optional[Decimal]:
@@ -344,6 +348,17 @@ def _bucket_width_from_series(series: SkuSeries) -> int:
 
 
 @dataclass(frozen=True)
+class Headline:
+    """The whole held shelf, each SKU at the newest price any range holds for it. It does not
+    move with the range asked for, and a night that read few SKUs does not shrink it. `oldest` is
+    the date of the oldest price used, or `None` when no held SKU has a price."""
+
+    value: str
+    priced_names: int
+    oldest: Optional[str]
+
+
+@dataclass(frozen=True)
 class HoldingsReport:
     range: str
     width_days: int
@@ -361,6 +376,7 @@ class HoldingsReport:
     unmarked_count: int
     sealed_excluded_count: int
     on_hand_count: int
+    headline: Headline
 
 
 def build_holdings_report(
@@ -370,8 +386,9 @@ def build_holdings_report(
     range_: str,
     now: str,
 ) -> HoldingsReport:
-    """The whole answer for one range: every on-hand SKU's own valued series, the portfolio
-    total that follows from them, and the two named, countable gaps — a name the archive has
+    """The whole answer for one range: every on-hand SKU's own valued series cut to the span the
+    range's label names (`RANGE_SPAN_DAYS`, back from `now`), the portfolio total that follows
+    from them, the headline over every range and date (`Headline`), and the two named, countable gaps — a name the archive has
     never priced in ANY range, and a name sealed product hides from the `cards` table
     entirely. Raises `ValueError` for a range D219's own table does not key on; the caller is
     expected to validate against `store.pricearchive.RANGE_WIDTH_DAYS` before this, the same
@@ -381,14 +398,22 @@ def build_holdings_report(
     width_days = RANGE_WIDTH_DAYS[range_]
     quantities = on_hand_quantities(inventory)
     names = on_hand_names(inventory)
+    cutoff = (clock.day_of(now) - timedelta(days=RANGE_SPAN_DAYS[range_])).isoformat()
 
     series: List[SkuSeries] = []
     ever_priced_any_range = 0
     earliest: Optional[str] = None
+    shelf = Decimal("0")
+    used: List[str] = []
     for sku, quantity in quantities.items():
-        priced_any, buckets = archive.summary_for_sku(sku, range_)
+        priced_any, buckets, newest = archive.holding_of(sku, range_)
         if priced_any:
             ever_priced_any_range += 1
+        market = None if newest is None else _money(newest.market)
+        if market is not None:
+            shelf += market * quantity
+            used.append(newest.start)
+        buckets = [bucket for bucket in buckets if bucket.start >= cutoff]
         one = sku_series(sku, quantity, names.get(sku, ""), buckets)
         if one is None:
             continue
@@ -411,4 +436,7 @@ def build_holdings_report(
         unmarked_count=unmarked,
         sealed_excluded_count=sealed,
         on_hand_count=len(quantities),
+        headline=Headline(
+            value=tcgcsv.format_price(shelf), priced_names=len(used), oldest=min(used, default=None)
+        ),
     )
