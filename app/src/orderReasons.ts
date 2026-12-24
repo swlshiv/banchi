@@ -75,12 +75,12 @@ export const ORDER_REASON_LABELS: Record<OrderLineReason, string> = {
   not_a_single: 'Not a single — the boxes do not hold it',
 }
 
-/** What a hand fill's receipt says happened, one per reason. `sold_separately` is a copy that was here and left
- *  through a sale on Inventory (D113), so it never says the store did not photograph it. */
+/** What a hand fill's receipt says happened, one per reason. `sold_separately` is a copy that was here and is gone,
+ *  sold or retired (D113), so it never says the store did not photograph it, and never how it left. */
 export const ORDER_FILL_RECEIPT: Record<OrderFillReason, string> = {
   sealed: 'not a single',
   off_system: 'not photographed here',
-  sold_separately: 'already sold on Inventory',
+  sold_separately: 'already sent',
 }
 
 /** The few words `OrdersMissing.tsx` says under a missing card, with the counts that are above zero.

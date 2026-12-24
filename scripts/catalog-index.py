@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -95,10 +96,12 @@ def build(vendor_dir: Path, out_path: Path) -> dict:
     if not card_files:
         raise CatalogBuildError(f"no card files under {cards_dir}")
 
+    # BUILT BESIDE THE OLD INDEX AND THEN PUT IN ITS PLACE, so a build that stops leaves the old one.
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if out_path.exists():
-        out_path.unlink()
-    conn = sqlite3.connect(str(out_path))
+    new_path = out_path.with_name(out_path.name + ".new")
+    new_path.unlink(missing_ok=True)
+    conn = sqlite3.connect(str(new_path))
+    built = False
     try:
         conn.executescript(SCHEMA)
 
@@ -164,8 +167,12 @@ def build(vendor_dir: Path, out_path: Path) -> dict:
                 card_rows += 1
 
         conn.commit()
+        built = True
     finally:
         conn.close()
+        if not built:
+            new_path.unlink(missing_ok=True)
+    os.replace(new_path, out_path)
 
     return {"sets": set_rows, "cards": card_rows, "out": str(out_path)}
 
