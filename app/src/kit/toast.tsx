@@ -30,6 +30,12 @@ export type Toast = {
   readonly keep?: boolean
   /** Counts the clock's restarts, so the drain bar starts over with it. */
   readonly run?: number
+  /** Names the trouble this toast says, for another place that would say it too (`useSaidByToast`). */
+  readonly about?: string
+  /** The toast went and nothing follows it. The kit calls it on the X and on the fade past five, after it dismisses the
+   *  toast, and not on a press of its action: whoever handles that press calls it when the press sends nothing. A toast
+   *  it posts waits for the fade (`afterFade`). */
+  readonly onLost?: () => void
 }
 type ToastInput = Omit<Toast, 'id' | 'ttlMs' | 'leaving' | 'held' | 'run'> & { readonly ttlMs?: number }
 /** How long a dismissed toast takes to fade — kit.css's `bn-toast-out` (--bn-t). */
@@ -79,6 +85,11 @@ export function dismissToast(id: number): void {
   }, LEAVE_MS)
 }
 
+/** Runs `run` once a toast dismissed before this call has faded, so a toast it posts takes the box that one left. */
+export function afterFade(run: () => void): void {
+  window.setTimeout(run, LEAVE_MS)
+}
+
 export function toast(input: ToastInput): number {
   const id = nextId++
   const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
@@ -87,7 +98,10 @@ export function toast(input: ToastInput): number {
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
   const standing = toasts.filter((t) => !t.leaving && t.keep !== true)
-  if (standing.length > 5 && standing[0] !== undefined) dismissToast(standing[0].id)
+  if (standing.length > 5 && standing[0] !== undefined) {
+    dismissToast(standing[0].id)
+    standing[0].onLost?.()
+  }
   startClock(id, ttlMs)
   return id
 }
@@ -142,6 +156,20 @@ export function useToasts(): readonly Toast[] {
     }
   }, [])
   return list
+}
+
+/** Whether a standing toast says `about`, so one trouble is said once. */
+export function useSaidByToast(about: string): boolean {
+  const [said, setSaid] = useState(false)
+  useEffect(() => {
+    const listen: Listener = (list) => setSaid(list.some((t) => !t.leaving && t.about === about))
+    listen(toasts)
+    listeners.add(listen)
+    return () => {
+      listeners.delete(listen)
+    }
+  }, [about])
+  return said
 }
 
 /** A press inside a toast's text. It never dismisses the toast; while `busy` its words go clear
@@ -210,7 +238,16 @@ export function Toaster() {
               {t.action.kbd ? <kbd className="bn-kbd">{t.action.kbd}</kbd> : null}
             </button>
           ) : null}
-          <IconButton icon="x" label="Dismiss" size="sm" className="bn-toast-close" onClick={() => dismissToast(t.id)} />
+          <IconButton
+            icon="x"
+            label="Dismiss"
+            size="sm"
+            className="bn-toast-close"
+            onClick={() => {
+              dismissToast(t.id)
+              t.onLost?.()
+            }}
+          />
           {t.ttlMs > 0 ? <span key={t.run ?? 0} className="bn-toast-drain" style={{ animationDuration: `${t.ttlMs}ms`, animationPlayState: t.held ? 'paused' : undefined }} /> : null}
         </div>
       ))}

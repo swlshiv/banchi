@@ -504,14 +504,26 @@ def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = Non
                 if e.get("cid") not in read]
 
     where = _second_look_where(run_dir, resolved)
+    # A RUN JOINED WHILE ITS READ IS OPEN keeps what the screen says of the read. One whose read has
+    # ended since its last join is now joined over all of it (`pipeline_routes._phase`).
+    ended = bool(run_dir.manifest.get("collected"))
+    still = {} if ended else {
+        k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k in runs.OPEN_COUNTS
+    }
+    # A second-look card with no answer is in no queue, so the receipt needs it named to not call it settled.
+    out = 0 if ended else int(run_dir.manifest.get("paid_read_out") or 0)
+    if out:
+        still["paid_read_out"] = out
     return run_dir.set_if(
         unread,
+        **({"read_open": False} if ended and run_dir.manifest.get("read_open") else {}),
         exports={g.game: g.source for g in resolved.joins.values()},
         rule=str(resolved.rule),
         basis=resolved.basis,
         review_below_confidence=review_below,
         joined=True,
         counts={
+            **still,
             "cards_in": sum(g.report.cards_in for g in resolved.joins.values()),
             "skus": len(resolved.matches),
             "queued_main": sum(
