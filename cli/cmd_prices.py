@@ -29,7 +29,7 @@ from pipeline import corpus, decisions, pricing
 from store import files
 from store.session import Store
 
-#: What the run panel draws for a join the lost file stopped, whole and with no file name.
+#: What the run panel draws for a join the lost file stopped, with no file name.
 LOST_JOIN_LINE = "Your typed prices are missing, so nothing was matched."
 
 
@@ -73,7 +73,7 @@ def start_new_store_prices_file() -> None:
     send: a card named on Review, or bound by the identity migration. It writes nothing over a
     lost file, so that store stays refused. Call it before the `Store.write`, never inside one.
     """
-    if lost_prices() is None:
+    if not files.prices_path().is_file() and lost_prices() is None:
         start_prices_file()
 
 

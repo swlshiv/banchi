@@ -3517,7 +3517,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "A take-off of this card is already on its way to TCGplayer. Nothing was sent again; "
             "the live check says when it landed.",
         )
-    pipeline_routes._refuse_lost_prices()  # the posting below would end that refusal's own question
+    pipeline_routes._refuse_lost_prices()  # before anything is sent: the file started below would end it
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
