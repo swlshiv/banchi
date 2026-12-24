@@ -1785,6 +1785,9 @@ export function CaptureScreen() {
   /* The S that started no section: its box, and the last card pressed when the screen said so. A card pressed later
    * and saved there goes on without that S. `ahead`: the note asks for one card first, so that one does not count. */
   const owedSRef = useRef<{ box: number; after: number; ahead: boolean } | null>(null)
+  /* A card that passes in `onBox` now goes behind an S: cards are counted behind one already, or one is owed there
+   * with none behind it yet. */
+  const sOwedIn = useCallback((onBox: number | null) => behindSRef.current > 0 || owedSRef.current?.box === onBox, [])
   /* Set while the cards counted on screen include some an S has since caught up with: they are fed again, and only
    * `Set aside` is left to press. */
   const [caughtUp, setCaughtUp] = useState(false)
@@ -2923,7 +2926,10 @@ export function CaptureScreen() {
       // A note about the box being left is not a fact about the next one.
       boxChangesRef.current += 1
       setSectionNote(null)
-      if (value !== box) setBehindS(0)
+      if (value !== box) {
+        setBehindS(0)
+        owedSRef.current = null
+      }
       // Not while a photo is being taken or is still saving: its card may be bound for that last section.
       const left =
         value === box || busyRef.current || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
@@ -3122,6 +3128,7 @@ export function CaptureScreen() {
     boxChangesRef.current += 1
     setSectionNote(null)
     setBehindS(0)
+    owedSRef.current = null
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
@@ -4035,7 +4042,7 @@ export function CaptureScreen() {
         if (onScreen) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? note : null))
         // A card saved in that box without the S: the cards behind it stay counted, and nothing asks for S.
         const owed = owedSRef.current
-        if (owed !== null && owed.box === card.box && press > owed.after && behindSRef.current > 0) {
+        if (owed !== null && owed.box === card.box && press > owed.after) {
           if (owed.ahead) owed.ahead = false
           else {
             owedSRef.current = null
@@ -4775,7 +4782,7 @@ export function CaptureScreen() {
         const out = sectionWaitRef.current
         const behindOut =
           out !== null && out.box === box && !(pickedRef.current?.box === box && pickedRef.current !== out.picked)
-        if (behindOut || behindSRef.current > 0) setBehindS((n) => n + 1)
+        if (behindOut || sOwedIn(box)) setBehindS((n) => n + 1)
       }
       /* In motion mode a declined fire is COUNTED, not just dropped. `doCapture` keeps its
        * own guards (they are the authority and other callers rely on them); this wrapper
@@ -4818,7 +4825,7 @@ export function CaptureScreen() {
       }
       void doCapture()
     }
-  }, [box, camera.ready, doCapture, dropGonePick, gameEntry, halt, haltIfPickExpired, triggerMode])
+  }, [box, camera.ready, doCapture, dropGonePick, gameEntry, halt, haltIfPickExpired, sOwedIn, triggerMode])
   const fireSectionRef = useRef<() => void>(() => {})
   // BOTH LAYOUT EFFECTS TOO, SAME REASON — the S-then-U race is exactly a stale `fireUndoRef`
   // racing a stale-or-fresh `fireSectionRef`, and only running both before paint closes it.
@@ -4905,7 +4912,7 @@ export function CaptureScreen() {
     const carried = passedCount()
     const behind = passedBehindS()
     setDeclined((n) => n + carried)
-    if (behindSRef.current > 0) setBehindS((n) => n + behind)
+    if (sOwedIn(box)) setBehindS((n) => n + behind)
     setSwallowed((prev) => ({ ...prev, halted: 0 }))
   }
   serverStopClearedRef.current = () => {
@@ -5377,7 +5384,7 @@ export function CaptureScreen() {
   const sOwed =
     sectionNote !== null &&
     !sectionNote.done &&
-    (sectionNote.cardAhead !== undefined || behindS > 0 || sectionNote.cardBehind === true)
+    (sectionNote.cardAhead !== undefined || sOwedIn(box) || sectionNote.cardBehind === true)
   /* THE STAGE'S ONE WARNING: each of these sits at the same place, so one is drawn at a time. A card
      that stalled and a fire the screen declined are both cards with no photo. */
   const emptyStand =
@@ -5442,10 +5449,10 @@ export function CaptureScreen() {
       </p>
     ) : null
   /* HOW MANY CARDS WAIT ON THAT S. Only those that passed behind it: the note asks for them after the S. A reload
-     drops the count, so the note says the number before it asks for one. A drawn banner counts its stop's cards,
-     so the note counts those behind the S too. */
-  const waitingCards =
-    behindS > 0 ? behindS + (haltShown ? passedBehindS() : 0) : sectionNote?.cardBehind === true ? 1 : 0
+     drops the count, so the note says the number before it asks for one. A stop holds its cards until it goes,
+     drawn as a banner or not, so the note counts those behind the S too. */
+  const countedBehind = sOwedIn(box) ? behindS + (halt !== null ? passedBehindS() : 0) : 0
+  const waitingCards = countedBehind > 0 ? countedBehind : sectionNote?.cardBehind === true ? 1 : 0
   const waitingNotSaved = waitingCards === 1 ? 'the next card was not saved' : `${waitingCards} cards were not saved`
   const waitingSaid = `${waitingNotSaved.charAt(0).toUpperCase()}${waitingNotSaved.slice(1)}.`
   const waitingThose = waitingCards === 1 ? 'that card' : 'those cards'
@@ -5454,8 +5461,10 @@ export function CaptureScreen() {
       const after = waitingCards === 0 ? '' : ` ${waitingSaid} Capture ${waitingCards === 1 ? 'it' : 'them'} after that S.`
       return `No section was started: ${cardAheadSaid}${after}`
     }
-    if (note.failed === 'stopped')
-      return `No section was started, and ${waitingNotSaved}. Choose a section, press S, then capture ${waitingThose}.`
+    if (note.failed === 'stopped') {
+      const press = halt?.where === 'section' ? 'Choose a section, press S' : 'Press S'
+      return `No section was started, and ${waitingNotSaved}. ${press}, then capture ${waitingThose}.`
+    }
     if (note.failed === 'unanswered') {
       const look = 'Reload the page. Pick the new section if it is there, or press S if it is not.'
       const body = waitingCards === 0 ? look : `${waitingSaid} ${look} Then capture ${waitingThose}.`
@@ -6002,7 +6011,10 @@ export function CaptureScreen() {
                       : haltCodeInfo === undefined
                       ? 'The photo is kept. Resume, then press Retry saving — if the card was already recorded, ' +
                         'the app will say so and give it no second position.'
-                      : `${haltCodeInfo.resume} The photo is kept. Press Retry saving to send it.`
+                      : // A full disk's own line names the press already.
+                        haltCodeInfo.resume.includes('Retry saving')
+                        ? `${haltCodeInfo.resume} The photo is kept.`
+                        : `${haltCodeInfo.resume} The photo is kept. Press Retry saving to send it.`
                     : (haltCodeInfo?.resume ??
                       'Leave the card at the lens and capture it again after you resume — if it ' +
                         'was already recorded, the app will say so and give it no second position.')}
