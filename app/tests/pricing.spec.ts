@@ -2705,37 +2705,6 @@ test('send card, a short send behind a download: its unpulled copies are named o
   await expect(unpulledLine(page, 2), 'and its line is drawn once').toHaveCount(1)
 })
 
-/* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
-   card says why and offers that step. An older send keeps its card for it, behind a newer one. */
-for (const older of [false, true]) {
-  test(`send card, held for an order read: says so and offers the step, ${older ? 'on an older send' : 'on the last send'}`, async ({
-    page,
-  }) => {
-    const held = sendSummary({
-      stamp: '20260924-110000',
-      state: 'short',
-      takeable: 0,
-      awaiting_order_read: true,
-      checked_at: new Date().toISOString(),
-      check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
-    })
-    const newer = sendSummary({
-      state: 'checked',
-      checked_at: new Date().toISOString(),
-      check: { export: 'live.csv', found: 3, expected: 3, missing: [] },
-    })
-    await open(page, { sends: () => ({ ...SENDS_NONE, sends: older ? [newer, held] : [held] }) })
-    const card = page.locator('.send-short-check')
-    await expect(card, 'the held send is drawn').toBeVisible()
-    await expect(card, 'the card says the hold is about the orders').toContainText(/\borders?\b/i)
-    await expect(
-      card.getByRole('link', { name: /orders?/i }).or(card.getByRole('button', { name: /orders?/i })),
-      'and offers the step that settles it',
-    ).toBeVisible()
-    await expect(card.getByRole('button', { name: /^Take .* back$/i })).toHaveCount(0)
-  })
-}
-
 /* ONE FETCH ORDERS PRESS ON A RECEIPT. The receipts read `before` until `POST /orders/fetch` is in the wire, then `after`. */
 async function openForFetch(
   page: Page,
@@ -2744,9 +2713,15 @@ async function openForFetch(
   answer: { status: number; body: unknown },
   /* Receipts newer than the fetched one, the same before and after. */
   newer: readonly unknown[] = [],
+  /* What the fetched receipt reads once a live check is in the wire. Default: `after`. */
+  checked: unknown = after,
 ): Promise<Wire[]> {
   const wire = await open(page, {
-    sends: (seen) => ({ ...SENDS_NONE, sends: [...newer, seen.some((r) => r.path === '/orders/fetch') ? after : before] }),
+    sends: (seen) => {
+      const read = (path: string) => seen.some((r) => r.path === path)
+      const receipt = read('/pipeline/live-check') ? checked : read('/orders/fetch') ? after : before
+      return { ...SENDS_NONE, sends: [...newer, receipt] }
+    },
   })
   await page.route(/\/orders\/fetch$/, async (route) => {
     wire.push({ method: 'POST', path: '/orders/fetch', body: route.request().postDataJSON() })
@@ -2764,6 +2739,42 @@ const heldForOrders = (over: Parameters<typeof sendSummary>[0] = {}) =>
     check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
     ...over,
   })
+
+/* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
+   card says why and offers that step. An older send keeps its card for it, behind a newer one. A later
+   check can read TCGplayer again after a complete fetch, and the copies are then held for the same reason. */
+const HELD_SENTENCE = 'Your orders have not all been fetched since TCGplayer was last read, so a missing copy may have sold.'
+
+for (const older of [false, true]) {
+  test(`send card, held for an order read: says so and offers the step, ${older ? 'on an older send' : 'on the last send'}`, async ({
+    page,
+  }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const held = heldForOrders({ stamp: '20260924-110000' })
+    const released = heldForOrders({ stamp: '20260924-110000', awaiting_order_read: false, takeable: 3 })
+    const wire = await openForFetch(
+      page,
+      held,
+      released,
+      { status: 200, body: { orders: [], names: [], remaining: 0, unread: [] } },
+      older ? [checkedReceipt()] : [],
+      held,
+    )
+    const card = page.locator('.send-short-check')
+    const why = card.getByText(HELD_SENTENCE, { exact: true })
+    const press = card.getByRole('button', { name: 'Fetch Orders', exact: true })
+    await expect(why, 'the card says why the copies are held').toBeVisible()
+    await expect(press, 'and offers the step that settles it').toBeVisible()
+    await expect(card.getByRole('button', { name: /^Take .* back$/i })).toHaveCount(0)
+
+    await press.click()
+    await expect(card, 'the complete fetch released the copies').toContainText('Orders fetched')
+    await expect(why).toHaveCount(0)
+    await page.locator('.send-act').getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect.poll(() => wire.filter((r) => r.path === '/pipeline/live-check').length, { message: 'Refresh checks' }).toBe(1)
+    await expect(why, 'a check that read TCGplayer after the fetch says why the copies are held again').toBeVisible()
+  })
+}
 
 /* A FETCH THAT FAILS AFTER THE ORDERS WERE RECORDED leaves a receipt that no longer waits. The card
    still says to press Fetch Orders again, so it draws that press. */
