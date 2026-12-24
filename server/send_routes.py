@@ -627,8 +627,9 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     )
     out_there = max(0, int(_baseline(oldest).get(sku, 0)) + sum(sent.values()) - sold - taken - unheld)
     outstanding = min(out_there, len(inventory.copies_on_hand(sku))) - reading.owed.get(sku, 0)
-    # READ ONLY WHERE A SHORTFALL IS LEFT: the card names these copies only where they explain one.
-    shipped = reading.shipped_unpulled(sku, _pressed_at(oldest_stamp, oldest)) if outstanding > live else []
+    # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must
+    # not turn on whether this card can be judged (`_shipped_unjudged`) or on what TCGplayer shows.
+    shipped = reading.shipped_unpulled(sku, _pressed_at(oldest_stamp, oldest))
     gap = max(0, outstanding - sum(count for _, count in shipped) - live)
     # THE LEDGER IS THE PROOF OF "SEEN LIVE" (D273 R-S4): a copy a check credited was live once. A gap
     # beyond the copies never credited is the owner's hand removal: held, never missing.
@@ -660,8 +661,8 @@ def _shipped_unjudged(stamp: str, sku: str, reading: Reading) -> List[Tuple[Any,
     """`Snapshot.shipped` for one receipt where there is no snapshot of this SKU: a newer send is
     still in its wait, no reading is a basis, or every sent copy was taken back. An order shipped
     with no pull is still unmarked, so one checked receipt names it, picked as `_sku_snapshot`
-    picks, from the oldest press that counts. With no shortfall to judge, every such order is
-    named. Empty for any other receipt, so the ledger is walked once for a SKU."""
+    picks, from the oldest press that counts, and every such order is named, as there. Empty for
+    any other receipt, so the ledger is walked once for a SKU."""
     carriers = [
         (name, record)
         for name, record in reading.receipts
