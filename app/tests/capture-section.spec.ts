@@ -2848,14 +2848,14 @@ for (const how of ['refused', 'unanswered'] as const) {
 
 test('two cards behind one refused S are both counted by the note and the viewfinder', async ({ page }) => {
   await open(page, { spans: sectionsHolding([5, 5, 3]) })
+  await motionOn(page)
   const posts = capturePosts(page)
   const release = await failS(page, 'refused')
-  for (let i = 0; i < 2; i += 1) {
-    await page.keyboard.press('c')
-    await afterPaint(page)
-    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
-    await afterPaint(page)
-  }
+  // The first card is photographed and waits on the S, so the second is declined while that save is out.
+  await feed(page, CARD)
+  await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
+  await feed(page, CARD - 40)
+  await expect(page.locator('.capture-motion-hud')).toContainText('dropped 1')
   await release()
   await expect(sectionNoteLine(page)).toContainText('2 cards were not saved. Press S, then capture those cards.')
   await expect(stageWarn(page)).toContainText('2 cards passed and were not saved. Set them aside. Press S again first')
