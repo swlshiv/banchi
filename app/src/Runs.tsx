@@ -78,22 +78,24 @@ export function boxInHash(): number | null {
 }
 
 /** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS OF THE MODEL A PRESS NOW USES:
- *  their recorded spend divided by the cards they read. The "~$X" on Review's Identify strip (D291) is this
- *  times the waiting count. It is not a quote, and nothing is gated on it: the composer's free
- *  preflight is still the one figure the spend press is confirmed against. A store with no run
- *  that recorded a spend has no rate, and the strip then says no figure at all rather than a
- *  guess. Both figures are the server's (`usage.cost_usd`, `counts.cards_in`); this only
- *  divides them, and multiplies no token count by any rate. */
+ *  their recorded spend divided by the cards they sent to be read. The "~$X" on Review's Identify strip
+ *  (D291) is this times the waiting count. It is not a quote, and nothing is gated on it: the composer's
+ *  free preflight is still the one figure the spend press is confirmed against. A store with no run
+ *  that recorded a spend and what it sent has no rate, and the strip then says no figure at all rather
+ *  than a guess. All figures are the server's (`usage.cost_usd`; `batched`, the cards a batch holds, or
+ *  `photographed` where the run did not record that); this only divides them, and multiplies no token
+ *  count by any rate. Never `counts.cards_in`: it also holds cards answered without being sent. */
 export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0
   for (const run of runs) {
-    if (run.current_model === false) continue
+    /* An unfinished run's spend covers only the answers that are in, not every card it sent. */
+    if (run.current_model === false || !run.collected) continue
     const spent = run.usage.cost_usd
-    const read = run.counts.cards_in
-    if (typeof spent !== 'number' || spent <= 0 || typeof read !== 'number' || read <= 0) continue
+    const sent = run.batched ?? run.photographed
+    if (typeof spent !== 'number' || spent <= 0 || typeof sent !== 'number' || sent <= 0) continue
     usd += spent
-    cards += read
+    cards += sent
   }
   return cards === 0 ? null : usd / cards
 }
@@ -299,7 +301,7 @@ export function RunsContent({
       {/* WHAT A LIVE SEND IS HOLDING, AND THE WAY OUT OF A STUCK CLAIM
           (D174). Above the run list rather than inside it, because it is a
           fact about the PRESS and not about any one run: a claim can outlive the run that made
-          it, and the refusal an operator meets — "watch that run, or release its claim" —
+          it, and the refusal an operator meets — "watch that run, or unlock its cards" —
           points at both halves of this screen. It draws NOTHING when nothing is claimed,
           which on a healthy store is always, so it costs the page no height at rest. */}
       <SubmissionClaims />

@@ -2742,8 +2742,8 @@ export async function preflightRun(send: RunSend): Promise<RunPreflight> {
 }
 
 /** The cards a spend over this selection would buy (`keys`): photographed, and held by no live claim.
- *  `held` names the ones a claim holds, and is there only when one does. FREE, decodes nothing, and writes
- *  nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
+ *  `held` names the ones a claim holds, and is there only when one does. FREE: it decodes nothing and
+ *  writes nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
 export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number; held?: string[] }> {
   return (await request('/pipeline/waiting', {
     method: 'POST',
