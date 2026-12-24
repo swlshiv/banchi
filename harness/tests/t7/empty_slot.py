@@ -519,6 +519,7 @@ def check_two_saved_pictures_of_one_shot(checks: Checks) -> None:
     card for either before the first press, and every later press over them. Kept here for `_caps`
     and `_press`, the folder press this group drives."""
     from cli import cmd_identify
+    from server import capture_server
     from store.session import Store
 
     checks.note("")
@@ -561,6 +562,25 @@ def check_two_saved_pictures_of_one_shot(checks: Checks) -> None:
                       f"{press}: the line names the card that holds the picture", repr(lines))
             checks.ok("every picture here is already on a card" in said,
                       f"{press}: and the last line says why nothing is read", repr(lines))
+
+    checks.note("")
+    checks.note("A CARD A DELETE RENUMBERED — its own saved picture is not a second file of it")
+    with isolated_home() as home:
+        caps = _caps(Path(home) / "caps", 7, {1: CARD, 2: CARD - 20, 3: CARD - 40})
+        _press(caps, engine="haiku", reader=_reader({}, []))
+        checks.equal(sorted(card.key for card in Store().read().inventory.cards.values()), ["7/1", "7/2", "7/3"],
+                     "the three saved pictures make three cards (fixture)")
+        capture_server.do_remove_card(7, 1, {"cid": cid_at(7, 1)})
+        sent = []
+        _code, lines = _press(caps, engine="haiku", reader=_reader({}, []), sent=sent)
+        for name in ("7-002.jpg", "7-003.jpg"):
+            key = "7/" + name[-5]
+            about = [line for line in lines if key in line or name in line]
+            said = " ".join(about).lower()
+            checks.ok("moved or removed" in said, f"{name}: the press says its card moved", repr(lines))
+            checks.ok("same picture" not in said and "camera" not in said,
+                      f"{name}: and never calls it a second picture or blames the camera", repr(about))
+            checks.ok(cmd_identify._custom_id(key) not in sent, f"{name}: it is not sent", repr(sent))
 
 
 def check_bright_photograph_is_not_empty(checks: Checks) -> None:

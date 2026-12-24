@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { afterPaint, settleMotion } from './motionSettled'
-import { connectCanvasCamera, linesSaying } from './canvasCamera'
+import { SAME_PICTURE, connectCanvasCamera, linesSaying } from './canvasCamera'
 import { armMotion, CARD, GAP_LUMA, injectScene } from './dispenserRig'
 
 /* SUB-BOX CAPTURE, LANE B — the Capture screen's own section picker
@@ -3427,21 +3427,21 @@ for (const [how, order, since] of [
 /** A scene that never comes still, then the empty stand again: one stall, and no photo. One level per drawn
  * frame (`scene.path`): a timer can leave two frames alike, and one still frame late in the episode takes a
  * photo. The page ends the churn itself as the stall is said, so no second stall starts behind a round trip. */
-async function stallOne(page: Page): Promise<void> {
-  await page.evaluate((gap) => {
+async function stallOne(page: Page, { told = '1 card never settled', fires = 0 } = {}): Promise<void> {
+  await page.evaluate(({ gap, told }) => {
     const scene = (window as unknown as { __scene: { base: number; path: number[] } }).__scene
     scene.path = Array.from({ length: 3000 }, (_, i) => 40 + ((i * 3) % 7) * 30)
     const seen = new MutationObserver(() => {
-      if (!document.querySelector('.capture-stage-warn')?.textContent?.includes('never settled')) return
+      if (!document.querySelector('.capture-stage-warn')?.textContent?.includes(told)) return
       seen.disconnect()
       scene.path = []
       scene.base = gap
     })
     seen.observe(document.body, { childList: true, subtree: true, characterData: true })
-  }, GAP_LUMA)
-  await expect(stageWarn(page)).toContainText('1 card never settled')
+  }, { gap: GAP_LUMA, told })
+  await expect(stageWarn(page)).toContainText(told)
   await expect(page.locator('.capture-motion-hud')).toContainText('watching')
-  await expect(page.locator('.capture-motion-hud'), 'the churn took a photo').toContainText('fires 0')
+  await expect(page.locator('.capture-motion-hud'), 'the churn took a photo').toContainText(`fires ${fires}`)
 }
 
 test('a card that stalled before the S is counted in front of its divider', async ({ page }) => {
@@ -3456,6 +3456,46 @@ test('a card that stalled before the S is counted in front of its divider', asyn
   await expect(stageWarn(page), 'the stalled card is asked for behind the divider').toContainText(
     '1 of them passed before S. Feed that one first, then press S again and feed the rest.',
   )
+})
+
+/* A card counted in front of an owed S leaves the counts when it is saved. When it was the last refused one, what
+ * is left is a stall, which sent no picture. `created: false` is a replayed save: the one answer that takes a card
+ * out of the counts without ending the word about a repeated picture by itself. */
+test('a stall is not blamed on a repeated picture once the last refused card has left the counts', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  let posts = 0
+  await page.route(/\/capture$/, (route) => {
+    posts += 1
+    if (posts === 1)
+      return route.fulfill({
+        status: SAME_PICTURE.status,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: SAME_PICTURE.code, message: SAME_PICTURE.message, data: { box: 5, index: 99 } } }),
+      })
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        box: 5, index: 11, key: '5/11', label: 'Box 5, Section 2, Card 6', section: 2, card: 6, section_div: '6',
+        new_box: false, created: false, photo: '/tmp/5-11.jpg', capture_id: null,
+        place: { box_total: 11, located: true, label: 'Box 5, Section 2, Card 6' },
+      }),
+    })
+  })
+  await feed(page, CARD)
+  const line = stageWarn(page)
+  await expect(line).toContainText('it sent the same picture')
+  const release = await failS(page, 'refused')
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('The store is busy')
+  await stallOne(page, { told: '2 cards passed', fires: 1 })
+  await feed(page, CARD - 40)
+  await expect.poll(() => posts).toBe(2)
+  await expect(line, 'the saved card is still counted').toContainText('1 card')
+  await expect(line, 'the stall is blamed on the repeated picture').not.toContainText('camera')
+  await expect(line).toContainText('1 card never settled at the lens')
 })
 
 /* ---- the row says what is true of a box it could not read ---- */
