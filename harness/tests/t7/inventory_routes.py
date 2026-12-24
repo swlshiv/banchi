@@ -1195,8 +1195,9 @@ def check_rows_scoped_after_full_load(checks: Checks) -> None:
 
 
 def check_inventory_recent_route(checks: Checks) -> None:
-    """D192/item 2: `GET /inventory/recent` — Home's hero deck — is a lean top-K read over
-    `Inventory.newest_captured`/`Rows.top`, in `do_inventory`'s own per-card shape, and it
+    """D192/item 2: `GET /inventory/recent` — Home's hero deck — reads newest first over
+    `Inventory.newest_captured`/`Rows.descending` until it has enough cards, in
+    `do_inventory`'s own per-card shape, and it
     skips exactly what `Home.tsx:deckFromCards` would skip: unidentified, photo-less and
     departed cards.
     """

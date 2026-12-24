@@ -104,7 +104,7 @@ ORDERS_SYNCED_AT = "orders_synced_at"
 # exist on any store that predates this change, including the owner's real one. Measured:
 # `EXPLAIN QUERY PLAN` on `Rows.top`'s query, before this step, against a store re-opened at
 # the CURRENT schema version, reads `SCAN cards` / `USE TEMP B-TREE FOR ORDER BY` — the exact
-# O(table) sort this item's own `Rows.top` exists to avoid.
+# O(table) sort that `Rows.top` and `Rows.descending` exist to avoid.
 #
 # SEVEN, FOR THE SEARCH INDEX. The per-box index reached 6 first (see the paragraph above
 # and D192), so this step renumbers its own — the D140 rule for decision ids, applied to schema versions, and the
@@ -291,9 +291,9 @@ _INTEGER = {
 _INDEXES = (
     ("cards", "box"), ("cards", "sku"), ("cards", "capture_id"), ("cards", "state"),
     ("cards", "idx"),
-    # D192: `Rows.top`/`SqliteSource.top`'s
-    # `ORDER BY captured_at DESC LIMIT ?` — Home's hero deck — is an index scan rather than a
-    # sort-the-whole-table, or it would be exactly the O(store) cost the item exists to
+    # D192: the newest-first reads, `ORDER BY captured_at DESC` (`SqliteSource.top`, and
+    # `SqliteSource.descending` for Home's hero deck), are an index scan rather than a
+    # sort-the-whole-table, or each would be exactly the O(store) cost the item exists to
     # remove. `_ensure_schema` creates it with `CREATE INDEX IF NOT EXISTS` at connect, so an
     # existing store gets it with no migration and no schema version bump.
     ("cards", "captured_at"),
