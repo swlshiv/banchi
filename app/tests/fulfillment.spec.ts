@@ -396,6 +396,14 @@ function searchAnswer(q: string, states: Store, soldHere = 0) {
   return { query: q, groups }
 }
 
+function unplace(answer: ReturnType<typeof searchAnswer>, key: string | undefined) {
+  const groups = answer.groups.map((group) => ({
+    ...group,
+    copies: group.copies.map((copy) => (copy.key === key ? { ...copy, has_photo: false, place: null } : copy)),
+  }))
+  return { ...answer, groups }
+}
+
 /* How the stubbed server behaves, read at request time so a test can change its mind.
  *
  * MUTABLE RATHER THAN A COUNT OF READS, and that is not a style choice: `main.tsx` mounts
@@ -433,6 +441,9 @@ type Mood = {
    *  two different parts of one screen: the cards can load while the search does not, and the
    *  list he already has must survive that. */
   searchFail?: boolean
+  /** The one copy, by key, that `GET /search` sends with `place: null` and no photo, as `_copy_row` does for a place that
+   *  will not render. */
+  unplaced?: string
   /** Copies sold HERE since the store's last reading of `live` (D115). The instrument for the
    *  one sentence this view gained: his count is the estimate, so it moves the moment a copy
    *  is pulled, and the sentence is what says why. */
@@ -912,7 +923,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(searchAnswer(asked, states, mood.soldHere ?? 0)),
+      body: JSON.stringify(unplace(searchAnswer(asked, states, mood.soldHere ?? 0), mood.unplaced)),
     })
   })
 
@@ -4634,6 +4645,30 @@ test('the search rows ask for the card crop', async ({ page }) => {
     await expect(photo).toHaveAttribute('src', /[?&]crop=card(&|$)/)
     await expect(photo).toHaveAttribute('loading', 'lazy')
   }
+})
+
+/* The copy with no place is the one in the lower box, so box order alone would draw it first. */
+test('a searched copy with no place comes after the copy he can walk to, and the fold names no box for it', async ({
+  page,
+}) => {
+  await openList(page, [], { unplaced: '2/9' })
+  await searchBox(page).fill('Eiscue')
+  const copies = view(page).locator('.card-locations-copy')
+  await expect(copies.first(), 'the first copy drawn is not the one he can walk to').toContainText(EISCUE_SECOND)
+  await expect(view(page).locator('.ff-more-where'), 'the fold names a box for a copy with no place').toHaveText('')
+})
+
+test('a searched copy with no place says it cannot be shown, and offers no Pull', async ({ page }) => {
+  await openSearch(page, 'Eiscue', 2, [], { unplaced: '2/9' })
+  const copies = view(page).locator('.card-locations-copy')
+  const placed = copies.filter({ hasText: EISCUE_SECOND })
+  await expect(placed.getByRole('button', { name: 'Pull' }), 'control: the placed copy offers Pull').toBeVisible()
+  const unplaced = copies.filter({ hasNotText: EISCUE_SECOND })
+  await expect(unplaced, 'the copy with no place does not say so').toContainText(
+    'The place of this card cannot be shown. Ask for help finding it.',
+  )
+  await expect(unplaced, 'it points to a place below that is not there').not.toContainText('in the place below')
+  await expect(unplaced.getByRole('button', { name: 'Pull' }), 'a copy he cannot find offers Pull').toHaveCount(0)
 })
 
 test('the pull photo asks for the card crop and its zoom shows the whole photo', async ({ page }) => {

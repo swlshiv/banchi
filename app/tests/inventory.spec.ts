@@ -12198,22 +12198,22 @@ const skuPrinting = (key: '2/1', finish: string | null, printing: string | null)
 
 const finishFact = (page: Page) => page.locator('.browse-fact').filter({ has: page.locator('dt', { hasText: /^Finish$/ }) }).locator('dd')
 
-test('a card whose SKU is a Foil printing says Foil, though no finish was claimed', async ({ page }) => {
+test('a card whose SKU is a Foil printing says Foil in its head, and Claims says no finish was claimed', async ({ page }) => {
   const cards: Cards = { ...CARDS, '2/1': skuPrinting('2/1', null, 'Foil') }
   await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ }), 'control: the card has its SKU').toContainText('8937370')
 
   await expect(page.locator('.browse-hero-sub').getByText('Foil', { exact: true }), 'the head draws no Foil pill').toBeVisible()
-  await expect(finishFact(page), 'Details says no finish is recorded for a Foil SKU').toHaveText('Foil')
+  await expect(finishFact(page), 'Claims says a finish that was never claimed').toHaveText('none recorded')
 })
 
-test('a finish claim that the SKU does not bear out is not said of a card with a SKU', async ({ page }) => {
+test('a finish claim that the SKU does not bear out draws no finish pill, and Claims still says it', async ({ page }) => {
   const cards: Cards = { ...CARDS, '2/1': skuPrinting('2/1', 'reverse_holo', null) }
   await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ }), 'control: the card has its SKU').toContainText('8937370')
 
   await expect(page.locator('.browse-hero-sub').getByText('Reverse Holo', { exact: true }), 'the head draws the claim as the finish').toHaveCount(0)
-  await expect(finishFact(page), 'Details says the claim as the finish').not.toContainText('Reverse Holo')
+  await expect(finishFact(page), 'Claims lost the recorded claim of a card with a SKU').toHaveText('Reverse Holo')
 
   /* The allowed case: the card with no SKU still says its claim. */
   await expandAll(page)
