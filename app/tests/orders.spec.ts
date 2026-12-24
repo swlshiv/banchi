@@ -1344,10 +1344,10 @@ test('UN-6 — a sale changes nothing but its own row, at 390 (D313, the Opus re
     .toBe(true)
   /* SETTLED, NOT JUST LANDED: the pane's own Undo appears before the walk LIST'S count badge
      re-renders (two different consumers of the same `walk`), so waiting on Undo alone reads
-     `.browse-card` a beat before the list has caught up. `.bn-hidetoggle-count` reaching
-     "1" is the walk list's own proof that it has now re-rendered off the fresh `soldKeys` —
-     the real state D263 asks this row to sit through, not a fixed pause. */
-  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
+     `.browse-card` a beat before the list has caught up. A done line in the walk list is its own
+     proof that it has re-rendered off the sale — the real state D263 asks this row to sit
+     through, not a fixed pause. The toggle counts the rows it hides, and a sale hides none. */
+  await expect(page.locator('.orders-walk-line.is-done')).toHaveCount(1)
 
   /* THE CARD DID NOT ADVANCE (the rebuilt fix): Volcanion is still what the pane shows, its own
      row now reading Undo. Tricksy Tentacles stays in the walk list (it was always the next
@@ -1437,13 +1437,16 @@ test('Hide picked folds at the PRESS, not the sale (owner ruling, 2026-09-27)', 
   // Sell Volcanion (the default landing card). The row must NOT fold at once (UN-6's own fix).
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.getByRole('button', { name: /^Undo/ }).first()).toBeVisible()
-  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
+  await expect(page.locator('.orders-walk-line.is-done')).toHaveCount(1)
+  // The toggle counts the rows it hides, and the sale hid none.
+  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('0')
   await expect(page.locator('.orders-walk-line')).toHaveCount(2)
 
   // Toggle Hide picked off, then on: the ON press is what folds Volcanion's row, right now.
   const hideToggle = page.getByRole('button', { name: /^Picked/ })
   await hideToggle.click()
   await expect(page.locator('.orders-walk-line')).toHaveCount(2)
+  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
   await hideToggle.click()
   await expect(page.locator('.orders-walk-line')).toHaveCount(1)
   await expect(page.locator('.orders-walk-line')).toHaveText(/Tricksy Tentacles/)
@@ -1452,7 +1455,9 @@ test('Hide picked folds at the PRESS, not the sale (owner ruling, 2026-09-27)', 
   await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.getByRole('button', { name: /^Undo/ }).first()).toBeVisible()
-  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('2')
+  await expect(page.locator('.orders-walk-line.is-done')).toHaveCount(1)
+  // One row is still hidden: the one just picked stays drawn, so it is not counted.
+  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
   await expect(page.locator('.orders-walk-line')).toHaveCount(1)
   await expect(page.locator('.orders-walk-line')).toHaveText(/Tricksy Tentacles/)
 })
@@ -5504,6 +5509,9 @@ test('the walk folds every section at once, and Picked carries a count', async (
   await expect(hide).toContainText('0')
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator(CURRENT_PICK).getByRole('button', { name: /^Undo/ })).toBeVisible()
+  /* Hide picked is on: the sold row stays drawn, so the toggle hides none. Off, it says what a press would hide. */
+  await expect(hide).toContainText('0')
+  await hide.click()
   await expect(hide).toContainText('1')
 })
 

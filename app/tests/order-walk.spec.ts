@@ -14,6 +14,7 @@ import type {
   OrderRow,
   OrdersPayload,
   Place,
+  ResolvedLine,
   ResolvedOrder,
   PlaceNeighbor,
   PullResult,
@@ -1505,6 +1506,8 @@ test('a copy sold elsewhere keeps its row on the walk, marked, and offers no sal
   await expect(rows.nth(0).getByRole('button', { name: /^(Mark Sold|Undo)/ }), 'its row offers no sale and no Undo').toHaveCount(0)
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold: .*Card 14/ }), 'the next copy is offered at the number it has now').toBeVisible()
   await expect(page.locator('.orders-walk-slot'), 'the list prints only the numbers of copies still there').toHaveText('#14, #15')
+  await expect(rows.nth(1).locator('.position-bar-edge-end'), 'control: a copy still there has a ruler that ends at 33').toHaveText('33')
+  await expect(rows.nth(0).locator('.position-bar-edge-end'), 'the gone row\'s ruler ends at the section\'s present total').toHaveText('33')
 })
 
 test('a return read plans again when the held copies no longer cover what is owed', async ({ page }) => {
@@ -1587,11 +1590,18 @@ test('a card short from the start does not plan the walk again', async ({ page }
 test('a card no order owes any more, its copy still on the shelf, reads Not needed and never Picked', async ({ page }) => {
   // Volcanion's order line is canceled: the answer names it nowhere, and the store still lists its card.
   let canceled = false
-  await open(page, {
+  const wire = await open(page, {
     plan: () => (canceled ? walkPlanOf([twoStopTwoSkuPlan().stops[1]!]) : twoStopTwoSkuPlan()),
     orders: twoSkuOrders(),
+    /* The store's read of a card carries its place and no neighbors. */
+    cards: { '3/21': { ...WALK_CARD, place: walkPlanCopy().place } },
   })
   await expect(walkLines(page)).toHaveCount(2)
+  const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+  await expect(row, 'control: the pane row names its neighbor').toContainText('Keeper of Masks')
+  await expect(row.getByRole('button', { name: /^Mark Sold/ }), 'control: the copy is offered for sale').toBeVisible()
+  await settleMotion(page)
+  const height = Math.round((await row.boundingBox())!.height)
 
   canceled = true
   await returnRead(page)
@@ -1600,6 +1610,16 @@ test('a card no order owes any more, its copy still on the shelf, reads Not need
   await expect.soft(pickChip(page), 'the pane chip says the same').toHaveText('Not needed')
   await expect.soft(line, 'a line nothing was picked for is not marked done').not.toHaveClass(/is-done/)
   await expect.soft(page.locator(`${STRIP_CARD}.is-done`), 'and the strip does not tick its card').toHaveCount(0)
+  await expect.soft(line.locator('.orders-walk-slot'), 'the line names no card number').toHaveText('—')
+  await expect.soft(page.locator(`${STRIP_CARD}[title="Volcanion"]`), 'its strip card is muted').toHaveClass(/is-unneeded/)
+  await expect.soft(page.locator(`${STRIP_CARD}[title="Volcanion"] .orders-strip-count`), 'its strip card shows no count').toHaveCount(0)
+  await expect.soft(row, 'the row keeps its neighbor line').toContainText('Keeper of Masks')
+  await expect.soft.poll(async () => Math.round((await row.boundingBox())!.height), 'the row keeps its height').toBe(height)
+  await expect.soft(row.getByRole('button', { name: /^Mark Sold/ }), 'the row offers no sale').toHaveCount(0)
+  await page.keyboard.press('1')
+  await afterPaint(page)
+  await expect.soft(row.getByRole('button', { name: /^Undo/ }), 'its key sells nothing').toHaveCount(0)
+  expect.soft(pullsOf(wire), 'no pull was sent').toHaveLength(0)
 
   /* The Picked toggle folds the picked lines at the press that turns it on. */
   const hide = page.getByRole('button', { name: /^Picked/ })
@@ -1772,17 +1792,87 @@ for (const owedAfter of [2, 1]) {
   })
 }
 
+/** `twoSkuOrders` with every card in the boxes, so "to pick" counts them all. `volcanion` replaces its first line. */
+function allInBoxes(volcanion?: ResolvedLine): OrdersPayload {
+  const both = twoSkuOrders()
+  const [only] = both.resolution.orders
+  const lines = [volcanion ?? only!.lines[0]!, { ...only!.lines[1]!, fulfilled: 1, outstanding: 0 }]
+  return { ...both, resolution: { ...both.resolution, orders: [{ ...only!, outstanding: 0, lines }] } }
+}
+
+/** `allInBoxes` where Volcanion was wanted twice and `owed` copies are still owed. */
+const twoWanted = (owed: number): OrdersPayload => allInBoxes(oneOpenOrder(0, owed).resolution.orders[0]!.lines[0]!)
+
+/** Volcanion has one copy left to pick and Tricksy Tentacles one, with the walk standing on Volcanion. Every place that
+ *  counts them says so: the list, the pane, the strip's badges (two, of 1 each), the walk head and the buyer's panel. */
+async function expectOneFigure(page: Page, listSays: string, when: string): Promise<void> {
+  await expect.soft(walkLines(page).first().locator('.orders-walk-pick'), `${when}: the list`).toHaveText(listSays)
+  await expect.soft(pickChip(page), `${when}: the pane`).toHaveText('Pick 1')
+  await expect.soft(page.locator('.orders-strip-count'), `${when}: the badges, which add up to the head's 2`).toHaveText(['1', '1'])
+  await expect.soft(page.locator('.orders-walk-sub'), `${when}: the walk head`).toContainText('2 cards to pick')
+  await expect.soft(panelFigure(page, 'to pick'), `${when}: the buyer's panel`).toHaveText('2')
+}
+
+test('after a sale in the walk, before and after a return, a line that wants two says one figure everywhere, and Picked counts its rows', async ({ page }) => {
+  let sold = 0
+  const other = walkPlanStop({ key: 'box/4/section/2', box: 4, order: 2, takes: [walkPlanTake({ sku: SKU_B, name: 'Tricksy Tentacles', copies: [groupCopy('c', true)] })] })
+  const plan = () => walkPlanOf([...twoCopyPlan(new Set(PRESS_ORDER.slice(0, sold))).stops, other])
+  await open(page, {
+    plan,
+    orders: () => twoWanted(2 - sold),
+    cards: groupedCards(walkPlanOf([...twoCopyPlan().stops, other])),
+    onPull: () => {
+      sold += 1
+    },
+  })
+  const sell = async (key: string) => {
+    const row = page.locator(`${CURRENT_PICK} [data-copy-key="${key}"]`)
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(row.getByRole('button', { name: /^Undo/ }), 'the sale has landed').toBeEnabled()
+  }
+  await expect(walkLines(page).first().locator('.orders-walk-pick'), 'before any sale the line wants both copies').toHaveText('Pick 2 of 2')
+
+  await sell('3/21')
+  await expectOneFigure(page, 'Pick 1 of 1', 'after his sale')
+
+  await returnRead(page)
+  await expectOneFigure(page, 'Pick 1 of 1', 'after his sale and a return')
+
+  await sell('5/22')
+  await expect(walkLines(page).first().locator('.orders-walk-pick'), 'both copies are picked').toContainText('Picked')
+
+  /* The line wants two copies and is one row: the toggle counts the row. */
+  const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
+  const count = hide.locator('.bn-hidetoggle-count')
+  await hide.click()
+  await expect.soft(count, 'with the toggle off, the one row a press would hide').toHaveText('1')
+  await hide.click()
+  await expect(walkLines(page), 'the press hides the one picked row').toHaveCount(1)
+  await expect.soft(count, 'with the toggle on, the one row it hides').toHaveText('1')
+})
+
+test('the next place the chip names skips a line that is done, though a spare copy of its card is unsold', async ({ page }) => {
+  const plan = walkPlanOf([
+    walkPlanStop({ takes: [walkPlanTake({ wanted: 1, copies: [groupCopy('a', true), groupCopy('b', true)] })] }),
+    walkPlanStop({ key: 'box/4/section/2', box: 4, order: 2, takes: [walkPlanTake({ sku: SKU_B, name: 'Tricksy Tentacles', copies: [groupCopy('c', true)] })] }),
+  ])
+  await open(page, { plan, orders: allInBoxes(), cards: groupedCards(plan) })
+  const chip = page.locator('.orders-buyerchip-text')
+  await expect(chip, 'control: before the sale the next place is in Box 3').toContainText(/next: Box 3/)
+
+  const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+  await row.getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(row.getByRole('button', { name: /^Undo/ }), 'the sale has landed').toBeEnabled()
+
+  await expect(chip, 'the next place is the other card\'s, not the spare of the card just picked').toContainText(/next: Box 4/)
+})
+
 test('a line that wants two, with one copy sold to these orders elsewhere, asks for one in the list and the pane, then reads Picked', async ({ page }) => {
   // Volcanion wants two, A and B. Another screen sells A for this order. His own sale of the other card then reads the orders again.
   let elsewhere = false
   const other = walkPlanStop({ key: 'box/4/section/2', box: 4, order: 2, takes: [walkPlanTake({ sku: SKU_B, name: 'Tricksy Tentacles', copies: [groupCopy('c', true)] })] })
   const plan = () => walkPlanOf([...twoCopyPlan(new Set(elsewhere ? ['3/21'] : [])).stops, other])
-  const orders = (): OrdersPayload => {
-    const both = twoSkuOrders()
-    const [only] = both.resolution.orders
-    const volcanion = oneOpenOrder(2, elsewhere ? 1 : 2).resolution.orders[0]!.lines[0]!
-    return { ...both, resolution: { ...both.resolution, orders: [{ ...only!, lines: [volcanion, only!.lines[1]!] }] } }
-  }
+  const orders = () => twoWanted(elsewhere ? 1 : 2)
   // A sold card is no longer read back, so the walk cannot find it on hand again.
   await open(page, { plan, orders, cards: () => groupedCards(plan()) })
   const line = walkLines(page).first()
@@ -1794,6 +1884,7 @@ test('a line that wants two, with one copy sold to these orders elsewhere, asks 
   await returnRead(page)
   await walkLine(page, 0).click()
   await expect(rows.first(), 'the return read has landed').toContainText('Gone')
+  await expectOneFigure(page, 'Pick 1 of 1', 'after a copy was sold elsewhere and a return')
 
   await walkLine(page, 1).click()
   const reread = page.waitForResponse(/\/orders$/)
@@ -2009,6 +2100,7 @@ test('the walk row’s own Undo puts the next copy back at its own place (contro
   await expect.soft(rows.nth(0), 'the sold row names no card number: its old one is the next card’s now').toContainText('Card —')
   await expect.soft(slot, 'the list prints the next card’s number now, and not the sold card’s').toHaveText('#14')
   await expect.soft(title, 'the section title counts the cards there now').toContainText('33 cards')
+  await expect.soft(rows.nth(0).locator('.position-bar-edge-end'), 'the sold row\'s ruler ends at the section\'s present total').toHaveText('33')
 
   await rows.nth(0).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
