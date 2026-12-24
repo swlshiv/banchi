@@ -18396,13 +18396,15 @@ def _spent() -> Tuple[float, int]:
 
 
 #: Under this much free space a failed SQLite read is the disk's fault: it cannot make its
-#: `-shm` file, and says only that it cannot open the database.
-LOW_DISK_BYTES = 1024 * 1024
+#: `-shm` file, and says only that it cannot open the database. APFS keeps some room back, so
+#: the figure stands well above nothing: a 720 MB test image that could create no file still
+#: reported 15 MB free.
+LOW_DISK_BYTES = 64 * 1024 * 1024
 
 
 def _disk_is_full(exc: BaseException) -> bool:
     """A step the disk had no room for: the file system's `ENOSPC`, SQLite's own words for it, or
-    any other SQLite failure but a held lock on a volume with almost nothing free."""
+    any other SQLite failure but a held lock on a volume with less than `LOW_DISK_BYTES` free."""
     if isinstance(exc, OSError):
         return exc.errno == errno.ENOSPC
     if not isinstance(exc, sqlite3.OperationalError):

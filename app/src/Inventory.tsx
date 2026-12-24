@@ -33,6 +33,7 @@ import {
   failureTone,
   ALREADY_SOLD,
   gotNoAnswer,
+  storeFaultSentence,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
@@ -369,6 +370,13 @@ function copyPlaceName(copy: SearchCopy): string {
   return sayPlace(copy.place.label ?? copy.key)
 }
 
+/* A FULL DISK AND A DAMAGED STORE NAME THEIR CAUSE, and a second press cures neither: the server's sentence stands where the
+   body says what to press. The write may still have committed, so the body says that too. */
+function unconfirmedBody(failure: Failure, whose: string, body: string): string {
+  const fault = storeFaultSentence(failure)
+  return fault === null ? body : `${whose}. The change may or may not be saved. ${fault}`
+}
+
 /* A WRITE THAT GOT NO ANSWER MAY HAVE COMMITTED, so `unconfirmed` says it (from `server.ts`, given the card's name and the copy's place). Any other
    failure is the server's "no", and its own sentence stands. */
 function reportWrite(err: unknown, copy: SearchCopy, name: string | null, unconfirmed: (name: string, place: string) => Unconfirmed): void {
@@ -377,8 +385,9 @@ function reportWrite(err: unknown, copy: SearchCopy, name: string | null, unconf
     report(failure)
     return
   }
-  const said = unconfirmed(name ?? 'This card', copyPlaceName(copy))
-  toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: said.body })
+  const who = name ?? 'This card'
+  const said = unconfirmed(who, copyPlaceName(copy))
+  toast({ kind: 'refusal', tone: failureTone(failure), title: said.title, body: unconfirmedBody(failure, `${who}, ${copyPlaceName(copy)}`, said.body) })
 }
 
 /* ONE OWNER-SIDE VIEW OF STORED CARDS (D31), SEEN TWO WAYS: the walk, card by card, and the
@@ -811,8 +820,9 @@ function InventoryWalk({
     (receipt: Receipt, err: unknown) => {
       const failure = describeFailure(err)
       if (gotNoAnswer(err)) {
-        const said = unconfirmedMoveUndo(receipt.move?.name ?? 'This card', receipt.place)
-        keepUndo(receipt, failure, said.title, said.body)
+        const who = receipt.move?.name ?? 'This card'
+        const said = unconfirmedMoveUndo(who, receipt.place)
+        keepUndo(receipt, failure, said.title, unconfirmedBody(failure, `${who}, ${receipt.place}`, said.body))
       } else if (isFinalUndoRefusal(failure) && !CLEARS_LATER.has(failure.code)) {
         /* The same press is refused every time. */
         dropReceipt(receipt.key)
@@ -1367,7 +1377,8 @@ function CopiesPanel({
 
   /* THE UNANSWERED SEARCH'S WARNING GOES TO THE FIGURES SLOT, which is reserved for it (D313). The copies
      slot keeps the card's own copy, which is still true. */
-  const unanswered = group === null && gaveUp
+  /* A search a full disk or a damaged store failed is named by the failure notice, so no second notice is drawn. */
+  const unanswered = group === null && gaveUp && (failure === null || storeFaultSentence(failure) === null)
   useLayoutEffect(() => {
     onNote(
       unanswered ? (
