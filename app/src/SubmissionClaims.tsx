@@ -118,12 +118,13 @@ export function SubmissionClaims() {
     const done = unnamed ? [] : [...seen].filter(([run]) => !next.some((claim) => claim.run === run))
     for (const [run] of done) {
       seen.delete(run)
-      void getRun(run)
-        .then((detail) => {
+      void getRun(run).then(
+        (detail) => {
           const count = detail.saved_answers
           if (typeof count === 'number') setSaved((held) => new Map(held).set(run, count))
-        })
-        .catch(() => {}) // unread: the row says no count
+        },
+        () => {}, // unread: the row says no count
+      )
     }
     if (done.length > 0) {
       setCollected((rows) => [
@@ -291,7 +292,7 @@ export function SubmissionClaims() {
           {staleCards === 1 ? 'card stays' : 'cards stay'} held.
           {boughtCards > 0 ? ` ${billSentence(boughtCards, mixed)}` : null}
           {unboughtCards > 0 ? ` ${freeSentence(unboughtCards, mixed)}` : null}
-          {collectFirst ? " If a run offers Collect Answers, press it before you release that run's cards." : null}
+          {collectFirst ? ' Collect the answers from the run before you release them.' : null}
         </Notice>
       ) : collecting ? (
         <Notice>This send is being collected. Its cards stay held until the answers are saved.</Notice>
@@ -310,14 +311,12 @@ export function SubmissionClaims() {
                 {mixed && !claim.holder_alive && claim.nothing_bought === true ? ', nothing bought' : null}
               </span>
               {/* Enough of the positions to recognise which selection this is — two or three
-                  is what tells a double-click from a drawer you had forgotten about. A collected row lists
-                  none, because a claim can hold places that got no answer. Its line keeps its height. */}
+                  is what tells a double-click from a drawer you had forgotten about. */}
               <span className="claims-sample">
-                {done.has(claim.receipt)
-                  ? '\u00a0'
-                  : `${claim.sample.join(', ')}${
-                      claim.cards > claim.sample.length ? ` and ${claim.cards - claim.sample.length} more` : ''
-                    }`}
+                {claim.sample.join(', ')}
+                {!done.has(claim.receipt) && claim.cards > claim.sample.length
+                  ? ` and ${claim.cards - claim.sample.length} more`
+                  : ''}
               </span>
             </div>
             <div className="claims-act">

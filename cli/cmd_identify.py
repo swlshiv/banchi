@@ -2305,8 +2305,6 @@ def _run(args, say) -> int:
             failed_sentence=None,
             not_sent=[],
             sending=False,
-            resent=[],  # places in `may_be_billed` that a batch of this send has taken since
-            left_waiting=[],  # places a collect gave back with no answer
         )
         _set_open_counts(run_dir)
     else:
@@ -2416,13 +2414,6 @@ def _run(args, say) -> int:
     def note_batch(batch_id: str, **counted) -> None:
         # ONE WRITE: a stop between two would leave a batch whose cards read as never sent.
         if creating_batch:
-            # A place this batch takes no longer waits, and one that may be billed is now in a batch.
-            taken = set(creating_batch)
-            billed_again = taken & set(run_dir.manifest.get("may_be_billed") or [])
-            if billed_again:
-                counted["resent"] = sorted(billed_again | set(run_dir.manifest.get("resent") or []))
-            if run_dir.manifest.get("left_waiting"):
-                counted["left_waiting"] = sorted(set(run_dir.manifest["left_waiting"]) - taken)
             creating_batch.clear()
             counted["unconfirmed"] = sorted(unconfirmed)
         run_dir.add_batch_id(batch_id, **counted)
@@ -2617,8 +2608,6 @@ def _run(args, say) -> int:
             # WHAT WAS NEVER SENT IS NOT BOUGHT HERE. It is left unread and its claim goes with the save.
             for item in rest:
                 item.stage = STAGE_OTHER
-            run_dir.set(left_waiting=sorted(
-                {i.key for i in rest} | set(run_dir.manifest.get("left_waiting") or [])))
             # A released card had a send with no reply: nothing shows that the service did not take it.
             taken = {id(own[key]) for key in billed_before if key in own}
             maybe = sum(1 for item in rest if id(item) in taken)

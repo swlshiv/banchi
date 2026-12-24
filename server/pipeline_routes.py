@@ -2721,19 +2721,13 @@ def _answers_expired(manifest: dict) -> bool:
     return datetime.now(timezone.utc) - sent > timedelta(days=ANSWERS_KEPT_DAYS)
 
 
-def _billed_waiting(manifest: dict) -> int:
-    """How many cards had a send with no reply, are no longer held for it, and are in no later batch."""
-    released = set(manifest.get("may_be_billed") or []) & set(manifest.get("submitted") or [])
-    return len(released - set(manifest.get("resent") or []) - set(manifest.get("unconfirmed") or []))
-
-
 def _unsent(manifest: dict) -> Optional[int]:
-    """How many of this run's cards were never sent: no batch holds them, no send of them lacks a reply, and
-    the free reader did not answer them. None where the run did not record it."""
+    """How many of this run's cards were neither answered by the free reader nor put in a batch: the ones a
+    collect leaves waiting. None where the run did not record it."""
     if not isinstance(manifest.get("batched"), int):
         return None
     held = manifest["batched"] + len(manifest.get("unconfirmed") or []) + int(manifest.get("matched") or 0)
-    return max(len(manifest.get("submitted") or []) - held - _billed_waiting(manifest), 0)
+    return max(len(manifest.get("submitted") or []) - held, 0)
 
 
 def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
@@ -2760,12 +2754,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     drawer = _run_drawer(box, bid, directory.name, manifest.get("created_at"), names)
     phase = _phase(manifest, pid is not None)
     cut_off = pid is None and _cut_off(manifest)
+    elsewhere = cut_off and _read_elsewhere(directory.name)
+    collectable = _collectable(manifest, directory.name) and not elsewhere
     unsure = len(manifest.get("unconfirmed") or [])
     if not unsure and phase == "ready" and _send_unsure(manifest):
         unsure = len(manifest.get("submitted") or manifest["sent_games"])
-    # A read typed at a terminal marks its cards unconfirmed for as long as its create call takes.
-    elsewhere = pid is None and bool(cut_off or unsure) and _read_elsewhere(directory.name)
-    collectable = _collectable(manifest, directory.name) and not elsewhere
     return {
         "run": directory.name,
         "path": str(directory),
@@ -2806,13 +2799,10 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # WHETHER A SENT BATCH HAS ANSWERS NO SAVE HAS WRITTEN. False where only an unconfirmed send
         # keeps the run open.
         "answers_pending": _unbanked(manifest),
-        # Of the run's cards: how many a batch holds, how many were never sent, how many may be billed and
-        # are in no batch, how many a collect gave back with no answer, and how many a save of this run has
-        # written an answer for. Null where the run did not record it.
+        # Of the run's cards: how many a batch holds, how many a collect leaves waiting, and how many
+        # a save of this run has written an answer for. Null where the run did not record it.
         "batched": manifest.get("batched") if isinstance(manifest.get("batched"), int) else None,
         "unsent": _unsent(manifest) if _cut_off(manifest) else None,
-        "billed_waiting": _billed_waiting(manifest) if _cut_off(manifest) else 0,
-        "left_waiting": len(manifest.get("left_waiting") or []),
         "saved_answers": len(manifest["written"]) if isinstance(manifest.get("written"), list) else None,
         # Whether a paid press now would read with the model that read this run.
         "current_model": cost.is_current(manifest.get("model")),

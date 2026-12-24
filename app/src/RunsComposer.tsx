@@ -1618,10 +1618,8 @@ export function RunsComposer({
                      behind "What the server said" (D269). */
                   detail={quote.claimed.runs.length > 0 ? quote.claimed.runs.join(', ') : quote.claimed.receipts.join(', ')}
                 >
-                  {/* The title already counts a starting read's cards. */}
-                  {quote.claimed.receipts.length > 0
-                    ? `${quote.claimed.sentence}. Watch that run, or release its claim if its holder is gone.`
-                    : 'Watch that run.'}
+                  {quote.claimed.sentence}. Watch that run
+                  {quote.claimed.receipts.length > 0 ? ', or release its claim if its holder is gone' : ''}.
                 </Notice>
               ) : quote.total.to_send === 0 ? (
                 <Notice tone="ok" title="Nothing to send">

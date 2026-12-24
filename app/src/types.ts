@@ -3046,14 +3046,9 @@ export type RunSummary = {
   collect_stopped?: boolean
   /** The answers are older than the service keeps them, so there is nothing to collect. */
   answers_expired?: boolean
-  /** How many of the run's cards were never sent: a collect leaves them waiting. Null or absent where the
-   *  run did not record it. */
+  /** How many of the run's cards a collect leaves waiting: no batch holds them and the free reader did
+   *  not answer them. Null or absent where the run did not record it. */
   unsent?: number | null
-  /** Cards whose send got no reply, released since and in no later batch: a collect leaves them waiting
-   *  too, and they may be billed. */
-  billed_waiting?: number
-  /** Cards a collect gave back to waiting with no answer. */
-  left_waiting?: number
   /** Whether a paid press now would read with the model that read this run. Absent counts as true. */
   current_model?: boolean
   /** What the model read, and what that cost.
