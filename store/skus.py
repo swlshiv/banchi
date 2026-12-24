@@ -241,5 +241,5 @@ class Skus:
                 printing=incoming.printing,
             )
             return FoldResult(UNCHANGED)
-        self.entries[key] = incoming._replace(first_seen=incoming.last_seen)
+        self.entries[key] = incoming._replace(first_seen=existing.first_seen)
         return FoldResult(CHANGED, existing)
