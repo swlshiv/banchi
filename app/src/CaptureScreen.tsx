@@ -71,7 +71,7 @@ import { captureBoxLabel } from './runScope'
 import { GAP_MINUTES } from './storeHistory'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat, useScreenKeys } from './kit'
-import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer } from './dealer'
+import { DEALING_RAIL_TILES, PhotoRefused, SAID_NO_PHOTO, dealerSupported, useDealer } from './dealer'
 import { matchQuery } from './kit/match'
 import { toast } from './kit/toast'
 import { placePartsOf } from './position'
@@ -150,6 +150,8 @@ const NO_CLAIM_LABEL = 'None'
  *  `stuck` is for a held photo. Retry saving sends the frame and the claims taken at the press, so a
  *  refusal of either comes back every time. It then names the way out: a reload, which drops the
  *  photo. `null` where the same send can succeed later.
+ *
+ *  `same_picture` is not listed: it stops nothing and holds nothing (`PhotoRefused`).
  *
  *  MOST OF THESE ARE DEFENSIVE, NOT LIKELY. `CaptureScreen.tsx` already refuses to fire on an
  *  unpicked box, an unverified game or a game the operator did not choose from the loaded
@@ -1905,6 +1907,9 @@ export function CaptureScreen() {
   const [declined, setDeclined] = useState(0)
   const declinedRef = useRef(0)
   declinedRef.current = declined
+  /* Some of those cards gave the same picture as a card already saved: `last` while each matched the newest
+     card on screen, else `twice`. The warning then names the camera. */
+  const [refusedPicture, setRefusedPicture] = useState<'last' | 'twice' | null>(null)
   /* The stalls on screen now, for the mode switch to carry. Written by the render that draws them. */
   const stallsOpen = useRef(0)
   /* Those of them behind an owed S, and the cards a stop now holds. Written by the render too. */
@@ -3425,8 +3430,10 @@ export function CaptureScreen() {
   const underTarget = signal !== null && Math.max(signal.width, signal.height) < PIPELINE_LONG_EDGE
 
   const last = shots.length === 0 ? undefined : shots[shots.length - 1]
+  /* For an answer that comes after this render: what "the last card" means then. */
+  const newestCardRef = useRef(last?.card)
+  newestCardRef.current = last?.card
 
-  
   /* THIS SITTING: the tail of `shots` after the last gap longer than `GAP_MINUTES`.
    *
    * WHY A SITTING AND NOT "SINCE THIS SCREEN LOADED". `shots` is already only what THIS
@@ -3951,8 +3958,31 @@ export function CaptureScreen() {
           // REQUIRED ALONGSIDE `section` (the Opus review's own guard against a stale key
           // surviving a re-space) — omitted along with it.
           layoutToken: aim.div === null ? undefined : aim.token,
+        }).catch((err: unknown) => {
+          throw err instanceof ServerError && err.code === 'same_picture' ? new PhotoRefused(err.data) : err
         })
-      const applyAnswer = (card: Awaited<ReturnType<typeof capture>>) => {
+      /* The store holds this picture already, so nothing was written and nothing is held: the count stays,
+       * the next card goes on, and the screen says that the camera may have stopped. */
+      const dropRefused = ({ data }: PhotoRefused) => {
+        settleCaptureId(captureId)
+        cardNotRecorded(press)
+        // It took no card number, so the next photo is named for this one's.
+        const given = assignedRef.current
+        if (given !== null && given.box === slot.box) assignedRef.current = { box: given.box, n: given.n - 1 }
+        const at = data as { box?: number; index?: number } | undefined
+        const newest = newestCardRef.current
+        const isLast = newest !== undefined && at?.box === newest.box && at.index === newest.index
+        if (triggerMode === 'manual') {
+          const which = isLast ? 'the last card' : 'another card'
+          setPressNote({ kind: 'next', text: `No card saved: same picture as ${which}. The camera may have stopped.` })
+          return
+        }
+        setRefusedPicture((prev) => (prev === null && isLast ? 'last' : 'twice'))
+        setDeclined((n) => n + 1)
+        const owed = owedSRef.current
+        if (owed !== null && owed.box === box && press > owed.after) setBehindS((n) => n + 1)
+      }
+      const applyAnswer = (card:Awaited<ReturnType<typeof capture>>) => {
         // Answered, so the next photograph gets its own id. Cleared on a replay too: the
         // ambiguity that id existed to resolve is now resolved. Through `rememberCaptureId`,
         // so the stored copy goes with it — an id left in the store after the server has
@@ -4101,6 +4131,11 @@ export function CaptureScreen() {
           setSectionNote((note) => (note === null ? note : { ...note, cardBehind: true }))
           return
         }
+        if (err instanceof PhotoRefused) {
+          sent = true // nothing unsaved is left behind it
+          dropRefused(err)
+          return
+        }
         // A refused section is a certainty, not the usual "check whether it was recorded" (finding 2):
         // `handleSectionMismatch` raises its own halt. Nothing was written, so the id is dropped
         // here — kept, it swallows every later motion fire as 'held'.
@@ -4119,7 +4154,13 @@ export function CaptureScreen() {
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
         // earlier failure raises no halt of its own: the earlier one already did.
         const code = err instanceof ServerError ? err.code : null
-        holdUnsaved({ id: captureId, label: heldLabel, aim, about, code, run: async () => applyAnswer(await sendFrame()) })
+        // A retry that meets a picture the store holds drops the photo too, and the next held one goes on.
+        const run = () =>
+          sendFrame().then(applyAnswer, (again: unknown) => {
+            if (!(again instanceof PhotoRefused)) throw again
+            dropRefused(again)
+          })
+        holdUnsaved({ id: captureId, label: heldLabel, aim, about, code, run })
         if (err instanceof SaveHeld) return
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
@@ -6352,10 +6393,14 @@ export function CaptureScreen() {
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
-                  {missedNow === stalledNow
-                    ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed. ${feedAgain}`
-                    // A declined card may be a photo that was taken and then dropped, so the words are about saving.
-                    : `${count(missedNow, 'card')} passed and ${missedNow === 1 ? 'was' : 'were'} not saved. ${feedAgain}`}
+                  {refusedPicture !== null
+                    ? `${count(missedNow, 'card')} passed with no new photo. ${feedAgain} The camera may have stopped: it sent the same picture ${
+                        refusedPicture === 'last' && missedNow === 1 ? 'as the last card' : 'twice'
+                      }.`
+                    : missedNow === stalledNow
+                      ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed. ${feedAgain}`
+                      // A declined card may be a photo that was taken and then dropped, so the words are about saving.
+                      : `${count(missedNow, 'card')} passed and ${missedNow === 1 ? 'was' : 'were'} not saved. ${feedAgain}`}
                 </p>
                 <Button
                   size="sm"
@@ -6365,6 +6410,7 @@ export function CaptureScreen() {
                     if (halt !== null) carryPassed()
                     setStallsSpent(motionDiag?.stalled ?? 0)
                     setDeclined(0)
+                    setRefusedPicture(null)
                     setCaughtUp(false)
                     setAtS({ all: 0, stalls: 0, stop: 0 })
                   }}

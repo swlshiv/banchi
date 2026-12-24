@@ -337,6 +337,18 @@ class DuplicateCaptureId(ValueError):
     """Two cards carry one `capture_id`. The replay lookup refuses rather than guessing."""
 
 
+class SamePicture(ValueError):
+    """`allocate_capture` was handed a picture that a card already holds.
+
+    Carries that card's position, never words: the server says the place (D259).
+    """
+
+    def __init__(self, box, index) -> None:
+        super().__init__(f"the card at {box}/{index} already holds this picture")
+        self.box = box
+        self.index = index
+
+
 class UnknownRetireReason(ValueError):
     """A retire reason outside `RETIRE_REASONS`. Never coerced, never defaulted."""
 
@@ -2538,6 +2550,13 @@ class Inventory:
             replay = self.card_by_capture_id(capture_id)
             if replay is not None:
                 return replay, False
+
+        # A CARD IS NAMED BY ITS PHOTOGRAPH'S BYTES (D172), so a camera that stands still hands over a
+        # name that is taken. Refused here, before an index is taken or the caller writes a file.
+        if cid is not None:
+            holder = self.cards.where(cid=cid)
+            if holder:
+                raise SamePicture(holder[0].box, holder[0].index)
 
         order = None
         if section is not None:

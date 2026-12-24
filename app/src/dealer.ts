@@ -60,6 +60,14 @@ export const SAID_NO_PHOTO = 'Stopped: no photo came after the last card. Check 
 export const SAID_NOT_SAVED = 'Stopped: a photo was not saved.'
 export const SAID_DROPPED = 'Stopped: a card was not photographed.'
 
+/** A save the store answered and kept nothing of, because of the photo itself. The same bytes get the same
+ *  answer, so it is not sent again, and the card at the lens has no photo. `data` is the refusal's own. */
+export class PhotoRefused extends Error {
+  constructor(readonly data: unknown) {
+    super('The photo was refused.')
+  }
+}
+
 export type DealerState = 'idle' | 'connecting' | 'connected' | 'dealing' | 'stopped' | 'error'
 export interface DealerSnapshot {
   readonly state: DealerState
@@ -430,11 +438,15 @@ export function createDealer({
       }
       const done = (async () => {
         try {
-          const v = await save().catch(() => save())
+          const v = await save().catch((e: unknown) => {
+            if (e instanceof PhotoRefused) throw e
+            return save()
+          })
           onMark?.('save-answered', ticket.card)
           return v
         } catch (e) {
-          void stop(SAID_NOT_SAVED, 'not-saved')
+          if (e instanceof PhotoRefused) void stop(SAID_DROPPED, 'dropped')
+          else void stop(SAID_NOT_SAVED, 'not-saved')
           throw e
         } finally {
           out.delete(ticket)

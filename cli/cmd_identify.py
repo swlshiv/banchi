@@ -1573,6 +1573,20 @@ def _run(args, say) -> int:
         if item.capture.has_position:
             item.card = _card_at(snapshot.inventory, item.key)
             item.claims_read = _claims_at(snapshot.inventory, item.key)
+    # TWO SAVED PICTURES WITH THE SAME BYTES MAKE ONE CARD (a camera that stood still). A card is named by
+    # its photograph (D172), so a second new card would fail the whole save. Left out before anything is paid.
+    first_of: Dict[str, Item] = {}
+    twins: set = set()
+    for item in items:
+        if not item.capture.has_position or item.card is not None or item.photo_sha256 is None:
+            continue
+        first = first_of.setdefault(item.photo_sha256, item)
+        if first.key != item.key:
+            twins.add(id(item))
+            say(f"same picture    {item.key}: {item.capture.photo.name} is the same picture as "
+                f"{first.capture.photo.name}, so it is not read and makes no second card. "
+                f"The camera may have stopped.")
+    items = [i for i in items if id(i) not in twins]
     # ONE FINGERPRINT PER PROFILE, LOOKED UP BY EACH CARD'S OWN STRATEGY. Both halves of
     # the paragraph that stood here moved together, as it said they must: the transport
     # carries a strategy per request now, so the cache is judged per profile too — every

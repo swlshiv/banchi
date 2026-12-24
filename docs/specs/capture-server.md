@@ -53,6 +53,11 @@ On a collision, `allocate_capture` raises `PositionOccupied`. It never upserts. 
 would take its existing-record branch and copy photo, set hint and finish over the incumbent
 without a log. One physical card would vanish from inventory.
 
+A card is named by its photograph's bytes (D172). `allocate_capture` refuses a picture that a
+card already holds (`SamePicture`) before it takes an index, and `POST /capture` answers
+409 `same_picture`. A retry under the same `capture_id` still returns its card. `identify`
+makes one card of two saved pictures with the same bytes, and reads the second one not at all.
+
 `record_capture` stays public and takes a `Card` with an explicit box and index. The CLI
 depends on it. The safety is that the server never calls it for a capture.
 

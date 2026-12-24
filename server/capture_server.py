@@ -3098,10 +3098,19 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
 
     with Store().write() as snapshot:
         _phase("lock")
-        card, created = snapshot.inventory.allocate_capture(
-            box, capture_id=capture_id, cid=cid, section=section,
-            layout_token=layout_token, **claims
-        )
+        try:
+            card, created = snapshot.inventory.allocate_capture(
+                box, capture_id=capture_id, cid=cid, section=section,
+                layout_token=layout_token, **claims
+            )
+        except master.SamePicture as exc:
+            raise BadRequest(
+                HTTPStatus.CONFLICT,
+                "same_picture",
+                f"This is the same picture as the card at {join.said_place(snapshot.inventory, exc.box, exc.index)}, "
+                "so no second card was made. The camera may have stopped.",
+                data={"box": int(exc.box), "index": int(exc.index)},
+            ) from exc
         _phase("allocate")
         if created:
             # THE PATH IS KNOWABLE BEFORE THE INDEX NOW, and that is the change. It used to
