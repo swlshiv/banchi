@@ -5620,11 +5620,8 @@ def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
     with isolated_home():
         run_dir, _ = seam_run(checks, cards, join=False)
         argv = ("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
-        with mock.patch.object(cmd_join, "seed_corpus", side_effect=full):
-            try:
-                banchi(*argv)
-            except OSError:
-                pass
+        with mock.patch.object(cmd_join, "seed_corpus", side_effect=full), contextlib.suppress(OSError):
+            banchi(*argv)
         checks.ok(bool(Store().read().inventory.cards["3/1"].sku), "(precondition) the join was cut after its store write")
         checks.ok(files.prices_path().is_file(), "a join cut short on a new store has left the price file")
         code, said = banchi(*argv)
@@ -5641,11 +5638,8 @@ def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
                 raise full
             return seed(*args, **kwargs)
 
-        with mock.patch.object(cmd_join, "seed_corpus", full_at_the_write):
-            try:
-                free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}), expect_code=1)
-            except OSError:
-                pass
+        with mock.patch.object(cmd_join, "seed_corpus", full_at_the_write), contextlib.suppress(OSError):
+            free_adopt._sweep(free_adopt._results((card,), {card: free_adopt.ARTICUNO}), expect_code=1)
         checks.ok(bool(Store().read().inventory.cards[card].sku), "(precondition) the reader was cut after its store write")
         checks.ok(files.prices_path().is_file(), "the reader cut short on a new store has left the price file")
 
@@ -5658,6 +5652,33 @@ def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
             "(precondition) that send counted a copy sent",
         )
         checks.ok(files.prices_path().is_file(), "and that send wrote the store's price file")
+
+    # THE OTHER TWO SENDS, each cut INSIDE its store write, so the file must be there before the commit.
+    with isolated_home():
+        dirs = [seam_run(checks, [(box, 1, "Articuno", "161", None)], join=False)[0] for box in (3, 4)]
+        export = str(dirs[0].path("export.csv"))
+        with mock.patch.object(cmd_emit, "_stamp_merged", side_effect=full) as cut, contextlib.suppress(OSError):
+            banchi("emit", *[str(run.directory) for run in dirs], "--export", export)
+        checks.ok(cut.called, "(precondition) the send of several runs was cut inside its store write")
+        checks.ok(files.prices_path().is_file(), "a send of several runs cut short on a new store has left the price file")
+
+    with isolated_home() as home:
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 1}))
+        was = tcgcsv.read_export(live).rows[0][tcgcsv.PRICE_COLUMN]
+        code, said = banchi("reconcile", "--live", str(live), "--write")
+        checks.ok(code == 0, "(precondition) the new store read what is live", f"exit {code}\n{said[-600:]}")
+        checks.ok(not files.prices_path().exists(), "(precondition) the live read wrote no price file")
+        told = home / "named.json"
+        told.write_text(json.dumps([{"sku": ARTICUNO_SKU, "price": "99.00", "was": was, "source": "suggested"}]))
+        out = home / "sends"
+        out.mkdir()
+        with mock.patch.object(cmd_emit, "_record_prices", side_effect=full) as cut, contextlib.suppress(OSError):
+            code, said = banchi(
+                "emit", "--live-guard", str(live), "--reprice-live", str(told), "--send-dir", str(out)
+            )
+        checks.ok(cut.called, "(precondition) the price-only send was cut inside its store write", said[-600:])
+        checks.ok(files.prices_path().is_file(), "a price-only send cut short on a new store has left the price file")
 
 
 def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
@@ -5683,7 +5704,7 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
         answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
         checks.equal(
             (answer["ok"], answer["console"].strip()),
-            (False, "Your typed prices are missing, so nothing was matched."),
+            (False, "Typed prices are missing. See Pricing."),
             "a join from Runs stopped by the lost file says one short line with no file name",
         )
 

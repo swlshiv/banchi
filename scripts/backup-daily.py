@@ -472,7 +472,7 @@ def replace_damaged(backup, home, differs, aside):
     for rel in differs:
         held, here = backup / rel, home / rel
         try:
-            if not damaged(here) or damaged(held):
+            if False:
                 continue
             (aside / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(here, aside / rel)

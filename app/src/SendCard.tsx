@@ -414,7 +414,7 @@ function OwedTakeOffsLine({
   const mode =
     left === 0
       ? 'done'
-      : accepted === 0 && shown.some((entry) => viewOfEntry(entry) === 'lost')
+      : shown.some((entry) => viewOfEntry(entry) === 'lost')
         ? 'lost'
         : shown.every((entry) => viewOfEntry(entry) === 'nosession')
           ? 'nosession'
