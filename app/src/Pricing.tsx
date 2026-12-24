@@ -3758,7 +3758,7 @@ export function Pricing() {
           detail={liveExpired.message}
           again={
             <Button size="sm" icon="refresh" onClick={() => setLiveSettings(true)}>
-              Try again
+              Try Again
             </Button>
           }
         />
@@ -3770,6 +3770,7 @@ export function Pricing() {
           code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
           detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
           busy={liveBusy}
+          retryLabel="Try Again"
           onRetry={() => setLiveSettings(true)}
         >
           {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
@@ -3793,7 +3794,7 @@ export function Pricing() {
       : failure !== null ? (
           /* THE SERVER'S OWN SENTENCE NAMES THE CAUSE (UX-126), and the retry looks like every
              other retry. No claim about the runs is drawn under it. */
-          <Retry title={screenLine(failure)} code={failure.code} detail={failure.message} busy={loading} onRetry={reload} />
+          <Retry title={screenLine(failure)} code={failure.code} detail={failure.message} busy={loading} retryLabel="Try Again" onRetry={reload} />
         ) : roster.length === 0 ? (
           <EmptyState
             icon="tag"

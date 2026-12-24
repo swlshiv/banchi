@@ -219,8 +219,8 @@ const RECORDED = {
     // The claims panel's free count (D174): what a live send is holding.
     // It is the step that comes BEFORE the release below, which is why it is a read at all.
     'getSubmissions',
-    // `#/revenue`'s "then against now" (D225): the price-history archive first,
-    // `readings` (D189) as its fallback, no run and no on-hand inventory in the walk — a
+    // `#/revenue`'s "then against now" (D225): the newer of the price-history archive and
+    // `readings` (D189), no run and no on-hand inventory in the walk — a
     // plain read, unlike `getPriceHistory`/`getPriceTrends` above, so its "no boot
     // subscription needed" answer is the same read-only shape as every other entry here.
     'getSoldPrices',
@@ -283,6 +283,7 @@ const RECORDED = {
     'closeOrders', 'closeLines', 'reopenLines',   // D113, the stand-down and its inverse
     'fillShippingStamps',                                         // order-pipeline.md §3 T2b
     'releaseSubmission',                                          // D174, the stuck claim's way out
+    'collectRun',                                                 // a sent read's answers, saved later
     'nameOrders',                            // D193, the all-statuses
                                               // backfill naming a buyer the fetch found unnamed
     'reconcileBacklog',                      // D203, the one-time
@@ -328,7 +329,7 @@ const RECORDED = {
   ],
   nonRequests: [
     // `screenLine` picks the words a screen draws for a refusal, off the failure it is handed.
-    'screenLine', 'describeFailure', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
+    'screenLine', 'describeFailure', 'storeFaultSentence', 'photoUrl', 'positionLabel', 'isDeparted', 'placeParts', 'placeSentence',
     'onServerBoot', 'newCaptureId', 'runFileUrl', 'shippingFileUrl', 'markdownFileUrl',
     // D207: listener-shaped exactly like `onServerBoot` above — it registers a
     // callback and returns an unsubscribe function, and makes no request of its own.
@@ -355,7 +356,7 @@ const RECORDED = {
     'unconfirmedCopyMove', 'unconfirmedMoveUndo', 'unconfirmedSale', 'unconfirmedSaleUndo', 'unconfirmedButtonSays',
     'unconfirmedStillThere', 'unconfirmedStandDown', 'unconfirmedListUndo', 'unconfirmedPressUndo',
     'unconfirmedListRead', 'unconfirmedPriceSave', 'unconfirmedPriceSaveAtSend', 'unconfirmedClear',
-    'unconfirmedPriceUndo', 'unconfirmedRestore', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
+    'unconfirmedPriceUndo', 'unconfirmedRestore', 'unconfirmedSaid', 'noAnswerFailure', 'noAnswerToast', 'failureParts',
     // Reads a failure already in hand: whether anything answered. No request.
     'serverDidNotAnswer',
     // The card preview's address: `photoUrl` plus `crop=card`. A string, no request.

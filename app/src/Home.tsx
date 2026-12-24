@@ -10,8 +10,10 @@ import {
   getRuns,
   getRecentStatus,
   getStatus,
+  onServerBoot,
   onServerReachable,
   photoUrl,
+  storeFaultSentence,
   type Failure,
 } from './server'
 import { useRead } from './useRead'
@@ -101,7 +103,8 @@ function PanelUnread({ what, failure, busy, onRetry }: { readonly what: string; 
           <FailureNotice
             compact
             failure={failure}
-            title={failure.status === 0 ? `${what} got no answer.` : `${what} could not be read.`}
+            /* A full disk and a damaged store are the server's own answers, and each says what to do. */
+            title={storeFaultSentence(failure) ?? (failure.status === 0 ? `${what} got no answer.` : `${what} could not be read.`)}
             onRetry={onRetry}
             busy={busy}
             retryLabel="Try Again"
@@ -110,6 +113,15 @@ function PanelUnread({ what, failure, busy, onRetry }: { readonly what: string; 
       </div>
     </div>
   )
+}
+
+/** The standing line's short reason for its reads, where the server named one (a full disk, a damaged store): each says
+ *  what to do, and both fail every read alike. Null where the line's own words are true. */
+function standingReason(reads: readonly { readonly state: Loaded<never>['state']; readonly failure: Failure | null }[]): string | null {
+  const codes = reads.map((read) => (read.state === 'failed' ? (read.failure?.code ?? null) : null))
+  if (codes.includes('disk_full')) return 'the Mac’s disk is full.'
+  if (codes.includes('store_damaged')) return 'the store on the Mac is damaged.'
+  return null
 }
 
 /* ---- the hero deck ----------------------------------------------------------------------
@@ -189,13 +201,21 @@ function markDeckPlayed(): void {
   }
 }
 
+/** The box made last: by `bid`, which is never handed out again, and by number only where neither
+ *  has one. A box NUMBER is the lowest free one, so a newer box can carry a lower number. */
+function madeLast(boxes: readonly BoxRecord[]): BoxRecord | null {
+  return boxes.reduce<BoxRecord | null>((newest, one) => {
+    if (newest === null) return one
+    const by = (one.bid ?? -1) - (newest.bid ?? -1)
+    return by > 0 || (by === 0 && one.box > newest.box) ? one : newest
+  }, null)
+}
+
 /** The newest box that holds cards, named under the hero. NO PHOTOGRAPH IS ASKED FOR FROM IT:
  *  a slot's occupant is unknown until the card read answers, and a card with no photograph
  *  has no file at its slot (D172), so the frames stay empty until the named cards arrive. */
 function newestBox(boxes: BoxRecord[] | null): BoxRecord | null {
-  const holding = (boxes ?? []).filter((b) => b.next_index > 1 && b.cards > 0)
-  if (holding.length === 0) return null
-  return holding.reduce((newest, one) => (one.box > newest.box ? one : newest), holding[0]!)
+  return madeLast((boxes ?? []).filter((b) => b.next_index > 1 && b.cards > 0))
 }
 
 /* Second pass: the newest IDENTIFIED cards in the store, as the cards they are.
@@ -379,6 +399,7 @@ function HistoryFootFrame({ sum = false, ribbon = false, last = false }: { reado
 function HistoryFoot({
   status,
   boxes,
+  boxNames,
   sold,
   shelf,
   live,
@@ -386,6 +407,7 @@ function HistoryFoot({
 }: {
   readonly status: ServerStatus | null
   readonly boxes: number | null
+  readonly boxNames: ReadonlyMap<number, string | null>
   readonly sold: number | null
   readonly shelf: Record<string, CaptureStamp> | null
   /** Which reads are still out. A read that failed is not loading: it draws what it drew before the frame existed. */
@@ -450,7 +472,7 @@ function HistoryFoot({
           <b>{dayMonth(newest.from)}</b>
           {' — '}
           <b>{newest.cards.toLocaleString()}</b> {newest.cards === 1 ? 'card' : 'cards'}
-          {newest.box === null ? null : <> into Box {newest.box}</>}
+          {newest.box === null ? null : <> into {boxDisplayName({ box: newest.box, name: boxNames.get(newest.box) ?? null })}</>}
           {newest.rate === null ? '.' : (
             <>
               {' in '}
@@ -650,6 +672,14 @@ export function Home() {
       if (read.failure !== null) read.retry()
     })
   })
+  /* A RESTART CAN CUT OFF ANY READ, and a run's match (`autoMatch.ts`), so an open Home reads everything again. */
+  useEffect(
+    () =>
+      onServerBoot(() => {
+        for (const read of latestReads.current) read.retry()
+      }),
+    [],
+  )
   /* A RUN THAT ENDED MOVED THE COUNTS, so they are read again. */
   const wasLive = useRef(0)
   useLayoutEffect(() => {
@@ -683,7 +713,8 @@ export function Home() {
      not worth a second `/queues` fetch here just to dedupe a state that is already rare —
      a named, accepted imprecision rather than a silent mismatch. */
   const reviewTotal = review === null || parked === null ? null : review + parked
-  const lastBox = boxes.state === 'ready' ? [...boxes.value].sort((a, b) => b.box - a.box)[0] : undefined
+  /* With no box holding a card, the newest empty one still names the tile. */
+  const lastBox = boxes.state === 'ready' ? (newestBox(boxes.value) ?? madeLast(boxes.value) ?? undefined) : undefined
   /* CARDS PHOTOGRAPHED AND NEVER SENT TO A RUN — `standing.ts`'s own branch 6 reads the same
      `states.captured`. Runs folded into Review (the owner's ruling, 2026-09-24): the spine no
      longer gives Runs its own tile, so the Review tile surfaces this the moment its own queue
@@ -759,6 +790,7 @@ export function Home() {
       runs: runs.state === 'ready' && needsPress(runsNow),
       book: needsPress(bookNow),
     },
+    failedWhy: standingReason([statusNow, orders, pricingNow, runsNow, bookNow]),
   })
   if (say !== null) drawn.current = true
   const retrying = reads.some((read) => read.failure !== null && read.busy)
@@ -968,7 +1000,7 @@ export function Home() {
             {status.state === 'ready' && status.value.cards === 0 ? 'Photograph the first box' : 'Capture'}
           </Button>
         </div>
-        <HistoryFoot status={status.state === 'ready' ? status.value : null} boxes={boxCount} sold={sold} shelf={history.state === 'ready' ? history.value : null} live={say?.running ?? false} loading={{ status: status.state === 'loading', boxes: boxes.state === 'loading', history: history.state === 'loading' }} />
+        <HistoryFoot status={status.state === 'ready' ? status.value : null} boxes={boxCount} boxNames={boxNameByNumber} sold={sold} shelf={history.state === 'ready' ? history.value : null} live={say?.running ?? false} loading={{ status: status.state === 'loading', boxes: boxes.state === 'loading', history: history.state === 'loading' }} />
       </div>
 
       <section className="home-spine bn-stagger" aria-label="The workflow">

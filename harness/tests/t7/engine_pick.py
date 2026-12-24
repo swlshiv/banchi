@@ -503,8 +503,11 @@ def check_identify_free_first(checks: Checks) -> None:
     last three may reach the paid batch; the quote's counts are measured, or wait for the run when
     the selection is long; a press with no index is refused; the run record keeps what the free reader thought
     of each card it passed on, on a cached press and on a resumed one too."""
+    from decimal import Decimal
+
     from cli import __main__ as cli_entry
     from cli import cmd_identify, resolve
+    from identify import cost
     from store.session import Store
     from server import pipeline_routes
 
@@ -574,7 +577,6 @@ def check_identify_free_first(checks: Checks) -> None:
                 "with no index every card is a certain second look: the pool rules cannot read any",
             )
             checks.equal(spoken(lines, "free read"), "free read       0 of 4 certain", "and the free read is certain too: nothing is read")
-            no_index_figure = spoken(lines, "estimated cost").split("$")[-1]
             checks.equal(
                 pipeline_routes._parse_preflight("\n".join(lines)).get("second_look_measured"),
                 False,
@@ -597,35 +599,49 @@ def check_identify_free_first(checks: Checks) -> None:
             checks.equal(list(Path(home).glob("**/identifications.json")), [], "and no run record was written")
 
             # ------------------------------------------------ a long selection: counted when the run starts
-            match.status = lambda *_a, **_k: {"ready": True}
-            match.MEASURE_MAX = 3
-            for can_read in (4, 1, 0):
-                match.preflight = lambda requests, *_a, can_read=can_read, **_k: {
-                    "cards": len(requests), "can_read": can_read, "unread": {}, "state": {"ready": True},
-                }
-                code, lines = press(caps, "--dry-run")
-                checks.equal(
-                    spoken(lines, "second look"),
-                    "second look     counted when the run starts",
-                    f"a dry run over 4 > MEASURE_MAX cards with {can_read} readable by the pool rules states no count",
-                )
-                checks.equal(spoken(lines, "free read"), "", f"and no free read count ({can_read} readable)")
-                checks.equal(spoken(lines, "estimated cost"), "", f"and no estimated cost ({can_read} readable)")
-                checks.equal(
-                    spoken(lines, "at most"),
-                    f"at most         ${no_index_figure}  if every card went to the second look",
-                    f"and it names the most it can cost: every card a second look ({can_read} readable)",
-                )
-                checks.equal(
-                    pipeline_routes._parse_preflight("\n".join(lines)).get("ceiling_usd"),
-                    float(no_index_figure),
-                    f"the server reads that line into ceiling_usd ({can_read} readable)",
-                )
-                checks.ok(
-                    not any("estimated" in line for line in lines),
-                    f"and no line says 'estimated' ({can_read} readable)",
-                    "\n".join(lines),
-                )
+            # Raised rates, so that one send and its retry differ by dollars and rounding cannot decide.
+            with mock.patch.multiple(cost, INPUT_PER_MTOK=Decimal(1000), OUTPUT_PER_MTOK=Decimal(5000)):
+                _code, lines = press(caps, "--dry-run")  # still no index: one send of all four cards
+                one_send = float(spoken(lines, "estimated cost").split("$")[-1])
+                match.status = lambda *_a, **_k: {"ready": True}
+                match.MEASURE_MAX = 3
+                ceilings = []
+                for can_read in (4, 1, 0):
+                    match.preflight = lambda requests, *_a, can_read=can_read, **_k: {
+                        "cards": len(requests), "can_read": can_read, "unread": {}, "state": {"ready": True},
+                    }
+                    code, lines = press(caps, "--dry-run")
+                    checks.equal(
+                        spoken(lines, "second look"),
+                        "second look     counted when the run starts",
+                        f"a dry run over 4 > MEASURE_MAX cards with {can_read} readable by the pool rules states no count",
+                    )
+                    checks.equal(spoken(lines, "free read"), "", f"and no free read count ({can_read} readable)")
+                    checks.equal(spoken(lines, "estimated cost"), "", f"and no estimated cost ({can_read} readable)")
+                    most = spoken(lines, "at most")
+                    figure = most.split("$")[-1].split()[0] if "$" in most else "0"
+                    checks.equal(
+                        most,
+                        f"at most         ${figure}  if every card went to the second look",
+                        f"and it says what the most is for ({can_read} readable)",
+                    )
+                    checks.ok(
+                        one_send > 0 and float(figure) >= 2 * one_send,
+                        f"and it names the most it can cost: every card a second look ({can_read} readable)",
+                        f"{figure} against one send of {one_send}",
+                    )
+                    checks.equal(
+                        pipeline_routes._parse_preflight("\n".join(lines)).get("ceiling_usd"),
+                        float(figure),
+                        f"the server reads that line into ceiling_usd ({can_read} readable)",
+                    )
+                    checks.ok(
+                        not any("estimated" in line for line in lines),
+                        f"and no line says 'estimated' ({can_read} readable)",
+                        "\n".join(lines),
+                    )
+                    ceilings.append(figure)
+            checks.equal(len(set(ceilings)), 1, "and the most is the same however many cards the pool rules can read")
             checks.equal(asked, [], "and a dry run past MEASURE_MAX never runs the matcher")
             checks.ok(not hasattr(match, "UNACCEPTED_SHARE"), "and the assumed share is gone from the matcher")
             match.MEASURE_MAX, match.preflight = real[4], real[3]

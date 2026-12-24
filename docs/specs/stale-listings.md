@@ -487,14 +487,17 @@ clock decides. It gains the rest of the price row.
 
 Two readers draw from it. Neither holds a second copy:
 
-- The T panel reads it through `GET /pipeline/price-facts?sku=`, a local read.
+- The T panel reads it through `GET /pipeline/price-facts?sku=`, a local read. The Market that the
+  T panel and the history card draw is `market_now` on the same reply: the newer of this reading and
+  the price archive, the figure Sales compares against. `market_now_at` and `market_now_source` date it.
 - The row keeps drawing `snap`, which step 3 made fresh. Its age is `snap_at`, a new field on each
   worklist row. It is the fetch time of the export the run was last joined against. That is the
   file's mtime, which is its fetch time by D104's own rule.
 
 **One time per card.** A Live tab "read again" also re-joins the open runs, by the owner's
-ruling. So the row and the T panel never show two times for one card. The Live press ends in
-the same steps 2 and 3 as a refresh, and it records the same `steps.<name>` notes.
+ruling. So the row and the T panel never show two read times for one card. Where `market_now` is
+not that read's figure, the T panel and the history card date Market apart. The Live press ends in the same steps 2
+and 3 as a refresh, and it records the same `steps.<name>` notes.
 
 ### Bug: the trend lines must draw at first paint
 

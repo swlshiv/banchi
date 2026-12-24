@@ -840,6 +840,20 @@ def check_live_read_rejoins(checks: Checks) -> None:
             f"snap_at={row.get('snap_at')!r} facts keys={sorted(facts)}",
         )
 
+        # A second run of the same SKU, joined against an export two days older. Its name sorts last.
+        older, _ = seam_run(checks, [(5, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: THEN}, join=False)
+        checks.ok(older.directory.name > w.runs[0].directory.name, "21. the older run's leg is read after the newer one")
+        export = older.directory / "export.csv"
+        _age(export, 2)
+        command(checks, "join", str(older.directory), "--export", str(export))
+        checks.equal(table_row(older, DUNSPARCE_SKU)["snap"]["market"], THEN, "21. a second, older run holds $10.37")
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        after = json.loads(raw or b"{}") if status == 200 else {}
+        checks.equal(
+            ((after.get("prices") or {}).get("market"), second_of(after.get("at"))), (NOW, read_at),
+            "21. the older run's row does not replace the newer run reading",
+        )
+
 
 # ------------------------------------------------------------ the PR #749 review defects
 
