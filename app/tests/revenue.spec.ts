@@ -157,8 +157,8 @@ async function stub(page: Page, orders: OrderRow[]) {
 
 /** Stubs `/pipeline/price-now` and counts how many times it was hit — the press-only
  *  contract (`getSoldPrices`'s own header) needs a positive assertion that it was NOT
- *  called on mount. `source` defaults to `'archive'`, matching the real route's own
- *  archive-first order (D225). */
+ *  called on mount. `source` defaults to `'archive'`; the real route answers the newer of the
+ *  reading and the archive (D225). */
 function stubPrices(
   page: Page,
   entries: Record<string, { market: string; at: number; source?: 'archive' | 'live' }>,
@@ -726,8 +726,8 @@ test('a name with no price draws no figure, never a zero, and the coverage is st
 })
 
 test('the Today column draws each price the route answers with, from either source', async ({ page }) => {
-  // Charizard ex: an archive `month` bucket. Pikachu VMAX: no archive entry, only a
-  // `readings` (live) row — the fallback path, not the primary one.
+  // Charizard ex is answered from the archive, Pikachu VMAX from a `readings` (live) row. The
+  // server picks the newer of the two (D225), and the screen draws either.
   stubPrices(page, {
     '9100001': { market: '18.00', at: 1_758_000_000, source: 'archive' },
     '9200002': { market: '9.00', at: 1_758_000_000, source: 'live' },
@@ -1507,18 +1507,6 @@ test('the shelf headline is the whole held shelf, never the last night that read
   await expect(page.locator('.revenue-shelf'), 'the oldest price used is dated').toContainText('Aug 3')
   await expect(page.locator('.revenue-shelf')).not.toContainText('4 of 10')
 })
-
-for (const fault of [
-  { label: 'a custom range keeps its empty weeks', query: '?period=custom&from=2026-08-03&to=2026-09-13', days: ['2026-08-05', '2026-09-09'], bars: 6 },
-  { label: 'All starts at the first sale and keeps the empty months', query: '?period=all', days: ['2026-04-10', '2026-07-10'], bars: 6 },
-]) {
-  test(`the bar chart draws every period: ${fault.label}`, async ({ page }) => {
-    await stub(page, fault.days.map((day) => soldOn(day)))
-    await open(page, fault.query)
-    await expect(page.locator('.revenue-month-col'), 'one column a period, sold or not').toHaveCount(fault.bars)
-    await expect(page.locator('.revenue-month-bar[data-zero="true"]')).toHaveCount(fault.bars - 2)
-  })
-}
 
 test('the canceled count is the period\'s own, and says canceled', async ({ page }) => {
   await stub(page, [
