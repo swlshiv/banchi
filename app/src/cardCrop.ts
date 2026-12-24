@@ -167,8 +167,9 @@ export function useCardCrop(at: At): CropRead {
 
 /** THE LIST POLICY: ask when the row comes within 400px of the viewport, so an 11-row worklist
  *  costs 11 requests and a 109-row one costs the dozen that were actually looked at. Attach
- *  `hostRef` to the row's own element. Falls back to asking immediately where the browser has no
- *  `IntersectionObserver` — a render harness, mostly. */
+ *  `hostRef` to the row's own element, and to one that has a box: an element with
+ *  `display: contents` never intersects, so its card is never asked for. Falls back to asking
+ *  immediately where the browser has no `IntersectionObserver` — a render harness, mostly. */
 export function useCardCropWhenSeen<T extends Element>(at: At, hostRef: RefObject<T | null>): CropRead {
   const key = at === null ? null : cropKey(at.box, at.index)
   const [crop, setCrop] = useState<CropRead>(() => (key === null ? null : CROPS.get(key) ?? null))

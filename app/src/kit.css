@@ -1649,8 +1649,9 @@ span.bn-slot { display: inline-block; }
    wrong shape. Measured before this was written — a 2160x3840 frame drawn into 360x452, which is
    a squashed card, not a cropped one, and it looked enough like a small card to pass a glance.
 
-   TWO CONSUMERS, BOTH OF THEM ONE PHOTOGRAPH RESOLVING ONCE: the Home hero and the pricing
-   worklist's row thumbnails. D125 briefly put this on four more screens — the box walk, the
+   THREE CONSUMERS, EACH PHOTOGRAPH OF THEIRS RESOLVING ONCE: the Home hero, the pricing
+   worklist's row thumbnails and the Sales thumbnails. D125 briefly put this on four more
+   screens — the box walk, the
    pricing drawer, the sell-confirm and the Fulfiller's pull preview — and the owner reverted it
    there on 2026-09-10, so the rules that existed only for those four (`aspect-ratio: auto` for an
    <img> that was its own window, `min-height` for a published painted-size floor) are gone with

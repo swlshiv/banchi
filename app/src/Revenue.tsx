@@ -562,9 +562,11 @@ function writeUrlState(state: UrlState): void {
   if (window.location.hash !== next) window.history.replaceState(null, '', next)
 }
 
-/** THE SAME FOCUS `Pricing.tsx`'s own crop-aware thumbnail uses, kept in step deliberately
- *  rather than reinvented — see `cardCrop.ts`'s header. */
-const THUMB_FOCUS = 0.34
+/** The share of the card's height that sits at the window's middle (`kit` `cropStyle`). The podium's
+ *  window is wider than it is tall, so it rides up to the art and the name. A board thumbnail has the
+ *  card's own shape, so the card's middle shows all of it. */
+const PODIUM_FOCUS = 0.34
+const BOARD_FOCUS = 0.5
 
 /** A printing's thumbnail: `photos[sku]` when the lookup answered, cropped to the card the
  *  same way every other screen crops one (D125), a plain tile otherwise — never a guess.
@@ -597,16 +599,17 @@ function RowThumb({
 }) {
   const entry = photos[sku]
   const at = entry === undefined ? null : { box: entry.box, index: entry.index }
-  const host = useRef<HTMLSpanElement | null>(null)
+  /* The wrapping span has no box (`display: contents`), so the crop's observer and the width both read its
+     parent: the podium's art box (`lg`), or the board row. A crop draws the photograph wider than the art
+     box, so the podium asks for that width; a board thumbnail is 40 px. */
+  const host = useRef<Element | null>(null)
   const crop = useCardCropWhenSeen(at, host)
-  /* The podium's art box (`lg`, the span's parent) follows the layout, and a crop draws the photograph
-     wider than that box; a board thumb is 40 px. */
-  const [art, setArt] = useState<Element | null>(null)
+  const [frame, setFrame] = useState<Element | null>(null)
   const hold = useCallback((node: HTMLSpanElement | null) => {
-    host.current = node
-    setArt(node?.parentElement ?? null)
+    host.current = node?.parentElement ?? null
+    setFrame(host.current)
   }, [])
-  const artWidth = usePhotoWidth(art, cropZoom(crop))
+  const artWidth = usePhotoWidth(frame, cropZoom(crop))
   const width = size === 'lg' ? artWidth : 480
   const own = entry !== undefined && width !== null ? photoUrl(entry.box, entry.index, entry, null, width) : null
   const src = entry !== undefined ? own : (stockPhotos[sku] ?? null)
@@ -618,7 +621,7 @@ function RowThumb({
         size={size}
         pending={src === null && pendingSkus.has(sku)}
         crop={entry === undefined ? null : crop}
-        focus={THUMB_FOCUS}
+        focus={size === 'lg' ? PODIUM_FOCUS : BOARD_FOCUS}
         className={entry === undefined ? 'revenue-thumb-stock' : undefined}
       />
     </span>
