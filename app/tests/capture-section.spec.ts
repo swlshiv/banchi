@@ -2499,7 +2499,7 @@ test('a fire declined while the refused card was saving means that card is count
   await expect(halted(page)).toContainText('Nothing was written')
   await expect(halted(page), 'another card is at the lens').not.toContainText('photographed again')
   await expect(passedLine(page), 'the stop does not state the one total').toContainText(
-    '2 cards passed and were not saved. Set them aside and re-feed them after you resume.',
+    '2 cards passed and were not saved. Set them aside and re-feed them after you choose a section.',
   )
   await expect(stageWarn(page), 'a second warning is drawn under the stop').toHaveCount(0)
   await useLast(page).click()
@@ -2560,7 +2560,10 @@ test('a change of trigger with the section stop up keeps the count of cards that
   await feed(page, CARD)
   await expect(halted(page)).toContainText('Nothing was written')
   await feed(page, CARD - 40)
-  await expect(passedLine(page)).toContainText('2 cards')
+  // No card stands on the viewfinder, and the refused card passed before the stop: neither is "while stopped".
+  await expect(passedLine(page), 'the stop names a resume it does not have').toContainText(
+    '2 cards were not saved. Set them aside and re-feed them after you choose a section.',
+  )
   await page.getByRole('button', { name: /Trigger/ }).click()
   await page.getByRole('button', { name: 'key', exact: true }).click()
   await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
@@ -2641,7 +2644,8 @@ test('an S behind a card that was not recorded says that no section was started'
   await captureLands(page, posts)
   await expect(sectionNoteLine(page), 'the card the note asks for ended the ask').toContainText('Capture that card, then press S again.')
   await captureLands(page, posts)
-  await expect(sectionNoteLine(page), 'S is still asked for after he went on without it').toHaveCount(0)
+  // With no card counted behind that S, the note is all that says no section was started.
+  await expect(sectionNoteLine(page), 'the word about the S went with a saved card').toContainText('No section was started')
 })
 
 test('a U pressed while such an S waits deletes nothing', async ({ page }) => {
@@ -3080,7 +3084,7 @@ test('a second S refused because the section moved stops for the card behind the
   // A card that passes during the stop goes behind the S too, so the stop does not say to feed it on resume.
   await feed(page, CARD - 40)
   await expect(passedLine(page), 'the stop and the note ask for two orders').toContainText(
-    '2 cards passed and were not saved. Set them aside. After you resume, do what the note under Section says, then feed them again.',
+    '2 cards passed and were not saved. Set them aside. After you choose a section, do what the note under Section says.',
   )
   await expect(sectionNoteLine(page), 'the note counts fewer cards than the stop over it').toContainText('2 cards were not saved')
   // At 820 the banner lies over the viewfinder's warning, so it is the only count he can read.
@@ -3168,13 +3172,10 @@ test('a card saved after a failed S, with no new S, ends the ask for S', async (
   await expect(stageWarn(page), 'S is still asked for after he went on without it').not.toContainText('Press S again first')
 })
 
-test('a card that stalled before the S is counted in front of its divider', async ({ page }) => {
-  await open(page)
-  await pickRares(page)
-  await motionOn(page)
-  /* A scene that never comes still, then the empty stand again: one stall, and no photo. One level per drawn
-   * frame (`scene.path`): a timer can leave two frames alike, and one still frame late in the episode takes a
-   * photo. The page ends the churn itself as the stall is said, so no second stall starts behind a round trip. */
+/** A scene that never comes still, then the empty stand again: one stall, and no photo. One level per drawn
+ * frame (`scene.path`): a timer can leave two frames alike, and one still frame late in the episode takes a
+ * photo. The page ends the churn itself as the stall is said, so no second stall starts behind a round trip. */
+async function stallOne(page: Page): Promise<void> {
   await page.evaluate((gap) => {
     const scene = (window as unknown as { __scene: { base: number; path: number[] } }).__scene
     scene.path = Array.from({ length: 3000 }, (_, i) => 40 + ((i * 3) % 7) * 30)
@@ -3189,6 +3190,13 @@ test('a card that stalled before the S is counted in front of its divider', asyn
   await expect(stageWarn(page)).toContainText('1 card never settled')
   await expect(page.locator('.capture-motion-hud')).toContainText('watching')
   await expect(page.locator('.capture-motion-hud'), 'the churn took a photo').toContainText('fires 0')
+}
+
+test('a card that stalled before the S is counted in front of its divider', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
   const release = await failS(page, 'refused')
   await feed(page, CARD)
   await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
@@ -3347,4 +3355,114 @@ test('a server that drops the first capture and its encoder is named at the save
   await expect.poll(() => posts.length, { message: 'the capture never ended, or blamed the encode' }).toBe(1)
   await expect(page.locator('.capture-unsaved')).toContainText('was not saved')
   await expect(halted(page)).not.toContainText(/camera|frame/i)
+})
+
+test('an S that started no section, with no card behind it, keeps its note after the next card is saved', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  const posts = capturePosts(page)
+  for (const [how, said] of [
+    ['refused', 'The store is busy'],
+    ['unanswered', 'The store did not confirm the new section'],
+  ] as const) {
+    const release = await failS(page, how)
+    await release()
+    await expect(sectionNoteLine(page)).toContainText(said)
+    await captureLands(page, posts)
+    await expect.soft(sectionNoteLine(page), `the word about the ${how} S went with a saved card`).toContainText(said)
+  }
+})
+
+test('a held card ahead of an S keeps the word that no section was started after the next card is saved', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route(/\/capture$/, async (route) => {
+    if (!first) return route.fallback()
+    first = false
+    await gate
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }),
+    })
+  })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  await page.keyboard.press('s')
+  release()
+  await expect(sectionNoteLine(page)).toContainText('No section was started')
+  await page.getByRole('button', { name: 'Retry saving' }).click()
+  await expect(page.locator('.capture-unsaved')).toHaveCount(0)
+  await expect(halted(page)).toHaveCount(0)
+  await captureLands(page, posts)
+  await expect(sectionNoteLine(page), 'the word about the S went with a saved card').toContainText('No section was started')
+})
+
+test('an S pressed under a camera stop does not put the cards that stop holds after it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.createImageBitmap.bind(window)
+    window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
+      if ((window as unknown as { __failGrab?: boolean }).__failGrab === true) throw new Error('no frame')
+      return real(...args)
+    }) as typeof window.createImageBitmap
+  })
+  const failGrab = (on: boolean) =>
+    page.evaluate((value) => {
+      ;(window as unknown as { __failGrab: boolean }).__failGrab = value
+    }, on)
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await failGrab(true)
+  await feed(page, CARD)
+  await expect(halted(page)).toContainText('no frame came from the camera')
+  await failGrab(false)
+  await feed(page, CARD - 40)
+  await expect(passedLine(page)).toContainText('1 card')
+  const release = await failS(page, 'refused')
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('The store is busy')
+  await expect.soft(passedLine(page), 'the stop sends a card from before the S to the note').toContainText(
+    'Set it aside and re-feed it after you resume.',
+  )
+  await expect.soft(sectionNoteLine(page), 'the note puts a card from before the S after it').not.toContainText('not saved')
+  // One more passes, behind the S: the two are told apart.
+  await feed(page, CARD - 80)
+  await expect(passedLine(page)).toContainText(
+    'Set them aside. 1 of them passed before S. After you resume, feed that one first, then press S again and feed the rest.',
+  )
+  await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
+  await page.getByRole('button', { name: /^Resume captures/ }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(stageWarn(page), 'the answered stop forgot which card passed first').toContainText(
+    '2 cards passed and were not saved. Set them aside. 1 of them passed before S.',
+  )
+  await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
+})
+
+test('a card that stalls while an S is owed is asked for after S, through a change of trigger', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const release = await failS(page, 'refused')
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('The store is busy')
+  await stallOne(page)
+  await expect.soft(stageWarn(page), 'the stalled card can be fed before the S').toContainText(
+    'Set it aside. Press S again first, then feed it again.',
+  )
+  await expect.soft(sectionNoteLine(page), 'the note counts no stall').not.toContainText('not saved')
+  await page.getByRole('button', { name: /Trigger/ }).click()
+  await page.getByRole('button', { name: 'key', exact: true }).click()
+  await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
+  await expect(stageWarn(page), 'the carried stall moved in front of the S').toContainText(
+    '1 card passed and was not saved. Set it aside. Press S again first, then feed it again.',
+  )
+  await expect(sectionNoteLine(page), 'the note does not count the carried stall').toContainText(
+    'The next card was not saved. Press S, then capture that card.',
+  )
 })

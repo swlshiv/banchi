@@ -295,6 +295,21 @@ test('R1: Retry saving sends card 1 then card 2, in order, each once, and the no
   await expect(unsaved(page)).toHaveCount(0)
 })
 
+test('under a stop with no banner the viewfinder counts the card that passed, and Set aside clears it', async ({ page }) => {
+  const wire = await held(page, (n) => n <= 2)
+  await sceneTo(page, CARD)
+  await expect(hudCount(page, 'fires')).toHaveText('fires 3')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  const warn = page.locator('.capture-stage-warn')
+  await expect(warn, 'the card passed with no word').toContainText('1 card passed and was not saved.')
+  await warn.getByRole('button', { name: 'Set aside' }).click()
+  await expect(warn, 'Set aside left the card on the stop').toHaveCount(0)
+  await page.getByRole('button', { name: 'Retry saving' }).click()
+  await expect.poll(wire.answered, { timeout: 10_000 }).toBe(4)
+  await expect(unsaved(page)).toHaveCount(0)
+  await expect(warn, 'the card set aside came back with the retry').toHaveCount(0)
+})
+
 test('R2: on retry card 1 saves and card 2 fails: card 2 stays held, the dealer stays stopped, the notice names card 2', async ({ page }) => {
   const wire = await held(page, (n) => n <= 2 || n === 4)
   await page.getByRole('button', { name: 'Retry saving' }).click()
@@ -314,6 +329,7 @@ test('R3: while a photo is held, Capture and the dispenser do nothing, there is 
   await page.waitForTimeout(800) // keep: a wrongly sent POST gets time to land
   expect(wire.posts()).toBe(posts)
   await expect(page.getByRole('button', { name: /^Resume captures/ })).toHaveCount(0) // a failed save has no Resume
+  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('Retry saving first')
   await captureButton(page).click({ force: true })
   const start = control(page, 'Start dispenser')
   await expect(start).toBeDisabled() // and so is the dispenser
@@ -377,7 +393,8 @@ test('in Manual a full disk is named on the halt banner, and the notice does not
   await expect(halt).toContainText('Captures stopped — the disk on the Mac is full.')
   await expect(halt).toContainText('Free some space, then press Retry saving. The photo is kept.')
   await expect(halt, 'the banner says the press twice').not.toContainText('Press Retry saving to send it')
-  await expect(unsaved(page)).toContainText('Nothing after it was sent. Press Retry saving.')
+  await expect(unsaved(page)).toContainText('Nothing after it was sent.')
+  await expect(unsaved(page), 'the notice repeats the press the banner says').not.toContainText('Press Retry saving')
   await page.getByRole('button', { name: /^Resume captures/ }).click()
   await expect(halt).toHaveCount(0)
   await expect(unsaved(page), 'after Resume drops the banner, the notice still names the full disk').toContainText(
@@ -749,6 +766,7 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
   await expect(unsaved(page)).toContainText('That drops both photos')
   await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
+  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('A photo cannot be sent')
 })
 
 /* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over such a photo. */
@@ -831,13 +849,16 @@ for (const behind of [true, false]) {
     const note = page.locator('.capture-section-note')
     const waiting = behind ? '2 cards were not saved. Capture them after that S.' : 'The next card was not saved. Capture it after that S.'
     await expect.soft(note, 'the note leaves out a card that passed under the undrawn stop').toContainText(waiting)
+    await expect.soft(page.locator('.capture-stage-warn'), 'the viewfinder counts fewer cards than the note').toContainText(
+      behind ? '2 cards passed' : '1 card passed',
+    )
     await page.getByRole('button', { name: 'Retry saving' }).click()
     await expect.poll(wire.answered, { timeout: 8_000 }).toBe(3)
     await expect(unsaved(page)).toHaveCount(0)
     await expect.soft(note, 'the retried stop dropped its card from the note').toContainText(waiting)
     const warn = page.locator('.capture-stage-warn')
     await expect(warn).toContainText(behind ? '2 cards passed' : '1 card passed')
-    await expect(warn, 'the viewfinder does not put the card after the S').toContainText('Do what the note under Section says')
+    await expect(warn, 'the viewfinder does not end at the note that asks for those cards').toContainText('Do what the note under Section says.')
     expect(wire.posts()).toBe(3)
     expect(writesMade.opened()).toBe(0)
   })
