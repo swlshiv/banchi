@@ -151,10 +151,12 @@ function candidateRarities(candidates: CandidateRow[]): string[] | null {
 }
 
 /* English for a short list, so a sentence can say "Rare or Epic" rather than printing an
- * array. A list of cards takes "and". */
+ * array. A list of cards takes "and". A card name can hold a comma, so such a list is parted by semicolons. */
 function orList(words: string[], last: 'or' | 'and' = 'or'): string {
   if (words.length <= 1) return words[0] ?? ''
-  return `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`
+  const head = words.slice(0, -1)
+  const tail = words[words.length - 1]
+  return words.some((word) => word.includes(',')) ? `${head.join('; ')}; ${last} ${tail}` : `${head.join(', ')} ${last} ${tail}`
 }
 
 function soleCondition(candidates: CandidateRow[]): string | null {
@@ -715,6 +717,19 @@ function namesCardPlace(message: string): boolean {
 function pageRemedy(failure: Failure): string | null {
   const remedy = (failure.data as { remedy?: unknown } | undefined)?.remedy
   return typeof remedy === 'string' && remedy !== '' && failure.message.includes(remedy) ? remedy : null
+}
+
+/** An Undo shows none of the cards it is taking back, so an aim refusal's words that point at the screen, which the
+ *  server names in `data.on_screen`, read as "now" there. */
+function saidOfUndo(failure: Failure, message: string): string {
+  const words = (failure.data as { on_screen?: unknown } | undefined)?.on_screen
+  return typeof words === 'string' && words !== '' ? message.replace(words, 'now') : message
+}
+
+/** A refused group says in `data.stale` whether a reload can help it: a listing that is not on file is no reason to. */
+function saidStale(failure: Failure): { stale?: boolean } {
+  const stale = (failure.data as { stale?: unknown } | undefined)?.stale
+  return typeof stale === 'boolean' ? { stale } : {}
 }
 
 /** A refusal as this screen says it: its remedy names the button under it, and a sentence that names no card takes the
@@ -1325,11 +1340,15 @@ export function ReviewQueue() {
             ]
             const lines = [
               ...cameBack,
-              ...failures.map(({ label, failure }) => {
+              /* Each line carries its card's name, which the lines below speak by. */
+              ...failures.map(({ label, name, failure }) => {
                 const remedy = pageRemedy(failure)
-                return placed(label, remedy === null ? failure.message : failure.message.replace(` ${remedy}`, ''))
+                const message = remedy === null ? failure.message : failure.message.replace(` ${remedy}`, '')
+                const line = placed(label, saidOfUndo(failure, message))
+                return name === label ? line : `${name}: ${line}`
               }),
-              ...(still.length === 0 ? [] : [`Still ${stands}: ${namesOf(still)}.`]),
+              /* A card can be gone from the store, so this says only that nothing took its act back. */
+              ...(still.length === 0 ? [] : [`Not undone: ${namesOf(still)}.`]),
               ...doubtful.map(({ name }) => `${name} may still be ${stands}.`),
               remedies.join(' '),
             ]
@@ -1454,7 +1473,8 @@ export function ReviewQueue() {
         setReasonFilter(null)
       })
       .catch((err: unknown) => {
-        setRefusal({ failure: saidHere(describeFailure(err), null), at: `${positions.size} cards` })
+        const failure = describeFailure(err)
+        setRefusal({ failure: saidHere(failure, null), at: `${positions.size} cards`, ...saidStale(failure) })
       })
       .finally(() => {
         busyRef.current = false
@@ -1825,18 +1845,9 @@ export function ReviewQueue() {
       )}
 
       {current === null && refusal !== null ? (
-        rows === null ? (
-          <EmptyFrame className="review-lone">
-            <RefusalNotice refusal={refusal} onReload={reload} onDismiss={() => setRefusal(null)} disabled={disabled} />
-          </EmptyFrame>
-        ) : (
-          /* A panel stands under it, so it lies over the panel and moves nothing when it goes. */
-          <div className="review-lone-slot">
-            <div className="review-tray-over">
-              <RefusalNotice refusal={refusal} onReload={reload} onDismiss={() => setRefusal(null)} disabled={disabled} />
-            </div>
-          </div>
-        )
+        <EmptyFrame className="review-lone">
+          <RefusalNotice refusal={refusal} onReload={reload} onDismiss={() => setRefusal(null)} disabled={disabled} />
+        </EmptyFrame>
       ) : null}
 
       {rows === null && refusal === null ? <LoadingCard /> : null}

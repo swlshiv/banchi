@@ -4143,9 +4143,9 @@ function trayParts(st) {
     const twelve = receipt('Answered all 12 together', '12 cards: Number unreadable, matched by name')
     const lines = lineUp([
       '10 answers were undone.',
-      `${PLACE(13)} holds a different card than the one on your screen. Nothing was changed for that card.`,
-      `${PLACE(17)}: No card at that place in Drawer A. Nothing was changed for that card.`,
-      'Still answered: Hollow Heron and Glimmer Fox.',
+      `Hollow Heron: ${PLACE(13)} holds a different card now. Nothing was changed for that card.`,
+      `Glimmer Fox: ${PLACE(17)}: No card at that place in Drawer A. Nothing was changed for that card.`,
+      'Not undone: Hollow Heron and Glimmer Fox.',
       'Reload the queue. If one of those answers is wrong and the card is still in Inventory, search for its name there and correct it.',
     ])
     return {
@@ -4164,7 +4164,7 @@ function trayParts(st) {
   return {
     rest: before,
     now: (fresh
-      ? notice({ isNew: true, title: 'That listing is in no export on this Mac. Nothing was written. On Review, open Past Runs, pick a run of this game, press Fetch from TCGplayer, then try again.', said: [], code: `sku_unknown ${PLACE(13)}` })
+      ? notice({ isNew: true, title: 'That listing is in no export on this Mac. Nothing was written. On Review, open Past Runs, pick the card\u2019s run, open Match, press Fetch from TCGplayer, then try again. The card\u2019s Details on Inventory name its run.', said: [], code: `sku_unknown ${PLACE(13)}` })
       : notice({ title: SKU_WAS, code: `sku_unknown ${PLACE(13)}` })) + before,
   }
 }

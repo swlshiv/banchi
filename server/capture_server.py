@@ -8281,9 +8281,18 @@ def _game_lookup(card) -> Tuple[str, dict]:
 
 
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
-#: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own.
-SKU_UNKNOWN_REMEDY = "On Review, open Past Runs, pick a run of this game, press Fetch from TCGplayer, then try again."
-SKU_UNKNOWN_SENTENCE = f"That listing is in no export on this Mac. Nothing was written. {SKU_UNKNOWN_REMEDY}"
+#: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
+#: card's own run, because a run's fetch may ask only for the sets of its cards. It names the Match step, because
+#: the button is inside it and a matched run keeps it shut.
+def _sku_unknown_remedy(cards: int = 1) -> str:
+    whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
+    return (
+        f"On Review, open Past Runs, pick {whose} run, open Match, press Fetch from TCGplayer, then try again. "
+        f"{holder} Details on Inventory name its run."
+    )
+
+
+SKU_UNKNOWN_SENTENCE = f"That listing is in no export on this Mac. Nothing was written. {_sku_unknown_remedy()}"
 
 
 def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
@@ -10443,7 +10452,8 @@ def do_review_group_answer(payload: dict) -> dict:
                              qualified when the screen drew it; the store has moved past
                              that screen. Every failing position is named WITH ITS OWN CODE
                              in the message, so one 409 still reports per position. Reload
-                             and re-filter.
+                             and re-filter. `data.stale` says whether a reload can help: it
+                             is false where every refusal is a listing in no export.
       group_listing_disputed  identity-follows-sku.md §8.1, review round: one or more
                              members are `listing_disputed` entries. The card is already
                              HELD and the same chosen sku means "confirm" or "correct"
@@ -10559,7 +10569,8 @@ def do_review_group_answer(payload: dict) -> dict:
                     absent[box] = absent.get(box, 0) + 1
                     continue
                 if exc.code == "sku_unknown":
-                    unlisted.append(join.place_within_box(view, box, index))
+                    # With its box: a group can span boxes, and this sentence stands apart from the others.
+                    unlisted.append(join.said_place(snapshot.inventory, box, index))
                     continue
                 # A refusal that already names the card's place is said once, as it stands.
                 placed = join.said_place(snapshot.inventory, box, index) in str(exc)
@@ -10567,7 +10578,7 @@ def do_review_group_answer(payload: dict) -> dict:
             for box, count in sorted(absent.items()):
                 named_parts.append(
                     f"{count} of the cards you named {'is' if count == 1 else 'are'} not in "
-                    f"{join.said_place(snapshot.inventory, box)}"
+                    f"{join.said_place(snapshot.inventory, box)}."
                 )
             said = [f"{len(refused)} of {len(parsed)} cards refused, so the whole group is refused and nothing was written."]
             if named_parts:
@@ -10578,8 +10589,10 @@ def do_review_group_answer(payload: dict) -> dict:
             if unlisted:
                 noun = "The listing" if len(unlisted) == 1 else "The listings"
                 verb = "is" if len(unlisted) == 1 else "are"
-                said.append(f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {SKU_UNKNOWN_REMEDY}")
-            raise BadRequest(HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said))
+                said.append(
+                    f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted))}"
+                )
+            raise BadRequest(HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said), data={"stale": bool(named_parts)})
 
         # §8.1, review round: A `listing_disputed` ENTRY IS NEVER A GROUP MEMBER. The
         # SAME sku answered on two such entries can mean "confirm" on one and "correct"
@@ -16545,6 +16558,9 @@ def do_order_line_kind(payload: dict) -> dict:
 #: The closing words of an aim refusal. The reply names them in `data.remedy`, so a screen that draws its own reload
 #: control finds them in the sentence and keeps no copy.
 AIM_REMEDY = "Reload the page and pick the card again."
+#: The words of an aim refusal that point at the screen, named in `data.on_screen`: a screen that shows none of the
+#: refused cards, as an Undo's does, says "now" in their place.
+AIM_ON_SCREEN = "than the one on your screen"
 
 
 def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
@@ -16576,7 +16592,7 @@ def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
     return (
         HTTPStatus.CONFLICT,
         "card_changed",
-        f"{place} holds a different card than the one on your screen. {again}",
+        f"{place} holds a different card {AIM_ON_SCREEN}. {again}",
     )
 
 
@@ -17095,7 +17111,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # THE AIM (`master.Inventory.aimed_card`), mapped here and nowhere else. Ahead of
         # `CardNotFound`, which `NoCardThere` also is.
         except master.AimRefused as exc:
-            self._fail(*_aim_refusal(exc), data={"remedy": AIM_REMEDY})
+            self._fail(*_aim_refusal(exc), data={"remedy": AIM_REMEDY, "on_screen": AIM_ON_SCREEN})
         except master.CardNotFound as exc:
             self._fail(HTTPStatus.NOT_FOUND, "card_not_found", str(exc))
         except master.CardDeparted as exc:

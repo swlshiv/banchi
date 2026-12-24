@@ -755,14 +755,12 @@
 /* A group Undo that left cards behind: one sentence to a line in the one title. */
 .review-refusal-lines { display: flex; flex-direction: column; gap: var(--bn-1-5); }
 /* A REFUSAL LIES OVER WHAT IS UNDER IT, so it moves nothing when it comes or goes: under the tray's receipt or its
-   skipped notice, which each hold a control, else in its empty slot, and over the panel that stands where no card does.
-   It is opaque there, since it covers words. The phone's tray is stuck to the window's foot with nothing under it, so
-   the notice stays in its flow. */
+   skipped notice, which each hold a control, else in its empty slot. It is opaque there, since it covers words. The
+   phone's tray is stuck to the window's foot with nothing under it, so the notice stays in its flow. With no card on
+   screen there is no tray, and the notice stands in the flow above the panel, so it covers no words. */
 .review-tray-over { scroll-margin-bottom: var(--bn-3); }
 .review-tray-over > .bn-notice-warn { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); box-shadow: var(--bn-shadow-2); }
 .review-tray-over > .bn-notice-danger { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); box-shadow: var(--bn-shadow-2); }
-.review-lone-slot { position: relative; }
-.review-lone-slot > .review-tray-over { position: absolute; left: 0; right: 0; top: 0; z-index: 4; }
 @media (min-width: 768px) {
   .review-verdict .review-tray { position: relative; }
   .review-verdict .review-tray > .review-tray-over { position: absolute; left: 0; right: 0; top: 0; z-index: 4; }
