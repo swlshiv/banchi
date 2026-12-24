@@ -158,6 +158,22 @@ def _in_job(workflow: str, job: str, pattern: str, new: str) -> str:
     return workflow[:block.start()] + edited + workflow[block.end():]
 
 
+def _mac_step_targets(workflow: str) -> Set[str]:
+    """The `make` targets that the `mac-product` job of `mac.yml` runs through `TARGET:`, each in a
+    step of the counted-skip shape. A commented line is not a run."""
+    block = registry_scopes._yaml_job_block(workflow, "mac-product") or ""
+    targets: Set[str] = set()
+    for step in re.split(r"(?m)^(?=      - )", block):
+        lines = step.split("\n")
+        target = re.search(r"(?m)^          TARGET: (\S+)$", step)
+        for i, line in enumerate(lines):
+            col, key, rest = registry_scopes._key_of(line)
+            if target and key == "run" and not line.lstrip().startswith("#") \
+                    and registry_scopes._run_body(lines, i, col, rest) == _MATRIX_STEP:
+                targets.add(target.group(1))
+    return targets
+
+
 def _run_once_cases(ok) -> None:
     """A check the `checks` job runs as a named step runs in no shard, and the audit holds the job
     that stands in for the shard: its step must be there, and the job must not skip."""
@@ -172,6 +188,9 @@ def _run_once_cases(ok) -> None:
        str(sorted(set(_RUN_ONCE) - set(everywhere))))
     sharded = [str(e["target"]) for e in entries if e["target"] in _RUN_ONCE and e["shard"] is not None]
     ok(not sharded, "no shard runs a check the `checks` job already runs", f"still in a shard: {sharded}")
+    # The Mac job runs the product shards, so a product check that left them needs its own step there.
+    mac = _mac_step_targets(registry_scopes.CHECK_WORKFLOW.with_name("mac.yml").read_text(encoding="utf-8"))
+    ok("unit" in mac, "the Mac job still runs the unit tier, which no shard holds", str(sorted(mac)))
 
     once = [dict(e, shard=None) if e["target"] in _RUN_ONCE else e for e in entries]
     with tempfile.TemporaryDirectory() as tmp:
@@ -206,6 +225,22 @@ def _run_once_cases(ok) -> None:
             ("a step under `if: false` does not run it", "        if: false\n        run: make unit\n"),
         ):
             adds(label, step("unit", new), "unit")
+
+        # The self-test's recipe is path gated, so without the shards' scope its step skips where
+        # there is no branch diff: a push to main and a nightly.
+        run_line = "        run: make screen-freshness-selftest\n"
+        gated_step = r"^        env:\n          BANCHI_GUARD_SCOPE: .*\n" + run_line
+        scope = "BANCHI_GUARD_SCOPE: ${{ github.event_name != 'pull_request' && 'all' || '' }}\n"
+        for label, new in (
+            ("a path-gated step with no `env:` is a finding", ""),
+            ("a path-gated step with another scope value is a finding",
+             "        env:\n          BANCHI_GUARD_SCOPE: ''\n"),
+            ("a path-gated step with its scope line commented out is a finding",
+             "        env:\n          # " + scope),
+            ("a scope line under `with:` is no `env:` of the step, and a finding",
+             "        with:\n          " + scope),
+        ):
+            adds(label, _in_job(live, "checks", gated_step, new + run_line), "BANCHI_GUARD_SCOPE")
 
         # A job that skips where a shard would have run drops the check on that event.
         for label, form in (("`false`", "false"), ("the heavy form, which skips a queued draft", _HEAVY)):
