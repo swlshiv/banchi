@@ -19,6 +19,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -218,11 +219,20 @@ def _without_snapshot(files_held: dict) -> dict:
     return {k: v for k, v in files_held.items() if k != "SNAPSHOT.json"}
 
 
+def _killed_refresh(vendor: Path) -> Path:
+    """One file of the working folder that a killed refresh leaves, holding the only old catalog."""
+    left = vendor.parent / f".{vendor.name}-killed" / "old" / "sets" / "en.json"
+    left.parent.mkdir(parents=True)
+    left.write_text("[1]")
+    return left
+
+
 def check_catalog_refresh_replaces_the_folder_whole(checks: Checks) -> None:
     checks.note("")
     checks.note("CATALOG REFRESH — a failed write leaves a whole catalog, and the swap is a rename from beside")
     with run_folder() as work, _refresh(work) as (tool, vendor):
         before = _tree(vendor)
+        left = _killed_refresh(vendor)
 
         def refusing(real):
             def copy(src, dst, *args, **kwargs):
@@ -241,8 +251,15 @@ def check_catalog_refresh_replaces_the_folder_whole(checks: Checks) -> None:
             "a disk that fills while the catalog folder is written leaves a whole catalog, the old or the new",
             f"the folder holds {sorted(after)}",
         )
+        checks.ok(left.is_file(), "a failed refresh keeps the folder that a killed one left")
 
     with run_folder() as work, _refresh(work) as (tool, vendor):
+        left = _killed_refresh(vendor)
+        code, error = _ended(lambda: tool.main(["--dry-run"]))
+        checks.equal((error, code, left.is_file()), (None, 0, True), "a dry run keeps the folder that a killed one left")
+
+    with run_folder() as work, _refresh(work) as (tool, vendor):
+        _killed_refresh(vendor)
         moved_in = []
 
         def recording(real):
@@ -259,13 +276,73 @@ def check_catalog_refresh_replaces_the_folder_whole(checks: Checks) -> None:
         checks.equal(
             (error, code, _without_snapshot(_tree(vendor)), sorted(p.name for p in vendor.parent.iterdir())),
             (None, 0, NEW_CATALOG, [vendor.name]),
-            "a good run leaves the new catalog and nothing beside it",
+            "a good run leaves the new catalog and nothing beside it, a killed run's folder included",
         )
         checks.ok(
             bool(moved_in) and all(vendor.parent in src.parents for src in moved_in),
             "the new folder is renamed into place from beside it, never from the system temporary folder",
             f"renamed onto the catalog folder from {[str(s) for s in moved_in]}",
         )
+
+
+def check_git_ignores_what_a_stopped_catalog_run_leaves(checks: Checks) -> None:
+    """The names are the ones the two tools use, and the patterns are this checkout's `.gitignore`,
+    asked in a repository of its own."""
+    checks.note("")
+    checks.note("STOPPED CATALOG RUNS — git cannot add what a killed refresh or index build leaves")
+    with run_folder() as work:
+        working = []
+        with _refresh(work) as (tool, vendor):
+            clone = tool.clone_upstream
+
+            def recording_clone(dest: Path) -> str:
+                working.append(dest.parent)
+                return clone(dest)
+
+            with mock.patch.object(tool, "clone_upstream", recording_clone):
+                _ended(lambda: tool.main([]))
+        checks.equal([p.parent for p in working], [vendor.parent], "the refresh works in one folder beside the catalog")
+
+        index = _load("catalog-index")
+        built = work / "index-vendor"
+        (built / "cards" / "en").mkdir(parents=True)
+        (built / "sets").mkdir()
+        (built / "sets" / "en.json").write_text('[{"id": "fx", "name": "Fx"}]')
+        (built / "cards" / "en" / "fx.json").write_text("[]")
+        moved, replace = [], os.replace
+
+        def recording_replace(src, dst, *args, **kwargs):
+            moved.append(Path(src))
+            return replace(src, dst, *args, **kwargs)
+
+        with mock.patch.object(os, "replace", recording_replace):
+            index.build(built, built / index.DEFAULT_OUT.name)
+        checks.equal(len(moved), 1, "the index build moves one new file into place")
+
+        repo = work / "repo"
+        repo.mkdir()
+        shutil.copyfile(ROOT / ".gitignore", repo / ".gitignore")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "--quiet", str(repo)], env=env, check=True)
+
+        def ignored(path: Path) -> bool:
+            asked = subprocess.run(
+                ["git", "-C", str(repo), "-c", f"core.excludesFile={os.devnull}", "check-ignore", "-q",
+                 path.as_posix()],
+                env=env,
+            )
+            if asked.returncode not in (0, 1):
+                raise RuntimeError(f"git check-ignore exited {asked.returncode}")
+            return asked.returncode == 0
+
+        catalog = index.DEFAULT_OUT.parent.relative_to(ROOT)
+        checks.ok(
+            bool(working) and ignored(catalog.parent / working[0].name / "old" / "sets" / "en.json"),
+            "git ignores the working folder of a killed refresh",
+        )
+        for name in [f"{p.name}{tail}" for p in moved for tail in ("", "-journal")]:
+            checks.ok(ignored(catalog / name), f"git ignores {name} from a killed index build")
+        checks.ok(not ignored(catalog / "sets" / "en.json"), "git still takes the catalog's own files")
 
 
 # ---------------------------------------------------------------------------- image mirror
@@ -369,6 +446,7 @@ CHECKS = (
     check_demo_photos_keeps_the_set,
     check_demo_histories_with_nothing_read,
     check_catalog_refresh_replaces_the_folder_whole,
+    check_git_ignores_what_a_stopped_catalog_run_leaves,
     check_image_mirror_writes_whole_files,
     check_image_mirror_goes_on_past_a_slow_answer,
 )
