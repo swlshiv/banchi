@@ -44,10 +44,13 @@ Each frame prints what it measured: the parts that moved, and the controls a toa
 1. **Add Orders: the failure is the last thing in the sheet.** It sits after the old-order panels,
    one `--bn-5` gap down.
    - Gain: nothing moves when it appears or clears, and it covers no control.
-   - Loss: it is further from the fetch press than today's notice. With one old-order panel it is
-     whole at 1440 by 900. With both panels (`app/src/Orders.tsx` `BacklogPrompt` and
-     `ReconcileBacklogPanel`) its title shows at the foot and 72 pixels are below the fold. At 820
-     by 1180 it is whole. A longer list of live orders in the second panel was not measured.
+   - Loss: it is further from the fetch press than today's notice, and a short window can hide it.
+     With one old-order panel it is whole only in a window about 804 pixels tall or more. With both
+     panels (`app/src/Orders.tsx` `BacklogPrompt` and `ReconcileBacklogPanel`) it starts at about
+     857 pixels: at 900 tall its title shows and 72 pixels are below the fold, and in a window
+     shorter than about 857 none of it shows. A browser on a 1440 by 900 laptop gives less than 857.
+     Then a failed press looks silent until the person scrolls. At 820 by 1180 it is whole. A longer
+     list of live orders in the second panel was not measured.
    - No scroll is added. A scroll would move the sheet under the person's hand.
    - Rejected: the sheet foot, because an opened "What the server said" grows upward there. A blank
      slot held at rest, because it changes the resting sheet. An overlay, because it covers a press.
@@ -114,8 +117,12 @@ Each frame prints what it measured: the parts that moved, and the controls a toa
      (`body:has(.browse-actionbar) .bn-toasts`), and this is the same move.
    - Gain: no toast covers Mark Sold, Undo or an arrow, so "press it again" can be done.
    - Loss: under 640 the answer is at the top and the press is at the bottom, and the sheet is 20
-     pixels shorter at 900 tall. From 640 pixels the toast beside the sheet is narrow (188 pixels at
-     640, full width from about 832). The widths from 640 to 819 were not drawn.
+     pixels shorter at 900 tall. The toast beside a side sheet is narrow at small widths: 188 pixels
+     at 640, and full width only from 832.
+   - Check at 648 wide. From 640 to 655 the side sheet opens with no narrowed column, and the
+     toast is about 200 pixels wide with an icon, Undo and a close button in it. Not drawn.
+   - "Today" at 520: the sheet's scroll position was chosen to show the fault. The branch's own run
+     found that the refusal toast covers Mark Sold at 820, and the receipt toast covers none there.
    - Pick: clear of the sheet.
 
 7. **Bottom sheet: one toast shows at a time.** Under 640 only. The newest is on top. The older one
@@ -160,6 +167,8 @@ renders from `shoot` are the visual evidence.
 | Help and documentation | n/a: a failure state has none to give |
 
 Total 27 of 36.
+
+The single notice of item 4 was drawn after the design review. Only the detector ran again on it.
 
 Fixed after the review:
 

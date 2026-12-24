@@ -5728,7 +5728,7 @@ function cardSheet(mode) {
     <div class="browse-hero-head" data-k="card head"><div class="mk-hero"><b>Volcanion</b><span>Steam Siege, 025/114, Near Mint</span><span class="mk-pills">${pill(mode === 'press' ? 'Pick 2' : 'Pick 1', 'accent')}</span></div></div>
     <div class="browse-band"><div class="browse-shot"><div class="browse-photo-frame mk-photo" data-k="photo">Sample photograph</div></div>
     <div class="browse-under"><section class="card-locations card-locations-owner"><ul class="card-locations-rows">${copyRow(14, sold, false)}${copyRow(27, second, true)}</ul></section></div></div></section>
-    <div class="mk-nav" data-k="arrows">${iconBtn('chevronLeft', 'Previous pick', 'width:40px;height:40px', '', 18)}${iconBtn('chevronRight', 'Next pick', 'width:40px;height:40px', '', 18)}</div>`
+    <div class="orders-pick-nav" data-k="arrows">${iconBtn('chevronLeft', 'Previous Pick')}<span class="orders-pick-keys" aria-hidden="true"><kbd class="bn-kbd">←</kbd><kbd class="bn-kbd">→</kbd></span>${iconBtn('chevronRight', 'Next Pick')}</div>`
   return sheet({ cls: 'orders-card-sheet', title: 'Volcanion', body })
 }
 function toast({ kind, fault, icon, title, body, action, ttl, k }) {
@@ -5795,7 +5795,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 .mk-hero b { font-family: var(--bn-font-display); font-size: var(--bn-fs-2xl); }
 .mk-hero span { color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
 .mk-photo { display: grid; place-items: center; width: 280px; height: min(44vh, 420px); background: var(--bn-surface-2); border-radius: var(--bn-r-lg); color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
-.mk-nav { display: flex; justify-content: space-between; margin-top: var(--bn-4); }
 
 /* ===== NEW: the rules the screen gains. Everything above this block is today's. ===== */
 /* The failure is the last thing in the Add Orders sheet, under the sheet's own gap. */
