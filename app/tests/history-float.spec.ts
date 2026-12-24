@@ -1091,7 +1091,8 @@ const sheetPrice = (sheet: Locator, label: string) =>
 
 test('the history card and the product sheet show the reading as Market when it is newer than the archive', async ({ page }) => {
   await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z', '2.72', { at: '2026-09-04T12:00:00Z', source: 'live' })
-  await expect(marketFact(page), 'the reading\'s own figure has no day under it').toHaveText('$2.72')
+  await expect(marketFact(page)).toContainText('$2.72')
+  await expect(marketDayOf(page), 'the reading\'s own figure has its read day under it').toHaveText('Sep 4, 2026')
   const sheet = await openSheet(page)
   await expect(sheetPrice(sheet, 'Market')).toHaveText('$2.72')
   await expect(whenOf(sheet), 'one read dates all four prices').toContainText(/^Read /)

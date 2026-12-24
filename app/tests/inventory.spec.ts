@@ -9062,11 +9062,11 @@ test('a SKU the run never priced draws its store reading in the band', async ({ 
 test('a card with a SKU and no run draws the store\'s held market price in the band', async ({ page }) => {
   const noRun: Cards = { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }
   /* $7.31 is in no run table, so only the store's held price for the SKU can draw it. */
-  await page.route(/\/pipeline\/price-facts/, (route) =>
+  await page.route(/\/pipeline\/price-now\?/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ sku: '8937370', name: null, at: null, through: null, prices: { market: '7.31', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+      body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }),
     }),
   )
   await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
