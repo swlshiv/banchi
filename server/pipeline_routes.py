@@ -1210,23 +1210,17 @@ def _claim_rows() -> List[dict]:
 
 def _nothing_bought(sub) -> bool:
     """True only where the claim and its run's own record show that no send of these cards was taken,
-    so a release buys nothing twice. A record that cannot be read answers False, and so does a card
-    whose lost send is still on record as maybe billed."""
+    so a release buys nothing twice. A record that cannot be read answers False."""
     if not sub.run:
         return True  # a press names its run on the claim before its first send
     manifest = _manifest(files.runs_dir() / sub.run)
     if not manifest:
         return False
-    billed = set(manifest.get("may_be_billed") or [])
-    # Asked before `not_sent`: a later send of the card can be refused after an earlier one was lost.
-    if sub.key_set & billed:
-        return False
     if sub.key_set <= set(manifest.get("not_sent") or []):
         return True
     taken = (manifest.get("batch_ids") or [])[int(manifest.get("batches_before") or 0):]
     # `sending` is true where the process stopped inside a create. A run with no `sending` cannot say.
-    # A billed place that no key names may be a card that has moved since it was sent.
-    return manifest.get("sending") is False and not (taken or manifest.get("unconfirmed") or billed)
+    return manifest.get("sending") is False and not (taken or manifest.get("unconfirmed"))
 
 
 # ------------------------------------------------------------------------ the free reader
@@ -2535,12 +2529,10 @@ def _phase(manifest: dict, live: bool) -> str:
 def _unsure_sends(directory: Path, manifest: dict, live: bool) -> Tuple[set, set, set]:
     """The places of this run's sends that got no reply: the ones not confirmed, the ones that may be
     billed, and of those the ones the operator has released. A release settles a place before any
-    resume writes it down, so it is read off the claims. A create whose process is gone counts too.
-    A card whose answer is saved waits for no confirmation: its lost second read may only be billed."""
+    resume writes it down, so it is read off the claims. A create whose process is gone counts too."""
     unsure = set(manifest.get("unconfirmed") or [])
     billed = set(manifest.get("may_be_billed") or [])
     released: set = set()
-    answered: set = set()
     flying = set(run_files.in_flight(manifest))
     if unsure or flying:
         try:
@@ -2550,14 +2542,10 @@ def _unsure_sends(directory: Path, manifest: dict, live: bool) -> Tuple[set, set
                 claims.holder_alive(sub) for sub in held.live() if sub.run == directory.name
             ):
                 unsure |= flying
-            sent = manifest.get("sent_cards") or {}
-            written = manifest.get("written") or []
-            answered = {key for key in unsure if run_files.written_before(written, sent.get(key))}
-            unsure -= answered
             released = unsure & held.released_by_operator(directory.name)
         except files.UnreadableClaim as exc:
             print(f"unreadable claim: {exc}", file=sys.stderr)
-    return unsure - released, billed | released | answered, released
+    return unsure - released, billed | released, released
 
 
 def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
@@ -2612,11 +2600,11 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "batch_ids": manifest.get("batch_ids") or [],
         "collected": bool(manifest.get("collected")),
         "joined": bool(manifest.get("joined")),
-        # Cards with no answer whose send got no usable reply: the service may have taken them, so the screen says so.
+        # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
         "unconfirmed": len(unsure),
         # Cards whose send got no reply and which are not held for it: the run may be billed for them.
         "may_be_billed": len(billed),
-        # Of those, the ones with no answer saved that the operator has released and no resume has taken up.
+        # Of those, the ones the operator has released and no resume has taken up.
         "released": len(released),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),

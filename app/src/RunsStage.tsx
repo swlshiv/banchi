@@ -73,7 +73,7 @@ export function stageOf(row: RunSummary): Stage {
       const { read, unsent } = openCounts(row)
       /* A refused send takes no batch, so the run reads ready with cards it tried to send. So does a
          run whose lost send was released: it is not waiting to start. */
-      const tried = read > 0 || unsent > 0 || (row.released ?? 0) > 0
+      const tried = read > 0 || unsent > 0
       return tried ? openStage(row) : { label: 'Pending', tone: 'default', filled: 0, live: false, step: 0 }
     }
     case 'identify':
