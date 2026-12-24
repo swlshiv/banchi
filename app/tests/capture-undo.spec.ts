@@ -1609,25 +1609,31 @@ async function refuseCapture(page: Page, code: string): Promise<void> {
 
 /* A camera that stands still sends the same bytes twice. Nothing was written, so nothing is held: the
  * screen says so and the next card goes on. The refusal can answer the first send, or the Retry of a
- * send that failed before it reached the store. */
-for (const when of ['at once', 'on Retry saving'] as const) {
+ * send that failed before it reached the store. The refusal's `data` names the card that holds the
+ * picture, and the screen says whether that is its last card. */
+for (const { when, holder, said } of [
+  { when: 'at once', holder: { box: 3, index: 1 }, said: 'same picture as the last card' },
+  { when: 'on Retry saving', holder: { box: 9, index: 1 }, said: 'same picture as another card' },
+] as const) {
   test(`a picture the store already holds, answered ${when}, is said, holds nothing and takes the next card`, async ({ page }) => {
     const wire = await open(page)
     await shoot(page, 1)
-    const replies = when === 'at once' ? [SAME_PICTURE] : [{ status: 500, code: 'server_error', message: 'The server failed.' }, SAME_PICTURE]
+    const refusal = { ...SAME_PICTURE, data: holder }
+    const replies = when === 'at once' ? [refusal] : [{ status: 500, code: 'server_error', message: 'The server failed.', data: undefined }, refusal]
     await page.route(/\/capture$/, (route) => {
       const reply = replies.shift()
       if (reply === undefined) return route.fallback()
       return route.fulfill({
         status: reply.status,
         contentType: 'application/json',
-        body: JSON.stringify({ error: { code: reply.code, message: reply.message } }),
+        body: JSON.stringify({ error: { code: reply.code, message: reply.message, data: reply.data } }),
       })
     })
     await page.keyboard.press('c')
     if (when === 'on Retry saving') await page.getByRole('button', { name: 'Retry saving' }).click()
 
     for (const words of SAME_PICTURE_SAID) await expect(page.getByText(words).first()).toBeVisible()
+    await expect(page.getByText(said).first(), 'the screen names which card holds the picture').toBeVisible()
     await expect(page.locator('.capture-unsaved'), 'a refused picture is held as unsaved').toHaveCount(0)
     expect(await linesSaying(page, SAME_PICTURE_NEVER)).toBe(0)
     expect(await unloadAsks(page), 'nothing is held, so a reload asks nothing').toBe(false)

@@ -1636,6 +1636,10 @@ def check_capture_same_picture(checks: Checks) -> None:
             )
             place = join.said_place(Store().read().inventory, 3, 1)
             checks.ok(place in said, f"{label}: the refusal says where that card is", f"{place!r} not in {said!r}")
+            checks.equal(
+                json.loads(body or b"{}").get("error", {}).get("data"), {"box": 3, "index": 1},
+                f"{label}: and hands the screen that card's position, to compare with its last card",
+            )
             checks.ok(
                 "same picture" in said.lower() or "same photo" in said.lower(),
                 f"{label}: and says the picture is the same", repr(said),

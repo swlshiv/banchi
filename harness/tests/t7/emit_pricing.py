@@ -65,6 +65,7 @@ from harness.tests.t7.common import (
     fake_cid,
     identifications_for,
     isolated_home,
+    photograph,
     quiet,
     request,
     seam_run,
@@ -2775,14 +2776,12 @@ def check_pipeline_routes(checks: Checks) -> None:
         # `sidecar.scan` has something to find. THE LEGACY ADDRESS ON PURPOSE: these files
         # are written by hand and never by the shutter, so they carry no card and no name,
         # and `box3/0001.jpg` is exactly the shape of the corpus a store part way through
-        # the relocation still holds. All four are the same `JPEG` constant, which no
-        # capture may reuse now (a card is named by its photograph's digest, and
-        # `cards_cid` is UNIQUE) but which costs nothing here: nothing reads a card out of
-        # them and no record is ever written.
+        # the relocation still holds. Each picture has its own bytes: two saved pictures with
+        # the same bytes make one card, and the quote counts them once.
         box_dir = home / "captures" / "cards" / "box3"
         box_dir.mkdir(parents=True)
         for index in (1, 2):
-            (box_dir / f"{index:04d}.jpg").write_bytes(JPEG)
+            (box_dir / f"{index:04d}.jpg").write_bytes(photograph())
             (box_dir / f"{index:04d}.json").write_text(
                 json.dumps({"box": 3, "index": index, "game": "pokemon", "variant": "normal"})
             )
@@ -2792,7 +2791,7 @@ def check_pipeline_routes(checks: Checks) -> None:
         other_dir = home / "captures" / "cards" / "box7"
         other_dir.mkdir(parents=True)
         for index in (1, 2):
-            (other_dir / f"{index:04d}.jpg").write_bytes(JPEG)
+            (other_dir / f"{index:04d}.jpg").write_bytes(photograph())
             (other_dir / f"{index:04d}.json").write_text(
                 json.dumps({"box": 7, "index": index, "game": "pokemon", "variant": "normal"})
             )

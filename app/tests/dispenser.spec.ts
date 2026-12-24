@@ -238,6 +238,18 @@ test('a picture the store already holds stops the dispenser, holds nothing, and 
   expect(await linesSaying(page, SAME_PICTURE_NEVER)).toBe(0)
 })
 
+/* A stream that stands still usually repeats the card just saved, and the refusal's `data` is that card. */
+test("a second card refused as the first card's picture says it is the same picture as the last card", async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, 1_500, (n) => n === 2, { ...SAME_PICTURE, data: { box: 5, index: 1 } })
+  await twoCards(page, wire)
+  await expect.poll(wire.answered, { message: 'card 2 is answered', timeout: 10_000 }).toBe(2)
+  await expect(page.locator('.capture-refused').filter({ hasText: 'sent the same picture' })).toContainText(
+    'it sent the same picture as the last card.',
+    { timeout: 10_000 },
+  )
+})
+
 test('the not-saved line names the card that failed, never "the last card"', async ({ page }) => {
   await ready(page, true)
   const wire = await slowCapture(page, 1_500, (n) => n <= 2)

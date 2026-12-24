@@ -884,7 +884,7 @@ def case_two_captures_cannot_compose_one_photograph_path() -> None:
     twice, and the bytes are then the same bytes.
     """
     home = fresh_home()
-    from store import photos
+    from store import master, photos
     from store.session import Store
 
     first = hashlib.sha256(photo_bytes("a")).hexdigest()
@@ -892,17 +892,28 @@ def case_two_captures_cannot_compose_one_photograph_path() -> None:
     with Store().write() as snapshot:
         snapshot.inventory.allocate_capture(1, capture_id="a", cid=first)
 
-    # A second card claiming the SAME name is refused by the index, at the flush.
+    # A second capture of the same picture is refused before it takes an index.
     try:
         with Store().write() as snapshot:
             snapshot.inventory.allocate_capture(1, capture_id="b", cid=first)
+        bad("a second capture of one picture is refused")
+    except master.SamePicture as exc:
+        equal((exc.box, exc.index), (1, 1),
+              "a second capture of one picture is refused, naming the card that holds it")
+    except Exception as exc:  # noqa: BLE001
+        bad(f"a second capture of one picture is refused (got {type(exc).__name__}: {exc})")
+
+    # `record_capture` skips that refusal, so a writer that uses it meets the index, at the flush.
+    try:
+        with Store().write() as snapshot:
+            snapshot.inventory.record_capture(master.Card(box=1, index=2, cid=first))
         bad("two cards cannot hold one name")
     except sqlite3.IntegrityError:
         ok("two cards cannot hold one name — `cards_cid` is UNIQUE, and that uniqueness is "
            "what makes two cards unable to compose one photograph's path")
     except Exception as exc:  # noqa: BLE001
-        check("UNIQUE" in str(exc) or "unique" in str(exc),
-              f"two cards cannot hold one name (refused as {type(exc).__name__})")
+        check("unique" in str(exc).lower(),
+              f"two cards cannot hold one name (refused as {type(exc).__name__}: {exc})")
 
     equal(photos.path(first, home), photos.path(first, home),
           "and the path is a pure function of the name, so there is no second input to get "
