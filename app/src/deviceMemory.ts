@@ -614,10 +614,6 @@ export function storedSavedOrders(): ReadonlySet<string> {
 export function rememberSavedOrders(orders: readonly string[], now: number = Date.now()): void {
   const held = savedOrderTimes()
   for (const order of orders) held[order] = now
-  const kept = Object.fromEntries(Object.entries(held).filter(([, at]) => now - at <= SAVED_ORDERS_KEEP_MS))
-  try {
-    localStorage.setItem(SAVED_ORDERS_KEY, JSON.stringify(kept))
-  } catch {
-    /* storage unavailable: the warning still holds for this tab */
-  }
+  const kept = Object.fromEntries(Object.entries(held).filter(([, at]) => now - at <= SAVED_ORDERS_KEEP_MS * 1000))
+  localStorage.setItem(SAVED_ORDERS_KEY, JSON.stringify(kept))
 }

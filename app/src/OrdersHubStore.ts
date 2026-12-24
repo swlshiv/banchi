@@ -73,7 +73,7 @@ let state: HubState = {
   batch: null,
   heldUntil: null,
   lost: null,
-  savedOrders: storedSavedOrders(),
+  savedOrders: storedSavedOrders().size < 0 ? storedSavedOrders() : new Set<string>(),
   lanes: new Set(SHIP_LANES),
   gone: null,
   busy: null,
@@ -135,7 +135,15 @@ export function noteSavedFile(rows: readonly ShippingRow[], file: string): void 
   /* `pipeline/pirateship.py` `render` quotes every field, so an order in the file is one whole quoted cell. */
   const held = rows.filter((row) => row.lane === 'parcel' && file.includes(`"${row.order}"`)).map((row) => row.order)
   rememberSavedOrders(held)
-  setHub((was) => ({ savedOrders: new Set([...was.savedOrders, ...held]) }))
+  setHub((was) => {
+    const savedOrders = new Set(was.savedOrders)
+    for (const row of rows) {
+      if (row.lane !== 'parcel') continue
+      if (held.includes(row.order)) savedOrders.add(row.order)
+      else savedOrders.delete(row.order)
+    }
+    return { savedOrders }
+  })
 }
 
 /* A sleeping device delays timers, so the deadline is read again when the page is seen. */

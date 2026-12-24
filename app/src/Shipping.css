@@ -374,7 +374,7 @@
 .shipping-swap > [data-ghost] { visibility: hidden; }
 .shipping-swap-btn { justify-items: stretch; }
 /* Each content is an icon and its word, spaced as `.bn-btn` spaces them. */
-.shipping-swap-btn > span { display: inline-flex; align-items: center; justify-content: center; gap: var(--bn-2); }
+.shipping-swap-btn > span { display: inline-flex; align-items: center; gap: var(--bn-2); }
 
 /* The export is gone: the file card says so with the warn edge the Needs a Look head already uses. */
 .shipping-file-card-gone { outline: 1.5px solid var(--bn-warn); outline-offset: -1.5px; }
@@ -389,7 +389,7 @@
 .shipping-card-foot { font-size: var(--bn-fs-sm); line-height: 1.45; }
 .shipping-refusal { min-block-size: 4lh; }
 .shipping-since { container-type: inline-size; container-name: shipping-since; }
-.shipping-since-room { min-block-size: 2lh; }
+.shipping-since-room { min-block-size: 0; }
 @container shipping-since (max-width: 439px) {
   .shipping-since-room { min-block-size: 3lh; }
 }
