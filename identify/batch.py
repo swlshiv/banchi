@@ -150,18 +150,6 @@ class Usage:
 
 
 @dataclass
-class OnSubmit:
-    """`run_batch`'s `on_submit` that is also told of each create before it starts, so a caller can
-    record who may have been sent while the service has not replied."""
-
-    submitted: Callable[[str], None]
-    before_create: Callable[[Sequence[str]], None]
-
-    def __call__(self, batch_id: str) -> None:
-        self.submitted(batch_id)
-
-
-@dataclass
 class BatchRun:
     outcomes: Dict[str, Outcome] = field(default_factory=dict)
     batch_ids: List[str] = field(default_factory=list)
@@ -180,13 +168,18 @@ class BatchRun:
 def _may_have_arrived(exc: BaseException) -> bool:
     """True unless a failed create was definitely refused: the service may have taken the batch.
 
-    Two things are definite: a 4xx, which is the service saying no, and the SDK's missing-key
-    refusal, raised while it builds the request, before anything is sent. A dropped connection, a
-    timeout, a 5xx and a reply that will not read all leave it open.
+    Three things are definite: a 4xx, which is the service saying no; the SDK's missing-key
+    refusal, raised while it builds the request, before anything is sent; and a connection that
+    was refused or never opened, which carried nothing. A dropped connection, a timeout after
+    that, a 5xx and a reply that will not read all leave it open.
     """
     status = getattr(exc, "status_code", None)
     if status is not None:
         return not 400 <= status < 500
+    # Read off the class name of the cause: the SDK wraps its HTTP library's error, and has
+    # changed that library's import name before.
+    if type(exc.__cause__).__name__ in ("ConnectError", "ConnectTimeout"):
+        return False
     return not (isinstance(exc, TypeError) and "authentication method" in str(exc))
 
 
@@ -482,6 +475,9 @@ def run_batch(
     first poll. That ordering is the whole point: a script that dies during a four-hour
     poll must be able to reattach rather than pay again, and an id persisted after the poll
     is an id you do not have when you need it.
+
+    An `on_submit` with a `creating` attribute has it called with a chunk's custom ids right before
+    that chunk's create, so a caller can note which cards a create that never returns was for.
     """
     say = log or (lambda _message: None)
     run = BatchRun()
@@ -511,12 +507,12 @@ def run_batch(
         client = client or _client(api_key)
     started = time.monotonic()
 
-    before_create = getattr(on_submit, "before_create", None)
     chunks = list(_chunks(sendable))
+    creating = getattr(on_submit, "creating", None)
     for number, chunk in enumerate(chunks):
         requests = [build_request(item) for item in chunk]
-        if before_create is not None:
-            before_create([r["custom_id"] for r in requests])
+        if creating is not None:
+            creating([r["custom_id"] for r in requests])
         try:
             # PAID, SO NEVER AUTO-RETRIED (D319, owner ruling): a second create could start a second
             # batch for the same cards. retrieve and results are reads and keep the SDK default.

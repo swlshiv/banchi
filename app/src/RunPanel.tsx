@@ -41,7 +41,7 @@ import {
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { boxOf, runBoxLabel } from './runScope'
 import { roundsToNothing } from './money'
-import { matchWaiting } from './autoMatch'
+import { matchWaiting, whileMatching } from './autoMatch'
 import { relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -235,9 +235,12 @@ function Spent({ usd }: { readonly usd: number }) {
 }
 
 /** Whether the service may bill more than the run counted: a send got no usable reply, or the service took a batch
- *  whose answers this run does not hold yet (the server calls that phase `identify`). */
+ *  whose answers this run does not hold yet. The server calls an unfinished run `identify`, and that alone does not
+ *  say a batch is out: cards never sent and none still out means every batch taken is in. */
 function maybeBilled(detail: RunDetail): boolean {
-  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || detail.phase === 'identify'
+  const { out, unsent } = openCounts(detail)
+  const batchOut = detail.phase === 'identify' && (out > 0 || unsent === 0)
+  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
@@ -297,6 +300,11 @@ function openSaid(detail: RunDetail): string | null {
   /* A read on the Mac marks its cards unconfirmed while its send is in flight. */
   if (unconfirmed > 0 && detail.read_elsewhere === true) return counted || 'Being read on the Mac'
   if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
+  const released = detail.released ?? 0
+  if (released > 0) {
+    const freed = `${released} card${released === 1 ? '' : 's'} released with no answer`
+    return counted ? `${counted}. ${freed}` : freed
+  }
   /* A batch of an open run can be uncollected with every card answered. */
   if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
   return counted || null
@@ -387,7 +395,8 @@ function freeRun(detail: RunDetail): boolean {
  *  went is said only from the run's own join record (`counts.second_look_*`, written by `cli/cmd_join.py`'s
  *  `record_join`). Before the join they wait to be matched. After it, "to review" is held and main together, the queue
  *  the "To review" figure counts, and the low-value queue takes Review's own words for it. A run joined before the
- *  record carried these counts says nothing about where. A clause at 0 is left out. Settled is the rest. */
+ *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
+ *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest. */
 function matchReceipt(detail: RunDetail): string {
   const matched = typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
   const second = Array.isArray(detail.manifest.second_look) ? detail.manifest.second_look.length : 0
@@ -395,14 +404,15 @@ function matchReceipt(detail: RunDetail): string {
   if (second === 0) return `Matched ${cards(matched)}.`
   const base = `Matched ${cards(matched)} free. ${cards(second)} got a second look from the paid read`
   if (!detail.joined) return `${base}, waiting to be matched.`
-  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0 } = detail.counts
+  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: out = 0 } = detail.counts
   if (held === undefined || main === undefined) return `${base}.`
   const review = held + main
   const said = (
     [
       [review, 'to review'],
       [under, 'under the threshold'],
-      [Math.max(0, second - review - under), 'settled'],
+      [Math.max(0, second - review - under - out), 'settled'],
+      [out, 'with no answer yet'],
     ] as const
   )
     .filter(([n]) => n > 0)
@@ -565,7 +575,10 @@ function RunBecame({
               : detail.answers_pending === false ? 'finish' : 'offer'
     const sentences: Record<string, string> = {
       offer:
-        `${sent === null ? 'These cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and their answers are not saved yet. ` +
+        /* A first answer is saved while its second read is out, so a count of cards read says some are saved. */
+        `${sent === null ? 'These cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
+          openCounts(detail).read > 0 ? 'not every answer is' : 'their answers are not'
+        } saved yet. ` +
         (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
         (billed > 0
           ? `The send for ${cardsOf(billed)} got no reply, so ${billed === 1 ? 'it' : 'they'} may be billed. `
@@ -614,8 +627,10 @@ function RunBecame({
     if (detail.collected && (detail.left_waiting ?? 0) > 0) {
       return <p className="runs-step-lede">{leftSaid(detail.left_waiting ?? 0)}</p>
     }
-    /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen. */
-    if (!detail.unconfirmed || detail.collected) return null
+    /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen.
+       A release does not settle what the service took, so a released send keeps the same words and press. */
+    const unsure = detail.unconfirmed || detail.released || 0
+    if (!unsure || detail.collected) return null
     const elsewhere = detail.read_elsewhere === true
     const held = detail.claim_held === true
     return (
@@ -625,10 +640,10 @@ function RunBecame({
             {ELSEWHERE_SAID}
           </p>
           <p className="runs-step-lede" {...off(elsewhere || !held)}>
-            {unsureSaid(detail.unconfirmed, true)}
+            {unsureSaid(unsure, true)}
           </p>
           <p className="runs-step-lede" {...off(elsewhere || held)}>
-            {unsureSaid(detail.unconfirmed, false)}
+            {unsureSaid(unsure, false)}
           </p>
         </div>
         <Button icon="zap" disabled={held || elsewhere} onClick={onIdentify}>
@@ -799,7 +814,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       signIn.reset()
       setAnsweredMatch(null)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
-      const answer = await afterWrite(() => matchRun(openRun, true))
+      const answer = await afterWrite(() => whileMatching(() => matchRun(openRun, true)))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
     })
 
@@ -1080,7 +1095,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           </span>
         </span>
         <span className="run-row-side">
-          <span className="run-row-when">{whenLabel(row.updated_at ?? row.created_at)}</span>
+          <span className="run-row-when">{whenLabel(row.created_at ?? row.updated_at)}</span>
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
@@ -1282,7 +1297,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       ? `${count(detail.scope.cards)} ticked cards`
                       : 'Whole box'}
                   </span>
-                  <span>{whenLabel(detail.updated_at ?? detail.created_at)}</span>
+                  <span>{whenLabel(detail.created_at ?? detail.updated_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}

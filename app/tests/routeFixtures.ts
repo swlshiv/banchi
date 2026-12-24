@@ -560,6 +560,7 @@ export function batchOf(rows: ShippingRow[], over: Partial<ShippingBatch> = {}):
       no_weight_data: rows.filter((one) => one.reason === 'no_weight_data').length,
       no_value_data: rows.filter((one) => one.reason === 'no_value_data').length,
       sub_single_weight: rows.filter((one) => one.reason === 'sub_single_weight').length,
+      outside_us: rows.filter((one) => one.reason === 'outside_us').length,
     },
     parcel_count: count('parcel'),
     file: { name: 'pirateship-import.csv', bytes: 2048 },

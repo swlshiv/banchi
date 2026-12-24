@@ -269,7 +269,8 @@ export function SubmissionClaims() {
     <section className="claims bn-panel" aria-labelledby="claims-heading">
       <header className="claims-head">
         <h2 className="claims-title" id="claims-heading">
-          Cards claimed by a live send
+          {/* Read off the rows on screen, like the notice below, so a release moves nothing. */}
+          {staleDrawn.length > 0 ? 'Cards held by a send' : 'Cards claimed by a live send'}
         </h2>
         {/* THE WORK, ON THE SCREEN. The count of rows and the count of CARDS are different
             facts and both are worth seeing: one claim over four hundred cards and four claims
@@ -280,8 +281,9 @@ export function SubmissionClaims() {
       </header>
 
       <p className="claims-lede">
-        A send holds its cards until answers are banked — avoids billing twice. Clears when
-        the run finishes.
+        A send holds its cards until answers are banked — avoids billing twice.
+        {/* A send that has ended has no finish to wait for. */}
+        {staleDrawn.length > 0 ? null : ' Clears when the run finishes.'}
       </p>
 
       {staleDrawn.length > 0 ? (

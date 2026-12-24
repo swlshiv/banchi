@@ -31,9 +31,10 @@ from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 from harness.tests import Checks
+from cli import __main__ as cli_entry
 from cli import cmd_reconcile, resolve, runs
 from identify import batch, prompt, sidecar
-from pipeline import games, join, livecheck, routing, tcgcsv, variant
+from pipeline import corpus, games, join, livecheck, routing, tcgcsv, variant
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
 # `store.skus`'s `Skus`/`SkuRow` classes imported right below, and both are used by
 # `_seed_sku_table` (identity-follows-sku.md §4.2's review round: a review answer now
@@ -43,10 +44,14 @@ from pipeline import skus as sku_pipeline
 from store.skus import SkuRow
 from server import capture_server, pipeline_routes, ports, send_routes
 from store import cache as cache_mod
-from store import db, files, master, photos, submissions
+from store import db, files, master, photos, queues, submissions
 from store.session import Store
+from harness.tests.home import central_clock
 from harness.tests.t7.common import (
+    ARTICUNO_SKU,
     CANDIDATES,
+    DUNSPARCE_REVERSE_SKU,
+    DUNSPARCE_SKU,
     FIXTURE_EXPORT,
     card_photo,
     JPEG,
@@ -56,6 +61,7 @@ from harness.tests.t7.common import (
     RIFTBOUND_EXPORT,
     _as_http,
     _bind,
+    _live_export_bytes,
     _refusal_text,
     _seed_sku_table,
     _spawn_server,
@@ -66,6 +72,7 @@ from harness.tests.t7.common import (
     command,
     corrupt_history,
     entry,
+    events_for,
     fake_cid,
     identifications_for,
     isolated_home,
@@ -96,6 +103,25 @@ def _assert_identity_round_trip(checks: Checks, before: dict, after: dict, label
         f"EXACTLY (D28: undo must be exact) — bound_by/identity_source/read_disputes "
         f"included, not only sku/condition/name/number/printed_total/set_name/rarity",
     )
+
+
+def _one_open_one_closed(box: int, index: int, open_name: str, closed_name: str) -> None:
+    """One card with an open question in `open_name` and an already closed one in `closed_name`.
+    The open entry goes first: `Queue.upsert` refuses once either queue holds a closed one."""
+    with Store().write() as snapshot:
+        snapshot.queue(open_name).upsert(entry(box, index))
+        snapshot.queue(closed_name).upsert(entry(box, index, cleared_by_human=True))
+
+
+def _questions_closed(key: str, names: tuple) -> tuple:
+    store = Store().read()
+    return tuple(store.queue(name).entries[key].cleared_by_human for name in names)
+
+
+def _queues_closed_on(key: str, name: str):
+    """The queues the newest `name` history line at `key` says it closed, or None."""
+    lines = [event for event in events_for(key) if event.get("event") == name]
+    return lines[-1].get("queues_closed") if lines else None
 
 
 def check_cli_seams(checks: Checks) -> None:
@@ -651,6 +677,7 @@ def check_review_catalog(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("REVIEW CATALOG — GET /review/<box>/<index>/catalog, and D77's answer")
+    _search_uses_the_newest_export(checks)
 
     with isolated_home() as home:
         # A run holding the riftbound export, exactly as an app-driven join leaves it: the
@@ -748,13 +775,20 @@ def check_review_catalog(checks: Checks) -> None:
             "card_not_found",
             "a lookup for a card that does not exist refuses",
         )
-        refusal(
+        # D166: THE EXPORT BELONGS TO THE GAME, so a card with no run is searched all the same.
+        held = files.inventory_dir() / files.EXPORTS_DIRNAME / "riftbound"
+        held.mkdir(parents=True)
+        shutil.copy(RIFTBOUND_EXPORT, held / "export-tcgplayer-t7.csv")
+        no_run = answers(
             checks,
-            lambda: capture_server.do_review_catalog(1, 2, ""),
-            "no_run_recorded",
-            "a card with no run has no export to look in, and says so rather than guessing "
-            "which run on disk might have been the one",
+            lambda: capture_server.do_review_catalog(1, 2, "191/219"),
+            "a card with no run is searched in the game's own export",
         )
+        if no_run is not None:
+            checks.ok(
+                any(str(row["number"]) == "191/219" for row in no_run["rows"]),
+                "and finds its row there",
+            )
 
         # --- the answer, and the guard that stays standing ---
 
@@ -919,6 +953,105 @@ def check_review_catalog(checks: Checks) -> None:
         )
 
 
+def _search_uses_the_newest_export(checks: Checks) -> None:
+    """D166: catalog search reads the newest export of the card's game, whatever run it came from.
+
+    The newest Riftbound export alone holds `Zed, Newly Printed`, and an older saved one alone holds
+    a set of its own, as a set-scoped export does. A Pokemon export newer still is there to show
+    that "newest" is read per game. No card here names a set."""
+    with isolated_home() as home:
+        now = time.time()
+        held = files.inventory_dir() / files.EXPORTS_DIRNAME
+        for game in ("riftbound", "pokemon"):
+            (held / game).mkdir(parents=True)
+
+        def run_with(name: str, manifest: dict) -> None:
+            directory = home / "runs" / name
+            directory.mkdir(parents=True)
+            (directory / "manifest.json").write_text(
+                json.dumps({"created_at": "2026-08-29T22:37:47+00:00", **manifest})
+            )
+
+        old = home / "runs" / "2026-08-29-box1-01" / "export.csv"
+        run_with("2026-08-29-box1-01", {"joined": True, "exports": {"riftbound": {"path": str(old)}}})
+        shutil.copy(RIFTBOUND_EXPORT, old)
+        os.utime(old, (now - 10_000, now - 10_000))
+        run_with("2026-08-30-box1-01", {"joined": False})
+        gone = home / "pkmnscan" / "runs" / "2026-08-31-box1-01" / "export.csv"
+        run_with("2026-08-31-box1-01", {"joined": True, "exports": {"riftbound": {"path": str(gone)}}})
+
+        source = tcgcsv.read_export(RIFTBOUND_EXPORT)
+        # A row the search offers: it drops a condition the game does not list as Near Mint.
+        offered = [r for r in source.rows if str(r["Condition"]) in games.near_mint_conditions("riftbound")]
+        checks.ok(bool(offered), "(scope) the Riftbound export holds a Near Mint row to copy")
+        newer = dict(offered[0])
+        newer.update({"TCGplayer Id": "7777777", "Product Name": "Zed, Newly Printed", "Number": "999/999"})
+        newest = held / "riftbound" / "export-tcgplayer-t7-new.csv"
+        tcgcsv.write_csv(newest, source.header, [*source.rows, newer])
+        os.utime(newest, (now - 100, now - 100))
+        shutil.copy(FIXTURE_EXPORT, held / "pokemon" / "export-tcgplayer-t7-new.csv")
+        scoped = dict(offered[0])
+        scoped.update(
+            {"TCGplayer Id": "6666666", "Set Name": "T7 Older Set", "Product Name": "Ahri, Older Set", "Number": "998/999"}
+        )
+        older = held / "riftbound" / "export-tcgplayer-t7-old.csv"
+        tcgcsv.write_csv(older, source.header, [scoped])
+        os.utime(older, (now - 5_000, now - 5_000))
+
+        cards = (
+            (1, "2026-08-29-box1-01", "a card whose run holds an older export"),
+            (2, "2026-08-30-box1-01", "a card whose run was never joined"),
+            (3, "2026-08-31-box1-01", "a card whose run records an export that is not on disk"),
+        )
+        for _ in cards:
+            capture_server.do_capture(capture_payload(1, game="riftbound"))
+        with Store().write() as snapshot:
+            for index, run_name, _why in cards:
+                card = snapshot.inventory.cards[f"1/{index}"]
+                card.game = "riftbound"
+                card.run = run_name
+
+        for index, _run, why in cards:
+            found = answers(
+                checks,
+                lambda at=index: capture_server.do_review_catalog(1, at, "Newly Printed"),
+                f"{why} is searched",
+            )
+            if found is not None:
+                checks.equal(
+                    (found["game"], [str(row["name"]) for row in found["rows"]]),
+                    ("riftbound", ["Zed, Newly Printed"]),
+                    f"{why} is searched in the newest export of its own game",
+                )
+
+        only_older = answers(
+            checks,
+            lambda: capture_server.do_review_catalog(1, 2, "Older Set"),
+            "a card with no set searches for a set only an older export holds",
+        )
+        if only_older is not None:
+            checks.equal(
+                [str(row["name"]) for row in only_older["rows"]],
+                ["Ahri, Older Set"],
+                "and finds it: each set is read from the newest export that holds it",
+            )
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(1, 2, candidates=[], reason="no_catalog_row"))
+            # The fetch that saved the file put its rows in the SKU table.
+            sku_pipeline.apply_rows(
+                tcgcsv.read_export(older).rows, at=int(time.time()), source=older.name,
+                skus=snapshot.skus, events=snapshot.inventory.events,
+            )
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(
+                1, 2, {"sku": "6666666", "condition": "Near Mint", "from_catalog": True, "cid": cid_at(1, 2)}
+            ),
+            "and the row found there answers the card",
+        )
+        checks.equal(Store().read().inventory.cards["1/2"].sku, "6666666", "the card takes that row's SKU")
+
+
 def check_correct_answer(checks: Checks) -> None:
     """POST /inventory/<box>/<index>/correct — D252.
 
@@ -933,6 +1066,8 @@ def check_correct_answer(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("CORRECT A LISTED ANSWER — POST /inventory/<box>/<index>/correct")
+    _answer_undo_after_a_correction(checks)
+    _correction_closes_the_open_question(checks)
 
     # Two real rows off the committed Riftbound export, not invented ones.
     old_sku, old_name, old_number = "8926937", "Acceptable Losses", "179/298"
@@ -1487,6 +1622,145 @@ def check_correct_answer(checks: Checks) -> None:
         )
 
 
+def _answer_undo_after_a_correction(checks: Checks) -> None:
+    """Undo of a Review answer puts back only its own answer: a correction made after it stands."""
+    answered_sku, corrected_sku = "8926937", "8925897"
+    with isolated_home() as home:
+        run_dir = home / "runs" / "2026-09-23-box4-01"
+        run_dir.mkdir(parents=True)
+        shutil.copy(RIFTBOUND_EXPORT, run_dir / "export.csv")
+        (run_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-09-23T00:00:00+00:00",
+                    "joined": True,
+                    "exports": {"riftbound": {"path": str(run_dir / "export.csv")}},
+                }
+            )
+        )
+        capture_server.do_capture(capture_payload(4, game="riftbound"))
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state("4/1", master.IDENTIFIED)
+            snapshot.inventory.cards["4/1"].game = "riftbound"
+            snapshot.inventory.cards["4/1"].run = "2026-09-23-box4-01"
+            sku_pipeline.apply_rows(
+                tcgcsv.read_export(run_dir / "export.csv").rows, at=int(time.time()),
+                source="export.csv", skus=snapshot.skus, events=snapshot.inventory.events,
+            )
+            snapshot.review.upsert(
+                entry(
+                    4, 1,
+                    candidates=[{"sku": answered_sku, "name": "Acceptable Losses", "set": "Origins",
+                                 "number": "179/298", "condition": "Near Mint", "market": "1.00"}],
+                )
+            )
+        answers(
+            checks,
+            lambda: capture_server.do_review_answer(
+                4, 1, {"sku": answered_sku, "condition": "Near Mint", "cid": cid_at(4, 1)}
+            ),
+            "setup: the card is answered on Review",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 1, {"sku": corrected_sku, "cid": cid_at(4, 1)}),
+            "setup: the card is then corrected on Inventory",
+        )
+        refused = _refusal_text(
+            lambda: capture_server.do_review_answer(4, 1, {"undo": True, "cid": cid_at(4, 1)})
+        )
+        checks.ok(
+            refused is not None,
+            "the Undo of the older answer refuses once a correction was built on it",
+        )
+        after = Store().read()
+        checks.equal(
+            (after.inventory.cards["4/1"].sku, after.review.entries["4/1"].cleared_by_human),
+            (corrected_sku, True),
+            "and the correction stands: the card keeps the corrected SKU and no question reopens",
+        )
+
+
+def _correction_closes_the_open_question(checks: Checks) -> None:
+    """A correction closes the card's open question, and its undo reopens only that one."""
+    queue_names = ("review", "parked")
+    with isolated_home() as home:
+        key = _sent_wrong_card(home, 4, "8926937")
+        _one_open_one_closed(4, 1, "review", "parked")
+        checks.equal(
+            _questions_closed(key, queue_names),
+            (False, True),
+            "setup: before the correction Review asks about the card and the parked question is closed",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 1, {"sku": "8925897", "cid": cid_at(4, 1)}),
+            "setup: the card is corrected",
+        )
+        checks.equal(
+            _questions_closed(key, queue_names),
+            (True, True),
+            "a correction closes the card's open question",
+        )
+        checks.equal(
+            _queues_closed_on(key, "sku_corrected"),
+            ["review"],
+            "the correction's history line records only the queue it closed",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+            "setup: the correction is undone",
+        )
+        checks.equal(
+            _questions_closed(key, queue_names),
+            (False, True),
+            "the correction's undo reopens the question it closed and no other",
+        )
+
+    _correction_brings_back_a_stood_down_card(checks)
+
+
+def _correction_brings_back_a_stood_down_card(checks: Checks) -> None:
+    """A person who corrects or confirms a stood-down card has said what it is, so it is stood down
+    no longer (D37). The undo of that act stands it down again."""
+    acts = (
+        ("correction", capture_server.do_correct_answer, {"sku": "8925897"}),
+        ("confirm", capture_server.do_confirm_identity, {}),
+    )
+    for act, route, body in acts:
+        with isolated_home() as home:
+            key = _sent_wrong_card(home, 4, "8926937")
+            with Store().write() as snapshot:
+                card = snapshot.inventory.cards[key]
+                card.identity_source, card.name = "read", "Yi, Ionia"
+            _one_open_one_closed(4, 1, "review", "parked")
+            answers(
+                checks,
+                lambda: capture_server.do_review_stand_down(4, 1, {"reason": "not_listing", "cid": cid_at(4, 1)}),
+                f"setup ({act}): the card is stood down",
+            )
+            checks.equal(_marked_stood_down(4), [key], f"(scope, {act}) the card reads stood down")
+            answers(checks, lambda route=route, body=body: route(4, 1, {**body, "cid": cid_at(4, 1)}), f"setup: the {act}")
+            checks.equal(_marked_stood_down(4), [], f"a {act} brings the stood-down card back")
+            answers(
+                checks,
+                lambda route=route: route(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+                f"setup: the {act} is undone",
+            )
+            checks.equal(_marked_stood_down(4), [key], f"and the {act}'s undo stands it down again")
+            back = answers(
+                checks,
+                lambda: capture_server.do_review_stand_down(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+                f"setup: the card is brought back after the {act}'s undo",
+            )
+            checks.equal(
+                ((back or {}).get("queues_reopened"), _questions_closed(key, ("review", "parked"))),
+                (["review"], (False, True)),
+                f"after a {act} and its undo, Bring Back reopens only Review, never the older closed question",
+            )
+
+
 def _sent_wrong_card(
     home, box: int, old_sku: str, *, twin: bool = False, bound_by: str = "answer", **counts: int
 ) -> str:
@@ -1526,6 +1800,8 @@ def _sent_wrong_card(
         listing = snapshot.inventory.listing(old_sku, condition="Near Mint")
         for stage, count in counts.items():
             listing.set(stage, count)
+    if counts.get("pushed"):
+        corpus.Corpus().write()  # a store with a sent copy has its price file
     return keys[0]
 
 
@@ -2720,6 +2996,15 @@ def check_identity_binding(checks: Checks) -> None:
             "Card:/Number: word for word",
         )
 
+        # A confirm closes the card's open question. The queues are the correction case's, swapped.
+        queue_names = ("parked", "review")
+        _one_open_one_closed(63, 1, "parked", "review")
+        checks.equal(
+            _questions_closed("63/1", queue_names),
+            (False, True),
+            "setup: before the confirm the parked question is open and the Review one is closed",
+        )
+
         before_confirm = Store().read().inventory.identity_snapshot("63/1")
         confirmed = answers(
             checks,
@@ -2754,6 +3039,17 @@ def check_identity_binding(checks: Checks) -> None:
             ("Master Yi, Wuju Master", "191/219"),
             "and the identity now follows the table row — Riftbound's `printed_code` "
             "strategy stores the number verbatim",
+        )
+
+        checks.equal(
+            _questions_closed("63/1", queue_names),
+            (True, True),
+            "a confirm closes the card's open question",
+        )
+        checks.equal(
+            _queues_closed_on("63/1", "identity_confirmed"),
+            ["parked"],
+            "the confirm's history line records only the queue it closed",
         )
 
         refusal(
@@ -2796,6 +3092,11 @@ def check_identity_binding(checks: Checks) -> None:
             before_confirm,
             Store().read().inventory.identity_snapshot("63/1"),
             "do_confirm_identity's undo",
+        )
+        checks.equal(
+            _questions_closed("63/1", queue_names),
+            (False, True),
+            "the confirm's undo reopens the question it closed and no other",
         )
 
         refusal(
@@ -3814,6 +4115,11 @@ def check_review_stand_down(checks: Checks) -> None:
             "`3/2` (D259)",
             f"got {second_reversal_text!r}",
         )
+        checks.ok(
+            second_reversal_text is not None and second_reversal_text[1].endswith("Nothing was changed."),
+            "and the second reversal says that nothing was changed",
+            f"got {second_reversal_text!r}",
+        )
 
         # --- THE GUARD THAT MATTERS MOST -----------------------------------------------
         # An ANSWERED card must not be reopened through this control. Observed failing
@@ -3827,13 +4133,14 @@ def check_review_stand_down(checks: Checks) -> None:
             answer_guard_text is not None
             and answer_guard_text[0] == "not_stood_down"
             and answer_guard_text[1].startswith(
-                "Box 1, Section 1, Card 1 was closed by an ANSWER"
+                "Box 1, Section 1, Card 1 has been answered"
             )
-            and "3/1 is" not in answer_guard_text[1],
+            and "3/1" not in answer_guard_text[1]
+            and "/review/" not in answer_guard_text[1],
             "a card closed by an ANSWER refuses this reversal — taking back a real "
             "identification through the un-dismiss control is the one thing it must not "
             "do — and the refusal names the place, never the store key "
-            "(D259)",
+            "(D259) or a request path",
             f"got {answer_guard_text!r}",
         )
         still = Store().read().inventory.cards["3/1"]
@@ -3842,6 +4149,398 @@ def check_review_stand_down(checks: Checks) -> None:
             answered["sku"],
             "and the answer is still on the card after that refusal",
         )
+
+    _stood_down_stays_down(checks)
+
+
+def _stood_down_stays_down(checks: Checks) -> None:
+    """A card the owner stood down stays down in both queues and in every later join or send, until
+    the owner brings it back. Dunsparce 120/159 with no finish is a question; with `normal` the
+    catalogue settles it."""
+    low = {DUNSPARCE_SKU: "0.10", DUNSPARCE_REVERSE_SKU: "0.10"}
+
+    def open_entries() -> list:
+        snap = Store().read()
+        return [(q.name, e.position) for q in (snap.review, snap.parked) for e in q.open_entries]
+
+    def stand_down(key: str, reason: str) -> None:
+        box, index = (int(part) for part in key.split("/"))
+        answers(
+            checks,
+            lambda: capture_server.do_review_stand_down(box, index, {"reason": reason, "cid": cid_at(box, index)}),
+            f"setup: {key} is stood down ({reason})",
+        )
+
+    def send(run_dir) -> None:
+        with quiet():
+            cli_entry.main(["emit", str(run_dir.directory)])
+
+    # --- a question closed in one list is not asked again in the other --------------------
+    for first, second, closed_in, routed_to in ((None, low, "review", "parked"), (low, None, "parked", "review")):
+        with isolated_home() as home:
+            run_dir, _ = seam_run(checks, [(1, 1, "Dunsparce", "120", None)], market=first)
+            checks.equal(open_entries(), [(closed_in, "1/1")], f"(scope) the card waits in {closed_in}")
+            stand_down("1/1", "not_listing")
+            export = write_export(home / "moved-price.csv", market=second)
+            command(checks, "join", str(run_dir.directory), "--export", str(export))
+            checks.equal(
+                open_entries(),
+                [],
+                f"stood down in {closed_in}, a later join that routes it to {routed_to} asks nothing",
+            )
+
+    # --- a later join that can settle it gives it no product ------------------------------
+    for reason in queues.STAND_DOWN_REASONS:
+        with isolated_home():
+            seam_run(checks, [(1, 1, "Dunsparce", "120", None)])
+            stand_down("1/1", reason)
+            later = runs.create("t7-later-look")
+            later.write_identifications(identifications_for([(1, 1, "Dunsparce", "120", "normal")]))
+            export = write_export(later.path("export.csv"))
+            command(checks, "join", str(later.directory), "--export", str(export))
+            send(later)
+            inventory = Store().read().inventory
+            listing = inventory.listings.get(DUNSPARCE_SKU)
+            checks.equal(
+                (inventory.cards["1/1"].sku, 0 if listing is None else listing.pushed),
+                (None, 0),
+                f"stood down ({reason}): a later join that resolves the card binds nothing and a send lists nothing",
+            )
+            checks.equal(open_entries(), [], f"stood down ({reason}): and it asks nothing again")
+            answers(
+                checks,
+                lambda: capture_server.do_review_stand_down(1, 1, {"undo": True, "cid": cid_at(1, 1)}),
+                f"(control, {reason}) the owner brings the card back",
+            )
+            command(checks, "join", str(later.directory), "--export", str(export))
+            checks.equal(
+                Store().read().inventory.cards["1/1"].sku,
+                DUNSPARCE_SKU,
+                f"(control, {reason}) and the same join then gives it its product",
+            )
+
+    # --- a card that already carries a SKU, then stood down -------------------------------
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [(1, 1, "Articuno", "161", None), (1, 2, "Articuno", "161", None)])
+        with Store().write() as writable:
+            for index in (1, 2):
+                writable.parked.upsert(entry(1, index, market="0.05"))
+            writable.inventory.record_identification(
+                "1/2", name="Charizard", number="161", printed_total="159", confidence="high",
+            )
+        stand_down("1/1", "wasted_position")
+        stand_down("1/2", "wasted_position")
+        send(run_dir)
+        listing = Store().read().inventory.listings.get(ARTICUNO_SKU)
+        checks.equal(
+            0 if listing is None else listing.pushed,
+            0,
+            "a send carries no stood-down card, one that already holds a SKU included",
+        )
+        checks.equal(
+            open_entries(),
+            [],
+            "and a send does not ask again, in the other list, about a stood-down card whose read disputes its row",
+        )
+
+    _stood_down_is_marked_and_comes_back(checks, stand_down)
+    _old_stand_down_outlives_a_rekey(checks, stand_down)
+    _stood_down_backs_nothing(checks, stand_down, send)
+
+
+def _marked_stood_down(box: int) -> list:
+    """The positions `GET /inventory/<box>` marks as stood down."""
+    cards = capture_server.do_inventory_box(box)["cards"]
+    return sorted(key for key, record in cards.items() if record.get("stood_down"))
+
+
+def _stood_down_is_marked_and_comes_back(checks: Checks, stand_down) -> None:
+    """The card's own read says it is stood down, and the way back works after a delete ahead of it
+    renumbers the box, when the history line names another position."""
+    with isolated_home():
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(4))
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(4, 3, candidates=[], reason="no_catalog_row"))
+        stand_down("4/3", "not_listing")
+        checks.equal(_marked_stood_down(4), ["4/3"], "GET /inventory/<box> marks the stood-down card and no other")
+        answers(
+            checks,
+            lambda: capture_server.do_remove_card(4, 1, {"cid": cid_at(4, 1)}),
+            "setup: a card ahead of it is removed from the middle of the box",
+        )
+        checks.equal(_marked_stood_down(4), ["4/2"], "after the renumber the mark is on the card's new position")
+        answers(
+            checks,
+            lambda: capture_server.do_review_stand_down(4, 2, {"undo": True, "cid": cid_at(4, 2)}),
+            "and Bring Back works at the new position",
+        )
+        checks.equal(_marked_stood_down(4), [], "the card brought back carries no mark")
+
+    for open_name, closed_name in (("review", "parked"), ("parked", "review")):
+        with isolated_home():
+            capture_server.do_capture(capture_payload(4))
+            _one_open_one_closed(4, 1, open_name, closed_name)
+            stand_down("4/1", "not_listing")
+            back = answers(
+                checks,
+                lambda: capture_server.do_review_stand_down(4, 1, {"undo": True, "cid": cid_at(4, 1)}),
+                f"setup: the card stood down in {open_name} is brought back",
+            )
+            checks.equal(
+                ((back or {}).get("queues_reopened"), _questions_closed("4/1", (open_name, closed_name))),
+                ([open_name], (False, True)),
+                f"Bring Back reopens only what the stand-down closed: {open_name}, never the older "
+                f"closed question in {closed_name}",
+            )
+
+
+def _as_main_wrote_it(key: str) -> None:
+    """Take the mark off `key`'s closed entries: a stand-down written before the entry carried it,
+    known only by the history line at its position."""
+    with Store().write() as snapshot:
+        for queue in (snapshot.review, snapshot.parked):
+            held = queue.entries.get(key)
+            if held is not None:
+                held.stood_down = None
+                queue.entries[key] = held
+
+
+def _key_of(cid: str) -> str:
+    """Where the card named `cid` stands now."""
+    cards = Store().read().inventory.cards
+    return next((key for key, card in cards.items() if card.cid == cid), "nowhere")
+
+
+def _old_stand_down_outlives_a_rekey(checks: Checks, stand_down) -> None:
+    """A stand-down with no mark on its entry stays one when the card takes a new position: a card
+    ahead of it removed, the card moved, a move undone. No join binds it, and Bring Back works."""
+
+    def down() -> list:
+        return sorted(Store().read().stood_down())
+
+    def bring_back(key: str, label: str) -> None:
+        box, index = (int(part) for part in key.split("/"))
+        answers(
+            checks,
+            lambda: capture_server.do_review_stand_down(box, index, {"undo": True, "cid": cid_at(box, index)}),
+            f"{label}: and Bring Back works there",
+        )
+        checks.equal(down(), [], f"{label}: the card brought back is stood down no longer")
+
+    # --- a card ahead of it is removed. A removal has no undo. ---------------------------
+    with isolated_home():
+        seam_run(checks, [(1, 1, "Dunsparce", "120", None), (1, 2, "Dunsparce", "120", None)])
+        stand_down("1/2", "not_listing")
+        _as_main_wrote_it("1/2")
+        checks.equal(down(), ["1/2"], "(scope) the history alone says the card is stood down")
+        answers(
+            checks,
+            lambda: capture_server.do_remove_card(1, 1, {"cid": cid_at(1, 1)}),
+            "setup: the card ahead of the old stand-down is removed",
+        )
+        checks.equal(down(), ["1/1"], "an old stand-down stays one when a removal renumbers it")
+        later = runs.create("t7-after-removal")
+        later.write_identifications(identifications_for([(1, 1, "Dunsparce", "120", "normal")]))
+        export = write_export(later.path("export.csv"))
+        command(checks, "join", str(later.directory), "--export", str(export))
+        checks.equal(
+            Store().read().inventory.cards["1/1"].sku,
+            None,
+            "after the removal a join that could settle the old stand-down gives it no product",
+        )
+        bring_back("1/1", "after the removal")
+
+    def card_move(cid: str):
+        answers(
+            checks,
+            lambda: capture_server.do_move_card(4, 1, {"cid": cid, "to_box": 5, **back_of(5)}),
+            "setup: the card is moved to box 5",
+        )
+        return lambda: capture_server.do_move_card(4, 1, {"cid": cid, "undo": True})
+
+    def range_move(cid: str):
+        body = answers(
+            checks,
+            lambda: capture_server.do_move_range(4, {
+                "indices": [1], "cid": [cid], "to_box": 5, "section_end": 1,
+                "layout_token": Store().read().inventory.layout_token(5),
+            }),
+            "setup: the card is moved to box 5 as a range",
+        )
+        return lambda: capture_server.do_undo_section_move({"move": (body or {}).get("move")})
+
+    def two_boxes() -> str:
+        for box in (4, 5):
+            capture_server.do_capture(capture_payload(box))
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(4, 1, candidates=[], reason="no_catalog_row"))
+        return cid_at(4, 1)
+
+    # --- stood down before the move --------------------------------------------------------
+    for label, move in (("a card move", card_move), ("a range move", range_move)):
+        with isolated_home():
+            cid = two_boxes()
+            stand_down("4/1", "not_listing")
+            _as_main_wrote_it("4/1")
+            undo = move(cid)
+            moved = _key_of(cid)
+            checks.ok(moved.startswith("5/"), f"(scope) {label} put the card in box 5", moved)
+            checks.equal(down(), [moved], f"an old stand-down stays one after {label}")
+            checks.equal(_marked_stood_down(5), [moved], f"and box 5 marks it after {label}")
+            answers(checks, undo, f"setup: {label} is undone")
+            checks.equal(down(), ["4/1"], f"an old stand-down is still one after the undo of {label}")
+            bring_back("4/1", f"after the undo of {label}")
+
+    # --- stood down at the new place, then the move undone ---------------------------------
+    # Only the box act: a card move's own Undo refuses once the card has a later line.
+    with isolated_home():
+        cid = two_boxes()
+        undo = range_move(cid)
+        moved = _key_of(cid)
+        stand_down(moved, "not_listing")
+        _as_main_wrote_it(moved)
+        checks.equal(down(), [moved], "(scope) the card is stood down where the range move put it")
+        answers(checks, undo, "setup: the range move is undone")
+        checks.equal(down(), ["4/1"], "a card stood down after a range move stays so through its undo")
+        bring_back("4/1", "after the undo of a range move stood down in box 5")
+
+
+def _stood_down_backs_nothing(checks: Checks, stand_down, send) -> None:
+    """A stood-down card is in no send, so it keeps no other copy's listing alive and lifts no send
+    ceiling. Two copies of one SKU, the first stood down."""
+    sku = "8926937"
+    with isolated_home() as home:
+        _sent_wrong_card(home, 4, sku, twin=True, pushed=1)
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(4, 1, market="0.05"))
+        stand_down("4/1", "not_listing")
+        held = _refusal_text(lambda: capture_server.do_remove_card(4, 2, {"cid": cid_at(4, 2)}))
+        checks.ok(held is not None, "the delete of the only sellable copy is held while one copy is sent")
+        checks.equal(
+            sorted(k for k in Store().read().inventory.cards if k.startswith("4/")),
+            ["4/1", "4/2"],
+            "and that delete wrote nothing",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_correct_answer(4, 2, {"sku": "8925897", "cid": cid_at(4, 2)}),
+            "setup: the sellable copy is corrected",
+        )
+        checks.equal(
+            Store().read().inventory.listings[sku].pushed,
+            0,
+            "Correct releases the sent copy: the stood-down twin cannot back it",
+        )
+
+    with isolated_home() as home:
+        _sent_wrong_card(home, 4, sku, twin=True, pushed=1)
+        with Store().write() as snapshot:
+            snapshot.parked.upsert(entry(4, 1, market="0.05"))
+        stand_down("4/1", "not_listing")
+        answers(
+            checks,
+            lambda: capture_server.do_remove_card(4, 1, {"cid": cid_at(4, 1)}),
+            "(control) the stood-down copy itself can be deleted, the sellable copy backing the listing",
+        )
+
+    with isolated_home() as home:
+        run_dir, _ = seam_run(checks, [(1, 1, "Articuno", "161", None), (1, 2, "Articuno", "161", None)])
+        with Store().write() as writable:
+            writable.parked.upsert(entry(1, 1, market="0.05"))
+        stand_down("1/1", "wasted_position")
+        live = home / "live.csv"
+        live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 1}))
+        with quiet():
+            cli_entry.main(["emit", str(run_dir.directory), "--live-guard", str(live)])
+        listing = Store().read().inventory.listings.get(ARTICUNO_SKU)
+        checks.equal(
+            0 if listing is None else listing.pushed,
+            0,
+            "the live guard trims the send: one copy is live and one is sellable, so none goes",
+        )
+
+    _stood_down_twin_in_another_box(checks, stand_down)
+
+
+def _stood_down_twin_in_another_box(checks: Checks, stand_down) -> None:
+    """One copy sent: the sellable one in box 4, stood-down ones elsewhere. Only box 4's copy backs
+    the listing, so its `listed` count, its release plan and its delete say so."""
+    sku = "8926937"
+
+    def standing(box: int, others: tuple, sellable: tuple = ()) -> None:
+        for other in (*others, *sellable):
+            capture_server.do_capture(capture_payload(other, game="riftbound"))
+            key = f"{other}/1"
+            with Store().write() as snapshot:
+                snapshot.inventory.set_state(key, master.IDENTIFIED)
+                _bind(snapshot, key, sku, game="riftbound")
+                if other in others:
+                    snapshot.parked.upsert(entry(other, 1, market="0.05"))
+            if other in others:
+                stand_down(key, "not_listing")
+
+    def listed(box: int) -> int:
+        return next(row["listed"] for row in capture_server.do_boxes()["boxes"] if row["box"] == box)
+
+    def releases(box: int) -> list:
+        return [row["releases"] for row in capture_server.do_box_listings(box)["listings"]]
+
+    for others in ((6,), (6, 7)):
+        said = f"with stood-down copies in boxes {list(others)}"
+        with isolated_home() as home:
+            _sent_wrong_card(home, 4, sku, pushed=1)
+            standing(4, others)
+            checks.equal(listed(4), 1, f"{said}: the sellable copy's box counts it as listed")
+            checks.equal(releases(4), [{"pushed": 1}], f"{said}: and its release plan gives the one copy up")
+            checks.ok(
+                _refusal_text(lambda: capture_server.do_delete_box(4)) is not None,
+                f"(control, {said}) the box delete is held before the release",
+            )
+            answers(
+                checks,
+                lambda: capture_server.do_release_box_listings(4, {"confirm": True}),
+                f"{said}: the release is confirmed",
+            )
+            answers(checks, lambda: capture_server.do_delete_box(4), f"{said}: then the box is deleted")
+
+        with isolated_home() as home:
+            _sent_wrong_card(home, 4, sku, pushed=1)
+            standing(4, others)
+            checks.equal(
+                (listed(6), releases(6)),
+                (0, [{}]),
+                f"(control, {said}) a stood-down copy's box lists nothing and releases nothing",
+            )
+            answers(
+                checks,
+                lambda: capture_server.do_delete_box(6),
+                f"(control, {said}) and it is deleted with no release",
+            )
+            checks.equal(
+                Store().read().inventory.listings[sku].pushed,
+                1,
+                f"(control, {said}) the sent copy is still counted",
+            )
+
+    # Two copies sent: one sellable in box 4, one closed in box 6, then a twin of the first in box 7.
+    for sellable, given, left in (((), 2, 0), ((7,), 1, 1)):
+        said = f"two copies sent, sellable twins in boxes {list(sellable)}"
+        with isolated_home() as home:
+            _sent_wrong_card(home, 4, sku, pushed=2)
+            standing(4, (6,), sellable)
+            checks.equal(releases(4), [{"pushed": given}], f"{said}: the release plan gives up {given}")
+            answers(
+                checks,
+                lambda: capture_server.do_release_box_listings(4, {"confirm": True}),
+                f"{said}: the release is confirmed",
+            )
+            checks.equal(
+                Store().read().inventory.listings[sku].pushed,
+                left,
+                f"{said}: one release leaves {left} copy sent, the one still backed",
+            )
+            answers(checks, lambda: capture_server.do_delete_box(4), f"{said}: then the box is deleted")
 
 
 def check_run_realignment(checks: Checks) -> None:
@@ -4222,6 +4921,32 @@ def check_run_same_second_as_box(checks: Checks) -> None:
         run_dir.write_identifications(identifications_for(cards))
         export = write_export(run_dir.path("export.csv"))
         command(checks, "join", str(run_dir.directory), "--export", str(export))
+
+
+def check_run_folder_named_by_central_day(checks: Checks) -> None:
+    """A run's folder is named by the US Central day it started on. A folder that exists keeps its name,
+    and the run list goes by when a run was made, not by that name."""
+    with tempfile.TemporaryDirectory() as tmp:
+        kept = Path(tmp) / "2026-10-28-box-01"
+        kept.mkdir()
+        with central_clock("2026-10-27T12:30", runs):
+            by_day = runs.create("box", root=tmp).directory.name
+        with central_clock("2026-10-27T19:30", runs):
+            by_evening = runs.create("box", root=tmp).directory.name
+        checks.equal(by_day, "2026-10-27-box-01", "a run started at 12:30 Central is named for that day")
+        checks.equal(by_evening, "2026-10-27-box-02",
+                     "a run started at 19:30 Central is named for that day too, never tomorrow")
+        checks.ok(kept.is_dir(), "a folder that was already there keeps its name")
+    with isolated_home():
+        # An evening run whose folder is named for the next day, then a run made later that evening.
+        with central_clock("2026-10-27T19:30", runs):
+            first = runs.create("box").directory
+        first.rename(first.with_name("2026-10-28-box-01"))
+        with central_clock("2026-10-27T20:00", runs):
+            later = runs.create("box").directory.name
+        checks.equal([row["run"] for row in pipeline_routes.do_pipeline_runs()["runs"]],
+                     [later, "2026-10-28-box-01"],
+                     "the run list puts the run made last first, not the folder named for a later day")
 
 
 def check_box_true_index(checks: Checks) -> None:
@@ -9122,6 +9847,24 @@ def check_paid_resume_sends_what_was_never_sent(checks: Checks) -> None:
             checks.equal(_claimed_keys(), ["3/2"], f"{label} on a resume holds only the card with no answer")
             checks.ok(not runs.latest().collected, f"{label} on a resume leaves the run open")
 
+    # A RESUME'S SEND THAT WAS TAKEN IS OUT, though an earlier resume counted its card as not sent.
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = refused
+        _press_box(client)
+        client.messages.batches.create_raises[3] = refused
+        _resume(client)
+        checks.equal(_open_counts_now(), (1, 0, 1), "a refused resume leaves one card read and one not sent (control)")
+        client.messages.batches.during[4] = _stop_the_process
+        with suppress(_Killed):
+            _resume(client)
+        checks.equal(len(client.messages.batches.sent), 4, "the next resume's send was taken (control)")
+        checks.equal(
+            _open_counts_now(), (1, 1, 0),
+            "a process stopped in the wait of a resume's send counts that card as out, not as never sent",
+        )
+
 
 def check_paid_refused_resume_changes_nothing(checks: Checks) -> None:
     """A resume refused because another press holds one of its selection's cards keeps its own claim."""
@@ -9208,6 +9951,122 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
             checks.equal(outcome, 0, f"{label}: the resume exits 0")
             checks.equal(len(client.messages.batches.sent), 2, f"{label}: and collects the retry, buying nothing")
             checks.equal(_name_at("3/2"), "Charizard", f"{label}: and the retried card is named")
+
+    # A PROCESS STOPPED WHILE THE RETRY IS OUT leaves a run that says what was read.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(answer)
+        client.messages.batches.during[2] = _stop_the_process
+        with suppress(_Killed):
+            _press_box(client)
+        checks.equal(len(client.messages.batches.sent), 2, "stopped in the retry wait: the retry was sent (control)")
+        checks.equal(
+            (_open_counts_now(), runs.latest().manifest.get("read_open")), ((1, 1, 0), True),
+            "stopped in the retry wait: the run records one card read and one out, and is open",
+        )
+
+    # THE FIRST ANSWER OF A WEAK CARD IS PAID FOR AND KNOWN while its second read is still out.
+    weak = cmd_identify._custom_id("3/1")
+
+    def weak_then_better(cid, _params, round_no):
+        if round_no > 1:
+            return _succeeded(_message(text=json.dumps(DUNSPARCE_PAYLOAD)))  # in the export: it matches
+        return _named("Pikachu", confidence="low" if cid == weak else "high")  # in no SV09 export: queued
+
+    def joined_as() -> tuple:
+        counts = runs.latest().manifest.get("counts") or {}
+        return counts.get("skus"), counts.get("queued_main")
+
+    with isolated_home(), _stand_in_portal():
+        _capture_cards(2, set_hint="SV09")
+        client = _StubClient(weak_then_better)
+        while_out: list = []
+
+        def timed_out():
+            while_out.append((_name_at("3/1"), _name_at("3/2")))
+            raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+        client.messages.batches.during[2] = timed_out
+        _press_box(client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")])
+        label = "a weak card's second read is still out"
+        checks.equal(
+            [_places_of(sent) for sent in client.messages.batches.sent][1:], [["3/1"]],
+            f"{label}: only the weak card was sent again (control)",
+        )
+        checks.equal(while_out, [("Pikachu", "Pikachu")], f"{label}: both first answers are saved before the wait")
+        checks.equal((_name_at("3/1"), _name_at("3/2")), ("Pikachu", "Pikachu"), f"{label}: and stay saved after it")
+        checks.equal(_claimed_keys(), ["3/1"], f"{label}: only the weak card is held")
+        checks.ok(not runs.latest().collected, f"{label}: the run stays open")
+        entry = Store().read().review.entries.get("3/2")
+        checks.ok(entry is not None, f"{label}: what is saved is matched, and the card with no match is queued")
+        summary = pipeline_routes._summary(Path(runs.latest().directory))
+        checks.equal(
+            (summary.get("counts") or {}).get("cards_out"), 1, f"{label}: the run still counts the card that is out"
+        )
+        outcome = _resume(client)
+        checks.equal(
+            (outcome, len(client.messages.batches.sent), _name_at("3/1"), _claimed_keys(), runs.latest().collected),
+            (0, 2, "Dunsparce", [], True),
+            f"{label}: a resume lands the second answer over the first and sends nothing",
+        )
+        checks.equal(joined_as(), (1, 1), f"{label}: and the match is made again, over the second answer")
+
+    # A RESUME WITH NOTHING LEFT TO CLAIM. A person's own answer is not read again, so the held card is
+    # not claimed again and the run's old claim has to be let go.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(weak_then_better)
+
+        def wait_ran_out():
+            raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+        client.messages.batches.during[2] = wait_ran_out
+        _press_box(client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")])
+        label = "a held card a person has answered"
+        checks.equal(_claimed_keys(), ["3/1"], f"{label}: it is held for its second read (control)")
+        with Store().write() as snapshot:
+            snapshot.cache.entries["3/1"] = dataclasses.replace(snapshot.cache.entries["3/1"], cleared_by_human=True)
+        checks.ok(Store().read().cache.entries["3/1"].cleared_by_human, f"{label}: its answer is a person's (control)")
+        outcome = _resume(client)
+        checks.equal(
+            (outcome, len(client.messages.batches.sent), _claimed_keys()), (0, 2, []),
+            f"{label}: a resume sends nothing and holds nothing",
+        )
+
+    # A SECOND-LOOK CARD WITH NO PAID ANSWER IS IN NO QUEUE, so the join names it and the receipt does not
+    # count it as settled.
+    def wait_runs_out() -> None:
+        raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+
+    for label, ends in (("its retry times out", True), ("its retry gets no reply", False)):
+        label = f"a second-look card errors and {label}"
+        with isolated_home(), _stand_in_portal(), _free_reader({}):
+            _capture_cards(2, set_hint="SV09")
+            client = _StubClient(_one_errored_then("3/1"))
+            if ends:
+                client.messages.batches.during[2] = wait_runs_out
+            else:
+                client.messages.batches.create_raises[2] = _create_errors()[0]["a timeout"]
+            _press_box(client, extra=("--engine", "marqo-b"))
+            manifest = runs.latest().manifest
+            checks.equal(
+                (len(manifest.get("second_look") or []), len(client.messages.batches.sent), manifest.get("joined"),
+                 _claimed_keys()),
+                (2, 2, True, ["3/1"]),
+                f"{label}: two second looks, one retry, matched while open, one card held (control)",
+            )
+            checks.equal(
+                (manifest.get("counts") or {}).get("paid_read_out"), 1,
+                f"{label}: the match names the one card with no answer",
+            )
+            if ends:
+                _resume(client)
+                manifest = runs.latest().manifest
+                checks.equal(
+                    (runs.latest().collected, manifest.get("joined"), (manifest.get("counts") or {}).get("paid_read_out")),
+                    (True, True, None),
+                    f"{label}: once the read ends and the run is matched again, no card is named",
+                )
 
 
 def _create_errors():
@@ -9444,6 +10303,314 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             2,
             "a forced send that is refused keeps both first sends on the record as maybe billed",
         )
+
+    # A RELEASED SEND IS STILL A SEND THAT MAY BE BILLED, whatever the resume after it is told.
+    def unsure_and_billed() -> tuple:
+        summary = pipeline_routes._summary(Path(runs.latest().directory))
+        return summary.get("unconfirmed"), summary.get("may_be_billed")
+
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[1] = refused
+        said = []
+        _press_box(client, said=said)
+        checks.ok(
+            "nothing was spent" in _said_text(said), "a refused first send spent nothing (control)", _said_text(said)
+        )
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[1] = lost["a timeout"]
+        _press_box(client)
+        checks.equal(unsure_and_billed(), (2, 0), "a lost send holds two unconfirmed cards (control)")
+        with quiet():
+            for row in pipeline_routes._claim_rows():
+                pipeline_routes.do_pipeline_submission_release(row["receipt"], {"confirm": True})
+        checks.equal(
+            unsure_and_billed(), (0, 2),
+            "after a release, the run reads them as maybe billed and no longer as not confirmed",
+        )
+        client.messages.batches.create_raises[2] = refused
+        said = []
+        _press_box(client, said=said, extra=("--run-dir", str(runs.latest().directory)))
+        checks.equal(len(client.messages.batches.sent), 2, "the resume after the release tried to send (control)")
+        checks.ok(
+            "nothing was spent" not in _said_text(said),
+            "a refused resume after a lost send never says that nothing was spent",
+            _said_text(said),
+        )
+        checks.equal(unsure_and_billed()[1], 2, "and the run keeps both cards as maybe billed")
+        _new_photo()
+        _press_box(client, extra=("--run-dir", str(runs.latest().directory)))
+        checks.equal(
+            [sorted(_places_of(sent)) for sent in client.messages.batches.sent][2:], [["3/1", "3/2"]],
+            "with only maybe billed left on record, the run is still resumed: it sends its own cards alone",
+        )
+
+    # A CONNECTION THAT NEVER OPENED CARRIED NOTHING. The errors are the real SDK's, over a transport
+    # that fails the named way, so only their cause tells them apart.
+    for kind in ("ConnectError", "ConnectTimeout"):
+        with isolated_home():
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[1] = _sdk_create_failure(kind)
+            said = []
+            _press_box(client, said=said)
+            checks.equal(_claimed_keys(), [], f"{kind}: the cards of a send with no connection are not held")
+            checks.equal(unsure_and_billed(), (0, 0), f"{kind}: and they are neither unconfirmed nor maybe billed")
+            checks.equal(
+                (runs.latest().manifest.get("counts") or {}).get("cards_unsent"), 2,
+                f"{kind}: the run counts both as not sent",
+            )
+            checks.ok(
+                "may have taken" not in _said_text(said).lower(),
+                f"{kind}: it never says that the service may have taken them",
+                _said_text(said),
+            )
+            again = _StubClient(_by_place())
+            _press_box(again)
+            checks.equal(len(again.messages.batches.sent), 1, f"{kind}: the next press sends them")
+    for kind in ("ReadTimeout", "ReadError"):
+        with isolated_home():
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[1] = _sdk_create_failure(kind)
+            _press_box(client)
+            checks.equal(_claimed_keys(), ["3/1", "3/2"], f"{kind}: a send that left may be bought, so it is held")
+
+
+def _sdk_create_failure(kind: str):
+    """What the real SDK raises from `batches.create` when its HTTP layer raises `kind`."""
+    import anthropic
+
+    http = sdk_http()
+
+    def handler(request):
+        raise getattr(http, kind)("simulated", request=request)
+
+    client = anthropic.Anthropic(
+        api_key="t7-stub",
+        max_retries=0,
+        base_url="https://anthropic.example.test",
+        http_client=http.Client(transport=http.MockTransport(handler)),
+    )
+    try:
+        client.messages.batches.create(requests=[])
+    except anthropic.APIConnectionError as caught:
+        return caught
+    raise AssertionError(f"the SDK raised nothing for {kind}")
+
+
+class _Killed(BaseException):
+    """The process is stopped: no handler in the run catches it."""
+
+
+def _stop_the_process():
+    raise _Killed()
+
+
+def _open_counts_now() -> tuple:
+    """The newest run's cards read, out and not sent."""
+    counts = runs.latest().manifest.get("counts") or {}
+    return tuple(counts.get(name, 0) for name in runs.OPEN_COUNTS)
+
+
+def _reshoot_refusal(index: int) -> str:
+    try:
+        _as_http(
+            lambda: capture_server.do_reshoot(
+                3, index, {"capture_id": f"t7-again-{index}", "image": _jpeg_b64(97), "cid": cid_at(3, index)}
+            )
+        )()
+    except capture_server.BadRequest as caught:
+        return str(caught)
+    return "no refusal"
+
+
+def check_paid_killed_during_a_send_asks_first(checks: Checks) -> None:
+    """A process stopped inside a create leaves `sending` true. That send may have gone."""
+    from cli import cmd_identify
+
+    def summary() -> dict:
+        return pipeline_routes._summary(Path(runs.latest().directory))
+
+    for label, part, limit in (("the only send", 1, 100), ("a later part", 2, 1)):
+        with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", limit), _other_process() as other:
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[part] = _Killed()
+            with suppress(_Killed):
+                _press_box(client)
+            run_dir = runs.latest()
+            checks.equal(
+                (len(client.messages.batches.sent), run_dir.manifest.get("sending")), (part, True),
+                f"{label}: the process stopped inside the create (control)",
+            )
+            unsure = sorted(_places_of(client.messages.batches.sent[part - 1]))
+            _as_child(run_dir.directory)
+            checks.equal(
+                (summary().get("live"), summary().get("unconfirmed")), (True, 0),
+                f"{label}: while the process runs, the run does not read as unconfirmed (control)",
+            )
+            (run_dir.directory / pipeline_routes.PID_FILE).unlink()
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.ok(
+                summary().get("unconfirmed", 0) > 0,
+                f"{label}: once it has stopped, the run itself says the send may have gone",
+                repr(summary().get("unconfirmed")),
+            )
+            words = _reshoot_refusal(int(unsure[0][-1]))
+            lower = words.lower()
+            checks.ok(
+                "console" in lower and lower.find("console") < lower.find("release"),
+                f"{label}: a re-shoot's refusal names the console before the release",
+                words,
+            )
+            said: list = []
+            _press_box(client, said=said, extra=("--run-dir", str(run_dir.directory)))
+            checks.equal(len(client.messages.batches.sent), part, f"{label}: a resume does not send it again unasked")
+            checks.equal(_claimed_keys(), unsure, f"{label}: and keeps its cards held")
+            checks.ok("confirm" in _said_text(said).lower(), f"{label}: and says it is not confirmed", _said_text(said))
+            if part == 2:
+                first = _places_of(client.messages.batches.sent[0])[0]
+                checks.equal(_name_at(first), PAID_NAMES[int(first[-1]) - 1], f"{label}: the earlier part is saved")
+            _release_claims()
+            sent = len(client.messages.batches.sent)
+            outcome = _resume(client)
+            checks.equal(
+                (outcome, len(client.messages.batches.sent), _claimed_keys()), (0, sent + 1, []),
+                f"{label}: after a release, a resume sends it",
+            )
+
+    # A RETRY IS A SEND TOO. A weak card's first answer is saved, so a lost retry of it may only be billed.
+    def sends() -> tuple:
+        got = summary()
+        return got.get("released"), got.get("unconfirmed"), got.get("may_be_billed")
+
+    weak = cmd_identify._custom_id("3/1")
+
+    def weak_first(cid, *_rest):
+        return _named("Pikachu", confidence="low" if cid == weak else "high")
+
+    for label, answer, held, freed in (
+        ("a weak card's retry", weak_first, (0, 0, 1), (0, 0, 1)),
+        ("an errored card's retry", _one_errored_then("3/1"), (0, 1, 0), (1, 0, 1)),
+    ):
+        with isolated_home(), _other_process() as other:
+            _capture_cards(2)
+            client = _StubClient(answer)
+            client.messages.batches.create_raises[2] = _Killed()
+            with suppress(_Killed):
+                _press_box(
+                    client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]
+                )
+            checks.equal(
+                [_places_of(sent) for sent in client.messages.batches.sent][1:], [["3/1"]],
+                f"{label}: the process stopped inside the retry's create (control)",
+            )
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.equal(sends(), held, f"{label}: released, unconfirmed and maybe billed before a release")
+            _release_claims()
+            checks.equal(sends(), freed, f"{label}: released, unconfirmed and maybe billed after a release")
+
+    # A SECOND SEND INTO A COLLECTED RUN puts it out again, and a release lets a resume send it.
+    with isolated_home():
+        _capture_cards(1)
+        client = _StubClient(_by_place())
+        _press_box(client)
+        checks.ok(runs.latest().collected, "a second send: the first one finished the run (control)")
+        capture_server.do_capture(capture_payload(3, image=_jpeg_b64(98), game="pokemon"))
+        client.messages.batches.create_raises[2] = _Killed()
+        with suppress(_Killed):
+            _resume(client)
+        checks.equal(len(client.messages.batches.sent), 2, "a second send: stopped inside its create (control)")
+        _resume(client)
+        checks.equal(
+            (len(client.messages.batches.sent), _claimed_keys()), (2, ["3/2"]),
+            "a second send: a resume under the claim holds the card and does not send it",
+        )
+        _release_claims()
+        outcome = _resume(client)
+        checks.equal(
+            (outcome, len(client.messages.batches.sent), _claimed_keys(), runs.latest().collected),
+            (0, 3, [], True),
+            "a second send: after a release, a resume sends the card and collects the run",
+        )
+
+    # A RECORD WITH NO `in_flight` KEY, as an older press left it: its `sending` stayed true through the
+    # wait for the answers. A batch id taken for the send shows that the create ended.
+    def as_an_older_press_left_it(**changes) -> None:
+        path = Path(runs.latest().directory) / runs.MANIFEST
+        manifest = json.loads(path.read_text("utf-8"))
+        manifest.pop("in_flight", None)
+        files.write_json(path, {**manifest, "sending": True, **changes})
+
+    def unsure_and_billed() -> tuple:
+        got = summary()
+        return got.get("unconfirmed"), got.get("may_be_billed")
+
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        _press_box(client)
+        checks.ok(runs.latest().collected, "an older finished record: the run is finished (control)")
+        as_an_older_press_left_it()
+        checks.equal(
+            unsure_and_billed(), (0, 0),
+            "an older finished record with its batch id: no card reads as not confirmed or maybe billed",
+        )
+        as_an_older_press_left_it(batches_before=len(runs.latest().batch_ids))
+        checks.equal(
+            unsure_and_billed(), (0, 2),
+            "an older finished record with no batch id for its send: both cards may be billed",
+        )
+
+    for label, taken, held in (("with its batch id", True, (0, 0)), ("with no batch id", False, (2, 0))):
+        with isolated_home(), _other_process() as other:
+            _capture_cards(2)
+            client = _StubClient(_one_errored_then("3/1"))
+            if taken:
+                client.messages.batches.during[1] = _stop_the_process
+            else:
+                client.messages.batches.create_raises[1] = _Killed()
+            with suppress(_Killed):
+                _press_box(client)
+            as_an_older_press_left_it()
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            checks.equal(
+                unsure_and_billed(), held,
+                f"an older stopped record {label}: cards not confirmed and maybe billed",
+            )
+            if taken:
+                outcome = _resume(client)
+                checks.equal(
+                    (outcome, len(client.messages.batches.sent), _claimed_keys(), runs.latest().collected),
+                    (0, 2, [], True),
+                    "an older stopped record with its batch id: a resume collects it, retries the errored card and holds none",
+                )
+
+
+def check_paid_refused_later_part_says_resume_first(checks: Checks) -> None:
+    """A release before the resume buys the earlier part again, so the resume is offered first."""
+    refused = _create_errors()[1]
+    for part, limit in ((2, 1), (1, 100)):
+        with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", limit):
+            _capture_cards(2)
+            client = _StubClient(_by_place())
+            client.messages.batches.create_raises[part] = refused
+            said: list = []
+            _press_box(client, said=said)
+            text = _said_text(said).lower()
+            if part == 2:
+                checks.equal(len(_claimed_keys()), 2, "a later part is refused and the cards stay held (control)")
+                checks.ok("resume first" in text, "a refused later part says to resume first", text)
+            else:
+                checks.equal(_claimed_keys(), [], "a refused first part releases the claim (control)")
+                checks.ok("resume first" not in text, "and has nothing to resume first", text)
 
 
 def check_paid_retry_without_a_crop_is_not_sent(checks: Checks) -> None:
@@ -10110,6 +11277,25 @@ def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Check
         words = refusal_words()
         checks.ok("release the claim on Runs" in words, "once the send has ended, they name the release", words)
 
+    for label, lose in (("nothing was sent", False), ("the send got no reply", True)):
+        with isolated_home(), _other_process() as other:
+            _capture_cards(2)
+            if lose:
+                client = _StubClient(_by_place())
+                client.messages.batches.create_raises[1] = _create_errors()[0]["a timeout"]
+                _press_box(client)
+            else:
+                _claim("3/1")
+            _hold_as(other.pid)
+            _end_uncollected(other)
+            words = _reshoot_refusal(1)
+            checks.ok("release the claim" in words, f"{label}: a re-shoot names the release (control)", words)
+            lower = words.lower()
+            checks.equal(
+                "console" in lower and lower.find("console") < lower.find("release the claim"), lose,
+                f"{label}: the refusal names the console, before the release, only where a send may be billed: {words}",
+            )
+
 
 def check_paid_resume_collects_what_it_can(checks: Checks) -> None:
     """Two batches are out and the second cannot be collected. The third card was never sent."""
@@ -10206,6 +11392,40 @@ def check_paid_claim_says_whether_a_release_buys_again(checks: Checks) -> None:
         ):
             run.set(**record)
             checks.equal(safe(), [want], f"{label}: nothing_bought is {want}")
+        for label, billed, not_sent in (
+            ("a lost send still on record as maybe billed", ["3/1"], []),
+            ("a card refused after an earlier send of it was lost", ["3/1"], ["3/1"]),
+            ("a billed place that no key of the claim names", ["3/9"], []),
+        ):
+            run.set(sending=False, batch_ids=[], unconfirmed=[], may_be_billed=billed, not_sent=not_sent)
+            checks.equal(safe(), [False], f"{label}: nothing_bought is False")
+    lost, refused = _create_errors()
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1), _other_process() as other:
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client)
+        unsure = _places_of(client.messages.batches.sent[1])[0]
+        _release_claims()
+        client.messages.batches.create_raises[3] = refused
+        _resume(client)
+        checks.equal(
+            (len(client.messages.batches.sent), _claimed_keys()), (3, [unsure]),
+            "a lost part, a release and a refused resume hold that card again (control)",
+        )
+        checks.equal(
+            [row.get("nothing_bought") for row in pipeline_routes._claim_rows()], [False],
+            "and its claim is not called safe to release",
+        )
+        _hold_as(other.pid)  # the refused resume has ended: its claim's holder is gone
+        _end_uncollected(other)
+        words = _reshoot_refusal(int(unsure[-1]))
+        lower = words.lower()
+        checks.ok(
+            "console" in lower and lower.find("console") < lower.find("release"),
+            "and a re-shoot's refusal names the console before the release",
+            words,
+        )
 
 
 def check_paid_resume_keeps_what_an_earlier_save_wrote(checks: Checks) -> None:
@@ -10464,6 +11684,7 @@ CHECKS = (
     check_identify_preflight_stage,
     check_identify_dry_run_is_cheap_and_never_under,
     check_run_and_preview_share_locate_card,
+    check_run_folder_named_by_central_day,
     check_review_stand_down,
     check_review_catalog,
     check_correct_answer,
@@ -10533,6 +11754,8 @@ CHECKS = (
     check_paid_refused_resume_changes_nothing,
     check_paid_retry_that_did_not_arrive_keeps_the_run_open,
     check_paid_lost_reply_keeps_the_claim,
+    check_paid_killed_during_a_send_asks_first,
+    check_paid_refused_later_part_says_resume_first,
     check_paid_retry_without_a_crop_is_not_sent,
     check_paid_run_is_collected_naming_no_cards,
     check_paid_collect_says_what_it_sends,

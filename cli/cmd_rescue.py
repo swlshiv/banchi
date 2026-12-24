@@ -430,6 +430,11 @@ def run(args, say) -> int:
             "collect_started",
             "sent_at",
             "pressed",
+            # An open read and a create that never ended are the source's, or the rescue reads unfinished.
+            "read_open",
+            "paid_read_out",
+            "sending",
+            "in_flight",
             "capture_dir",
             "exports",
             "export",
