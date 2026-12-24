@@ -56,7 +56,8 @@ confirm and refuses a second one, and a `current_model` field on the run row. Th
    Gain: nothing closes under the person. Loss: they open Match themselves, which runs by itself in any case.
 7. **The claims panel keeps its box.** While collecting, its row reads `Running` (today's live holder, so no Release)
    and its warning becomes one plain sentence. After, the row reads `Collected` and stays until the sheet closes, as a
-   released row stays today (`app/src/SubmissionClaims.tsx` `SubmissionClaims`). While a run offers Collect, the
+   released row stays today (`app/src/SubmissionClaims.tsx` `SubmissionClaims`). A `Collected` row lists no places,
+   because its claim can hold places that got no answer. While a run offers Collect, the
    warning says to collect before releasing, because the red Release button sits above the Collect press. With no
    Collect on offer, today's warning stays.
    Gain: the run list below does not jump. Loss: a finished row shows until the sheet closes.

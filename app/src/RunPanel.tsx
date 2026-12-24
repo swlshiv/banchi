@@ -288,6 +288,8 @@ function openSaid(detail: RunDetail): string | null {
     .filter(([n]) => n > 0)
     .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
   const counted = parts.join(', ')
+  /* A read on the Mac marks its cards unconfirmed while its send is in flight. */
+  if (unconfirmed > 0 && detail.read_elsewhere === true) return counted || 'Being read on the Mac'
   if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
   /* A batch of an open run can be uncollected with every card answered. */
   if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
@@ -416,13 +418,22 @@ function cutOff(detail: RunDetail): boolean {
 
 const NO_REASON = 'The read stopped before anything was sent.'
 
+const theseCards = (n: number) => (n === 1 ? 'this card' : 'these cards')
+
 /* What to do about a send that got no reply, while the run's claim holds its cards and after its release.
  * It does not say "May be billed": the step's own money words say that at every width (`identifyCost`,
  * `moneyLine`). */
-const UNSURE_HELD =
-  'The send was not confirmed. Check the Anthropic console for the batch. If it is not there, release these cards above, then press Identify Again.'
-const UNSURE_FREE =
-  'The send was not confirmed. Check the Anthropic console for the batch. If it is not there, press Identify Again.'
+function unsureSaid(n: number, held: boolean): string {
+  const release = held ? `release ${theseCards(n)} above, then ` : ''
+  return `The send was not confirmed. Check the Anthropic console for the batch. If it is not there, ${release}press Identify Again. If it is there, do not identify ${theseCards(n)} again.`
+}
+
+const ELSEWHERE_SAID = 'A read started on the Mac itself is still going on this run. This step updates when it ends.'
+
+/** What a finished run says of the cards a collect gave back with no answer. */
+function leftSaid(n: number): string {
+  return `${n} card${n === 1 ? '' : 's'} of this run got no answer and went back to waiting.`
+}
 
 /* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
  * person shares one grid cell, so the block is as tall as its tallest state from the first paint and
@@ -447,14 +458,18 @@ function RunBecame({
     if (!savedHere && !collecting && detail.answers_expired === true) {
       return (
         <p className="runs-step-lede" role="status">
-          These cards were sent more than 29 days ago, and the answers are no longer kept. Release them above, then
-          identify them again.
+          {(detail.batched ?? detail.photographed) === 1
+            ? 'This card was sent more than 29 days ago, and its answer is no longer kept. Release it above, then identify it again.'
+            : 'These cards were sent more than 29 days ago, and the answers are no longer kept. Release them above, then identify them again.'}
         </p>
       )
     }
     const unsent = detail.unsent ?? 0
     const unsure = detail.unconfirmed ?? 0
-    const sent = detail.batched ?? (detail.photographed == null ? null : detail.photographed - unsent - unsure)
+    const billed = detail.billed_waiting ?? 0
+    const back = unsent + billed
+    const left = detail.left_waiting ?? 0
+    const sent = detail.batched ?? (detail.photographed == null ? null : detail.photographed - back - unsure)
     const saved = detail.saved_answers ?? null
     const cards = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
     const waited = minutesSince(detail.collecting_since)
@@ -472,17 +487,20 @@ function RunBecame({
     const sentences: Record<string, string> = {
       offer:
         `${sent === null ? 'These cards were' : `${cards(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and their answers are not saved yet. ` +
-        (unsent > 0
-          ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. Collecting sends nothing new and costs nothing more, so ${unsent === 1 ? 'that one goes' : `those ${count(unsent)} go`} back to waiting.`
-          : 'Collecting sends nothing new and costs nothing more.') +
+        (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
+        (billed > 0
+          ? `The send for ${cards(billed)} got no reply, so ${billed === 1 ? 'it' : 'they'} may be billed. `
+          : '') +
+        'Collecting sends nothing new and costs nothing more' +
+        (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
         (unsure > 0 ? ` The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : ''),
-      held: `The answers that came back are saved. The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run.`,
-      elsewhere: 'A read started on the Mac itself is still going on this run. This step updates when it ends.',
+      held: `The answers that came back are saved. The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+      elsewhere: ELSEWHERE_SAID,
       finish: 'The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.',
       stopped: 'Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.',
       waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
       long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
-      saved: `The answers for ${saved === null ? 'these cards' : cards(saved)} are saved. Nothing new was sent.`,
+      saved: `The answers for ${saved === null ? 'these cards' : cards(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
     }
     const pressed = collecting || busy
     return (
@@ -513,20 +531,27 @@ function RunBecame({
 
   const failed = detail.phase === 'failed'
   if (!failed && !detail.live) {
+    if (detail.collected && (detail.left_waiting ?? 0) > 0) {
+      return <p className="runs-step-lede">{leftSaid(detail.left_waiting ?? 0)}</p>
+    }
     /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen. */
     if (!detail.unconfirmed || detail.collected) return null
+    const elsewhere = detail.read_elsewhere === true
     const held = detail.claim_held === true
     return (
       <div className="runs-became-block">
         <div className="runs-became" role="status">
-          <p className="runs-step-lede" {...off(!held)}>
-            {UNSURE_HELD}
+          <p className="runs-step-lede" {...off(!elsewhere)}>
+            {ELSEWHERE_SAID}
           </p>
-          <p className="runs-step-lede" {...off(held)}>
-            {UNSURE_FREE}
+          <p className="runs-step-lede" {...off(elsewhere || !held)}>
+            {unsureSaid(detail.unconfirmed, true)}
+          </p>
+          <p className="runs-step-lede" {...off(elsewhere || held)}>
+            {unsureSaid(detail.unconfirmed, false)}
           </p>
         </div>
-        <Button icon="zap" disabled={held} onClick={onIdentify}>
+        <Button icon="zap" disabled={held || elsewhere} onClick={onIdentify}>
           Identify Again
         </Button>
       </div>
@@ -1304,9 +1329,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'join'}
                 onToggle={() => toggleStep('join')}
               >
-                {/* TRUE ONLY BEFORE A FILE IS MADE: a claim correction drops the SKU a join bound, never
-                    the SKU of a copy that is out (`server/capture_server.py` `_unbind_join_match`). */}
-                {detail.phase === 'reconcile' || detail.phase === 'done' ? null : (
+                {/* TRUE ONLY ONCE THE ANSWERS ARE SAVED AND BEFORE A FILE IS MADE: a claim correction drops
+                    the SKU a join bound, never the SKU of a copy that is out (`server/capture_server.py`
+                    `_unbind_join_match`). */}
+                {detail.phase !== 'join' && detail.phase !== 'emit' ? null : (
                   <p className="runs-step-lede">
                     Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or
                     one whose copy may be at TCGplayer, does not change.
