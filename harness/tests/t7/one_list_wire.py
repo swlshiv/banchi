@@ -1579,7 +1579,8 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
         portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 2})  # two copies are already at TCGplayer
         first, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")],
                             live={DUNSPARCE_SKU: 2})
-        seam_run(checks, [(4, 1, "Dunsparce", "120", "normal"), (4, 2, "Dunsparce", "120", "normal")])
+        seam_run(checks, [(4, 1, "Dunsparce", "120", "normal"), (4, 2, "Dunsparce", "120", "normal")],
+                 live={DUNSPARCE_SKU: 2})  # the newest join's reading is the one the list counts from
         with Store().write() as writable:
             for index in (1, 2):
                 key = master.position_key(4, index)
