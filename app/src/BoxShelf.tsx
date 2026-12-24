@@ -660,7 +660,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           /* It stands over the first box row, which it may tell the person to read, so it closes. */
           <Answer>
             <Refusal
-              title={failure.unconfirmed ? unconfirmedLayoutTitle() : failureTitle(failure.code)}
+              title={failure.unconfirmed ? unconfirmedLayoutTitle(failure) : failureTitle(failure.code)}
               code={failure.code}
               detail={failure.message}
               action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
@@ -776,11 +776,13 @@ function failureTitle(code: string): string {
 
 /** A Confirm with no answer. The map has been read again, and a saved layout's steps for the
  *  hands never arrived, so this says what to do either way. */
-function unconfirmedLayoutTitle(): string {
+function unconfirmedLayoutTitle(failure: Failure): string {
   return unconfirmedLine(
-    unconfirmedWrite(
-      'layout',
-      'The map shows what the store holds now. If your changes are on it, open each box you changed to find the cards that moved, then move them by hand to match. If not, press Layout and make them again.',
+    unconfirmedSaid(failure, () =>
+      unconfirmedWrite(
+        'layout',
+        'The map shows what the store holds now. If your changes are on it, open each box you changed to find the cards that moved, then move them by hand to match. If not, press Layout and make them again.',
+      ),
     ),
   )
 }
@@ -791,7 +793,7 @@ function unconfirmedLayoutTitle(): string {
 function undoFailureTitle(failure: Failure, undone: boolean): string {
   if (!failureGotNoAnswer(failure)) return 'That layout was not put back.'
   const press = undone ? '' : ' If the cards are not back, press Undo again.'
-  return unconfirmedLine(unconfirmedWrite('undo', `The map shows what the store holds now.${press}`))
+  return unconfirmedLine(unconfirmedSaid(failure, () => unconfirmedWrite('undo', `The map shows what the store holds now.${press}`)))
 }
 
 function LiftBar({
