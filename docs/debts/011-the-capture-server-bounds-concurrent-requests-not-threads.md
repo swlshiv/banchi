@@ -44,8 +44,9 @@ server log, starting `slow request:`. It gives the route, the total, the slot wa
 the store lock wait, and `supervisor_busy`. That field reads `app-build`, `app-change`, `sync`,
 `restart` or `source-change` from `.serve/busy`, which the supervisor writes while it works. A
 stall with a high `lock_wait` is this gap. A stall with `supervisor_busy` set is a rebuild or a
-sync. A high total with neither is the request's own work. `make status` prints the last five
-under SERVING. The line holds no query string and no card data.
+sync. A high total with neither is the request's own work or the machine: a `cpu` near the total
+is the work, and a small one beside a high `load` or `major_faults` is the machine. `make status`
+prints the last five under SERVING. The line holds no query string and no card data.
 
 **Proof.** `harness.tests.t7.server_lanes.check_lockfree_lane` parks `REQUEST_SLOTS` real
 writers on a held store lock. It requires `/status`, `/queues`, `/capture/sitting` and `/games` to

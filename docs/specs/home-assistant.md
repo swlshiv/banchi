@@ -41,7 +41,7 @@ Each row names the role in section 4 that answers it. "None" means no role here 
 
 | Aspect | Problem for the owner | Evidence | Role |
 |---|---|---|---|
-| Durability | The first copy exists when the owner runs `make backup` once (folder override `BANCHI_BACKUP_DEST`): it copies photos and a store snapshot to iCloud Drive and never overwrites there. The nightly agent is not installed. The second copy on the drive is on hold. | DEBT67, D88 | R1 |
+| Durability | The first copy exists when the owner runs `make backup` once (folder override `BANCHI_BACKUP_DEST`): it copies photos, a store snapshot, the typed prices, send receipts and runs to iCloud Drive and loses no earlier copy there. The nightly agent is not installed. The second copy on the drive is on hold. | DEBT67, D88 | R1 |
 | Durability | `price_history` is the only copy once a bucket leaves the source's 357-day window. | D219, D222 | R1 |
 | Durability | A photo reclaim deletes the sold photo with no undo. | D89 | R1 |
 | Durability | `.env` holds the Anthropic key and the TCGplayer cookie on this Mac only. | `envfile.get_live` | R1, R2 |
