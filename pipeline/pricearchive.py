@@ -848,8 +848,6 @@ def sweep(
                     readings[sku] = retry_readings[sku]
                     refusals.pop(sku, None)
                     resolved_via_fallback.append(sku)
-                else:
-                    unanswered[sku] = refusals[sku]
                 if sku in retry_refusals:
                     # The retry's own reason replaces the card row's — it is the one that
                     # decided this SKU never resolved this pass, and printing the FIRST
