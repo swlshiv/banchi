@@ -275,7 +275,10 @@ test('the listing-correction control is reachable on #/inventory for a card not 
   await expect(toast).toContainText('8937370')
   await expect(toast).toContainText('8925897')
   /* The panel reads the card again by itself, and the screen has no button named reload. */
-  await expect(page.locator('main'), 'the panel still tells the person to reload').not.toContainText(/\breload\b/i)
+  /* The note alone: the list of copies draws its own warning over this case's empty search. */
+  const note = page.locator('.card-correction-note')
+  await expect(note).toContainText('SKU 8925897')
+  await expect(note, 'the note still tells the person to reload').not.toContainText(/\breload\b/i)
 
   await toast.getByRole('button', { name: 'Undo' }).click()
 

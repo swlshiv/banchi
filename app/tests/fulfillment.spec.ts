@@ -4669,6 +4669,8 @@ test('a searched copy with no place says it cannot be shown, and offers no Pull'
   )
   await expect(unplaced, 'it points to a place below that is not there').not.toContainText('in the place below')
   await expect(unplaced.getByRole('button', { name: 'Pull' }), 'a copy he cannot find offers Pull').toHaveCount(0)
+  await expect(placed.locator('.position-bar'), 'control: the placed copy draws its bar').toHaveCount(1)
+  await expect(unplaced.locator('.position-bar'), 'a copy that stands in no box draws a bar').toHaveCount(0)
 })
 
 test('the pull photo asks for the card crop and its zoom shows the whole photo', async ({ page }) => {
