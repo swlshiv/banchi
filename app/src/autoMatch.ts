@@ -11,14 +11,21 @@
  * here: the server records the problem, and only the door's own press ("Try again") asks
  * TCGplayer again over it.
  *
+ * A SERVER RESTART CAN CUT A MATCH OFF, and the server records no problem for that. So a restart
+ * forgets what was asked, and the next look asks again. Three asks per run per sitting and no
+ * more: a match that itself takes the server down must not be asked round and round.
+ *
  * AN ASK ANSWERED `running` TOOK NOTHING: another tab or a price refresh holds that run's match.
  * It stays a match that is out, and is asked again until nothing holds it. That ask says how the
  * match ended, or takes it. */
 
-import { matchRun } from './server'
+import { matchRun, onServerBoot } from './server'
 import type { RunSummary } from './types'
 
+const MAX_ASKS = 3
 const asked = new Set<string>()
+const asks = new Map<string, number>()
+onServerBoot(() => asked.clear())
 
 /* How often a match that someone else holds is asked again. */
 const HELD_ASK_MS = 4000
@@ -52,9 +59,16 @@ export async function whileMatching<T>(ask: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The runs in `runs` that wait for their match and have not been asked this sitting. */
+/** The runs in `runs` that wait for their match and have not been asked this sitting, or since the server restarted. */
 export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummary[] {
-  return runs.filter((row) => row.phase === 'join' && !row.live && row.match_problem == null && !asked.has(row.run))
+  return runs.filter(
+    (row) =>
+      row.phase === 'join' &&
+      !row.live &&
+      row.match_problem == null &&
+      !asked.has(row.run) &&
+      (asks.get(row.run) ?? 0) < MAX_ASKS,
+  )
 }
 
 /** Asks each of `runs` once and answers the ones someone else holds. A refused call is not
@@ -84,7 +98,10 @@ async function waitOut(held: readonly RunSummary[]): Promise<void> {
 export async function matchWaiting(runs: readonly RunSummary[]): Promise<boolean> {
   const waiting = waitingForMatch(runs)
   if (waiting.length === 0) return false
-  for (const row of waiting) asked.add(row.run)
+  for (const row of waiting) {
+    asked.add(row.run)
+    asks.set(row.run, (asks.get(row.run) ?? 0) + 1)
+  }
   await whileMatching(async () => {
     const held = await askEach(waiting)
     /* Counted before this count ends, so the matches out never read none between the two. */

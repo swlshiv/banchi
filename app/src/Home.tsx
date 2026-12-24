@@ -10,8 +10,10 @@ import {
   getRuns,
   getRecentStatus,
   getStatus,
+  onServerBoot,
   onServerReachable,
   photoUrl,
+  storeFaultSentence,
   type Failure,
 } from './server'
 import { useRead } from './useRead'
@@ -101,7 +103,8 @@ function PanelUnread({ what, failure, busy, onRetry }: { readonly what: string; 
           <FailureNotice
             compact
             failure={failure}
-            title={failure.status === 0 ? `${what} got no answer.` : `${what} could not be read.`}
+            /* A full disk and a damaged store are the server's own answers, and each says what to do. */
+            title={storeFaultSentence(failure) ?? (failure.status === 0 ? `${what} got no answer.` : `${what} could not be read.`)}
             onRetry={onRetry}
             busy={busy}
             retryLabel="Try Again"
@@ -110,6 +113,15 @@ function PanelUnread({ what, failure, busy, onRetry }: { readonly what: string; 
       </div>
     </div>
   )
+}
+
+/** The standing line's short reason for its reads, where the server named one (a full disk, a damaged store): each says
+ *  what to do, and both fail every read alike. Null where the line's own words are true. */
+function standingReason(reads: readonly { readonly state: Loaded<never>['state']; readonly failure: Failure | null }[]): string | null {
+  const codes = reads.map((read) => (read.state === 'failed' ? (read.failure?.code ?? null) : null))
+  if (codes.includes('disk_full')) return 'the Mac’s disk is full.'
+  if (codes.includes('store_damaged')) return 'the store on the Mac is damaged.'
+  return null
 }
 
 /* ---- the hero deck ----------------------------------------------------------------------
@@ -650,6 +662,14 @@ export function Home() {
       if (read.failure !== null) read.retry()
     })
   })
+  /* A RESTART CAN CUT OFF ANY READ, and a run's match (`autoMatch.ts`), so an open Home reads everything again. */
+  useEffect(
+    () =>
+      onServerBoot(() => {
+        for (const read of latestReads.current) read.retry()
+      }),
+    [],
+  )
   /* A RUN THAT ENDED MOVED THE COUNTS, so they are read again. */
   const wasLive = useRef(0)
   useLayoutEffect(() => {
@@ -752,6 +772,7 @@ export function Home() {
       runs: runs.state === 'ready' && needsPress(runsNow),
       book: needsPress(bookNow),
     },
+    failedWhy: standingReason([statusNow, orders, pricingNow, runsNow, bookNow]),
   })
   if (say !== null) drawn.current = true
   const retrying = reads.some((read) => read.failure !== null && read.busy)
