@@ -314,9 +314,11 @@ channel decision is unexecuted. Section 8 names the experiment that would settle
 - **The ledger is one file, parsed in full on every request.** It breaks past about 100,000 code
   entries. That is a different axis from the singles card count. Measure it when a real code card
   runs through it, not before.
-- **A duplicate is recorded, never resolved.** A code read at two positions is either one card
-  photographed twice, or two cards bearing one code. A human decides with both photographs. A rule
+- **A duplicate is recorded, never resolved.** A code read for two cards is either one card
+  captured twice, or two cards bearing one code. A human decides with both photographs. A rule
   would be wrong half the time.
+- **A card is its photograph, not its position.** A remove or a move renumbers a card. A later scan
+  of its photograph updates the same ledger line (`codes/ledger.py` `_same_card`).
 
 ---
 

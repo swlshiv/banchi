@@ -10,7 +10,11 @@
     "/#/revenue",
     "/#/inventory",
     "/#/codes",
-    "/#/slabs"
+    "/#/slabs",
+    "/#/fulfillment",
+    "/#/gallery",
+    "/#/product",
+    "/#/runs"
   ],
   "sizes": [1440, 820],
   "themes": ["light", "dark"]

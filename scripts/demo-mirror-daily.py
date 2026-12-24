@@ -221,23 +221,25 @@ def drop_tree(root, wt):
     removal failure cannot replace what a run did. The demo server's sweep watcher starts inside
     the tree and rewrites its record after a removal, so stop the tree's servers first, give a
     worker that outlives SIGTERM two seconds, then SIGKILL what still stands in the tree, and
-    retry the removal for a few seconds."""
+    retry the removal for a few seconds. A tree a session stands in is left as it is."""
     if wt.is_symlink():
         return "%s is a symlink; left alone" % wt
     note = ""
     j = subprocess.run([sys.executable, str(HERE.parent / "janitor.py"), "--teardown", str(wt)],
                        cwd=root, capture_output=True, text=True)
+    if j.returncode == 3:  # a session still stands in the tree: kill and remove nothing
+        return ("left %s alone: a session stands in it. It holds branch %s, so the next run cannot "
+                "start until that session leaves and the tree is removed" % (wt, BRANCH))
     if j.returncode:
         note = " (janitor teardown exited %d)" % j.returncode
-    if j.returncode != 3:  # 3: a session still stands in the tree, so kill nothing
-        end = time.time() + TERM_GRACE_SECONDS
-        while cwd_pids(wt) and time.time() < end:
-            time.sleep(0.1)
-        keep = ancestors()
-        for pid in cwd_pids(wt):
-            if pid not in keep:
-                with contextlib.suppress(OSError):
-                    os.kill(pid, signal.SIGKILL)
+    end = time.time() + TERM_GRACE_SECONDS
+    while cwd_pids(wt) and time.time() < end:
+        time.sleep(0.1)
+    keep = ancestors()
+    for pid in cwd_pids(wt):
+        if pid not in keep:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
     end = time.time() + REMOVE_RETRY_SECONDS
     while True:
         sh("git", "worktree", "remove", "--force", str(wt), cwd=root, check=False)
