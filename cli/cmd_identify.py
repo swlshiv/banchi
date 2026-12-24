@@ -1231,7 +1231,8 @@ def _give_back_unspent(claim, run_dir, store, say, may_be_bought: Sequence[str] 
         say(
             f"claim           {len(claim.keys)} card(s) STAY held under {claim.receipt}: "
             f"{len(out)} batch(es) were submitted and are not collected. "
-            f"Resume with --run-dir {run_dir.directory}, or release the claim on #/runs."
+            f"Resume first with --run-dir {run_dir.directory}: it saves what was bought. "
+            f"A release on #/runs before that lets a press pay for those cards again."
         )
         return False
     held = set(may_be_bought) & set(claim.keys)
