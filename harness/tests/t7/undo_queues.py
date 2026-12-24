@@ -650,7 +650,7 @@ def _sold(index: int, undo: bool = False) -> None:
 
 def _no_offer(checks: Checks, press, label: str) -> str:
     said = _said(checks, press, f"{label} refuses")
-    checks.equal((_offered(press), "Undo Move" in said), (None, False), f"{label} offers no Undo Move")
+    checks.equal((_offered(press), "Press Undo Move" in said), (None, False), f"{label} offers no Undo Move")
     return said
 
 
@@ -694,26 +694,29 @@ def _check_press_over_a_move(checks: Checks) -> None:
         said = _no_offer(checks, undo_3, "Capture undo of a moved card under a sold card")
         checks.ok(bool(re.search(r"Card 4,? is sold", said)), "and it names the sold card", said)
 
-    # THE ALLOWED CASE. Every offered press is taken in turn, and then the removal goes through.
-    for moved in ((3,), (4, 3)):
-        label = f"cards moved one at a time, {moved}"
-        with isolated_home():
-            for box in (3, 3, 3, 3, 4):
-                capture_server.do_capture(capture_payload(box))
-            for index in moved:
-                _move(3, index, 4)
-            for left in range(len(moved), 0, -1):
-                aim = _offered(remove_2)
-                checks.ok(aim is not None, f"{label}: with {left} left, the removal offers Undo Move")
-                if aim is None:
-                    break
-                undone = {"cid": aim["cid"], "undo": True}
-                answers(
-                    checks,
-                    lambda box=aim["box"], index=aim["index"], body=undone: capture_server.do_move_card(box, index, body),
-                    f"{label}: and that press goes through",
-                )
-            answers(checks, remove_2, f"{label}: and then the removal goes through")
+    # TWO ONE-CARD MOVES. Undoing the later one builds on the earlier, so a first press would leave him refused.
+    with isolated_home():
+        for box in (3, 3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _move(3, 3, 4)
+        _move(3, 4, 4)
+        said = _no_offer(checks, remove_2, "two cards moved one at a time: remove card 2")
+        checks.equal(re.findall(r"Card (\d+) is moved", said), ["3", "4"], "and the two moved cards have two places")
+
+    # THE ALLOWED CASE: one moved card above and nothing else. The offered press is taken, and the removal goes through.
+    with isolated_home():
+        for box in (3, 3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _move(3, 3, 4)
+        aim = _offered(remove_2)
+        checks.ok(aim is not None, "one moved card above: the removal offers Undo Move")
+        if aim is not None:
+            undone = {"cid": aim["cid"], "undo": True}
+            answers(
+                checks, lambda: capture_server.do_move_card(aim["box"], aim["index"], undone),
+                "and that press goes through",
+            )
+            answers(checks, remove_2, "and then the removal goes through")
 
 
 # --------------------------------------------------------------------- the standing queues

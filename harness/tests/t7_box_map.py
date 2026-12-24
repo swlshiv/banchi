@@ -455,7 +455,11 @@ def check_section_moves(checks: Checks) -> None:
         no_read = mock.patch.object(capture_server, "_box_rows", side_effect=OSError("no read"))
         with no_read:
             saved = answers(
-                checks, lambda: _drag_sections(1, {"first": 2, "last": 2, "to_box": 2, "before": 2}),
+                checks,
+                lambda: capture_server.do_move_sections_batch({
+                    "digests": _digests([1, 2]),
+                    "moves": [{"box": 1, "first": 2, "last": 2, "to_box": 2, "before": 2}],
+                }),
                 "a Confirm whose read after the save fails still answers",
             )
         if saved is not None:
