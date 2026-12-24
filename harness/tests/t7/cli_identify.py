@@ -9289,6 +9289,15 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             "and its claim is not called safe to release",
         )
         checks.equal(row.get("claim_held"), True, "and the run says that a claim still holds its cards")
+        checks.equal(row.get("read_elsewhere"), False, "a claim this process wrote is no read elsewhere (control)")
+        # A read typed at a terminal, paused inside its create call, has these records and a live holder.
+        with _other_process() as other:
+            _hold_as(other.pid)
+            typed = pipeline_routes._summary(Path(runs.latest().directory))
+            checks.equal(
+                (typed.get("read_elsewhere"), typed.get("collectable")), (True, False),
+                "an unconfirmed send that another process still holds is a read going on elsewhere",
+            )
         _release_claims()
         checks.equal(
             pipeline_routes._summary(Path(runs.latest().directory)).get("claim_held"), False,
@@ -9301,9 +9310,20 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
         _press_box(client)
         checks.equal(len(client.messages.batches.sent), 2, "one card is out, one got no reply, one is unsent (control)")
         _release_claims()
+        client.messages.batches.during[1] = _drop_the_line
+        _press_box(client, bare=True, extra=("--run-dir", str(runs.latest().directory)))
+        row = pipeline_routes._summary(Path(runs.latest().directory))
+        checks.equal(
+            (row.get("unsent"), row.get("billed_waiting")), (1, 1),
+            "a collect that fails part way counts the released card as maybe billed, not as never sent",
+        )
         said = []
         _press_box(client, bare=True, extra=("--run-dir", str(runs.latest().directory)), said=said)
         checks.equal(len(client.messages.batches.sent), 2, "the collect after the release sends nothing (control)")
+        checks.equal(
+            pipeline_routes._summary(Path(runs.latest().directory)).get("left_waiting"), 2,
+            "and the run records both cards that the collect gave back with no answer",
+        )
         billed_lines = _lines_with(said, "may be billed")
         checks.ok(
             any("1 card(s) of this run were sent with no reply" in line for line in billed_lines),
@@ -9319,6 +9339,20 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
         checks.equal(
             pipeline_routes._summary(Path(runs.latest().directory)).get("may_be_billed"), 1,
             "and the finished run still counts the card that may be billed",
+        )
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(3)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client)
+        _release_claims()
+        client.messages.batches.during[3] = _drop_the_line
+        _resume(client)
+        checks.equal(len(client.messages.batches.sent), 3, "the resume sent the released card and died (control)")
+        row = pipeline_routes._summary(Path(runs.latest().directory))
+        checks.equal(
+            (row.get("unsent"), row.get("billed_waiting")), (1, 0),
+            "a released card that a later batch takes is counted once, in that batch",
         )
     with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
         _capture_cards(3)
