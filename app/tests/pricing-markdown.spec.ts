@@ -892,7 +892,8 @@ const count = (wire: Wire[], end: string) => wire.filter((row) => row.path.endsW
 /** The result the check writes for a held read it has settled, and the sentence it draws. */
 const heldResult = (state: string) => ({ ...checked('11.60', '11.60'), state })
 const HELD_SAYS = 'Zapdos ex - 202/165 did not change, still $11.60.'
-const UNREAD_SAYS = 'Banchi could not read what a price change sent, so check its prices on TCGplayer.'
+/* A result with no `sent_at` names no time. */
+const UNREAD_SAYS = 'Banchi could not read a price change. Check its prices on TCGplayer.'
 
 /* THE HOLD ENDS on a check that answered and a status read that settles this mark-down. A read found live was sent, so Send
    stays off; one found not live goes again. */
@@ -2691,20 +2692,40 @@ test('a read that fails says so and why', async ({ page }) => {
   await expect.poll(() => outsideList(page), { message: 'the read it was pressed on still says it' }).toContain('live export not found')
 })
 
-test('a live read that worked is used even when a later step of the refresh failed', async ({ page }) => {
-  await open(page)
-  const reads = await stubRead(page, {
-    state: 'failed',
-    step: null,
-    done: 1,
-    total: 1,
-    note: { code: 'join_failed', message: 'One batch could not be joined.', steps: { listings: { ok: true, fetched: 'live-20260906-000002.csv' } } },
+/* THE NOTE KEEPS THE STEPS OF THE RUN BEFORE, so a `listings` that worked may be an older run's (`pricerefresh.note_skip`). */
+const SKIP_SAYS = 'A price refresh is already running, so this one was skipped.'
+const OLDER_STEPS = { listings: { ok: true, fetched: 'live-20260905-000001.csv' } }
+const refreshEnded = (state: string, note: Record<string, unknown>) => ({ state, step: null, done: 1, total: 1, note })
+
+for (const run of [
+  { what: 'was skipped', status: refreshEnded('failed', { skipped: { at: 1, message: SKIP_SAYS }, steps: OLDER_STEPS }), says: SKIP_SAYS },
+  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The live listings could not be read.' },
+]) {
+  test(`a live read that ${run.what} hands on no file from an earlier run`, async ({ page }) => {
+    await open(page)
+    const reads = await stubRead(page, run.status)
+    await page.getByRole('button', { name: 'Read Again' }).click()
+    await expect.poll(() => outsideList(page), { message: 'the screen says why nothing was read' }).toContain(run.says)
+    expect(reads, 'no read is made of the older file').toEqual([])
   })
-  await page.getByRole('button', { name: 'Read Again' }).click()
-  await expect.poll(() => reads.length, { message: 'the fetched listings are read' }).toBe(1)
-  await expect(page, 'the new read is opened').toHaveURL(new RegExp(NEW_STAMP))
-  expect(await outsideList(page), 'and the app is not said to have a problem').not.toContain('The app hit a problem')
-})
+}
+
+for (const run of [
+  {
+    what: 'a later step of the refresh failed',
+    status: refreshEnded('failed', { code: 'join_failed', message: 'One batch could not be joined.', steps: READ_DONE.note.steps }),
+  },
+  { what: 'another press was skipped beside it', status: refreshEnded('done', { skipped: { at: 1, message: SKIP_SAYS }, steps: READ_DONE.note.steps }) },
+]) {
+  test(`a live read that worked is used even when ${run.what}`, async ({ page }) => {
+    await open(page)
+    const reads = await stubRead(page, run.status)
+    await page.getByRole('button', { name: 'Read Again' }).click()
+    await expect.poll(() => reads.length, { message: 'the fetched listings are read' }).toBe(1)
+    await expect(page, 'the new read is opened').toHaveURL(new RegExp(NEW_STAMP))
+    expect(await outsideList(page), 'and the app is not said to have a problem').not.toContain('The app hit a problem')
+  })
+}
 
 for (const list of [
   { what: 'cannot be had', fails: true },
@@ -2764,15 +2785,36 @@ for (const found of [
 }
 
 /* AN UNREAD RESULT NAMES NO CARD, and that is not "every price is live". A second read that took all its prices does not swallow it. */
-test('a check that could not read what was sent says so beside a read that took every price', async ({ page }) => {
-  const result = { state: 'live', at: WENT, unchanged: [], staged: false }
-  await open(page, {
-    route: '/#/pricing',
-    sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [{ ...result, stamp: OTHER }, { ...result, stamp: STAMP, unread: true }] }),
+/* The time named is the send's (`sent_at`), never the check's (`at`). The page's clock and zone are fixed, so 19:25Z is 2:25 PM today. */
+const SENT_FIRST = '2026-09-24T19:25:00+00:00'
+const SENT_LATER = '2026-09-24T19:28:00+00:00'
+
+for (const unread of [
+  { what: 'one price change', second: {}, says: 'Banchi could not read the price change at 2:25 PM. Check its prices on TCGplayer.' },
+  {
+    what: 'two price changes',
+    second: { unread: true },
+    says: 'Banchi could not read 2 price changes, the first at 2:25 PM. Check their prices on TCGplayer.',
+  },
+]) {
+  test(`a check that could not read what ${unread.what} sent says when, beside a read that took every price`, async ({ page }) => {
+    await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
+    const result = { state: 'live', at: '2026-09-24T19:29:00+00:00', unchanged: [], staged: false }
+    await open(page, {
+      route: '/#/pricing',
+      at: '2026-09-24T19:29:00+00:00',
+      sends: () => ({
+        ...SENDS_CLEAN,
+        markdown_outcomes: [
+          { ...result, stamp: OTHER, sent_at: SENT_LATER, ...unread.second },
+          { ...result, stamp: STAMP, sent_at: SENT_FIRST, unread: true },
+        ],
+      }),
+    })
+    await expect.poll(() => outsideList(page)).toContain(unread.says)
+    expect(await outsideList(page), 'no price is claimed live').not.toMatch(/every price sent is live/i)
   })
-  await expect.poll(() => outsideList(page)).toContain(UNREAD_SAYS)
-  expect(await outsideList(page), 'no price is claimed live').not.toMatch(/every price sent is live/i)
-})
+}
 
 /* A NEW SEND LEAVES A NEW RECEIPT, answered or refused: the earlier check's result goes with the old one, and the new wait gets its timer.
    The second status read is that timer's: it answers due, so the screen asks what is live. */
@@ -2921,13 +2963,19 @@ test('a picked file that cannot be read says so, and not that the app has a prob
 const stayedResult = (stamp: string, left: Record<string, unknown>[]) => ({ stamp, state: 'live', at: WENT, unchanged: [], staged: false, left: left.length, left_rows: left })
 const pricedAfter = (name: string, kept: string | null) => ({ sku: '999999', name, why: 'priced_after', kept })
 
+/* A CARD LEFT OUT IS A WARNING: the sentence counts it, and its reason is in the list, one card too. */
 for (const card of [
-  { what: 'with the price it keeps', kept: '25.00', says: 'Every price sent is live. Zapdos ex - 202/165 was not sent: priced after this read, $25.00 kept.' },
-  { what: 'with no kept price', kept: null, says: 'Every price sent is live. Zapdos ex - 202/165 was not sent: priced after this read.' },
+  { what: 'with the price it keeps', kept: '25.00', why: 'priced after this read, $25.00 kept' },
+  { what: 'with no kept price', kept: null, why: 'priced after this read' },
 ]) {
   test(`a check result names a card priced after the read ${card.what}`, async ({ page }) => {
     await open(page, { sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [stayedResult(STAMP, [pricedAfter('Zapdos ex - 202/165', card.kept)])] }) })
-    await expect.poll(() => outsideList(page)).toContain(card.says)
+    await expect.poll(() => outsideList(page)).toContain('Every price sent is live. 1 card was not sent.')
+    await expect(sendCard(page).locator('.bn-notice', { hasText: 'was not sent' }), 'the result is a warning').toHaveClass(/bn-notice-warn/)
+    await sendCard(page).getByRole('button', { name: 'Show 1 Card' }).click()
+    const row = sendCard(page).locator('.send-names li', { hasText: 'Zapdos ex - 202/165' })
+    await expect(row.locator('.send-figure'), 'the reason of the card').toHaveText(card.why)
+    await expect(row).toBeVisible()
   })
 }
 
