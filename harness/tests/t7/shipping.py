@@ -24,7 +24,6 @@ from unittest import mock
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
-from types import SimpleNamespace
 from harness.tests import Checks
 from cli import resolve
 from pipeline import join, pirateship, shipping
