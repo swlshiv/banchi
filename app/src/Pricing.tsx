@@ -802,7 +802,7 @@ function BoughtPart({ name, bought, orders }: { name: string; bought: number; or
           </button>
           <Popover open={open} onClose={close} anchor={anchor} label={`Orders for ${name}`} className="pricing-orderspop">
             {/* The send card's list of orders (`.send-orders`): names wrap and the copies stand in one column. */}
-            <div className="send-orders">
+            <div>
               <ul className="send-names">
                 {orders.map((order) => (
                   <li key={order.key}>
