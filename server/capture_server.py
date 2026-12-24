@@ -13734,6 +13734,15 @@ def _save_ship_to(names: Sequence[Tuple[str, str]]) -> Dict[str, int]:
     return {"named": report.named, "unchanged": report.unchanged, "unknown": report.unknown}
 
 
+def _canceled_numbers() -> Set[str]:
+    """The shipping file's cancel check: the folded numbers of the orders the ledger holds as canceled.
+
+    The read, the stamps press and the download of `server/shipping_routes.py` ask, so a canceled
+    order is left out of the Pirate Ship file. It sees what the ledger holds at that moment.
+    """
+    return Store().read().ledger.canceled_numbers()
+
+
 def _order_stamps(numbers: Sequence[str]) -> Tuple[int, Dict[str, Tuple[str, ...]]]:
     """T2b's `locate`: order number -> the labels of the copies that still have to be picked.
 
@@ -13774,6 +13783,12 @@ def _order_stamps(numbers: Sequence[str]) -> Tuple[int, Dict[str, Tuple[str, ...
     export carries the number alone — so where two sources spell one number there is no way
     to tell which sale this row is, and a guess would stamp one buyer's envelope with another
     buyer's shelf. It leaves the corners empty and is counted as unmatched.
+
+    A LINE GIVES AS MANY LOCATIONS AS IT STILL OWES AND NO MORE. The resolver offers every copy
+    on hand (`pipeline/orders.py` `_Draw.line`, for the walk), so the cut is made here. A filled
+    or stood-down line owes none. An order with a line the store cannot cover gets NO location at
+    all: a short pick list reads as a complete one, and the parcel ships short. Two orders for one
+    card may still name the same copy, since no order claims a copy (D212).
 
     NOTHING IS LOGGED AND NOTHING IS WRITTEN. One snapshot read, `_Places` built and dropped
     inside this call, strings out.
@@ -13823,12 +13838,17 @@ def _order_stamps(numbers: Sequence[str]) -> Tuple[int, Dict[str, Tuple[str, ...
     stamps: Dict[str, Tuple[str, ...]] = {wanted[folded]: () for folded in found}
 
     for answer in resolution.orders:
-        folded = by_key.get(behind[id(answer.order)].key)
+        record = behind[id(answer.order)]
+        folded = by_key.get(record.key)
         if folded is None:
             continue
         labels: Optional[List[str]] = []
         for line in answer.lines:
-            for pick in line.picks:
+            owed = 0 if ledger.recorded(record.key, line.sku).closed else line.wanted
+            if len(line.picks) < owed:
+                labels = None
+                break
+            for pick in line.picks[:owed]:
                 try:
                     label = places.of(pick.box, pick.index).get("label")
                 except (master.BadPosition, master.BadSections, TypeError, ValueError):
@@ -17524,7 +17544,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             match = _SHIPPING_FILE_RE.match(path)
             if match:
                 wanted = parse_qs(parsed.query, keep_blank_values=True).get("name") or [""]
-                blob, kind = shipping_routes.do_shipping_file(match.group(1), wanted[0])
+                blob, kind = shipping_routes.do_shipping_file(match.group(1), wanted[0], _canceled_numbers)
                 return self._send(
                     HTTPStatus.OK,
                     blob,
@@ -18075,7 +18095,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # it costs is memory holding buyer addresses, which the DELETE below is the way
             # back from.
             if path == "/shipping/batches":
-                return self._shipping_batch(shipping_routes.do_shipping_batches(self._body(), _save_ship_to))
+                return self._shipping_batch(shipping_routes.do_shipping_batches(self._body(), _save_ship_to, _canceled_numbers))
             # T2b — the Rubber Stamp fill. Free, re-runnable and idempotent: it re-asks the
             # ledger and re-renders the held import, spending nothing and writing nothing.
             # `_order_stamps` is passed IN rather than reached FOR, because the shipping
@@ -18085,7 +18105,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             match = _SHIPPING_STAMPS_RE.match(path)
             if match:
                 return self._shipping_batch(
-                    shipping_routes.do_shipping_stamps(match.group(1), self._body(), _order_stamps)
+                    shipping_routes.do_shipping_stamps(match.group(1), self._body(), _order_stamps, _canceled_numbers)
                 )
             # D326: the preview is free, the confirm buys. One create at a time, each claimed in the
             # store first, so a double press buys once.

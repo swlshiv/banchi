@@ -256,6 +256,18 @@ export function copiesOwedOf(order: OrderRow): number {
   return order.progress.reduce((sum, line) => (line.closed_at == null ? sum + Math.max(0, line.wanted - line.recorded) : sum), 0)
 }
 
+/** What the ledger has recorded against an order. `done` only when every line has its copies, a
+ *  stood-down line included, and no line counts more than it wanted, so an over-filled line never
+ *  hides a short one. Only an order with no progress rows is read off its totals. */
+export function pulledOf(order: OrderRow): { done: boolean; pulled: number; wanted: number } {
+  const lines: readonly { readonly wanted: number; readonly recorded: number }[] = order.progress.length === 0 ? [order] : order.progress
+  return {
+    done: lines.every((line) => line.recorded >= line.wanted),
+    pulled: lines.reduce((sum, line) => sum + Math.min(line.recorded, line.wanted), 0),
+    wanted: lines.reduce((sum, line) => sum + line.wanted, 0),
+  }
+}
+
 /** THE ONE RULE FOR WHAT IS OWED (D63): the copies the OPEN orders still owe. A shipped order with
  *  unrecorded copies stays walkable and is never counted. The headline, a buyer's figures and Home
  *  all read this. */

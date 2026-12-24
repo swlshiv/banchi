@@ -2597,7 +2597,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   if (stage === 'ship') {
     return (
       <Page icon="truck" className="orders-hub shipping">
-        <ShipStage payload={payload} />
+        <ShipStage payload={payload} onReread={() => void reread()} />
       </Page>
     )
   }

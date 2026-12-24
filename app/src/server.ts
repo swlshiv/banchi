@@ -332,8 +332,8 @@ export function isFinalUndoRefusal(failure: Failure): boolean {
 /** The codes a second press can clear: nothing answered, or the store was mid-write. */
 const RETRY_CODES: ReadonlySet<string> = new Set(['unreachable', 'bad_response', 'store_busy'])
 
-/** ONE RULE FOR "THE SERVER BROKE": a 5xx. `failureKind` and `failureTone` both read it. */
-const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
+/** ONE RULE FOR "THE SERVER BROKE": a 5xx. */
+export const isServerFault = (status: number | undefined): boolean => status !== undefined && status >= 500
 
 /** DID THE WRITE GET NO ANSWER (a 5xx, a lost connection, a body that did not parse)? Such a write may still have
  *  committed, because the server can fail after it writes. A 4xx is the server's "no": it wrote nothing. */
@@ -1006,8 +1006,8 @@ export function writeMark(): number | null {
 }
 
 /** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
- *  is never shared, since two of them to one path may carry two bodies. */
-function request(path: string, init?: RequestInit, reads = false): Promise<unknown> {
+ *  is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
+function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
   if (method !== 'GET' && reads) return send(path, init)
@@ -1034,7 +1034,7 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
     return held.promise
   }
   const open: OpenRead = { controller: new AbortController(), scopes: new Set([path === '/status' ? SHELL_SCOPE : owner()]), promise: Promise.resolve() }
-  open.promise = send(path, { ...init, signal: open.controller.signal }).finally(() => {
+  open.promise = send(path, { ...init, signal: open.controller.signal }, asFile).finally(() => {
     allReads.delete(open)
     if (openReads.get(path) === open) openReads.delete(path)
   })
@@ -1043,7 +1043,8 @@ function request(path: string, init?: RequestInit, reads = false): Promise<unkno
   return open.promise
 }
 
-async function send(path: string, init?: RequestInit): Promise<unknown> {
+/** `asFile`: a good answer is a file, handed back as a `Blob`. A refusal is read as any other is. */
+async function send(path: string, init?: RequestInit, asFile = false): Promise<unknown> {
   /* THE ONE SEAM. Every client function in this module funnels through here, so this branch
    * is the whole of what makes a published demo possible — no screen, no hook and no kit
    * component knows which of the two it is talking to. Folded away entirely when DEMO is
@@ -1125,6 +1126,7 @@ async function send(path: string, init?: RequestInit): Promise<unknown> {
 
   let text: string
   try {
+    if (asFile && response.ok) return await response.blob()
     text = await response.text()
   } catch {
     if (init?.signal?.aborted === true) throw new DOMException('The read was dropped.', 'AbortError')
@@ -4778,15 +4780,26 @@ export async function readShippingExport(upload: CsvUpload): Promise<ShippingBat
 /**
  * Where a batch's import CSV can be downloaded — the file that goes into Pirate Ship.
  *
- * A URL RATHER THAN A FETCH, because the browser's own download is what the operator wants.
- * The same idiom as `runFileUrl` above and for the same argument: a CSV in a text area is
- * not a file anybody can import.
+ * The link's address, the same idiom as `runFileUrl` above. The press on it goes through
+ * `fetchShippingFile`.
  *
- * The server answers it to the Mac only. A browser shows nothing for a refused download, so a
- * screen offers this link only where `file.downloads_here` is not false.
+ * The server answers it to the Mac only, so a screen offers this link only where
+ * `file.downloads_here` is not false.
  */
 export function shippingFileUrl(batch: string, file: string): string {
-  return `${base}/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+  return `${base}${shippingFilePath(batch, file)}`
+}
+
+function shippingFilePath(batch: string, file: string): string {
+  return `/shipping/batches/${encodeURIComponent(batch)}/file?name=${encodeURIComponent(file)}`
+}
+
+/**
+ * The same file as bytes, for the Download press. A browser shows nothing for a download the
+ * server refused, so the press fetches it and a refusal is thrown with its code.
+ */
+export async function fetchShippingFile(batch: string, file: string): Promise<Blob> {
+  return (await request(shippingFilePath(batch, file), NO_CACHE, false, true)) as Blob
 }
 
 /**

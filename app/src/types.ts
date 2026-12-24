@@ -4339,6 +4339,7 @@ export type ShippingReason =
   | 'no_weight_data'
   | 'no_value_data'
   | 'sub_single_weight'
+  | 'outside_us'
 
 /** One order as the shipping screen draws it, and EVERY FIELD THIS SCREEN IS ALLOWED TO
  *  KNOW. No name, no address, no city, no postcode — and their absence is the design rather
@@ -4370,6 +4371,12 @@ export type ShippingRow = {
   /** The name on the envelope, from the file's first and last name cells (`D193`). The street,
    *  city and postcode are not on this wire. `null` where both cells are blank. */
   ship_to?: string | null
+  /** The ledger held this order as canceled when the file was rendered, so a parcel row is not in
+   *  it. The download also leaves out a cancel learned later. The demo's recorded answer has
+   *  neither this key nor the next. */
+  canceled?: boolean
+  /** The file's `Shipping Method` where it is not Standard, else null. */
+  shipping_method?: string | null
 }
 
 /** `downloads_here` is false where this device is not the Mac, so the file route would refuse
@@ -4386,8 +4393,9 @@ export type ShippingStamps = {
 }
 
 /** One uploaded export, routed. `batch` is 128 random bits, so no caller can walk the
- *  batches; `expires_in` is seconds and is a TTL rather than a countdown the screen has to
- *  keep. */
+ *  batches. `expires_in` is the seconds the server will still hold it, and the screen lets it go
+ *  when they run out (`app/src/OrdersHubStore.ts` `holding`). `parcel_count` counts the file's
+ *  rows, so it is the parcel lane's count less the canceled orders left out. */
 export type ShippingBatch = {
   batch: string
   name: string
