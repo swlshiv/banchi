@@ -1342,7 +1342,7 @@ def build_index(
                 index.db.commit()
             left[(game, set_name)] -= 1
             done_sets += left[(game, set_name)] == 0
-            progress(done_sets, report.sets, f"{set_name}")
+            progress(report.embedded, len(plan), f"{set_name}")
     flush()
     return report
 

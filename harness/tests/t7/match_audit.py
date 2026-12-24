@@ -17,6 +17,7 @@ import re
 from unittest import mock
 
 from harness.tests import Checks
+from harness.tests.t7 import engine_sweep
 from harness.tests.t7 import free_adopt as fa
 from harness.tests.t7.common import ARTICUNO_SKU, answers, cid_at, isolated_home, quiet
 from identify import match, sweep
@@ -214,6 +215,20 @@ def check_match_audit_edges(checks: Checks) -> None:
         checks.ok("retired" in _line(lines, retired) and "moved" in _line(lines, moved), "5. retired and moved cards are tagged in the listing")
         checks.ok(retired not in entries and moved not in entries, "5. and never queued")
 
+    with isolated_home():
+        again, kept = fa._shoot(fa.ARTICUNO), fa._shoot(fa.ARTICUNO)
+        fa._seed_export()
+        fa._sweep(fa._results((again, kept), {again: fa.ARTICUNO, kept: fa.ARTICUNO}))
+        disagree = fa._results(None, {again: DEATH, kept: DEATH})
+
+        def reshot_mid_read(requests, *a, **k):
+            engine_sweep._reshoot(again)
+            return disagree(requests, *a, **k)
+
+        _audit(["--write"], reshot_mid_read)
+        checks.equal(fa._review((again, kept)), [(kept, REASON)],
+                     "6. a card photographed again since the read is not queued, and its neighbor is")
+
 
 def check_match_audit_entry_outlives_join(checks: Checks) -> None:
     checks.note("")
@@ -248,6 +263,8 @@ def check_match_audit_entry_outlives_join(checks: Checks) -> None:
         fa._refresh(export, write=True)
         checks.equal(fa._review((warned,)), [(warned, REASON)], "the audit's warning is still in Review after a queue refresh")
         checks.equal(fa._review((stale,)), [], "control: a refresh releases a question the ladder no longer asks")
+        engine_sweep._reshoot(warned)
+        checks.equal(fa._review((warned,)), [], "a re-shoot drops the audit's warning: it was about the old photograph")
 
 
 def _pick(name, number, total="219"):
