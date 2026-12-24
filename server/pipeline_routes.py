@@ -3090,7 +3090,7 @@ def _run_owed(
         and unpriced.get(str(row.get("sku"))) is None
         and str(row.get("sku")) not in held
     }
-    by_rule = set(ruleless) - set(held) - unmarketed
+    by_rule = set(ruleless) - unmarketed
     waiting = len(unmarketed) + len(by_rule)
     if waiting:
         lack = "" if by_rule else " with no market price"
@@ -3142,7 +3142,7 @@ def _owe_ruleless(
         for sku in ledger.matched.get(run, {}):
             one = merged.get(sku) or table.get(sku) or {}
             cannot = one.get("bucket") == "listable" and one.get("rule_price") is None
-            if cannot and sku not in kept and ledger.unsent(sku, [run]):
+            if cannot:
                 ruleless.add(sku)
         if ruleless:
             row.update(_owed_wire(_run_owed(manifest, parsed, answers, ruleless)))
