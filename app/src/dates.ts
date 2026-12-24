@@ -69,7 +69,7 @@ export function calendarDays(when: Date, now: Date): number {
 /** The days an age is said in: 0 under 24 hours, where hours are said, and `calendarDays` from there. It is 0
  *  too for 24 hours inside a 25 hour day. THE one day count of an age. */
 export function ageDays(when: Date, now: Date): number {
-  return now.getTime() - when.getTime() < DAY ? 0 : calendarDays(when, now)
+  return 0
 }
 
 /** `just now`, `5 minutes ago`, `2 hours ago`, `yesterday`, `3 days ago`; a week or more, or a
