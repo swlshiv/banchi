@@ -150,8 +150,6 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return left.length > 1
         ? `${nothing} None of these ${left.length} cards is live at TCGplayer, so there is no price to change.`
         : `${nothing} ${named ?? 'The card'} is not live at TCGplayer, so its price cannot change.`
-    case 'price_already':
-      return named === null ? `${nothing} TCGplayer already shows these prices.` : `${nothing} TCGplayer already shows that price for ${named}.`
     case 'nothing_to_take_off':
       return `${nothing} TCGplayer shows no held card for sale, so there is nothing to take off.`
     case 'live_check_failed':
@@ -161,6 +159,9 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
     case 'under_cut_off':
       return 'Every priced card on this list is under the floor, and this send lists only the cards above it, so nothing was sent.'
     case 'nothing_to_send':
+      /* A PRESS OF PRICES ALONE HOLDS NO COPY: its refusal lists the prices left out. */
+      if (left.length > 0) return named === null ? `${nothing} TCGplayer already shows these prices.` : `${nothing} TCGplayer already shows that price for ${named}.`
+      if (press !== undefined && press.copies === 0 && press.prices > 0) return `${nothing} There is no price change to send.`
       return 'Nothing to send. Every copy on this list is already at TCGplayer or held back.'
     case 'already_sent':
       return 'These copies were already sent, so nothing was sent again.'

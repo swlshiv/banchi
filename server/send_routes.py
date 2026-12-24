@@ -1236,7 +1236,7 @@ def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "Pi
 
 
 #: The refusals of a press that had nothing to do. A held or left-out suggestion is named on each (`_name_held`).
-EMPTY_SEND_CODES = ("nothing_to_send", "not_live", "price_already", "copies_in_file", "nothing_to_take_off")
+EMPTY_SEND_CODES = ("nothing_to_send", "not_live", "copies_in_file", "nothing_to_take_off")
 
 
 def _named_cards(notes: Sequence[dict]) -> str:
@@ -1263,12 +1263,11 @@ def _prices_left_refusal(prices: Sequence[dict], left: Sequence[dict], trimmed: 
         )
     if same:
         said.append(f"TCGplayer already shows the price of {_named_cards(same)}.")
-    return PipelineRefusal(
-        HTTPStatus.CONFLICT,
-        "not_live" if gone else "price_already",
-        f"Nothing was {step}. {' '.join(said)}",
-        data={"left": [dict(note) for note in gone or same]},
-    )
+    message = f"Nothing was {step}. {' '.join(said)}"
+    data = {"left": [dict(note) for note in gone or same]}
+    if gone:
+        return PipelineRefusal(HTTPStatus.CONFLICT, "not_live", message, data=data)
+    return PipelineRefusal(HTTPStatus.CONFLICT, "nothing_to_send", message, data=data)
 
 
 def _earlier_file_refusal(runs_named: Set[str], step: str) -> Optional[PipelineRefusal]:
