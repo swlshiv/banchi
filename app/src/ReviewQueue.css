@@ -721,6 +721,8 @@
   /* The slot sits closer to the actions than the column's gap, so the reserve reads as
      breathing room under the rows rather than a blank band between two rules. */
   margin-top: calc(-1 * var(--bn-2));
+  /* A refusal scrolled into view keeps a gap above the window's foot. */
+  scroll-margin-bottom: var(--bn-3);
 }
 .review-receipt { padding-right: var(--bn-2); }
 .review-receipt-icon { color: var(--bn-ok); flex: none; }

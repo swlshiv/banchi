@@ -71,6 +71,7 @@ from harness.tests.t7.common import (
     SEAM_SKUS,
     _live_export_bytes,
     append_history,
+    central_days_ago as _day,
     seam_run,
 )
 from harness.tests.t7.price_history import _network_recorder
@@ -91,11 +92,6 @@ NAME = "T7 one-list wire"
 # (for the worklist's last-sale case) are added there alone, in `DUNSPARCE_SOLD`.
 WORKLIST_CARDS = [(3, 1, "Articuno", "161", None)]
 DUNSPARCE_SOLD = [(3, 2, "Dunsparce", "120", "normal"), (3, 3, "Dunsparce", "120", "normal")]
-
-
-def _day(days_ago: int):
-    """The US Central day `days_ago` before today."""
-    return clock.central_day(clock.now()) - timedelta(days=days_ago)
 
 
 def _noon(day) -> str:
