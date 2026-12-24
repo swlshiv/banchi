@@ -2037,3 +2037,63 @@ for (const dialog of ['Remove', 'Clear'] as const) {
     await expect.poll(() => wire.opens.length).toBe(1)
   })
 }
+
+/* A PRESS THAT FAILS SAYS SO. The switch writes one store row, so a refused write changed nothing and a lost
+   reply may have changed it: the row then shows what the store holds. */
+const toldAt = (page: Page) => page.locator('.bn-toast:visible, .bn-notice:visible, [role="alert"]:visible')
+
+test('Background Match: a refused press says so, and the switch keeps the stored state', async ({ page }) => {
+  await open(page, { boxes: [], bare: true })
+  await expect(bgSwitch(page)).toContainText('Off')
+  await page.route(/\/pipeline\/match\/sweep$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'store_busy', message: 'The inventory is being used by another job. Wait for it to finish, then try again.' } }),
+    })
+  })
+  const before = await toldAt(page).count()
+  await bgSwitch(page).click()
+
+  await expect.poll(() => toldAt(page).count(), { message: 'the press failed and nothing on screen says so' }).toBeGreaterThan(before)
+  await expect(bgSwitch(page)).toContainText('Off')
+  await expect(bgSwitch(page)).toBeEnabled()
+})
+
+test('Background Match: a press whose reply is lost shows the stored state and says it is unconfirmed', async ({ page }) => {
+  await open(page, { boxes: [], bare: true })
+  await expect(bgSwitch(page)).toContainText('Off')
+  let stored = false
+  await page.route(/\/pipeline\/match\/sweep$/, async (route) => {
+    const request = route.request()
+    if (request.method() === 'PUT') {
+      stored = (request.postDataJSON() as { on: boolean }).on
+      return route.abort('connectionreset')
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on: stored, running: stored, matched: 0 }) })
+  })
+  const before = await toldAt(page).count()
+  await bgSwitch(page).click()
+
+  await expect(bgSwitch(page), 'the store switched on and the row still reads Off').toContainText('On')
+  await expect.poll(() => toldAt(page).count(), { message: 'the reply was lost and nothing on screen says so' }).toBeGreaterThan(before)
+  await expect(page.locator('body')).not.toContainText(/nothing was (saved|changed|written)|was not (saved|changed)/i)
+})
+
+/* THE CAMERA'S OWN INSTRUCTION. A preview with no frame yet refuses the photo in the camera's words, which say
+   what to do. No request reaches the server, so no word of the halt may blame the app. */
+test('a capture with no camera frame shows the camera\'s own instruction', async ({ page }) => {
+  await open(page)
+  await expect(sectionRow(page)).toContainText('Section 3 of 3')
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await page.locator('video').evaluate((video) => {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => 0 })
+  })
+  await page.getByRole('button', { name: 'Capture', exact: true }).click()
+
+  const halt = page.locator('.capture-halt')
+  await expect(halt).toContainText('no frame came from the camera')
+  await expect(halt).toContainText('Wait for the preview, then capture.')
+  await expect(halt).not.toContainText(/hit a problem|client_bug|Reload the page/)
+})

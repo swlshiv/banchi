@@ -6728,6 +6728,31 @@ test('the value sort ranks boxes by their own dollar total, high to low by defau
   ).toContainText('$340')
 })
 
+/* A SORT WHOSE READ FAILED SAYS SO, rather than keeping another order under the chosen name. */
+test('the value sort says so when the values could not be read', async ({ page }) => {
+  let reads = 0
+  await page.route(/\/pipeline\/value\?/, async (route) => {
+    reads += 1
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server could not price the boxes.' } }),
+    })
+  })
+  await open(page, TWO_BOXES, STORE)
+  await expect(page.locator('.browse-boxcell .browse-boxcell-name')).toHaveText(['ME01 commons', 'ME01 spares'])
+  const told = page.locator('.bn-toast:visible, .bn-notice:visible, [role="alert"]:visible')
+  const before = await told.count()
+
+  await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
+  await page.locator('.bn-filterbar-popover .bn-pick', { hasText: /^Sort/ }).click()
+  await page.locator('.bn-pick-opt', { hasText: 'Value' }).click()
+  await page.keyboard.press('Escape')
+
+  await expect.poll(() => reads, { message: 'the values were asked for' }).toBeGreaterThan(0)
+  await expect.poll(() => told.count(), { message: 'the sort failed and nothing on screen says so' }).toBeGreaterThan(before)
+})
+
 test('the Inventory box row reads on hand, and never stored', async ({ page }) => {
   await open(page, TWO_BOXES, STORE)
   const meta = page.locator('.browse-boxcell', { hasText: 'ME01 commons' }).locator('.browse-boxcell-meta')
