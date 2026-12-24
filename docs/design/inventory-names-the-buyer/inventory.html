@@ -8210,7 +8210,7 @@ const SIZES = { 1440: 900, 820: 1180 }
 
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1))
-  const pick = (list, v, d) => (list.includes(v) ? v : d)
+  const pick = (list, v, d) => list.find((one) => one === v) ?? d
   const s = pick(STATES.map((x) => x.id), p.get('s'), 'wanted')
   return {
     s,
@@ -8218,7 +8218,7 @@ function readHash() {
     in: pick(['list', 'sets'], p.get('in'), 'list'),
     t: pick(THEMES, p.get('t'), matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
     w: pick(Object.keys(SIZES), p.get('w'), innerWidth >= 1280 ? '1440' : '820'),
-    c: p.get('c') || '',
+    c: pick(Object.keys(REFUSALS), p.get('c'), ''),
     v: pick(['pair', 'new', 'today'], p.get('v'), 'pair'),
     bare: p.get('bare') === '1',
   }
