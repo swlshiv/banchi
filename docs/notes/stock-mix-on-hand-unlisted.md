@@ -1,1 +1,0 @@
-- stock-mix-on-hand-unlisted: `pipeline/stockmix.py` `read` labels every card with a SKU `On hand`. The join now binds SKUs before any listing exists, so a matched copy that no listing has sent reads `On hand`, and `Not listed yet` now means only a card with no SKU. Effect on the owner's store unmeasured.

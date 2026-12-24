@@ -9,7 +9,7 @@ import {
 import { patchViewQuery, useFacetParams, useSortParam, useViewParam } from './kit/viewState'
 import { absoluteDate } from './dates'
 import {
-  ALL, DIMENSIONS, MEASURES, soldShare, dimValue, optionCounts, orderValues, pivot,
+  ALL, DIMENSIONS, MEASURES, soldShare, unitPrices, dimValue, optionCounts, orderValues, pivot,
   type DimId, type MeasureId, type MixFilters, type PivotRow, type SalePrice,
 } from './mixPivot'
 import { salesOf } from './revenueMath'
@@ -59,7 +59,7 @@ const gameWords = (id: string) => id.replace(/_/g, ' ').replace(/\b\w/g, (letter
 
 const DASH = '—'
 
-type Loaded = { readonly mix: StockMixPayload; readonly salePrice: SalePrice }
+type Loaded = { readonly mix: StockMixPayload; readonly salePrice: SalePrice; readonly unitPrice: SalePrice }
 
 function useMix() {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -69,7 +69,9 @@ function useMix() {
     let alive = true
     Promise.all([getStockMix(), getOrders()])
       .then(([mix, orders]) => {
-        if (alive) setLoaded({ mix, salePrice: soldShare(mix.cards, salesOf(orders.orders).sales) })
+        if (!alive) return
+        const { sales } = salesOf(orders.orders)
+        setLoaded({ mix, salePrice: soldShare(mix.cards, sales), unitPrice: unitPrices(sales) })
       })
       .catch((err) => {
         if (alive) setFailure(describeFailure(err))
@@ -90,6 +92,7 @@ export function MixView() {
   const { loaded, failure, retry } = useMix()
   const cards = loaded?.mix.cards
   const salePrice = loaded?.salePrice
+  const unitPrice = loaded?.unitPrice
 
   const [byRaw, setBy] = useViewParam('by', REST_BY)
   const [acrossRaw, setAcross] = useViewParam('across', REST_ACROSS)
@@ -98,7 +101,7 @@ export function MixView() {
 
   /* THE OPTIONS OF EVERY FILTER, from every card and never from the filtered ones, so a pick
      that leaves a list empty can still be undone from the list itself. */
-  const prices = salePrice ?? {}
+  const prices = unitPrice ?? {}
   const values = useMemo(() => {
     const out = {} as Record<DimId, string[]>
     for (const dim of DIMENSIONS) out[dim.id] = orderValues(dim.id, (cards ?? []).map((card) => dimValue(card, dim.id, prices)))
@@ -138,6 +141,7 @@ export function MixView() {
     label: 'Measures',
     multiple: !split,
     defaultPicks: [REST_MEASURE],
+    neverEmpty: true,
     options: MEASURES.map((measure) => ({ value: measure.id, label: measure.label })),
   }
   const [measurePicks, setMeasurePicks] = useFacetParams([measureFacet])
@@ -162,7 +166,7 @@ export function MixView() {
 
   const table = useMemo(() => {
     if (cards === undefined) return null
-    return pivot(cards, { by, across, measure: measures, filters, salePrice: prices })
+    return pivot(cards, { by, across, measure: measures, filters, salePrice: salePrice ?? {}, unitPrice: prices })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, salePrice, by, across, measures.join(), picks])
 
@@ -254,7 +258,7 @@ export function MixView() {
     measures.includes('weeks')
       ? 'Weeks of stock shows a dash where nothing sold in the last 14 days.'
       : measures.includes('pct')
-        ? 'Sold of captured counts every card captured, including cards not listed yet.'
+        ? 'Sold of captured counts every card captured, including cards not matched yet.'
         : null
 
   return (
