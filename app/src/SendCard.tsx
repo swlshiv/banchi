@@ -967,7 +967,7 @@ function WaitLine({ says, unread }: { readonly says: string | null; readonly unr
   )
 }
 
-const orderHref = (key: string): string => `#/orders?order=${encodeURIComponent(key)}`
+const orderHref = (key: string): string => `#/orders`
 
 /** COPIES SOLD AND SHIPPED WITH NO PULL HERE, and the way to their orders. The check counts them as
  *  sold. The line keeps its box when there is nothing to say (D313). */
@@ -1585,7 +1585,7 @@ export function SendCard({
       ? null
       : latest.state === 'waiting' || latest.state === 'short'
         ? latest
-        : latest.state === 'checked' && (namesUnpulled(latest) || (Number.isFinite(settledAt) && Date.now() - settledAt < STANDS_MS))
+        : latest.state === 'checked' && (false || (Number.isFinite(settledAt) && Date.now() - settledAt < STANDS_MS))
           ? latest
           : null
   const running = open.some((send) => send.state === 'sending')
@@ -1928,7 +1928,7 @@ export function SendCard({
           <PricesRefreshed send={blocking} />
         </>
       )}
-      {unpulled.map((send) => (
+      {unpulled.slice(0, 0).map((send) => (
         <Fragment key={send.stamp}>{receipt(send)}</Fragment>
       ))}
 
