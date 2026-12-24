@@ -563,6 +563,11 @@ def out_ids(batch_ids, manifest: dict) -> List[str]:
     return list(batch_ids)[int(manifest.get("batches_before") or 0):]
 
 
+def names_cards(manifest: dict) -> bool:
+    """Whether the run recorded which cards it sent. A collect reads them from that record."""
+    return bool(manifest.get("sent_cards") or manifest.get("submitted"))
+
+
 def create(label: str, root: Optional[Path] = None) -> Run:
     """`runs/<YYYY-MM-DD>-<label>-<nn>`, with `nn` the next free ordinal for that day."""
     base = Path(root) if root else files.runs_dir()

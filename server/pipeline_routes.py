@@ -2665,7 +2665,11 @@ def _died_unsent(manifest: dict) -> bool:
 
 
 def _send_unsure(manifest: dict) -> bool:
-    """For a run with no batch out and no child: a send began, and nothing recorded how it ended."""
+    """For a run with no batch out and no child: a send began, and nothing recorded how it ended. Where the
+    record says that no send is open and that no card it tried was sent, the send was refused."""
+    refused = set(manifest.get("sent_games") or {}) <= set(manifest.get("not_sent") or [])
+    if manifest.get("sending") is False and refused:
+        return False
     return bool(
         manifest.get("sent_games") and not run_files.out_ids(manifest.get("batch_ids") or [], manifest)
         and not manifest.get("collected")
@@ -2688,10 +2692,11 @@ def _unbanked(manifest: dict) -> bool:
 
 
 def _collectable(manifest: dict, name: str) -> bool:
-    """A run a collect can move on. It has a batch whose answers are not saved. Or its answers are saved
-    and it can finish: no card with an unconfirmed send is still held by it. A collect of such a run while
-    the claim stands would end as it began, so none is offered until the claim is released."""
-    if not _cut_off(manifest):
+    """A run a collect can move on. It recorded which cards it sent: without that a collect only refuses.
+    And it has a batch whose answers are not saved, or its answers are saved and it can finish: no card with
+    an unconfirmed send is still held by it. A collect of such a run while the claim stands would end as it
+    began, so none is offered until the claim is released."""
+    if not _cut_off(manifest) or not run_files.names_cards(manifest):
         return False
     return bool(_unbanked(manifest) or not manifest.get("unconfirmed") or not _holds_claim(name))
 
@@ -2766,6 +2771,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     # A read typed at a terminal marks its cards unconfirmed for as long as its create call takes.
     elsewhere = pid is None and bool(cut_off or unsure) and _read_elsewhere(directory.name)
     collectable = _collectable(manifest, directory.name) and not elsewhere
+    expired = bool(cut_off and _answers_expired(manifest))
+    unlisted = bool(cut_off and not run_files.names_cards(manifest))
     return {
         "run": directory.name,
         "path": str(directory),
@@ -2802,7 +2809,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "read_elsewhere": elsewhere,
         "collecting_since": manifest.get("collect_started") if pid is not None else None,
         "collect_stopped": bool(cut_off and manifest.get("collect_started") and _unbanked(manifest)),
-        "answers_expired": bool(cut_off and _answers_expired(manifest)),
+        "answers_expired": expired,
+        # A sent run that recorded no cards: nothing here can collect its answers.
+        "no_card_list": unlisted,
         # WHETHER A SENT BATCH HAS ANSWERS NO SAVE HAS WRITTEN. False where only an unconfirmed send
         # keeps the run open.
         "answers_pending": _unbanked(manifest),
@@ -2821,9 +2830,10 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "joined": bool(manifest.get("joined")),
         # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
         "unconfirmed": unsure,
-        # Whether a claim of this run still holds cards: the screen says to release it only then. A cut-off
-        # run says it by `collectable`, so the store is not read again for it.
-        "claim_held": bool(unsure and not cut_off and not manifest.get("collected")) and _holds_claim(directory.name),
+        # Whether a claim of this run still holds cards: the screen names a release only then, and says that
+        # an unconfirmed card waits again only once none does. Read only for a run the screen says that of.
+        "claim_held": bool((unsure and not manifest.get("collected")) or expired or unlisted)
+        and _holds_claim(directory.name),
         # Cards whose send got no reply and which are not held for it: the run may be billed for them.
         "may_be_billed": len(manifest.get("may_be_billed") or []),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.

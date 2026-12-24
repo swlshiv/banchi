@@ -1481,7 +1481,7 @@ def _nothing_to_collect(args, prior: dict) -> Optional[str]:
             return ("send not confirmed: this run's send got no usable reply, so there is nothing to collect. "
                     "Check the Anthropic console for the batch, then release the claim on #/runs.")
         return "this run sent no batch, so there is nothing to collect. Nothing was sent."
-    if not prior.get("sent_cards") and not prior.get("submitted"):
+    if not runs.names_cards(prior):
         return "refused: this run records no card list. Name its cards with --run-dir to resume it."
     return None
 

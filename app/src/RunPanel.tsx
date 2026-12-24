@@ -432,7 +432,7 @@ const ELSEWHERE_SAID = 'A read started on the Mac itself is still going on this 
 
 /** What a finished run says of the cards a collect gave back with no answer. */
 function leftSaid(n: number): string {
-  return `${n} card${n === 1 ? '' : 's'} of this run got no answer and went back to waiting.`
+  return `${n} card${n === 1 ? ' of this run was' : 's of this run were'} not read and went back to waiting.`
 }
 
 /* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
@@ -455,13 +455,33 @@ function RunBecame({
   const off = (hidden: boolean) => (hidden ? { 'data-off': '', inert: true } : {})
 
   if (savedHere || collecting || cutOff(detail)) {
-    if (!savedHere && !collecting && detail.answers_expired === true) {
+    /* NOTHING TO COLLECT: the answers are past their keeping time, or the run never recorded its cards. The
+     * release is named, and the press waits for it, only while a claim holds them. */
+    const expired = detail.answers_expired === true
+    const gone = expired || detail.no_card_list === true
+    if (!savedHere && !collecting && gone && detail.read_elsewhere !== true) {
+      const one = (detail.batched ?? detail.photographed) === 1
+      const why = !expired
+        ? 'This run did not record which cards it sent, so its answers cannot be collected here.'
+        : one
+          ? 'This card was sent more than 29 days ago, and its answer is no longer kept.'
+          : 'These cards were sent more than 29 days ago, and the answers are no longer kept.'
+      const them = one ? 'it' : 'them'
+      const held = detail.claim_held === true
       return (
-        <p className="runs-step-lede" role="status">
-          {(detail.batched ?? detail.photographed) === 1
-            ? 'This card was sent more than 29 days ago, and its answer is no longer kept. Release it above, then identify it again.'
-            : 'These cards were sent more than 29 days ago, and the answers are no longer kept. Release them above, then identify them again.'}
-        </p>
+        <div className="runs-became-block">
+          <div className="runs-became" role="status">
+            <p className="runs-step-lede" {...off(!held)}>
+              {`${why} Release ${them} above, then identify ${them} again.`}
+            </p>
+            <p className="runs-step-lede" {...off(held)}>
+              {`${why} Identify ${them} again.`}
+            </p>
+          </div>
+          <Button icon="zap" disabled={held} onClick={onIdentify}>
+            Identify Again
+          </Button>
+        </div>
       )
     }
     const unsent = detail.unsent ?? 0
@@ -472,6 +492,11 @@ function RunBecame({
     const sent = detail.batched ?? (detail.photographed == null ? null : detail.photographed - back - unsure)
     const saved = detail.saved_answers ?? null
     const cards = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
+    /* An unconfirmed card that no claim holds is waiting again: any press may read it, and pay twice. */
+    const freed =
+      unsure > 0 && detail.claim_held !== true
+        ? ` The send for ${cards(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again and may be billed.`
+        : ''
     const waited = minutesSince(detail.collecting_since)
     const shown = savedHere
       ? 'saved'
@@ -493,11 +518,12 @@ function RunBecame({
           : '') +
         'Collecting sends nothing new and costs nothing more' +
         (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
-        (unsure > 0 ? ` The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : ''),
+        (freed ||
+          (unsure > 0 ? ` The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
       held: `The answers that came back are saved. The send for ${cards(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
-      finish: 'The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.',
-      stopped: 'Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.',
+      finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
+      stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
       waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
       long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
       saved: `The answers for ${saved === null ? 'these cards' : cards(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,

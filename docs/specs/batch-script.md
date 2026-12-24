@@ -159,7 +159,8 @@ its sent batches, sends nothing and buys no retry. A free run applies its free m
 was never sent and has no free match is left unread and its claim goes with the save. The screen starts it
 with `POST /pipeline/runs/<name>/collect`, which takes a `confirm` and is refused while the run is live. It
 is also refused where every batch is already saved and the run's claim still holds an unconfirmed card: a
-collect can finish that run only after the claim is released. A run that sent nothing records why
+collect can finish that run only after the claim is released. A run that recorded no card list is offered
+no collect: name its cards at the terminal to resume it. A run that sent nothing records why
 (`failed_reason`, and `failed_sentence` for the screen), and reads as `failed`.
 
 A place is recorded as unconfirmed before its create starts, and cleared when the batch id or a definite

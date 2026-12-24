@@ -253,6 +253,8 @@ export function SubmissionClaims() {
      away from the finger. */
   const staleDrawn = claims.filter((claim) => !claim.holder_alive)
   const collecting = claims.some((claim) => claim.collecting === true)
+  const collectingCards = claims.reduce((sum, claim) => sum + (claim.collecting === true ? claim.cards : 0), 0)
+  const collectedCards = collected.reduce((sum, claim) => sum + claim.cards, 0)
   const collectFirst = staleDrawn.some((claim) => claim.collectable === true)
   const rows = [...claims, ...collected.filter((done) => !claims.some((claim) => claim.run === done.run))]
   const done = new Set(collected.map((claim) => claim.receipt))
@@ -294,9 +296,14 @@ export function SubmissionClaims() {
           {collectFirst ? " If a run offers Collect Answers, press it before you release that run's cards." : null}
         </Notice>
       ) : collecting ? (
-        <Notice>This send is being collected. Its cards stay held until the answers are saved.</Notice>
+        <Notice>
+          This send is being collected. {collectingCards === 1 ? 'Its card stays' : 'Its cards stay'} held until
+          collecting is done.
+        </Notice>
       ) : collected.length > 0 ? (
-        <Notice tone="ok">The answers are saved, so these cards are no longer held.</Notice>
+        <Notice tone="ok">
+          Collecting is done, so {collectedCards === 1 ? 'this card is' : 'these cards are'} no longer held.
+        </Notice>
       ) : null}
 
       <ul className="claims-list bn-list">
