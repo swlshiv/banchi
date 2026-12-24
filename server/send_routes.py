@@ -733,6 +733,9 @@ def _summary(
         "held": stamp in held,
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
+        "taken_off_names": [
+            name for sku in (record.get("taken_off") or {}) if (name := (record.get("names") or {}).get(sku))
+        ],
         "takeable": sum(offer.values()),
         "take_back_after": store_clock.iso(take_after) if waiting_to_take and take_after is not None else None,
         "files": record.get("files") or [],
@@ -3294,9 +3297,11 @@ def _markdown_wait(claim: Optional["sendclaims.SendClaim"], stamp: str) -> Optio
 
 
 def _markdown_unchecked(record: Optional[dict]) -> bool:
-    """A published mark-down the check past its wait has not read yet."""
+    """A published mark-down the check past its wait has not read yet. A receipt that says `resolved`
+    was read by the check, with or without an `outcome` to show for it."""
     return bool(
         record and record.get("published_at") and record.get("check_after") and not record.get("outcome")
+        and not (record.get("unknown") or {}).get("resolved")
     )
 
 
@@ -3338,7 +3343,7 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
         if not outcome or outcome.get("dismissed_at"):
             continue
         at = store_clock.parse(outcome.get("at"))
-        all_live = outcome.get("state") == "live" and not outcome.get("unchanged")
+        all_live = outcome.get("state") == "live" and not outcome.get("unchanged") and not outcome.get("unread")
         if all_live and at is not None and now - at > ALL_LIVE_SHOWN:
             continue
         unchanged = list(outcome.get("unchanged") or [])
@@ -3462,7 +3467,7 @@ def _resolve_markdown(stamp: str, live_path: Path, now: datetime) -> None:
     not, and the receipt is marked resolved so the next press starts a fresh upload. A PUBLISHED
     one stays published. Either way the hold goes, and `outcome` names each card whose price did
     not change. A press that died before it pushed has no receipt, and gets one only if its prices
-    went live.
+    went live. Where the sent rows cannot be read, `outcome` says `unread` and names no card.
     """
     claim = f"{MARKDOWN_CLAIM}{stamp}"
     directory = pipeline_routes._markdowns_dir() / stamp
@@ -3515,6 +3520,8 @@ def _resolve_markdown(stamp: str, live_path: Path, now: datetime) -> None:
             "at": store_clock.iso(now),
             "unchanged": unchanged,
             "staged": bool(unknown.get("staged")) and not matched,
+            # NO SENT ROW READ: an empty `unchanged` is not "every price is live".
+            "unread": not wanted,
         }
         pipeline_routes._write_push(directory, record)
     _release(claim, "checked")

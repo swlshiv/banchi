@@ -182,7 +182,7 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: MarkdownOutcome; s
   /* A RESULT WITH NO LIST OF CARDS says nothing of any price, so it is drawn only for its Staged warning. What comes out
      of here always carries the list. */
   const listable = list.filter((one) => one.unchanged !== undefined || one.staged)
-  const failed = listable.filter((one) => (one.unchanged?.length ?? 0) > 0 || one.staged)
+  const failed = listable.filter((one) => (one.unchanged?.length ?? 0) > 0 || one.staged || one.unread)
   const group = failed.length > 0 ? failed : listable
   const first = group[0]
   if (first === undefined) return null
@@ -194,6 +194,7 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: MarkdownOutcome; s
       ...first,
       unchanged: [...unchanged.values()],
       staged: group.some((one) => one.staged),
+      unread: group.some((one) => one.unread),
       left: group.reduce((sum, one) => sum + (one.left ?? 0), 0),
       left_rows: group.flatMap((one) => one.left_rows ?? []),
     },
@@ -226,13 +227,14 @@ export function useMarkdownCheck(only: string | null = null) {
 type CheckRow = MarkdownOutcome['unchanged'][number]
 
 /** Nothing to act on: every price took, and no upload waits. */
-const allTook = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length === 0 && !outcome.staged
+const allTook = (outcome: MarkdownOutcome): boolean => outcome.unchanged.length === 0 && !outcome.staged && !outcome.unread
 
 /** TCGplayer shows neither the price before the send nor the one sent: something else set it since. */
 const shownOther = (row: CheckRow): boolean => known(row.live) && known(row.was) && Number(row.live) !== Number(row.was)
 
 /** How many cards the result's list holds: each card that did not take its price, else each card that never went. */
-const listedIn = (outcome: MarkdownOutcome): number => (outcome.unchanged.length > 0 || outcome.staged ? outcome.unchanged.length : (outcome.left_rows?.length ?? 0))
+const listedIn = (outcome: MarkdownOutcome): number =>
+  outcome.unchanged.length > 0 || outcome.staged || outcome.unread ? outcome.unchanged.length : (outcome.left_rows?.length ?? 0)
 
 function checkWords(outcome: MarkdownOutcome): ReactNode {
   const rows = outcome.unchanged
@@ -242,7 +244,7 @@ function checkWords(outcome: MarkdownOutcome): ReactNode {
   return (
     <>
       {rows.length === 0 ? (
-        outcome.staged ? null : stayed !== undefined ? (
+        outcome.staged || outcome.unread ? null : stayed !== undefined ? (
           <>
             Every price sent is live. <span data-typed>{stayed.name || stayed.sku}</span> was not sent: {why(stayed, null)}.
           </>
@@ -272,6 +274,7 @@ function checkWords(outcome: MarkdownOutcome): ReactNode {
       ) : (
         `${rows.length} prices did not change.`
       )}
+      {outcome.unread ? `${rows.length > 0 ? ' ' : ''}Banchi could not read what a price change sent, so check its prices on TCGplayer.` : null}
       {outcome.staged ? ' Do not publish the upload in TCGplayer’s Staged list.' : null}
     </>
   )
@@ -291,7 +294,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
           </span>
         </li>
       ))}
-      {outcome.unchanged.length > 0 || outcome.staged
+      {outcome.unchanged.length > 0 || outcome.staged || outcome.unread
         ? null
         : (outcome.left_rows ?? []).map((row, at) => (
             <li key={`${row.sku}-${at}`}>

@@ -2015,6 +2015,8 @@ export function Pricing() {
           if (markdownInHash() === stamp) setTypedHere(new Set())
           reloadLatest.current()
           void refreshList()
+          /* THE SEND LEFT A NEW RECEIPT, so an earlier check's result goes with the old one, and the new wait gets its timer. */
+          void refreshLive()
           if (refused.length + left.length > 0 || took < sentRows) {
             const restAfter = answer.published.check_after ?? null
             setPressResult({ stamp, press: 'sending', wrote: true, took, of: sentRows, restAfter, rows: [...refused, ...left] })
@@ -2038,9 +2040,12 @@ export function Pricing() {
         /* A SEND THAT NAMES ITS ROWS (refused for a moved price or the floor, or left out) says each of them. */
         const data = failed.data as { left?: PriceRow[]; refused?: PriceRow[] } | undefined
         const named = step === 'send' ? [...(data?.refused ?? []), ...(data?.left ?? [])] : []
+        const onHold = lost ? !published : step === 'send' && failed.code === 'send_held'
+        /* A REFUSED SEND MAY HAVE REPLACED OR REMOVED THE RECEIPT TOO. A held one reads the status below, before its notice. */
+        if (step === 'send' && !onHold) void refreshLive()
         if (lost && published) {
           say({ ...failed, code: 'already_published', kind: 'refusal', press: push, step })
-        } else if (lost || (step === 'send' && failed.code === 'send_held')) {
+        } else if (onHold) {
           /* TCGPLAYER MAY HAVE THESE PRICES, or an earlier send's. The status is read before the notice is drawn, as the Send card reads it. */
           const { checks, failure: checkFailure } = liveState()
           await refreshLive()
@@ -2080,7 +2085,13 @@ export function Pricing() {
       if (elsewhere(hold)) continue
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') {
-        toast({ kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 })
+        /* A CHECK THAT COULD NOT READ WHAT WAS SENT proved nothing about these prices. */
+        const unread = sends.status?.markdown_outcomes?.some((one) => one.stamp === hold.stamp && one.unread) === true
+        toast(
+          unread
+            ? { kind: 'refusal', title: 'Banchi could not tell if these prices went live', body: 'Check them on TCGplayer. Send is on again.', ttlMs: 8000 }
+            : { kind: 'refusal', title: 'These prices did not go live', body: 'Send is on again.', ttlMs: 8000 },
+        )
         continue
       }
       /* THE CARDS THE PRESS NAMED AS STAYING are said once the hold that covered them is gone. */
@@ -2088,7 +2099,7 @@ export function Pricing() {
         setPressResult({ stamp: hold.stamp, press: 'sending', wrote: true, took: null, of: null, restAfter: null, rows: hold.rows, settled: true })
       }
       /* NO COUNT: the server may have left rows out of the file, and the status names none. */
-      toast({ kind: 'ok', title: 'The prices in that send are live', body: 'Banchi checks TCGplayer again after the wait.' })
+      toast({ kind: 'ok', title: 'The prices in that send are live' })
     }
     const live = ended.filter(({ outcome }) => outcome === 'live')
     /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */

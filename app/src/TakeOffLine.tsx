@@ -67,7 +67,7 @@ export function TakeOffLine({
         unconfirmed: {
           tone: 'warn',
           icon: 'alert',
-          text: 'TCGplayer did not confirm the take-off, so it may have gone. It waits on Pricing until a check says.',
+          text: 'TCGplayer did not confirm the take-off, so it may have gone. It waits on Pricing until a check settles it.',
           press: pressWith('Try again'),
         },
         matches: { tone: 'ok', icon: 'check', text: 'TCGplayer already lists only what you hold. Nothing was sent.' },

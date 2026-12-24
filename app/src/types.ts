@@ -4929,6 +4929,8 @@ export type SendSummary = {
   trimmed_copies: number
   /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
   taken_off: number
+  /** The cards those copies are of, by name, where the receipt holds one. */
+  taken_off_names?: readonly string[]
   accepted: number | null
   /** Rows TCGplayer's own count turned away. The screen never says more went live than it took. */
   turned_away: number
@@ -5008,6 +5010,8 @@ export type MarkdownOutcome = {
    *  a `priced_after` card keeps, null where the row has none. */
   left_rows?: { sku: string; name: string; why: string; kept?: string | null }[]
   staged: boolean
+  /** The check could not read the file the press sent, so it says nothing of any price. */
+  unread?: boolean
   at?: string
 }
 
