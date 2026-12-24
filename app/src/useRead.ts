@@ -26,7 +26,7 @@ export function describeReadFailure(err: unknown): Failure {
   return serverDidNotAnswer(failure) ? { ...failure, kind: 'retry' } : failure
 }
 
-/** Reads once for each `key`,and again on `retry`. `ready` holds the read back until it turns true. */
+/** Reads once for each `key`, and again on `retry`. `ready` holds the read back until it turns true. */
 export function useRead<T>(read: () => Promise<T>, key: string | number = '', ready = true): Read<T> {
   /* `again` is the ask this answer is for, so a press reads busy on its own frame. */
   const [result, setResult] = useState<{ readonly key: string | number; readonly again: number; readonly data: T | null; readonly failure: Failure | null } | null>(null)

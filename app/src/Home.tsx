@@ -684,8 +684,9 @@ export function Home() {
     orders.state === 'ready' && openKeys !== null
       ? orders.value.resolution.orders.reduce((n, o) => n + (openKeys.has(o.key) ? (o.outstanding ?? 0) : 0), 0)
       : 0
-  /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. */
-  const runsToPrice = pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
+  /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. A match that is out
+     changes that count and holds the read, so there is none to draw until it ends. */
+  const runsToPrice = !matching && pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
   /* And the copies ready to send, by the bar's own rule (R4): never an unpriced or held copy. */
   const readyCopies =
     pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value).ready : null
@@ -804,8 +805,9 @@ export function Home() {
          names the ready copies, so the figure is that count. */
       figure:
         runsToPrice === null ? '—' : runsToPrice === 0 && readyCopies !== null && readyCopies > 0 ? readyCopies.toLocaleString() : String(runsToPrice),
-      note:
-        runsToPrice === null
+      note: matching
+        ? 'matching cards…'
+        : runsToPrice === null
           ? pricing.state === 'failed'
             ? 'worklist not read'
             : 'reading the worklist…'

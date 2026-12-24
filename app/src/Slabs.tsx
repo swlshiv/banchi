@@ -8,6 +8,7 @@ import { count } from './kit/dataRules'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { addSlab, describeFailure, failureTone, getSlabDetail, getSlabs, removeSlab, type Failure } from './server'
 import { SLAB_GRADERS } from './slabGraders'
+import { describeReadFailure } from './useRead'
 import type { SlabDetail, SlabReceipt, SlabRow, SlabSnapshot } from './types'
 import './Slabs.css'
 
@@ -301,7 +302,7 @@ export default function Slabs() {
       setFailure(null)
     } catch (err) {
       if (mine !== read.current) return
-      setFailure(describeFailure(err))
+      setFailure(describeReadFailure(err))
     } finally {
       if (mine === read.current) setReloading(false)
     }
@@ -616,7 +617,7 @@ function SlabSheet({
     setRead(null)
     getSlabDetail(row.grader, row.cert)
       .then((detail) => live && setRead({ key, detail, failure: null }))
-      .catch((err) => live && setRead({ key, detail: null, failure: describeFailure(err) }))
+      .catch((err) => live && setRead({ key, detail: null, failure: describeReadFailure(err) }))
     return () => {
       live = false
     }
