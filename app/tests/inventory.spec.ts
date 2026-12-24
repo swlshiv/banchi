@@ -11594,7 +11594,7 @@ test('a box the value read holds no figure for still reads "no reading"', async 
 test('a card with no usable address is not told it has left inventory', async ({ page }) => {
   const cards: Cards = { ...CARDS, '2/1': { ...CARDS['2/1'], index: undefined } as unknown as Cards[string] }
   /* With no index the pane's photograph address ends in `undefined`, which no shared stub matches. */
-  await page.route(/\/photo\/2\/undefined$/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
+  await page.route(/\/photo\/2\/undefined/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
   await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await page.getByRole('button', { name: 'Actions' }).click()
   await expect(page.getByRole('menuitem', { name: 'Reread' })).toBeVisible()
