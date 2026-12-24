@@ -14,6 +14,8 @@ D171: a rule is read once, at the start, then competes for attention with the wo
 
 Claude Code runs `scripts/guard-shell.py --hook` with every clause (D135). The shared guard (`claude-settings` `hooks/guard.py`, rule 1, shared-tree) refuses a checkout or restore over a modified path, a stash that takes another tree's entry, and a hard reset over uncommitted work. Each is judged against its subject's state. The Claude-side copy was cut so one refusal speaks once. All three clauses, 1, 7 and 8, are gone from this script (D135). Clauses 3 and 4 are gone too, and so is clause 6, `git push` (below).
 
+The hook also asks, and never refuses, before `make up` or `make down` in the primary checkout, and before `make restart-now` from any checkout. Each acts on the server over the live store, and that is the owner's call. The ask has no hatch, and it is logged with the refusals.
+
 ### The five, and what each cost
 
 **1. `git checkout <path>` / `git restore <path>` over a modified file.** Three mutation cases used `sed -i.bak`. The fourth used `git checkout cli/cmd_reprice.py`. Nothing was committed. So the file reverted to HEAD, and about 240 lines of that session's work were lost. Every other file survived, so the loss first looked smaller than it was. The refusal names the `.bak` copy. The memory file prescribes that shape, and a session reaches for it when refused.
