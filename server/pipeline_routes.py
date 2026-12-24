@@ -842,16 +842,15 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         pid = int(marker.read_text().strip())
     except (OSError, ValueError):
         return None
-    if pid <= 0:
-        return None
-    if not claims.process_alive(pid):
+    # The floor is read first: a finished run costs no `ps`.
+    if pid <= 0 or _record_written(run_dir) or not claims.process_alive(pid):
         return None
     # A PID IS REUSED, so signal 0 alone takes another program for this run. A run's child names its own
     # directory on its command line (`--run-dir`). A `ps` that says nothing reads as this run's.
     command = claims.command_line(pid)
     if command and not re.search(re.escape(str(run_dir)) + r"(?=\s|$)", command):
         return None
-    return None if _record_written(run_dir) else pid
+    return pid
 
 
 def _run_box(manifest: dict) -> Optional[int]:
