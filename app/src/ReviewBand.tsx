@@ -303,7 +303,7 @@ export function ReviewBand({
         moved={moved}
         busy={again}
         readerOn={sheet?.on === true}
-        onAgain={() => sheet !== null && void readSheet(sheet.kind)}
+        onAgain={() => sheet !== null && void openSheet(sheet.kind)}
       />
       <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Paused" icon="alert" className="review-band-sheet">
         <p className="rbs-pointer">The store could not be used because {why.cause}. The free reader tries again by itself.</p>

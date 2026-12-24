@@ -3347,25 +3347,23 @@ test.describe('the Review band sheets', () => {
 
       test('a price list that arrives after the not-filed sheet was closed does not open it again', async ({ page }) => {
         await seed(page, waitingForLists)
-        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) => route.fulfill(json({ ok: true, game: 'pokemon', rows: 10, reused: false })))
+        let release: () => void = () => undefined
+        const held = new Promise<void>((done) => (release = done))
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, async (route) => {
+          await held
+          await route.fulfill(json({ ok: true, game: 'pokemon', rows: 10, reused: false }))
+        })
         await openReview(page)
         await loaded(page)
         await openCount(page, /3 matched but not filed$/i)
-        await expect(sheet(page).getByRole('listitem')).toHaveCount(3)
-        let release: () => void = () => undefined
-        const held = new Promise<void>((done) => (release = done))
-        await page.route(/\/pipeline\/match\/sweep\?.*detail=unadopted/, async (route) => {
-          await held
-          await route.fallback()
-        })
-        const asked = page.waitForRequest(/detail=unadopted/)
+        const sent = page.waitForRequest(/\/pipeline\/games\/pokemon\/export$/)
         await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
-        await asked
+        await sent
         await page.keyboard.press('Escape')
         await expect(sheet(page)).toHaveCount(0)
-        const answered = page.waitForResponse(/detail=unadopted/)
+        const read = page.waitForResponse(/detail=unadopted/)
         release()
-        await (await answered).finished()
+        await (await read).finished()
         await afterPaint(page)
         await expect(sheet(page)).toHaveCount(0)
       })
