@@ -2950,6 +2950,8 @@ export type RunSummary = {
   unconfirmed?: number
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
+  /** Of those, how many have no answer saved, were released by the operator and no resume has taken up. */
+  released?: number
   created_at?: string | null
   updated_at?: string | null
   capture_dir?: string | null
@@ -4271,6 +4273,10 @@ export type CardAim = { readonly box: number; readonly index: number; readonly c
 /** One copy coming out of a box, in both directions. */
 export type PullTarget = CardAim
 
+/** One card a Move from the box sheet took: its store key before the move, and the `cid` the screen saw there, `''`
+ *  where it never read one. */
+export type MovedCard = { readonly key: string; readonly cid: string }
+
 /** A position the caller is still DRAWING and is not pulling — `POST /orders/pull`'s own
  *  `refresh` list. No `cid`: nothing is aimed at and nothing is written. */
 export type PullRefresh = { box: number; index: number }
@@ -5033,7 +5039,7 @@ export type PricesRefreshState = {
   step: 'listings' | 'catalog' | 'join' | 'history' | null
   done: number
   total: number
-  note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string }; steps?: Record<string, RefreshStep | undefined> } | null
+  note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string; busy?: boolean }; steps?: Record<string, RefreshStep | undefined> } | null
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and

@@ -182,6 +182,10 @@ scratch
 # already in the tree rather than ground truth of its own.
 vendor/pokemon-tcg-data/catalog.sqlite
 vendor/pokemon-tcg-data/image-manifest.json
+# What a stopped `catalog-refresh` or `catalog-index` leaves behind: the refresh's working folder,
+# and the index being built. The next good run removes them.
+vendor/.pokemon-tcg-data-*
+vendor/pokemon-tcg-data/catalog.sqlite.new*
 
 # The records page is generated on the branch `pages` (.github/workflows/pages.yml).
 docs/records.md
