@@ -3536,7 +3536,7 @@ def _offered() -> int:
 
 def _check_bought_past_pending_send(checks: Checks) -> None:
     """Copies sent and not yet seen live stay counted out past orders older than the send. Only an
-    order placed since the send can have bought one of them."""
+    order placed since the claim's oldest send can have bought one of them."""
     for label, flags in (("with --cap", ("--cap", "4")), ("without --cap", ())):
         with _case(checks, f"bought, a send not yet seen live, {label}"), synced_home():
             run_dir, _ = seam_run(checks, _articuno_cards(range(1, 9)), live={ARTICUNO_SKU: 0})
@@ -3564,6 +3564,52 @@ def _check_bought_past_pending_send(checks: Checks) -> None:
             (row["add_to_quantity"], row.get("bought", 0)), (4, 1),
             "AN ORDER PLACED SINCE THE SEND IS TAKEN OFF ONCE: not from the copies out and again as bought",
         )
+
+    def figures() -> tuple:
+        """The copies offered and held as bought. A card with nothing left to send draws no row."""
+        rows = pipeline_routes.do_pipeline_worklist([])["skus"]
+        return _offered(), sum(row.get("bought", 0) for row in rows if row["sku"] == ARTICUNO_SKU)
+
+    def read_live(quantity: int) -> None:
+        with Store().write() as snapshot:
+            snapshot.inventory.listing(ARTICUNO_SKU).set(master.LIVE, quantity)
+
+    first_send, ordered = "2021-01-01T00:00:00+00:00", "2022-01-01T00:00:00+00:00"
+
+    # FOUR SENT, ONE OF THEM SOLD, THEN ONE MORE SENT. Six copies: four are at TCGplayer, one is
+    # bought and one was never sent.
+    with _case(checks, "bought: an order placed between two sends"), synced_home():
+        run_dir, _ = seam_run(checks, _articuno_cards(range(1, 7)), live={ARTICUNO_SKU: 0})
+        _emit_said(run_dir, flags=("--cap", "4"))
+        _set_pushed_at(first_send)
+        _open_order(ARTICUNO_SKU, 1, "O-BETWEEN-SENDS", ordered)
+        read_live(3)
+        _, said = _emit_said(run_dir, flags=("--cap", "4"))
+        checks.equal(_pushed_count(ARTICUNO_SKU), 5, f"control: the second send carries one copy\n{said}")
+        checks.equal(_pushed_at(), first_send, "A SECOND SEND LEAVES THE STAMP of the oldest copy claimed")
+        read_live(4)
+        checks.equal(figures(), (1, 1), "AN ORDER OLDER THAN THE LAST SEND is taken off once: one copy was never sent")
+
+    # A STORED CLAIM WITH NO SEND STAMP is dated by the first time the SKU was seen live. With
+    # neither time, no order can be shown to have bought a copy of it, so the claim stays whole.
+    for label, seen, wanted in (
+        ("seen live before the order", first_send, (1, 1)),
+        ("control: never seen live", None, (0, 1)),
+    ):
+        with _case(checks, f"bought, a claim with no send stamp: {label}"), synced_home():
+            run_dir, _ = seam_run(checks, _articuno_cards(range(1, 7)), live={ARTICUNO_SKU: 0})
+            with Store().write() as snapshot:
+                listing = snapshot.inventory.listing(ARTICUNO_SKU)
+                listing.set(master.PUSHED, 5)
+                listing.set(master.LIVE, 4)
+                listing.pushed_at = None
+                listing.first_seen_live = seen
+            _open_order(ARTICUNO_SKU, 1, "O-NO-STAMP", ordered)
+            checks.equal(figures(), wanted, f"A CLAIM WITH NO STAMP ({label}): copies offered and held as bought")
+            if wanted[0]:
+                _, said = _emit_said(run_dir)
+                checks.equal(_pushed_count(ARTICUNO_SKU), 6, f"control: the send carries the one copy\n{said}")
+                checks.equal(_pushed_at(), None, "A SEND ON A CLAIM WITH NO STAMP does not date the older copies")
 
 
 def _check_bought_stamp_kept(checks: Checks) -> None:
