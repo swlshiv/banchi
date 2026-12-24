@@ -1267,13 +1267,14 @@ function withoutValueOrder(held: ShippingBatch): ShippingBatch {
   }
 }
 
-/** Press Download and wait until the screen is done with the file. */
+/** Press Download and wait until the screen is done with the file. The link itself goes when no
+ *  parcel order is left to download. */
 async function download(page: Page, asked: string[]): Promise<void> {
   const before = asked.length
   const link = page.locator('a.shipping-download')
   await link.click()
   await expect.poll(() => asked.length, { message: 'the press fetched no file' }).toBeGreaterThan(before)
-  await expect(link).not.toHaveAttribute('data-busy', 'true')
+  await expect(page.locator('a.shipping-download[data-busy="true"]')).toHaveCount(0)
 }
 
 const ONE_SINCE = '1 order canceled after your download. Remove it in Pirate Ship'
@@ -1302,7 +1303,7 @@ test('an order canceled after the download is warned on until a file without it 
 
   await expect.soft(row, 'the row').toContainText('Canceled after your download')
   await expect.soft(ship, 'the import card').toContainText(`${ONE_SINCE}, or download again.`)
-  await expect.soft(card).not.toContainText('left out')
+  await expect.soft(ship).not.toContainText('left out')
 
   await page.getByRole('button', { name: 'Locations', exact: true }).click()
   await expect(ship).toContainText('1 of 1 carry a pick location')
@@ -1324,7 +1325,7 @@ test('an order canceled after the download is warned on until a file without it 
 
   await expect.soft(row, 'the row, once a file without the order is saved').toContainText('Not in the file')
   await expect.soft(ship).not.toContainText('canceled after your download')
-  await expect.soft(card).toContainText('1 canceled order left out')
+  await expect.soft(ship).toContainText('1 canceled order left out')
 })
 
 test('with every parcel order canceled after the download, the warning offers no new download', async ({ page }) => {
