@@ -900,9 +900,13 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     await page.goto('/#/', { waitUntil: 'networkidle' })
     await page.clock.pauseAt(new Date('2026-09-10T12:01:00Z'))
     down = true
-    await page.clock.runFor(16_000)
     const banner = page.locator('.bn-banner')
-    await expect(banner, 'the server went away and the shell does not say so').toBeVisible()
+    /* The next status read is timed from when the last reply lands. A reply that lands after a single step sets its
+     * timer past the stopped clock, so the clock steps until the banner stands. */
+    await expect(async () => {
+      await page.clock.runFor(16_000)
+      await expect(banner).toBeVisible({ timeout: 1_000 })
+    }, 'the server went away and the shell does not say so').toPass({ timeout: 15_000 })
     down = false
     expect(asked, 'the first read of the boxes is not the one the case holds').toBe(0)
     await page.evaluate((body) => {
