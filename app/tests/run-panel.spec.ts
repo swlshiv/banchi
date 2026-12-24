@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, stubStore } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -305,7 +305,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(options.match?.(body) ?? { ran: false, reason: 'not_waiting', summary: runRow() }),
+      body: JSON.stringify((await options.match?.(body)) ?? { ran: false, reason: 'not_waiting', summary: runRow() }),
     })
   })
 
@@ -3407,6 +3407,26 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
   await notice.getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => matchPosts(wire).length).toBe(1)
   expect(matchPosts(wire)[0]?.body).toEqual({ retry: true })
+})
+
+test('a Try again on a stopped match counts as a match that is out, on Home too', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  /* Home's own reads; `open` registers after it, so the run routes stay this file's. */
+  await stubStore(page)
+  const { wire } = await openStoppedMatch(page, {
+    match: async () => {
+      await held
+      return { ran: true, ok: true, summary: runRow({ phase: 'emit' }) }
+    },
+  })
+  await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the Try again reached the server').toBe(1)
+  await page.evaluate(() => (window.location.hash = '#/'))
+  const note = page.locator('a.home-stage[href="#/pricing"] .home-stage-note')
+  await expect(note, 'Home does not count the Try again as a match that is out').toHaveText('matching cards…')
+  release()
+  await expect(note).not.toHaveText('matching cards…')
 })
 
 /* ---------------------------------------- the open run after Try again on a stopped match

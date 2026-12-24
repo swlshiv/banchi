@@ -34,6 +34,7 @@ from pathlib import Path
 
 from identify import match, sweep
 from pipeline import join
+from pipeline.games import DEFAULT_GAME
 from store import db
 from store import files as store_files
 from store import master
@@ -147,9 +148,7 @@ def prepare(
 
 
 def _game_of(card) -> str:
-    from pipeline import games
-
-    return str(card.game or games.DEFAULT_GAME)
+    return str(card.game or DEFAULT_GAME)
 
 
 class _Session:
@@ -163,7 +162,8 @@ class _Session:
     # that waits to join is not closed: nothing re-joins it until an export is fresh.
     RUN_CARDS = 64
 
-    def __init__(self) -> None:
+    def __init__(self, game: str = DEFAULT_GAME) -> None:
+        self.game = game
         self.parsed: dict = {}
         self.sets: dict = {}
         self.stamp: dict = {}
@@ -172,32 +172,26 @@ class _Session:
         self.fresh = False  # the run was created by this worker and holds no joined card yet
         self.resumed = False
         self.recover = False  # the open run's last join did not finish: its cards join again
-        self.waiting = 0  # cards named and left unjoined for want of a fresh export (the worker says so)
+        self.waiting = 0  # cards named and left unjoined for want of a price (the worker says so)
+        self.prices_lost = False  # `cmd_prices.lost_prices` answered: that is why they wait
 
-    def resume(self, store, game: str) -> None:
-        """Pick up the newest `match-sweep` run of `game`: one whose cards are all of this game. A run
+    def resume(self, store) -> None:
+        """Pick up this game's newest `match-sweep` run: one whose cards are all of this game. A run
         that waits to join is taken whatever it holds, a joined one while it holds fewer than
         `RUN_CARDS` cards (a worker lives for one queue, so a run per worker would be a run per
         chunk). A run whose manifest is not `joined` waits: it was named with no fresh export, or cut
         short between the store write and its record. Its cards that are still identified join with
-        the next chunk (`recover`). Never creates."""
+        this game's next chunk (`recover`). Never creates."""
         from cli import runs
 
         if self.resumed:
             return
         self.resumed = True
         cards = store.read().inventory.cards
-        found = []
-        for directory in store_files.runs_dir().glob("*-match-sweep-*"):
-            try:
-                found.append(runs.open_run(directory))
-            except (runs.RunError, store_files.StoreError, OSError, ValueError):
-                continue  # no readable manifest: it holds no run's cards
-        # MADE LAST FIRST (`runs.made_order`): a folder's name holds a day and not a moment.
-        for run in sorted(found, key=lambda r: runs.made_order(r.directory.name, r.created_at), reverse=True):
+        for run in runs.made_last_first(pattern="*-match-sweep-*"):
             keys = list((run.manifest.get("selection") or {}).get("keys") or [])
             held = [k for k in keys if k in cards and cards[k].state != "captured"]
-            if {_game_of(cards[k]) for k in held} != {game}:
+            if {_game_of(cards[k]) for k in held} != {self.game}:
                 continue  # another game's run, or one that holds two games: left as it stands
             waiting = not run.manifest.get("joined")
             if waiting or len(held) < self.RUN_CARDS:
@@ -368,10 +362,10 @@ def _set_run_cards_aside(session: "_Session", stops: dict, inventory, say) -> No
     session.run.set(selection={"keys": list(session.keys)}, cards={k: v for k, v in cards.items() if k not in stops})
 
 
-def _write_chunk(store, game: str, results, meta, noted, *, adopt: bool, session: "_Session", banked: set, say) -> int:
-    """ONE `Store.write` for one game's part of a chunk, holding the lock only for writes. Every card
-    the reader ACCEPTS gets the press's own adoption (`_adopt`, against an export of any age) and then,
-    only when the game's export is from today (`priced`), the join's own write
+def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session", banked: set, say) -> int:
+    """ONE `Store.write` for one chunk's cards of ONE GAME (`session.game`), holding the lock only for
+    writes. Every card the reader ACCEPTS gets the press's own adoption (`_adopt`, against an export
+    of any age) and then, only when the export is from today (`priced`), the join's own write
     (`cmd_join.apply_join`), so a free match is `identified` as a paid read is. With no fresh export
     the cards are named into an unjoined run that a press's join (`do_run_match`) prices. A card the ladder
     cannot settle lands in review as a press leaves it. An unaccepted card is only noted as tried.
@@ -383,13 +377,14 @@ def _write_chunk(store, game: str, results, meta, noted, *, adopt: bool, session
     prep read, and applies the prepared join. A card or export that moved sends the chunk back to
     the prep, twice at most, then it only banks the answers. After the lock closes the run gets a
     press's join record (corpus seed, `pricing.json`, manifest). Returns how many were accepted."""
-    from cli import cmd_join, resolve, runs
+    from cli import cmd_join, cmd_prices, resolve, runs
     from pipeline import corpus, pricing, routing, skus as skus_walk, tcgcsv
 
+    game = session.game
     paths: dict = {}
     stamps: dict = {}
     if adopt:
-        session.resume(store, game)
+        session.resume(store)
         accepts = any(r.accepted for r in results)
         if session.keys and (accepts or session.recover):
             cards = store.read().inventory.cards
@@ -402,6 +397,10 @@ def _write_chunk(store, game: str, results, meta, noted, *, adopt: bool, session
     # PRICES NEED THE PRESS'S FRESH EXPORT (`_export_for`): the join below runs only when the game's
     # covering export is from today. Otherwise the chunk NAMES its cards and they wait at join.
     priced = bool(paths) and _export_for(game, fresh=True) == paths[game]
+    # A LOST prices.json PRICES NOTHING, and is asked before this chunk's own store write makes
+    # listings: the cards are named and wait at join, where the press says why.
+    if priced and cmd_prices.lost_prices():
+        priced, session.prices_lost = False, True
     if paths and not priced:
         session.leave_joined()
     threshold = pricing.check_threshold(corpus.Corpus.read().policy_for(None)["threshold"]) if priced else None
@@ -462,6 +461,7 @@ def _write_chunk(store, game: str, results, meta, noted, *, adopt: bool, session
             # THE INTENT, BEFORE THE LOCK: these keys are the run's, and it is not joined until its
             # record is written. A kill after the store write leaves a run the next worker finishes.
             run.set(selection={"keys": session.keys + adopted}, joined=False)
+            cmd_prices.start_prices_file()  # before the store write: see the helper
         with store.write() as writable:
             if resolved is not None and (
                 any(_stamp(p) != stamps[p] for p in paths.values())
@@ -482,7 +482,8 @@ def _write_chunk(store, game: str, results, meta, noted, *, adopt: bool, session
                 source = {Path(str(g.source["path"])): g.source for g in resolved.joins.values()}
                 cmd_join.apply_join(writable, resolved, fold, source)
                 # DATED TO THE EXPORT, NEVER TO NOW: the oldest file joined (from today, `priced`), so the pricing screens see its true age.
-                at = min(int(Path(str(g.source["path"])).stat().st_mtime) for g in resolved.joins.values())
+                # No join at all: every card of the chunk is stood down, so nothing is read.
+                at = min((int(Path(str(g.source["path"])).stat().st_mtime) for g in resolved.joins.values()), default=int(time.time()))
                 table = cmd_join._pricing_table(run, resolved, choice, writable)
                 cmd_join.record_readings(writable, run, table, at)
                 session.keys = session.keys + [k for k in keys if k not in session.keys]
@@ -494,7 +495,7 @@ def _write_chunk(store, game: str, results, meta, noted, *, adopt: bool, session
     if resolved is not None:
         # FILES, OUTSIDE ANY LOCK, each safe to write again: `resume` finishes a run whose record
         # is missing, and the join over the same keys writes the same files.
-        cmd_join.seed_corpus(run, resolved)
+        cmd_join.seed_corpus(run, resolved, checked=True)
         cmd_join.write_pricing_table(run, table, at)
         resolve.record_cards(run, session.keys, store.read().inventory)
         run.set(selection={"keys": list(session.keys)}, cards=run.manifest["cards"])
@@ -561,6 +562,7 @@ def sweep_worker(say) -> int:
     from pipeline import games
 
     sweep.settle_inflight()
+    sweep.release_old_marks()
     if not match.status()["ready"]:
         say("sweep           the model file or the fingerprints are not ready; nothing read")
         return sweep.EXIT_NOT_READY
@@ -570,7 +572,7 @@ def sweep_worker(say) -> int:
     signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.append(True))
     store = Store()
     accepted = tried = 0
-    sessions: Dict[str, _Session] = {}  # one per game, so each game has a run of its own
+    sessions: Dict[str, _Session] = {}  # one per game: a run, and its join, hold one game
     left_here: set = set()  # `(key, capture id)` banked by this worker: not read twice by it
     reading = False  # True only while the photographs are read: a failure then is a card's own
     chunk: dict = {}  # the chunk in hand, until it is done: the only cards a failure can be pinned on
@@ -622,16 +624,16 @@ def sweep_worker(say) -> int:
                     by_game.setdefault(_game_of(meta[result.key][0]), []).append(result)
                 for game, group in by_game.items():
                     chunk = {r.key: meta[r.key][1] for r in group}  # a fault from here is pinned on this game's cards
-                    session = sessions.setdefault(game, _Session())
+                    session = sessions.setdefault(game, _Session(game))
                     before = dict(noted)
                     try:
-                        accepted += _write_chunk(store, game, group, meta, noted, adopt=True, session=session, banked=banked, say=say)
+                        accepted += _write_chunk(store, group, meta, noted, adopt=True, session=session, banked=banked, say=say)
                     except join.EmptyCatalog:
                         # THE EXPORT CANNOT ANSWER THESE CARDS: nothing was written (the write rolled
                         # back). Bank the answers only; a press adopts them.
                         noted.clear()
                         noted.update(before)
-                        accepted += _write_chunk(store, game, group, meta, noted, adopt=False, session=session, banked=banked, say=say)
+                        accepted += _write_chunk(store, group, meta, noted, adopt=False, session=session, banked=banked, say=say)
                     finally:
                         session.drop_empty_run()  # a failed join leaves no run with no card behind
                 sweep.remember_tried(noted, [r for r in results if not r.accepted])
@@ -664,8 +666,10 @@ def sweep_worker(say) -> int:
             sweep.set_fault(store_files.plain_cause(exc))
         return 1
     say(f"sweep           {accepted} matched, {tried} left for a press")
-    if waiting_at_join := sum(s.waiting for s in sessions.values()):
-        say(f"sweep           {waiting_at_join} named, not priced: no export from today, so they wait at join")
+    for lost, why in ((False, "no export from today"), (True, "prices.json is missing")):
+        waiting_at_join = sum(session.waiting for session in sessions.values() if session.prices_lost == lost)
+        if waiting_at_join:
+            say(f"sweep           {waiting_at_join} named, not priced: {why}, so they wait at join")
     return 0
 
 

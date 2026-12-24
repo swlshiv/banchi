@@ -73,12 +73,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from pipeline import corpus as corpus_mod
 from pipeline import games, join, pricing, routing, tcgcsv
+from pipeline import skus as skus_walk
 from store import master, queues
 
+from cli import cmd_join, runs
 from cli import resolve as run_resolve
 
 # Why an entry could not be re-resolved. Named rather than counted: a refresh that silently
@@ -99,8 +102,9 @@ NO_READING = "no_reading"
 NO_EVIDENCE = "no_evidence"
 UNJOINABLE = "unjoinable"
 DEPARTED = "departed"
+HOLDS_ANOTHER = "holds_another"
 
-SKIP_REASONS = (NO_CARD, NO_GAME, NO_EXPORT, NO_READING, NO_EVIDENCE, UNJOINABLE, DEPARTED)
+SKIP_REASONS = (NO_CARD, NO_GAME, NO_EXPORT, NO_READING, NO_EVIDENCE, UNJOINABLE, DEPARTED, HOLDS_ANOTHER)
 
 SKIP_SENTENCES = {
     NO_CARD: "no card is stored at this position any more",
@@ -111,7 +115,11 @@ SKIP_SENTENCES = {
                  "re-identify it to refresh the evidence",
     UNJOINABLE: "this game has no lookup strategy",
     DEPARTED: "the card has left the box — sold, retired or moved",
+    HOLDS_ANOTHER: "holds another product, so answer it on Review",
 }
+
+#: The same sentence under a count of two or more cards.
+HOLD_ANOTHER_MANY = "hold another product, so answer each on Review"
 
 
 @dataclass(frozen=True)
@@ -233,6 +241,9 @@ class RefreshPlan:
     games_seen: Dict[str, int] = field(default_factory=dict)
     #: open entries no ladder raised, which only a person's answer closes (`cmd_join.standing_audit`)
     standing: frozenset = frozenset()
+    #: per game, what the ladder matched, so `write` can give each settled card its product
+    joins: Dict[str, run_resolve.GameJoin] = field(default_factory=dict)
+    join_reads: Dict[str, run_resolve.JoinRead] = field(default_factory=dict)
 
     @property
     def examined(self) -> int:
@@ -272,6 +283,31 @@ class RefreshPlan:
         in ignorance of each other.
         """
         return queues.apply_run(review, parked, self.main, self.parked, self.freed, self.standing)
+
+    def write(self, writable) -> Tuple[int, int, List[str]]:
+        """`apply`, with each settled card given its product in the same write. A card leaves a queue
+        only with a SKU: one the join's own bind refuses keeps its entry, and one whose newer read
+        disagrees is asked about again (`cli/cmd_join.py` `_bind_matched`)."""
+        for game_join in self.joins.values():
+            source = game_join.source
+            if game_join.report.matches and source:
+                at, name = cmd_join._skus_stamp(source)
+                skus_walk.apply_rows(
+                    [match.row for match in game_join.report.matches.values()], at=at, source=name,
+                    skus=writable.skus, events=writable.inventory.events,
+                )
+        disputed = cmd_join._bind_matched(
+            writable, SimpleNamespace(joins=self.joins, join_reads=self.join_reads)
+        )
+        asked = {entry.position for entry in disputed}
+        freed = set()
+        for key in self.freed - asked:
+            card = writable.inventory.cards.get(key)
+            if card is not None and card.sku:
+                freed.add(key)
+        return queues.apply_run(
+            writable.review, writable.parked, self.main + disputed, self.parked, freed, self.standing
+        )
 
 
 class NoEvidenceRecorded(Exception):
@@ -431,9 +467,11 @@ def plan(
     views = run_resolve.box_views(inventory)
 
     stored: Dict[str, queues.QueueEntry] = {}
+    stored_in: Dict[str, str] = {}
     per_game: "Dict[str, List[join.IdentifiedCard]]" = {}
     for position, queue_name, entry in _open_by_position(review, parked):
         stored[position] = entry
+        stored_in[position] = queue_name
         card = inventory.cards.get(position)
         if card is None:
             out.skipped.append(Skipped(position, queue_name, NO_CARD))
@@ -497,6 +535,9 @@ def plan(
 
     processed: set = set()
     queued_now: set = set()
+    # A CARD THAT HOLDS ANOTHER PRODUCT than the ladder settles on keeps its question: a bound card
+    # is never rebound by a refresh, so releasing it would drop the question unanswered.
+    other: set = set()
     for game, cards in per_game.items():
         report = join.join_batch(
             cards,
@@ -507,6 +548,23 @@ def plan(
             threshold=threshold,
         )
         processed |= {run_resolve._key(card.position) for card in cards}
+        path = catalogs[game].export.source
+        out.joins[game] = run_resolve.GameJoin(
+            game=game, export=catalogs[game].export, catalog=catalogs[game], report=report,
+            source={} if path is None else runs.describe_source(path),
+        )
+        for built in cards:
+            key = run_resolve._key(built.position)
+            out.join_reads[key] = run_resolve.JoinRead(
+                cid=inventory.cards.get(key).cid, name=built.name, finish=built.detected_finish,
+            )
+        for match in report.matches.values():
+            for position in match.positions:
+                key = run_resolve._key(position)
+                held = inventory.cards.get(key).sku
+                if held and held != match.sku:
+                    other.add(key)
+                    out.skipped.append(Skipped(key, stored_in[key], HOLDS_ANOTHER, game))
         for name, bucket in (
             (routing.MAIN, out.main),
             (routing.PARKED, out.parked),
@@ -517,6 +575,7 @@ def plan(
                 queued_now.add(fresh.position)
 
     fresh_by_position = {e.position: e for e in (*out.main, *out.parked)}
+    processed -= other
     for position in sorted(processed, key=lambda k: (int(k.split("/")[0]), int(k.split("/")[1]))):
         before = stored[position]
         after = fresh_by_position.get(position)

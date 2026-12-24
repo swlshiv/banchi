@@ -27,7 +27,7 @@ import { COMMANDS, StageBar, StagePill, matchProblemSignedOut, matchProblemTitle
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import { boxOf, isFreeReaderRun, runBoxLabel } from './runScope'
 import { roundsToNothing } from './money'
-import { matchWaiting } from './autoMatch'
+import { matchWaiting, whileMatching } from './autoMatch'
 import { relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -517,7 +517,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       signIn.reset()
       setAnsweredMatch(null)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
-      const answer = await afterWrite(() => matchRun(openRun, true))
+      const answer = await afterWrite(() => whileMatching(() => matchRun(openRun, true)))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
     })
 
@@ -785,7 +785,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           </span>
         </span>
         <span className="run-row-side">
-          <span className="run-row-when">{whenLabel(row.updated_at ?? row.created_at)}</span>
+          <span className="run-row-when">{whenLabel(row.created_at ?? row.updated_at)}</span>
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
@@ -981,7 +981,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         : 'Whole box'}
                     </span>
                   )}
-                  <span>{whenLabel(detail.updated_at ?? detail.created_at)}</span>
+                  <span>{whenLabel(detail.created_at ?? detail.updated_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}

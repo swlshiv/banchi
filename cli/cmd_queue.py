@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from pipeline import corpus as corpus_mod
-from pipeline import decisions
+from pipeline import decisions, join
 from store import files
 from store.session import Store
 
@@ -206,12 +206,21 @@ def refresh(args, say) -> int:
     if plan.skipped:
         say("")
         say(f"skipped          {len(plan.skipped)} entry(ies), left exactly as they stand")
-        for reason, count in Counter(s.reason for s in plan.skipped).most_common():
+        # A CARD HELD FOR A PERSON COMES FIRST AND IS NEVER CAPPED, each by its place and never its store key.
+        held = [s for s in plan.skipped if s.reason == requeue.HOLDS_ANOTHER]
+        if held:
+            sentence = requeue.SKIP_SENTENCES[requeue.HOLDS_ANOTHER] if len(held) == 1 else requeue.HOLD_ANOTHER_MANY
+            say(f"    {len(held):>5}  {sentence}")
+            for skip in held:
+                box, _, index = skip.position.partition("/")
+                say(f"             {join.said_place(snapshot.inventory, int(box), int(index))}")
+        rest = [s for s in plan.skipped if s.reason != requeue.HOLDS_ANOTHER]
+        for reason, count in Counter(s.reason for s in rest).most_common():
             say(f"    {count:>5}  {requeue.SKIP_SENTENCES.get(reason, reason)}")
-        for skip in plan.skipped[:8]:
+        for skip in rest[:8]:
             say(f"    {skip.describe}")
-        if len(plan.skipped) > 8:
-            say(f"    ... and {len(plan.skipped) - 8} more")
+        if len(rest) > 8:
+            say(f"    ... and {len(rest) - 8} more")
 
     if not args.write:
         say("")
@@ -227,7 +236,7 @@ def refresh(args, say) -> int:
         return 0
 
     with store.write() as writable:
-        added_main, added_parked, released = plan.apply(writable.review, writable.parked)
+        added_main, added_parked, released = plan.write(writable)
         line = writable.queue_summary
 
     say("")

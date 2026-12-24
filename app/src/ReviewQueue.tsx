@@ -722,7 +722,13 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   'group_entry_refused',
   'group_not_uniform',
   'card_changed',
+  'card_departed',
 ])
+
+/** Whether a refusal's sentence says which card: the server's card place ends `Card <n>` (`pipeline/join.py`). */
+function namesCardPlace(message: string): boolean {
+  return /\bCard \d+/.test(message)
+}
 
 function isStale(err: unknown): boolean {
   return err instanceof ServerError && STALE_CODES.has(err.code)
@@ -735,7 +741,7 @@ function canTakeBack(result: AnswerResult): boolean {
 }
 
 /* Refusals after which the undo control comes down, because pressing again answers identically. */
-const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown'])
+const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown', 'card_departed'])
 
 function isFinalRefusal(err: unknown): boolean {
   return err instanceof ServerError && FINAL_UNDO_CODES.has(err.code)
@@ -766,7 +772,8 @@ type Receipt = {
   undoable: boolean
 }
 
-type Refusal = { failure: Failure; at: string | null }
+/* `stale` is set where one notice carries several refusals, so no single code says whether the queue has moved on. */
+type Refusal = { failure: Failure; at: string | null; stale?: boolean }
 
 type Tally = { answered: number; closed: number; skipped: number }
 
@@ -794,6 +801,8 @@ export function ReviewQueue() {
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
   const [lookupFailed, setLookupFailed] = useState<string | null>(null)
+  /** The key of the card whose opening lookup has answered or failed. */
+  const [lookupDone, setLookupDone] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
   const [lookingAt, setLookingAt] = useState<string | null>(null)
   const [photoAbsent, setPhotoAbsent] = useState<string | null>(null)
@@ -1265,16 +1274,23 @@ export function ReviewQueue() {
             }),
           )
 
+          /* A REFUSAL'S "NOTHING WAS WRITTEN" OR "NOTHING WAS CHANGED" IS ABOUT ITS OWN CARD. Where other answers in the
+             group came back, the sentence says so first, and says whose nothing it was. */
+          const undone = new Set(reversed).size
+          const said = (message: string) => (undone === 0 ? message : message.replace(/Nothing was (written|changed)\./, 'Nothing was $1 for that card.'))
+          const lead = undone === 0 ? '' : `${undone} ${undone === 1 ? 'answer was' : 'answers were'} undone. `
           const [first] = failures
           if (first !== undefined && failures.length === 1) {
-            setRefusal({ failure: first.failure, at: first.label })
+            setRefusal({ failure: { ...first.failure, message: `${lead}${said(first.failure.message)}` }, at: first.label })
           } else if (failures.length > 1) {
             setRefusal({
               failure: {
                 code: 'group_undo_incomplete',
-                message: failures.map(({ label, failure }) => `${label}: ${failure.message}`).join(' '),
+                /* A sentence that names a card's place names it as it is now. Any other sentence gets the row's own label. */
+                message: `${lead}${failures.map(({ label, failure }) => (namesCardPlace(failure.message) ? said(failure.message) : `${label}: ${said(failure.message)}`)).join(' ')}`,
               },
               at: null,
+              stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
             })
           }
         })
@@ -1359,7 +1375,7 @@ export function ReviewQueue() {
               position: member.position,
               label: labels.get(member.position) ?? member.position,
             })),
-            label: `${result.count} cards ${result.reason}`,
+            label: `${result.count} cards: ${reasonLabel(result.reason)}`,
             dropped,
             at,
             said: `Answered all ${result.count} together`,
@@ -1406,6 +1422,7 @@ export function ReviewQueue() {
     setLookup(null)
     setLookupFailed(null)
     setTyped('')
+    setLookupDone(null)
     if (lookupFor === null) return
     let canceled = false
     void reviewCatalog(lookupFor.entry.box, lookupFor.entry.index, '')
@@ -1414,6 +1431,9 @@ export function ReviewQueue() {
       })
       .catch((err: unknown) => {
         if (!canceled) setLookupFailed(describeFailure(err).message)
+      })
+      .finally(() => {
+        if (!canceled) setLookupDone(lookupKey)
       })
     return () => {
       canceled = true
@@ -1605,8 +1625,23 @@ export function ReviewQueue() {
   const disabled = busy || loading
   const activity = busy ? 'Writing…' : loading ? 'Reading the queues…' : null
 
+  /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a new refusal is
+     scrolled into view. Nothing lies over the controls. The phone's tray is already stuck in view and stays as it is.
+     A refused card comes back and its catalog is read again, so the rows land after the refusal and push the tray down:
+     the scroll is made again when they have landed, and then no more for that refusal. */
+  const catalogComing = showCatalog && lookupDone !== lookupKey
+  const seenRefusal = useRef<Refusal | null>(null)
+  const trayRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const slot = trayRef.current
+    if (refusal === null || slot === null || seenRefusal.current === refusal) return
+    if (!catalogComing) seenRefusal.current = refusal
+    if (getComputedStyle(slot).position !== 'sticky') slot.scrollIntoView({ block: 'nearest' })
+  }, [refusal, catalogComing])
+
   const tray = (
     <Tray
+      slot={trayRef}
       receipt={trayReceipt}
       refusal={refusal}
       onUndo={undo}
@@ -1817,6 +1852,7 @@ export function ReviewQueue() {
 /* What just happened, drawn in a reserved slot under the actions so nothing above it moves:
  * the newest receipt with its undo, a refusal with its remedy, the end of the skip loop. */
 function Tray({
+  slot,
   receipt,
   refusal,
   onUndo,
@@ -1827,6 +1863,7 @@ function Tray({
   onClearSkips,
   disabled,
 }: {
+  slot: RefObject<HTMLDivElement | null>
   receipt: Receipt | null
   refusal: Refusal | null
   onUndo: (receipt: Receipt) => void
@@ -1839,7 +1876,7 @@ function Tray({
   disabled: boolean
 }) {
   return (
-    <div className="review-tray">
+    <div className="review-tray" ref={slot}>
       {refusal === null ? null : <RefusalNotice refusal={refusal} onReload={onReload} onDismiss={onDismiss} disabled={disabled} />}
       {!allSkipped ? null : (
         <Notice tone="info" title="Every waiting card has been skipped" className="review-tray-notice">
@@ -1884,7 +1921,7 @@ function Tray({
 }
 
 function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss: () => void; disabled: boolean }) {
-  const stale = STALE_CODES.has(refusal.failure.code)
+  const stale = refusal.stale ?? STALE_CODES.has(refusal.failure.code)
   return (
     <Notice tone={failureTone(refusal.failure)} title={refusal.failure.message} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
       <span className="review-refusal-actions">

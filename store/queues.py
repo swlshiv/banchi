@@ -18,9 +18,9 @@ cards are still sitting in a box unlisted.
 NOTHING HERE CLEARS AN ENTRY, and that is still the arrangement now that something finally
 does. TWO things set `cleared_by_human`, and they are categorically different:
 `do_review_answer` writes an identification onto the card (D4), and `do_review_stand_down`
-writes NOTHING to the card at all — it closes the QUESTION and leaves the card in its slot,
-sellable if it is ever identified properly (D37, whose reasons are `STAND_DOWN_REASONS`
-below). One flag, two meanings, and the log is what tells them apart: `_clearing_event` reads
+writes NOTHING to the card at all — it closes the QUESTION and leaves the card in its slot
+(D37, whose reasons are `STAND_DOWN_REASONS` below). Until the owner brings it back, no join
+binds it, no send carries it and it backs no listing. One flag, two meanings, and the log is what tells them apart: `_clearing_event` reads
 back which event closed a question so the un-dismiss control cannot take back a real answer.
 This module only honours the flag — `upsert` refuses to re-queue a cleared position, `release` refuses to drop
 one, and `open_entries` hides it. That path stopped being untravelled on 2026-08-22: Gate B's
@@ -42,7 +42,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Set
 
 from store import clock
 from store.master import departed_among
@@ -81,14 +81,26 @@ STARVATION_DAYS = 30
 # ITS OWN VOCABULARY RATHER THAN `master.RETIRE_REASONS`, and the difference is the whole
 # point of the feature. D26's reasons — pulled, damaged, lost, given_away, master_set — all say the
 # CARD left inventory. A stand-down says the QUESTION is closed while the card stays exactly
-# where it is, in its slot, in its box, still findable and still sellable if it is ever
-# identified properly. Borrowing the retire words would have made "stop asking me" indexable
+# where it is, in its slot, in its box, still findable, and it is not sent until the owner
+# brings it back. Borrowing the retire words would have made "stop asking me" indexable
 # as "this card is gone", which is the one thing it must not mean.
 #
 # THREE, AND HAND-AUTHORED IN D22'S SENSE. A later session could reasonably disagree with the
 # cut, so it is argued rather than derived, and it renders verbatim on screen beneath its
 # human label exactly as a routing reason does.
 STAND_DOWN_REASONS = ("wasted_position", "cannot_settle", "not_listing")
+
+
+# The history lines that open and close a card's question. `server/capture_server.py` writes them.
+ANSWERED = "answered"
+UNANSWERED = "unanswered"
+STOOD_DOWN = "stood_down"
+RENUMBERED = "renumbered"
+SKU_CORRECTED = "sku_corrected"
+IDENTITY_CONFIRMED = "identity_confirmed"
+# The newest of these lines says whether a card with no mark on its entry is still stood down. A
+# person who says what the card is (an answer, a correction, a confirm) brings it back.
+STAND_DOWN_LINES = (ANSWERED, UNANSWERED, STOOD_DOWN, SKU_CORRECTED, IDENTITY_CONFIRMED)
 
 
 class UnknownStandDownReason(ValueError):
@@ -117,6 +129,9 @@ class QueueEntry:
     first_seen: str = ""
     market: Optional[str] = None
     cleared_by_human: bool = False
+    #: The stand-down reason while the card is stood down (D37). On the entry, so it moves with the
+    #: card when a delete or a move re-keys the queue. None once the card is brought back or answered.
+    stood_down: Optional[str] = None
 
     @property
     def age_days(self) -> Optional[int]:
@@ -189,6 +204,8 @@ class Queue:
 
     name: str
     entries: "Rows" = field(default_factory=lambda: Rows(Queue.ENTRIES))
+    #: The other queue of the same store (`pair`). A question closed in either is closed in both.
+    peer: Optional["Queue"] = field(default=None, repr=False, compare=False)
 
     ENTRIES = TableSpec(
         "queues",
@@ -248,16 +265,24 @@ class Queue:
         ages = [e.age_days for e in self.owed_entries(cards) if e.age_days is not None]
         return max(ages) if ages else None
 
+    def closed(self, position: str) -> bool:
+        """Whether a person closed this card's question, in this queue or in its peer."""
+        for queue in (self, self.peer):
+            held = None if queue is None else queue.entries.get(position)
+            if held is not None and held.cleared_by_human:
+                return True
+        return False
+
     def upsert(self, entry: QueueEntry) -> bool:
         """Add or refresh an entry. Returns True if this position is newly queued.
 
-        `first_seen` is preserved, and a cleared entry is left completely alone: re-queueing
-        a card a human already answered would undo the answer, which is the one thing this
-        module must never do.
+        `first_seen` is preserved, and a question closed in EITHER queue is left completely alone:
+        asking again about a card a person answered or stood down would undo that, which is the
+        one thing this module must never do.
         """
-        existing = self.entries.get(entry.position)
-        if existing is not None and existing.cleared_by_human:
+        if self.closed(entry.position):
             return False
+        existing = self.entries.get(entry.position)
         entry.first_seen = (
             existing.first_seen if existing and existing.first_seen else today()
         )
@@ -304,6 +329,7 @@ class Queue:
         if entry is None or not entry.cleared_by_human:
             return False
         entry.cleared_by_human = False
+        entry.stood_down = None
         # Assigned back so `Rows` knows the row changed: `open_entries` asks the index for
         # `cleared_by_human=0`, which cannot see an in-place flip.
         self.entries[position] = entry
@@ -325,6 +351,15 @@ class Queue:
             del self.entries[key]
         return gone
 
+    def close(self, position: str) -> bool:
+        """Close the open question at this position. False when none was open."""
+        entry = self.entries.get(position)
+        if entry is None or entry.cleared_by_human:
+            return False
+        entry.cleared_by_human = True
+        self.entries[position] = entry  # so `Rows` sees the change (`reopen` says why)
+        return True
+
     def summary(self, cards) -> str:
         count = len(self.owed_entries(cards))
         if not count:
@@ -332,6 +367,125 @@ class Queue:
         age = self.oldest_days(cards)
         oldest = "" if age is None else f", oldest {age} days"
         return f"{count} cards in {self.name}{oldest}"
+
+
+def pair(review: Queue, parked: Queue) -> None:
+    """Make the two queues of one store see each other's closed questions."""
+    review.peer, parked.peer = parked, review
+
+
+def answered(review: Queue, parked: Queue, position: str) -> None:
+    """A person answered this card: any stand-down on it is over, in both queues."""
+    for queue in (review, parked):
+        entry = queue.entries.get(position)
+        if entry is not None and entry.stood_down:
+            entry.stood_down = None
+            queue.entries[position] = entry
+
+
+def closing_event(events, key: str, names) -> Optional[dict]:
+    """The newest history line at `key` whose event is one of `names`, or None.
+
+    A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP (D10, ruling 1): a mid-box delete
+    slides another card into every index above the deleted one, so an older line is about that
+    slot's previous card."""
+    try:
+        at_box, at_index = (int(part) for part in str(key).split("/"))
+    except (TypeError, ValueError):
+        at_box = at_index = None
+    for event in reversed(list(events)):
+        if (
+            at_box is not None
+            and event.get("event") == RENUMBERED
+            and event.get("box") == at_box
+            and isinstance(event.get("from"), int)
+            and at_index >= event["from"]
+        ):
+            return None
+        if event.get("position") == key and event.get("event") in names:
+            return event
+    return None
+
+
+def _line_on_record(events_at, key: str) -> Optional[dict]:
+    """The history line that says this card is stood down, or None. For a stand-down written before
+    the entry carried it."""
+    line = closing_event(events_at(key), key, STAND_DOWN_LINES)
+    if line is None or line.get("event") != STOOD_DOWN or line.get("undone"):
+        return None
+    return line
+
+
+def keep_stand_down(review: Queue, parked: Queue, position: str, stand_down_lines, events_at) -> None:
+    """Mark the entry of a card that only the history says is stood down. Run it before the card takes
+    a new position: the history line stays at the old one."""
+    closed = [
+        (queue, entry)
+        for queue in (review, parked)
+        for entry in (queue.entries.get(position),)
+        if entry is not None and entry.cleared_by_human
+    ]
+    if not closed or any(entry.stood_down for _, entry in closed):
+        return
+    # An answered card is closed and unmarked too, and `events_at` reads its whole box.
+    if not any(str(line.get("position")) == position for line in stand_down_lines()):
+        return
+    line = _line_on_record(events_at, position)
+    if line is None:
+        return
+    # One entry carries the mark, the one whose queue the line names: the other may hold a question
+    # that an earlier act closed.
+    for queue, entry in [pair for pair in closed if pair[0].name == line.get("queue")] or closed:
+        entry.stood_down = str(line.get("reason") or STOOD_DOWN)
+        queue.entries[position] = entry
+
+
+def lift_stand_down(
+    review: Queue, parked: Queue, position: str, stand_down_lines, events_at
+) -> Tuple[Optional[str], List[str]]:
+    """A person has said what this card is, so it is stood down no longer. The reason it was stood
+    down for and the queues whose entry carried the mark, both for the history line its undo reads;
+    `(None, [])` where it was not."""
+    keep_stand_down(review, parked, position, stand_down_lines, events_at)
+    marked = [
+        (queue.name, entry.stood_down)
+        for queue in (review, parked)
+        for entry in (queue.entries.get(position),)
+        if entry is not None and entry.cleared_by_human and entry.stood_down
+    ]
+    if not marked:
+        return None, []
+    answered(review, parked, position)
+    return marked[0][1], [name for name, _ in marked]
+
+
+def put_stand_down(review: Queue, parked: Queue, position: str, reason: str, names) -> None:
+    """Stand a closed card down again, on the entries in the queues `names`: the undo of the act that
+    brought it back."""
+    for queue in (review, parked):
+        entry = queue.entries.get(position)
+        if queue.name in names and entry is not None and entry.cleared_by_human:
+            entry.stood_down = reason
+            queue.entries[position] = entry
+
+
+def stood_down(review: Queue, parked: Queue, stand_down_lines, events_at) -> Set[str]:
+    """The positions of the cards a person stood down and has not brought back (D37). No join
+    binds one and no send carries one.
+
+    `stand_down_lines()` is every `stood_down` history line and `events_at(key)` one position's
+    lines. Both are read only for a closed entry that carries no mark: a stand-down written
+    before the entry held it."""
+    down: Set[str] = set()
+    unmarked: Set[str] = set()
+    for queue in (review, parked):
+        for entry in queue.entries.where(cleared_by_human=1):
+            (down if entry.stood_down else unmarked).add(entry.position)
+    unmarked -= down
+    if unmarked:
+        unmarked &= {str(line.get("position")) for line in stand_down_lines()}
+    down.update(key for key in unmarked if _line_on_record(events_at, key) is not None)
+    return down
 
 
 def apply_run(
@@ -356,15 +510,21 @@ def apply_run(
     `cli/cmd_join.py` so the seam T7 tests is the seam the command runs.
 
     `Queue.release` still protects entries a human cleared: an answer outlives the
-    question, including across a re-route. `standing` names review entries the join did not raise
-    and so cannot answer; one stays unless this join queues its position itself.
+    question, including across a re-route. A position closed in either queue is not asked again
+    in the other, and an open entry it already had there is released. `standing` names review
+    entries the join did not raise and so cannot answer; one stays unless this join queues its
+    position itself.
 
     Returns (added_main, added_parked, released_positions).
     """
     added_main = sum(1 for queued in main_entries if review.upsert(queued))
     added_parked = sum(1 for queued in parked_entries if parked.upsert(queued))
-    main_now = {queued.position for queued in main_entries}
-    parked_now = {queued.position for queued in parked_entries}
-    released = review.release((set(review.entries) - freed - parked_now) | (set(standing) - parked_now))
+    closed = {e.position for e in (*main_entries, *parked_entries) if review.closed(e.position) or parked.closed(e.position)}
+    freed = set(freed) | closed
+    main_now = {queued.position for queued in main_entries} - closed
+    parked_now = {queued.position for queued in parked_entries} - closed
+    released = review.release(
+        (set(review.entries) - freed - parked_now) | (set(standing) - parked_now - closed)
+    )
     released += parked.release(set(parked.entries) - freed - main_now)
     return added_main, added_parked, released

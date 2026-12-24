@@ -118,16 +118,37 @@ def crash_path() -> Path:
     return inventory_dir() / "match-sweep-crash.json"
 
 
+# The crash record's key for the cards set aside, and the key the marks were under while one run could
+# hold two games. A second game crashed the worker then, so those marks are about the crash and not
+# the photograph: the next worker or watcher drops them (`release_old_marks`).
+ASIDE_KEY = "set_aside"
+OLD_ASIDE_KEY = "aside"
+
+
 def _crash_record() -> dict:
     record = _read_json(crash_path())
     if not isinstance(record, dict) or record.get("model") != MODEL_SHA256:
-        return {"aside": {}}
+        return {}
     return record
 
 
 def aside() -> Dict[str, str]:
-    keys = _crash_record().get("aside")
-    return {str(k): str(v) for k, v in keys.items()} if isinstance(keys, dict) else {}
+    record = _crash_record()
+    held: Dict[str, str] = {}
+    for name in (OLD_ASIDE_KEY, ASIDE_KEY):
+        keys = record.get(name)
+        if isinstance(keys, dict):
+            held.update({str(k): str(v) for k, v in keys.items()})
+    return held
+
+
+def release_old_marks() -> None:
+    """Drop the set-aside marks the two-game crash made, so those cards are read again. Once: nothing
+    writes under that key."""
+    record = _crash_record()
+    if OLD_ASIDE_KEY in record:
+        record.pop(OLD_ASIDE_KEY)
+        _write_json(crash_path(), record)
 
 
 def aside_causes() -> Dict[str, str]:
@@ -144,7 +165,7 @@ def set_aside(cards: Dict[str, Tuple[str, str]]) -> None:
     _write_json(crash_path(), {
         **record,
         "model": MODEL_SHA256,
-        "aside": {**aside(), **{key: capture_id for key, (capture_id, _) in cards.items()}},
+        ASIDE_KEY: {**(record.get(ASIDE_KEY) or {}), **{key: capture_id for key, (capture_id, _) in cards.items()}},
         "causes": {**causes, **{key: cause for key, (_, cause) in cards.items()}},
     })
 
@@ -159,7 +180,10 @@ def release_aside(keys: Sequence[str]) -> None:
     causes = record.get("causes") if isinstance(record.get("causes"), dict) else {}
     _write_json(crash_path(), {
         **record,
-        "aside": {k: v for k, v in aside().items() if k not in gone},
+        **{
+            name: {k: v for k, v in record[name].items() if k not in gone}
+            for name in (OLD_ASIDE_KEY, ASIDE_KEY) if isinstance(record.get(name), dict)
+        },
         "causes": {k: v for k, v in causes.items() if k not in gone},
     })
 
@@ -621,7 +645,7 @@ def settle_inflight(crashed: bool = False, cause: str = "") -> int:
     if not crashed:
         pass
     elif len(settled) == 1:
-        record["aside"] = {**aside(), **settled}
+        record[ASIDE_KEY] = {**(record.get(ASIDE_KEY) or {}), **settled}
         # A cause kept for an earlier mark on the same key is not about this one.
         causes = record.get("causes") if isinstance(record.get("causes"), dict) else {}
         causes = {k: v for k, v in causes.items() if k not in settled}
@@ -679,6 +703,7 @@ def watch(
         _write_serve_file(lock_path())
         _mark_for_reap()
         settle_inflight()
+        release_old_marks()  # here too: a queue of set-aside cards alone never starts a worker
         polls = 0
         backoff_until = 0.0
         failures = 0

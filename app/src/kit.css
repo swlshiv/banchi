@@ -507,10 +507,11 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-icon-tip .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
 .bn-icon-tip[data-tip-visible='true'] { opacity: 1; }
 
-.bn-btn[data-busy='true'] { color: transparent; pointer-events: none; }
+.bn-btn[data-busy='true'], .bn-unread .bn-filtercount-clear[data-busy='true'] { color: transparent; pointer-events: none; }
 /* Busy is one state whether or not the screen also passed disabled: the ring is drawn full-strength. */
 .bn-btn[data-busy='true']:disabled, .bn-btn[data-busy='true'][aria-disabled='true'] { opacity: 1; }
-.bn-btn[data-busy='true']::after {
+.bn-btn[data-busy='true']::after,
+.bn-unread .bn-filtercount-clear[data-busy='true']::after {
   content: '';
   position: absolute;
   width: 16px;
