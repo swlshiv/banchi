@@ -452,9 +452,9 @@ export const UNCONFIRMED_SAVE_CODE = 'answers_unconfirmed'
  *  names the file, so a screen draws one of these and keeps that one behind "What the server said". */
 export const PRICES_LOST_CODE = 'prices_lost'
 export const PRICES_LOST_LINE =
-  'The file with your typed prices and held cards is missing, so nothing was saved, priced or sent. Put it back from a copy, then try again.'
+  'The file with your typed prices and held cards is missing, so nothing was saved and nothing was priced or sent. Put it back from a copy, then try again.'
 const PRICES_UNREADABLE_LINE =
-  'The file with your typed prices and held cards is damaged, so nothing was saved, priced or sent. Put a good copy of it back, then try again.'
+  'The file with your typed prices and held cards is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
   corpus_unreadable: PRICES_UNREADABLE_LINE,
