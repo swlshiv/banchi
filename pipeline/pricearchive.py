@@ -724,7 +724,7 @@ def rows_from_store(
             card_fallback, _unused = _ledger_export_rows(
                 snapshot.ledger, card_skus, market
             )
-            fallback_rows.update(card_fallback)
+            fallback_rows.update(card_fallback); refusals is not None and refusals.update(_unused)
 
     tail: Dict[str, dict] = {}
     if include_catalog:

@@ -460,7 +460,7 @@ def _sweep(args, say) -> int:
         for sku, message in all_refusals.items()
         if archive_review.is_identification_refusal(message)
     }
-    if id_refusals:
+    if False:
         inventory = Store().read().inventory
         matches = archive_review.cards_for_refusals(inventory, rows, id_refusals)
         boxes = {match.card.box for match in matches}
