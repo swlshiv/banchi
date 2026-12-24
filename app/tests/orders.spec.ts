@@ -8309,10 +8309,16 @@ test('an undo of a sale the reopened walk does not hold reads the walk plan agai
   await expect.poll(() => plans, 'the card went back into the drawer, so the walk reads its rows again').toBeGreaterThan(before)
 })
 
-/* No toast may lie on the card sheet's Mark Sold: the person is told to press it. */
-for (const [said, failing] of [['receipt', false], ['refusal', true]] as const) {
-  test(`in the card sheet the sale's ${said} toast leaves Mark Sold uncovered`, async ({ page }) => {
-    await setViewport(page, { width: 820, height: 800 })
+/* No toast may lie on the card sheet's Mark Sold: the person is told to press it. At 820 it is a side sheet, and under
+   640 a bottom sheet with its own toast rules. */
+for (const [said, failing, width, height] of [
+  ['receipt', false, 820, 800],
+  ['refusal', true, 820, 800],
+  ['receipt', false, 390, 844],
+  ['refusal', true, 390, 844],
+] as const) {
+  test(`in the card sheet the sale's ${said} toast leaves Mark Sold uncovered${width < 640 ? ' on a phone' : ''}`, async ({ page }) => {
+    await setViewport(page, { width, height })
     await open(page, {
       orders: oneOpenOrder(),
       walkPlan: threeCopyPlan(),
@@ -8326,7 +8332,8 @@ for (const [said, failing] of [['receipt', false], ['refusal', true]] as const) 
     await expect(page.locator(failing ? '.bn-toast-refusal' : '.bn-toast-receipt'), 'control: the toast is up').toBeVisible()
     await expect(sheet.getByRole('button', { name: /^Mark Sold/ }).first(), 'control: a copy is still to sell').toBeVisible()
     await settleMotion(page)
-    /* Where the press left the sheet, and with the sheet scrolled to its end, past which no button can be moved clear. */
+    /* Where the press left the sheet, and with the sheet scrolled as far from the toasts as it goes, past which no button
+       can be moved clear: its end beside them, and its start on a phone, where they stand above. */
     const under = () =>
       page.evaluate(() => {
         const toasts = [...document.querySelectorAll('.bn-toast:not([data-leaving])')].map((one) => one.getBoundingClientRect())
@@ -8336,10 +8343,110 @@ for (const [said, failing] of [['receipt', false], ['refusal', true]] as const) 
           .map((b) => `button ${Math.round(b.left)},${Math.round(b.top)} under a toast`)
       })
     const pressed = await under()
-    await page.evaluate(() => {
-      for (const node of document.querySelectorAll('.orders-card-sheet, .orders-card-sheet *')) node.scrollTop = node.scrollHeight
-    })
+    await page.evaluate((toStart) => {
+      for (const node of document.querySelectorAll('.orders-card-sheet, .orders-card-sheet *')) node.scrollTop = toStart ? 0 : node.scrollHeight
+    }, width < 640)
     await afterPaint(page)
-    expect({ pressed, scrolledToEnd: await under() }, 'Mark Sold buttons lying under a toast').toEqual({ pressed: [], scrolledToEnd: [] })
+    expect({ pressed, scrolledAway: await under() }, 'Mark Sold buttons lying under a toast').toEqual({ pressed: [], scrolledAway: [] })
   })
 }
+
+/* A FAILED RE-READ KEEPS THE LAST COUNT'S ORDER, so the notice must not promise date order. A newcomer changes the set the
+   count was read for, and the paste is the press that brings it in. */
+test('a drawer re-read that fails after a good one keeps the order and says so', async ({ page }) => {
+  const NOVA = sortBuyer({ number: 'NOVA1', buyer: 'Nova', wanted: 1, price: '1.00', placedAt: '2026-08-25T00:00:00+00:00' })
+  let grown = false
+  const wire = await open(page, {
+    orders: () => (grown ? payloadOf([ABEL.row, MONA.row, ZETA.row, NOVA.row], [ABEL.resolved, MONA.resolved, ZETA.resolved, NOVA.resolved]) : sortFixturePayload()),
+    walkPlan: sortWalkPlan(),
+  })
+  let broken = false
+  let refused = 0
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    if (!broken || (route.request().postDataJSON() as { keys: string[] }).keys.length < 2) return route.fallback()
+    refused += 1
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: SERVER_500 } }) })
+  })
+  const counted = async () => (await sortBuyerOrder(page)).filter((name) => ['Abel', 'Mona', 'Zeta'].includes(name))
+  await pickSort(page, /^Fewest drawers/)
+  await expect.poll(counted, { message: 'control: the first count ranks the list' }).toEqual(['Mona', 'Zeta', 'Abel'])
+
+  broken = true
+  grown = true
+  await openStore(page)
+  await readPaste(page, wire)
+  await page.keyboard.press('Escape')
+  await expect.poll(() => refused, { message: 'control: the re-read of the count was refused' }).toBe(1)
+
+  const notice = page.locator('.bn-notice', { hasText: 'Could not count the drawers' })
+  await expect(notice.locator('.bn-notice-body'), 'the list stands in the last count\'s order, and the notice says that').toHaveText('The list keeps the order of the last count.')
+  expect(await counted(), 'the failed re-read did not re-rank the list').toEqual(['Mona', 'Zeta', 'Abel'])
+
+  broken = false
+  await notice.getByRole('button', { name: 'Try Again' }).click()
+  await expect(notice, 'control: the count was read').toHaveCount(0)
+  expect(await counted(), 'the count that lands keeps the same order').toEqual(['Mona', 'Zeta', 'Abel'])
+})
+
+/* A WHOLE-ORDER STAND-DOWN CLOSES A FILLED LINE TOO, and reopening that one owes nothing. */
+test('a stood-down line that owes nothing offers no Reopen', async ({ page }) => {
+  const row = halfClosedOrder(true)
+  const [filled, owing] = row.progress
+  await open(page, { orders: payloadOf([{ ...row, progress: [{ ...filled!, recorded: 1, outstanding: 0 }, owing!] }], []) })
+  await openManage(page)
+  const sheet = page.locator('.orders-manage-sheet')
+  await expect(sheet.getByRole('button', { name: 'Reopen Sunrise' }), 'control: the line that still owes offers Reopen').toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Reopen Volcanion' }), 'the filled line owes nothing, so it offers no Reopen').toHaveCount(0)
+})
+
+/* A LINE WITH NO COPY ON HAND MAY BE A RETIRED CARD, which never left through a sale. */
+test('the Already Sent It legend does not say the copy left through a sale', async ({ page }) => {
+  await open(page, { orders: noCopiesLineOrder() })
+  await openManage(page)
+  const legend = page.locator('.orders-manage-sheet .orders-manage-legend')
+  await expect(legend.locator('dt', { hasText: 'Already Sent It' }), 'control: the legend explains the press').toBeVisible()
+  await expect(legend.locator('dt', { hasText: 'Already Sent It' }).locator('+ dd'), 'true of a retired card too').toHaveText('The copy was already sent. Nothing is marked sold twice.')
+})
+
+/* A FINAL REFUSAL SPENDS EVERY UNDO OF THAT SALE: the earlier failed undo's toast stays on screen, and its Undo could only
+   answer that the sale was already undone, which is false of a sale that stands. */
+test('a finally refused undo takes the Undo off the earlier failed undo\'s toast', async ({ page }) => {
+  const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
+  const undoing = (body: { undo?: boolean } | null) => body?.undo === true
+  await answerWhen(page, wire, /\/orders\/pull$/, undoing, SERVER_500_ANSWER)
+  await walkTakesKeys(page)
+  await page.keyboard.press('1')
+  await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+  await page.getByRole('heading', { name: 'Orders' }).click()
+  await page.keyboard.press('u')
+  const earlier = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: UNDO_TITLE }) })
+  await expect(earlier.getByRole('button', { name: 'Undo' }), 'control: the failed undo offers another try').toBeVisible()
+
+  await answerWhen(page, wire, /\/orders\/pull$/, undoing, { status: 409, code: 'sale_built_on', message: 'The order has moved on since this sale.' })
+  await page.keyboard.press('u')
+  await expect(page.locator('.bn-toast-refusal', { hasText: 'The card was not put back' }), 'control: the second undo is refused for good').toBeVisible()
+  await expect(earlier, 'control: the earlier toast is still on screen').toBeVisible()
+  await expect(page.locator('.bn-toast-refusal').getByRole('button', { name: 'Undo' }), 'no toast offers an Undo the store will not take').toHaveCount(0)
+})
+
+/* AN UNDO THAT COULD NOT REOPEN A LINE NAMES IT: a line can leave its order between the press and the Undo. */
+test('a stand-down Undo names the line it could not reopen', async ({ page }) => {
+  await open(page, { orders: twoOrderBuyer() })
+  await page.route(/\/orders\/close$/, async (route) => {
+    if ((route.request().postDataJSON() as { undo?: boolean }).undo !== true) return route.fallback()
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: true, orders: 0, moved: 0, lines: 0, closed: [], not_reopened: [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }], still_open: 1 }),
+    })
+  })
+  await openManage(page, 'overview')
+  const sheet = page.locator('.orders-manage-sheet')
+  await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
+  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+
+  const said = page.locator('.bn-toast-refusal')
+  await expect(said.locator('.bn-toast-title')).toHaveText('1 line could not be reopened')
+  await expect(said.locator('.bn-toast-body'), 'the toast names the card and its order').toHaveText(`No longer on the order: Volcanion, order ${SECOND_ORDER}.`)
+})
