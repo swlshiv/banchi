@@ -6889,16 +6889,16 @@ def _reclaimable(inventory: master.Inventory, box: int) -> Tuple[list, list]:
     for at, key, card in inventory.records_in(box):
         if card.state != master.SOLD:
             continue
-        if card.photo_reclaimed_at:
-            reclaimed.append((at, key, card))
-            continue
         path = photo_for(inventory, card)
-        if path is None:
-            continue
         try:
-            size = path.stat().st_size
+            size = None if path is None else path.stat().st_size
         except OSError:
+            size = None
+        if size is None:
+            if card.photo_reclaimed_at:
+                reclaimed.append((at, key, card))
             continue
+        # A marked card whose file is still there is a reclaim that stopped partway.
         reclaimable.append((at, key, card, path, size))
     return reclaimable, reclaimed
 
@@ -6955,12 +6955,13 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
     box. The digest on the record is what keeps the history able to say what was there, and
     what a dispute about which copy sold can still be answered with.
 
-    FILES GO INSIDE THE LOCK, AFTER THE RECORDS ARE MARKED, PHOTO ONLY. The sidecar stays: it
-    is a few hundred bytes of the operator's own claims and `identify.sidecar.scan` keys on
-    the photograph, so a sidecar with no photograph beside it is inert. A crash after some
-    unlinks leaves records marked for photographs that are gone — which is exactly what the
-    records say — and records unmarked for photographs still there, which the next press
-    finishes; `_unlink` treats absence as no failure, so a retry is safe.
+    THE RECORDS COMMIT FIRST, THEN THE FILES GO, PHOTO ONLY. The sidecar stays: it is a few
+    hundred bytes of the operator's own claims and `identify.sidecar.scan` keys on the
+    photograph, so a sidecar with no photograph beside it is inert. A stop partway through the
+    unlinks leaves records marked for photographs still on disk, which `_reclaimable` counts
+    again and the next press finishes. No photograph is ever gone without its record saying so.
+    A photograph that cannot be read has no digest to keep, so it is kept, named in
+    `unreadable`, and the rest are reclaimed.
 
     NO UNDO, AND IT GATES. The bytes are gone and the card is not in your hand, so this sits
     with the whole-box delete under docs/DESIGN.md's "genuinely destructive actions may still
@@ -6994,14 +6995,24 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
                 "and cards on hand need theirs for the pull preview.",
             )
 
-        freed = 0
-        keys = []
-        for _at, key, _card, path, size in reclaimable:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            inventory.record_photo_reclaimed(key, sha256=digest, size=size)
-            if _unlink(path):
-                freed += size
-            keys.append(key)
+        going = []
+        unreadable = []
+        for _at, key, card, path, size in reclaimable:
+            if not card.photo_reclaimed_at:
+                try:
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                except OSError as exc:
+                    files.log_cause("photo reclaim", exc)
+                    unreadable.append(key)
+                    continue
+                inventory.record_photo_reclaimed(key, sha256=digest, size=size)
+            going.append((key, path, size))
+
+    freed = 0
+    for _key, path, size in going:
+        if _unlink(path):
+            freed += size
+    keys = [key for key, _path, _size in going]
 
     return {
         "box": int(box),
@@ -7009,6 +7020,7 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
         "bytes": freed,
         "keys": keys,
         "already_reclaimed": len(already),
+        "unreadable": unreadable,
     }
 
 

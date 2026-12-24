@@ -1657,16 +1657,20 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
   }
 
   if (receipt !== null) {
+    const kept = receipt.unreadable?.length ?? 0
     return (
       <div className="boxops-receipt">
         <Notice
-          tone="ok"
+          tone={kept > 0 ? 'warn' : 'ok'}
           title={`Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`}
           code={receipt.keys.join(', ')}
         >
           Records stay sold; each keeps its photograph's digest. No undo.
           {receipt.already_reclaimed > 0
             ? ` ${count(receipt.already_reclaimed, 'card', 'cards')} had been reclaimed before.`
+            : ''}
+          {kept > 0
+            ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
             : ''}
         </Notice>
       </div>

@@ -1045,6 +1045,8 @@ export type PhotoReclaimResult = {
   bytes: number
   keys: string[]
   already_reclaimed: number
+  /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
+  unreadable?: string[]
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,
