@@ -301,8 +301,12 @@ export class ServerError extends Error {
 export type Failure = {
   code: string
   message: string
-  /** Set when the failure is a write that got no answer: `message` is then its body, and this is its title (`failureParts`). */
+  /** Set when a screen says the failure in its own words (a write that got no answer, a refusal whose sentence names a
+   *  store key): `message` is then its body, and this is its title (`failureParts`). */
   title?: string
+  /** The server's own sentence where `title` and `message` are the screen's words: a Notice draws it behind
+   *  "What the server said". */
+  detail?: string
   /** Which of the kit's two shapes draws it (UX-041). `retry` may pass on a second press: the
    *  server was not reached, it failed inside, or it was busy. `refusal` is a "no" that the
    *  same press will get again. Optional, so a failure a screen builds by hand still types. */

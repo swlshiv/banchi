@@ -1,6 +1,6 @@
 /* app/src/OrdersMissing.tsx — the walked orders' cards that no box holds, each with its picture
  * (`docs/specs/order-walk-plan.md` §13). `Orders.tsx` picks where it stands. */
-import { Component, useEffect, useState, type RefObject } from 'react'
+import { Component, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { lineReason, walkableOf, type BuyerGroup } from './orderBuyers'
 import { missingReason } from './orderReasons'
 import { WalkGroupHead } from './OrdersWalkPane'
@@ -124,8 +124,16 @@ export function MissingCards({
   readonly className?: string
 }) {
   const [open, setOpen] = useState(true)
+  const section = useRef<HTMLElement>(null)
+  /* A group folded when a read failed had no card to measure then. It is measured as it opens, before the paint, so its
+     first card is never cut (`HoldWalkHeight`). */
+  useLayoutEffect(() => {
+    const column = section.current?.closest<HTMLElement>('.orders-walk')
+    if (open && column?.dataset.held === 'failed') floorFirstCard(column)
+  }, [open])
   return (
     <section
+      ref={section}
       className={['orders-missing', place === 'pane' ? 'bn-panel' : '', className ?? ''].filter(Boolean).join(' ')}
       aria-label="Missing cards"
       data-place={place}

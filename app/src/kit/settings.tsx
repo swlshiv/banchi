@@ -52,13 +52,13 @@ export function useSheetWrite(onChanged?: () => void): {
 
 /** The refusal panel: the server's sentence, then the greppable code beneath it. A write that got no answer (`failureParts`) draws its
  *  title and then its body. `children` follow the body: a press that answers the failure. */
-export function SettingsTrouble({ failure, compact, children }: { failure: Failure | null; compact?: boolean; children?: ReactNode }) {
+export function SettingsTrouble({ failure, compact, children, action }: { failure: Failure | null; compact?: boolean; children?: ReactNode; action?: ReactNode }) {
   if (failure === null) return null
   const said = failureParts(failure)
   /* `Notice` draws its body block for any truthy `children`, and an array is always truthy: an empty body would still take a box. */
   const hasBody = said.body !== null || (children !== undefined && children !== null && children !== false)
   return (
-    <Notice tone={failureTone(failure)} title={said.title} code={failure.code} compact={compact}>
+    <Notice tone={failureTone(failure)} title={said.title} code={failure.code} detail={failure.detail} compact={compact} action={action}>
       {hasBody ? (
         <>
           {said.body}

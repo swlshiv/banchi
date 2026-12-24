@@ -1,1 +1,0 @@
-- orders-plumbing-findings: A walk that does not hold the sale (leave Orders, come back, then `U` or the toast) reverses it through `app/src/Orders.tsx` `undoPullNow`, which passes `undoPull` no refresh list, so positions go off by one.
