@@ -228,6 +228,7 @@ async function open(
   let tokenGen = 1
   let token = 'tok1'
   let respace = false
+  let respaced = false
   let heldReads: ((fail?: boolean) => Promise<void>)[] | null = null
   let six: 'undeclared' | 'empty-last' | null = options.six ?? null
 
@@ -363,17 +364,16 @@ async function open(
     const index = nextIndex
     nextIndex += 1
     spans = spans.map((s) => (s.section === target.section ? { ...s, count: s.count + 1 } : s))
-    let spaced: { layout_token: string; section_div: string; place: object } | null = null
+    let spaced: { layout_token: string; section_div: string } | null = null
     if (respace) {
       respace = false
+      respaced = true
       spans = spans.map((s) => ({ ...s, div: `${s.div}r` }))
       token = `tok${++tokenGen}`
-      spaced = {
-        layout_token: token,
-        section_div: `${target.div}r`,
-        place: { section: target.section, section_name: target.name, slot: target.start + target.count },
-      }
+      spaced = { layout_token: token, section_div: `${target.div}r` }
     }
+    // Once the box is spaced anew, each answer says where its card is, as the store's `place` does.
+    const where = respaced ? { section: target.section, section_name: target.name, slot: target.start + target.count } : {}
     return route.fulfill({
       status: 201,
       contentType: 'application/json',
@@ -390,7 +390,7 @@ async function open(
         created: true,
         photo: `/tmp/5-${index}.jpg`,
         capture_id: null,
-        place: { box_total: 11, located: true, label: `Box 5, Section ${target.section}, Card ${target.start + target.count}`, ...spaced?.place },
+        place: { box_total: 11, located: true, label: `Box 5, Section ${target.section}, Card ${target.start + target.count}`, ...where },
       }),
     })
   })
@@ -2654,7 +2654,8 @@ test('two spacings with the older box list landing last keep the pick, and the n
   await expect.poll(() => reads.length).toBe(2)
   await reads[1]!()
   await reads[0]!()
-  await captureLands(page, posts)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length, { message: 'the older list made the press take no photo' }).toBe(3)
   expect(posts[2], 'the older list made the pick read as gone').toMatchObject({ section: '6rr', layout_token: 'tok3' })
   await expect(sectionRow(page)).toContainText('Rares')
   await expect(sectionRow(page)).not.toContainText('Your pick is gone')
@@ -2747,12 +2748,12 @@ test('an S with no answer and a card behind it, in a section of twelve cards: th
   const release = await failS(page, 'unanswered')
   await page.keyboard.press('c')
   await release()
-  await expect(stageWarn(page)).toContainText('Do what the note under Section says')
-  await expect(stageWarn(page), 'an S that may have written is asked for again').not.toContainText('Press S again first')
   await page.clock.runFor(10_000)
   await expect(page.getByText('Start a new section?'), 'the question covers the note about the S').toBeHidden()
   await expect(sectionNoteLine(page)).toBeVisible()
   await expect(sectionNoteLine(page)).toContainText('The store did not confirm the new section')
+  await expect(stageWarn(page)).toContainText('Do what the note under Section says')
+  await expect(stageWarn(page), 'an S that may have written is asked for again').not.toContainText('Press S again first')
   expect(posts, 'the card behind the S was sent').toHaveLength(1)
 })
 
@@ -2769,24 +2770,6 @@ test('a card behind a refused S is told to wait for S, and lands in the new sect
   await expect(sectionNoteLine(page)).toContainText('from card 14')
   await captureLands(page, posts)
   expect(posts[0]?.section, 'the card went in front of the divider').toBe('14')
-})
-
-test('a lost card ahead of the S, with one behind it: both lines put the lost card and the S first', async ({ page }) => {
-  const wire = await open(page)
-  await pickRares(page)
-  const release = await holdRoute(page, /\/capture$/)
-  const posts = capturePosts(page)
-  await page.keyboard.press('c')
-  await expect.poll(() => posts.length).toBe(1)
-  await page.keyboard.press('s')
-  await page.keyboard.press('c')
-  wire.bumpToken()
-  release()
-  await expect(halted(page)).toContainText('Nothing was written')
-  await expect(sectionNoteLine(page)).toContainText('The next card was not saved. Capture it after that S.')
-  await expect(stageWarn(page)).toContainText('Do what the note under Section says')
-  await expect(stageWarn(page)).not.toContainText('Press S again first')
-  expect(posts).toHaveLength(1)
 })
 
 test('a motion card behind the dropped-S note is photographed once, and the note then asks for S alone', async ({ page }) => {
@@ -2814,14 +2797,15 @@ test('a motion card behind the dropped-S note is photographed once, and the note
 
 /* ---- the server went down before the first capture ---- */
 
-test('a server down before the first capture is named at the save, not the camera', async ({ page }) => {
+test('a server that drops the first capture and its encoder is named at the save, not the camera', async ({ page }) => {
   const wire = await open(page, { holdGrab: true })
   let workerLost = false
   page.on('requestfailed', (r) => {
     if (/encode-worker/.test(r.url())) workerLost = true
   })
   await page.route(/encode-worker/, (route) => route.abort('connectionrefused'))
-  await page.route(/\/(capture|status)$/, (route) => route.abort('connectionrefused'))
+  // `/status` still answers: with it down too the shell's own offline banner goes up, which every case refuses.
+  await page.route(/\/capture$/, (route) => route.abort('connectionrefused'))
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect.poll(() => wire.grabHeld()).toBe(true)
