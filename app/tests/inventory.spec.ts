@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, settleAnimations } from './shell'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -1923,6 +1923,28 @@ test('a row that loads already sold draws no bills and does not move focus', asy
   /* Nothing here took focus from wherever it was (the walk row just clicked), least of all an Undo. */
   await expect(page.locator('.card-locations-undo:focus, .card-locations-row :focus')).toHaveCount(0)
 })
+
+/* D313: the sale takes the copy's Wanted mark away, and the line that held the mark keeps its height. */
+for (const width of [1440, 820]) {
+  test(`selling a wanted copy at ${width} keeps its row's height`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const { store, sell } = sellableStore()
+    await open(page, BOXES, store, () => PRICING, SALE, { owed: OWES_BOTH })
+    const row = copyRow(page, CARD_1)
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+    await expect(row.locator('.card-locations-claim'), 'the copy to sell carries no Wanted mark').toHaveCount(1)
+    await settleAnimations(page)
+    const height = () => row.evaluate((el) => el.getBoundingClientRect().height)
+    const before = await height()
+
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    sell('2/1')
+    await expect(row.locator('.card-locations-claim'), 'the sold copy still carries the mark').toHaveCount(0)
+    await expect(page.locator('.inventory-receipt').getByRole('button', { name: 'Undo' })).toBeVisible()
+    await settleAnimations(page)
+    expect(await height(), 'the sold row changed height when its Wanted mark went').toBeCloseTo(before, 0)
+  })
+}
 
 test('one press marks a copy sold, with no panel in between', async ({ page }) => {
   const { store, sell } = sellableStore()
@@ -11535,6 +11557,21 @@ test('a failed copies search offers Try Again, and the press brings the copies',
   await again.click()
   await expect(page.locator('.card-locations-owner .card-locations-row')).toHaveCount(2)
   await expect(page.locator('.inventory-copies .bn-notice')).toHaveCount(0)
+})
+
+test('with the copies search and the orders read both failed, the orders Try Again can still be pressed', async ({ page }) => {
+  await failedCopies(page)
+  await page.route(/\/orders$/, (route) => route.fulfill(readFailed))
+  await page.reload()
+  const panel = page.locator('.inventory-copies')
+  const said = { hasText: 'Could not read your orders.' }
+  await expect(panel.locator('.bn-notice', { hasText: 'The search did not answer.' }), 'the copies search has not failed').toHaveCount(1)
+  await expect(panel.locator('.bn-notice', said), 'the failed orders read is not said once').toHaveCount(1)
+  await expect(panel.locator('[inert] .bn-notice', said), 'the orders Try Again stands inside the list that is off').toHaveCount(0)
+
+  const sent = page.waitForRequest(/\/orders$/)
+  await panel.locator('.bn-notice', said).locator('button', { hasText: 'Try Again' }).click()
+  await sent
 })
 
 test('a failed copies search does not also say the search left the card out', async ({ page }) => {

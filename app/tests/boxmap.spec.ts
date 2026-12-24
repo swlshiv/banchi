@@ -181,6 +181,38 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   await expect(said, 'an unanswered Undo claims that nothing was undone').not.toContainText('was not undone')
 })
 
+/* `do_undo_section_move` answers `move_undone` when the move is already back, which is what a second press meets after a
+   reply was lost. */
+for (const press of ['the button', 'the U key'] as const) {
+  test(`a second Undo by ${press}, after a lost reply, that finds the move already undone says so and drops the hand steps`, async ({ page }) => {
+    await openShelf(page)
+    let sends = 0
+    await page.route(/\/boxes\/sections\/undo$/, (route) =>
+      ++sends === 1
+        ? route.abort('connectionfailed')
+        : route.fulfill({ status: 409, json: { error: { code: 'move_undone', message: 'That move is already undone.' } } }),
+    )
+    await draftOneMove(page)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    const receipt = page.locator('.shelf-receipt')
+    const undo = page.getByRole('button', { name: /Undo/ })
+    await undo.click()
+    await expect(receipt.locator('.bn-notice-text'), 'the lost reply is not said').toContainText('The store did not confirm the undo.')
+    await expect(receipt.locator('.shelf-receipt-steps'), 'the hand steps are not drawn before the second press').toHaveCount(1)
+
+    const reread = page.waitForRequest(/\/boxes(\?.*)?$/)
+    if (press === 'the button') await undo.click()
+    else await page.keyboard.press('u')
+    await reread
+    await expect.poll(() => sends, { message: 'the second press sent nothing' }).toBe(2)
+
+    await expect(receipt.locator('.shelf-receipt-head'), 'the receipt does not say the move is already undone').toHaveText('Already undone. Nothing needs to move.')
+    await expect(receipt.locator('.shelf-receipt-steps'), 'the steps for moving real cards still stand').toHaveCount(0)
+    await expect(undo, 'Undo is still offered for a move that is already back').toHaveCount(0)
+    await expect(receipt.locator('.bn-notice'), 'a move that is already back is said to have failed').toHaveCount(0)
+  })
+}
+
 test('a refused Confirm answers inside the viewport, even when the map is taller than the screen', async ({ page }) => {
   const filler = Array.from({ length: 14 }, (_, i) => box(10 + i, `Filler ${i + 1}`, [section(1, null, 20)]))
   await setViewport(page, { width: 1440, height: 600 })
