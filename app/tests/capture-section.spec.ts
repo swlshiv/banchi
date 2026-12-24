@@ -952,7 +952,7 @@ test('S in the middle inserts right after the pick, and later sections renumber'
 
   await page.keyboard.press('s')
 
-  expect(wire.opens).toEqual([{ box: '5', after: '6' }])
+  await expect.poll(() => wire.opens).toEqual([{ box: '5', after: '6' }])
   await expect(page.locator('.capture-refused, .capture-note-ok').first()).toContainText('Section')
   await expect(page.locator('.capture-quiet').filter({ hasText: 'Section 3 is now 4' })).toBeVisible()
   // The note says the word once: the place already names the section.
@@ -964,7 +964,7 @@ test('S in the middle inserts right after the pick, and later sections renumber'
 test('S at the back is the ordinary S, and sends no `after`', async ({ page }) => {
   const wire = await open(page)
   await page.keyboard.press('s')
-  expect(wire.opens).toEqual([{ box: '5', after: undefined }])
+  await expect.poll(() => wire.opens).toEqual([{ box: '5', after: undefined }])
   // The ordinary case renumbers nothing.
   await expect(page.locator('.capture-refused, .capture-note-ok').first()).toContainText('Section')
   await expect(page.locator('.capture-quiet').filter({ hasText: /is now/ })).toHaveCount(0)
@@ -1350,7 +1350,7 @@ test('S then U then capture: the prior pick is restored, not the removed divider
   await expect(sectionRow(page)).toContainText('Rares')
 
   await page.keyboard.press('s')
-  expect(wire.opens).toEqual([{ box: '5', after: '6' }])
+  await expect.poll(() => wire.opens).toEqual([{ box: '5', after: '6' }])
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
 
   await page.keyboard.press('u')
@@ -1855,12 +1855,21 @@ test.describe('Capture asks about a new section after a pause', () => {
     await page.keyboard.press('[')
     await expect(sectionRow(page)).toContainText('Rares')
     const answered = startsSection(page)
+    await page.evaluate(() => {
+      const w = window as unknown as { __drawNow: () => void }
+      const real = MessagePort.prototype.postMessage
+      MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown) {
+        setTimeout(() => real.call(this, message), 300) // keep: React draws the answer late on purpose
+      }
+      w.__drawNow = () => (MessagePort.prototype.postMessage = real)
+    })
     await page.keyboard.press('s')
     await answered
     expect(wire.opens).toHaveLength(1)
-    // The answer on the wire is not yet on the screen, and a press between the two sends no capture.
-    await expect(page.locator('.capture-section-note')).toContainText('from card 11')
-    await captureMany(page, 11, 11)
+    // The answer is in and not yet drawn: a press now still goes into the new section.
+    await captureAs(page, 11)
+    await page.evaluate(() => (window as unknown as { __drawNow: () => void }).__drawNow())
+    await captureMany(page, 12, 10)
     await page.clock.runFor(10_000)
     await expect(askFor(page, 11), 'the new section 3 holds 11 cards, and Not Now was for the old one').toBeVisible()
   })
@@ -2551,6 +2560,25 @@ test('a refusal that lands after a box change leaves that box\'s pick, counts th
   await expect(sectionRow(page)).toContainText('Section 1 of 2')
   await afterPaint(page)
   expect(posts).toHaveLength(1)
+})
+
+test('Keep, pressed with another box on screen, holds for the stopped box when he is back on it', async ({ page }) => {
+  const wire = await open(page, { six: 'empty-last' })
+  await pickRares(page)
+  const release = await holdRoute(page, /\/capture$/)
+  wire.bumpToken()
+  const posts = capturePosts(page) as Posted[]
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  await pickBox(page, 6)
+  release()
+  await expect(halted(page)).toContainText(/of Sub-box test/)
+  await page.getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await pickBox(page, 5)
+  await expect(sectionRow(page), 'Keep did nothing for the box the stop named').toContainText('Rares')
+  await captureLands(page, posts)
+  expect(posts[1], 'the card went into the last section').toMatchObject({ section: '6', layout_token: 'tok2' })
 })
 
 test('the section stop is up, and says it is checking, before the box has been read again', async ({ page }) => {

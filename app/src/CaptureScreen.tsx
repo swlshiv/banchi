@@ -2445,7 +2445,7 @@ export function CaptureScreen() {
   /** A pick that went away under a live screen takes no photo: the pick falls back to the last section and
    *  the Section row says so (D300, a gone pick keeps its note). True when this press or fire found one. */
   const dropGonePick = useCallback((): boolean => {
-    if (box === null || selectedDiv === null || pickAhead() !== null) return false
+    if (box === null || selectedDiv === null) return false
     const key = sectionPickKey(box, boxBid)
     const stored = storedSectionPicks()[key]
     if (stored !== undefined && pickVerdict(stored, sectionsDetail, layoutToken) === 'fresh') return false
@@ -4853,7 +4853,7 @@ export function CaptureScreen() {
       const token = boxRecords.find((record) => record.box === halt.box)?.layout_token ?? null
       if (aheadRef.current?.box === halt.box) aheadRef.current = null
       if (div === null) forgetSectionPick(key)
-      else rememberSectionPick(key, { div, at: Date.now(), token })
+      else forgetSectionPick(key)
     }
     // A card the stop takes again needs no second capture, so the S note stops asking for one.
     if (again) setSectionNote((note) => (note?.cardAhead === 'lost' ? { ...note, cardAhead: 'retaken' } : note))
