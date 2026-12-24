@@ -1645,12 +1645,12 @@ def _run(args, say) -> int:
     left_places: set = set()
     second_files: set = set()
     # A sent picture's answer may be paid for, so it is never taken for a second file of another card.
-    sent_before = (prior.get("sent_cards") or {}) if resumed else {}
+    already_sent = (prior.get("sent_cards") or {}) if resumed else {}
     for item in items:
         moved, owner = _displaced(snapshot.inventory, item)
         if not moved:
             continue
-        if owner is not None and item.key not in sent_before and _second_file(snapshot.inventory, item):
+        if owner is not None and item.key not in already_sent and _second_file(snapshot.inventory, item):
             second_files.add(id(item))
             _same_picture(item, f"the card at {owner.key}", say)
             continue
