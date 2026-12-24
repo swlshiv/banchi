@@ -156,8 +156,12 @@ def candidates(
     hint: str,
     names: Sequence[str],
     aliases: Optional[Dict[str, str]] = None,
+    prefix: bool = True,
 ) -> Tuple[str, ...]:
     """Every set in `names` this hint could mean, by the first rule that answers at all.
+
+    `prefix=False` leaves the prefix rule out, for a caller that asks whether a hint still names
+    a set a card is already on: a shorter set's name is a prefix of its sequel's.
 
     RULE ZERO is the game's alias table (D22, hand-authored), which rewrites a hint to another
     HINT rather than to a set, so the shape rules below still do the matching. It survives
@@ -184,7 +188,7 @@ def candidates(
     for rule in (
         lambda name, _folded: fold(name) == needle,
         lambda name, folded: needle in folded,
-        lambda name, folded: any(_prefix_ok(needle, one) for one in folded),
+        lambda name, folded: prefix and any(_prefix_ok(needle, one) for one in folded),
         lambda name, _folded: _abbreviates(needle, name),
     ):
         found = tuple(dict.fromkeys(name for name, folded in rows if rule(name, folded)))

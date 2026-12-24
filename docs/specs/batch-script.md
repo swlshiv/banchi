@@ -180,10 +180,13 @@ emptied stays empty. A card whose game was changed to another one after its read
 to the review queue as `game_changed`.
 
 A correction of one of those claims or of the game that disagrees with the SKU's own game, set, rarity or
-finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). The card waits in Review
+finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). A set hint agrees only
+where it names the SKU's set among every set the store knows, and never by a bare prefix of that set's name
+(`pipeline/identity_binding.py` `claims_disagree`). The card waits in Review
 as `claim_changed`. A join or a send of its run matches the new claim. A match gives the card that listing and
 closes the question, and a person's answer closes it too. Where no listing matches, a send of that run alone
-is refused and names the card until a join queues the card's own question. A send of several runs is not
+is refused until a join queues the card's own question. The refusal names the card and the run, and the Send
+screen offers Join Again there (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not
 refused for it: it leaves the card out, and the card stays in Review. A SKU a person chose stays. The SKU of a
 copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
 corrected records the game each card was sent as, so the card goes to Review. A run with no card record takes

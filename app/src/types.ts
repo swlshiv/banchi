@@ -2663,6 +2663,10 @@ export type RosterRun = RunSummary & {
   unsent?: number
 }
 
+/** A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR RUN WAS JOINED: the run, the first places by
+ *  name, and how many more. Rides a `join_first` refusal's `data.join`. */
+export type JoinOwed = { run: string; places: string[]; more: number; created_at: string | null }
+
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
  *  under the cut-off a listed-only send held back, and cards TCGplayer already held every copy
  *  of, with their names. Rides a `needs_price` or `under_cut_off` refusal's `data.empty`. */

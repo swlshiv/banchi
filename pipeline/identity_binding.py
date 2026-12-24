@@ -116,9 +116,13 @@ def game_mismatch(game: str, row: SkuRow) -> Optional[str]:
     return f"a {row.product_line!r} SKU, and this card's game claims {expected!r}"
 
 
-def claims_disagree(card: Card, row: SkuRow, changed) -> bool:
+def claims_disagree(card: Card, row: SkuRow, changed, set_names: Sequence[str] = ()) -> bool:
     """Whether a claim named in `changed`, as `card` makes it now, disagrees with the SKU's own game,
-    set, rarity or finish. A claim that was emptied disagrees with nothing."""
+    set, rarity or finish. A claim that was emptied disagrees with nothing.
+
+    A set hint is read against `set_names`, every set the store knows for the game, so a hint that
+    names another of them does not pass for the SKU's set. A bare prefix of the SKU's set never
+    passes, whether or not the store knows the set it names."""
     game = card.game or games_module.DEFAULT_GAME
     entry = games_module.get(game)
     if "game" in changed:
@@ -133,9 +137,9 @@ def claims_disagree(card: Card, row: SkuRow, changed) -> bool:
         )
         if game != owner:
             return True
-    if "set_hint" in changed and card.set_hint and setnames.resolve(
-        card.set_hint, [row.set_name], entry.get("set_aliases")
-    ) is None:
+    if "set_hint" in changed and card.set_hint and row.set_name not in setnames.candidates(
+        card.set_hint, [row.set_name, *set_names], entry.get("set_aliases"), prefix=False
+    ):
         return True
     if "rarity_claim" in changed and card.rarity_claim and not variant.rarity_filter(
         [{tcgcsv.RARITY_COLUMN: row.rarity}], card.rarity_claim

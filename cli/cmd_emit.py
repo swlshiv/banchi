@@ -258,14 +258,14 @@ def _unheld_positions(resolved, snapshot) -> List[str]:
     return sorted(unheld)
 
 
-def _refused(say, sentence: str) -> None:
+def _refused(say, sentence: str, **owed) -> None:
     """The one way a refusal reaches the Send screen: a plain line, then a JSON line
     `server/send_routes._empty_send_refusal` reads, so the owner sees THIS sentence and not
-    the console's last line."""
+    the console's last line. `owed` is what the screen needs to offer the press that ends it."""
     import json
 
     say(f"REFUSING to write: {sentence} Nothing was written.")
-    say(json.dumps({"send_refused": {"sentence": sentence}}))
+    say(json.dumps({"send_refused": {"sentence": sentence, **owed}}))
 
 
 def _refuse_unheld(run_name, unheld, say) -> None:
@@ -288,14 +288,21 @@ def _recorded(snapshot, position: str) -> bool:
     return entry is not None and (entry.cleared_by_human or entry.reason != routing.CLAIM_CHANGED)
 
 
-def _refuse_unjoined(run_name, missing, inventory, say) -> None:
+def _refuse_unjoined(run_dir, missing, inventory, say) -> None:
     """A game or a claim that changed since the last join: name each card, the run and the press."""
-    places = "; ".join(join.said_place(inventory, *key.split("/")) for key in missing[:5])
+    named = [join.said_place(inventory, *key.split("/")) for key in missing[:5]]
+    places = "; ".join(named)
     more = f"; and {len(missing) - 5} more" if len(missing) > 5 else ""
     _refused(
         say,
-        f"Run {run_name} has to be joined again for {places}{more}, so nothing was sent. "
+        f"Run {run_dir.name} has to be joined again for {places}{more}, so nothing was sent. "
         f"Press Join again on that run, then send.",
+        join={
+            "run": run_dir.name,
+            "places": named,
+            "more": len(missing) - len(named),
+            "created_at": run_dir.manifest.get("created_at"),
+        },
     )
 
 
@@ -1685,7 +1692,7 @@ def run(args, say) -> int:
         if not _recorded(snapshot, position)
     )
     if missing:
-        _refuse_unjoined(run_dir.name, missing, snapshot.inventory, say)
+        _refuse_unjoined(run_dir, missing, snapshot.inventory, say)
         _warn_stale(run_dir, say)
         return 1
 

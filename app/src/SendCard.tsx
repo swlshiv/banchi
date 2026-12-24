@@ -31,11 +31,11 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react
 import type { ReactNode } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry } from './kit'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
-import { atClockTime, clockTime, dayMonth } from './dates'
+import { atClockTime, clockTime, dayMonth, relativeDate } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
+import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
 import type { Failure } from './server'
-import type { EmptySend, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim } from './types'
+import type { EmptySend, JoinOwed, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
 import { current as liveState, readIfUnanswered, refresh as refreshLive, useLiveCheck } from './liveCheck'
@@ -126,6 +126,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
       return 'Not yet. Banchi checks TCGplayer first.'
     case 'write_refused':
       return 'The file could not be written, so nothing was sent.'
+    case 'join_first':
+      return 'Nothing was sent. A batch has to be joined again first.'
     case PRICES_LOST_CODE:
       return PRICES_LOST_LINE
     case 'runs_required':
@@ -162,6 +164,52 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
             'The store did not confirm this send. Press Refresh to see what is live before you send again.'
           : 'This send did not go through. Check what is live before you send again.'
   }
+}
+
+/** A send stopped because cards changed after their batch was joined. It names them and the batch, and offers the
+ *  join, which is free and safe to press twice. A join the server turns down is finished on the batch itself. */
+function JoinFirst({ join, code, detail, busy }: { readonly join: JoinOwed; readonly code: string; readonly detail: string; readonly busy: boolean }) {
+  const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
+  const press = async () => {
+    setState('joining')
+    try {
+      const result = await afterWrite(() => runStep(join.run, 'join'))
+      setState(result.ok ? 'joined' : 'refused')
+    } catch (err) {
+      setState(gotNoAnswer(err) ? 'unanswered' : 'refused')
+    }
+  }
+  const cards = `${join.places.join('; ')}${join.more > 0 ? `; and ${join.more} more` : ''}`
+  const batch = join.created_at === null ? 'the batch' : `the batch from ${relativeDate(join.created_at)}`
+  const title =
+    state === 'joined'
+      ? `Joined ${batch} again for ${cards}. Press Send.`
+      : state === 'refused'
+        ? `Nothing was sent, and Banchi could not join ${batch} for ${cards}. Open it to see why.`
+        : state === 'unanswered'
+          ? `Banchi got no answer to the join of ${batch}. Press Join Again for ${cards}.`
+          : `Nothing was sent. Join ${batch} again for ${cards}.`
+  return (
+    <Notice
+      tone={state === 'joined' ? 'ok' : 'warn'}
+      compact
+      className="send-failure"
+      code={code}
+      detail={detail}
+      title={title}
+      action={
+        state === 'joined' ? undefined : state === 'refused' ? (
+          <a className="bn-btn bn-btn-sm" href={`#/runs?run=${encodeURIComponent(join.run)}`}>
+            Open the Batch
+          </a>
+        ) : (
+          <Button size="sm" icon="refresh" busy={state === 'joining'} disabled={busy || state === 'joining'} onClick={() => void press()}>
+            Join Again
+          </Button>
+        )
+      }
+    />
+  )
 }
 
 /* ---------------------------------------------------------------- the take-offs still owed
@@ -1294,6 +1342,7 @@ export function SendCard({
     press(intent)
   }
   const offered = confirmable(failure)
+  const joinOwed = failure?.code === 'join_first' ? (failure.data as { join?: JoinOwed } | undefined)?.join : undefined
   /* The failure's own Try again repeats the press that failed: only a send is held. */
   const retryHeld = unread && intent === 'send'
   /* ONLY THE PRICES THE PRESS LEFT OUT, each at the live price the owner is shown, and no more: the
@@ -1573,6 +1622,8 @@ export function SendCard({
             </Button>
           }
         />
+      ) : joinOwed !== undefined ? (
+        <JoinFirst join={joinOwed} code={failure.code} detail={failure.message} busy={busy} />
       ) : RETRYABLE.has(failure.code) ? (
         <Retry
           compact

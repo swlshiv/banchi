@@ -4070,8 +4070,12 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
     if not claimed:
         return
     row = snapshot.skus.entries.get(card.sku)
-    if row is not None and not claims_disagree(card, row, claimed):
-        return
+    if row is not None:
+        # THE GAME'S SETS: those the SKU table has read, and those its saved exports name.
+        table = snapshot.skus.entries.select(("set_name",), product_line=row.product_line)
+        known = {name for _sku, (name,) in table} | set(setnames.known_sets(card.game or games.DEFAULT_GAME))
+        if not claims_disagree(card, row, claimed, sorted(known)):
+            return
     listing = snapshot.inventory.listings.get(card.sku)
     out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
     others = [
