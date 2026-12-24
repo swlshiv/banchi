@@ -2789,6 +2789,7 @@ def _run(args, say) -> int:
         lost: Dict[str, Optional[dict]] = dict(gone)
         keep: set = set()
         held_unsure: Dict[str, Item] = {}  # no reply and no answer, by the place each was sent as
+        paid_read_out = 0  # cards the free reader passed on that have no paid answer yet
         for item in items:
             if item.stage == STAGE_OTHER:
                 continue
@@ -2807,6 +2808,7 @@ def _run(args, say) -> int:
                 keep.add(item.key)
                 # A card with no answer yet, out or not confirmed, is not a failed read.
                 if item.identification is None:
+                    paid_read_out += _second_look_record(item) is not None
                     continue
             elif sent_as in ran and item.identification is not None:
                 read_places.add(sent_as)
@@ -2987,7 +2989,7 @@ def _run(args, say) -> int:
     if left_open:
         out_left = sum(1 for i in [*still_out, *waiting_on] if i.key in keep)
         _set_open_counts(run_dir, len(read_places), out_left, len(unsent_left))
-        run_dir.set(read_open=True)
+        run_dir.set(read_open=True, paid_read_out=paid_read_out)  # the join's receipt does not call these settled
     else:
         _set_open_counts(run_dir)
         run_dir.set(collected=True)

@@ -488,6 +488,10 @@ def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = Non
     still = {} if ended else {
         k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k in runs.OPEN_COUNTS
     }
+    # A second-look card with no answer is in no queue, so the receipt needs it named to not call it settled.
+    out = 0 if ended else int(run_dir.manifest.get("paid_read_out") or 0)
+    if out:
+        still["paid_read_out"] = out
     return run_dir.set_if(
         unread,
         **({"read_open": False} if ended and run_dir.manifest.get("read_open") else {}),

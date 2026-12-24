@@ -243,11 +243,17 @@ OPEN_COUNTS = ("cards_read", "cards_out", "cards_unsent")  # the counts of a run
 
 def in_flight(manifest: Dict[str, Any]) -> List[str]:
     """The places of a create whose end the record does not hold, so the send may have gone. Empty once
-    the run noted how it ended. A record that noted no places names every place its send may have held."""
+    the run noted how it ended.
+
+    A record with no `in_flight` key noted no create of its own, and its `sending` covers the wait for
+    the answers too. A batch id taken for it shows that the create ended and that a resume can collect
+    it. With no batch id, it names every place its send may have held."""
     if not manifest.get("sending"):
         return []
     places = manifest.get("in_flight")
     if places is None:
+        if len(manifest.get("batch_ids") or []) > int(manifest.get("batches_before") or 0):
+            return []
         places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
     return sorted(places)
 

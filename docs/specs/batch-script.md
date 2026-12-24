@@ -171,12 +171,14 @@ Every first answer is saved before a retry is sent, and that save lets go of eac
 hold. A retry batch that was taken and has not answered leaves the run open and holds only its cards. What
 is saved is matched while the run is open (`read_open` in the manifest), the run still reads as unfinished,
 and the match is made again once the read ends. The run records its open counts at that save and at each
-create, so a run stopped in a wait says what is read, out and not sent.
+create, so a run stopped in a wait says what is read, out and not sent. A match of an open read names the
+second-look cards with no answer (`paid_read_out`), so the receipt does not count them as settled.
 
 A create that got no reply (a timeout, a dropped connection, a 5xx, a reply that will not read) keeps the
 claim and says the send is not confirmed. So does a process stopped inside a create: the manifest names the
 places in it (`in_flight`), and no resume sends them unasked. That holds for a second send into a
-collected run too, which is out again. Only a definite refusal releases the claim: a
+collected run too, which is out again. A record with no `in_flight` key is not read so where it holds a batch
+id for its send, which a resume collects. Only a definite refusal releases the claim: a
 4xx, a missing key, or a connection that was refused or never opened. After a later part is refused, the
 report says to resume first, because a release before that buys the earlier part again.
 
