@@ -234,5 +234,5 @@ def fill(skus: Skus, events: List[dict]) -> Report:
             report.files_skipped.append(str(path))
             continue
         report.files_read += 1
-        apply_rows(export.rows, at=stamp, source=path.name, skus=skus, events=events, report=report)
+        apply_rows([r for r in export.rows if tcgcsv.sku_cell(r) not in skus.entries], at=stamp, source=path.name, skus=skus, events=events, report=report)
     return report
