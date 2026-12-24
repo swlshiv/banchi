@@ -310,7 +310,8 @@ def check_ticks_empty_press_and_drop_cap(checks: Checks) -> None:
 
 def check_worklist_holds_a_tick_by_drift_and_kind(checks: Checks) -> None:
     """On a reload, a tick 4c off the suggestion holds, a tick 20c off does not, an untick holds, and a Live
-    row holds no tick. This runs on both branches of the worklist: with no run on disk, and with one."""
+    row holds no tick. A tick also lapses when the asking price it was pressed against has moved past the drift,
+    and an untick still holds there. This runs on both branches of the worklist: with no run on disk, and with one."""
     for with_run in (False, True):
         where = "with a run on disk" if with_run else "with no run on disk"
         checks.note("")
@@ -336,6 +337,36 @@ def check_worklist_holds_a_tick_by_drift_and_kind(checks: Checks) -> None:
                              f"control ({where}): Articuno's row is a Live row")
                 checks.equal(_ticked(port, ARTICUNO_SKU), None,
                              f"a Live row holds no tick, even on the price the press named ({where})")
+
+                # THE ASKING PRICE HE TICKED AGAINST. The reverse's suggestion stays 2.06 in Needs you while he raises
+                # its price by hand on TCGplayer, so the tick would now cut a price he has never seen it against.
+                press = {"price": "2.06", "asking": "3.00", "group": NEEDS_YOU}
+                _press(port, {DUNSPARCE_REVERSE_SKU: {**press, "on": True}})
+                _reverse_asks("20260202-000000", "3.02")
+                checks.equal(_ticked(port, DUNSPARCE_REVERSE_SKU), True,
+                             f"a tick holds while the asking price has moved 2c ({where})")
+                _reverse_asks("20260203-000000", "6.00")
+                checks.equal((_wire_row(port, DUNSPARCE_REVERSE_SKU).get("group"), _wire_price(port, DUNSPARCE_REVERSE_SKU)),
+                             (NEEDS_YOU, "2.06"), f"control ({where}): the group and the suggestion are as they were")
+                checks.equal(_ticked(port, DUNSPARCE_REVERSE_SKU), None,
+                             f"a tick pressed against 3.00 does not hold over an asking price of 6.00 ({where})")
+                _reverse_asks("20260204-000000", "3.00")
+                _press(port, {DUNSPARCE_REVERSE_SKU: {**press, "on": False}})
+                _reverse_asks("20260205-000000", "6.00")
+                checks.equal(_ticked(port, DUNSPARCE_REVERSE_SKU), False,
+                             f"an untick keeps holding when the asking price moves ({where})")
+
+
+def _reverse_asks(stamp: str, asking: str) -> None:
+    """A newer live export in which only the reverse's asking price differs from `_world`'s. The stamp is new, since
+    the worklist caches its read by file name."""
+    _write_live(
+        stamp,
+        _live_export_priced(
+            {DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 1, ARTICUNO_SKU: 1},
+            {DUNSPARCE_SKU: "2.50", DUNSPARCE_REVERSE_SKU: asking, ARTICUNO_SKU: "25.00"},
+        ),
+    )
 
 
 def check_reload_reads_each_group_its_tick(checks: Checks) -> None:
@@ -517,6 +548,20 @@ def check_send_ticked_flag_needs_a_kept_tick(checks: Checks) -> None:
             outcome = _outcome(lambda: send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row(ticked=True)]}))
             checks.equal(outcome[0], "answered",
                          "with the server's tick kept, the ticked past-cap row is answered, not refused")
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+        _seed_sync()
+        with _case(checks, "send: ticked true, the asking price raised since the tick"):
+            _past_cap_world(checks, portal)
+            _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: "3.00", ARTICUNO_SKU: "22.03"})
+            status, _ = _press(port, {DUNSPARCE_SKU: {"price": "2.06", "asking": "3.00", "on": True, "group": NEEDS_YOU}})
+            checks.equal(status, 200, "precondition: the tick is pressed against an asking price of 3.00: 200")
+            # He raises the price by hand on TCGplayer, and the screen reads it, so the press names 6.00 as `was`.
+            portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "6.00"})
+            outcome = _outcome(lambda: send_routes.do_send(
+                {"runs": [], "confirm": True, "prices": [_past_cap_row(was="6.00", ticked=True)]}))
+            checks.equal(outcome, ("refused", "suggestion_past_cap"),
+                         "a tick pressed against 3.00 does not send 2.06 over a price he raised to 6.00")
+            checks.equal(portal["rows"], [], "and no price goes to TCGplayer")
 
 
 def check_send_drops_a_tick_whose_suggestion_is_gone(checks: Checks) -> None:

@@ -61,6 +61,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
+from unittest import mock
 
 from harness.tests import Checks
 from harness.tests.home import isolated_home, run_folder
@@ -497,6 +498,24 @@ def check_send_suggestion_beside_typed_price(checks: Checks) -> None:
                     [("2.06", "2.50", "suggested")],
                     "the suggestion posts as \"suggested\"",
                 )
+
+    # A SEND USES ONLY A PRICE THE SCREEN SHOWED. The screen read the prices, then another device saved one.
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: the prices moved since the screen read them"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            read = pipeline_routes._corpus_revision()
+            _typed(ARTICUNO_SKU, "1.23")
+            body = {"runs": [run_dir.name], "confirm": True, "prices": [{"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]}
+            before = _postings(ARTICUNO_SKU)
+            with mock.patch.object(pipeline_routes, "refresh_before_send", wraps=pipeline_routes.refresh_before_send) as refresh:
+                outcome = _outcome(lambda: send_routes.do_send({**body, "revision": read}))
+                checks.equal(outcome, ("refused", "corpus_moved"), "a send on prices saved elsewhere since the read is refused corpus_moved")
+                checks.equal(refresh.call_count, 0, "and it is refused before the prices are refreshed, which can write the file itself")
+            checks.equal((_rows(portal), _postings(ARTICUNO_SKU)), ({}, before), "nothing goes to TCGplayer and nothing is recorded")
+            outcome = _outcome(lambda: send_routes.do_send({**body, "revision": pipeline_routes._corpus_revision()}))
+            checks.equal(outcome[0], "answered", "control: the same press on the revision the file has now is answered")
 
 
 def _past_cap_world(checks: Checks, portal) -> None:
