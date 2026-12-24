@@ -267,6 +267,8 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
      * still lands above whatever was already open, without the count ever growing unbounded
      * across a long session. */
     restack(at)
+    const stackEl = document.querySelector('.bn-toasts')
+    stackEl?.parentElement?.append(stackEl)
     return () => {
       const at = stack.lastIndexOf(root)
       if (at >= 0) stack.splice(at, 1)
