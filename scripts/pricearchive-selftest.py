@@ -833,7 +833,7 @@ def main() -> int:
                     sku=sku, product_id=1, range="month", width_days=1, start=day,
                     market="129.63", quantity=1, transactions=1, low="129.63", high="129.63", at=1,
                 )
-                for sku in ("later-reading", "older-reading")
+                for sku in ("later-reading", "older-reading", "same-day-reading")
             })
             snapshot.archive.upsert({
                 _key("quarter-only", "quarter", day): Bucket(
@@ -843,6 +843,7 @@ def main() -> int:
             })
             for sku, when in (
                 ("later-reading", "2026-12-22"), ("older-reading", "2026-12-01"), ("quarter-only", "2026-12-01"),
+                ("same-day-reading", day),  # an hour after the bucket's midnight stamp
             ):
                 snapshot.readings.entries[sku] = Reading(
                     market="149.71", at=pipeline_routes._bucket_at(when) + 3600, source="t", kind="run",
@@ -859,6 +860,9 @@ def main() -> int:
         quarter = priced.get("quarter-only") or {}
         ok(quarter.get("market") == "129.63" and quarter.get("at") == pipeline_routes._bucket_at(day),
            "a SKU with only a quarter bucket, newer than the reading, answers the archive", quarter)
+        same = pipeline_routes.do_pipeline_price_now(["same-day-reading"])["prices"].get("same-day-reading") or {}
+        ok(same.get("market") == "129.63" and same.get("source") == "archive",
+           "on the archive's own UTC day, a reading does not replace the archive's figure", same)
         said = {sku: pipeline_routes.do_price_facts(sku).get("market_now") for sku in skus}
         ok(said == {"later-reading": "149.71", "older-reading": "129.63", "quarter-only": "129.63"},
            "price-facts market_now is the figure price-now answers", said)

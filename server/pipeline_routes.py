@@ -4340,7 +4340,7 @@ def _market_now(reading: Optional[_Reading], buckets: Sequence) -> Optional[dict
     if priced:
         latest = max(priced, key=lambda b: newest_key(b.start, b.width_days))
         at = _bucket_at(latest.start)
-        if reading is None or not reading.market or reading.at < at + 86400:
+        if reading is None or not reading.market or reading.at < at:
             return {"market": latest.market, "at": at, "source": "archive"}
     if reading is None:
         return None
