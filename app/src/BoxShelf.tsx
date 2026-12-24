@@ -263,11 +263,16 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [picked, setPicked] = useState<{ from: number; to: number } | null>(null)
   const [dest, setDest] = useState<Dest | null>(null)
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<Failure | null>(null)
+  /* `unconfirmed` marks a Confirm that got no answer: it may have saved. */
+  const [failure, setFailure] = useState<(Failure & { readonly unconfirmed?: boolean }) | null>(null)
   /* Undo's own refusal, shown by the Undo it answers (inside the receipt), not up in the toolbar. */
   const [undoFailure, setUndoFailure] = useState<Failure | null>(null)
   const [receipt, setReceipt] = useState<SectionMoveBatchResult | null>(null)
   const [undone, setUndone] = useState(false)
+  /* Each box the last Confirm took cards from, with its digest from before it. `unansweredUndo` is
+     up while an Undo got no answer: a read that shows those digests again shows it was undone. */
+  const movedFrom = useRef<readonly (readonly [number, string])[]>([])
+  const unansweredUndo = useRef(false)
   const [over, setOver] = useState<GapId | null>(null)
   const [cardsReload, setCardsReload] = useState(0)
   const [dragging, setDragging] = useState<Dragging | null>(null)
@@ -276,10 +281,16 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
 
   const load = useCallback(
     () =>
-      getBoxes()
+      getBoxes(undefined, { withDigest: unansweredUndo.current })
         .then((summary) => {
           setRecords(summary.boxes)
           setReadFailure(null)
+          const asBefore = ([box, digest]: readonly [number, string]) =>
+            summary.boxes.find((r) => r.box === box)?.content_digest === digest
+          if (unansweredUndo.current && movedFrom.current.every(asBefore)) {
+            unansweredUndo.current = false
+            setUndone(true)
+          }
         })
         .catch((err: unknown) => setReadFailure(describeFailure(err))),
     [],
@@ -370,7 +381,10 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     setBusy(true)
     setFailure(null)
     try {
-      setReceipt(await moveSectionsBatch({ digests, moves }))
+      const saved = await moveSectionsBatch({ digests, moves })
+      movedFrom.current = moves.map((move) => [move.box, digests[String(move.box)] ?? ''] as const)
+      unansweredUndo.current = false
+      setReceipt(saved)
       setUndoFailure(null)
       setUndone(false)
       setMode('view')
@@ -379,7 +393,15 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       setDirtied(new Set())
       putDown()
     } catch (err) {
-      setFailure(describeFailure(err))
+      const failed = describeFailure(err)
+      if (failureGotNoAnswer(failed)) {
+        /* The draft goes with it: a second Confirm over a saved one would be refused as stale,
+           and would say that nothing in the draft was applied. */
+        cancelEdit()
+        setFailure({ ...failed, unconfirmed: true })
+      } else {
+        setFailure(failed)
+      }
     } finally {
       setBusy(false)
       load()
@@ -396,6 +418,13 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       setUndone(true)
     } catch (err) {
       failure = describeFailure(err)
+      /* "Already undone" says the cards are back, so the receipt says so and no refusal is drawn. */
+      if (failure.code === 'move_undone') {
+        setUndone(true)
+        failure = null
+      } else {
+        unansweredUndo.current = failureGotNoAnswer(failure)
+      }
     }
     /* A refusal is drawn after the re-read, because its title may say the map is current. A read
        that fails replaces the page's body until Try Again reads it. */
@@ -621,7 +650,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             Layout
           </Button>
         )}
-        {failure === null ? null : <Answer><FailureNotice failure={failure} title={failureTitle(failure.code)} compact /></Answer>}
+        {failure === null ? null : <Answer><FailureNotice failure={failure} title={failure.unconfirmed ? unconfirmedLayoutTitle() : failureTitle(failure.code)} compact /></Answer>}
       </div>
 
       {records !== null && working.length > 0 ? (
@@ -726,6 +755,17 @@ function failureTitle(code: string): string {
   return code === 'draft_stale' || code === 'section_gone'
     ? "A box's cards changed since Edit layout was pressed, so nothing in the draft was applied. The map shows it as it is now."
     : 'That layout did not save.'
+}
+
+/** A Confirm with no answer. The map has been read again, and a saved layout's steps for the
+ *  hands never arrived, so this says what to do either way. */
+function unconfirmedLayoutTitle(): string {
+  return unconfirmedLine(
+    unconfirmedWrite(
+      'layout',
+      'The map shows what the store holds now. If your changes are on it, move those cards by hand to match. If not, press Layout and make them again.',
+    ),
+  )
 }
 
 /** The same for a refused Undo, which saves nothing and names its own act. A press with no answer

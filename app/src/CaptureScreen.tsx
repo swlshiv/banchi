@@ -676,6 +676,15 @@ function describe(err: unknown): Note {
   return { text: describeFailure(err).message, code: null }
 }
 
+/** The strip's note for a press with no answer, which may have gone through. `read` says whether
+ *  the strip was read again after it, and `press` is what to do where the strip still shows the card. */
+function unanswered(thing: string, read: boolean, press = ''): Note {
+  const body = read
+    ? ['The strip shows what the store holds now.', press].filter(Boolean).join(' ')
+    : 'Reload the page to see what the store holds now.'
+  return { text: unconfirmedLine(unconfirmedWrite(thing, body)), code: null }
+}
+
 /* THE ADDRESS FIRST, AND THE NONCE ONLY WHERE THE ADDRESS CANNOT ANSWER (D172).
  *
  * `cid` NAMES THE PHOTOGRAPH, which is exactly what this screen could never say before. It is
@@ -3741,6 +3750,20 @@ export function CaptureScreen() {
     if (ok && !letGo) setHalt((prev) => (prev?.where === 'server' ? null : prev))
   }, [settleCaptureId])
 
+  /** The sitting and the boxes read again after a press that may have changed the store, or null
+   *  where the read failed and the strip stays as it was drawn. */
+  const readStrip = useCallback(async (): Promise<BoxRecord[] | null> => {
+    try {
+      const [fresh, answer] = await Promise.all([getCaptureSitting(), getBoxes()])
+      drawSitting(undoable(fresh), answer.boxes, drawnShots.current.shots)
+      setHeadRead((asked) => asked + 1)
+      return answer.boxes
+    } catch {
+      // The strip stays as it was drawn until the next read.
+      return null
+    }
+  }, [drawSitting])
+
   const undoBack = useCallback(
     async (depth: number) => {
       if (refuseWhileSaving()) return
@@ -3803,6 +3826,11 @@ export function CaptureScreen() {
             did,
             want: plan.length,
           })
+        } else if (gotNoAnswer(failure)) {
+          // No count: the press that got no answer may have undone its card.
+          const read = (await readStrip()) !== null
+          const press = 'If a card you meant to undo is still in the strip, press U again.'
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('undo', read, press) })
         } else {
           /* Deliberately not a halt. Spec 5.5 stops the run when a card may have gone past
            * unrecorded; a refused undo changed nothing at all, and the refusal names the
@@ -3832,7 +3860,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [patchOnHand, patchSectionCount, refuseWhileSaving, stampSlot, undoStack],
+    [patchOnHand, patchSectionCount, readStrip, refuseWhileSaving, stampSlot, undoStack],
   )
   /* STABLE HANDLES FOR THE FILMSTRIP'S MEMOIZED TILES: the ref is re-pointed each render, the
    * callbacks never change identity, so a tile re-renders only when its own props move. */
@@ -3904,19 +3932,12 @@ export function CaptureScreen() {
       busyRef.current = true
       setBusy(true)
       setUndoNote(null)
-      try {
-        const record = await closeSection(target.box, target.div)
-        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
-        await refreshShotLabels()
-        setBoxRecords((prev) => {
-          const rest = prev.filter((entry) => entry.box !== record.box)
-          return [...rest, record].sort((left, right) => left.box - right.box)
-        })
-        // RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES (finding 3) — never leave
-        // `selectedDiv` naming the divider U just removed, which would halt the very next
-        // capture on a key that no longer exists. Guarded on the CURRENT box, not `target.box`
-        // alone: a box switch between S and U means this restore is not about the box on
-        // screen any more, and touching its pick would be finding 6's same cross-box mistake.
+      // RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES (finding 3) — never leave
+      // `selectedDiv` naming the divider U just removed, which would halt the very next
+      // capture on a key that no longer exists. Guarded on the CURRENT box, not `target.box`
+      // alone: a box switch between S and U means this restore is not about the box on
+      // screen any more, and touching its pick would be finding 6's same cross-box mistake.
+      const restorePick = (record: BoxRecord) => {
         if (box === target.box) {
           const spans = record.sections_detail ?? []
           const stillThere = target.priorDiv === null || spans.some((span) => span.div === target.priorDiv)
@@ -3926,20 +3947,44 @@ export function CaptureScreen() {
           if (restored === null) forgetSectionPick(sectionPickKey(target.box, boxBid))
           else rememberSectionPick(sectionPickKey(target.box, boxBid), { div: restored, at: Date.now(), token: record.layout_token ?? null })
         }
+      }
+      try {
+        const record = await closeSection(target.box, target.div)
+        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
+        await refreshShotLabels()
+        setBoxRecords((prev) => {
+          const rest = prev.filter((entry) => entry.box !== record.box)
+          return [...rest, record].sort((left, right) => left.box - right.box)
+        })
+        restorePick(record)
         pendingDividerRef.current = null
         setSectionNote(null)
         setUndoNote({ done: true, text: 'Undone', position: null, code: null, did: 1, want: 1 })
       } catch (err) {
-        // A REFUSED DIVIDER UNDO IS FINAL: the divider is built on, so `U` goes back to the
-        // captures, and the server's one sentence says why.
-        pendingDividerRef.current = null
-        setUndoNote({ done: false, position: null, did: 0, want: 1, ...describe(err) })
+        if (gotNoAnswer(err)) {
+          const boxes = await readStrip()
+          const record = boxes?.find((entry) => entry.box === target.box)
+          const stands = record?.sections_detail?.some((span) => span.div === target.div)
+          // THE DIVIDER STAYS PENDING WHILE IT MAY STAND, so `U` tries it again and takes no card.
+          if (record !== undefined && !stands) {
+            restorePick(record)
+            pendingDividerRef.current = null
+            setSectionNote(null)
+          }
+          const press = stands ? 'The divider is still there, so press U again.' : ''
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('undo', boxes !== null, press) })
+        } else {
+          // A REFUSED DIVIDER UNDO IS FINAL: the divider is built on, so `U` goes back to the
+          // captures, and the server's one sentence says why.
+          pendingDividerRef.current = null
+          setUndoNote({ done: false, position: null, did: 0, want: 1, ...describe(err) })
+        }
       } finally {
         busyRef.current = false
         setBusy(false)
       }
     },
-    [box, boxBid, refreshShotLabels, refuseWhileSaving, sectionPickKey],
+    [box, boxBid, readStrip, refreshShotLabels, refuseWhileSaving, sectionPickKey],
   )
 
   /** One card, which is what `U` and the trigger seam mean by undo. Kept as its own
@@ -3981,32 +4026,17 @@ export function CaptureScreen() {
       } catch (err) {
         failure = err
       }
-      let read = false
-      try {
-        const [fresh, answer] = await Promise.all([getCaptureSitting(), getBoxes()])
-        drawSitting(undoable(fresh), answer.boxes, drawnShots.current.shots)
-        setHeadRead((asked) => asked + 1)
-        read = true
-      } catch {
-        // The strip stays as it was drawn until the next read.
-      }
+      const read = (await readStrip()) !== null
       if (failure === null) {
         setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0 })
       } else {
-        const said = gotNoAnswer(failure)
-          ? {
-              text: unconfirmedLine(
-                unconfirmedWrite('undo', read ? 'The strip shows what the store holds now.' : 'Reload the page to see what the store holds now.'),
-              ),
-              code: null,
-            }
-          : describe(failure)
+        const said = gotNoAnswer(failure) ? unanswered('undo', read) : describe(failure)
         setUndoNote({ done: false, position: null, did: 0, want: 0, ...said })
       }
       busyRef.current = false
       setBusy(false)
     },
-    [drawSitting, refuseWhileSaving],
+    [readStrip, refuseWhileSaving],
   )
 
   /** Section 6's one card, at any row the strip shows — `removeCardInPlace`, D10 ruling 1's
@@ -4074,14 +4104,23 @@ export function CaptureScreen() {
         // refusal left open behind its own dialog would satisfy no reader at all. The
         // paragraph is the same one `undoBack`'s refusal already uses, so a blocked press
         // reads exactly the way a blocked walk does.
-        setUndoNote({
-          done: false,
-          position: positionText(target),
-          did: 0,
-          want: 1,
-          ...describe(err),
-          moveInTheWay: moveInTheWay(err),
-        })
+        /* A REMOVE IS NOT AN UNDO, so the note counts none (`did` equals `want`) and names the act. */
+        if (gotNoAnswer(err)) {
+          const read = (await readStrip()) !== null
+          const press = 'If the card is still in the strip, remove it again.'
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('removal', read, press) })
+        } else {
+          const refused = describe(err)
+          setUndoNote({
+            done: false,
+            position: positionText(target),
+            did: 0,
+            want: 0,
+            ...refused,
+            text: `Not removed. ${refused.text}`,
+            moveInTheWay: moveInTheWay(err),
+          })
+        }
       } finally {
         setRemoveConfirm(null)
         busyRef.current = false
@@ -4089,7 +4128,7 @@ export function CaptureScreen() {
         setRemoveBusy(false)
       }
     },
-    [patchOnHand, patchSectionCount, refuseWhileSaving],
+    [patchOnHand, patchSectionCount, readStrip, refuseWhileSaving],
   )
 
 

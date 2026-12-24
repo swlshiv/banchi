@@ -2094,10 +2094,10 @@ export async function getBoxes(
       params.set(key, value ?? '')
     }
   }
-  /* THE MAP'S EDIT-LAYOUT SNAPSHOT ONLY (D264, the strict review's finding, 2026-09-27): a
-   *  per-box `content_digest` over its cards, not only its dividers, so the batch Confirm's
-   *  freshness check can see a card arriving or leaving between the draft and the write.
-   *  Every other caller of this route omits it and pays nothing for it. */
+  /* THE MAP ONLY (D264): a per-box `content_digest` over its cards, not only its dividers. The
+   *  batch Confirm's freshness check sees by it a card that arrived or left between the draft
+   *  and the write, and the Map's read after an Undo with no answer sees by it that the boxes
+   *  stand as before. Every other caller of this route omits it and pays nothing for it. */
   if (opts?.withDigest) params.set('with_digest', '1')
   const query = params.toString()
   return (await request(`/boxes${query ? `?${query}` : ''}`, NO_CACHE)) as BoxSummary

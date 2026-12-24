@@ -275,12 +275,14 @@ T7's `check_undo_until_built_on` proves each one.
   older bare form too. A divider put in behind the transplant builds on the move. A batch move is undone one
   card at a time, and only its last card is the newest.
   A move's tombstone above a card blocks that card's capture undo and its mid-box remove. Each refusal names
-  the move, says to undo it only while that undo still works, and otherwise says that the card stays.
-  Inventory keeps a move's Undo only while it stays open, so while the move undo still works each of those
-  refusals carries its aim, and Capture and Inventory's delete dialog draw Undo Move under it. A capture
-  undo aimed at a card that has since moved is told of the move the same way. That press takes back one
-  card, so only a one-card move is offered it: a move of several cards, or a Map move, counts as one that
-  cannot be undone from the refusal. After a reload Capture offers no tile for a moved card's old place.
+  the move. Inventory keeps a move's Undo only while it stays open, so a refusal carries a move undo's aim, and
+  Capture and Inventory's delete dialog draw Undo Move under it. It carries the aim only where every move above
+  the card can be undone, one press after another, and nothing else above it stays. A sale, a retirement or a
+  move that cannot be undone stays. For the capture undo, a card that Undo does not delete stays too. The
+  refusal then names what stays, says what can still be done, and offers no press. A capture undo aimed at a
+  card that has since moved follows the same rule. That press takes back one card, so only a one-card move is
+  offered it: a move of several cards, or a Map move, counts as one that cannot be undone from the refusal.
+  After a reload Capture offers no tile for a moved card's old place.
 - **A chain of moves undoes one link.** Move a card from A to B, then from B to C. Undo the second move, and the
   card is back at B. The first move is then built on, because box B changed. Its fix is an ordinary move back to A.
 - **The move undo restores the order key too (D294).** The card comes home at its own index and at its own place
@@ -294,7 +296,8 @@ T7's `check_undo_until_built_on` proves each one.
 - **UN-15.** `doSection` remembers the box it opened the divider in (`pendingDivider`). `U` takes that divider
   back out through `closeSection`, with the key that `S`'s answer gave it. The store removes only that divider,
   and only while it is the last and empty. It refuses a stale `U` as `divider_built_on`. A refusal clears
-  `pendingDivider`, so the next `U` reaches the captures. The route removes a divider by key, not by
+  `pendingDivider`, so the next `U` reaches the captures. A press with no answer keeps it while the divider may
+  still stand, so the next `U` tries the divider again. The route removes a divider by key, not by
   `updateBox({ sections })`. That route reads card counts, but the box's `sections` are order keys, so other
   dividers would move (D294). `U` fires only while `pendingDivider` is the newer of the two reversible writes,
   compared by `at` against the sitting's newest shot. A capture into the same box clears it, because the divider
