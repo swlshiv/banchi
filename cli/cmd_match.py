@@ -187,11 +187,14 @@ class _Session:
             return
         self.resumed = True
         cards = store.read().inventory.cards
-        for directory in sorted(store_files.runs_dir().glob("*-match-sweep-*"), reverse=True):
+        found = []
+        for directory in store_files.runs_dir().glob("*-match-sweep-*"):
             try:
-                run = runs.open_run(directory)
-            except runs.RunError:
-                continue  # no manifest: it holds no run's cards
+                found.append(runs.open_run(directory))
+            except (runs.RunError, store_files.StoreError, OSError, ValueError):
+                continue  # no readable manifest: it holds no run's cards
+        # MADE LAST FIRST (`runs.made_order`): a folder's name holds a day and not a moment.
+        for run in sorted(found, key=lambda r: runs.made_order(r.directory.name, r.created_at), reverse=True):
             keys = list((run.manifest.get("selection") or {}).get("keys") or [])
             held = [k for k in keys if k in cards and cards[k].state != "captured"]
             if {_game_of(cards[k]) for k in held} != {game}:

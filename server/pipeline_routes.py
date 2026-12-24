@@ -2670,7 +2670,7 @@ def _usage(manifest: dict) -> dict:
 
 
 def do_pipeline_runs() -> dict:
-    """`GET /pipeline/runs` — every run, newest first. A read; costs nothing."""
+    """`GET /pipeline/runs` — every run, the one made last first. A read; costs nothing."""
     root = files.runs_dir()
     if not root.is_dir():
         return {"runs": []}
@@ -2679,9 +2679,10 @@ def do_pipeline_runs() -> dict:
     names = _box_names()
     rows = [
         _summary(entry, names)
-        for entry in sorted(root.iterdir(), reverse=True)
+        for entry in root.iterdir()
         if entry.is_dir() and (entry / run_files.MANIFEST).is_file()
     ]
+    rows.sort(key=lambda row: run_files.made_order(row["run"], row["created_at"]), reverse=True)
     return {"runs": rows}
 
 
@@ -3623,8 +3624,8 @@ def _unreachable(inventory: master.Inventory, review_count: int, root: Path) -> 
 
 def _day_of(stamp: Optional[str]) -> Optional[str]:
     """A store stamp as its US Central day (ISO), or None. `suggest` counts whole days."""
-    moment = clock.parse(stamp)
-    return None if moment is None else clock.central_day(moment).isoformat()
+    day = clock.day_of(stamp)
+    return None if day is None else day.isoformat()
 
 
 _MARKET_RANGES = ("month", "quarter")
@@ -4843,9 +4844,9 @@ def do_pipeline_movers() -> dict:
     listed = {}
     for sku in live_skus:
         entry = snapshot.inventory.listings.get(sku)
-        when = corpus.parse_stamp(entry.first_seen_live) if entry is not None else None
-        if when is not None:
-            listed[sku] = when.date()
+        day = clock.day_of(entry.first_seen_live) if entry is not None else None
+        if day is not None:
+            listed[sku] = day
     summary = snapshot.archive.summary
     found, unmeasured = price_movers.movers(
         listed,
@@ -8164,7 +8165,7 @@ def _waiting_runs() -> List[str]:
 
 def _stale_history(work: dict) -> Set[str]:
     """The SKUs whose saved history ends before the newest finished day (yesterday), or has none."""
-    newest = (datetime.now().date() - timedelta(days=1)).isoformat()
+    newest = (clock.central_day(clock.now()) - timedelta(days=1)).isoformat()
     saved = pricerefresh.read_trends()
     return {
         str(row["sku"]) for row in work["skus"]

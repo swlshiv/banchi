@@ -921,18 +921,29 @@ def check_labels_double_press(checks: Checks) -> None:
         order = rig.envelope[0]
         first, answers = rig.press_held([order])
         checks.ok(rig.fake.arrived.is_set(), "the first press's create reached the fake and is held in flight")
-        second = threading.Thread(target=lambda: answers.append(rig.confirm([order])), daemon=True)
+        late = []
+        second = threading.Thread(target=lambda: late.append(rig.confirm([order])), daemon=True)
         second.start()
-        time.sleep(0.6)
+        # The second press answers while the first create is still parked.
+        second.join(timeout=8)
+        status, doc = late[0] if late else (0, {})
+        checks.ok(
+            order in _names(doc.get("pending")) and order not in _names(doc.get("existing")),
+            "THE SECOND PRESS NAMES THE ORDER PENDING, never existing: no label exists yet",
+            f"{status} {doc}",
+        )
         rig.fake.release.set()
         first.join(timeout=15)
         second.join(timeout=15)
         checks.ok(not first.is_alive() and not second.is_alive(), "both presses answered")
+        answers = answers + late
         made = [n for _, doc in answers for n in _names(doc.get("made"))]
         checks.equal(len(rig.fake.creates), 1, "the fake saw exactly 1 create")
         checks.equal(made, [order], "and exactly one press reports the order as made")
         checks.ok(all(s < 500 for s, _ in answers), "and neither press answered with a server error", str(answers))
         checks.equal(len(rig.listing()[1]), 1, "and the store holds 1 label row")
+        status, doc = rig.confirm([order])
+        checks.equal(_names(doc.get("existing")), [order], "the control: once the label is made, a replay names it existing")
 
 
 @_guarded
@@ -1368,6 +1379,42 @@ def check_labels_combined_pdf(checks: Checks) -> None:
         want = sorted(h for n in (1, 2, 3) for h in _pages(fake.pdf_for(f"TT-{n:04d}")))
         checks.equal(sorted(heights), want, "which are the 3 labels, one page each")
         checks.equal(len(fake.requests), before, "and the read sent 0 requests to TCGTracking")
+
+    # A bought label whose PDF cannot be fetched is named, and never left out in silence.
+    for with_pdf, without in ((1, 2), (0, 1)):
+        with _rig() as rig:
+            if not rig.upload(checks):
+                return
+            fake, path = rig.fake, f"{rig.labels_path}/pdf"
+            orders = rig.envelope[: with_pdf + without]
+            # An answer with an order id and no PDF, whose PDF fetch then answers 404.
+            fake.script = lambda n, e, ok=with_pdf, carrier=fake: None if n <= ok else (201, carrier.label(f"TT-{n:04d}"))
+            for order in orders:
+                rig.confirm([order])
+            missing = orders[with_pdf:]
+            checks.equal(len(rig.listing()[1]), len(orders), f"precondition: {len(orders)} label(s) are bought")
+            status, body, _ = rig.raw("GET", path)
+            said = body.decode("utf-8", "replace")
+            what = f"with {without} of {len(orders)} PDF(s) missing"
+            checks.ok(
+                400 <= status < 500 and not body.startswith(b"%PDF"),
+                f"{what}, the combined file is REFUSED rather than printed short",
+                f"{status} {said[:80]!r}",
+            )
+            checks.ok(
+                all(order in said for order in missing),
+                f"{what}, the refusal NAMES every order whose label is missing",
+                said[:300],
+            )
+            checks.ok(error_code(body) != "labels_none_made", f"{what}, a bought label is never reported as not made")
+            for n in range(with_pdf + 1, len(orders) + 1):
+                fake.pdf_for(f"TT-{n:04d}")
+            status, body, _ = rig.raw("GET", path)
+            checks.ok(
+                status == 200 and body.startswith(b"%PDF") and len(_pages(body)) == len(orders),
+                f"the control: once the PDFs can be fetched, the file holds all {len(orders)}",
+                f"{status} {body[:80]!r}",
+            )
 
 
 # ------------------------------------------------------------------------- T5, scans

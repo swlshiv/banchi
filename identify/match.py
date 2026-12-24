@@ -50,7 +50,6 @@ import re
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -60,6 +59,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from pipeline import net
+from store import clock as store_clock
 from store import files as store_files
 from identify import sweep
 from identify.matchconst import MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, SERVED_GAMES, UNREAD_EMPTY_SLOT  # noqa: F401
@@ -705,6 +705,11 @@ def _stock_images():
     return StockImages(market=pricehistory.Market(cache_dir=market_cache_dir()))
 
 
+def _release_day(published: str) -> str:
+    """The catalog's release date is a day written with a midnight and no zone, so none is shifted."""
+    return published[:10]
+
+
 def unreleased_sets(game: str) -> Set[str]:
     """The sets whose printings have no stock photo YET, so a no-photo row in one is no look-alike.
     The ONE home of "unreleased". The catalogue's release date decides when it has one: a set
@@ -714,8 +719,8 @@ def unreleased_sets(game: str) -> Set[str]:
     try:
         dated = _stock_images().catalog_published(game)
         if dated:
-            today = datetime.now(timezone.utc).date().isoformat()
-            return {name for name, published in dated.items() if published[:10] > today}
+            today = store_clock.central_day(store_clock.now()).isoformat()
+            return {name for name, published in dated.items() if _release_day(published) > today}
         if not index_path().exists():
             return set()
         db = sqlite3.connect(f"file:{index_path()}?mode=ro", uri=True)

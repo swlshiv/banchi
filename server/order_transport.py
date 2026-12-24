@@ -151,6 +151,7 @@ change of policy rather than a change of code.
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 import urllib.error
@@ -308,9 +309,15 @@ _TRANSIENT_REMEDIES = {
     "order_unexpected_response": "Fetch again later.",
 }
 _TRANSIENT_LIMIT = 3
-# The orders whose last detail call failed that way. The next press asks each last in its group (new
-# and moved, or held), so it never blocks another of that group. In the process: a restart forgets it.
+# The orders whose last detail call failed that way. The next press asks each last in its group (moved
+# and new, or held), so it never blocks another of that group. In the process: a restart forgets it.
 _UNANSWERED: set = set()
+# When each order was last read, as a count of reads. Held orders are read again longest unread first,
+# so a cap or an early end never leaves the same ones out of every press. In the process too.
+_READ_AT: Dict[str, int] = {}
+_READS = itertools.count(1)
+# What a press says of a moved order it ended too early to ask.
+_NOT_CHECKED = "The fetch stopped before reaching it."
 
 
 # ------------------------------------------------------------------- pure, socket-free bits
@@ -906,7 +913,8 @@ class FetchResult:
     the detailing: the new or moved orders not read were SEEN and are named as a number rather
     than dropped without a trace, and the next press picks them up because the ledger then knows
     the ones this press detailed. `unread` is `{orderNumber, reason}` for each order whose detail
-    call was refused; one that can never be read is not counted in `remaining`.
+    call was refused, and each moved order an early end left unasked; one that can never be read is
+    not counted in `remaining`.
 
     `names` IS THE BACKFILL, AND IT COSTS NOTHING (D193). Every entry
     is `{orderNumber, buyer}` for a MATCHED, ALREADY-KNOWN order — one the ledger holds at
@@ -1022,16 +1030,18 @@ def fetch_open_orders(
     cap of 100, refused on every press with a remedy the range vocabulary cannot express. The
     summaries are walked whole. `known` — `{number: status}` as the ledger holds them — splits
     them. THE TICKS DECIDE ONLY WHICH NEW ORDERS COME IN: a held order whose status moved is
-    detailed whatever its new status. A held order at the same status is skipped, or with
-    `skip_known` off is read again after the new and moved ones. The first `limit` are detailed.
-    The new and moved ones past it are `remaining`: seen, counted, reported, and picked up by
-    the next press because the ledger will then know these.
+    detailed whatever its new status, and before the new ones, so new orders that do not answer
+    never leave a canceled one open. A held order at the same status is skipped, or with
+    `skip_known` off is read again after the moved and new ones, the longest unread first. The
+    first `limit` are detailed. The new and moved ones past it are `remaining`: seen, counted,
+    reported, and picked up by the next press because the ledger will then know these.
 
     ONE BAD ORDER NEVER TAKES THE OTHERS WITH IT. A refusal about one order names it in `unread`.
     So does one that may clear by itself, and the calls go on. A rate limit, or `_TRANSIENT_LIMIT`
-    such failures in a row, ends them and keeps what was read. With nothing read it still answers,
-    so each order asked is named: a later batch of one press is such a call. A session or seller-key
-    refusal is raised. An order that failed that way is asked last in its group next time.
+    such failures in a row, ends them and keeps what was read. `unread` then also names each moved
+    order never asked. With nothing read it still answers, so each order asked is named: a later
+    batch of one press is such a call. A session or seller-key refusal is raised. An order that
+    failed that way is asked last in its group next time.
 
     IT NEVER SLEEPS. Fifteen pages plus a hundred details is 115 requests against the 120 a
     minute the bridge extension holds itself to. A route that slept its way through 370 would
@@ -1081,24 +1091,29 @@ def fetch_open_orders(
         entry for entry in every
         if wanted is None or str(entry.get("status") or "").strip() in wanted
     ]
-    fresh: List[Dict[str, Any]] = []  # new at a wanted status, or held and moved
+    moved: List[Dict[str, Any]] = []  # held, and its status is not the stored one
+    new: List[Dict[str, Any]] = []  # not held, at a wanted status
     held: List[Dict[str, Any]] = []  # held, at a wanted status, not moved
     for entry in every:
         status = str(entry.get("status") or "").strip()
         was = known_at.get(str(entry["orderNumber"]).strip().casefold())
         if was is not None and was != status:
-            fresh.append(entry)
+            moved.append(entry)
         elif wanted is None or status in wanted:
-            (fresh if was is None else held).append(entry)
+            (new if was is None else held).append(entry)
+    fresh = moved + new
 
     def unanswered(entry: Dict[str, Any]) -> bool:
         return str(entry["orderNumber"]).casefold() in _UNANSWERED
+
+    def longest_unread(entry: Dict[str, Any]) -> Tuple[bool, int]:
+        return unanswered(entry), _READ_AT.get(str(entry["orderNumber"]).casefold(), 0)
 
     # EACH GROUP IS SORTED BY ITSELF. One sort over both puts a failed new order behind every
     # held one, past the cap for as long as the process runs.
     queue = sorted(fresh, key=unanswered)
     if not skip_known:
-        queue += sorted(held, key=unanswered)
+        queue += sorted(held, key=longest_unread)
     queue = queue[:ceiling]
 
     # THE SUMMARY IS PASSED IN so the detail's `createdAt`/`status` can fall back to the
@@ -1109,6 +1124,7 @@ def fetch_open_orders(
     unread: List[Dict[str, Any]] = []
     settled = set()  # read, or never readable: neither is still to come
     failures = 0  # in a row
+    stopped: Optional[str] = None  # the refusal that ended the calls early
     for entry in queue:
         number = entry["orderNumber"]
         folded = str(number).casefold()
@@ -1125,12 +1141,23 @@ def fetch_open_orders(
                 if exc.code != "order_rate_limited":
                     _UNANSWERED.add(folded)
                 if exc.code == "order_rate_limited" or failures >= _TRANSIENT_LIMIT:
+                    stopped = exc.code
                     break
                 continue
             unread.append({"orderNumber": number, "reason": reason})
         failures = 0
         _UNANSWERED.discard(folded)
+        _READ_AT[folded] = next(_READS)
         settled.add(number)
+
+    # A press that ended early names each moved order it never asked: the store still holds its old status.
+    if stopped is not None:
+        named = {entry["orderNumber"] for entry in unread}
+        unread += [
+            {"orderNumber": entry["orderNumber"], "reason": _NOT_CHECKED, "remedy": _TRANSIENT_REMEDIES[stopped]}
+            for entry in moved
+            if entry["orderNumber"] not in settled and entry["orderNumber"] not in named
+        ]
 
     # THE BACKFILL, AND IT IS THE HELD ORDERS THIS PRESS DID NOT DETAIL. An entry that is fresh
     # but past the detail ceiling belongs to `remaining` and NOT to `names` — its status changed,
