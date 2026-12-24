@@ -3211,7 +3211,7 @@ function QueueRefresh({
       }
     >
       <div className="review-recheck-body">
-        <span className="bn-eyebrow">
+        <span className="bn-eyebrow review-fact-multi">
           <span>Store-wide</span>
           <span>free</span>
         </span>
