@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Set, Tuple
 
 from .code_invariants import (
+    check_calendar_day,
     check_claim_clients,
     check_claim_decode,
     check_column_counts,
@@ -265,6 +266,7 @@ ROWS: Tuple[AuditRow, ...] = (
     AuditRow("import layering", 1, check_import_layering, ()),
     AuditRow("error words", 1, check_error_words, ()),
     AuditRow("identity writers", 1, check_identity_writers, ()),
+    AuditRow("calendar day", 1, check_calendar_day, ()),
     AuditRow("rule enforcement", 2, check_rule_enforcement, ()),
     # Last but two, and it is the row that says the rows above are all of them. It
     # reconciles the check functions the package defines against the ones this table names.
