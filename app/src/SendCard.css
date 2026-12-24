@@ -260,7 +260,7 @@
 .send-orders { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); }
 /* The open orders list floats over the worklist (`.send-moves`), one row per order. */
 .send-orders.send-moves .send-names { right: auto; width: min(36rem, 100%); }
-.send-orders .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
+.send-orders .send-names li { display: flex; grid-template-columns: minmax(0, 1fr) 5rem auto; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
 .send-orders .send-figure { text-align: end; }
 /* A row's card names wrap rather than cut off: they are what tells one order from another, and the list floats. */
 .send-orders .send-names .send-name { white-space: normal; overflow-wrap: anywhere; }
