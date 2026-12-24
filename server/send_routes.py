@@ -3517,6 +3517,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
         )
     # A LOST prices.json DOES NOT STOP A TAKE-OFF: its price is the live export's and it releases no
     # hold, while a refusal would leave the card just retired on sale.
+    pipeline_routes._read_corpus()
     name, path = _fetch_live("taken off")
     _reconcile(path, "taken off")
     held = _live_quantities(path, "taken off").get(sku, 0)
