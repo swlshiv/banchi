@@ -4462,7 +4462,6 @@ export function CaptureScreen() {
           if (updated === undefined || updated.capture_id !== shot.card.capture_id) return shot
           return {
             ...shot,
-            cardNo: null,
             card: {
               ...shot.card,
               label: updated.label,
