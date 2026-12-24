@@ -6130,6 +6130,34 @@ def check_order_fetch_one_bad_order(checks: Checks) -> None:
                     f"read {sorted(said)!r}, unread {sorted(unread_of(got))!r}",
                 )
 
+    # Two held orders moved and the rate limit hits the one asked first: the other is never asked,
+    # and the answer names it.
+    with order_portal(portal_window(["Ready to Ship"] * 4)) as canned:
+        entries = list(canned.window)
+        held = [entry["orderNumber"] for entry in entries[2:]]
+        canned.window[:] = entries[2:]
+        with mock.patch.object(order_transport, "_UNANSWERED", set()), isolated_home():
+            capture_server.do_order_ingest({"orders": press()["orders"]})
+            for entry in entries[2:]:
+                entry["orderStatus"] = "Canceled"
+            canned.window[:] = entries
+            canned.faults = {number: 429 for number in held}
+            canned.requests.clear()
+            fresh_hosts()
+            got = answers(checks, press, "a rate limit with two moved orders: the press answers")
+            asked = {
+                request.full_url.rsplit("/", 1)[1].split("?")[0]
+                for request in canned.requests
+                if "/orders/search" not in request.full_url
+            }
+            checks.equal(len(asked & set(held)), 1, "control: one of the two moved orders is asked")
+            never = [number for number in held if number not in asked]
+            checks.equal(
+                [unread_of(got).get(number) for number in never],
+                ["The fetch stopped before reaching it."],
+                "the moved order the early end never asked is named as not reached",
+            )
+
 
 def check_order_sync_time(checks: Checks) -> None:
     """Only an order read moves the time the live check compares with, and a sync is recorded.
