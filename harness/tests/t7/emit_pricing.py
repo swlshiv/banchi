@@ -6249,7 +6249,8 @@ def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> Non
         except pipeline_routes.PipelineRefusal as refused:
             said = str(refused)
         checks.ok(bool(said) and not portal["rows"], "the send is refused and nothing reaches TCGplayer (control)", said)
-        checks.ok(re.search(r"\b3/2\b|Box 3\b[^.]*\bCard 2\b", said) is not None, "the refusal names the card", said)
+        place = join.said_place(Store().read().inventory, 3, 2)
+        checks.ok(place in said, "the refusal names the card", said)
         checks.ok(run_dir.name in said, "it names the run", said)
         checks.ok("join again" in said.lower(), "it names Join again", said)
         checks.ok("banchi" not in said.lower() and "`" not in said, "and never a command", said)
