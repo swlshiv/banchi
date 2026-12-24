@@ -251,7 +251,7 @@ def central_days_ago(days: int) -> date:
     return clock.central_day(clock.now()) - timedelta(days=days)
 
 
-#: 19:30 US Central on 2026-10-27, when the UTC day is already the 28th.
+#: An evening in Central: 19:30 there, when the UTC day is already the next one.
 EVENING = datetime(2026, 10, 28, 0, 30, tzinfo=timezone.utc)
 
 

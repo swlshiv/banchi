@@ -1557,8 +1557,8 @@ def check_send_says_whether_it_refreshed(checks: Checks) -> None:
     central = ZoneInfo("America/Chicago")
     with send_portal() as portal, synced_home() as home:
         stale = _stale_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
-        was = datetime.fromtimestamp((stale.directory / "export.csv").stat().st_mtime, central).date().isoformat()
-        today = datetime.now(central).date().isoformat()
+        was = clock.central_day(datetime.fromtimestamp((stale.directory / "export.csv").stat().st_mtime, central)).isoformat()
+        today = clock.central_day(clock.now()).isoformat()
         expected = {"ran": True, "ok": True, "was": was, "export_day": today}
         outcome = _send_now(stale)
         send = outcome[1].get("send") or {} if outcome[0] == "answer" else {}
@@ -1578,7 +1578,7 @@ def check_send_says_whether_it_refreshed(checks: Checks) -> None:
 
         cli = _stale_run(checks, portal, home, [(6, 1, "Articuno", "161", None)])
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-        cli_was = datetime.fromtimestamp((cli.directory / "export.csv").stat().st_mtime, central).date().isoformat()
+        cli_was = clock.central_day(datetime.fromtimestamp((cli.directory / "export.csv").stat().st_mtime, central)).isoformat()
         text = command(checks, "emit", str(cli.directory))
         checks.ok(
             f"refreshed before this send: export of {cli_was}, now {today}" in text,
@@ -1778,8 +1778,7 @@ def check_undated_export_is_an_unknown_day(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("SEND GATE — an export of no recoverable age is an unknown day, never 1970")
-    central = ZoneInfo("America/Chicago")
-    today = datetime.now(central).date().isoformat()
+    today = clock.central_day(clock.now()).isoformat()
     with send_portal() as portal, synced_home() as home:
         lost = _undated_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
         checks.equal(_stale_set(checks, "6. `stale_runs` answers", lost).get(lost.name), run_files.UNDATED,

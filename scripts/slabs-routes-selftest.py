@@ -1604,6 +1604,7 @@ def case_today_is_the_central_day(routes):
     """the day a snapshot belongs to is the US Central day, whatever zone this machine is set to"""
     from harness.tests.t7.common import EVENING, clock_at
 
+    importlib.reload(routes)  # an earlier case's world leaves its own `TODAY` on the module
     with clock_at(EVENING, routes):
         same("at 19:30 Central an add still belongs to that day", routes.TODAY(), "2026-10-27")
 

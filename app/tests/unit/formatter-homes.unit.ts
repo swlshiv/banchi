@@ -1,6 +1,8 @@
 // Protects: Each app formatter (ago phrase, count word, byte size, local day key) has one home, and every screen reads it.
 // Governs: one home per capability (CLAUDE.md hard rule)
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { ESLint } from 'eslint'
 import { expect, test } from './unit'
 import * as dates from '../../src/dates'
 import * as rules from '../../src/kit/dataRules'
@@ -102,7 +104,7 @@ test('localDay is the local date at 23:30 in UTC-5, not the UTC date', () => {
   process.env.TZ = 'America/Bogota' // UTC-5, no DST
   try {
     const at = new Date('2026-03-10T23:30:00-05:00') // 04:30 UTC the next day
-    expect(at.toISOString().slice(0, 10)).toBe('2026-03-11')
+    expect(at.toISOString()).toBe('2026-03-11T04:30:00.000Z')
     expect(fn(dates, 'localDay')(at)).toBe('2026-03-10')
   } finally {
     if (was === undefined) delete process.env.TZ
@@ -113,6 +115,25 @@ test('localDay is the local date at 23:30 in UTC-5, not the UTC date', () => {
 test('no screen builds its own day key', () => {
   for (const f of ['Orders.tsx', 'Codes.tsx']) expect(src(f), f).not.toMatch(/toISOString\(\)\.slice\(0, 10\)/)
   expect(src('Revenue.tsx')).not.toMatch(/function isoDate/)
+})
+
+/* The lint refuses the UTC day key in every file but its home. Each `no-restricted-syntax` block of the
+ * config replaces the one before it, so one path per block is asked. `facingMode` is the control: it
+ * shows the block that judged the path still lints. */
+test('lint refuses a UTC day key outside dates.ts', async () => {
+  const eslint = new ESLint({ cwd: fileURLToPath(new URL('../../', import.meta.url)) })
+  const refused = async (code: string, filePath: string): Promise<number> => {
+    const [result] = await eslint.lintText(code, { filePath })
+    return (result?.messages ?? []).filter((m) => m.ruleId === 'no-restricted-syntax').length
+  }
+  const utcDay = 'export const day = new Date().toISOString().slice(0, 10)\n'
+  for (const filePath of ['src/Screen.tsx', 'src/kit/piece.tsx', 'src/useCamera.ts', 'src/deviceMemory.ts', 'tests/case.spec.ts']) {
+    expect.soft(await refused('export const c = { facingMode: 1 }\n', filePath), `control: ${filePath} is linted`).toBeGreaterThan(0)
+    expect.soft(await refused(utcDay, filePath), `${filePath} may not cut a day out of toISOString()`).toBeGreaterThan(0)
+  }
+  expect.soft(await refused(utcDay, 'src/dates.ts'), 'dates.ts is the home of the day').toBe(0)
+  const others = "export const a = new Date().toISOString().slice(0, 19)\nexport const b = 'toISOString().slice(0, 10)'\n"
+  expect.soft(await refused(others, 'src/Screen.tsx'), 'a stamp cut to the second, and the words in a string, pass').toBe(0)
 })
 
 /* 4b. THE BACKLOG PANEL'S DAY is the day the order's row shows, a local day, so the panel keys no day
