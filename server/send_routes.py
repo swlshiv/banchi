@@ -1211,6 +1211,10 @@ def do_send(payload: dict) -> dict:
     `runs` names the runs whose copies go (the worklist's own list). `download: true` stops
     after the write and records a receipt the screen names as "written, not confirmed".
     `split_threshold` is honoured on a download only: a send is one file.
+
+    `revision` is the digest of the typed prices the screen read. Prices saved since are prices that screen never showed,
+    so the press refuses `corpus_moved` before anything is read or written. Absent means "did not read one", as
+    `PUT /pricing` has it.
     """
     wanted = payload.get("runs")
     if not isinstance(wanted, list):
@@ -1234,8 +1238,25 @@ def do_send(payload: dict) -> dict:
         )
     directories = [pipeline_routes._open_run(str(name)) for name in wanted]
     with _press("listing"):
+        # BEFORE THE REFRESH, which can write the price file itself: a later check could refuse the screen's own send.
+        _refuse_moved_prices(payload, "written" if download else "sent")
         refreshed = pipeline_routes.refresh_before_send([d.name for d in directories], progress=lambda *_: files.mark_activity())
         return _send(payload, directories, download, refreshed)
+
+
+def _refuse_moved_prices(payload: dict, step: str) -> None:
+    """Refuse `corpus_moved` a press whose `revision` is not the price file's: the screen did not show what it would send."""
+    offered = payload.get("revision")
+    if not isinstance(offered, str) or not offered:
+        return
+    current = pipeline_routes._corpus_revision()
+    if current and offered != current:
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "corpus_moved",
+            f"Prices were saved on another screen, or changed on disk, after this screen read them. Nothing was {step}. "
+            "Read the prices again, then press again.",
+        )
 
 
 def _named_prices(payload: dict) -> List[dict]:

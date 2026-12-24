@@ -3132,6 +3132,8 @@ export async function sendCopies(
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
     moves?: readonly LiveMove[]
+    /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
+    revision?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3139,6 +3141,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
@@ -3157,8 +3160,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[]): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */

@@ -12,7 +12,7 @@ never reused. The numbers with no entry are:
 1, 4, 5, 7, 10, 12, 13, 15, 16, 17, 18, 21, 24, 25, 28, 29,
 35, 36, 37, 38, 40, 42, 43, 45, 46, 47, 49, 51, 52, 53, 54, 55,
 56, 57, 58, 66, 71, 72, 73, 74, 75, 76, 78, 79, 80, 81, 87, 88,
-92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 113, 116, 117, 120, 124, 126, 127,
+92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 113, 115, 116, 117, 120, 124, 126, 127,
 128, 131, 132, 133
 ```
 
@@ -89,7 +89,6 @@ DEBT104 a death between an Unhold's receipt write and its store commit leaves th
 DEBT109 the assertion after Escape goes red on the CI runner, and the cause is unread
 DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine
 DEBT114 the waiting-page scan misses some address and credential shapes
-DEBT115 a new copy's tick on the pricing list outlives a change to its price
 DEBT118 a new code file with no map line passes the commit and fails only in make check and CI
 DEBT121 a hold take-off writes a price with no posting
 DEBT122 the owner's 2 to 4 second saves are not fully reproduced
