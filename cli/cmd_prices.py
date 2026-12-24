@@ -53,8 +53,9 @@ def lost_prices() -> Optional[str]:
     # THE WAY OUT COMES FIRST: a narrow panel draws one line of this and cuts off the rest.
     return (
         f"{corpus.FILENAME} is missing. {files.BACKUP_HOLDS_IT} Or accept the default price "
-        f"settings with {files.ACCEPT_DEFAULTS}. Nothing was written: this store has priced "
-        "cards before, so every held card would go out at the default price."
+        f"settings with {files.ACCEPT_DEFAULTS}. {files.DEFAULTS_DROP} Nothing was written: this "
+        "store has priced cards before, so every card you keep off TCGplayer would go out at the "
+        "default price."
     )
 
 
