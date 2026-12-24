@@ -232,11 +232,10 @@ def check_catalog_refresh_replaces_the_folder_whole(checks: Checks) -> None:
     checks.note("CATALOG REFRESH — a failed write leaves a whole catalog, and the swap is a rename from beside")
     with run_folder() as work, _refresh(work) as (tool, vendor):
         before = _tree(vendor)
-        left = _killed_refresh(vendor)
 
-        def refusing(real):
+        def refusing(real, full=vendor):
             def copy(src, dst, *args, **kwargs):
-                if vendor == Path(dst) or vendor in Path(dst).parents:
+                if full == Path(dst) or full in Path(dst).parents:
                     raise OSError(errno.ENOSPC, "No space left on device")
                 return real(src, dst, *args, **kwargs)
 
@@ -251,7 +250,17 @@ def check_catalog_refresh_replaces_the_folder_whole(checks: Checks) -> None:
             "a disk that fills while the catalog folder is written leaves a whole catalog, the old or the new",
             f"the folder holds {sorted(after)}",
         )
-        checks.ok(left.is_file(), "a failed refresh keeps the folder that a killed one left")
+
+    with run_folder() as work, _refresh(work) as (tool, vendor):
+        left = _killed_refresh(vendor)
+        # The disk is full beside the catalog too, where the new folder is written, so the run fails.
+        with mock.patch.object(shutil, "copy2", refusing(shutil.copy2, vendor.parent)), \
+                mock.patch.object(shutil, "copytree", refusing(shutil.copytree, vendor.parent)):
+            code, error = _ended(lambda: tool.main([]))
+        checks.equal(
+            (code != 0 or error is not None, left.is_file()), (True, True),
+            "a failed refresh keeps the folder that a killed one left",
+        )
 
     with run_folder() as work, _refresh(work) as (tool, vendor):
         left = _killed_refresh(vendor)
