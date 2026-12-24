@@ -3890,7 +3890,9 @@ def do_inventory_recent(limit: int) -> dict:
     """
     snapshot = Store().read()
     inventory = snapshot.inventory
-    candidates = inventory.newest_captured(max(limit * 3, limit + 12))
+    candidates = inventory.newest_captured(len(inventory.cards))
+    named = inventory.cards.pluck("name", [row[0] for row in candidates])
+    candidates = [row for row in candidates if named[row[0]]]
     places = _Places(inventory)
     cards: dict = {}
     for key, _box, _index, _cid in candidates:
