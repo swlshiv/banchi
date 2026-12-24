@@ -616,6 +616,8 @@ def sweep_worker(say) -> int:
                         noted.clear()
                         noted.update(before)
                         accepted += _write_chunk(store, game, group, meta, noted, adopt=False, session=session, banked=banked, say=say)
+                    finally:
+                        session.drop_empty_run()  # a failed join leaves no run with no card behind
                 sweep.remember_tried(noted, [r for r in results if not r.accepted])
                 sweep.hold({k: (meta[k][1], exports[k], signatures[exports[k]]) for k in banked})
                 left_here.update((k, meta[k][1]) for k in banked)
