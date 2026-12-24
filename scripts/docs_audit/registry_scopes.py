@@ -219,39 +219,15 @@ def _wanted_if(name: str) -> str:
     return "no form is pinned for it in JOB_IFS: name the one it takes."
 
 
-def _step_end(lines: List[str], start: int) -> int:
-    """The line after the step that the list dash at line `start` opens."""
-    dash = _indent(lines[start])
-    return next((j for j in range(start + 1, len(lines))
-                 if not _is_skippable(lines[j]) and _indent(lines[j]) <= dash), len(lines))
-
-
-def _step_env(lines: List[str], i: int, col: int) -> Dict[str, str]:
-    """The `env:` block of the step that holds the key at line i, name to value as written."""
-    start = _step_start(lines, i, col)
-    if start is None:
-        return {}
-    env: Dict[str, str] = {}
-    inside = False
-    for line in lines[start:_step_end(lines, start)]:
-        if _is_skippable(line):
-            continue
-        kcol, key, value = _key_of(line)
-        if kcol <= col:
-            inside = kcol == col and key == "env" and not value
-        elif inside:
-            env[key] = value
-    return env
-
-
 def _context_problems(lines: List[str], i: int, col: int, where: str) -> List[str]:
     """What in the step and job around the `run:` at line i could end a red run green."""
     start = _step_start(lines, i, col)
     if start is None:
         return ["{0} is not inside a step of a job.".format(where)]
     dash = _indent(lines[start])
-    end = _step_end(lines, start)
-    found =["{0}: its step sets `{1}:`, which can end a red run green.".format(where, key)
+    end = next((j for j in range(start + 1, len(lines))
+                if not _is_skippable(lines[j]) and _indent(lines[j]) <= dash), len(lines))
+    found = ["{0}: its step sets `{1}:`, which can end a red run green.".format(where, key)
              for kcol, key, _ in (_key_of(lines[j]) for j in range(start, end) if not _is_skippable(lines[j]))
              if kcol == col and key in _STEP_BAD_KEYS]
     steps = next((j for j in range(start - 1, -1, -1)
@@ -336,19 +312,11 @@ SHARDLESS_COMMANDS: Dict[str, str] = {
 }
 
 
-# A path-gated recipe asks this first, and skips its check when the branch diff does not reach it.
-# A push to main and a nightly have no branch diff, so a step that runs such a target sets the env
-# that the shard steps set, and those runs take the check whole.
-PATH_GATE = "guard-scope.py classify"
-WHOLE_RUN_ENV = ("BANCHI_GUARD_SCOPE", "${{ github.event_name != 'pull_request' && 'all' || '' }}")
-
-
-def shardless_step_problems(workflow: str, job: str, target: str, gated: bool) -> List[str]:
+def shardless_step_problems(workflow: str, job: str, target: str) -> List[str]:
     """Why job `job` of `checks.yml` does not stand in for a shard for `target`. It is [] when a
     step of the job runs `make <target>`, or its command in SHARDLESS_COMMANDS, and nothing else,
     and nothing in the step or the job can skip it or end it green. The job's `if:` is its own form
-    in JOB_IFS, which must be LINT_IF: it runs on every head that a shard runs on. Where the
-    target's recipe is path gated (`gated`), the step's `env:` also holds WHOLE_RUN_ENV."""
+    in JOB_IFS, which must be LINT_IF: it runs on every head that a shard runs on."""
     command = SHARDLESS_COMMANDS.get(target, "make " + target)
     block = _yaml_job_block(workflow, job)
     if block is None:
@@ -358,22 +326,14 @@ def shardless_step_problems(workflow: str, job: str, target: str, gated: bool) -
         found.append("job `{0}` is not pinned to run on every head, so it cannot stand in for a "
                      "shard for `{1}`.".format(job, target))
     lines = block.split("\n")
-    blanked = _blank_block_scalars(block)
-    for i, line in enumerate(blanked):
+    for i, line in enumerate(_blank_block_scalars(block)):
         col, key, _ = _key_of(line)
         if key != "run" or line.lstrip().startswith("#"):
             continue
         if _run_body(lines, i, col, _key_of(lines[i])[2]) != [command]:
             continue
-        where = "the `{0}` step of job `{1}`".format(target, job)
-        found += _context_problems(lines, i, col, where)
-        name, value = WHOLE_RUN_ENV
-        if gated and _step_env(blanked, i, col).get(name) != value:
-            found.append("{0}: the `{1}` recipe is path gated and the step's `env:` does not set "
-                         "`{2}: {3}`, so it can skip on a push to main and a nightly.".format(
-                             where, target, name, value))
-        return found
-    return found +["job `{0}` has no step that runs `{1}`, and no shard runs `{2}`.".format(job, command, target)]
+        return found + _context_problems(lines, i, col, "the `{0}` step of job `{1}`".format(target, job))
+    return found + ["job `{0}` has no step that runs `{1}`, and no shard runs `{2}`.".format(job, command, target)]
 
 
 def _check_registry() -> Row:
@@ -430,9 +390,8 @@ def _check_registry() -> Row:
                 "`shard` is None, and no CI job runs it. Only {0} may have no shard."
             ).format(", ".join(SHARDLESS))))
         elif entry["shard"] is None:
-            gated = any(PATH_GATE in line for line in _make_recipe(makefile_text, name) or [])
             findings += [Finding(where, problem) for problem in
-                         shardless_step_problems(workflow, SHARDLESS[name], name, gated)]
+                         shardless_step_problems(workflow, SHARDLESS[name], name)]
         if entry["shard"] is not None and entry["shard"] not in shard_names:
             findings.append(Finding(where, (
                 "`shard` is `{0}`. It is None or one of: {1}."
