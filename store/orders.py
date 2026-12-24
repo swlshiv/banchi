@@ -1605,13 +1605,26 @@ class Ledger:
             latest = clock.latest_moment(record.placed_at)
             if latest is None or latest >= since:
                 rows.append((key, record))
-        return self._owing(wanted, rows, lambda: sold)[1]
+        return self._owing(wanted, rows, lambda: sold, self.pulled)[1]
+
+    def pulled(self) -> Set[str]:
+        """The capture id of every copy any order's line holds: the copies a pull recorded."""
+        # THE PULLS ARE READ BY KEY, ONCE: asked order by order each costs a statement, and a read
+        # with no key scans the table.
+        self.fulfilment.load(self.orders)
+        return {
+            copy
+            for key in self.orders
+            for line in self.fulfilment.get(key, {}).values()
+            for copy in line.copies
+        }
 
     def _owing(
         self,
         sku: str,
         rows: Sequence[Tuple[str, OrderRecord]],
         sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
+        pulled: Callable[[], Set[str]],
     ) -> Tuple[List[Tuple[OrderRecord, int]], List[Tuple[OrderRecord, int]], List[datetime]]:
         """What these orders still owe of one SKU: `(open, shipped with no pull, marks)`, the one
         walk behind `shipped_unpulled` and `bought`. `marks` are the hand marks that stand for one
@@ -1634,7 +1647,7 @@ class Ledger:
                 unsettled.append((record, owed))
         if not owing and not filled:
             return unsettled, [], []
-        held = {copy for lines in self.fulfilment.values() for line in lines.values() for copy in line.copies}
+        held = pulled()
         free = sorted(at for capture_id, at in sold() if not capture_id or str(capture_id) not in held)
         marks, free = free[:filled], free[filled:]
         shipped: List[Tuple[OrderRecord, int]] = []
@@ -1648,15 +1661,15 @@ class Ledger:
         return unsettled, shipped, marks
 
     def lines_by_sku(self) -> Dict[str, List[Tuple[str, OrderRecord]]]:
-        """SKU -> (key, order) for each order not canceled that has a line of it, in one pass."""
-        # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each line costs a statement.
-        list(self.fulfilment)
+        """SKU -> (key, order) for each order not canceled that has a line of it, in one pass, with
+        their pulls read."""
         index: Dict[str, List[Tuple[str, OrderRecord]]] = {}
         for key, record in self.orders.items():
             if is_canceled_status(record.status):
                 continue
             for sku in {str(line.sku).strip() for line in record.lines}:
                 index.setdefault(sku, []).append((key, record))
+        self.fulfilment.load(self.orders)
         return index
 
     def bought(
@@ -1665,12 +1678,14 @@ class Ledger:
         read_at: Optional[str],
         sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
         rows: Sequence[Tuple[str, OrderRecord]],
+        pulled: Callable[[], Set[str]],
     ) -> Bought:
         """WHAT ORDERS HAVE BOUGHT OF ONE SKU AND THIS STORE STILL COUNTS ON HAND, as of a live
         reading taken at `read_at` (D273: an open order counts as sold). Each copy an open order
         still owes (`open_quantity`'s rule) and each copy on a shipped order with no pull
-        (`shipped_unpulled`'s rule). `rows` is this SKU's entry of `lines_by_sku`, and `sold` is
-        (capture id, when) for every card of the SKU marked sold.
+        (`shipped_unpulled`'s rule). `rows` is this SKU's entry of `lines_by_sku`, `sold` is
+        (capture id, when) for every card of the SKU marked sold, and `pulled` is `Ledger.pulled`,
+        which a caller asking for many SKUs keeps.
 
         ONLY AN ORDER THE READING CAN SHOW. One placed after `read_at` is still inside
         TCGplayer's figure, so counting it too would take one sale off twice. An order whose time
@@ -1690,6 +1705,7 @@ class Ledger:
             str(sku).strip(),
             counted,
             lambda: [(capture_id, at) for capture_id, at in sold() if since is None or at >= since],
+            pulled,
         )
         orders = sorted(unsettled + shipped, key=lambda item: (item[0].placed_at or "", item[0].key))
         return Bought(tuple(orders), tuple(marks))

@@ -883,10 +883,11 @@ def bought_copies(
     order names. `skus` scopes the answer. Every reader of the unsent count takes this beside
     `_copies_out` (D147, D273)."""
     index = ledger.lines_by_sku()
+    pulled = functools.lru_cache(maxsize=None)(ledger.pulled)  # one walk, however many SKUs ask
     out: Dict[str, order_store.Bought] = {}
     for sku in index if skus is None else {str(sku) for sku in skus} & set(index):
         answer = ledger.bought(
-            sku, read_at(sku), functools.partial(_sold_marks, inventory, sku), index[sku]
+            sku, read_at(sku), functools.partial(_sold_marks, inventory, sku), index[sku], pulled
         )
         if answer.orders or answer.marks:
             out[sku] = answer
