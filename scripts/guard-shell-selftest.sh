@@ -747,7 +747,9 @@ quiet() {   # quiet <label> <cwd> <command>
 asks  "make down"                      "$tmp/main" "make down" stop
 asks  "make up"                        "$tmp/main" "make up"
 asks  "make up ARGS=--restart"         "$tmp/main" "make up ARGS=--restart"
-asks  "make restart-now"               "$tmp/main" "make restart-now"
+asks  "make restart-now releases only what is already waiting" "$tmp/main" "make restart-now" \
+      "releases a waiting restart or app build" "when nothing is waiting, it changes nothing"
+asks  "make restart-now from a worktree, which reaches the primary supervisor" "$WT" "make restart-now"
 asks  "behind compile-queue run --"    "$tmp/main" "compile-queue run -- make down" stop
 asks  "behind verdict"                 "$tmp/main" "verdict make up"
 asks  "behind env VAR=x"               "$tmp/main" "env FOO=bar make restart-now"
@@ -772,6 +774,23 @@ quiet "a lone quote in text beside the words" "$tmp/main" "echo \"don't make dow
 quiet "the words in a heredoc fed to a non-shell" "$tmp/main" "cat <<E | wc -l
 make down
 E"
+
+# THE ASK FOLLOWS THE SHELL'S FOLDER: the directory verbs move it, a subshell hands it back, and a
+# folder the hook cannot read asks, because it may be the one with the live store.
+unset NOWHERE_UNSET
+asks  "cd into the primary checkout, from a worktree"    "$WT" "cd $tmp/main && make down"
+asks  "pushd into the primary checkout, from a worktree" "$WT" "pushd $tmp/main && make down"
+asks  "a -c script that cds into the primary checkout"   "$WT" "bash -c 'cd $tmp/main && make down'"
+asks  "a cd in a subshell ends with it"                  "$tmp/main" "(cd $WT && ls) && make down"
+asks  "a cd sent to the background moves nothing"        "$tmp/main" "cd $WT & make down"
+asks  "popd goes back to the primary checkout"           "$tmp/main" "pushd $WT && popd && make down"
+asks  "cd to a command substitution"                     "$tmp/main" 'cd "$(git rev-parse --show-toplevel)" && make down' folder
+asks  "cd to a variable the hook cannot read"            "$WT" 'cd "$NOWHERE_UNSET/x" && make down' folder
+asks  "-C with a variable the hook cannot read"          "$WT" 'make -C "$NOWHERE_UNSET" down' folder
+asks  "-C with an unquoted command substitution"         "$tmp/main" 'make -C $(pwd) down' folder
+quiet "cd into a worktree, from the primary checkout"    "$tmp/main" "cd $WT && make down"
+quiet "pushd into a worktree, from the primary checkout" "$tmp/main" "pushd $WT && make down"
+quiet "cd and make together in one subshell"             "$tmp/main" "(cd $WT && make down)"
 
 echo ""
 echo "  the escape hatches: inline lifts, a mention does not"

@@ -1076,7 +1076,7 @@ def server_ask(command: str, cwd: str) -> str:
         primary = os.path.isdir(dot_git)
         for goal in goals:
             if goal in _SERVER_ACTS and (
-                    primary or (goal == "restart-now" and os.path.isfile(dot_git))):
+                    primary):
                 return "`make {0}` {1}".format(goal, _SERVER_ACTS[goal])
     return ""
 
