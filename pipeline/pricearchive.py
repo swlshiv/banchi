@@ -834,7 +834,7 @@ def sweep(
             sku: fallback_rows[sku]
             for sku, message in refusals.items()
             if sku in fallback_rows
-            and (pricehistory.STALE_LIST_PHRASE in message or not _about_the_call(message))
+            and (not _about_the_call(message))
         }
         if retry_rows:
             retry_resolved, retry_verified, _retry_tiers = resolve_by_sku(
@@ -848,8 +848,6 @@ def sweep(
                     readings[sku] = retry_readings[sku]
                     refusals.pop(sku, None)
                     resolved_via_fallback.append(sku)
-                else:
-                    unanswered[sku] = refusals[sku]
                 if sku in retry_refusals:
                     # The retry's own reason replaces the card row's — it is the one that
                     # decided this SKU never resolved this pass, and printing the FIRST
