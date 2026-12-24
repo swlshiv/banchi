@@ -32,12 +32,13 @@ import {
   releaseBoxListings,
   updateBox,
   cardAim,
+  sectionGoneLine,
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
 import { readingAgo, readingBound } from './cardState'
 import {
-  Button, CardPicker, type PickOption, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
+  Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
 } from './kit'
 import { UNNAMED_BOX } from './kit/data'
@@ -525,7 +526,7 @@ export function BoxOps({
         : `Section ${movedSection.section}${movedSection.name ? ` (${movedSection.name})` : ''}`
     setRefused(
       trouble.code === 'section_gone'
-        ? `${label} is gone. Read the box again and choose a section.`
+        ? sectionGoneLine(label)
         : 'Choose a section — there is no default place inside the box.',
     )
     setSectionTrouble(trouble)
@@ -1068,13 +1069,18 @@ export function ClaimEditor({
   const [note, setNote] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
 
-  /* The registry, once. If the read fails the two chip rows say they have no vocabulary, and
-     the product row is not drawn at all — `productGame` stays null, so nothing equals it. */
+  /* The registry, once per ask. A failed read says so with Try Again. Meanwhile the two chip rows say they have no
+     vocabulary, and the product row is not drawn at all — `productGame` stays null, so nothing equals it. */
+  const [gamesFailure, setGamesFailure] = useState<Failure | null>(null)
+  const [gamesBusy, setGamesBusy] = useState(false)
+  const [gamesAsked, setGamesAsked] = useState(0)
   useEffect(() => {
     let live = true
     getGames()
       .then((registry) => {
         if (!live) return
+        setGamesFailure(null)
+        setGamesBusy(false)
         setEntries(registry.games)
         setFallback(registry.default)
         /* `?? []` AND `?? null` BECAUSE THE COMMENT ABOVE ALREADY PROMISES THIS, and until
@@ -1089,14 +1095,20 @@ export function ClaimEditor({
         setProductList(registry.products ?? [])
         setProductGame(registry.product_game ?? null)
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!live) return
+        setGamesFailure(describeFailure(err))
+        setGamesBusy(false)
         setEntries([])
       })
     return () => {
       live = false
     }
-  }, [])
+  }, [gamesAsked])
+  const askGames = () => {
+    setGamesBusy(true)
+    setGamesAsked((n) => n + 1)
+  }
 
   const key = pickedGame ?? fallback
   const entry = entries?.find((candidate) => candidate.key === key) ?? null
@@ -1141,6 +1153,9 @@ export function ClaimEditor({
     <div className="boxops-claims">
       <p className="boxops-claim-scope">Change claims on {scope}</p>
       <p className="bn-field-hint">Switch a field on to change it. Empty clears it.</p>
+      {gamesFailure === null ? null : (
+        <FailureNotice failure={gamesFailure} title="Could not read the game list." onRetry={askGames} busy={gamesBusy} retryLabel="Try Again" compact />
+      )}
 
       <ClaimRow field="game" label="Game" armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">
         <Select

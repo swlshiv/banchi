@@ -94,8 +94,8 @@ No item needs the owner.
 
    | Code | Sentence |
    |---|---|
-   | `card_sold` | This card is sold, so it did not move. Press Cancel, then undo the sale. |
-   | `card_retired` | This card is retired and did not move. Press Cancel, then undo that. |
+   | `card_sold` | This card is sold. Press Cancel. Undo the sale only if it was a mistake. |
+   | `card_retired` | This card is retired. Press Cancel. Undo that only if it is in the box. |
    | `card_moved`, `card_departed` | This card was already moved. Press Cancel, then pick it where it is now. |
    | `card_changed` | This place holds a different card now. Press Cancel, then find it again. |
    | `card_not_found` | That card is gone from this place. Press Cancel, then find it again. |

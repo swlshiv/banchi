@@ -33,6 +33,7 @@ import {
   failureTone,
   ALREADY_SOLD,
   gotNoAnswer,
+  sectionGoneLine,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
@@ -174,8 +175,8 @@ type MoveRefusal = { readonly kind: 'final' | 'pick' | 'wait'; readonly said: st
 const PICK_A_SECTION = 'Choose a section, then press Move.'
 const ALREADY_MOVED = 'This card was already moved. Press Cancel, then pick it where it is now.'
 const FINAL_MOVE: Readonly<Record<string, string>> = {
-  card_sold: 'This card is sold, so it did not move. Press Cancel, then undo the sale.',
-  card_retired: 'This card is retired and did not move. Press Cancel, then undo that.',
+  card_sold: 'This card is sold. Press Cancel. Undo the sale only if it was a mistake.',
+  card_retired: 'This card is retired. Press Cancel. Undo that only if it is in the box.',
   card_moved: ALREADY_MOVED,
   card_departed: ALREADY_MOVED,
   card_changed: 'This place holds a different card now. Press Cancel, then find it again.',
@@ -185,7 +186,7 @@ const FINAL_MOVE: Readonly<Record<string, string>> = {
 
 /** `section` is the section the owner saw, so the sentence names it and never a divider key (D196). */
 function moveRefusal(failure: Failure, section: string): MoveRefusal {
-  if (failure.code === 'section_gone') return { kind: 'pick', said: `${section} is gone. Choose another, then press Move.`, failure }
+  if (failure.code === 'section_gone') return { kind: 'pick', said: sectionGoneLine(section), failure }
   if (failure.code === 'section_required' || failure.code === 'section_invalid' || failure.code === 'layout_token_required') {
     return { kind: 'pick', said: PICK_A_SECTION, failure }
   }
