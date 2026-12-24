@@ -7063,6 +7063,17 @@ test('7b-17: a failed refresh says why, keeps the last good time, and Try again 
   expect(wire.find((call) => call.method === 'POST')?.body).toEqual({ force: true })
 })
 
+/* THE NIGHTLY JOB SKIPS OUTSIDE ANY PRESS. It writes its note and the server's own state stays `idle`, so the note
+   alone has to put the sentence on screen. */
+test('a skip the nightly job noted is said at rest, beside the last good time', async ({ page }) => {
+  const sentence = 'The nightly price read was skipped because this Mac is not on main.'
+  await open(page, {
+    refresh: refreshState('idle', { note: { ...refreshNote(CATALOG_AT()), skipped: { at: CATALOG_AT(), message: sentence } } }),
+  })
+  await expect(page.getByText(AS_OF)).toBeVisible()
+  await expect(page.getByText(sentence)).toBeVisible()
+})
+
 test('7b-17: a visit presses nothing: no refresh POST at first paint', async ({ page }) => {
   const wire = await open(page)
   expect(wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')).toHaveLength(0)

@@ -1211,17 +1211,23 @@ def _claim_rows() -> List[dict]:
 
 def _nothing_bought(sub) -> bool:
     """True only where the claim and its run's own record show that no send of these cards was taken,
-    so a release buys nothing twice. A record that cannot be read answers False."""
+    so a release buys nothing twice. A record that cannot be read answers False, and so does a card
+    whose lost send is still on record as maybe billed."""
     if not sub.run:
         return True  # a press names its run on the claim before its first send
     manifest = _manifest(files.runs_dir() / sub.run)
     if not manifest:
         return False
+    billed = set(manifest.get("may_be_billed") or [])
+    # Asked before `not_sent`: a later send of the card can be refused after an earlier one was lost.
+    if sub.key_set & billed:
+        return False
     if sub.key_set <= set(manifest.get("not_sent") or []):
         return True
     taken = (manifest.get("batch_ids") or [])[int(manifest.get("batches_before") or 0):]
     # `sending` is true where the process stopped inside a create. A run with no `sending` cannot say.
-    return manifest.get("sending") is False and not (taken or manifest.get("unconfirmed"))
+    # A billed place that no key names may be a card that has moved since it was sent.
+    return manifest.get("sending") is False and not (taken or manifest.get("unconfirmed") or billed)
 
 
 # ------------------------------------------------------------------------ the free reader
@@ -2493,6 +2499,13 @@ def _phase(manifest: dict, live: bool) -> str:
     # to wait for. The marker is the one stored fact here, because the cards' retirement lives in the store.
     if manifest.get("nothing_to_join"):
         return "done"
+    # AN OPEN READ STAYS THE RUN'S STEP, though what is saved of it is matched. `cli/cmd_identify` sets
+    # `read_open` when it leaves a read open, and the join clears it once the read has ended: until
+    # then a match made over part of the read is made again.
+    if manifest.get("read_open"):
+        if not manifest.get("collected"):
+            return "identify" if manifest.get("batch_ids") else "ready"
+        return "join"
     # `joined=True` IS STRICTLY STRONGER EVIDENCE THAT IDENTIFICATION HAPPENED THAN `collected`
     # WAS EVER MEANT TO GATE ON (D188). `collected` is written only by the ordinary
     # camera->batch->collect path (`cli/cmd_identify.py`); D188 gave `join` a second entry
@@ -2520,6 +2533,34 @@ def _phase(manifest: dict, live: bool) -> str:
     return "done"
 
 
+def _unsure_sends(directory: Path, manifest: dict, live: bool) -> Tuple[set, set, set]:
+    """The places of this run's sends that got no reply: the ones not confirmed, the ones that may be
+    billed, and of those the ones the operator has released. A release settles a place before any
+    resume writes it down, so it is read off the claims. A create whose process is gone counts too.
+    A card whose answer is saved waits for no confirmation: its lost second read may only be billed."""
+    unsure = set(manifest.get("unconfirmed") or [])
+    billed = set(manifest.get("may_be_billed") or [])
+    released: set = set()
+    answered: set = set()
+    flying = set(run_files.in_flight(manifest))
+    if unsure or flying:
+        try:
+            held = Store().read().submissions
+            # A run typed at a terminal writes no pid file, so its claim says whether it still runs.
+            if flying and not live and not any(
+                claims.holder_alive(sub) for sub in held.live() if sub.run == directory.name
+            ):
+                unsure |= flying
+            sent = manifest.get("sent_cards") or {}
+            written = manifest.get("written") or []
+            answered = {key for key in unsure if run_files.written_before(written, sent.get(key))}
+            unsure -= answered
+            released = unsure & held.released_by_operator(directory.name)
+        except files.UnreadableClaim as exc:
+            print(f"unreadable claim: {exc}", file=sys.stderr)
+    return unsure - released, billed | released | answered, released
+
+
 def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     """One run, as every route that mentions one answers with it.
 
@@ -2542,6 +2583,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     if names is None:
         names = _box_names()
     drawer = _run_drawer(box, bid, directory.name, manifest.get("created_at"), names)
+    unsure, billed, released = _unsure_sends(directory, manifest, pid is not None)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -2571,10 +2613,12 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "batch_ids": manifest.get("batch_ids") or [],
         "collected": bool(manifest.get("collected")),
         "joined": bool(manifest.get("joined")),
-        # Cards whose send got no usable reply: the service may have taken them, so the screen says so.
-        "unconfirmed": len(manifest.get("unconfirmed") or []),
+        # Cards with no answer whose send got no usable reply: the service may have taken them, so the screen says so.
+        "unconfirmed": len(unsure),
         # Cards whose send got no reply and which are not held for it: the run may be billed for them.
-        "may_be_billed": len(manifest.get("may_be_billed") or []),
+        "may_be_billed": len(billed),
+        # Of those, the ones with no answer saved that the operator has released and no resume has taken up.
+        "released": len(released),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
         "counts": manifest.get("counts") or {},
@@ -5808,7 +5852,9 @@ def do_live_export() -> dict:
             "tcg_unexpected_response",
             f"{said} Nothing was kept. Try again.",
         ) from None
-    path.write_bytes(body)
+    # WHOLE OR NOT AT ALL: the newest file here is what Pricing reads, so a full disk must not leave
+    # a cut one.
+    files.write_atomic(path, body)
 
     live_rows = 0
     live_copies = 0
@@ -7673,7 +7719,7 @@ def do_product_history(sku: str) -> dict:
     try:
         reading = market.reading_for_row(row)
     except pricehistory.Blocked as exc:
-        raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, "history_blocked", str(exc)) from None
+        raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, "history_blocked", exc.shown) from None
     except pricehistory.Unreachable as exc:
         files.log_cause('price mirror', exc)
         raise PipelineRefusal(
@@ -7825,7 +7871,7 @@ def _history_for_entry(entry: dict, wanted: str, source: dict) -> dict:
         raise PipelineRefusal(
             HTTPStatus.BAD_GATEWAY,
             "history_blocked",
-            str(exc),
+            exc.shown,
         ) from None
     except pricehistory.Unreachable as exc:
         files.log_cause('price mirror', exc)
@@ -8440,7 +8486,7 @@ def _refresh_worker(history: Optional[str]) -> None:
         answer = do_prices_refresh(progress, history=history)
         skipped = bool(answer.get("running"))
         if answer.get("running"):
-            pricerefresh.note_skip(SKIPPED_SENTENCE)
+            pricerefresh.note_skip(SKIPPED_SENTENCE, busy=True)
         state = "failed" if answer.get("running") or not answer["ok"] else "done"
     except Exception as caught:  # noqa: BLE001 - named in the note, never silent
         files.log_cause("prices refresh", caught)
@@ -8977,7 +9023,7 @@ def do_tcg_sets(game: str) -> dict:
     category = int(category)
     if category not in _SETS_CACHE:
         try:
-            vocabulary = tcg_export.filters(category)
+            vocabulary = tcg_export.filters(category, timeout=tcg_export.LIST_TIMEOUT_S)
         except tcg_export.FetchRefusal as caught:
             # NOT AN ERROR TO THE SCREEN. The operator is mid-capture; a refusal here is a
             # missing convenience, not a failed capture, and the reason is carried so the
@@ -9102,7 +9148,9 @@ def settle_nothing_to_join(directory: Path) -> bool:
     return True
 
 
-def _scope_for_run(directory: Path, payload: dict, counts=None) -> Tuple[object, dict]:
+def _scope_for_run(
+    directory: Path, payload: dict, counts=None, list_timeout: Optional[float] = None
+) -> Tuple[object, dict]:
     """What to ask TCGplayer for: the run's own claims, the game's rule, and the operator.
 
     THE CLAIMS THE OPERATOR ALREADY MADE ARE THE DEFAULT SCOPE (D65). A card carries its game
@@ -9129,6 +9177,9 @@ def _scope_for_run(directory: Path, payload: dict, counts=None) -> Tuple[object,
       the game       `games.export_scope` — `category` where the whole catalogue is measured
                      to come down in one file (riftbound), `sets` everywhere else.
       the cards      under `sets`: every card hinted and every hint resolved, or it widens.
+
+    `list_timeout` is how long the set list is waited for: `tcg_export.LIST_TIMEOUT_S` from a read.
+    A press that goes on to download passes none, and keeps the long limit.
     """
     payload_game = payload.get("game")
     by_game, catalogued = counts or _scope_counts(directory)
@@ -9190,7 +9241,7 @@ def _scope_for_run(directory: Path, payload: dict, counts=None) -> Tuple[object,
         """
         nonlocal vocabulary
         if vocabulary is None:
-            vocabulary = tcg_export.filters(category)
+            vocabulary = tcg_export.filters(category, timeout=list_timeout)
         return vocabulary
 
     def _names(ids) -> List[str]:
@@ -9370,7 +9421,7 @@ def do_pipeline_scope(name: str, payload: dict) -> dict:
     message: Optional[str] = None
     if games:
         try:
-            _, asked = _scope_for_run(directory, payload, counts)
+            _, asked = _scope_for_run(directory, payload, counts, list_timeout=tcg_export.LIST_TIMEOUT_S)
         except PipelineRefusal as caught:
             # THE REFUSAL IS DATA HERE, NOT A STATUS. `game_required` over a two-game run is
             # the screen's cue to draw a picker, and `set_ids_unknown` over a stale tick is
@@ -10058,7 +10109,7 @@ def _match_exports(name: str, directory: Path) -> List[str]:
     return found
 
 
-def do_run_match(name: str, payload: dict) -> dict:
+def do_run_match(name: str, payload: dict, *, open_read: bool = False) -> dict:
     """`POST /pipeline/runs/<name>/match` — match a run to TCGplayer once its reading is done.
 
     THE OWNER'S RULING (flow interview, Q4): matching runs BY ITSELF when the reading finishes,
@@ -10080,6 +10131,9 @@ def do_run_match(name: str, payload: dict) -> dict:
     both join. The run's `flock` is taken BEFORE the phase is read, so a caller that loses the race
     to a join that then finishes reads `not_waiting` and not a second join; the one that finds the
     lock held is answered `running` and does nothing. A process that dies releases it.
+
+    `open_read` is `cli/cmd_identify` matching what it saved of a read that is not finished, which is
+    not a run waiting at the match step. No route passes it.
     """
     directory = _open_run(name)
     with contextlib.ExitStack() as held:
@@ -10087,14 +10141,15 @@ def do_run_match(name: str, payload: dict) -> dict:
             held.enter_context(files.exclusive(directory, timeout=0, name=MATCH_LOCK))
         except files.LockTimeout:  # held by another join; any other failure to lock is not "running"
             return {"ran": False, "reason": "running", "summary": _summary(directory)}
-        return _match_locked(name, directory, payload)
+        return _match_locked(name, directory, payload, open_read)
 
 
-def _match_locked(name: str, directory: Path, payload: dict) -> dict:
+def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) -> dict:
     manifest = _manifest(directory)
-    if _phase(manifest, _live_pid(directory) is not None) != "join":
+    if not open_read and _phase(manifest, _live_pid(directory) is not None) != "join":
         return {"ran": False, "reason": "not_waiting", "summary": _summary(directory)}
-    if settle_nothing_to_join(directory):  # no export to fetch for a run of empty slots, and no problem to record
+    # An open read is never settled as nothing to join: a card of it is still out.
+    if not open_read and settle_nothing_to_join(directory):  # no export to fetch for a run of empty slots, and no problem to record
         return {"ran": False, "reason": "nothing_to_join", "summary": _summary(directory)}
     standing = _read_match(directory) or {}
     if standing.get("problem") and not bool(payload.get("retry")):
