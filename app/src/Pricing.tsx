@@ -3652,7 +3652,7 @@ export function Pricing() {
           <Icon name="alert" size={16} />
           <span>
             {readFailedTitle(lineTrouble.code)}
-            {/* THE LINE IS AS WIDE AS THE READ'S OWN WORDS AND DOES NOT WRAP, so the long sentence stands alone. */}
+            {/* THE LINE IS AS WIDE AS THE READ'S OWN WORDS, so the long sentence stands alone. */}
             {newest?.at && lineTrouble.code !== 'live_read_slow' ? ` List from ${clockTime(newest.at)}.` : ''}
           </span>
           <ServerSaid detail={readSaid(lineTrouble).detail} />

@@ -3335,9 +3335,10 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
 /* The server answered, so this is always a `ServerError`: `describeFailure` words a plain `Error` as an app fault. A refused
  * read keeps the server's own code, so a screen can answer an expired sign-in with its press, and an answer that names none
  * is `live_read_failed`. A restart and a wait that ended have codes of the app's own, which a screen words itself. The
- * status is 200: the failure came inside an answer. */
+ * message is what the server said, so it is empty where the server said nothing. The status is 200: the failure came
+ * inside an answer. */
 function liveReadFailure(code: string | undefined, message: string | undefined): ServerError {
-  return new ServerError(code ?? 'live_read_failed', message || 'The live listings could not be read.', 200)
+  return new ServerError(code ?? 'live_read_failed', message ?? '', 200)
 }
 
 const LIVE_READ_POLL_MS = 1000

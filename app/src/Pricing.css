@@ -114,11 +114,12 @@
 .pricing-send-trouble .bn-notice-action { display: flex; gap: var(--bn-2); }
 /* The read view's press keeps one width from 0 to 999 prices, so a closed read turning open moves nothing. */
 .send-act > .send-press.pricing-press-read { min-width: 17rem; }
-/* The read line: its words and a failed read share one cell, sized by the words alone (D313). */
+/* The read line: its words and a failed read share one cell, sized by the words alone (D313). A failure longer than the
+   words wraps inside the cell, never over the presses beside it. */
 .pricing-line-cell { display: grid; align-items: center; min-width: 0; }
 .pricing-line-cell > * { grid-area: 1 / 1; min-width: 0; }
 .pricing-line-cell > [data-off] { visibility: hidden; }
-.pricing-line-trouble { contain: inline-size; display: flex; align-items: center; gap: var(--bn-2); white-space: nowrap; color: var(--bn-ink); }
+.pricing-line-trouble { contain: inline-size; display: flex; align-items: center; gap: var(--bn-2); line-height: var(--bn-lh-snug); color: var(--bn-ink); }
 .pricing-line-trouble > .bn-icon { flex: none; color: var(--bn-warn); }
 .pricing-line-trouble .bn-notice-said { flex: 0 0 auto; order: 0; position: relative; padding: 0; margin: 0; }
 .pricing-line-trouble .bn-notice-said-body { position: absolute; z-index: 30; left: 0; top: calc(100% + var(--bn-1)); width: max-content; max-width: 20rem; white-space: normal; padding: var(--bn-2) var(--bn-3); background: var(--bn-surface); border: 1px solid var(--bn-line); border-radius: var(--bn-r); box-shadow: var(--bn-shadow-2); }

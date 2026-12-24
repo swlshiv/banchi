@@ -23,8 +23,10 @@
 }
 
 /* THE READ-FAILED LINE TAKES THE FREE END OF THE ACT ROW. Always mounted and empty until a read of the send status fails,
-   so its place and height are decided before any failure. The 18rem floor keeps the sentence to two lines. */
-.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: var(--bn-control-h-lg); display: flex; align-items: center; gap: var(--bn-2); }
+   so its place and height are decided before any failure. The 18rem floor keeps that sentence to two lines. A price
+   change's result (`markdownResult.tsx`) shares the end with two presses and runs to three, so the end holds three
+   lines from the first paint and the row does not grow when a timer draws one. */
+.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: max(var(--bn-control-h-lg), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); display: flex; align-items: center; gap: var(--bn-2); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
 .send-unread > .bn-btn { flex: none; }
@@ -258,8 +260,12 @@
 .send-owed .send-owed-press { display: flex; align-items: center; gap: var(--bn-2); justify-content: flex-end; }
 /* Each entry of the open list: the name, the copies, and its own press, one thumb high. */
 .send-owed .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 8.5rem; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
-/* A RULE BETWEEN ENTRIES, so the server's words under a row read as that row's and never as the next card's. */
-.send-owed .send-names li + li { border-top: 1px solid var(--bn-line); padding-top: var(--bn-2); }
+/* A RULE BETWEEN ENTRIES, so what sits under a row (the server's words, a price change's long reason) reads as that
+   row's and never as the next card's. */
+.send-owed .send-names li + li,
+.send-outcome li + li { border-top: 1px solid var(--bn-line); padding-top: var(--bn-2); }
+/* A price change's reason that wraps sits right under its own card's name. */
+.send-names.send-outcome li { row-gap: 0; }
 /* The press, the pill or nothing sits in the last track at its end, so the copies column holds still when a row is answered (D313). */
 .send-owed .send-names li > :nth-child(3) { justify-self: end; }
 .send-owed-set { color: var(--bn-ink-3); margin-left: var(--bn-2); }

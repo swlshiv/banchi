@@ -180,7 +180,8 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
 
           {failure === null ? null : (
             <Notice tone={failureTone(failure)} code={failure.code}>
-              {failure.message}
+              {/* A failed read the server gave no words for still needs a sentence here: this notice has no title. */}
+              {failure.message || 'The live listings could not be read.'}
             </Notice>
           )}
 

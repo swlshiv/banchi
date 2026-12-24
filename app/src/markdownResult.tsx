@@ -161,7 +161,7 @@ export function PressResultLine({
       }
     >
       {rows.length > 1 ? (
-        <ul className="send-names" id={cards.id} hidden={!cards.open}>
+        <ul className="send-names send-outcome" id={cards.id} hidden={!cards.open}>
           {rows.map((row) => (
             <li key={`${row.sku}-${row.why}`}>
               <span className="send-name" data-typed>
@@ -176,11 +176,25 @@ export function PressResultLine({
   )
 }
 
-/** Several results drawn as one. `unreadSent` is when each unread one was sent. */
-type JoinedOutcome = MarkdownOutcome & { readonly unreadSent: readonly (string | null | undefined)[] }
+type LeftRow = NonNullable<MarkdownOutcome['left_rows']>[number]
+
+/** A card whose price did not change. `later` is a newer press's row for leaving that card out. */
+type CheckRow = MarkdownOutcome['unchanged'][number] & { readonly later?: LeftRow | undefined }
+
+/** When each of several price changes was sent. */
+type SentTimes = readonly (string | null | undefined)[]
+
+/** Several results drawn as one. `unreadSent` is when each unread one was sent. `liveSent` is when each one was sent,
+ *  for the sentence that calls them live, and null where one of them did not go live. */
+type JoinedOutcome = Omit<MarkdownOutcome, 'unchanged'> & {
+  readonly unchanged: CheckRow[]
+  readonly unreadSent: SentTimes
+  readonly liveSent: SentTimes | null
+}
 
 /** The results not dismissed as one: every card that did not go live across them, so a later good result never hides
- *  an older warning. With none failed, the good ones. `stamps` is what one Dismiss dismisses. */
+ *  an older warning. With none failed, the good ones. `stamps` is what one Dismiss dismisses: every result listed, so
+ *  a good one under a warning does not come up once the warning is gone. */
 function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; stamps: readonly string[] } | null {
   /* A RESULT WITH NO LIST OF CARDS says nothing of any price, so it is drawn only for its Staged warning. What comes out
      of here always carries the list. */
@@ -189,14 +203,16 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; sta
   const group = failed.length > 0 ? failed : listable
   const first = group[0]
   if (first === undefined) return null
-  const unchanged = new Map<string, MarkdownOutcome['unchanged'][number]>()
-  const left = new Map<string, NonNullable<MarkdownOutcome['left_rows']>[number]>()
-  const named = (sku: string) => unchanged.has(sku) || left.has(sku)
-  /* THE LIST IS NEWEST FIRST, so a card two results name is counted once, as the newer one says it. */
+  const unchanged = new Map<string, CheckRow>()
+  const left = new Map<string, LeftRow>()
+  /* THE LIST IS NEWEST FIRST, so a card two results name is said as the newer one says it. A card a newer press left out
+     still did not take its earlier price, so it stays unchanged, with that press's reason beside it. */
   for (const one of group) {
-    for (const row of one.unchanged ?? []) if (!named(row.sku)) unchanged.set(row.sku, row)
-    for (const row of one.left_rows ?? []) if (!named(row.sku)) left.set(row.sku, row)
+    for (const row of one.unchanged ?? []) if (!unchanged.has(row.sku)) unchanged.set(row.sku, { ...row, later: left.get(row.sku) })
+    for (const row of one.left_rows ?? []) if (!unchanged.has(row.sku) && !left.has(row.sku)) left.set(row.sku, row)
   }
+  /* A CARD IS COUNTED ONCE: one named unchanged is not counted again as not sent. */
+  const notSent = [...left.values()].filter((row) => !unchanged.has(row.sku))
   return {
     outcome: {
       ...first,
@@ -204,10 +220,11 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; sta
       staged: group.some((one) => one.staged),
       unread: group.some((one) => one.unread),
       unreadSent: group.filter((one) => one.unread).map((one) => one.sent_at),
-      left: left.size,
-      left_rows: [...left.values()],
+      liveSent: group.every((one) => one.state === 'live') ? group.map((one) => one.sent_at) : null,
+      left: notSent.length,
+      left_rows: notSent,
     },
-    stamps: group.map((one) => one.stamp),
+    stamps: listable.map((one) => one.stamp),
   }
 }
 
@@ -233,8 +250,6 @@ export function useMarkdownCheck(only: string | null = null) {
   return { outcome, dismissing, dismiss: () => void dismiss() }
 }
 
-type CheckRow = MarkdownOutcome['unchanged'][number]
-
 /** Nothing to act on: every price took, no card was left out, and no upload waits. */
 const allTook = (outcome: MarkdownOutcome): boolean =>
   outcome.unchanged.length === 0 && !outcome.staged && !outcome.unread && (outcome.left ?? 0) === 0
@@ -245,17 +260,30 @@ const shownOther = (row: CheckRow): boolean => known(row.live) && known(row.was)
 /** How many cards the result's list holds: each card that did not take its price, and each card that never went. */
 const listedIn = (outcome: MarkdownOutcome): number => outcome.unchanged.length + (outcome.left_rows?.length ?? 0)
 
-/** Whether the list folds under its press. One changed price is named in the sentence; a card left out has its
- *  reason in the list alone, so even one folds. */
-const folds = (outcome: MarkdownOutcome): boolean => (outcome.left_rows?.length ?? 0) > 0 || outcome.unchanged.length > 1
+/** Whether the list folds under its press. One changed price is named in the sentence; why a card was left out is in
+ *  the list alone, so even one folds. */
+const folds = (outcome: JoinedOutcome): boolean =>
+  (outcome.left_rows?.length ?? 0) > 0 || outcome.unchanged.length > 1 || outcome.unchanged.some((row) => row.later !== undefined)
 
-/** The price changes whose sent file could not be read, by when they were sent: that file names the cards. */
-function unreadWords(sentAt: readonly (string | null | undefined)[]): string {
+/** When the first of these price changes was sent, as `at 2:25 PM`, or null where no record says. */
+function firstSentAt(sentAt: SentTimes): string | null {
   const first = sentAt
     .map(toDate)
     .filter((when): when is Date => when !== null)
     .sort((a, b) => a.getTime() - b.getTime())[0]
-  const at = first === undefined ? null : atClockTime(first)
+  return first === undefined ? null : atClockTime(first)
+}
+
+/** The price changes that are live, named by when they were sent, so the sentence is not read of another send. */
+function liveWords(sentAt: SentTimes): string {
+  const at = firstSentAt(sentAt)
+  if (sentAt.length > 1) return `${sentAt.length} price changes${at === null ? '' : `, the first sent ${at},`} are live.`
+  return at === null ? 'The price change is live.' : `The price change sent ${at} is live.`
+}
+
+/** The price changes whose sent file could not be read, by when they were sent: that file names the cards. */
+function unreadWords(sentAt: SentTimes): string {
+  const at = firstSentAt(sentAt)
   if (sentAt.length > 1) {
     return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first sent ${at}`}. Check their prices on TCGplayer.`
   }
@@ -269,10 +297,8 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
   return (
     <>
       {rows.length === 0 ? (
-        outcome.staged || outcome.unread ? null : left > 0 ? (
-          'Every price sent is live.'
-        ) : (
-          'Every price is live.'
+        outcome.staged || outcome.unread || outcome.liveSent === null ? null : (
+          liveWords(outcome.liveSent)
         )
       ) : one !== undefined ? (
         <>
@@ -302,9 +328,9 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
   )
 }
 
-function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; readonly id: string; readonly open: boolean }) {
+function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; readonly id: string; readonly open: boolean }) {
   return (
-    <ul className="send-names" id={id} hidden={!open}>
+    <ul className="send-names send-outcome" id={id} hidden={!open}>
       {outcome.staged ? <li className="send-more">{STAGED_WARNING}</li> : null}
       {outcome.unchanged.map((row) => (
         <li key={row.sku}>
@@ -313,6 +339,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: MarkdownOutcome; r
           </span>
           <span className="send-figure">
             {row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}
+            {row.later === undefined ? null : <>, {why(row.later, null)}</>}
           </span>
         </li>
       ))}
@@ -346,7 +373,7 @@ export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof 
 }
 
 /** The classes a press row's free end takes while it holds the check's result. */
-export function markdownCheckClass(outcome: MarkdownOutcome | null): string {
+export function markdownCheckClass(outcome: JoinedOutcome | null): string {
   if (outcome === null) return 'send-unread'
   const moves = folds(outcome) ? ' send-moves' : ''
   return `send-unread${allTook(outcome) ? ' send-check-ok' : ''}${moves}`
