@@ -1336,7 +1336,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
             // `Written.via`'s own comment above for why drawing this note for a confirm too
             // would grow this reserved slot for no card panel ever needs.
             <p className="card-correction-note">
-              Now {name ?? 'unnamed'}, SKU {sku}.
+              Now {name ?? 'unnamed'}, SKU {sku}. The rest of this panel updates on the next reload.
             </p>
           ) : null}
           {!open ? (

@@ -1288,7 +1288,7 @@ export function ClaimEditor({
       )}
 
       <ClaimRow field="note" label={CLAIM_LABELS.note} armed={isArmed('note')} onArm={arm} says="free text — the only handle an unidentified card has">
-        <PlainInput value={note} onChange={typed('note', setNote)} placeholder="blue-eyes, japanese" label="Note" />
+        <PlainInput value={note} onChange={setNote} placeholder="blue-eyes, japanese" label="Note" />
       </ClaimRow>
 
       {!showsProduct ? null : (

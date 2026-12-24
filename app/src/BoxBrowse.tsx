@@ -1520,7 +1520,7 @@ export function BoxBrowse({
   const sayReshootFailure = (row: Row, failure: Failure) => {
     setReshootFailure({ key: row.key, failure })
     if (document.querySelector(`[data-reshoot="${row.key}"]`) !== null) return
-    toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: cardSaid(row.card) })
+    toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message })
   }
 
   /* The re-shoot, from a picked file to the server. A fresh capture id per pick. */
@@ -1546,7 +1546,7 @@ export function BoxBrowse({
     reader.onerror = () => {
       setReshootBusy(null)
       console.error('The picked photo could not be read.', reader.error)
-      sayReshootFailure(row, { code: 'photo_unread', kind: 'refusal', message: 'The picked photo could not be read. Nothing was written. Pick it again.' })
+      sayReshootFailure(row, describeFailure(reader.error ?? new Error('the picked file could not be read')))
     }
     reader.readAsDataURL(file)
   }
@@ -3098,7 +3098,7 @@ export function BoxBrowse({
                 icon="search"
                 label="Search"
                 onClick={() => {
-                  searchOnOpen.current = true
+                  searchOnOpen.current = false
                   setRailOpen(true)
                 }}
               />

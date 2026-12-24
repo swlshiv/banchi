@@ -648,7 +648,7 @@ function isPooled(copy: SearchCopy): boolean {
 
 /* A pool is a count, and a copy whose place will not render stands in no box. */
 function hasNoBar(copy: SearchCopy): boolean {
-  return isPooled(copy) || placeUnread(copy.place)
+  return isPooled(copy)
 }
 
 // ------------------------------------------------------------------------- the owner's skin
@@ -812,7 +812,7 @@ function OwnerRows({
                         because this is a list: the figures land in a hard column. Where the
                         caller offers a walk-to, the same rendering sits inside a button. */}
                     <span className="card-locations-label">
-                      {label === null ? 'Place unknown' : goesTo === null ? (
+                      {label === null ? null : goesTo === null ? (
                         <RowIdentity
                           label={label}
                           boxName={copy.place.box_name}

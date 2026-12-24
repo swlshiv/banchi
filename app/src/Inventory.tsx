@@ -650,7 +650,7 @@ function InventoryWalk({
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         name: selected?.card.name ?? null,
-        place: sayPlace(copy.place.label ?? (copy.place.located === false ? `pooled, ${copy.key}` : 'place unknown')),
+        place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
         const reversible = canTakeBack(
@@ -718,7 +718,7 @@ function InventoryWalk({
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         name: selected?.card.name ?? null,
-        place: sayPlace(copy.place.label ?? (copy.place.located === false ? `pooled, ${copy.key}` : 'place unknown')),
+        place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
         const result = await afterWrite(async () => {
