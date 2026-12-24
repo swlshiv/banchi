@@ -3608,10 +3608,10 @@ test('an undo of a sale the walk still holds, answered pull_not_recorded, reads 
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(rows.nth(0).getByRole('button', { name: /^Undo/ }), 'control: the sale has landed and the walk holds it').toBeEnabled()
 
-  const reread = page.waitForRequest(/\/orders\/walk-plan$/, { timeout: 5000 }).then(
-    (request) => request.response(),
-    () => null,
-  )
+  const reread = page
+    .waitForRequest(/\/orders\/walk-plan$/, { timeout: 5000 })
+    .then((request) => request.response())
+    .catch(() => null)
   await rows.nth(0).getByRole('button', { name: /^Undo/ }).click()
   await expect.poll(() => pullsOf(wire).length, 'the undo reaches the server').toBe(2)
   await expect(page.locator('.bn-toast', { hasText: 'Already undone' }), 'the undo is answered as already undone').toBeVisible()
