@@ -1067,9 +1067,13 @@ const marketFact = (page: Page) => card(page).locator('.hfloat-facts div', { has
 /* The line under the Market figure. */
 const marketDayOf = (page: Page) => marketFact(page).locator('.hfloat-day')
 
+/* The sheet's sales read: no copy sold. */
+const answerRealized = (page: Page) =>
+  page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ sku: '0', configured: false }) }))
+
 /** The product sheet of the same card, read over the same stubs as the history card. */
 async function openSheet(page: Page): Promise<Locator> {
-  await page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ sku: '0', configured: false }) }))
+  await answerRealized(page)
   await page.route(/\/orders$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payloadOf([], [])) }))
   await page.route(/\/search\?/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ query: '', groups: [] }) }))
   await page.goto('/#/product?sku=GALLERY-1')
@@ -1156,6 +1160,7 @@ test('the product sheet\'s price grid stays put when a long dated Market sentenc
   await page.clock.setFixedTime(ON)
   await setViewport(page, SIZES[0])
   await seedPopulatedPricing(page)
+  await answerRealized(page)
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(productHistory()) }))
   await page.route(/\/pipeline\/price-facts/, async (route) => {
     await held

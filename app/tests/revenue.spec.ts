@@ -1609,7 +1609,7 @@ test('a sale with no recorded finish has its own share, never Normal', async ({ 
     await settleMotion(page)
     const { onCard, fromNormal } = await page.locator('.revenue-mix-split').evaluate(paintedContrast)
     expect(onCard, `${theme}: the share's fill on the card`).toBeGreaterThanOrEqual(3)
-    expect(fromNormal, `${theme}: the share's fill is not Normal's`).toBeGreaterThan(1)
+    expect(fromNormal, `${theme}: the share's fill is not Normal's`).toBeGreaterThanOrEqual(2)
   }
 })
 
