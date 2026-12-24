@@ -159,6 +159,10 @@ def main(argv=None) -> int:
         put_in_place(staging, Path(tmp) / "old")
         print(f"wrote {SNAPSHOT_FILE} — {file_count} files, {total_bytes} bytes, commit {sha}")
 
+    # A refresh that was killed leaves its folder here. Removed only once a new catalog is in place,
+    # because a kill between the two renames of `put_in_place` leaves the old catalog only in there.
+    for left in VENDOR_DIR.parent.glob(f".{VENDOR_DIR.name}-*"):
+        shutil.rmtree(left, ignore_errors=True)
     return 0
 
 
