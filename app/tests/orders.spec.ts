@@ -2607,8 +2607,9 @@ for (const readFails of [false, true]) {
 
     await box.fill(JSON.stringify([{ number: 'BAD-FIRST', lines: [] }]))
     await press.click()
-    await expect(page.locator('.orders-paste-note'), 'control: the wholly refused paste is answered').toContainText('No order added.')
+    await expect(page.locator('.orders-unread'), 'control: the wholly refused paste names its order').toContainText('BAD-FIRST')
     await expect(notRead, 'a paste with every order refused leaves the failed read said').toHaveCount(readFails ? 1 : 0)
+    await expect(page.locator('.orders-paste-note'), 'a paste with every order refused says no order was added').toContainText('No order added.')
   })
 }
 

@@ -1873,7 +1873,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     }
     /* Every order refused: nothing is sent, so nothing is said of what did not leave the browser. */
     if (reading.orders.length === 0) {
-      setFailure(readFailure.current)
+      setFailure(null)
       setPasteNote('No order added.')
       setPasteUnread(reading.refused)
       setDropped([])
