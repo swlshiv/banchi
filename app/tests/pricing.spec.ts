@@ -8741,9 +8741,10 @@ test('one list: 300 listed cards with nothing to add each carry their suggestion
   const ids = MANY_IDS
   const wire = await openManyListed(page)
   const press = page.getByRole('button', { name: /^Send .*to TCGplayer$/i })
-  await expect(press, 'the button counts the 200 ticked changes, as price changes and never as copies').toHaveText(/^Send 200 Price Changes to TCGplayer$/)
+  /* `\s` also reads the no-break space that keeps "Price Changes" on one line of the button. */
+  await expect(press, 'the button counts the 200 ticked changes, as price changes and never as copies').toHaveText(/^Send 200 Price\s+Changes to TCGplayer$/)
   await page.getByRole('checkbox', { name: 'Send the new price for Card 250', exact: true }).check()
-  await expect(press, 'a tick adds that one change').toHaveText(/^Send 201 Price Changes to TCGplayer$/)
+  await expect(press, 'a tick adds that one change').toHaveText(/^Send 201 Price\s+Changes to TCGplayer$/)
   await press.click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const prices = sentPrices(wire)
