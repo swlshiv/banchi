@@ -5448,6 +5448,28 @@ def _lost_prices_screen(checks: Checks, priced_before) -> None:
                     continue
                 checks.equal(code, "prices_lost", f"{label} over a lost prices.json is refused")
                 checks.ok(not files.prices_path().exists(), f"{label} over a lost file writes no prices.json")
+    # ONE SETTING IN A SOUND FILE is named as a setting, never as a damaged file: at the screen's
+    # read and at Restore. `live_cap` is the retired one.
+    for key, value in (("live_cap", 4), ("sub_threshold", "abc"), ("limit", "abc")):
+        for door, act in (
+            ("GET /pricing", pipeline_routes.do_pricing_corpus),
+            ("POST /pricing/restore", lambda: pipeline_routes.do_pricing_restore({"last_clear": True})),
+        ):
+            with isolated_home():
+                files.inventory_dir().mkdir(parents=True, exist_ok=True)
+                keep_a_clear()
+                files.prices_path().write_text(json.dumps({"policy": {key: value}, "skus": {}}))
+                try:
+                    act()
+                    code, said = None, ""
+                except pipeline_routes.PipelineRefusal as refused:
+                    code, said = refused.code, str(refused)
+                label = f"{door} with a bad {key}"
+                checks.equal(code, "setting_unusable", f"{label} is refused as a setting")
+                checks.ok(
+                    f'"{key}"' in said and "damaged" not in said,
+                    f"{label}: names the setting and does not say damaged", said,
+                )
     with isolated_home():
         files.inventory_dir().mkdir(parents=True, exist_ok=True)
         files.prices_path().write_bytes(b"{")
@@ -5674,8 +5696,8 @@ def _price_file_before_the_store_write(checks: Checks, banchi) -> None:
 
 
 def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
-    """The send route names the lost file, the run panel says it short, and a master-set take-off
-    over it sends nothing. On a new store a take-off is sent and the first join still works."""
+    """The send route names the lost file and the run panel says each stop short. A master-set
+    take-off goes over a lost or damaged file, records its posting, and that store stays refused."""
     cards = [(3, 1, "Articuno", "161", None)]
 
     with send_markdown.send_portal() as portal, send_markdown.synced_home():
@@ -5700,29 +5722,87 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             "a join from Runs stopped by the lost file says one short line with no file name",
         )
 
-    for lost in (False, True):
+    # WHAT THE RUN PANEL SAYS of a file that cannot be read and of one setting that cannot be used.
+    unreadable = "Your typed prices cannot be read. See Pricing."
+    setting = "A price setting cannot be used. See Pricing."
+    for label, data, line in (
+        ("a damaged file", b"{", unreadable),
+        ("a file that is not text", b"\xff\xfe", unreadable),
+        ("a bad cut-off", b'{"policy": {"sub_threshold": "abc"}}', setting),
+        ("a bad limit", b'{"policy": {"limit": "abc"}}', setting),
+        ("a bad value line", b'{"policy": {"value_line": "abc"}}', setting),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, cards)  # joined first: the run then records its export
+            files.prices_path().write_bytes(data)
+            answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
+            checks.equal(
+                (answer["ok"], answer["console"].strip()), (False, line),
+                f"a join from Runs over {label} says one short line, with no file name and no traceback",
+            )
+            checks.ok(len(line) < 60, f"the Runs line for {label} is under 60 characters")
+
+    # THE JOIN'S OWN WORDS AT A TERMINAL, where the refusal names no way out of its own.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        files.prices_path().parent.mkdir(parents=True, exist_ok=True)
+        files.prices_path().write_bytes(b'{"policy": {"sub_threshold": "abc"}}')
+        code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        checks.ok(
+            code != 0 and "drops every typed price and releases every card you keep off TCGplayer" in said,
+            "a join stopped by a bad setting says what accepting the defaults drops", said[-600:],
+        )
+
+    # A MASTER-SET TAKE-OFF over each state of the file. A card with a SKU counts as priced
+    # before, so no take-off meets a new store with no file: "sound" is the control.
+    for state in ("sound", "lost", "damaged"):
         with send_markdown.send_portal() as portal, send_markdown.synced_home():
             _capture_queued(1)
             capture_server.do_review_answer(3, 1, _chosen(1))
             capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "master_set"})
-            if lost:
-                files.prices_path().unlink(missing_ok=True)
-            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            # A run for the next join and send, joined while the file is sound so it records its export.
+            run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)])
+            export = str(run_dir.path("export.csv"))
+            if state == "lost":
+                files.prices_path().unlink()
+            elif state == "damaged":
+                files.prices_path().write_bytes(b"{")
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})  # one held for 9/1, one to take off
             try:
                 send_routes.do_master_take_off(3, 1, {"confirm": True, "cid": cid_at(3, 1)})
                 code = None
             except pipeline_routes.PipelineRefusal as refused:
                 code = refused.code
-            if lost:
-                checks.equal(code, "prices_lost", "a master-set take-off over a lost prices.json is refused")
-                checks.ok(not portal["calls"], "and TCGplayer is not asked at all")
-                checks.ok(not files.prices_path().exists(), "and no new price file ends the refusal")
+            label = f"a master-set take-off with the price file {state}"
+            checks.equal(code, None, f"{label} is not refused")
+            checks.ok(bool(portal["rows"]), f"{label} reaches TCGplayer")
+            checks.equal(_postings(), 1, f"{label} records its posting")
+            if code is not None:
                 continue
-            checks.equal(code, None, "a master-set take-off on a new store is sent")
-            checks.ok(bool(_postings()), "(precondition) the take-off recorded its posting")
-            run_dir, _ = seam_run(checks, [(9, 1, "Articuno", "161", None)], join=False)
-            code, said = banchi("join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
-            checks.ok(code == 0, "and the store's first join after it works", f"exit {code}\n{said[-600:]}")
+            if state == "sound":
+                code, said = banchi("join", str(run_dir.directory), "--export", export)
+                checks.ok(code == 0, f"{label}: the next join works", f"exit {code}\n{said[-600:]}")
+                continue
+            if state == "lost":
+                checks.ok(not files.prices_path().exists(), f"{label}: writes no prices.json")
+            else:
+                checks.equal(files.prices_path().read_bytes(), b"{", f"{label}: leaves the file as it was")
+            code, said = banchi("join", str(run_dir.directory), "--export", export)
+            checks.ok(code != 0 and "prices.json" in said, f"{label}: the next join is refused for the file", said[-600:])
+            sent = len(portal["rows"])
+            try:
+                send_routes.do_send({"runs": [run_dir.directory.name], "confirm": True})
+                code, said = None, ""
+            except pipeline_routes.PipelineRefusal as refused:
+                code, said = refused.code, str(refused)
+            if state == "lost":
+                checks.equal(code, "prices_lost", f"{label}: the next send is refused as the lost file")
+            else:
+                checks.ok(
+                    code is not None and "prices.json" in said,
+                    f"{label}: the next send is refused for the file", f"{code} {said}",
+                )
+            checks.equal(len(portal["rows"]), sent, f"{label}: that send puts nothing on TCGplayer")
 
 
 def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:

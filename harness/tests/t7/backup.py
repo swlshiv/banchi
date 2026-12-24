@@ -1808,6 +1808,10 @@ def check_restore_brings_back_what_the_backup_holds(checks: Checks) -> None:
         checks.ok(path.is_file() and path.read_bytes() == held[rel], f"{rel} is the backup's copy after the restore")
     kept = [p.read_bytes() for p in files_under(case.src)]
     checks.ok(ran.code == 0 and damaged in kept, "the prices.json that was there is kept, not deleted")
+    checks.ok(
+        "newer lines may be only there" in ran.out,
+        "the line for a replaced damaged file says newer lines may be only in the kept folder", ran.out[-600:],
+    )
     checks.ok(ran.code == 0 and reshot in kept, "a photograph that differs from its backup copy is not lost")
     for rel, (sound, torn) in mended.items():
         checks.ok((case.src / rel).read_bytes() == sound, f"a damaged {rel} is the backup's sound copy after the restore")
