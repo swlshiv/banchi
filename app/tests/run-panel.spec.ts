@@ -5104,6 +5104,10 @@ for (const after of ['up', 'ended'] as const) {
     server.meanwhile('down')
     await page.clock.fastForward(21_000)
     await expect(page.locator('.runs-master .runs-trouble'), 'a later outage was not announced').toBeVisible()
+
+    /* The server is back before the case ends, so the shell's own offline banner is gone too. */
+    server.meanwhile(after)
+    await page.clock.fastForward(21_000)
   })
 }
 
