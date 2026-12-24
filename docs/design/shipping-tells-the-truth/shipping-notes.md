@@ -10,10 +10,10 @@ The `PROPOSED` block in the mockup's CSS is the only new CSS. Everything above i
 2. **A canceled row is recessed.** Sunken ground and a hairline, full-strength text, no certain/inferred mark (a green check there reads as "go").
    Gain: it reads as not going. Loss: it is quieter than its neighbors, so the pill carries the alarm. Pick: this.
 3. **The foot says what to do with a canceled order.** Where the pick location sits: "Not in the file" in the parcel lane, "Do not pack" in the other two. A canceled order has no pick location.
-   An order in a saved file that was canceled after the download says "Canceled after your download. Remove it in Pirate Ship, or download again." instead. "or download again" goes where there is no Download press.
-   Gain: it is true of the copy already saved. Loss: that row is taller. Pick: this.
+   An order in a saved file that was canceled after the download says "Canceled after your download" instead. The import card says what to do.
+   Gain: it is true of the copy already saved, and the row keeps one line. Loss: a third wording. Pick: this.
 4. **The file card counts what it left out.** "1 canceled order left out" beside the file size. The lane head still counts every row listed, so 3 listed is 2 on Download plus 1 left out.
-   An order canceled after the download is counted instead on a warning line under the import card's presses: "1 order canceled after your download. Remove it in Pirate Ship, or download again."
+   An order canceled after the download is counted instead on a warning line under the import card's presses: "1 order canceled after your download. Remove it in Pirate Ship, or download again." "or download again" is left out where there is no Download press. The line's room is held from the Download press on.
    Gain: the figures add up on screen. Loss: one more figure in the card. Pick: this.
 5. **Every parcel order canceled.** The card is today's "Nothing to download" one, with "All 3 parcel orders are canceled." or "The only parcel order is canceled." Today's "No orders in the parcel lane." would be false.
    Gain: true. Loss: none. Pick: this.
@@ -46,5 +46,5 @@ The mockup agrees with the red cases already on this branch in `app/tests/shippi
 
 ## Not drawn
 
-- The refused replacement file (lane item 7). Its sentence sits under the file card's presses, in room held for three lines, with `shipping-note` and the alert mark, and names both files. The meta line stays. An export with no orders draws it under its panel.
+- The refused replacement file (lane item 7). Its sentence sits under the file card's presses, in room held for four lines, with `shipping-note` and the alert mark, and names both files. The meta line stays. An export with no orders draws it under its panel.
 - A shipped count on the file card. The lane brief asks for the row only. On a phone the lanes start folded, so a shipped row is unseen until its lane is opened.

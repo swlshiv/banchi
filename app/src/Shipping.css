@@ -381,10 +381,11 @@
 
 /* A row across the whole card, under its presses, so its sentence moves none of them. */
 .shipping-card-foot { grid-column: 1 / -1; margin: 0; }
-/* The refusal's room is held before there is one, three lines of its own type. */
-.shipping-file-card > .shipping-refusal { font-size: var(--bn-fs-sm); line-height: 1.45; min-block-size: 3lh; }
-/* A row's warning wraps, so its mark sits beside the first line. */
-.shipping-left-out.shipping-note-warn { align-items: flex-start; }
+/* A foot's room is held before its sentence arrives, in lines of the sentence's own type: four
+   for a refused replacement, two for an order canceled after a download. */
+.shipping-card-foot { font-size: var(--bn-fs-sm); line-height: 1.45; }
+.shipping-refusal { min-block-size: 4lh; }
+.shipping-since { min-block-size: 2lh; }
 
 /* Download is off on a device that is not the Mac: the reason is the line directly under the button. */
 .shipping-off-why { flex: 1 0 100%; margin: 0; }

@@ -618,15 +618,18 @@ export function ShipStage({
      postage. A new download leaves it out, and is offered only where there is a press for it. */
   const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
   const canceledSince = batch.rows.filter(inSavedFile).length
-  const remedy = (orders: number) =>
-    `Remove ${orders === 1 ? 'it' : 'them'} in Pirate Ship${lost === null && going > 0 ? ', or download again' : ''}.`
-  const sinceWarning =
-    canceledSince === 0 ? null : (
-      <p className="shipping-card-foot shipping-file-meta shipping-note-warn" role="status">
-        <Icon name="alert" size={13} />
-        {`${count(canceledSince, 'order')} canceled after your download. ${remedy(canceledSince)}`}
-      </p>
-    )
+  /* Its room is held from the Download press on, so a cancel read in later resizes nothing. */
+  const savedHere = batch.rows.some((row) => row.lane === 'parcel' && hub.savedOrders.has(row.order))
+  const sinceWarning = !savedHere ? null : (
+    <div className="shipping-card-foot shipping-since">
+      {canceledSince === 0 ? null : (
+        <span className="shipping-file-meta shipping-note-warn" role="status">
+          <Icon name="alert" size={13} />
+          {`${count(canceledSince, 'order')} canceled after your download. Remove ${canceledSince === 1 ? 'it' : 'them'} in Pirate Ship${lost === null && going > 0 ? ', or download again' : ''}.`}
+        </span>
+      )}
+    </div>
+  )
   /* The orders the card only has to count: canceled, and in no file he saved. */
   const notSaved = leftOut - canceledSince
 
@@ -956,9 +959,9 @@ export function ShipStage({
                         {!canceled && row.stamp === null && known === null ? null : (
                           <div className="shipping-row-foot">
                             {inSavedFile(row) ? (
-                              <span className="shipping-left-out shipping-note-warn">
+                              <span className="shipping-left-out">
                                 <Icon name="alert" size={13} />
-                                {`Canceled after your download. ${remedy(1)}`}
+                                Canceled after your download
                               </span>
                             ) : canceled ? (
                               <span className="shipping-left-out">
