@@ -41,6 +41,7 @@ import {
   undoRetire,
   undoSale,
   failureTone,
+  storeFaultSentence,
   SALE_BUILT_ON,
   cardAim,
 } from './server'
@@ -1632,6 +1633,7 @@ export function BoxBrowse({
         kind: 'refusal',
         tone: failureTone(oldList),
         title: 'Could not read your boxes.',
+        body: storeFaultSentence(oldList) ?? undefined,
         keep: true,
         extra: <OldBoxList onRetry={readBoxes} />,
       })
@@ -2965,7 +2967,9 @@ export function BoxBrowse({
             retryLabel="Try Again"
             busy={boxesBusy}
             onRetry={() => setReloads((n) => n + 1)}
-          />
+          >
+            {storeFaultSentence(unread)}
+          </Retry>
         </div>
       ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape

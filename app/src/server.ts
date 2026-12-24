@@ -538,6 +538,12 @@ export function describeFailure(err: unknown): Failure {
   }
 }
 
+/** A full disk and a damaged store are the server's own answers, and each sentence says what to do, so a screen
+ *  draws it as plain text and not only behind "What the server said". Null for every other failure. */
+export function storeFaultSentence(failure: { readonly code: string; readonly message: string }): string | null {
+  return failure.code === 'disk_full' || failure.code === 'store_damaged' ? failure.message : null
+}
+
 /** Which colour a failure earns. Red is for a real fault: the server did not answer, answered
  *  garbage, or broke inside. A refusal, a busy store or a guard is a "no" the person can act on,
  *  so it is a warning and never danger red. */

@@ -12,6 +12,7 @@ import {
   getRecentStatus,
   onServerBoot,
   photoUrl,
+  storeFaultSentence,
   type Failure,
 } from './server'
 import type {
@@ -53,6 +54,9 @@ type Loaded<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 
 
 function useLoad<T>(load: () => Promise<T>, again = 0, ready = true): Loaded<T> {
   const [result, setResult] = useState<Loaded<T>>({ state: 'loading' })
+  /* A RESTART CAN CUT OFF ANY READ, and a run's match (`autoMatch.ts`), so an open Home reads everything again. */
+  const [boot, setBoot] = useState(0)
+  useEffect(() => onServerBoot(() => setBoot((n) => n + 1)), [])
   useEffect(() => {
     if (!ready) return
     let alive = true
@@ -66,10 +70,10 @@ function useLoad<T>(load: () => Promise<T>, again = 0, ready = true): Loaded<T> 
     return () => {
       alive = false
     }
-    // `again` is the one reason to read twice: a write this screen made (the automatic match).
-    // `ready` is the one reason to wait: the read starts when it turns true and not before.
+    // `again` is a write this screen made (the automatic match).
+    // `boot` is the server's restart. `ready` is the one reason to wait: the read starts when it turns true and not before.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [again, ready])
+  }, [again, ready, boot])
   return result
 }
 
@@ -77,8 +81,7 @@ function useLoad<T>(load: () => Promise<T>, again = 0, ready = true): Loaded<T> 
  * damaged store are the server's own answers, and each says what to do. */
 function unreadSentence(failure: Failure): string {
   if (!failure.status) return 'The server did not answer.'
-  if (failure.code === 'disk_full' || failure.code === 'store_damaged') return failure.message
-  return 'The server could not read this.'
+  return storeFaultSentence(failure) ?? 'The server could not read this.'
 }
 
 /** The standing line's short reason for its reads, or null where its own words are true. */
@@ -522,8 +525,6 @@ export function Home() {
   }, [boxes, recency])
   const [runsRead, setRunsRead] = useState(0)
   const runs = useLoad<RunSummary[]>(getRuns, runsRead)
-  /* A restart can cut a match off (`autoMatch.ts`), so an open Home reads the runs again. */
-  useEffect(() => onServerBoot(() => setRunsRead((n) => n + 1)), [])
   const orders = useLoad<OrdersPayload>(getOrders)
   /* THE TWO WHOLE-STORE READS START AFTER FIRST PAINT: once the cheap reads that draw the tiles have
      answered. They feed one figure and the standing line, and the standing line is held until they
