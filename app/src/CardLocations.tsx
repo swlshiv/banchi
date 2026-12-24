@@ -6,7 +6,7 @@ import { isDeparted, placeSentence, previewUrl } from './server'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
-import { placePartsOf, sayPlace, sectionCountOf, type Persona } from './position'
+import { placePartsOf, placeUnread, sayPlace, sectionCountOf, type Persona } from './position'
 import { collectorNumber } from './cardNumber'
 import { Icon, IconButton, Pill, type Busy, type LogoVariant } from './kit'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
@@ -646,9 +646,9 @@ function isPooled(copy: SearchCopy): boolean {
   return copy.place.located === false
 }
 
-/* A pool is a count, and a copy whose place will not render stands in no box (`server.ts:search`). */
+/* A pool is a count, and a copy whose place will not render stands in no box. */
 function hasNoBar(copy: SearchCopy): boolean {
-  return isPooled(copy) || (copy.place.label === null && copy.place.box_total === 0)
+  return isPooled(copy) || placeUnread(copy.place)
 }
 
 // ------------------------------------------------------------------------- the owner's skin
@@ -1016,15 +1016,19 @@ function FulfillerCard({
              floors, docs/DESIGN.md). Only the composed sentence gets the safe form. */
           const whereSpoken = where === null ? null : sayPlace(where)
           const between = placeSentence(copy.place)
+          /* He cannot go to a copy with no place, so it names none and offers no sale. */
+          const unplaced = placeUnread(copy.place)
 
           return (
             <li key={copy.key}>
               <article className="card-locations-copy">
                 {numbered ? <span className="card-locations-badge">{at + 1}</span> : null}
                 {noPhoto ? (
-                  <p className="card-locations-say">
-                    The photo is missing. The card is still in the place below.
-                  </p>
+                  unplaced ? null : (
+                    <p className="card-locations-say">
+                      The photo is missing. The card is still in the place below.
+                    </p>
+                  )
                 ) : (
                   <img
                     key={copy.key}
@@ -1047,6 +1051,7 @@ function FulfillerCard({
                     <PlaceWords label={where} />
                   </p>
                 )}
+                {unplaced ? <p className="card-locations-say">The place of this card cannot be shown. Ask for help finding it.</p> : null}
                 {between === null ? null : <p className="card-locations-say">{between}</p>}
 
                 {hasNoBar(copy) ? null : (
@@ -1060,7 +1065,7 @@ function FulfillerCard({
                 <p className="card-locations-say">{saidState(copy.state)}</p>
 
                 <div className="card-locations-action">
-                  {renderAction !== undefined ? (
+                  {unplaced ? null : renderAction !== undefined ? (
                     renderAction(copy)
                   ) : sold ? null : (
                     <PullConfirm

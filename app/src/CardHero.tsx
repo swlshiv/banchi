@@ -136,9 +136,9 @@ export function claimList(claim: string | string[] | null): string[] {
   )
 }
 
-/** The finish a card is said to have. A card with a SKU is the printing its SKU names, and a plain
- *  SKU names none. The claim made at the shutter speaks only for a card with no SKU. `printing` is
- *  for a screen whose card route sends no listing facts (the `#/orders` walk). */
+/** The head's finish pill. A card with a SKU is the printing its SKU names, and a plain SKU draws
+ *  no pill. A card with no SKU draws the claim made at the shutter. Details' Claims row always says
+ *  the claim. `printing` is for a screen whose card route sends no listing facts (the `#/orders` walk). */
 function finishWords(card: InventoryCard, printing: string | null | undefined = card.listing?.printing): string[] {
   if (card.sku) return printing ? [printing] : []
   return claimList(card.metadata_finish).map((member) => titleCase(member, true))
@@ -309,7 +309,7 @@ export function factGroupsOf(
     {
       title: 'Claims',
       facts: [
-        { label: 'Finish', value: claimText(finishWords(card)) },
+        { label: 'Finish', value: claimText(card.metadata_finish, (member) => titleCase(member, true)) },
         { label: 'Rarity', value: claimText(card.rarity_claim) },
         { label: 'Note', value: card.note ?? 'none' },
       ],

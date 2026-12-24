@@ -213,6 +213,12 @@ export function sentenceOf(place: Place, persona: Persona = 'owner'): string {
   return detail === null ? main : `${main} · ${detail}`
 }
 
+/** A located copy whose place will not render (`server.ts:unreadPlace`): no label and no box to
+ *  count in. A pooled card has neither by design and is not this. */
+export function placeUnread(place: Place): boolean {
+  return place.located !== false && place.label === null && place.box_total === 0
+}
+
 /** D218: a typed middle dot is a defect wherever it is typed, and `Position.label`'s own
  *  ` · ' is exactly that — server-composed and real, but never fit to retype as a screen's
  *  visible or spoken text. Every screen that DRAWS a position splits it and lets CSS join the
