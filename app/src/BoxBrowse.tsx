@@ -888,7 +888,7 @@ export function BoxBrowse({
   onHideSold,
   frozen = RANK_IS_CURRENT,
   onQuery,
-  wanted,
+  wanted: probeWanted,
 }: BoxBrowseProps) {
   const [rows, setRows] = useState<Row[] | null>(null)
   /** Which shelf `rows` currently answers for (D192, item 2).
@@ -2826,7 +2826,7 @@ export function BoxBrowse({
                       <ul className="browse-group-rows">
                         {section.rows.map((row) => {
                           const departed = hasDeparted(row.card)
-                          const claim = departed || row.card.sku === null ? null : (wanted?.get(row.card.sku) ?? null)
+                          const claim = departed || row.card.sku === null ? null : (probeWanted?.get(row.card.sku) ?? null)
                           return (
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}
