@@ -31,8 +31,8 @@ from types import SimpleNamespace
 from typing import Dict, List, Tuple
 from unittest import mock
 from harness.tests import Checks
-from cli import cmd_emit, cmd_reconcile, cmd_reprice, runs
-from identify import cost
+from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
+from identify import cost, prompt
 from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
@@ -717,6 +717,8 @@ def check_prices_adopt(checks: Checks) -> None:
         "overrides": {ARTICUNO_SKU: {"withheld": "bullish"}},
     }
     newer_doc = {
+        "rule": "markup:15",
+        "basis": "low",
         "sub_threshold": "floor",
         "overrides": {ARTICUNO_SKU: "3.45"},
         "no_market_data": {DUNSPARCE_SKU: "1.00"},
@@ -757,10 +759,17 @@ def check_prices_adopt(checks: Checks) -> None:
                 book.answers[DUNSPARCE_SKU].value,
                 book.answers[DUNSPARCE_SKU].channel,
                 book.sub_threshold,
+                book.rule,
+                book.basis,
             ),
-            ("3.45", "1.00", "unknown", "floor"),
+            ("3.45", "1.00", "unknown", "floor", "markup:15", "low"),
             "newest wins: the later price over the earlier hold, the no-market-data answer "
             "on its own channel, and the policy from the newest run that stated one",
+        )
+        checks.ok(
+            "Newest wins" in said,
+            "a first adoption does pick between the run files by age, and says so",
+            said,
         )
         checks.ok(
             "A HOLD WAS REPLACED BY A PRICE" in said and ARTICUNO_SKU in said,
@@ -789,6 +798,13 @@ def check_prices_adopt(checks: Checks) -> None:
         "sub_threshold": {"flat": ".5"},
         "overrides": {ARTICUNO_SKU: "3.45", "9999002": "0.10"},
     }
+    STANDING_POLICY = ("undercut:5", "market", {"flat": "0.14"})
+
+    def standing_policy():
+        book = corpus.Corpus.read()
+        book.rule, book.basis, book.sub_threshold = STANDING_POLICY
+        book.write()
+
 
     with isolated_home():
         legacy_run(older_doc)
@@ -837,10 +853,25 @@ def check_prices_adopt(checks: Checks) -> None:
         legacy_run(newer_doc)
         command(checks, "prices", "adopt", "--write")
         answered_corpus()
-        legacy_run(third_doc)
+        standing_policy()
+        legacy_run({**third_doc, "rule": "match", "basis": "low"})
 
+        preview = command(checks, "prices", "adopt", "--force")
         said = command(checks, "prices", "adopt", "--write", "--force")
         book = corpus.Corpus.read()
+        checks.equal(
+            (book.rule, book.basis, book.sub_threshold),
+            STANDING_POLICY,
+            "`--force` decides the answers only: the standing price rule, basis and "
+            "cheap-card price stay, whatever the old run's file states",
+        )
+        for label, text in (("preview", preview), ("write", said)):
+            checks.ok(
+                "later price" not in text and "Newest wins" not in text,
+                f"`--force` {label}: the run file wins over the corpus, so nothing calls "
+                "its older price the later or newest one",
+                text,
+            )
         checks.equal(
             (book.answers[ARTICUNO_SKU].value, book.answers["9999001"].value),
             ("3.45", "9.99"),
@@ -852,6 +883,35 @@ def check_prices_adopt(checks: Checks) -> None:
             "and the hold it cost is named — the corpus's own answer is the oldest entry in "
             "the history, so a price folded over a screen hold is reported as the loss it is",
             said,
+        )
+
+    # ------------------- (3b) the policy is taken only by a store that has no prices.json
+    policy_doc = {
+        "rule": "match",
+        "basis": "low",
+        "sub_threshold": "floor",
+        "overrides": {ARTICUNO_SKU: "3.45"},
+    }
+    with isolated_home():
+        standing_policy()
+        legacy_run(policy_doc)
+        command(checks, "prices", "adopt", "--write")
+        book = corpus.Corpus.read()
+        checks.equal(
+            (book.answers[ARTICUNO_SKU].value, (book.rule, book.basis, book.sub_threshold)),
+            ("3.45", STANDING_POLICY),
+            "a prices.json with a policy and no answers takes the file's answer and keeps "
+            "its own price rule, basis and cheap-card price",
+        )
+
+    with isolated_home():
+        legacy_run(policy_doc)
+        command(checks, "prices", "adopt", "--write", "--force")
+        book = corpus.Corpus.read()
+        checks.equal(
+            (book.rule, book.basis, book.sub_threshold),
+            ("match", "low", "floor"),
+            "a store with no prices.json still takes the run's policy, under `--force` too",
         )
 
     # ------------------------------------------------------ (4) join refuses, early
@@ -1012,7 +1072,20 @@ def check_prices_adopt(checks: Checks) -> None:
         book.write()
 
         legacy_run({"overrides": {ARTICUNO_SKU: "21.00"}})
+        preview = command(checks, "prices", "adopt")
+        checks.ok(
+            "--force" in preview,
+            "the preview names `--force` as the way to take the file's price: the file is "
+            "still there to take",
+            preview,
+        )
         said = command(checks, "prices", "adopt", "--write")
+        checks.ok(
+            "--force" not in said,
+            "`--write` retires the file it kept the corpus over, so it does not advise "
+            "`--force`, which would find nothing to read",
+            said,
+        )
         checks.equal(
             corpus.Corpus.read().answers[ARTICUNO_SKU].value,
             "18.50",
@@ -2103,6 +2176,43 @@ def check_merged_emit_uncapped(checks: Checks) -> None:
             "the difference between those two numbers is the exposure bound and nothing else, "
             "because `uncommitted_positions` — what actually stops a copy going twice — is "
             "the same list in both",
+        )
+
+
+def check_worklist_reads_each_box_once_and_sends_run_names(checks: Checks) -> None:
+    """Two runs over one box: the pricing read walks that box once, and each row's `in` legs carry the run
+    name alone, which is all the screen reads. The counts stay the two runs' own."""
+    checks.note("")
+    checks.note("PRICING READ — each box once per request, and only what the screen reads")
+    with isolated_home():
+        first, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in range(1, 4)])
+        second, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in range(4, 7)])
+        walked: list = []
+        real = resolve.box_views
+
+        def counting(inventory, boxes=None):
+            boxes = None if boxes is None else list(boxes)
+            walked.append(boxes)
+            return real(inventory, boxes=boxes)
+
+        resolve.box_views = counting
+        try:
+            work = pipeline_routes.do_pipeline_worklist([])
+        finally:
+            resolve.box_views = real
+        reads = sum(1 for boxes in walked if boxes is None or 3 in boxes)
+        checks.ok(reads <= 1, "one request reads box 3 once, however many runs hold it", f"{reads} reads")
+        row = next(r for r in work["skus"] if r["sku"] == ARTICUNO_SKU)
+        names = [first.directory.name, second.directory.name]
+        checks.equal(
+            sorted(row["in"], key=lambda leg: str(leg.get("run")))
+            if all(set(leg) == {"run"} for leg in row["in"]) else [sorted(leg) for leg in row["in"]],
+            [{"run": name} for name in sorted(names)],
+            "each leg is its run's name and nothing else",
+        )
+        checks.equal(
+            (row["add_to_quantity"], row["copies"]), (6, 6),
+            "control: the row still counts every unsent copy of both runs",
         )
 
 
@@ -3551,6 +3661,38 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "case, including the one the defect was reported against",
             )
             shutil.rmtree(priced.directory)
+
+            # The same tokens under a model the run names. The older model cost ten times more
+            # ($0.50 in, $2.50 out a million), so today's rates are not its figure. No figure passes.
+            older = (290470 * 0.50 + 3761 * 2.50) / 1_000_000
+            for model in ("claude-haiku-4-5", "claude-haiku-4-5-20251001"):
+                aged = runs.create("box3")
+                aged.set(collected=True, model=model, usage={"input_tokens": 290470, "output_tokens": 3761})
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{aged.directory.name}")
+                got = json.loads(body)
+                figure = got["usage"].get("cost_usd")
+                checks.ok(
+                    figure is None or abs(figure - older) < 0.001,
+                    f"a run read by {model} is priced at that model's rates or not at all",
+                    f"{figure} against {older:.4f}",
+                )
+                checks.equal(
+                    got.get("current_model"), False,
+                    f"and its row says a paid press would not read with {model}, so no estimate averages it",
+                )
+                shutil.rmtree(aged.directory)
+
+            current = runs.create("box3")
+            current.set(collected=True, model=prompt.MODEL,
+                        usage={"input_tokens": 290470, "output_tokens": 3761})
+            status, body, _ = request(port, "GET", f"/pipeline/runs/{current.directory.name}")
+            got = json.loads(body)
+            checks.equal(
+                got["usage"].get("cost_usd"), cost.recorded(290470, 3761),
+                "a run read by the model in use is priced at today's rates (control)",
+            )
+            checks.equal(got.get("current_model"), True, "and its row says so")
+            shutil.rmtree(current.directory)
 
             kept = runs.create("box3")
             kept.set(collected=True,
@@ -6287,6 +6429,7 @@ CHECKS = (
     check_merged_emit_cap,
     check_merged_emit_uncapped,
     check_unsent_copies_worklist,
+    check_worklist_reads_each_box_once_and_sends_run_names,
     check_worklist_on_hand,
     check_worklist_on_hand_unstamped,
     check_cap_flag_refusals,

@@ -8,7 +8,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D234`, `D167`, `D219`, `D231`, `D238`, `D247`
 - `scripts/audit-history.py` — Replays today's auditor over every historical tree to answer one question: which checks have ever had something to say.
   - Decisions: `D16`, `D18`
-- `scripts/backup-daily.py` — The restore (`make restore`, `--restore`: refuses while the store is in use, moves the live store and its `-wal` and `-shm` aside, copies the named snapshot and what else the backup holds back) and the one-time copy to iCloud Drive on the owner's Mac, run by hand (first copy of DEBT67; the launchd agent is not installed): `photos/` and `captures/` as files, never overwritten and never deleted in the destination.
+- `scripts/backup-daily.py` — The restore (`make restore`, `--restore`: refuses while the store is in use, moves the live store and its `-wal` and `-shm` aside, copies the named snapshot and what else the backup holds back) and the one-time copy to iCloud Drive on the owner's Mac, run by hand (first copy of DEBT67; the launchd agent is not installed): `photos/` and `captures/` as files, never overwritten and never deleted in the destination, a checked store snapshot, and the typed prices, codes, send receipts, markdowns and runs, each replaced copy kept under `earlier/`.
   - Decisions: `D26`, `D43`, `D88`, `D89`, `D172`
 - `scripts/browser-scope-shard-selftest.py` — `make browser-scope-shard-selftest` — proves the browser shard plan on a narrowed run (never slower, never more runners than whole-file packing). It proves that a one-test spec is never cut, and that the `shard` line ends in `--shard=I/N` for a half only. It proves that `shard-refresh` keeps a whole file's time across a run that cut it and one that did not.
   - Decisions: `D136`, `D328`
@@ -199,7 +199,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/price-postings-selftest.py` — Proves store/postings.py's `price_postings` table against a throwaway store, no network (D243).
   - Decisions: `D88`, `D189`, `D212`, `D219`, `D243`, `D247`
 - `scripts/price-refresh-daily.py` — The daily market read on the owner's Mac: one call to `do_prices_refresh` (the live listings, the catalog per game, a re-join of every open run, then the Trends preload), each step leaving a note `#/pricing` shows.
-  - Decisions: `D104`, `D189`, `D222`, `D224`, `D278`, `D295`, `D325`
+  - Decisions: `D104`, `D158`, `D176`, `D189`, `D222`, `D224`, `D278`, `D295`, `D325`
 - `scripts/pricearchive-selftest.py` — Proves store/pricearchive.py and pipeline/pricearchive.py against a throwaway store, no network (D219).
   - Decisions: `D234`, `D231`, `D35`, `D254`, `D224`, `D222`, `D219`, `D18`, `D21`, `D278`, `D247`
 - `scripts/pricehistory-cache-selftest.py` — Proves pipeline/pricehistory.py's two cache lifetimes against a fake clock and a counting fetcher, no network.

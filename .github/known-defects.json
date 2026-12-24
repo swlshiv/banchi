@@ -3,8 +3,8 @@
     "id": "1f2ae134-stale-403-text",
     "name": "A real 403 is not counted as blocked: the check reads a text the reader no longer writes",
     "file": "pipeline/pricearchive.py",
-    "old": "if pricehistory.BLOCKED_MESSAGE in message:",
-    "new": "if \"answered HTTP 403\" in message:",
+    "old": "if pricehistory.BLOCKED_MESSAGE in message and pricehistory.STALE_LIST_PHRASE not in message:",
+    "new": "if \"answered HTTP 403\" in message and pricehistory.STALE_LIST_PHRASE not in message:",
     "argv": ["python3", "scripts/pricearchive-selftest.py"],
     "classify": "fail_line"
   },

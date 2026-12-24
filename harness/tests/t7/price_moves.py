@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import csv
 import importlib.util
+import io
 import json
 import os
 import plistlib
@@ -28,6 +29,7 @@ from harness.tests.home import central_clock
 from harness.tests.t7.common import FIXTURE_EXPORT, isolated_home
 from pipeline import movers, pricearchive as archive_walk, pricehistory, pricerefresh, tcgcsv
 from pipeline.pricehistory import Bucket as HistoryBucket, Reading as HistoryReading, Series
+from scripts import primary_sync as scripts_sync, serve
 from server import pipeline_routes
 from store import clock, files
 from store.master import Card
@@ -755,13 +757,14 @@ def _make_price_refresh_argv():
     return None
 
 
-def _run_main(home: Path, argv: list, host: _Host, env: dict = None, chunk: int = 2, refresh=REFRESH_OK, daily=None):
+def _run_main(home: Path, argv: list, host: _Host, env: dict = None, chunk: int = 2, refresh=REFRESH_OK, daily=None, root: Path = None):
     """The job script run as `python scripts/price-refresh-daily.py <argv>`, its `__main__` block
     (argument parser and run lock) included: `(exit code, error, refresh calls)`. The log and the
     lock handle are checked to be in the throwaway home. `--agent` would install a launchd job, so
-    it is refused here before anything runs. `refresh` is `_refresh_patch`'s. `daily` is `_run_daily`'s."""
+    it is refused here before anything runs. `refresh` is `_refresh_patch`'s. `daily` is `_run_daily`'s.
+    `root`, when given, is the checkout the script takes itself to stand in."""
     assert "--agent" not in argv, "a check never installs the owner's launchd job"
-    namespace = {"__name__": "__main__", "__file__": str(SCRIPT)}
+    namespace = {"__name__": "__main__", "__file__": str(root / "scripts" / SCRIPT.name if root else SCRIPT)}
     code = error = None
     with mock.patch.dict(os.environ, {"HOME": str(home), **(env or {})}), mock.patch.object(sys, "argv", [str(SCRIPT), *argv]), \
             _refresh_patch(refresh) as called, _daily_prices_stand_in(daily), \
@@ -928,6 +931,100 @@ def check_daily_job_login_run_does_the_day_once(checks: Checks) -> None:
         c2, e2, r2 = _run_main(home, argv, _Host(), refresh=_refresh_stub())
         checks.equal((e1, c1, r1), (None, 1, 1), "a refresh that failed ends its run with exit 1")
         checks.equal((e2, c2, r2), (None, 0, 1), "the next run that day refreshes again: a failed refresh is not a finished one")
+
+
+def _primary_checkout(home: Path, head: str) -> Path:
+    """A primary checkout (`.git` is a folder) with a local `main`, its HEAD on the branch `head`."""
+    root = home / "main-checkout"
+    (root / ".git" / "refs" / "heads").mkdir(parents=True)
+    (root / ".git" / "refs" / "heads" / "main").write_text("0" * 40 + "\n")
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/%s\n" % head)
+    return root
+
+
+def check_daily_job_off_main_writes_nothing(checks: Checks) -> None:
+    """A primary checkout that is off main: the job tries one sync, then reads and writes nothing but
+    a note Pricing shows (D158, D176). On main, and with `BANCHI_SERVE_MAIN=off`, it runs. The note
+    is left only when a refresh was due: after today's finished one, no price read is skipped.
+
+    THE CHECKOUT IS A THROWAWAY FOLDER and `primary_sync.sync` is a recorder, so no git command moves
+    anything. `serve.off_main` itself is the real one, reading that folder.
+    """
+    checks.note("")
+    checks.note("DAILY JOB — off main it tries one sync, then skips with a note; on main it runs")
+    synced = mock.Mock(return_value=serve.primary_sync._quiet("off"))
+    for label, head, env, runs_it in (
+        ("off main", "claude/unfinished", {}, False),
+        ("on main", "main", {}, True),
+        ("off main with BANCHI_SERVE_MAIN=off", "claude/unfinished", {serve.SERVE_MAIN_ENV: "off"}, True),
+    ):
+        synced.reset_mock()
+        with isolated_home() as home, mock.patch.dict(os.environ), \
+                mock.patch.object(serve.primary_sync, "sync", synced), mock.patch.object(scripts_sync, "sync", synced):
+            os.environ.pop(serve.SERVE_MAIN_ENV, None)
+            os.environ.pop(serve.primary_sync.SYNC_ENV, None)
+            _seed_sweep_store(SWEEP_SKUS[:3])
+            root = _primary_checkout(home, head)
+            host, daily = _Host(), mock.Mock(return_value=DAILY_PASS_SKIPPED)
+            _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, host, env, daily=daily, root=root)
+            checks.equal(error, None, "%s: the job ran to its end" % label)
+            did = (refreshed, daily.call_count, bool(host.asked))
+            if runs_it:
+                checks.equal(did, (1, 1, True), "%s: the job refreshes, reads the daily prices and sweeps" % label)
+                continue
+            checks.equal(did, (0, 0, False), "%s: no refresh, no daily price read and no sweep" % label)
+            checks.equal(_archived_skus(), ["OLD1"], "%s: nothing new is in the archive" % label)
+            checks.equal(synced.call_count, 1, "%s: one sync is tried" % label)
+            checks.ok(
+                bool(synced.call_args) and (synced.call_args.kwargs.get("confirm") or synced.call_args.args[1:2] == (True,)),
+                "%s: the sync is one that may move the checkout, not a preview" % label, str(synced.call_args),
+            )
+            note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+            said = str((note.get("skipped") or {}).get("message") or "")
+            checks.ok(
+                "main" in said.lower(),
+                "%s: the note Pricing reads says the job was skipped, and names main" % label, "note: %s" % note,
+            )
+    _off_main_after_the_day_finished(checks, synced)
+
+
+def _off_main_after_the_day_finished(checks: Checks, synced: mock.Mock) -> None:
+    """Today's refresh finishes on main, then the checkout leaves main: a login start, then a press."""
+    manual = _make_price_refresh_argv()
+    checks.ok(manual is not None, "`make price-refresh` runs the daily job script, the argv this check reads", str(manual))
+    if manual is None:
+        return
+    with isolated_home() as home, mock.patch.dict(os.environ), \
+            mock.patch.object(serve.primary_sync, "sync", synced), mock.patch.object(scripts_sync, "sync", synced):
+        os.environ.pop(serve.SERVE_MAIN_ENV, None)
+        os.environ.pop(serve.primary_sync.SYNC_ENV, None)
+        _seed_sweep_store(SWEEP_SKUS[:3])
+        root = _primary_checkout(home, "main")
+        _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, _Host(), refresh=_refresh_stub(), root=root)
+        checks.equal((error, refreshed), (None, 1), "the day's refresh finishes on main")
+        (root / ".git" / "HEAD").write_text("ref: refs/heads/claude/unfinished\n")
+
+        synced.reset_mock()
+        host = _Host()
+        _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, host, refresh=_refresh_stub(), root=root)
+        checks.equal(
+            (error, refreshed, bool(host.asked), synced.call_count), (None, 0, False, 1),
+            "off main after the day finished: one sync is tried, and no refresh or sweep runs",
+        )
+        note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+        checks.equal(
+            note.get("skipped"), None,
+            "off main after the day finished: Pricing is not told a price read was skipped",
+        )
+
+        _, error, refreshed = _run_main(home, manual[0], _Host(), manual[1], refresh=_refresh_stub(), root=root)
+        checks.equal((error, refreshed), (None, 0), "`make price-refresh` off main refreshes nothing")
+        note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+        checks.equal(
+            (note.get("skipped") or {}).get("message"),
+            "The price read was skipped because this Mac was not on main.",
+            "`make price-refresh` off main leaves a note, and it does not call the press nightly",
+        )
 
 
 def check_manual_price_refresh_still_refreshes_after_the_day_finished(checks: Checks) -> None:
@@ -1182,6 +1279,76 @@ def check_price_trends_preload(checks: Checks) -> None:
 
 
 
+def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_read: bool = False):
+    """The preload over `run_rows` worklist rows and `live_rows` live ones, with the history host answering 429 with
+    `Retry-After: wait`. The waits go into `pipeline.net` the way a real answer puts them there. Returns
+    `(SKUs asked of the market, the preload's answer)`."""
+    import urllib.error
+    from email.message import Message
+    from types import SimpleNamespace
+
+    from pipeline import net, pricehistory, tcgcsv
+
+    asked: list = []
+
+    def refuse(request, timeout):
+        headers = Message()
+        headers["Retry-After"] = wait
+        raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", headers, io.BytesIO(b""))
+
+    class Market:
+        def readings_for_rows(self, rows, product_ids=None):
+            out, refused = {}, {}
+            for index, row in enumerate(rows):
+                sku = row[tcgcsv.SKU_COLUMN]
+                asked.append(sku)
+                if some_read and index == 0:
+                    out[sku] = SimpleNamespace(product_id=1, series={})
+                    continue
+                net.open(f"{pricehistory.HISTORY_HOST}/price/history/{sku}", opener=refuse,
+                         sleep=lambda _seconds: None)
+                refused[sku] = "The price host asked to slow down."
+            return out, refused
+
+    def entry(sku):
+        return {"sku": sku, "name": sku, "row": {tcgcsv.SKU_COLUMN: sku}}
+
+    rows = [{"sku": "R%02d" % i, "at_cap": False, "in": [{"run": "new"}]} for i in range(run_rows)]
+    live = {"L%02d" % i: entry("L%02d" % i) for i in range(live_rows)}
+
+    def trends(door, skus):
+        return pipeline_routes._trends_for_entries(
+            {sku: entry(sku) for sku in skus}, list(skus), {"run": door}, missing="{sku}", skip_at_cap=True)
+
+    net._clear_hosts()
+    try:
+        with isolated_home(), \
+                mock.patch.object(pipeline_routes, "do_pipeline_worklist", lambda _wanted: {"skus": rows}), \
+                mock.patch.object(pipeline_routes, "do_pipeline_trends", trends), \
+                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda _taken: live), \
+                mock.patch.object(pipeline_routes, "_history_market", Market), \
+                mock.patch.object(pricehistory, "catalogued_row", lambda _row: True):
+            answer = pipeline_routes.do_price_trends_preload()
+    finally:
+        net._clear_hosts()
+    return asked, answer
+
+
+def check_trends_walk_gives_up_on_a_long_wait(checks: Checks) -> None:
+    checks.note("")
+    checks.note("TRENDS WALK — a host that asks for a long wait ends the walk; the rest is counted as not read")
+    asked, answer = _walk_against_a_busy_host(24, 24, "60")
+    checks.ok(len(asked) <= 16, "with a long wait and nothing read, the walk stops early", f"{len(asked)} of 48 asked")
+    checks.equal((answer["asked"], len(answer["refused"])), (48, 48), "and every row left is counted as not read")
+    asked, answer = _walk_against_a_busy_host(0, 24, "60")
+    checks.ok(len(asked) <= 8, "the live rows stop the same way", f"{len(asked)} of 24 asked")
+    checks.equal((answer["asked"], len(answer["refused"])), (24, 24), "with every live row left counted as not read")
+    asked, _answer = _walk_against_a_busy_host(24, 24, "1")
+    checks.equal(len(asked), 48, "control: a short wait does not end the walk")
+    asked, _answer = _walk_against_a_busy_host(24, 24, "60", some_read=True)
+    checks.equal(len(asked), 48, "control: while readings still come back, the walk goes on")
+
+
 def check_trends_press_saves(checks: Checks) -> None:
     """The Trends press writes its strips through the same save, and a refused press read never
     replaces a good saved strip."""
@@ -1282,7 +1449,9 @@ CHECKS = (
     check_installed_job_runs_at_login,
     check_daily_job_login_run_does_the_day_once,
     check_manual_price_refresh_still_refreshes_after_the_day_finished,
+    check_daily_job_off_main_writes_nothing,
     check_price_trends_preload,
     check_trends_press_saves,
+    check_trends_walk_gives_up_on_a_long_wait,
     check_older_rejoin_keeps_newer_rows,
 )
