@@ -653,6 +653,8 @@ export type Listing = {
   at: string | null
   staged_at: string | null
   live_as_of: string | null
+  /** When a box release last lowered `live` after that reading. `cardState.ts` `figureWrittenAt`. */
+  released_at?: string | null
   /** Copies sold HERE since `live_as_of`. A delta this store made, never a reading — see the
    *  block above. `reconcile --live` clears it when it adopts a reading taken after them. */
   sold_here: number
@@ -1196,6 +1198,9 @@ export type RetireResult = {
   /** What an undo of THIS call would put the card back to, or null when there is none. */
   restores_to: string | null
 
+  /** The name Inventory holds for the card, or null where it holds none. Optional: an older server sends none. */
+  name?: string | null
+
   /** Only on a `master_set` retirement: whether its live copy can come off TCGplayer. Null when
    *  the server could not read the state (the card's own GET says it again). */
   take_off?: MasterTakeOff | null
@@ -1337,6 +1342,9 @@ export type StandDownResult = {
    *  `undone` under the same name, so one client shape reads either route. */
   undone: boolean
 
+  /** The name Inventory holds for the card, or null where it holds none. Sent on the recording direction only. */
+  name?: string | null
+
   /** The reason recorded, echoed back — on the reversal it is the reason being withdrawn. */
   reason: StandDownReason | null
 
@@ -1360,6 +1368,10 @@ export type AnswerResult = {
 
   /** What an undo of THIS call would put back, or null when it would be refused. */
   restores_to: AnswerOrigin | null
+
+  /** The name Inventory holds for the card after this call, or null where it holds none. Optional: an older
+   *  server sends none. */
+  name?: string | null
 }
 
 /** `POST /inventory/<box>/<index>/correct`, both directions (D252).
@@ -1468,6 +1480,8 @@ export type GroupAnswerRow = {
   restores_to: AnswerOrigin | null
   review_cleared: boolean
   parked_cleared: boolean
+  /** The name Inventory holds for the card after the answer, or null where it holds none. */
+  name?: string | null
 }
 
 /** What `POST /review/group-answer` answers. One direction only — the reversal is the
@@ -4891,6 +4905,12 @@ export type SendSummary = {
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */
   takeable: number
+  /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
+   *  and those orders: `names` is the cards on each. Absent where none. */
+  sold_unpulled?: number
+  sold_unpulled_orders?: { key: string; buyer: string | null; names: string[]; copies: number }[]
+  /** A missing copy waits on an order fetch, so none of it is offered back yet. */
+  awaiting_order_read?: boolean
   /** When taking these back becomes possible, while a check past the wait has not run yet. */
   take_back_after: string | null
   files: string[]

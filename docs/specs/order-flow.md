@@ -93,16 +93,16 @@ rest still listable. `uncommitted_positions` is what keeps a copy from going out
 
 A sale lowers the SKU's number at once, with no join between. Two fields hold it.
 `Listing.live` is the last reading of the export, and `live_as_of` is when it was read.
-`sold_here` counts sales made here since that reading, and `sold_here_at` stamps the newest.
-`Listing.live_estimate` is the reading less the counter, floored at zero. D115 records the
+`sold_here` counts sales made after that reading, `sold_times` keeps when each one happened, and
+`sold_here_at` is the newest. A sale's time is the order's `placed_at`, or the press for a hand
+mark. `Listing.live_estimate` is the reading less the counter, floored at zero. D115 records the
 ruling.
 
 The export stays the authority (D8, D11). `observe_live` takes a reading only when the
 export was read later than the stored reading. `sales_pending` decides which counted sales
-survive a reading. It is all or nothing. A file that cannot be shown newer than the newest
-counted sale clears no sale. So an older export is adopted for its figure, and the counter
-survives it. A sale never stamps `live_as_of`, because a sale observed nothing about
-TCGplayer.
+survive a reading. A file drops each sale it can be shown newer than, and keeps the rest. So an
+export read before a sale is adopted for its figure, and that sale stays counted. A sale never
+stamps `live_as_of`, because a sale observed nothing about TCGplayer.
 
 The counter is floored only in `live_estimate`. Sell, sell, undo and undo return exactly to the
 start, even where every middle estimate read zero. Holding the count back until a join would
