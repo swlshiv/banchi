@@ -561,6 +561,18 @@ def check_free_match_against_claim_goes_to_review(checks: Checks) -> None:
         checks.equal(left(wrong), (None, [(wrong, mismatch)]), "1. the reader's match against a Common claim is queued for Review and bound to nothing")
         _join([wrong], export)
         checks.equal(left(wrong), (None, [(wrong, mismatch)]), "1. and a later join keeps it that way")
+
+        def said_free(key: str):
+            entry = Store().read().review.entries.get(key)
+            return None if entry is None else entry.read.get("free_reader", False)
+
+        checks.equal(said_free(wrong), True, "1. and the entry says the free reader named it")
+        paid = _shoot(ARTICUNO, rarity_claim=["Common"])
+        with Store().write() as snap:
+            snap.cache.put(paid, dict(ARTICUNO, name="Zapdos"), "sha-paid", "fp", engine=HAIKU)
+            snap.inventory.record_identification(paid, name="Zapdos", number="161", printed_total="159", confidence="high", run=None)
+        _join([paid], export)
+        checks.equal(said_free(paid), False, "control: a paid read's entry does not say the free reader named it")
         checks.ok(left(right)[0] is not None and left(right)[1] == [], "control: a claim that agrees lets the match bind with no question")
 
     with isolated_home():
@@ -992,6 +1004,18 @@ def check_waiting_run_is_never_left_behind(checks: Checks) -> None:
         cards = Store().read().inventory.cards
         checks.equal([cards[k].sku for k in (*held, new)], [ARTICUNO_SKU] * 4, "2. the next pass prices every card")
         checks.equal(_sweep_runs(), runs_before, "2. into the same run")
+
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        held, new = waiting_run()
+        runs_before = _sweep_runs()
+        for key in held:
+            engine_sweep._bad_claim(key)
+        lines = []
+        _sweep(_results((), {}), lines=lines)  # the new card is not accepted, so no other card can join
+        checks.equal(sweep.aside(), {}, "4. when every card of the run stops the join alone, none is set aside")
+        checks.equal([_run_keys(run) for run in _sweep_runs()], [set(held)], "4. the run keeps them all")
+        said = [line for line in lines if "wait to join" in line]
+        checks.ok(len(said) == 1 and f"{len(held)} card(s)" in said[0], "4. and one log line says they wait", f"said: {lines!r}")
 
     with isolated_home():
         card = _shoot(ARTICUNO)

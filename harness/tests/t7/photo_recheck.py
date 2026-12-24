@@ -151,6 +151,21 @@ def check_prepare_progress_counts_sets(checks: Checks) -> None:
         checks.equal({total for _done, total in seen}, {2}, "the total is the number of sets")
         checks.equal([done for done, _total in seen], [0, 0, 1, 1, 1, 2], "a set counts when its last printing is read")
 
+    class _Missing(_Catalog):  # "Gone" is not in the catalogue; the list of "Down" could not be read
+        def catalog_products(self, game, set_name):
+            return None if set_name in ("Gone", "Down") else super().catalog_products(game, set_name)
+
+        def catalog_lacks(self, _game, set_name):
+            return set_name == "Gone"
+
+    with isolated_home():
+        with mock.patch.object(match, "_session", lambda *_a, **_k: _Embedder()), quiet(), match.Index() as index:
+            report = match.build_index(
+                index, [("pokemon", "Gone"), ("pokemon", "Down")], _Missing({}), model=_model(), fetch=_fetcher(set()), workers=1,
+            )
+        checks.equal((getattr(report, "absent", None), report.unresolved), (["Gone"], ["pokemon | Down"]),
+                     "a set the catalogue does not have is reported apart from a card list that could not be read")
+
 
 def check_cut_prepare_keeps_a_no_photo_answer(checks: Checks) -> None:
     checks.note("")
