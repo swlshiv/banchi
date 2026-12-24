@@ -8355,7 +8355,7 @@ const REFUSALS = {
   other: ['The store did not move this card. Press Cancel, then try again.', 'The move was refused.'],
   section_gone: ['That section is gone. Choose another, then press Move.', GONE_SERVER],
   section_required: ['Choose a section, then press Move.', 'A move has no default place.'],
-  card_being_read: ['This card is being read by a paid run. Press Move when that ends.', 'Drawer A, Section 2, Card 17 is being read by a paid run.'],
+  card_being_read: ['A paid run holds this card. Press Move once it ends or you release it on Runs.', 'Drawer A, Section 2, Card 17 is being read by a paid run.'],
 }
 function refusal(title, text, code, id) {
   return `<div class="bn-notice bn-notice-warn" role="status"${id}${zone('Refusal')}>${icon('alert', 16)}<div class="bn-notice-text"><div class="bn-notice-title">${title}</div></div>${said(text, code)}</div>`

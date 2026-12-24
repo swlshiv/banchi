@@ -3,7 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import { Button, EmptyState, FailureNotice, Icon, IconButton, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
 import { Page } from './kit/Page'
-import { cardAim, describeFailure, getBoxes, getInventoryBox, moveSectionsBatch, undoSectionMove } from './server'
+import { cardAim, describeFailure, failureGotNoAnswer, getBoxes, getInventoryBox, moveSectionsBatch, unconfirmedLine, unconfirmedWrite, undoSectionMove } from './server'
 import type { Failure } from './server'
 import type {
   BoxRecord,
@@ -665,7 +665,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         {failure === null && readFailure === null ? null : (
           <Answer>
             {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. */}
-            {failure === null ? null : <FailureNotice failure={failure} title={failureTitle(failure.code, editing ? 'confirm' : 'layout')} compact />}
+            {failure === null ? null : <FailureNotice failure={failure} title={failureTitle(failure, editing ? 'confirm' : 'layout')} compact />}
             {readFailure === null ? null : (
               <Retry
                 title="Could not read your boxes again, so this map may be out of date."
@@ -783,16 +783,20 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
 /** The one sentence the owner reads when a press fails, by the press: opening the layout saves nothing, and an
  *  undo is not a save. `store_busy` never took the write lock, so nothing was written. `draft_stale`: a box the
  *  draft saw changed since Edit layout was pressed (a capture, a sale, an S on the rig, another device's edit), so
- *  nothing in the draft was applied, and the map has read the boxes again. Every other failure keeps the plain
- *  title, with the server's words behind it. */
-function failureTitle(code: string, press: 'layout' | 'confirm' | 'undo'): string {
+ *  nothing in the draft was applied, and the map has read the boxes again. An undo that got no answer may have
+ *  applied. Every other failure keeps the plain title, with the server's words behind it. */
+function failureTitle({ code, status }: Failure, press: 'layout' | 'confirm' | 'undo'): string {
   if (press === 'layout') return 'Could not open the layout.'
   if (code === 'store_busy') {
     return press === 'undo'
       ? 'Another save is still running, so nothing was undone. Press Undo again.'
       : 'Another save is still running, so nothing was moved. Press Confirm again.'
   }
-  if (press === 'undo') return 'The move was not undone.'
+  if (press === 'undo') {
+    return failureGotNoAnswer({ status })
+      ? unconfirmedLine(unconfirmedWrite('undo', 'Check the boxes before you press Undo again.'))
+      : 'The move was not undone.'
+  }
   return code === 'draft_stale' || code === 'section_gone'
     ? "A box's cards changed since Edit layout was pressed, so nothing in the draft was applied. The map shows it as it is now."
     : 'That layout did not save.'
@@ -1196,7 +1200,7 @@ function MoveReceipt({
         <Button onClick={onDone}>Done</Button>
         {failure === null ? null : (
           <Answer above>
-            <FailureNotice failure={failure} title={failureTitle(failure.code, 'undo')} compact />
+            <FailureNotice failure={failure} title={failureTitle(failure, 'undo')} compact />
           </Answer>
         )}
       </div>

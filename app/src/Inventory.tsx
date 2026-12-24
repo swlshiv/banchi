@@ -169,7 +169,8 @@ function gone(state: string | null): boolean {
 }
 
 /* A MOVE THE SERVER REFUSED, AS THE DIALOG SAYS IT. `final` is one every further press gets, `pick` is cleared by
-   choosing a section, and `wait` ends by itself. The server's own sentence sits behind "What the server said". */
+   choosing a section, and `wait` lasts as long as a paid run holds the card. The server's own sentence sits behind
+   "What the server said". */
 type MoveRefusal = { readonly kind: 'final' | 'pick' | 'wait'; readonly said: string; readonly failure: Failure }
 
 const PICK_A_SECTION = 'Choose a section, then press Move.'
@@ -190,7 +191,10 @@ function moveRefusal(failure: Failure, section: string): MoveRefusal {
   if (failure.code === 'section_required' || failure.code === 'section_invalid' || failure.code === 'layout_token_required') {
     return { kind: 'pick', said: PICK_A_SECTION, failure }
   }
-  if (failure.code === 'card_being_read') return { kind: 'wait', said: 'This card is being read by a paid run. Press Move when that ends.', failure }
+  /* One code covers a live read and a stopped one, which ends only when its claim is released on Runs. */
+  if (failure.code === 'card_being_read') return { kind: 'wait', said: 'A paid run holds this card. Press Move once it ends or you release it on Runs.', failure }
+  /* The published demo refuses every Move, and its own sentence is the whole answer. */
+  if (failure.code === 'demo_read_only') return { kind: 'final', said: failure.message, failure }
   return { kind: 'final', said: FINAL_MOVE[failure.code] ?? 'The store did not move this card. Press Cancel, then try again.', failure }
 }
 

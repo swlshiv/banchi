@@ -100,6 +100,7 @@ No item needs the owner.
    | `card_changed` | This place holds a different card now. Press Cancel, then find it again. |
    | `card_not_found` | That card is gone from this place. Press Cancel, then find it again. |
    | `box_not_found` | That box is gone. Press Cancel, then press Move again. |
+   | `demo_read_only` | The server's own sentence, because no further press works in the demo. |
    | any other 4xx | The store did not move this card. Press Cancel, then try again. |
 
    The server's sentence and code sit behind "What the server said". It carries a raw store key.
@@ -113,7 +114,7 @@ No item needs the owner.
     |---|---|---|
     | `section_gone` | That section is gone. Choose another, then press Move. | Off until a section is picked |
     | `section_required`, `section_invalid`, `layout_token_required` | Choose a section, then press Move. | Off until a section is picked |
-    | `card_being_read` | This card is being read by a paid run. Press Move when that ends. | On |
+    | `card_being_read` | A paid run holds this card. Press Move once it ends or you release it on Runs. | On |
 
     A section pick clears the notice, and the Box press shows again. The list of sections keeps its height when the
     fresh read has fewer of them, so the dialog does not shrink.
