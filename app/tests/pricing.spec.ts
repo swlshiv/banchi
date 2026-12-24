@@ -1370,8 +1370,9 @@ test('a join miss falls back to the owner\'s own photograph, never a broken-imag
   await expect(page.locator('.pricing-thumb img.bn-crop')).toHaveCount(1)
   await expectSizedPhoto(page.locator('.pricing-thumb img.bn-crop'), 'a Pricing row with no stock picture')
 
-  /* The rect is four edges. So the card's own box, not the frame, fills the window from side to side, and
-     the focus point, 34% down the card, sits at the window's middle height. */
+  /* The rect is four edges. So the card's own box, not the frame, fills the window from side to side. The
+     window is almost as tall as the card, so the window starts at the card's top edge: no strip of stand
+     shows above the card. */
   const crop = page.locator('.pricing-thumb img.bn-crop')
   await expect(crop).toHaveAttribute('data-cropped', 'true')
   await expect
@@ -1384,12 +1385,12 @@ test('a join miss falls back to the owner\'s own photograph, never a broken-imag
           return {
             cardLeftAtWindowLeft: near((img.left + (img.width * 126) / 2160 - win.left) / win.width, 0),
             cardRightAtWindowRight: near((img.left + (img.width * 1770) / 2160 - win.left) / win.width, 1),
-            focusAtWindowMiddle: near((img.top + (img.height * (741 + (3038 - 741) * 0.34)) / 3840 - win.top) / win.height, 0.5),
+            cardTopAtWindowTop: near((img.top + (img.height * 741) / 3840 - win.top) / win.height, 0),
           }
         }),
       { message: 'the window frames the card by its four edges' },
     )
-    .toEqual({ cardLeftAtWindowLeft: true, cardRightAtWindowRight: true, focusAtWindowMiddle: true })
+    .toEqual({ cardLeftAtWindowLeft: true, cardRightAtWindowRight: true, cardTopAtWindowTop: true })
 })
 
 test('a suggested row carries the rule price and writes no key at all', async ({ page }) => {

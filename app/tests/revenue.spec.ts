@@ -889,6 +889,49 @@ test('a sold row with his own photo asks for a file of the size the row draws', 
   await expectSizedPhoto(img, 'a row of Sales')
 })
 
+test('a board thumbnail of his own photo draws the whole card', async ({ page }) => {
+  await page.route(/\/photo\//, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>' }),
+  )
+  /* The card's box has a card's own shape, 63 by 88. */
+  await page.route(/\/pipeline\/crop-preview$/, (route) =>
+    json(route, { sample: { frame: [2160, 3840], rect: [540, 741, 1620, 2250], crop_refused: null } }),
+  )
+  /* The podium holds the top three, so a fourth printing that sold for less is a board row. */
+  await stub(page, [
+    ...generalOrders(),
+    orderRow({
+      number: 'ORD-1006',
+      placed_at: '2026-09-12T11:00:00+00:00',
+      status: 'Shipped',
+      lines: [line({ sku: '9400004', name: 'Eevee', quantity: 1, unit_price: '1.00' })],
+    }),
+  ])
+  await page.route(/\/skus\/photos\?/, (route) => json(route, { photos: { '9400004': { box: 3, index: 8, cid: 'b'.repeat(64), capture_id: 'cap-8' } } }))
+  await setViewport(page, { width: 820, height: 900 })
+  await open(page)
+  const img = page.locator('.revenue-board .bn-thumb img')
+  /* A row asks for its crop when it comes near the viewport. */
+  await page.locator('.revenue-board li').scrollIntoViewIfNeeded()
+  await expect(img, 'a board row on screen asks for its crop and draws it').toHaveAttribute('data-cropped', 'true')
+  await expectSizedPhoto(img, 'a board row of Sales')
+  await expect
+    .poll(
+      () =>
+        img.evaluate((el) => {
+          const photo = el.getBoundingClientRect()
+          const win = el.parentElement!.getBoundingClientRect()
+          const near = (got: number, want: number) => Math.abs(got - want) < 0.03
+          return {
+            cardTopAtWindowTop: near((photo.top + (photo.height * 741) / 3840 - win.top) / win.height, 0),
+            cardBottomAtWindowBottom: near((photo.top + (photo.height * 2250) / 3840 - win.top) / win.height, 1),
+          }
+        }),
+      { message: 'the board window shows the card from its top edge to its bottom edge' },
+    )
+    .toEqual({ cardTopAtWindowTop: true, cardBottomAtWindowBottom: true })
+})
+
 test('a sold row with no photo of either kind still draws the plain tile', async ({ page }) => {
   await stub(page, generalOrders())
   await open(page)
