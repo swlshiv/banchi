@@ -14682,8 +14682,8 @@ def _ingest_record(order_at: int, raw, named: Optional[str] = None) -> order_sto
     what to call it instead, with nothing about the rest of the post: "this order" beside a number
     the screen already says, or its number in a list of refused orders.
 
-    `placed_at` comes out as a UTC stamp ending in `Z` (`clock.utc_z`), because it is sorted and
-    compared as text."""
+    `placed_at` comes out as a UTC stamp (`clock.utc_stamp`), because it is sorted and compared
+    as text."""
     name, unwritten = f"order {order_at}", " Nothing was written."
     if named is not None:
         name, unwritten = named, ""
@@ -14714,7 +14714,7 @@ def _ingest_record(order_at: int, raw, named: Optional[str] = None) -> order_sto
     said = f"{opens} carries a value this route cannot store verbatim."
     placed_at = _order_optional_text(raw, "placed_at", "order_invalid", said)
     if placed_at is not None:
-        stamp = clock.utc_z(placed_at)
+        stamp = clock.utc_stamp(placed_at)
         if stamp is None:
             raise BadRequest(
                 HTTPStatus.BAD_REQUEST,

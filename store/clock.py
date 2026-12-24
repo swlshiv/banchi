@@ -44,18 +44,19 @@ def parse(stamp: Optional[str]) -> Optional[datetime]:
 _STAMP_SHAPE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?")
 
 
-def utc_z(text: str) -> Optional[str]:
-    """A date from outside as a UTC stamp ending in `Z`, or None for any other shape.
+def utc_stamp(text: str) -> Optional[str]:
+    """A date from outside as a UTC stamp, or None for any other shape.
 
-    One that already ends in `Z` comes back byte for byte, so a stored stamp never reads as changed.
-    A bare date, or a time with no zone, is the owner's local one (`CENTRAL`, unlike `parse`, which
-    reads this app's own naive stamps as UTC). A bare date is its noon, so it keeps its day.
+    One already in UTC (`Z`, or `+00:00` as `iso` writes it) comes back byte for byte, so a stored
+    stamp never reads as changed. Any other comes out ending in `Z`. A bare date, or a time with no
+    zone, is the owner's local one (`CENTRAL`, unlike `parse`, which reads this app's own naive
+    stamps as UTC). A bare date is its noon, so it keeps its day.
     """
     if not _STAMP_SHAPE.fullmatch(text):
         return None
     try:
         moment = datetime.fromisoformat(text)
-        if text.endswith("Z"):
+        if text.endswith(("Z", "+00:00")):
             return text
         if len(text) == 10:
             moment = moment.replace(hour=12)
