@@ -14678,8 +14678,7 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
             HTTPStatus.BAD_REQUEST,
             "line_invalid",
             f"{where} wants {quantity!r} copies; send a whole number of at "
-            f"least 1. A float refuses rather than being rounded — half a card is a paste "
-            f"that went wrong upstream.",
+            f"least 1. A fraction is refused rather than rounded.",
         )
 
     # VALIDATED HERE EVEN THOUGH `store/orders.py` LEAVES IT UNVALIDATED ON PURPOSE. That
@@ -14714,16 +14713,27 @@ def _ingest_line(order: str, line_at: int, raw, unwritten: str) -> order_store.O
     )
 
 
-def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.OrderRecord:
-    """One pasted order. `_reject_unknown` FIRST — that call is the PII backstop.
+def _posted_name(order_at: int, entry) -> str:
+    """What a refusal calls one posted order: its number, or its place where it has none. A screen
+    leaves refused entries out of its post, so a place alone can point at another order."""
+    number = entry.get("number") if isinstance(entry, dict) else None
+    if isinstance(number, str) and number.strip():
+        return f"order {number.strip()}"
+    return f"order {order_at}"
 
-    A refusal names the order by its place in the post. `alone` words it for one order left out
-    of a post that stores others: by its number where it has one, with nothing about the rest."""
-    name, unwritten = f"order {order_at}", " Nothing was written."
-    if alone:
-        number = raw.get("number") if isinstance(raw, dict) else None
-        named = isinstance(number, str) and number.strip()
-        name, unwritten = f"order {number.strip()}" if named else "this order", ""
+
+def _ingest_record(order_at: int, raw, named: Optional[str] = None) -> order_store.OrderRecord:
+    """One pasted or fetched order. `_reject_unknown` FIRST — that call is the PII backstop.
+
+    A refusal names the order (`_posted_name`) and says nothing was written. `named` is what to
+    call it instead, with nothing about the rest of the post: "this order" beside a number the
+    screen already says, or its name in a list of refused orders.
+
+    `placed_at` comes out as a UTC stamp (`clock.utc_stamp`), because it is sorted and compared
+    as text."""
+    name, unwritten = _posted_name(order_at, raw), " Nothing was written."
+    if named is not None:
+        name, unwritten = named, ""
     opens = name[0].upper() + name[1:]  # never `capitalize()`: it lowers the number
     if not isinstance(raw, dict):
         raise BadRequest(
@@ -14750,6 +14760,16 @@ def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.Order
     )
     said = f"{opens} carries a value this route cannot store verbatim."
     placed_at = _order_optional_text(raw, "placed_at", "order_invalid", said)
+    if placed_at is not None:
+        stamp = clock.utc_stamp(placed_at)
+        if stamp is None:
+            raise BadRequest(
+                HTTPStatus.BAD_REQUEST,
+                "order_invalid",
+                f"{opens} has a date that cannot be read: {placed_at!r}. A date is read as "
+                f"YYYY-MM-DD, with or without a time.{unwritten}",
+            )
+        placed_at = stamp
     status = _order_optional_text(raw, "status", "order_invalid", said)
     # THE TWO FACTS ABOUT A PERSON THIS ROUTE WILL STORE (D193): the buyer's name and the
     # name on the parcel. Read through the same optional-text helper as `status` — a display
@@ -14775,7 +14795,9 @@ def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.Order
     try:
         order_store.order_key(source, number)
     except order_store.BadOrderKey as exc:
-        why = f"{opens} has a source that cannot be used. {exc}" if alone else str(exc)
+        # The key's own words stand only for a post of one, where the screen keeps them behind its
+        # plain sentence.
+        why = str(exc) if named is None else f"An order source cannot contain a colon, and the source of {name} does."
         raise BadRequest(HTTPStatus.BAD_REQUEST, "order_key_invalid", why) from None
 
     return order_store.OrderRecord(
@@ -14789,6 +14811,58 @@ def _ingest_record(order_at: int, raw, alone: bool = False) -> order_store.Order
             _ingest_line(name, at, line, unwritten) for at, line in enumerate(lines, start=1)
         ],
     )
+
+
+def _posted_key(entry) -> Optional[str]:
+    """The key one posted entry would be stored under, or None where it has none."""
+    if not isinstance(entry, dict):
+        return None
+    source, number = entry.get("source"), entry.get("number")
+    if not isinstance(source, str) or not isinstance(number, str):
+        return None
+    try:
+        return order_store.order_key(source, number)
+    except order_store.BadOrderKey:
+        return None
+
+
+def _refused_post(
+    bad: List[Tuple[int, object, BadRequest]], repeats: List[dict]
+) -> BadRequest:
+    """The refusal of a post with no order to store: it names each one. One bad order keeps its own
+    words. A code is kept only where every order shares it, since a screen words some codes."""
+    if len(bad) == 1 and not repeats:
+        return bad[0][2]
+    words: List[str] = []
+    codes: Set[str] = set()
+    for at, entry, refused in bad:
+        try:
+            _ingest_record(at, entry, _posted_name(at, entry))
+        except BadRequest as exc:
+            refused = exc
+        words.append(str(refused))
+        codes.add(refused.code)
+    for entry in repeats:
+        words.append(
+            f"Order {entry['number'].strip()} is listed more than once, so leave one entry with all of its cards."
+        )
+        codes.add("order_repeated")
+    return BadRequest(
+        HTTPStatus.BAD_REQUEST,
+        codes.pop() if len(codes) == 1 else "orders_refused",
+        f"{' '.join(words)} Nothing was written.",
+    )
+
+
+def _unread_order(ledger: order_store.Ledger, entry: object, reason: str) -> dict:
+    """One row of `unread` for a posted entry that is not stored. `held` when the ledger already has
+    that order. The screen says the number itself, so `reason` says only the cause."""
+    posted = entry if isinstance(entry, dict) else {}
+    source, number = str(posted.get("source") or ""), str(posted.get("number") or "")
+    if not number:
+        reason = f"{reason} Nothing from this order was stored."
+    held = ledger.find(source, number) is not None
+    return {"source": source, "number": number, "reason": reason, "held": held}
 
 
 def do_order_ingest(payload: dict) -> dict:
@@ -14810,6 +14884,9 @@ def do_order_ingest(payload: dict) -> dict:
     EACH ORDER IS STORED ON ITS OWN. One that cannot be read or held is named in `unread`
     (`{source, number, reason, held}`, `held` when the ledger already has that order) and the rest
     are stored; `keys` names the stored ones. With none readable the post is refused.
+
+    AN ORDER ON TWO ENTRIES IS STORED FROM NEITHER, compared by its folded key, because the second
+    would replace the first one's cards. Its lines are not joined. A fetch never sends one twice.
 
     EVERY LEVEL IS ALLOWLISTED BEFORE IT IS READ. The three tuples are the PII backstop and
     their comment has the argument: an unprojected paste carrying `shippingAddress` or
@@ -14839,55 +14916,60 @@ def do_order_ingest(payload: dict) -> dict:
             f"Paste what is open.",
         )
 
+    keys = [_posted_key(entry) for entry in raw]
+    repeated = {key for key, times in Counter(keys).items() if key is not None and times > 1}
+    repeats: Dict[str, dict] = {}  # the first entry of each repeated order
     records: List[order_store.OrderRecord] = []
     bad: List[Tuple[int, object, BadRequest]] = []
-    for at, entry in enumerate(raw, start=1):
+    for at, (key, entry) in enumerate(zip(keys, raw), start=1):
+        if key in repeated:
+            repeats.setdefault(key, entry)
         try:
-            records.append(_ingest_record(at, entry))
+            record = _ingest_record(at, entry)
         except BadRequest as exc:
             # The PII allowlist refuses the whole post; anything else is that order's own.
             if exc.code == "field_not_settable":
                 raise
-            bad.append((at, entry, exc))
+            if key not in repeated:
+                bad.append((at, entry, exc))
+        else:
+            if key not in repeated:
+                records.append(record)
     if not records:
-        raise bad[0][2]
+        raise _refused_post(bad, list(repeats.values()))
 
     global _orders_awaiting_store
     report = order_store.IngestReport()
     stored: List[str] = []
     unread: List[dict] = []
-    unstored = "Nothing from this order was stored."
     with Store().write() as snapshot:
         for at, raw_order, refused in bad:
             try:  # read again, for the words that are true beside stored orders
-                _ingest_record(at, raw_order, alone=True)
+                _ingest_record(at, raw_order, "this order")
             except BadRequest as exc:
                 refused = exc
-            entry = raw_order if isinstance(raw_order, dict) else {}
-            source, number = str(entry.get("source") or ""), str(entry.get("number") or "")
+            unread.append(_unread_order(snapshot.ledger, raw_order, str(refused)))
+        for entry in repeats.values():
             unread.append(
-                {
-                    "source": source,
-                    "number": number,
-                    "reason": f"{refused} {unstored}",
-                    "held": snapshot.ledger.find(source, number) is not None,
-                }
+                _unread_order(
+                    snapshot.ledger,
+                    entry,
+                    "It is listed more than once, so no entry for it was stored. Leave one entry "
+                    "with all of its cards, then read the paste again.",
+                )
             )
         for record in records:
-            held = record.key in snapshot.ledger.orders
             try:
                 one = snapshot.ledger.ingest([record])
             except order_store.DuplicateOrderLine:
                 # Fulfilment is keyed by SKU, so two lines sharing one would make "how many
                 # have we pulled" a question with two answers. It raises before it writes.
                 unread.append(
-                    {
-                        "source": record.source,
-                        "number": record.number,
-                        "reason": f"Order {record.number} lists the same card on two lines. "
-                        f"{unstored}",
-                        "held": held,
-                    }
+                    _unread_order(
+                        snapshot.ledger,
+                        {"source": record.source, "number": record.number},
+                        "It lists the same card on two lines.",
+                    )
                 )
                 continue
             report.added += one.added
