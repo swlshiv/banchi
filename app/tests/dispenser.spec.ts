@@ -666,7 +666,7 @@ test('a motion fire swallowed by a save still out leaves a warning that stays af
 })
 
 /* ---- A held photo that Retry saving cannot send: a claim refusal comes back every time ---- */
-test('a held photo refused for its claim names the reload way out, in the halt and after Resume', async ({ page }) => {
+test('a held photo refused for its claim names the reload way out, in the halt and after Close', async ({ page }) => {
   await ready(page, true, true)
   const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
   wire.hold() // S is pressed while this save is out, so S waits on a card that will be refused
@@ -685,8 +685,10 @@ test('a held photo refused for its claim names the reload way out, in the halt a
   await expect(page.getByText('A photo cannot be sent. Read the notice above.').first()).toBeAttached()
   await expect(page.locator('.capture-section-note'), 'the note about the S asks for a send that cannot work').toContainText('cannot be sent')
   await expect(page.getByText(/press Retry saving/i), 'a photo that cannot be sent is told to be sent again').toHaveCount(0)
-  await page.getByRole('button', { name: /^Resume captures/ }).click()
-  await expect(unsaved(page), 'Resume took the way out off the screen').toContainText('Reload the page')
+  await expect(page.getByRole('button', { name: /^Resume captures/ }), 'a resume nothing can honor is offered').toHaveCount(0)
+  await page.locator('.capture-halt').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.locator('.capture-halt'), 'Close left the banner up').toHaveCount(0)
+  await expect(unsaved(page), 'Close took the way out off the screen').toContainText('Reload the page')
   await expect(unsaved(page).getByRole('button', { name: 'Reload Page' })).toBeVisible()
   await expect(page.getByText(/press Retry saving/i)).toHaveCount(0)
   let asked = ''
@@ -708,6 +710,45 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   await expect(unsaved(page)).toContainText('That drops both photos')
   await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
 })
+
+/* ---- an S that got no answer, and the card the dispenser brings after it ---- */
+for (const answer of ['lost', 'given'] as const) {
+  test(`the card dealt after an S whose answer is ${answer} ${answer === 'lost' ? 'waits, or is named with its section' : 'goes into the new section'}`, async ({ page }) => {
+    await ready(page, true)
+    await page.route(/\/boxes\/5\/sections/, (route) =>
+      answer === 'lost'
+        ? route.abort('connectionreset')
+        : route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
+    )
+    const wire = await slowCapture(page, 100)
+    const start = control(page, 'Start dispenser')
+    await expect(start).toBeEnabled({ timeout: 5_000 })
+    await start.click()
+    await cardLanded(page, 1)
+    await sceneTo(page, CARD)
+    await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+    await page.keyboard.press('s')
+    await expect(page.locator('.capture-section-note')).toContainText(answer === 'lost' ? 'did not confirm' : 'from card 2')
+    await cardLanded(page, 2)
+    await sceneTo(page, CARD - 40)
+    if (answer === 'given') {
+      await expect.poll(wire.answered, { timeout: 8_000 }).toBe(2)
+      expect(wire.sections()[1]).toBe('2')
+      return
+    }
+    const words = () =>
+      page.locator('.capture-section-note, .capture-stage-warn').allTextContents().then((all) => all.join(' '))
+    // The fire has its end: the card was answered for, or the screen says it was not saved.
+    await expect
+      .poll(async () => wire.answered() === 2 || /passed|not (saved|photographed|recorded)/i.test(await words()), { timeout: 8_000 })
+      .toBe(true)
+    await expect
+      .poll(async () => wire.posts() === 1 || /Section 1\b/.test(await words()), {
+        message: 'the card was saved behind the S, and the words speak only of the S',
+      })
+      .toBe(true)
+  })
+}
 
 /* ---- S between two cards: only a card pressed before it can stop it ---- */
 /** Card 1's save is held, S is pressed behind it, and card 2 lands while S waits. */
