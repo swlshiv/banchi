@@ -44,6 +44,7 @@ from store.skus import SkuRow
 from server import capture_server, pipeline_routes, ports, send_routes
 from store import db, files, master, queues, submissions
 from store.session import Store
+from harness.tests.home import central_clock
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
     CANDIDATES,
@@ -4950,6 +4951,32 @@ def check_run_same_second_as_box(checks: Checks) -> None:
         run_dir.write_identifications(identifications_for(cards))
         export = write_export(run_dir.path("export.csv"))
         command(checks, "join", str(run_dir.directory), "--export", str(export))
+
+
+def check_run_folder_named_by_central_day(checks: Checks) -> None:
+    """A run's folder is named by the US Central day it started on. A folder that exists keeps its name,
+    and the run list goes by when a run was made, not by that name."""
+    with tempfile.TemporaryDirectory() as tmp:
+        kept = Path(tmp) / "2026-10-28-box-01"
+        kept.mkdir()
+        with central_clock("2026-10-27T12:30", runs):
+            by_day = runs.create("box", root=tmp).directory.name
+        with central_clock("2026-10-27T19:30", runs):
+            by_evening = runs.create("box", root=tmp).directory.name
+        checks.equal(by_day, "2026-10-27-box-01", "a run started at 12:30 Central is named for that day")
+        checks.equal(by_evening, "2026-10-27-box-02",
+                     "a run started at 19:30 Central is named for that day too, never tomorrow")
+        checks.ok(kept.is_dir(), "a folder that was already there keeps its name")
+    with isolated_home():
+        # An evening run whose folder is named for the next day, then a run made later that evening.
+        with central_clock("2026-10-27T19:30", runs):
+            first = runs.create("box").directory
+        first.rename(first.with_name("2026-10-28-box-01"))
+        with central_clock("2026-10-27T20:00", runs):
+            later = runs.create("box").directory.name
+        checks.equal([row["run"] for row in pipeline_routes.do_pipeline_runs()["runs"]],
+                     [later, "2026-10-28-box-01"],
+                     "the run list puts the run made last first, not the folder named for a later day")
 
 
 def check_box_true_index(checks: Checks) -> None:
@@ -10461,6 +10488,7 @@ CHECKS = (
     check_identify_preflight_stage,
     check_identify_dry_run_is_cheap_and_never_under,
     check_run_and_preview_share_locate_card,
+    check_run_folder_named_by_central_day,
     check_review_stand_down,
     check_review_catalog,
     check_correct_answer,

@@ -168,8 +168,7 @@ class _Session:
             return
         self.resumed = True
         cards = store.read().inventory.cards
-        for directory in sorted(store_files.runs_dir().glob("*-match-sweep-*"), reverse=True):
-            run = runs.open_run(directory)
+        for run in runs.made_last_first(pattern="*-match-sweep-*"):
             keys = list((run.manifest.get("selection") or {}).get("keys") or [])
             if {str(cards[k].game or games.DEFAULT_GAME) for k in keys if k in cards} != {self.game}:
                 continue  # another game's run, or one with no card left

@@ -267,6 +267,29 @@ const SCREEN_KEY_RULES = [
   },
 ]
 
+const UTC_DAY =
+  '`toISOString().slice(0, 10)` is the UTC day, which is already tomorrow on a US evening. A day ' +
+  'comes from app/src/dates.ts: `localDay` for a moment, `utcDay` for a date held as UTC midnight.'
+
+/* By the call chain, so a longer cut of the same stamp (to the second) is not caught. */
+const UTC_DAY_RULES = [
+  {
+    selector:
+      'CallExpression[callee.property.name="slice"][callee.object.callee.property.name="toISOString"][arguments.0.value=0][arguments.1.value=10]',
+    message: UTC_DAY,
+  },
+]
+
+/* The guards of `src/` outside the kit. */
+const SRC_RULES = [
+  ...FACING_MODE_RULES,
+  ...SPLIT_COMMA_RULES,
+  ...TWO_ARG_THEN_RULES,
+  ...LOCAL_STORAGE_RULES,
+  ...HAND_SEARCH_RULES,
+  ...CARD_PATH_RULES,
+]
+
 /* The files whose `keydown` listener is a layer's own key, not a screen's: the Runs composer's
  * preview arrows, and the Escape that closes an open reason on Slabs, added at load so it runs ahead
  * of every layer. The kit, which holds the one hook and the layers' keys, is exempt as a folder. */
@@ -293,15 +316,7 @@ export default tseslint.config(
        * plugin package or a local rule module plus a `plugins` entry in this file, and
        * buys nothing here: esquery expresses both shapes directly, and the message field
        * carries everything a rule's `meta.messages` would. */
-      'no-restricted-syntax': [
-        'error',
-        ...FACING_MODE_RULES,
-        ...SPLIT_COMMA_RULES,
-        ...TWO_ARG_THEN_RULES,
-        ...LOCAL_STORAGE_RULES,
-        ...HAND_SEARCH_RULES,
-        ...CARD_PATH_RULES,
-      ],
+      'no-restricted-syntax': ['error', ...SRC_RULES, ...UTC_DAY_RULES],
     },
   },
   {
@@ -320,6 +335,7 @@ export default tseslint.config(
         ...SPLIT_COMMA_RULES,
         ...TWO_ARG_THEN_RULES,
         ...LOCAL_STORAGE_RULES,
+        ...UTC_DAY_RULES,
       ],
     },
   },
@@ -342,16 +358,15 @@ export default tseslint.config(
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: ['src/kit/**', ...LAYER_KEY_FILES],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        ...FACING_MODE_RULES,
-        ...SPLIT_COMMA_RULES,
-        ...TWO_ARG_THEN_RULES,
-        ...LOCAL_STORAGE_RULES,
-        ...HAND_SEARCH_RULES,
-        ...CARD_PATH_RULES,
-        ...SCREEN_KEY_RULES,
-      ],
+      'no-restricted-syntax': ['error', ...SRC_RULES, ...SCREEN_KEY_RULES, ...UTC_DAY_RULES],
+    },
+  },
+  {
+    /* The home of the day, and so the one file that may cut a day out of `toISOString()`. It keeps
+     * every other guard of the block above. */
+    files: ['src/dates.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...SRC_RULES, ...SCREEN_KEY_RULES],
     },
   },
   {
@@ -401,6 +416,7 @@ export default tseslint.config(
         ...SPLIT_COMMA_RULES,
         ...TWO_ARG_THEN_RULES,
         ...SCREEN_KEY_RULES,
+        ...UTC_DAY_RULES,
       ],
     },
   },
