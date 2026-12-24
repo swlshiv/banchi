@@ -3094,7 +3094,8 @@ def _markdown_send(stamp: str, directory: Path, progress: Dict[str, bool]) -> di
     except PipelineRefusal:
         _release(claim, "failed")
         raise
-    left: List[dict] = []
+    # A PRESS OVER AN UPLOAD ALREADY PUSHED names the rows that push left out, off its receipt.
+    left: List[dict] = list((record or {}).get("left") or [])
     if record is None:
         try:
             keep, left = _markdown_judge(directory, live_path)
@@ -3311,7 +3312,8 @@ def _markdown_hold(
         "send_unknown",
         f"{_held_first(stage, 'prices')}{warning} Do not send them again: "
         f"Banchi checks what is live after {clock(now + _lag())} and says what happened.",
-        data={"left": list(record.get("left") or [])},
+        # `silent`: TCGplayer gave no clear answer. The `error` stage is Banchi's own failure, which can follow TCGplayer's.
+        data={"left": list(record.get("left") or []), "silent": stage != "error"},
     )
 
 
