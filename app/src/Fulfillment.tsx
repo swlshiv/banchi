@@ -1899,7 +1899,7 @@ export function Fulfillment() {
     const prior = saidOnCell.current
     if (prior !== null && prior.card.key !== trouble.card.key) {
       saidOnCell.current = null
-      toReceipt(prior)
+      void prior
     }
     const there =
       saidOnCell.current === trouble
