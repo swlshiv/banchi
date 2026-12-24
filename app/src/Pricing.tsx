@@ -1832,7 +1832,7 @@ export function Pricing() {
       /* THE SCREEN CAN HAVE NO FIGURE, where the rule has nothing to start from. Home reads a tick the server keeps as
          releasing the copies, so the row takes the suggestion on that tick. An untick keeps the box, so a second press
          sends the same price. */
-      if (own === '') return pressed && tickableWith(row, standing, pressed) ? one : null
+      if (own === '') return null
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
     [readView, source, listed, liveBySku, listedTicks, suggestionFor, tickableWith],
