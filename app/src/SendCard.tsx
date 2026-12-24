@@ -117,6 +117,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
       return 'These prices are from an earlier day and could not be refreshed, so nothing was sent.'
     case 'readings_stale':
       return 'The market prices behind some suggestions are from an earlier day, so nothing was sent.'
+    case 'corpus_moved':
+      return 'The prices changed after this screen read them, so nothing was sent.'
     case 'suggestion_changed':
       return 'A suggested price changed since you loaded this list, so nothing was sent. Reload the list.'
     case 'suggestion_past_cap':
@@ -1638,7 +1640,7 @@ export function SendCard({
         <Refusal
           compact
           className="send-failure"
-          title={`The prices changed after this screen read them, so nothing was ${intent === 'download' ? 'written' : 'sent'}.`}
+          title={refusalTitle(failure.code)}
           code={failure.code}
           detail={failure.message}
           action={

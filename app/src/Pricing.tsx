@@ -964,6 +964,8 @@ export function Pricing() {
    *  mark-down table: every live row draws from the worklist itself. */
   const [hashStamp, setStamp] = useState<string | null>(() => markdownInHash())
   const [sheet, setSheet] = useState<MarkdownTable | null>(null)
+  /** The read `sheet` answers: the stamp the load asked for, null on the one list. */
+  const [sheetFor, setSheetFor] = useState<string | null>(null)
   /** THE STAMP THAT HOLDS ROWS. A link to a read with nothing in it lands on the one list, the same as no
    *  link at all, rather than on an empty lens. */
   const stamp = hashStamp !== null && (sheet?.skus?.length ?? 0) > 0 ? hashStamp : null
@@ -1212,6 +1214,7 @@ export function Pricing() {
       setLanded(mine)
       setRepriced(null)
       setSheet(table)
+      setSheetFor(markdown)
       setBook(held.corpus)
       setClearable(held.clearable ?? null)
       setKept(keptOf(held))
@@ -3791,7 +3794,7 @@ export function Pricing() {
   const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
 
   /* BETWEEN A READ CHANGE AND THE LANDING OF ITS TABLE the other read's rows stand under the new stamp: no press is on. */
-  const tableLanding = loading || (hashStamp !== null && sheet !== null && sheet.stamp !== hashStamp)
+  const tableLanding = loading || (hashStamp !== null && sheet !== null && sheetFor !== hashStamp)
 
   const startPress = (press: 'sending' | 'writing') => {
     setLinkHeld(wroteUpload)
