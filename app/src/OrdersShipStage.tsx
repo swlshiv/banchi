@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import { readUpload } from './csvUpload'
 import { Button, EmptyFrame, EmptyState, Icon, IconButton, Money, Notice, OrderLink, Pill, ShipTo, Slot, type IconName, type PillTone } from './kit'
 import { toast } from './kit/toast'
-import { SHIP_LANES, hubState, loseBatch, setHub, useHub, type HubState } from './OrdersHubStore'
+import { SHIP_LANES, hubState, loseBatch, noteSavedFile, setHub, useHub, type HubState } from './OrdersHubStore'
 import { describeFailure, fetchShippingFile, fillShippingStamps, forgetShippingExport, isServerFault, readShippingExport, shippingFileUrl, failureTone } from './server'
 import type { Failure } from './server'
 import { pulledOf, shipToOf } from './orderBuyers'
@@ -111,7 +111,7 @@ const STATUS_PILL: Record<RowStatus, { readonly tone: PillTone; readonly icon: I
 
 /* An export the server no longer holds. The card names which end it met. */
 const LOST_SAYS: Record<'expired' | 'gone', { readonly label: string; readonly why: string }> = {
-  expired: { label: 'Export expired', why: 'The time Banchi holds a file ran out.' },
+  expired: { label: 'Export expired', why: 'This file’s time ran out.' },
   gone: { label: 'Export not held', why: 'Banchi no longer holds this file.' },
 }
 
@@ -389,12 +389,14 @@ export function ShipStage({
     setRefused(null)
     void (async () => {
       try {
-        const url = URL.createObjectURL(await fetchShippingFile(batch.batch, batch.file.name))
+        const file = await fetchShippingFile(batch.batch, batch.file.name)
+        const url = URL.createObjectURL(file)
         const save = document.createElement('a')
         save.href = url
         save.download = batch.file.name
         save.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+        noteSavedFile(batch.rows, await file.text())
         /* The server left out any order canceled by now, so the rows and counts read the ledger again. */
         onReread()
       } catch (err) {
@@ -553,9 +555,6 @@ export function ShipStage({
     return (
       <div className="shipping-stage">
         {notices}
-        {refusal === null || refusedSays === null ? null : (
-          <Notice tone={failureTone(refusal.failure)} className="shipping-note" title={refusedSays} code={refusal.failure.code} />
-        )}
         <div className="bn-panel">
           <EmptyState
             icon={lost === null ? 'inbox' : 'alert'}
@@ -578,12 +577,16 @@ export function ShipStage({
                     vocabulary-verb label ("Forget…") unflagged on `primary` or `danger-solid`,
                     and this is the one other action offered here, beside primary. */}
                 <Button variant="danger-solid" icon="trash" onClick={onForget} busy={busy === 'forget'} disabled={busy !== null}>
-                  {lost === null ? 'Forget this export' : 'Clear This List'}
+                  {lost === null ? 'Forget this export' : 'Close This Export'}
                 </Button>
               </>
             }
           />
         </div>
+        {/* Under the panel, so a refused replacement moves none of its presses. */}
+        {refusal === null || refusedSays === null ? null : (
+          <Notice tone={failureTone(refusal.failure)} className="shipping-note" title={refusedSays} code={refusal.failure.code} />
+        )}
       </div>
     )
   }
@@ -610,7 +613,22 @@ export function ShipStage({
       : { stamped: batch.stamps.stamped - lateStamped, unstamped: batch.stamps.unstamped - (late.length - lateStamped) }
   const lostSays =
     lost === null ? null : `${LOST_SAYS[lost].why}${going > 0 ? ' Read it again to download.' : ''}`
-  const why = refusedSays ?? lostSays
+
+  /* CANCELED AFTER A DOWNLOAD. The copy already saved still holds the parcel, so he can buy its
+     postage. A new download leaves it out, and is offered only where there is a press for it. */
+  const inSavedFile = (row: ShippingRow) => row.lane === 'parcel' && hub.savedOrders.has(row.order) && isOut(row)
+  const canceledSince = batch.rows.filter(inSavedFile).length
+  const remedy = (orders: number) =>
+    `Remove ${orders === 1 ? 'it' : 'them'} in Pirate Ship${lost === null && going > 0 ? ', or download again' : ''}.`
+  const sinceWarning =
+    canceledSince === 0 ? null : (
+      <p className="shipping-card-foot shipping-file-meta shipping-note-warn" role="status">
+        <Icon name="alert" size={13} />
+        {`${count(canceledSince, 'order')} canceled after your download. ${remedy(canceledSince)}`}
+      </p>
+    )
+  /* The orders the card only has to count: canceled, and in no file he saved. */
+  const notSaved = leftOut - canceledSince
 
   const meta = (
     <>
@@ -628,10 +646,10 @@ export function ShipStage({
       </span>
       {/* The size is of the file as last rendered, which a later cancel makes wrong. */}
       {late.length > 0 ? null : <span className="shipping-file-size">{byteSize(batch.file.bytes)}</span>}
-      {leftOut > 0 ? (
+      {notSaved > 0 ? (
         <span className="shipping-left-out">
           <Icon name="x" size={13} />
-          {count(leftOut, 'canceled order')} left out
+          {count(notSaved, 'canceled order')} left out
         </span>
       ) : null}
     </span>
@@ -668,19 +686,15 @@ export function ShipStage({
             <span className="shipping-file-title" title={batch.name}>
               {batch.name}
             </span>
-            {why === null ? (
+            {lostSays === null ? (
               <span className="shipping-file-meta">{meta}</span>
             ) : (
               <span className="shipping-swap">
                 <span className="shipping-file-meta" data-ghost aria-hidden="true">
                   {meta}
                 </span>
-                <span
-                  className={`shipping-file-meta shipping-note${refusal === null ? '' : ` shipping-note-${failureTone(refusal.failure)}`}`}
-                  role="status"
-                >
-                  {refusal === null ? null : <Icon name="alert" size={13} />}
-                  {why}
+                <span className="shipping-file-meta shipping-note" role="status">
+                  {lostSays}
                 </span>
               </span>
             )}
@@ -701,6 +715,15 @@ export function ShipStage({
               disabled={busy !== null}
             />
           </div>
+          {/* A refused replacement is said under the presses, in room held for it, so it hides and moves nothing. */}
+          <div className="shipping-card-foot shipping-refusal">
+            {refusal === null ? null : (
+              <span className={`shipping-file-meta shipping-note shipping-note-${failureTone(refusal.failure)}`} role="status">
+                <Icon name="alert" size={13} />
+                {refusedSays}
+              </span>
+            )}
+          </div>
         </section>
 
         {going === 0 ? (
@@ -719,6 +742,7 @@ export function ShipStage({
                     : `All ${leftOut} parcel orders are canceled.`}
               </span>
             </div>
+            {sinceWarning}
           </section>
         ) : (
           <section className="bn-panel shipping-ship" aria-label="The Pirate Ship import">
@@ -798,6 +822,7 @@ export function ShipStage({
                 </a>
               )}
             </Slot>
+            {sinceWarning}
           </section>
         )}
       </div>
@@ -930,7 +955,12 @@ export function ShipStage({
                         )}
                         {!canceled && row.stamp === null && known === null ? null : (
                           <div className="shipping-row-foot">
-                            {canceled ? (
+                            {inSavedFile(row) ? (
+                              <span className="shipping-left-out shipping-note-warn">
+                                <Icon name="alert" size={13} />
+                                {`Canceled after your download. ${remedy(1)}`}
+                              </span>
+                            ) : canceled ? (
                               <span className="shipping-left-out">
                                 <Icon name="x" size={13} />
                                 {row.lane === 'parcel' ? 'Not in the file' : 'Do not pack'}

@@ -4556,7 +4556,7 @@ const STATES = {
   shipped:  { label: 'Already shipped', says: 'TCGplayer already shows two orders as shipped. They stay in the file, and each row says so before postage is bought again.' },
   partial:  { label: 'Partly recorded', says: 'Two orders are closed with copies short. Each shows its count, never "every copy pulled".' },
   allcanceled: { label: 'All parcels canceled', says: 'Every parcel order is canceled, so there is no file to download. The card says why.' },
-  expired:  { label: 'Export expired', says: 'The 30 minutes ran out. The read list stays where it is. The buttons that need the file are gone, Read an Export takes the Replace place, and the trash button clears the list.' },
+  expired:  { label: 'Export expired', says: 'The file’s time ran out. The read list stays where it is. The buttons that need the file are gone, Read an Export takes the Replace place, and the trash button clears the list.' },
   gone:     { label: 'Export not held', says: 'The server let the file go (a restart, or four newer reads). The same layout as expired, with its own true sentence.' },
   notmac:   { label: 'Not the Mac', says: 'A phone or another computer, after pull request 1272, where Download is off. Today the reason sits above Limitations and names no Locations step. New: one sentence, directly under the button.' },
 }
@@ -4637,7 +4637,7 @@ function cards(state, isNew, list) {
   const kept = 'kept 30 min'
   const metaLive = `<span>${list.length} orders</span><span>${kept}</span><span>Ship To saved on 5 orders</span>`
   const why = state === 'expired'
-    ? 'It was held for 30 minutes. Read it again to download.'
+    ? 'This file’s time ran out. Read it again to download.'
     : 'Banchi no longer holds this file. Read it again to download.'
   const meta = lost
     ? `<span class="shipping-swap"><span class="shipping-file-meta" data-ghost aria-hidden="true">${metaLive}</span><span class="shipping-file-meta shipping-note" role="status">${why}</span></span>`
