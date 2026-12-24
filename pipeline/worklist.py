@@ -171,6 +171,7 @@ def live_rows(listings: list, policy: dict, today: str) -> list:
             "price": _money(row["price"]),
             "source": row["source"],
             "reason": row["reason"],
+            "reason_room": row.get("reason_room", ""),
         }
         for group in LIVE_GROUPS
         for row in reviewed[group]

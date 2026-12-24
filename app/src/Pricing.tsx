@@ -103,7 +103,7 @@ import { forSale, soldSince } from './cardState'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
 import { absoluteDate, calendarDays, clockTime, relativeDate } from './dates'
-import { moneyField } from './money'
+import { moneyField, moneyGrouped } from './money'
 import {
   Button,
   cropStyle,
@@ -116,6 +116,7 @@ import {
   Loading,
   Location,
   Money,
+  MONEY_CLASS,
   Notice,
   SettingsTrouble,
   Page,
@@ -1967,14 +1968,16 @@ export function Pricing() {
   )
   /** The reason line of a row the load found with no price, in place of its other reason. A row offered a
    *  suggestion keeps the server's reason: its Send box is for that price, so the line says why it is held. */
-  const behindLine = (row: PricingSku): { words: string; tone: 'warn' | 'quiet' } | null => {
+  const behindLine = (row: PricingSku): { words: string; tone: 'warn' | 'quiet'; room: string } | null => {
     if (readView || !unpricedAtLoad.has(row.sku) || offeredAtLoad.has(row.sku)) return null
     const live = liveOf(row).copies > 0
-    if (isWithheld(answerFor(row)) || owesPrice(row))
-      return { words: `${lacks(row)} for your rule. ${live ? 'New copies are not' : 'Not'} in this send.`, tone: 'warn' }
-    if (waitsForTick(row)) return { words: 'Tick it to send it.', tone: 'warn' }
+    const notSent = live ? 'New copies are not' : 'Not'
+    /* The longest of the three: a rule press moves a row between them, and its line keeps this one's room. */
+    const room = `No lowest listing for your rule. ${notSent} in this send.`
+    if (isWithheld(answerFor(row)) || owesPrice(row)) return { words: `${lacks(row)} for your rule. ${notSent} in this send.`, tone: 'warn', room }
+    if (waitsForTick(row)) return { words: 'Tick it to send it.', tone: 'warn', room }
     /* A ROW THAT GOES IS NO PROBLEM, so its line is not in the warning color. */
-    return { words: live ? 'Goes with the next send. Live copies take this price too.' : 'Goes with the next send.', tone: 'quiet' }
+    return { words: live ? 'Goes with the next send. Live copies take this price too.' : 'Goes with the next send.', tone: 'quiet', room }
   }
 
   /* THE ARRIVAL, TAKEN ONCE PER LOAD (`Arrival`), over every row, so a chip or a release that draws more finds theirs. */
@@ -4312,8 +4315,11 @@ export function Pricing() {
                     listed={(() => {
                       if (own !== undefined) {
                         const ticking = own.source === 'Suggested' && source.locked(sku.sku) === null && !isWithheld(answerFor(sku))
+                        const figure = (savedAtLoad.has(sku.sku) || startsSaved(sku.sku)) && own.source === 'Suggested'
                         return {
-                          reason: (savedAtLoad.has(sku.sku) || startsSaved(sku.sku)) && own.source === 'Suggested' ? <ReasonWithFigure listing={own} /> : own.reason,
+                          reason: figure ? <ReasonWithFigure listing={own} /> : own.reason,
+                          room: roomOf(own, figure),
+                          priceGoes: ticking && tickedOf(sku.sku),
                           tone: own.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
                           suggested: own.source === 'Suggested',
                           tick: ticking ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) } : null,
@@ -4323,6 +4329,8 @@ export function Pricing() {
                       return {
                         /* A suggestion that a re-read took away has no figure to name (`rereadTicks`). */
                         reason: offer.source === 'Suggested' ? <ReasonWithFigure listing={offer} /> : offer.reason,
+                        room: roomOf(offer, offer.source === 'Suggested'),
+                        priceGoes: offerPrice(sku) !== null,
                         tone: offer.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
                         suggested: true,
                         /* COPIES THAT WAIT KEEP A TICK, whether or not the suggestion still stands on the row. */
@@ -4569,32 +4577,87 @@ function ReasonWithFigure({ listing }: { readonly listing: LiveListing }) {
   )
 }
 
-/** A row's one reason line, at the size the load drew it (D313). A rule press or a floor save reads the words again,
- *  and no row under it may move: the load's words then size the line, unseen, and the new words lie over them. A line
- *  the load drew keeps its place when its words go. `load` names the load, so the next one takes the size again. */
-function ReasonLine({ load, id, tone, children }: { readonly load: string; readonly id?: string; readonly tone: 'warn' | 'quiet'; readonly children: ReactNode }) {
+/** Said on a row that holds a copy back while its new price goes. */
+const PRICE_STILL_GOES = 'The price change still goes.'
+
+/** One run of a reason line's words, money in its own face (D221). */
+type Words = { readonly text: string; readonly money?: boolean }
+
+/** The room a listing's line keeps for the longest words a new rule can give it (`reason_room`), with the figure's
+ *  sentence where the line draws one. The figure is as wide as the largest price the listing carries. */
+function roomOf(listing: LiveListing, figure: boolean): readonly Words[] | null {
+  const words = (listing.reason_room ?? '').replace(/\.$/, '')
+  if (words === '') return null
+  if (!figure) return [{ text: `${words}.` }]
+  const widest = Math.max(Number(listing.asking), Number(listing.price), Number(listing.market))
+  return [{ text: `${words}. Suggested ` }, { text: moneyGrouped(widest), money: true }, { text: '.' }]
+}
+
+/** Words drawn unseen, to size a line. CSS writes them, so the line's text holds its own words alone. */
+function ReasonGhost({ words }: { readonly words: readonly Words[] }) {
+  return (
+    <span className="pricing-reason-ghost" aria-hidden="true">
+      {words.map((run, at) => (
+        <span key={at} className={run.money === true ? MONEY_CLASS : undefined} data-words={run.text} />
+      ))}
+    </span>
+  )
+}
+
+/** A row's one reason line. A rule press or a floor save reads the words again, and no row under it may move (D313). So
+ *  the line's size is taken at the load: the load's words and `room`, the longest words a press can bring, size it
+ *  unseen, and the current words lie over them. A line the load drew keeps its place when its words go. `load` names the
+ *  load, so the next one takes the size again. */
+function ReasonLine({
+  load,
+  id,
+  tone,
+  room,
+  children,
+}: {
+  readonly load: string
+  readonly id?: string
+  readonly tone: 'warn' | 'quiet'
+  readonly room: readonly Words[]
+  readonly children: ReactNode
+}) {
   const line = useRef<HTMLSpanElement>(null)
   const empty = children === null || children === undefined || children === false
-  const [first, setFirst] = useState<{ load: string; words: string } | null>(null)
+  const [first, setFirst] = useState<{ load: string; words: string; drawn: readonly Words[]; room: readonly Words[] } | null>(null)
   const [changed, setChanged] = useState<string | null>(null)
   useLayoutEffect(() => {
     const words = line.current?.textContent ?? ''
     if (first?.load !== load) {
-      setFirst({ load, words })
+      const drawn = Array.from(line.current?.childNodes ?? [], (node) => ({
+        text: node.textContent ?? '',
+        money: node instanceof Element && node.classList.contains(MONEY_CLASS),
+      }))
+      setFirst({ load, words, drawn, room })
       setChanged(null)
     } else setChanged(words === first.words ? null : words)
-    /* THE CUT SHOWS: words that run past the load's size end with an ellipsis at its last line. */
+    /* THE CUT SHOWS: words that run past the line's size end with an ellipsis at its last line. Only words that
+       overflow by half a line or more are cut, so words that fit are never held to an old line count. */
     const text = line.current
     if (text?.parentElement?.dataset['held'] !== undefined) {
-      text.style.webkitLineClamp = String(Math.round(text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)) || 1)
+      delete text.dataset['cut']
+      text.style.webkitLineClamp = ''
+      const height = parseFloat(getComputedStyle(text).lineHeight)
+      if (text.scrollHeight - text.clientHeight >= height / 2) {
+        text.dataset['cut'] = 'true'
+        text.style.webkitLineClamp = String(Math.round(text.clientHeight / height) || 1)
+      }
     }
   })
   const held = first?.load === load && first.words !== ''
   if (empty && !held) return null
-  const sized = held && changed !== null
+  const sized = held && (changed !== null || first.room.length > 0)
   return (
-    <span className="pricing-reason" data-tone={tone} id={id} data-held={sized ? first.words : undefined} title={sized && changed !== '' ? changed : undefined}>
-      <span ref={line}>{children}</span>
+    <span className="pricing-reason" data-tone={tone} id={id} data-held={sized ? 'true' : undefined} title={sized && changed ? changed : undefined}>
+      {sized ? <ReasonGhost words={first.drawn} /> : null}
+      {sized && first.room.length > 0 ? <ReasonGhost words={first.room} /> : null}
+      <span className="pricing-reason-words" ref={line}>
+        {children}
+      </span>
     </span>
   )
 }
@@ -4654,13 +4717,22 @@ function PricingRow({
   fieldKey: string
   /** Set on a row with a live listing to answer for: the server's reason for its price, whether it suggests
    *  one, and the tick that keeps the suggestion in the next send (`null` where there is none to keep). */
-  listed?: { reason: ReactNode; tone: 'warn' | 'quiet'; suggested: boolean; tick: { on: boolean; onChange: (on: boolean) => void } | null }
+  listed?: {
+    reason: ReactNode
+    /** The longest words a new rule can give `reason`, or null where no rule changes them. */
+    room: readonly Words[] | null
+    /** The row's new price is ticked to go. */
+    priceGoes: boolean
+    tone: 'warn' | 'quiet'
+    suggested: boolean
+    tick: { on: boolean; onChange: (on: boolean) => void } | null
+  }
   /** Set on a new copy of the one list: the reason it waits for the owner, if it has one, and the tick that lets it go. */
   fresh?: { reason: ReactNode; tick: { on: boolean; onChange: (on: boolean) => void } | null }
   /** Where the price in the field comes from (Rule, Floor, You, Suggested, Live, or No price yet), or null. */
   from: string | null
   /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
-  behind: { words: string; tone: 'warn' | 'quiet' } | null
+  behind: { words: string; tone: 'warn' | 'quiet'; room: string } | null
   /** Why copies of this card are held for a disputed read, said in the reason line, or null. */
   heldForRead: string | null
   /** The load the row is drawn from: its reason line takes its size once per load. */
@@ -4705,18 +4777,23 @@ function PricingRow({
   /* A locked row draws no field, so it gets no line about typing the price again. */
   const state = fieldState(sku, standing, asking, unsent && lockedWhy === null, unpriced)
   /* A ROW HAS ONE REASON LINE: an unpriced row's own words, else the listing's or the new copy's reason. A card held
-     for a disputed read says so after it. */
+     for a disputed read says so after it, and a row whose new price goes without that copy says that too. */
   const own = behind !== null ? behind.words : listed !== undefined ? (listed.reason === '' ? null : listed.reason) : (fresh?.reason ?? null)
+  const held = heldForRead !== null && listed?.priceGoes === true ? `${heldForRead} ${PRICE_STILL_GOES}` : heldForRead
   const reason =
-    heldForRead === null ? (
+    held === null ? (
       own
     ) : own === null ? (
-      heldForRead
+      held
     ) : (
       <>
-        {typeof own === 'string' ? `${own.replace(/\.$/, '')}.` : own} {heldForRead}
+        {typeof own === 'string' ? `${own.replace(/\.$/, '')}.` : own} {held}
       </>
     )
+  /* WHAT THE LINE KEEPS ROOM FOR: the longest words a rule press can bring, with the held words after them. */
+  const longest = behind !== null ? [{ text: behind.room }] : (listed?.room ?? null)
+  const heldLongest = heldForRead === null ? '' : ` ${heldForRead}${listed?.suggested === true ? ` ${PRICE_STILL_GOES}` : ''}`
+  const room = longest === null ? [] : [...longest, { text: heldLongest }]
   const reasonTone = heldForRead !== null ? 'warn' : behind !== null ? behind.tone : listed !== undefined ? listed.tone : 'warn'
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
@@ -4844,7 +4921,7 @@ function PricingRow({
       {/* WHY THE SERVER SUGGESTS THIS PRICE, in its own words (D59): the row's second line, under the name
           and the figures, so it reads on one line. A row has a live listing's reason or a new copy's, never both.
           One sentence is the screen's own: a suggestion that a re-read took away says so in the line it had (`rereadTicks`). */}
-      <ReasonLine load={load} tone={reasonTone} id={behind === null ? undefined : `pricing-reason-${sku.sku}`}>
+      <ReasonLine load={load} tone={reasonTone} room={room} id={behind === null ? undefined : `pricing-reason-${sku.sku}`}>
         {reason}
       </ReasonLine>
 

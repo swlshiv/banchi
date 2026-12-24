@@ -2893,6 +2893,9 @@ export type LiveListing = {
   price: string | null
   source: 'Rule' | 'Live' | 'Suggested'
   reason: string
+  /** The longest words a new price rule can give `reason`, so the row keeps their room. Empty, or absent on a
+   *  recorded bundle, where no rule changes the words. */
+  reason_room?: string
   /** The tick the owner pressed on this suggestion, kept by the server: `true` or `false` while the kept tick
    *  still holds against today's suggested price, `null` (or absent, on a bundle that predates it) when none
    *  does and the group's own start applies. */

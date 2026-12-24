@@ -3217,17 +3217,12 @@ def _policy_threshold(book, run_name: Optional[str] = None) -> str:
         return str(pricing_mod.THRESHOLD)
 
 
-_HELD_FOR_READ = "Held back: the name read from the photo does not match this card."
-
-
-def _read_hold(keys: Set[str], snapshot: "Snapshot", others_go: bool = False) -> Tuple[str, bool, bool]:
+def _read_hold(keys: Set[str], snapshot: "Snapshot") -> Tuple[str, bool, bool]:
     """What a row says about its copies held for a disputed read, whether a send still has one to put in
     Review, and whether any waits on the person. A send writes the Review entry (`cli/cmd_emit.py`
-    `_queue_withheld`), and never over a question a person closed. `others_go` is a row that still adds
-    copies, so the words count the held ones."""
-    said = _HELD_FOR_READ
-    if others_go:
-        said = f"{len(keys)} {'copy' if len(keys) == 1 else 'copies'} held back: the name read from the photo does not match this card."
+    `_queue_withheld`), and never over a question a person closed. The words always count the held copies:
+    a listed row's price change still goes, so they never read as the whole row held."""
+    said = f"{len(keys)} {'copy' if len(keys) == 1 else 'copies'} held back: the name read from the photo does not match this card."
     unqueued = waiting = False
     for key in keys:
         entries = [queue.entries.get(key) for queue in (snapshot.review, snapshot.parked)]
@@ -4303,7 +4298,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["at_cap"] = free == 0
             disputed_keys = ledger.disputed.get(sku)
             said, row["held_to_queue"], _waits = (
-                _read_hold(disputed_keys, snapshot, others_go=free > 0)
+                _read_hold(disputed_keys, snapshot)
                 if disputed_keys and snapshot is not None
                 else ("every copy is already at TCGplayer or has left the box", False, False)
             )

@@ -321,10 +321,13 @@ span.pricing-thumb { cursor: default; }
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) .pricing-refs > .pricing-ref { grid-row: 1 / 3; }
 }
 .pricing-reason[data-tone='warn'] { color: var(--bn-warn); }
-/* A REASON READ AGAIN KEEPS THE BOX THE LOAD DREW (`ReasonLine`, D313): the load's words size it, unseen, and the new words lie over them. */
-.pricing-reason[data-held] { display: grid; position: relative; }
-.pricing-reason[data-held]::before { content: attr(data-held); visibility: hidden; }
-.pricing-reason[data-held] > span { position: absolute; inset: 0; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+/* A REASON KEEPS THE BOX THE LOAD DREW (`ReasonLine`, D313): the load's words and the longest words a rule press can bring
+   size it, unseen and stacked, and the current words lie over them. */
+.pricing-reason[data-held] { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
+.pricing-reason-ghost { grid-area: 1 / 1; visibility: hidden; }
+.pricing-reason-ghost > span::before { content: attr(data-words); }
+.pricing-reason[data-held] > .pricing-reason-words { position: absolute; inset: 0; overflow: hidden; }
+.pricing-reason[data-held] > .pricing-reason-words[data-cut] { display: -webkit-box; -webkit-box-orient: vertical; }
 
 /* MARKET AND LOWEST ARE COLUMNS ON A DESK: the wrapper draws no box, so its two cells are the row's own. A narrow desk gives it a line under the facts (below). */
 .pricing-refs { display: contents; }
