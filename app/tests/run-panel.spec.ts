@@ -190,6 +190,10 @@ type SelectionBody = {
   max_edge?: number
 }
 
+/** The position keys a quote names (`keys` on `POST /pipeline/preflight`): the cards the server resolved for the selection,
+ *  and the ones the Start must send. A `keys` selection echoes its own list. */
+const quotedKeys = (body: SelectionBody): string[] => body.keys ?? (body.box ?? [9]).flatMap((box) => [`${box}/1`, `${box}/3`])
+
 async function open(
   page: Page,
   options: {
@@ -274,6 +278,8 @@ async function open(
     matcherRead?: number
     /** What `POST /pipeline/match/prepare` answers. Recorded into the wire, never started. */
     prepare?: unknown
+    /** The card count the started run answers with: the SERVER's own count of what it took. */
+    sentCards?: number
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
@@ -339,7 +345,7 @@ async function open(
             pid: 4242,
             selection: body,
             scope: drawers.length === 1 ? { box: drawers[0], whole_box: true, cards: null } : null,
-            cards: 40,
+            cards: options.sentCards ?? 40,
             argv: [],
           },
         ],
@@ -404,6 +410,7 @@ async function open(
         ok: true,
         exit_code: 0,
         selection: body,
+        keys: quotedKeys(body),
         sentence: drawers.length > 0 ? `box ${drawers.join(', ')}` : 'captured',
         scope: drawers.length === 1 ? { box: drawers[0], whole_box: true, cards: null } : null,
         capture_dirs: ['/tmp/captures/cards'],
@@ -1374,7 +1381,9 @@ test('the estimate and the card count are on screen before the confirm is', asyn
   await expect(confirm).toContainText('36')
 })
 
-test('the confirm sends confirm:true and the selection the picker is showing', async ({ page }) => {
+/* THE PRESS BUYS THE CARDS THE QUOTE NAMED. A selection by box or state is re-read when the run starts, so a card
+ * photographed after the quote would be bought with no figure for it. The Start sends the quote's own `keys`. */
+test('the confirm sends confirm:true and exactly the cards the quote named', async ({ page }) => {
   const wire = await open(page)
   await atReading(page)
   await checkCost(page)
@@ -1387,29 +1396,37 @@ test('the confirm sends confirm:true and the selection the picker is showing', a
   expect(spend).toBeTruthy()
   const body = spend?.body as Record<string, unknown>
   expect(body.confirm).toBe(true)
-  /* ONE ROUTE, ONE CONFIRM, ONE SELECTION. The selection is the payload rather than a `scopes`
-     list inside it, which is what keeps the money behind one door with one refusal path.
-     `box` is a TERM and is an array even for one drawer, so a reader never has to ask which
-     shape it got before it can ask anything else. */
-  expect(body.box).toEqual([9])
+  expect(body.keys, 'the Start sends the cards the quote named').toEqual(['9/1', '9/3'])
+  expect(body.box, 'the Start does not name a box, which a later photograph joins').toBeUndefined()
+  expect(body.state).toBeUndefined()
+  expect(body.section).toBeUndefined()
+  /* The reading travels with the keys. */
+  expect(body.engine).toBe('haiku')
+  expect(body.crop).toBe(true)
+  expect(body.max_edge).toBe(1200)
   /* NO `indices` AND NO `scopes`, ASSERTED AS ABSENCES. Both are refused BY NAME server-side
      rather than ignored — a term the route quietly dropped would be a press over the whole
      drawer reported as a press over one card — so a screen that still sent either would earn a
      400 in front of the operator at the one moment that costs money. */
   expect(body.indices).toBeUndefined()
   expect(body.scopes).toBeUndefined()
-  /* And no `keys`, because nothing was ticked: this is the whole drawer. An empty ARRAY would
-     be refused there, deliberately, and the screen must never send one. */
-  expect(body.keys).toBeUndefined()
 })
 
-test('the estimate is spent by the confirm, so a second run needs a second preflight', async ({
+test('the estimate is spent by the confirm, and the start message gives the server’s own count', async ({
   page,
 }) => {
-  await open(page)
+  /* The quote counted 36 to send. The server answers 34: two cards left the box before the Start. */
+  await open(page, { sentCards: 34 })
   await atReading(page)
   await checkCost(page)
   await page.locator('.run-button-money').click()
+
+  const receipt = page.locator('.runs-receipt')
+  await expect(receipt).toContainText(/\b34 cards\b/)
+  await expect(receipt).not.toContainText(/\b36 cards\b/)
+  const toastBody = page.locator('.bn-toast', { hasText: 'started' })
+  await expect(toastBody).toContainText(/\b34 cards\b/)
+  await expect(toastBody).not.toContainText(/\b36 cards\b/)
 
   /* The quote is cleared on success rather than left standing. Without this, pressing the
      confirm twice would start two runs on one estimate — and the second would be a second
@@ -1721,9 +1738,162 @@ test('several drawers are one selection, one estimate and one confirm', async ({
 
   await confirm.click()
   const spend = wire.find((row) => row.path === '/pipeline/identify')
-  const sent = spend?.body as { confirm?: unknown; box?: number[] }
+  const sent = spend?.body as { confirm?: unknown; box?: number[]; keys?: string[] }
   expect(sent.confirm).toBe(true)
-  expect(sent.box).toEqual([9, 12])
+  expect(sent.keys, 'the Start sends the cards the quote named, from both boxes').toEqual(['9/1', '9/3', '12/1', '12/3'])
+  expect(sent.box).toBeUndefined()
+})
+
+/* A CHECK THAT FAILED IS NOT A QUOTE. The route answers 200 with `ok: false`, a non-zero exit, no figure, and the
+ * command's own refusal as the last line of its console. */
+test('a failed cost check says why, and offers no figure and no spend', async ({ page }) => {
+  const reason = 'Nothing to identify: the cards of 2026-08-24-box9-01 names no photograph, out of 40 scanned'
+  await open(page)
+  await atReading(page)
+  await page.route(/\/pipeline\/preflight$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: false,
+        exit_code: 1,
+        selection: { box: [9] },
+        keys: ['9/1'],
+        sentence: 'box 9',
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: `capture dir     /tmp/box9\n${reason}\n`,
+        claimed: null,
+        total: { photographs: null, cache_hits: null, to_send: null, estimate_usd: null, cards: 1, ...NO_FREE_FIELDS },
+      }),
+    }),
+  )
+  const answered = page.waitForResponse(/\/pipeline\/preflight$/)
+  await page.getByRole('button', { name: /^Check cost/ }).click()
+  await answered
+
+  const composer = page.locator('.runs-composer')
+  await expect(composer, 'the reason is on screen with no disclosure opened').toContainText('Nothing to identify')
+  await expect(page.locator('.run-button-money'), 'no spend button').toHaveCount(0)
+  await expect(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0)
+  await expect(composer).not.toContainText(/\b0 cards to (send|match)/)
+  await expect(composer).not.toContainText('quoted for exactly these cards')
+})
+
+/* TWO RUNS OF ONE BOX ON ONE DAY CAN BE TOLD APART: each row carries its card count and its clock time. */
+test('the run picker’s rows carry each run’s card count and time', async ({ page }) => {
+  const row = (run: string, created_at: string, cards: number) =>
+    runRow({ run, created_at, photographed: cards, counts: { cards_in: cards } })
+  await open(page, {
+    runs: [row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 37), row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58)],
+  })
+  await openComposer(page)
+  await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()
+  await page.locator('.runs-composer').getByRole('button', { name: /Pick one/ }).click()
+  const options = page.getByRole('listbox').getByRole('option')
+  await expect(options).toHaveCount(2)
+  const [first, second] = await options.allInnerTexts()
+  expect(first, 'the first run’s row carries its card count').toMatch(/\b37\b/)
+  expect(second, 'the second run’s row carries its card count').toMatch(/\b58\b/)
+  const clock = /\b\d{1,2}:\d{2}\b/
+  expect(first, 'the first run’s row carries its time').toMatch(clock)
+  expect(second, 'the second run’s row carries its time').toMatch(clock)
+  expect(first.match(clock)?.[0]).not.toBe(second.match(clock)?.[0])
+})
+
+/** Holds preflight number `n` (from 1) until the case releases it, and answers it as `answers[n]` says: a quote whose
+ *  sentence names it, or a 500. Registered after `open`, so it wins. */
+async function heldChecks(page: Page, hold: number[], fail: number[] = []) {
+  const bodies: SelectionBody[] = []
+  const release: Record<number, () => void> = {}
+  const gates = new Map(hold.map((n) => [n, new Promise<void>((done) => (release[n] = done))]))
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    const body = route.request().postDataJSON() as SelectionBody
+    const n = bodies.push(body)
+    await gates.get(n)
+    /* A screen that cancels the old check leaves nothing to answer. */
+    const answer = (reply: { status: number; contentType: string; body: string }) => route.fulfill(reply).catch(() => null)
+    if (fail.includes(n)) {
+      await answer({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'preflight_failed', message: `Check number ${n} broke.` } }),
+      })
+      return
+    }
+    await answer({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        exit_code: 0,
+        selection: body,
+        keys: quotedKeys(body),
+        sentence: `check number ${n}`,
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: PREFLIGHT_CONSOLE,
+        claimed: null,
+        total: { photographs: 40, cache_hits: 0, to_send: 40, estimate_usd: 0.42, cards: 40, ...NO_FREE_FIELDS },
+      }),
+    })
+  })
+  return { bodies, release }
+}
+
+/** Opens the sheet with its own first check held, changes the choice to box 9, and goes to the second stage. */
+async function changeChoiceWhileChecking(page: Page, checks: { bodies: SelectionBody[] }) {
+  await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  await expect.poll(() => checks.bodies.length, { message: 'the sheet checks the default choice by itself' }).toBe(1)
+  await pickBox(page, 9)
+  await toReading(page)
+}
+
+/** Lets a released reply land: the request ends (answered, or canceled by the screen), then two painted frames. */
+async function land(page: Page, release: () => void) {
+  const isCheck = (request: { url(): string }) => request.url().endsWith('/pipeline/preflight')
+  const ended = Promise.race(
+    (['requestfinished', 'requestfailed'] as const).map((event) =>
+      page.waitForEvent(event as 'requestfinished', isCheck).catch(() => null),
+    ),
+  )
+  release()
+  await ended
+  await afterPaint(page)
+}
+
+test('a changed choice can be checked at once, and the old check’s late answer changes nothing', async ({ page }) => {
+  await open(page)
+  const checks = await heldChecks(page, [1, 2])
+  await changeChoiceWhileChecking(page, checks)
+
+  const check = page.getByRole('button', { name: /^Check cost/ })
+  await expect(check, 'the check for the new choice is not blocked by the old one').toBeEnabled()
+  await check.click()
+  await expect.poll(() => checks.bodies.length).toBe(2)
+  expect(checks.bodies[1]?.box).toEqual([9])
+
+  await land(page, checks.release[1]!)
+  await expect(check, 'the old answer does not end the new check’s wait').toBeDisabled()
+  await expect(page.locator('.runs-composer')).not.toContainText('check number 1')
+
+  await land(page, checks.release[2]!)
+  await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
+})
+
+test('an old check that fails late puts no error over the new quote', async ({ page }) => {
+  await open(page)
+  const checks = await heldChecks(page, [1], [1])
+  await changeChoiceWhileChecking(page, checks)
+
+  const check = page.getByRole('button', { name: /^Check cost/ })
+  await expect(check, 'the check for the new choice is not blocked by the old one').toBeEnabled()
+  await check.click()
+  await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
+
+  await land(page, checks.release[1]!)
+  await expect(page.locator('.runs-composer')).not.toContainText('Check number 1 broke')
+  await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
 })
 
 test('one reading reaches the whole selection, and there is not one per drawer', async ({
@@ -2044,7 +2214,9 @@ test('#/runs?state=captured opens the composer on its default scope, the way sta
 
   const spend = wire.find((row) => row.path === '/pipeline/identify')
   const body = spend?.body as Record<string, unknown>
-  expect(body.state).toBe('captured')
+  /* The quote was over the state `captured`; the Start names the cards it quoted, never the state. */
+  expect(body.keys).toEqual(['9/1', '9/3'])
+  expect(body.state).toBeUndefined()
   expect(body.box).toBeUndefined()
 })
 
@@ -4146,7 +4318,8 @@ test('the free confirm names the second look as the only spend, and sends the fr
   const body = identifyBody(wire)
   expect(body?.confirm).toBe(true)
   expect(body?.engine).toBe('marqo-b')
-  expect(body?.box).toEqual([9])
+  expect(body?.keys, 'the free Start sends the quoted cards too').toEqual(['9/1', '9/3'])
+  expect(body?.box).toBeUndefined()
   /* THE FREE READER CUTS ITS OWN PHOTOGRAPH, so the reading never rides along, and it never asks to re-buy. */
   expect(body?.crop).toBeUndefined()
   expect(body?.max_edge).toBeUndefined()

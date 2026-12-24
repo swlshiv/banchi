@@ -2926,6 +2926,13 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "derivation `cli/cmd_identify.py` also uses — it was two implementations held "
                 "together by a comment in each pointing at the other",
             )
+            # THE QUOTE NAMES ITS CARDS, and the press sends that list, so a later photograph is never bought.
+            quoted = single.get("keys") or []
+            checks.equal(
+                (len(quoted), sorted({k.split("/")[0] for k in quoted})),
+                (2, ["3"]),
+                "QUOTE KEYS: the preflight names the position keys of the cards it counted",
+            )
             checks.equal(
                 single["sentence"],
                 "box 3",
@@ -2993,6 +3000,12 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "a photograph sitting in box7's directory whose SIDECAR says box 3 is found by "
                 "a box-3 selection — the directory name is a convention and the sidecar is the "
                 "claim, and no narrower scan root can see this",
+            )
+            filed = json.loads(body).get("keys") or []
+            checks.equal(
+                (len(filed), "3/9" in filed),
+                (3, True),
+                "QUOTE KEYS: and the quote names that card by the key its sidecar gives, from the resolved captures",
             )
             status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 7})
             checks.equal(

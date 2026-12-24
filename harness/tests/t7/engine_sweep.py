@@ -701,6 +701,26 @@ def check_sweep_band_counts(checks: Checks) -> None:
             status, body, _ = request(port, "GET", "/pipeline/match/sweep?keys=")
             answer = json.loads(body) if status == 200 else {}
             checks.equal((answer.get("paid"), answer.get("unread")), (0, 0), "an empty keys list counts zero")
+
+            # HELD CARDS: a paid run that is out holds one of two waiting cards. The answer names it beside
+            # `paid_keys` and drops it from neither `paid` nor `paid_keys`, so the card stays in one group.
+            from harness.tests.t7.cli_identify import _claim, _release_claims
+
+            sweep.remember_tried({fresh: capture_id[fresh] or ""})
+            _claim(tried_one, outside)
+            named = "/pipeline/match/sweep?keys=" + ",".join([tried_one, fresh])
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(answer.get("held_keys"), [tried_one], "HELD: held_keys names the waiting card a run holds, and no card outside the keys")
+            checks.equal(
+                (answer.get("paid"), sorted(answer.get("paid_keys") or [])),
+                (2, sorted([tried_one, fresh])),
+                "HELD: paid and paid_keys keep the held card",
+            )
+            _release_claims()
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(answer.get("held_keys"), [], "HELD: a released claim holds nothing")
         finally:
             httpd.shutdown()
             httpd.server_close()

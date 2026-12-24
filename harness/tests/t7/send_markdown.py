@@ -6603,6 +6603,22 @@ def check_send_store_backed_runs(checks: Checks) -> None:
             "READERS: the unjoined count over a sweep run is the store's 2, not 0",
         )
 
+    # 4b. READERS over a run whose `submitted` is empty or a part of what it answered: the route that counts
+    # and the command that takes read one list. `submitted` is what was sent, a cost record only.
+    with synced_home():
+        run, _ = seam_run(checks, one, join=False)
+        answered = ["3/1", "3/2"]
+        for label, sent in (("nothing was sent", []), ("part was sent", ["3/2"]), ("control: all was sent", answered)):
+            run.set(submitted=sent)
+            checks.equal(
+                pipeline_routes._run_keys(run.name), answered,
+                f"READERS, {label}: the route's `_run_keys` names every card the run answered",
+            )
+            checks.equal(
+                cmd_identify._run_keys_of(run.name, lambda _line: None), answered,
+                f"READERS, {label}: `identify --run` takes every card the run answered",
+            )
+
     # 2. SEND over the wire, 3. MIXED SEND with a classic run
     for mixed in (False, True):
         label = "MIXED SEND" if mixed else "SEND"

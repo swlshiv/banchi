@@ -209,16 +209,16 @@ type Sent = { method: string; url: string; body: unknown }
  *  answered for every case by the file's `beforeEach`, so each one that opens Review is sealed. `/capture/sitting` is the
  *  shell's own stub. A case steers the answer through the returned object, or registers its own routes, which win.
  *  `paidKeys` are the cards waiting for a paid look; `paid` is their count. */
-type BandSweep = { paidKeys: string[]; unread: number }
+type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[] }
 
 async function stubBandReads(page: Page): Promise<BandSweep> {
   await stubMatchState(page)
-  const answer: BandSweep = { paidKeys: [], unread: 0 }
+  const answer: BandSweep = { paidKeys: [], unread: 0, heldKeys: [] }
   await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: answer.paidKeys.length, paid_keys: answer.paidKeys, unread: answer.unread }),
+      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: answer.paidKeys.length, paid_keys: answer.paidKeys, held_keys: answer.heldKeys, unread: answer.unread }),
     }),
   )
   return answer
@@ -1833,7 +1833,7 @@ const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
  * strip's own, re-pointed at the band. "Check first" and the ticked-handoff scope have no band equal and are gone. */
 
 /** The sweep says these keys wait for a paid look. Registered after the file's `beforeEach`, so it wins. */
-async function paidWait(page: Page, keys: string[]): Promise<{ paidKeys: string[] }> {
+async function paidWait(page: Page, keys: string[]): Promise<BandSweep> {
   const sweep = await stubBandReads(page)
   sweep.paidKeys = keys
   return sweep
@@ -1948,6 +1948,34 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'only the cards the sweep named as waiting for a paid look').toEqual(['9/4', '9/5'])
+})
+
+/* WHILE A PAID RUN IS OUT, ITS CARDS ARE NOT OFFERED AGAIN. The sweep names the cards a run holds (`held_keys`) beside the
+ * cards that wait for a paid look. The figure keeps every waiting card; the press counts and sends only the free ones. */
+test('the press counts and sends only the cards no run holds', async ({ page }) => {
+  await waiting(page, 5)
+  await runsReads(page, PAST, keysOf(5))
+  const sweep = await paidWait(page, keysOf(5))
+  sweep.heldKeys = ['9/1', '9/2', '9/3']
+  const spends = await spendRoute(page, { cards: 2 })
+  await open(page)
+
+  await expect(press(page)).toContainText(/Read the 2 left/i)
+  await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('5')
+  await press(page).click()
+  await expect.poll(() => spends.length).toBe(1)
+  expect(spends[0]?.body.keys, 'the held cards are not sent').toEqual(['9/4', '9/5'])
+})
+
+test('while a run holds every waiting card, the band offers no press that sends one', async ({ page }) => {
+  await waiting(page, 3)
+  await runsReads(page, PAST, keysOf(3))
+  const sweep = await paidWait(page, keysOf(3))
+  sweep.heldKeys = keysOf(3)
+  await open(page)
+
+  await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('3')
+  await expect(page.locator('.review-band-read:enabled')).toHaveCount(0)
 })
 
 /* AFTER A SPEND THE BAND STOPS OFFERING THOSE CARDS. The run claimed them, so the server's
