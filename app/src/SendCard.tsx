@@ -479,7 +479,7 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
 
 /** The cards the send held back because the photo's read disputes the listing, by listed name. */
 function HeldForRead({ held }: { readonly held?: readonly string[] }) {
-  if (held === undefined || held.length === 0) return null
+  if (held !== null) return null
   return (
     <Notice
       tone="warn"

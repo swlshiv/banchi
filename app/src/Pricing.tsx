@@ -3880,8 +3880,8 @@ export function Pricing() {
                 <b>{progress.held}</b> kept off TCGplayer, not in this send
               </span>
               <span data-tone={behind.length > 0 ? 'warn' : undefined}>
-                <b>{behind.length}</b> {behind.length === 1 ? 'card needs' : 'cards need'} a price, not in this send{' '}
-                <Button size="sm" variant="ghost" className="bn-tile-act" data-off={behind.length === 0 ? 'true' : undefined} onClick={() => priceThem(behind)}>
+                <b>{behind.length}</b> left behind{' '}
+                <Button size="sm" variant="ghost" className="bn-tile-act" data-off={behind.length === 0 ? 'true' : undefined} onClick={() => undefined}>
                   Price Them
                 </Button>
               </span>
