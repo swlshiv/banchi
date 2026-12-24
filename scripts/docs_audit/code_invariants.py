@@ -641,18 +641,13 @@ _DAY_FOLDERS = ("store", "server", "pipeline", "identify", "cli", "harness", "sc
 CALENDAR_DAY_ALLOWED: Dict[Tuple[str, str, str], str] = {
     ("store/clock.py", "central_day", ".date()"): "the one home of the day",
     ("pipeline/dailyprices.py", "_day_of", ".date()"): "the price source's own day, never the Central one",
-    ("pipeline/pricehistory.py", "_bucket_date", "[:10]"): "a price bucket's own date, the price source's day",
     ("pipeline/realized.py", "read_sales", "[:10]"): "the export's order date is a bare day: no zone to shift",
-    ("identify/match.py", "_release_day", "[:10]"): "a release date is a day written with a zone-less midnight",
     ("server/slabs_routes.py", "_day_of_seconds", ".date()"):
         "exactly midnight, UTC or US Eastern, is a bare date; the sender's form is unmeasured",
     ("scripts/backup-daily.py", "snapshot", "strftime"): "a dated copy's file name, by the Mac's own day",
-    ("scripts/primary_sync.py", "_sync", "[:10]"): "the first ten changed files, not a date",
     ("scripts/session-cookie-selftest.py", "UTC_DATE", "strftime"):
         "the UTC date's own bytes, which the stored file must not hold",
     ("scripts/slabs-routes-selftest.py", "case_add", "[:10]"): "reads the day of a date the route already made",
-    ("scripts/slabs-routes-selftest.py", "case_money_and_dates", "[:10]"):
-        "reads the day of a date the route already made",
     ("scripts/slabs-routes-selftest.py", "case_detail", "[:10]"): "reads the day of a date the route already made",
     ("harness/tests/home.py", "today", ".date()"):
         "stands in for `date.today()` under a held clock, so it answers the machine's own day",
@@ -664,6 +659,12 @@ CALENDAR_DAY_ALLOWED: Dict[Tuple[str, str, str], str] = {
 
 _DAY_DIRECTIVES = frozenset("dejxDF")
 _TIME_DIRECTIVES = frozenset("HIMSTRrcXsklpf")
+#: A name that says a moment or a day: `placed_at`, `createdAt`, `"Ordered At"`, `release_date`, `isoformat`.
+#: `at` and `now` count as whole words only, so `format` and `know` do not.
+_SAYS_A_TIME = re.compile(
+    r"(?:(?:^|[_ ])(?i:at|now)|[a-z]At|(?i:stamp|date|day|when|time|iso|since|isoformat|now_iso))$")
+#: Calls that hand back the text they are given, so the name to judge is that text's.
+_SAME_TEXT = frozenset({"str", "strip", "lstrip", "rstrip", "replace"})
 
 
 def _last_name(node: ast.AST) -> str:
@@ -671,6 +672,25 @@ def _last_name(node: ast.AST) -> str:
     if isinstance(node, ast.Attribute):
         return node.attr
     return node.id if isinstance(node, ast.Name) else ""
+
+
+def _is_a_time(node: ast.AST) -> bool:
+    """Whether a value is a moment or a day, by its own name or key, or by the name of the call that made it."""
+    if isinstance(node, ast.BoolOp):
+        return any(map(_is_a_time, node.values))
+    if isinstance(node, ast.IfExp):
+        return _is_a_time(node.body) or _is_a_time(node.orelse)
+    name = _last_name(node)
+    if isinstance(node, ast.Subscript):
+        name = getattr(node.slice, "value", None)
+    elif isinstance(node, ast.Call):
+        name = _last_name(node.func)
+        if name in _SAME_TEXT:
+            text = [node.func.value] if isinstance(node.func, ast.Attribute) else node.args[:1]
+            return any(map(_is_a_time, text))
+        if name == "get" and node.args:
+            name = getattr(node.args[0], "value", None)
+    return isinstance(name, str) and bool(_SAYS_A_TIME.search(name))
 
 
 def _days_made(tree: ast.Module) -> List[Tuple[int, str, str]]:
@@ -731,7 +751,8 @@ def _days_made(tree: ast.Module) -> List[Tuple[int, str, str]]:
         elif isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and id(node) not in items:
             low, high, step = node.slice.lower, node.slice.upper, node.slice.step
             if (isinstance(high, ast.Constant) and high.value == 10 and step is None
-                    and (low is None or (isinstance(low, ast.Constant) and low.value == 0))):
+                    and (low is None or (isinstance(low, ast.Constant) and low.value == 0))
+                    and _is_a_time(node.value)):
                 form = "[:10]"
         if form:
             made.append((node.lineno, owner or "<module>", form))
@@ -746,11 +767,14 @@ def check_calendar_day(report: Report) -> None:
     19:00 Central, so a check run in the daytime never shows it. Four forms fail: `today()` on
     `date` or `datetime`; `.date()` on a moment (a `strptime` of a bare day is read back and
     passes); `strftime` with a day and no time of day, unless `central_day` or `day_of` made what
-    it formats; and a `[:10]` cut, unless the ten are walked or joined, as a list's are.
+    it formats; and a `[:10]` cut of a time (`_is_a_time`), unless the ten are walked or joined, as
+    a list's are.
 
-    WHAT IT CANNOT SEE: a format held anywhere but a literal or the module's own constant, a day
-    cut some other way (a split on `T`, a pattern, an f-string's format), and a day string that
-    was already wrong where it arrived from.
+    WHAT IT CANNOT SEE: a day made by `date.fromtimestamp(...)`, or by `date(n.year, n.month, n.day)`
+    from a UTC moment; a `[:10]` cut of a moment held in a name that does not say so (`d`, `text`,
+    `first_seen_live`), or handed back by a call whose name does not say so; a format held anywhere
+    but a literal or the module's own constant; a day cut some other way (a split on `T`, a pattern,
+    an f-string's format); and a day string that was already wrong where it arrived from.
     """
     paths = [path for folder in _DAY_FOLDERS for path in _walk(ROOT / folder, (".py",))]
     findings: List[Finding] = []

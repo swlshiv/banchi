@@ -114,6 +114,13 @@ export function localDay(at: Date = new Date()): string {
   return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`
 }
 
+/** `localDay` of a stamp in any shape the wire sends it, or '' where no stamp reads. THE day a list sorts
+ *  or groups a stamp by, the same day `absoluteDate` prints for it. */
+export function stampDay(at: Date | string | number | null | undefined): string {
+  const when = toDate(at)
+  return when === null ? '' : localDay(when)
+}
+
 /** `YYYY-MM-DD` in UTC, for an axis of date-only values, each held as its UTC midnight: it reads the
  *  date back as written. A moment's day is `localDay`. */
 export function utcDay(ms: number): string {
