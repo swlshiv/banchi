@@ -509,6 +509,7 @@ test('R8: while held, another box and another section are refused and the claim 
   await expect(page.locator('.capture-row').filter({ hasText: /Dispenser box/ }).first()).toBeVisible()
   await expect(page.locator('.capture-row').filter({ hasText: /Other box/ })).toHaveCount(0)
   await expect(page.getByText('Retry saving first').first()).toBeVisible()
+  await expect(page.getByText(/Undid \d+ of \d+/), 'a refused press is counted as an undo that failed').toHaveCount(0)
 })
 
 test('R6: while held the Capture button is disabled; after a successful Retry Capture and Start are enabled again', async ({ page }) => {
@@ -519,6 +520,7 @@ test('R6: while held the Capture button is disabled; after a successful Retry Ca
   await expect(unsaved(page)).toHaveCount(0)
   await expect(captureButton(page)).toBeEnabled()
   await expect(control(page, 'Start dispenser')).toBeEnabled()
+  await expect(page.getByText('Stopped: a photo was not saved.'), 'every photo is saved, and the line still says one was not').toHaveCount(0)
 })
 
 /* The owner's sitting: a baseline taken with a card on the stand reads each similar card as the
@@ -667,12 +669,28 @@ test('a motion fire swallowed by a save still out leaves a warning that stays af
 test('a held photo refused for its claim names the reload way out, in the halt and after Resume', async ({ page }) => {
   await ready(page, true, true)
   const wire = await slowCapture(page, 100, () => true, 'variant_invalid')
+  wire.hold() // S is pressed while this save is out, so S waits on a card that will be refused
   await captureButton(page).click()
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
+  await page.keyboard.press('s')
+  wire.release()
   await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
   await expect(page.locator('.capture-halt-text'), 'the halt names no way out').toContainText('Reload the page')
   await expect(page.getByText('A photo cannot be sent. Read the notice above.').first()).toBeAttached()
+  await expect(page.locator('.capture-section-note'), 'the note about the S asks for a send that cannot work').toContainText('cannot be sent')
+  await expect(page.getByText(/press Retry saving/i), 'a photo that cannot be sent is told to be sent again').toHaveCount(0)
   await page.getByRole('button', { name: /^Resume captures/ }).click()
   await expect(unsaved(page), 'Resume took the way out off the screen').toContainText('Reload the page')
+  await expect(page.getByText(/press Retry saving/i)).toHaveCount(0)
+  let asked = ''
+  page.once('dialog', (dialog) => {
+    asked = dialog.message()
+    void dialog.dismiss()
+  })
+  await page.evaluate(() => {
+    window.location.hash = '#/inventory'
+  })
+  await expect.poll(() => asked, { message: 'leaving the screen asks nothing about the photo' }).toContain('cannot be sent')
 })
 
 test('two held photos that cannot be sent are both counted by the way out', async ({ page }) => {
@@ -680,7 +698,7 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   const wire = await slowCapture(page, slowThenQuick, () => true, 'variant_invalid')
   await twoCards(page, wire)
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
-  await expect(unsaved(page)).toContainText('That drops all 2 photos')
+  await expect(unsaved(page)).toContainText('That drops both photos')
   await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
 })
 
