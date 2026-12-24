@@ -1692,7 +1692,8 @@ img.bn-crop[data-cropped='true'] {
   bottom: var(--bn-4);
   display: flex;
   /* The oldest toast sits on the anchor edge and a new one stacks above it, so a toast arriving
-     moves none of the ones already standing. */
+     in this column moves none of the ones already standing. The arrival that first makes the column
+     cross a dialog takes the whole stack over that dialog (`[data-over]` below). */
   flex-direction: column-reverse;
   gap: var(--bn-2);
   width: min(380px, calc(100vw - 32px));

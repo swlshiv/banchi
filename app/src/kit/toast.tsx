@@ -208,10 +208,14 @@ function crosses(a: DOMRect, b: DOMRect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 }
 
+function canScroll(body: HTMLElement): boolean {
+  return /auto|scroll/.test(getComputedStyle(body).overflowY)
+}
+
 /** Extra scroll at the end of a body that scrolls, which never changes its size. It never shrinks past
  *  where the scroll stands, so a toast that goes moves nothing. */
 function makeRoom(body: HTMLElement | null, wanted: number): void {
-  if (body === null || !/auto|scroll/.test(getComputedStyle(body).overflowY)) return
+  if (body === null || !canScroll(body)) return
   const content = document.createRange()
   content.selectNodeContents(body)
   const end = content.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + parseFloat(getComputedStyle(body).paddingBottom)
@@ -230,6 +234,9 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   stack?.removeAttribute('style')
   if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
+  /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
+     for the toast room gains a bar when a toast arrives, and what it holds moves sideways. */
+  if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
   const bounds = panel.getBoundingClientRect()
   if (stack === null || (!stays && !crosses(stack.getBoundingClientRect(), bounds))) {
     makeRoom(body, 0)
