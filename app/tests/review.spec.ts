@@ -2845,6 +2845,7 @@ test.describe('the Review summary band', () => {
         const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
         const steps = 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'
         await expect(recheck).toContainText(steps)
+        await expect(recheck.getByRole('link'), 'before any write the sheet links no run').toHaveCount(0)
         const dots = await recheck.locator('.review-recheck-body .bn-eyebrow').evaluate((el) =>
           Array.from(el.children)
             .flatMap((child) => ['::before', '::after'].map((part) => getComputedStyle(child, part).content))
@@ -2853,7 +2854,12 @@ test.describe('the Review summary band', () => {
         expect(dots, 'the eyebrow draws one separator between its two words').toHaveLength(1)
         await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
         const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
-        await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
+        if (left === 0) {
+          await expect.soft(toast, 'no card moved, so the toast never says that cards left').not.toContainText(/has left Review/i)
+          await expect.soft(toast, 'the toast says that no card moved').toContainText(/\bno (waiting )?cards?\b|\bnothing\b|\bnone\b/i)
+        } else {
+          await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
+        }
         await expect(toast, 'the toast names no run').not.toContainText(/Band box|Starter/)
         if (left === 0) {
           await expect(toast).not.toContainText('Fetch from TCGplayer')
@@ -2879,8 +2885,49 @@ test.describe('the Review summary band', () => {
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog', { name: 'Runs', exact: true })).toHaveCount(0)
         await expect(links, 'the other run is still there to open').toHaveCount(2)
+
+        /* closed and opened again: the last Re-Check's links are kept, over a fresh preview */
+        await recheck.getByRole('button', { name: 'Close' }).click()
+        await expect(recheck).toHaveCount(0)
+        await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+        await expect(recheck.getByRole('button', { name: 'Apply the refresh' })).toBeVisible()
+        await expect(links, 'reopened, the sheet still links the runs of the cards that moved').toHaveCount(2)
+        await expect.soft(recheck).not.toContainText('To price it, open Runs')
       })
     }
+
+    test('Re-Check links tell two runs of one day apart and count a moved card that no run holds', async ({ page }) => {
+      await seed(page)
+      /* one box, one day, five hours apart, one card each; the other two moved cards are in no run */
+      const at = (run: string, when: string) => ({ ...runRow({ run, box: 3, box_name: 'Band box', created_at: when, updated_at: when }), left: 1 })
+      const first = [at('2025-01-05-box3-01', '2025-01-05T10:00:00+00:00'), at('2025-01-05-box3-02', '2025-01-05T15:00:00+00:00')]
+      const second = [{ ...runRow({ run: '2025-01-06-box4-01', box: 4, box_name: 'Starter' }), left: 1 }]
+      let writes = 0
+      await page.route(/\/queues\/refresh$/, (route) => {
+        const write = (route.request().postDataJSON() as { write: boolean }).write
+        if (write) writes += 1
+        const moved = !write ? {} : writes === 1 ? { left: 4, runs: first } : { left: 1, runs: second }
+        return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...moved }))
+      })
+      await openReview(page)
+      const open = page.getByRole('button', { name: 'Re-Check Every Waiting Card' })
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      await open.click()
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      const links = recheck.getByRole('link')
+      await expect(links).toHaveCount(2)
+      const names = await links.allInnerTexts()
+      expect.soft(names[0], 'two runs of one day read differently').not.toBe(names[1])
+      for (const name of names) expect.soft(name, 'a run link says the hour').toMatch(/\b\d{1,2}(:\d{2})?\s?[ap]\.?m\b|\b\d{1,2}:\d{2}\b/i)
+      await expect.soft(recheck, 'the sheet gives the total that moved, the cards in no run included').toContainText(/\b4 cards\b/)
+
+      /* the next Re-Check's answer replaces the kept links */
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      await expect(recheck.getByRole('link', { name: /Starter/ })).toHaveCount(1)
+      await expect(links, 'the older links are gone').toHaveCount(1)
+    })
 
     test('the health line says matching now while a worker runs', async ({ page }) => {
       await seed(page, { running: true })
