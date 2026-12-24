@@ -1020,12 +1020,15 @@ for (const route of [
 }
 
 /* THE SAME HELD READ OPENED AFRESH. No press is left on the page, so the check that is due runs by itself; the case holds it
-   until the held read is drawn. */
+   until the held read is drawn. Only the receipt then says where the press stopped: `error` is Banchi's own failure. */
+const SILENT_LEAD = 'TCGplayer did not confirm these prices.'
 for (const found of [
-  { word: 'not_live', says: '1 new price ready', sends: 'on' },
-  { word: 'live', says: 'These prices are live. Your next price starts a new read.', sends: 'off' },
+  { word: 'not_live', says: '1 new price ready', sends: 'on', stage: 'publish', lead: SILENT_LEAD },
+  { word: 'live', says: 'These prices are live. Your next price starts a new read.', sends: 'off', stage: 'publish', lead: SILENT_LEAD },
+  { word: 'not_live', says: '1 new price ready', sends: 'on', stage: 'error', lead: 'These prices may be live.' },
 ]) {
-  test(`after a reload, a check that finds the held read ${found.word} ${found.sends === 'on' ? 'opens it again' : 'reads it as sent'}`, async ({ page }) => {
+  const own = found.stage === 'error' ? ", held on Banchi's own failure," : ''
+  test(`after a reload, a check that finds the held read${own} ${found.word} ${found.sends === 'on' ? 'opens it again' : 'reads it as sent'}`, async ({ page }) => {
     let word = 'unknown'
     const check = gate()
     await open(page, {
@@ -1033,7 +1036,7 @@ for (const found of [
       pushed: () => ({
         upload_id: 'u-1',
         published_at: word === 'live' ? WENT : null,
-        unknown: { stage: 'publish', at: WENT, resolved: word === 'unknown' ? undefined : word },
+        unknown: { stage: found.stage, at: WENT, resolved: word === 'unknown' ? undefined : word },
       }),
       sends: () => ({ ...sendsSaying(word), due: word === 'unknown', markdown_outcomes: word === 'unknown' ? [] : [heldResult(word)] }),
       liveCheck: async () => {
@@ -1044,7 +1047,7 @@ for (const found of [
     })
     const says = sendCard(page).locator('.pricing-bar-says')
     const send = sendCard(page).locator('.send-press')
-    await expect(says, 'the read is held before the check answers').toContainText('TCGplayer did not confirm these prices.')
+    await expect(says, 'the read is held before the check answers').toContainText(found.lead)
     await expect(send).toBeDisabled()
     check.end()
     await expect(says).toHaveText(found.says)
@@ -1213,7 +1216,8 @@ test('an unconfirmed send offers Check What Is Live, and says when the automatic
   const wire = await open(page, {
     send: () => {
       pressed = true
-      return { status: 409, code: 'send_unknown' }
+      /* `silent`: TCGplayer gave no clear answer, so the screen names its silence. */
+      return { status: 409, code: 'send_unknown', data: { silent: true } }
     },
     /* DUE at once, so the read after the press runs the automatic check. */
     sends: () => (pressed ? { ...sendsSaying('unknown'), due: true } : SENDS_CLEAN),
@@ -1223,7 +1227,9 @@ test('an unconfirmed send offers Check What Is Live, and says when the automatic
   await expect.poll(() => count(wire, '/live-check'), { message: 'the due check ran by itself' }).toBe(1)
   await expect(checkButton(page)).toBeVisible()
   await expect(sendCard(page).getByRole('button', { name: 'Try again' }), 'no press repeats an unconfirmed send').toHaveCount(0)
-  await expect(sendCard(page).locator('.pricing-send-trouble')).toContainText('Banchi could not check. Do not send them again.')
+  await expect(sendCard(page).locator('.pricing-send-trouble')).toContainText(
+    'TCGplayer did not confirm these prices, and Banchi could not check. Do not send them again.',
+  )
 })
 
 /* NO CHECK IS PROMISED THAT WILL NOT RUN: one is due, scheduled, or not coming. A due check that already failed waits for the next
@@ -1595,23 +1601,36 @@ test('a hold that settles while another read is open says nothing there and leav
 })
 
 /* THE TYPED MARKS ARE KEPT BY READ: a file written for a price below the asking price holds it only while it is marked as typed.
-   The stored answer is that price, so the other read, where it was not typed, carries nothing. */
-test('a file written for a typed price below the asking price is offered again after another read was opened', async ({ page }) => {
-  await open(page, { answers: { '8608859': { value: '17.50' } } })
-  const file = sendCard(page).getByRole('link', { name: 'import.csv' })
-  const send = sendCard(page).locator('.send-press')
-  await typePrice(page, '17.50')
-  await page.getByRole('button', { name: 'Download File' }).click()
-  await expect(file, 'the first read offers its file').toBeVisible()
+   The stored answer is that price, so the other read, where it was not typed, carries nothing. A mark is for one price: one that
+   another writer has saved over since was not typed here. */
+for (const back of [
+  { title: 'a file written for a typed price below the asking price is offered again after another read was opened', saved: '17.50' },
+  { title: 'a typed price saved over by another writer while a second read is open does not ride as typed', saved: '5.00' },
+]) {
+  test(back.title, async ({ page }) => {
+    const answers = { '8608859': { value: '17.50' } }
+    await open(page, { answers })
+    const file = sendCard(page).getByRole('link', { name: 'import.csv' })
+    const send = sendCard(page).locator('.send-press')
+    await typePrice(page, '17.50')
+    await page.getByRole('button', { name: 'Download File' }).click()
+    await expect(file, 'the first read offers its file').toBeVisible()
 
-  await goToLoadedRead(page, OTHER)
-  await expect(file, 'the other read offers no file').toHaveCount(0)
-  await expect(send, 'the price typed on the first read is not typed on this one').toBeDisabled()
+    await goToLoadedRead(page, OTHER)
+    await expect(file, 'the other read offers no file').toHaveCount(0)
+    await expect(send, 'the price typed on the first read is not typed on this one').toBeDisabled()
 
-  await goToLoadedRead(page, STAMP)
-  await expect(send, 'back on the first read its typed price is still there to send').toHaveText('Send 1 Price to TCGplayer')
-  await expect(file, 'and its file is still offered').toBeVisible()
-})
+    answers['8608859'] = { value: back.saved }
+    await goToLoadedRead(page, STAMP)
+    if (back.saved !== '17.50') {
+      await expect(send, 'a lower price nobody typed here does not go').toBeDisabled()
+      await expect(send).not.toHaveText('Send 1 Price to TCGplayer')
+      return
+    }
+    await expect(send, 'back on the first read its typed price is still there to send').toHaveText('Send 1 Price to TCGplayer')
+    await expect(file, 'and its file is still offered').toBeVisible()
+  })
+}
 
 /* A PRESS THAT ENDS IN AN ERROR MAY HAVE WRITTEN OVER THE FILE, so the older file is not offered for its older price. */
 test('after a press that fails, the older price typed again offers no older file', async ({ page }) => {

@@ -8461,15 +8461,55 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "22.03", **prices})
             portal["fail"] = failing
             refused: Tuple[str, List[str]] = ("answered", [])
+            silent = None
             try:
                 send_routes.do_markdown_send(directory.name, {"confirm": True})
             except pipeline_routes.PipelineRefusal as refusal:
                 refused = (refusal.code, [row["sku"] for row in (refusal.data or {}).get("left") or []])
+                silent = (refusal.data or {}).get("silent")
+            if code == "send_unknown":
+                checks.equal(silent, True, f"{label}: A PUBLISH WITH NO ANSWER IS SAID AS DATA: `data.silent` is true")
             checks.equal(
                 refused,
                 (code, [DUNSPARCE_SKU]),
                 f"THE REFUSAL FOR {label.upper()} NAMES THE CARD IT LEFT OUT, in `data.left`",
             )
+
+    # --------------------------------- TCGplayer answered, and only Banchi's own write failed
+    label = "a receipt that cannot be written after the publish"
+    with _case(checks, label), send_portal() as portal, synced_home() as home:
+        directory = _markdown_dir(home, "20260924-161500")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        write_push = pipeline_routes._write_push
+        failed: List[bool] = []
+
+        def fail_once(where, record, write_push=write_push, failed=failed):
+            if record.get("published_at") and not failed:
+                failed.append(True)
+                raise files.StoreError("the store could not be written")
+            write_push(where, record)
+
+        caught: Optional[pipeline_routes.PipelineRefusal] = None
+        with _patched(pipeline_routes, "_write_push", fail_once):
+            try:
+                send_routes.do_markdown_send(directory.name, {"confirm": True})
+            except pipeline_routes.PipelineRefusal as refusal:
+                caught = refusal
+        stage = ((pipeline_routes._read_push(directory) or {}).get("unknown") or {}).get("stage")
+        checks.equal(
+            (len(portal["moved"]), getattr(caught, "code", None), stage),
+            (1, "send_unknown", "error"),
+            f"{label}: precondition: TCGplayer published, and the send is held at stage `error`",
+        )
+        checks.equal(
+            (getattr(caught, "data", None) or {}).get("silent"),
+            False,
+            f"{label}: `data.silent` is false, since TCGplayer did answer",
+        )
+        checks.ok(
+            str(caught).startswith("Banchi could not finish recording this send, so these prices may be live."),
+            f"{label}: THE SENTENCE BLAMES BANCHI'S OWN WRITE, not TCGplayer. Got: {caught}",
+        )
 
     # -------------------------------------------- the check after a publish, and its result
     def listed() -> list:
