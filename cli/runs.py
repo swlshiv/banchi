@@ -279,7 +279,8 @@ def in_flight(manifest: Dict[str, Any]) -> List[str]:
     if places is None:
         places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
         taken = len(manifest.get("batch_ids") or []) - int(manifest.get("batches_before") or 0)
-        if taken > 0 and len(places) <= taken * batch.MAX_REQUESTS_PER_BATCH:
+        going = len(places) - int(manifest.get("matched") or 0)  # a card the free read answered never went
+        if taken > 0 and going <= taken * batch.MAX_REQUESTS_PER_BATCH:
             return []
     return sorted(places)
 

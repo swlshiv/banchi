@@ -1211,6 +1211,25 @@ def _same_cards(items: List[Item], sent: Dict[str, dict]) -> Dict[str, Item]:
     return found
 
 
+def _records_by_photograph(run_dir, submitted, items: List[Item]) -> tuple:
+    """Send records for a run that kept none. A card at a sent place is the run's only where the run's
+    saved answers hold the digest of its photograph. `(records, {place: why it takes no answer})`."""
+    saved = (store_files.read_json(runs.open_run(run_dir).path(runs.IDENTIFICATIONS)) or {}).get("cards") or {}
+    records: Dict[str, dict] = {}
+    refused: Dict[str, str] = {}
+    for item in items:
+        if submitted is not None and item.key not in submitted:
+            continue
+        digest = (saved.get(item.key) or {}).get("photo_sha256")
+        if not digest:
+            refused[item.key] = "this run kept no record of the photograph it sent from this place"
+        elif digest != item.photo_sha256:
+            refused[item.key] = "the photograph here now is not the one this run sent"
+        else:
+            records[item.key] = _send_record(item)
+    return records, refused
+
+
 def _displaced(inventory, item: Item) -> tuple:
     """`(moved, owner)`: whether this photograph's card has left the place it was scanned at, and the
     card that holds the photograph where one does. A store photograph is filed under its card's name,
@@ -2195,14 +2214,15 @@ def _run(args, say) -> int:
     # THIS RUN'S OWN CARDS, when it has a send on record. `own` is keyed by the place each was sent as.
     own: Dict[str, Item] = {}
     sent_before: Dict[str, dict] = {}
+    unproven: Dict[str, str] = {}  # places whose card cannot be shown to be the one sent, and why
     if resumed or unconfirmed:
-        sent_before = prior.get("sent_cards") or {
-            # A run that recorded no card identities: its cards are the ones at its places now.
-            item.key: _send_record(item)
-            for item in items
-            if prior.get("submitted") is None or item.key in prior["submitted"]
-        }
+        sent_before = prior.get("sent_cards") or {}
+        if not sent_before:
+            sent_before, unproven = _records_by_photograph(args.run_dir, prior.get("submitted"), items)
         own = _same_cards(items, sent_before)
+        for key in sorted(unproven, key=submissions.by_position):
+            say(f"no card         {key}: {unproven[key]}. An answer for it is kept with the run and written "
+                f"to no card. A new press reads the card.")
     # Places a send got no reply for that this run no longer holds, answered or released: each may be billed.
     settled_unsure: set = set()
     if resumed and unconfirmed:
@@ -2218,10 +2238,22 @@ def _run(args, say) -> int:
     unsure_items = [own[key] for key in sorted(unconfirmed) if key in own]
     unsure = {id(item) for item in unsure_items}
     to_send = [item for item in to_send if id(item) not in unsure]
-    if unsure_items:
-        say(f"send not confirmed: {len(unsure_items)} card(s) from an earlier send stay held and are not "
-            f"sent again. When this run has ended, check the Anthropic console, release the claim on #/runs "
-            f"and resume once more to send them.")
+
+    def say_unsure() -> None:
+        """What becomes of the cards whose send got no reply, once every answer in hand is applied."""
+        still = [i for i in own.values() if id(i) in unsure]
+        lost_retry = sum(1 for i in still if i.identification is not None)
+        waiting = len(still) - lost_retry
+        if lost_retry:
+            say(f"not confirmed   the second read of {lost_retry} card(s) got no reply, so it may be billed. Their "
+                f"first answer is kept, so they are not held, and a new press does not send them again.")
+        if waiting:
+            say(f"send not confirmed: {waiting} card(s) from an earlier send stay held and are not "
+                f"sent again. When this run has ended, check the Anthropic console, release the claim on #/runs "
+                f"and resume once more to send them.")
+
+    if not resumed:
+        say_unsure()
     candidates = {item.key: item.photo_sha256 for item in to_send + unsure_items}
     # A RESUME WITH NOTHING LEFT TO CLAIM still comes through here: its own old claim is let go, and a
     # process that still runs it is still refused.
@@ -2398,6 +2430,7 @@ def _run(args, say) -> int:
             failed_sentence=None,
             not_sent=[],
             sending=False,
+            in_flight=[],  # a record that holds this key names each create itself (`runs.in_flight`)
             resent=[],  # places in `may_be_billed` that a batch of this send has taken since
             left_waiting=[],  # places a collect gave back with no answer
             second_read_due={},
@@ -2414,7 +2447,8 @@ def _run(args, say) -> int:
         others = [i for i in items if i.stage == STAGE_PENDING and id(i) not in mine]
         for item in others:
             item.stage = STAGE_OTHER
-            say(f"                {item.key}: not one of this run's cards, so this resume leaves it unread")
+            if item.key not in unproven:  # named above, with why
+                say(f"                {item.key}: not one of this run's cards, so this resume leaves it unread")
         if claim is not None and others:
             with store.write() as narrowing:
                 narrowing.submissions.drop_keys([i.key for i in others], receipt=claim.receipt)
@@ -2754,12 +2788,28 @@ def _run(args, say) -> int:
             if key in own:
                 own[key].retries = row["retries"]
                 own[key].retry_reasons = list(row["reasons"])
+        # A RECORD WITH NO `in_flight` KEY, STOPPED IN A SEND, cannot say which part of it was taken. A card a
+        # collected batch answered was taken. One that no batch answered may have been, so it is not confirmed.
+        if prior.get("sending") and "in_flight" not in prior and not collect_failed:
+            recorded = set(prior.get("unconfirmed") or [])  # a lost reply the run itself wrote down
+            for key, item in own.items():
+                if item.stage != STAGE_PENDING:
+                    continue
+                if answers.get(_custom_id(key)):
+                    if item.identification is not None and key not in recorded and item.photo_sha256 not in second_due:
+                        unsure.discard(id(item))
+                        unconfirmed.discard(key)
+                # After a free read, only the cards of its second look were ever sent.
+                elif item.identification is None and key not in not_sent_places() and (not held or key in held):
+                    unsure.add(id(item))
+                    unconfirmed.add(key)
         # WHAT NO BATCH HOLDS: the free reader's matches, then whatever was never sent.
         unsent = [i for i in to_send if _custom_id(i.key) not in answered_ids and id(i) not in unsure]
         if not existing and not unsent and unsure:
             say("send not confirmed: this run's send got no usable reply, so there is nothing to collect. "
                 "Check the Anthropic console for the batch, then release the claim on #/runs.")
             return 1
+        say_unsure()
         read_free = []
         for item in unsent:
             found = free_answers.get(id(item))
@@ -2845,6 +2895,9 @@ def _run(args, say) -> int:
             if item.stage != STAGE_PENDING or item.retries >= attempt:
                 continue
             if id(item) in unsure or id(item) in no_crop or id(item) in changed_own:
+                continue
+            # AN ANSWER READ UNDER THE GAME THE CARD HAD goes to Review, so no second read is bought for it.
+            if item.identification is not None and sent_games.get(item.key, item.game) != item.game:
                 continue
             retry, crop, reason = _needs_retry(item)
             if retry:
@@ -2998,8 +3051,14 @@ def _run(args, say) -> int:
                     # what the sidecars said, and a backfilled `pokemon` written here would make
                     # a run against sidecars predating D21 indistinguishable from one where the
                     # operator chose Pokemon on every card. `cli/resolve.py` applies the backfill
-                    # at the read, which is where D21 puts it.
-                    "game": item.capture.game,
+                    # at the read, which is where D21 puts it. AN ANSWER READ UNDER ANOTHER GAME
+                    # than the card claims now records the game it was read under, so
+                    # `cli/resolve.py` `current_claims` sees the change and sends it to Review.
+                    "game": (
+                        games_sent[id(item)]
+                        if not item.cached and item.identification is not None and games_sent[id(item)] != item.game
+                        else item.capture.game
+                    ),
                     # RESOLVED, unlike `game` above, which is the sidecar's raw claim: this is
                     # the strategy the card was processed under, because "which contract read
                     # it" is the question a later re-read asks. None == refused, nothing read it.
@@ -3144,7 +3203,7 @@ def _run(args, say) -> int:
     billed = set(run_dir.manifest.get("may_be_billed") or []) | (unconfirmed - set(held_unsure))
     if billed:
         run_dir.set(may_be_billed=sorted(billed))
-    if unconfirmed:
+    if unconfirmed or run_dir.manifest.get("unconfirmed"):
         run_dir.set(unconfirmed=sorted(held_unsure))
     run_dir.set(banked=got)  # the batches whose answers are now saved: none of them is left to collect
     waiting_on = [i for i in unanswered if i.key in keep]
@@ -3258,6 +3317,8 @@ def _run(args, say) -> int:
             say(f"                  {item.key} {item.status}: {item.error}")
         say(f"                  in the store now: {held_card_where(failed)}")
     for key in sorted(lost, key=submissions.by_position):
+        if key in unproven:  # named above, with why
+            continue
         gone_card = f"no card         the card sent as {key} was removed or replaced"
         if lost[key] is None and key in unsent_places:
             say(f"no card         the card at {key} was removed or replaced before it was sent, so nothing was "
