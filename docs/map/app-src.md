@@ -135,7 +135,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Revenue.tsx` — The Sales screen: the gross-revenue retrospective, with a summary band, a podium of the top printings and bar rows for the places below.
   - Decisions: `D214`, `D217`, `D298`, `D313`, `D284`, `D225`, `D278`, `D189`, `D236`, `D201`, `D285`, `D125`, `D89`, `D301`, `D219`, `D196`, `D50`, `D69`, `D86`, `D103`, `D105`, `D193`, `D277`
 - `app/src/ReviewBand.tsx` — THE REVIEW SUMMARY BAND, at the top of Review in the Identify strip's old slot: four counts, a health line, one paid press and the way back to Capture.
-  - Decisions: `D313`, `D291`
+  - Decisions: `D313`, `D291`, `D174`, `D73`
 - `app/src/ReviewBandSheet.css` — The band sheets' styles: group heads, pointer lines, rows with a `40` by `56` photo held from first paint, the held "count has moved" slot.
   - Decisions: `D313`
 - `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S FOUR SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set) and the cards that need a set named (by box).

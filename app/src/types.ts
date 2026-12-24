@@ -3117,6 +3117,8 @@ export type MatchSweep = {
   paid_keys?: string[]
   /** Only on the polled keys-scoped read: the `paid_keys` a run holds. They stay in `paid`, and no press sends them. */
   held_keys?: string[]
+  /** Only on the polled keys-scoped read: the `held_keys` whose run has stopped. They wait for a release. */
+  stuck_keys?: string[]
   /** Only on the keys-scoped read: the named keys that carry a free-reader row. `matched_here` is its length. */
   matched_keys?: string[]
   /** Only on the keys-scoped read: named Pokemon cards with no set hint. No reader can read them yet, so they are in no other count. */

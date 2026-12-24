@@ -12,6 +12,7 @@ import {
 } from './server'
 import type { SubmissionClaim } from './types'
 import { usePoll } from './usePoll'
+import { afterWrite } from './afterWrite'
 import { Button, ConfirmSheet, Notice, Pill } from './kit'
 import { toast } from './kit/toast'
 import { clockTime } from './dates'
@@ -160,7 +161,7 @@ export function SubmissionClaims() {
     async (claim: SubmissionClaim) => {
       setReleasing(claim.receipt)
       try {
-        const answer = await releaseSubmission(claim.receipt)
+        const answer = await afterWrite(() => releaseSubmission(claim.receipt))
         /* `answer.claims` IS DELIBERATELY NOT ADOPTED HERE. It is the correct list and it is
            the list this row has left — adopting it is what moved the page 156px under the
            operator's finger. The row is marked instead, and the next poll takes the server's

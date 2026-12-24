@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } from './server'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
+import { useRereadOnWrite } from './afterWrite'
 import { Button, Money, Stat } from './kit'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
 import { roundsToNothing } from './money'
@@ -36,6 +37,7 @@ export function ReviewBand({
   rate,
   busy,
   onRead,
+  onOpenRuns,
 }: {
   /** The cards a paid press would buy: captured, photographed, no identification, unclaimed. */
   readonly waiting: readonly string[]
@@ -48,6 +50,8 @@ export function ReviewBand({
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
+  /** Opens the runs sheet, where a stopped run's lock is released. */
+  readonly onOpenRuns: () => void
 }) {
   /* undefined until the sitting answers: the band reads no scope before it knows which one it is. */
   const [sitting, setSitting] = useState<readonly string[] | null | undefined>(undefined)
@@ -105,6 +109,8 @@ export function ReviewBand({
     enabled: keys !== null,
     restartKey: keys === null ? null : keys.join(','),
   })
+  /* A Start or a release in the runs sheet moves what is locked: the band reads again at once (D73). */
+  useRereadOnWrite(async () => refresh())
 
   /* Open review rows in scope; with no named scope every open row counts. A card with one counts here and nowhere else.
      The parent's own queue read is the answer (`reviewKeys`), so a visit and an answered card cost no read here. Only the
@@ -151,20 +157,22 @@ export function ReviewBand({
     unread: sweep?.unread ?? 0,
     you: reviewing?.length ?? 0,
   }
-  /* The figure keeps every waiting card. The press counts and sends only the ones no run holds. */
+  /* The figure keeps every waiting card. The press counts and sends only the ones no run has locked. */
   const free = useMemo(() => {
     const held = new Set(sweep?.held_keys ?? [])
     return (sweep?.paid_keys ?? []).filter((key) => !held.has(key))
   }, [sweep])
   const left = free.length
   const about = rate === null ? null : rate * left
+  /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a locked card is being read now, or its run
+     stopped and its lock waits for a release. The second is its own press, to where the release is. */
+  const stuck = loaded ? (sweep.stuck_keys?.length ?? 0) : 0
   const parts: string[] = []
   if (loaded) {
     if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
     else if (sweep.running) parts.push('Matching now')
-    /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all. */
-    const held = (sweep.paid_keys?.length ?? 0) - left
-    if (held > 0) parts.push(`${held} held by a run`)
+    const reading = (sweep.paid_keys?.length ?? 0) - left - stuck
+    if (reading > 0) parts.push(`${reading} being read now`)
     if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
   }
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
@@ -231,9 +239,17 @@ export function ReviewBand({
       <div className="review-band-foot">
         <span className="review-band-health" aria-live="polite">
           {health}
-          {unhinted === 0 ? null : (
+          {stuck === 0 ? null : (
             <>
               {health === null ? null : ', '}
+              <button type="button" className="review-band-named" aria-haspopup="dialog" onClick={onOpenRuns}>
+                {stuck} locked by a stopped run
+              </button>
+            </>
+          )}
+          {unhinted === 0 ? null : (
+            <>
+              {health === null && stuck === 0 ? null : ', '}
               <button
                 type="button"
                 className="review-band-named"

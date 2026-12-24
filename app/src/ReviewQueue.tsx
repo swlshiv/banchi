@@ -1722,6 +1722,7 @@ export function ReviewQueue() {
         busy={spendBusy}
         carried={carried === null ? null : carried.keys}
         onRead={identifyNow}
+        onOpenRuns={() => openRuns(false)}
       />
 
       {!lens ? null : (

@@ -145,7 +145,7 @@
   color: var(--bn-ink-3);
   font-size: var(--bn-fs-md);
 }
-/* THE SET-NAMED LINE IS A BUTTON (`ReviewBandSheet.tsx`). Its face is one text line, so the health row keeps its height (D313);
+/* A HEALTH LINE THAT IS A PRESS (the set-named line, a stopped run's lock). Its face is one text line, so the health row keeps its height (D313);
    the 40px thumb floor is a `::before` that grows the hit area only, as the kit's icon button does (D117). */
 .review-band-named {
   position: relative;

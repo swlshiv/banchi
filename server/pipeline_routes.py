@@ -1330,16 +1330,26 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
     return rows
 
 
-def _held_among(conn, keys: Sequence[str]) -> List[str]:
-    """The `keys` a live claim holds (D174), read over the poll's own read-only connection.
+def _held_among(conn, keys: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """The `keys` a live claim holds (D174), and of those the ones whose holder is gone: no run is
+    reading them, and they wait for a release. Read over the poll's own read-only connection.
 
+    The holder is asked only of a claim that holds one of `keys`, so a poll with none asks nothing.
     A claim that will not parse is passed over here and nowhere it matters: the press itself
     refuses over it, in its own sentence, and a polled count has no place to say one.
     """
     table = claims.Submissions.ENTRIES
     live = claims.Submissions(entries=Rows(table, source=store_db.source(conn, table.name), track=False)).live(strict=False)
-    held = set().union(*(claim.key_set for claim in live))
-    return [key for key in keys if key in held]
+    held: set = set()
+    stuck: set = set()
+    for claim in live:
+        shared = claim.key_set.intersection(keys)
+        if not shared:
+            continue
+        held |= shared
+        if not claims.holder_alive(claim):
+            stuck |= shared
+    return [key for key in keys if key in held], [key for key in keys if key in stuck]
 
 
 def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
@@ -1351,6 +1361,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     worker = isinstance(record, dict) and bool(record.get("worker"))
     on, matched_keys, paid_keys, unread_keys, unhinted_keys, aside = False, [], [], [], [], 0
     held_keys: List[str] = []
+    stuck_keys: List[str] = []
     games_of: dict = {}
     cards: Optional[list] = None
     try:
@@ -1404,7 +1415,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                     detail, sweep.why() if detail == "paid" else {}, games_of,
                 )
             elif paid_keys:  # the poll alone: the band's press leaves out the cards a live claim holds (D174)
-                held_keys = _held_among(conn, paid_keys)
+                held_keys, stuck_keys = _held_among(conn, paid_keys)
         finally:
             conn.close()
     return {
@@ -1419,6 +1430,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         "paid": len(paid_keys),
         "paid_keys": paid_keys,
         "held_keys": held_keys,
+        "stuck_keys": stuck_keys,
         "unread": len(unread_keys),
         "unhinted": len(unhinted_keys),
     }
