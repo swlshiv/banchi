@@ -3001,8 +3001,13 @@ export function BoxBrowse({
   /* AND THE SCREEN WAITS FOR THEM, so the shelf never arrives after first paint and pushes the walk
    * under it down (D313): until the read has answered or failed, the loading shape stands. */
   const buriedPending = buried === null && buriedFailure === null
-  /* The rail draws for the deleted boxes alone: no card on hand, or boxes that could not be read while their records could. */
-  const buriedOnly = ((boxesAnswered && storeCards === 0) || unread !== null) && buried !== null && buried.length > 0
+  /* The Deleted boxes shelf opened while the boxes were unread reads no box, so there are no box rows to wait for once
+   * they answer: the rail draws, and it is the way to a box. It stays while the pressed box is read. */
+  const buriedFirst = onDeleted && rows === null && failure === null
+  /* The rail draws for the deleted boxes alone: that shelf, no card on hand, or boxes that could not be read while
+   * their records could. */
+  const buriedOnly =
+    buriedFirst || (((boxesAnswered && storeCards === 0) || unread !== null) && buried !== null && buried.length > 0)
   /* THE KIT'S LOADING SHAPE (D275): the rail's rows, then the card. */
   const loadingShape = (
     <div className="browse-body browse-body-loading" aria-hidden={unread === null ? undefined : true}>
@@ -3046,7 +3051,7 @@ export function BoxBrowse({
             {storeFaultSentence(unread)}
           </Retry>
         </div>
-      ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
+      ) : (rows === null && failure === null && !noBoxesYet && !buriedFirst) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape
       ) : null}
 
