@@ -599,7 +599,13 @@ test('leaving a box after Clear and Undo: Clear sends no DELETE, the box change 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
   const receipt = page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })
   await expect(receipt).toBeVisible()
-  await receipt.getByRole('button', { name: 'Undo' }).click()
+  await settleMotion(page)
+  const at = await receipt.getByRole('button', { name: 'Undo' }).evaluate((el) => {
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  })
+  await page.mouse.click(at.x, at.y)
   await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
   await pickBox(page, 6)
   await expect.poll(() => wire.closes).toEqual([{ box: '5', div: '11', leaving: '1' }])
