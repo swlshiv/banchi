@@ -3051,6 +3051,9 @@ test('a hold writes a reason and a watch, and never a price', async ({ page }) =
 
   await page.locator('.pricing-hold').first().click()
   await expect(page.locator('.pricing-holdpanel')).toBeVisible()
+  await expect(page.locator('.pricing-holdpanel-says'), 'the panel says what the next send does to copies for sale').toHaveText(
+    'Until you release it, no send lists this card, and your next send takes off any copies for sale.',
+  )
 
   /* LETTERS AND NOT DIGITS in this panel, and the reason is specific rather than borrowed:
      the digits on this screen are price entry, so a digit inside a panel raised from a
@@ -5878,6 +5881,9 @@ test('Kept off shows only the kept-off rows, and its count is the bar’s count'
   await expect(page.locator('.pricing-name')).toHaveText(['Articuno'])
   const held = keptOffPress(page, 1)
   await showKeptOff(page, 1)
+  await expect(page.locator('.pricing-group-lede'), 'the group says that a send takes off what is still for sale').toHaveText(
+    'No send lists these, and a send takes off any still for sale. Release one to put it back.',
+  )
   await expect(page.locator('.pricing-name')).toHaveText(['Dunsparce'])
   await held.click()
   await expect(held).toHaveAttribute('aria-pressed', 'false')
@@ -6628,6 +6634,7 @@ test('the keyboard sheet lists the keys the rows answer, and nothing the screen 
   await expect(sheet).toContainText("Open this card's prices and sales") /* spec 7b, Item 14: T opens the card's prices and sales */
   await expect(sheet).toContainText('Put the lowest price in this card')
   await expect(sheet.getByText('Save this price and go to the next card')).toHaveCount(1)
+  await expect(sheet.getByText('Hold this card off sale, or release it'), 'the H key says off sale, not out of every file').toHaveCount(1)
   await expect(sheet).not.toContainText('Low with shipping')
   await expect(sheet).not.toContainText(/direct low/i)
   await expect(sheet).not.toContainText('Hold to read')
