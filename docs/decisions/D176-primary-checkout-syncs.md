@@ -131,8 +131,8 @@ The owner ruled that a main move never restarts the server or rebuilds the app w
   state, or a price-refresh tick. A read, a poll or a POST that is not the owner's change
   (`capture_server.NOT_A_CHANGE_POSTS`: reads, and timer work such as the live-check settle) is not.
   The mark is `store.files.mark_activity`, the mtime of `.serve/activity`.
-- **The wait has a cap of 2 hours** (`serve.HOLD_CAP_SECONDS`). A wedged server (DEBT11, a parked writer
-  still holds a request slot) still gets its fix.
+- **The wait has a cap of 2 hours** (`serve.HOLD_CAP_SECONDS`). A wedged server (DEBT11, a long write keeps its slot)
+  still gets its fix.
 - **The app rebuild waits with the restart**, through one predicate, `Supervisor._held`. Screen and
   server change at the same moment.
 - **A session that has cleared the restart with the owner fires it now** with `make restart-now`. It reaches the
