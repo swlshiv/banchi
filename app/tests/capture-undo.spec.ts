@@ -141,7 +141,7 @@ async function open(
     onHandStart?: Record<string, number>
     /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
      *  that wants the undo drawn with no capture response behind it names that card here. */
-    head?: { box: number; index: number; cid: string }
+    head?: { box: number; index: number; cid: string; state?: string }
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -195,13 +195,13 @@ async function open(
     }),
   )
   if (options.head !== undefined) {
-    const { box, index, cid } = options.head
+    const { box, index, cid, state = 'captured' } = options.head
     await page.route(new RegExp(`/inventory/${box}$`), (route) =>
       route.request().method() === 'GET'
         ? route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ version: 2, cards: { [`${box}/${index}`]: { box, index, cid, capture_id: null, state: 'captured' } }, listings: {} }),
+            body: JSON.stringify({ version: 2, cards: { [`${box}/${index}`]: { box, index, cid, capture_id: null, state } }, listings: {} }),
           })
         : route.fallback(),
     )
@@ -782,6 +782,85 @@ test('a blind U after a reload aims by the cid the box read gave, and a moved ca
   await undoMove.click()
 
   await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:read-cid-1' }])
+  await expect(page.getByText('Move undone')).toBeVisible()
+})
+
+test('a blind head that is a moved card draws no row to undo', async ({ page }) => {
+  const read = page.waitForResponse(/\/inventory\/3$/)
+  const wire = await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'moved:read-cid-1', state: 'moved' } })
+  await read
+  await afterPaint(page)
+  await expect(rows(page)).toHaveCount(0)
+  await page.keyboard.press('u')
+  await afterPaint(page)
+  expect(wire.deletes).toEqual([])
+})
+
+/* UNDO MOVE WITH NO ANSWER. The press may have undone the move, so the note counts no captures, and calls
+ * the strip current only where the read after it answered. */
+for (const reread of ['answers', 'fails'] as const) {
+  test(`Undo Move with no answer, where the read after it ${reread}`, async ({ page }) => {
+    await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+    await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'card_moved',
+            message: 'That card was moved. Press Undo Move to undo that move first.',
+            data: { undo_move: { box: 3, index: 1, cid: 'moved:read-cid-1' } },
+          },
+        },
+      })
+    })
+    await expect(rows(page)).toHaveCount(1)
+    await page.keyboard.press('u')
+    const undoMove = page.getByRole('button', { name: 'Undo Move' })
+    await expect(undoMove).toBeVisible()
+
+    await page.route(/\/inventory\/3\/1\/move$/, (route) => route.abort())
+    await page.route(/\/capture\/sitting$/, (route) =>
+      reread === 'fails' ? route.abort() : route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }),
+    )
+    await undoMove.click()
+
+    const note = page.locator('.capture-undo-note')
+    await expect(note).toContainText('did not confirm the undo')
+    await expect(note).toContainText(
+      reread === 'fails' ? 'Reload the page to see what the store holds now.' : 'The strip shows what the store holds now.',
+    )
+    await expect(note).not.toContainText('Undid')
+  })
+}
+
+test('a blocked removal over a move offers Undo Move, which sends that move’s undo', async ({ page }) => {
+  await open(page)
+  await shoot(page, 3)
+  await page.route(/\/inventory\/3\/2\/remove$/, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: {
+          code: 'renumber_blocked',
+          message: 'A moved card above it keeps its old place on record. Press Undo Move to undo that move first.',
+          data: { undo_move: { box: 3, index: 3, cid: 'moved:three' } },
+        },
+      },
+    }),
+  )
+  const moveUndos: unknown[] = []
+  await page.route(/\/inventory\/3\/3\/move$/, (route) => {
+    moveUndos.push(route.request().postDataJSON())
+    return route.fulfill({ json: {} })
+  })
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
+
+  await drops(page).nth(1).click()
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+
+  await page.getByRole('button', { name: 'Undo Move' }).click()
+  await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:three' }])
   await expect(page.getByText('Move undone')).toBeVisible()
 })
 
