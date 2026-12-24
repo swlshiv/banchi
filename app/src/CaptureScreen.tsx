@@ -119,6 +119,7 @@ const SECTION_STEP_KEYS: readonly [string, string] = [SECTION_BACK_KEY, SECTION_
 const STALE_PICK_NOTE: Record<'gone', string> = {
   gone: 'Your pick is gone.',
 }
+const UNREAD_PICK_NOTE = 'Box not read yet. Pick again.'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -1553,7 +1554,7 @@ export function CaptureScreen() {
   const nextAsk = useCallback(() => (asksRef.current += 1), [])
   /* Every box row the store answers with comes in here, stamped with when it was asked for; a write's answer is
    * stamped when it lands. A row asked for before the one on screen is older, and is not taken. `whole` is the
-   * full list, which also drops the boxes it does not name. */
+   * full list, which also drops the older rows of the boxes it does not name. */
   const takeBoxes = useCallback((rows: readonly BoxRecord[], asked: number, whole = false) => {
     setBoxRecords((prev) => {
       const held = new Map(prev.map((entry) => [entry.box, entry]))
@@ -1561,9 +1562,11 @@ export function CaptureScreen() {
         const now = held.get(row.box)
         return now !== undefined && (now.asked ?? 0) > asked ? now : { ...row, asked }
       })
-      if (whole) return taken
       const named = new Set(rows.map((row) => row.box))
-      return [...prev.filter((entry) => !named.has(entry.box)), ...taken].sort((left, right) => left.box - right.box)
+      // A full list keeps an unnamed box only where its row was taken after the list was asked for.
+      const kept = prev.filter((entry) => !named.has(entry.box) && (!whole || (entry.asked ?? 0) > asked))
+      if (whole && kept.length === 0) return taken
+      return [...kept, ...taken].sort((left, right) => left.box - right.box)
     })
   }, [])
   const aheadRef = useRef<PickAhead | null>(null)
@@ -2308,8 +2311,16 @@ export function CaptureScreen() {
     return (currentBoxRecord?.asked ?? 0) < ahead.at ? ahead : null
   }, [box, currentBoxRecord])
   useLayoutEffect(() => {
-    if (aheadRef.current?.box === box && pickAhead() === null) aheadRef.current = null
+    if (aheadRef.current?.box !== box || pickAhead() !== null) return
+    aheadRef.current = null
+    setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
   }, [box, pickAhead])
+  /* The row on screen is older than the pick, so nothing is picked off its list: the box is read again, and
+   * the Section row says why. */
+  const readBeforePick = useCallback(() => {
+    setBoxesAsk((n) => n + 1)
+    setSectionPickNote(UNREAD_PICK_NOTE)
+  }, [])
 
   /** A STORED PICK'S OWN VERDICT — fresh-and-known, expired, or gone — shared by the restore
    *  effect below and by `doCapture`'s live check (the Opus review's finding 5: "check
@@ -2444,9 +2455,6 @@ export function CaptureScreen() {
     setSectionPickNote(STALE_PICK_NOTE[verdict])
   }, [box, boxBid, boxesSeen, haltOnExpiredPick, layoutToken, pickAhead, pickVerdict, sectionPickKey, sectionsDetail])
 
-  /** WHICH SECTION THE PICK NAMES, RIGHT NOW — `null` (the default) resolves to the last
-   *  section for every read below, so a screen that has never picked anything still draws a
-   *  real section rather than a blank. */
   /* The box row on screen cannot draw the pick: it is older than the answer that named it, or it no longer
    * holds its key. The last section never stands in for such a pick. A row with no keys at all (an older
    * server) cannot say a key is gone. */
@@ -2458,6 +2466,9 @@ export function CaptureScreen() {
       selectedDiv !== null &&
       sectionsDetail.some((span) => span.div != null) &&
       !sectionsDetail.some((span) => span.div === selectedDiv))
+  /** WHICH SECTION THE PICK NAMES, RIGHT NOW — `null` (the default) resolves to the last
+   *  section for every read below, so a screen that has never picked anything still draws a
+   *  real section rather than a blank. Null while the row cannot draw the pick. */
   const pickedSection: SectionDetail | null = pickUndrawn
     ? null
     : selectedDiv === null
@@ -2478,7 +2489,8 @@ export function CaptureScreen() {
    *  SAME upcoming shot. Every "next card" on this screen reads this one number now. It falls
    *  back to `newCardNumber` only when there is no section to pick from (`pickedSection ===
    *  null`, e.g. before `GET /sections` has answered) — the last section's own next card
-   *  already equals the box's, so this changes nothing for an unpicked, default sitting. */
+   *  already equals the box's, so this changes nothing for an unpicked, default sitting. A
+   *  pick the row cannot draw never falls back: its number is the answer's, or unknown. */
   const nextCaptureCardNumber = pickUndrawn ? nextCardInSection : (nextCardInSection ?? newCardNumber)
 
   /** WHERE A CARD CAPTURED HERE PHYSICALLY GOES, when the pick is not the last section — "the
@@ -2496,6 +2508,11 @@ export function CaptureScreen() {
     (div: string | null, token?: string | null, answering = false) => {
       // The section stop's answer is allowed while a photo is held: it re-aims that photo.
       if (!answering && refuseWhileSaving(false)) return
+      // A key off the older row may name another section now. The last section has no key.
+      if (!answering && div !== null && token === undefined && pickAhead() !== null) {
+        readBeforePick()
+        return
+      }
       aheadRef.current = null
       setSelectedDiv(div)
       setSectionPickNote(null)
@@ -2512,7 +2529,7 @@ export function CaptureScreen() {
       // coincidence, to a different section after a re-space".
       rememberSectionPick(sectionPickKey(box, boxBid), { div, at: Date.now(), token: token ?? layoutToken ?? null })
     },
-    [box, boxBid, layoutToken, refuseWhileSaving, sectionPickKey],
+    [box, boxBid, layoutToken, pickAhead, readBeforePick, refuseWhileSaving, sectionPickKey],
   )
 
   /** REFRESH THE PICK'S CLOCK ON EVERY CAPTURE INTO IT (finding 5, "until the sitting ends" —
@@ -2541,7 +2558,7 @@ export function CaptureScreen() {
       if (sectionsDetail.length < 2) return
       // The row on screen is older than the pick: there is no place to step from until the box is read again.
       if (pickAhead() !== null) {
-        setBoxesAsk((n) => n + 1)
+        readBeforePick()
         return
       }
       const at = pickedSection === null ? sectionsDetail.length - 1 : pickedSection.section - 1
@@ -2550,7 +2567,7 @@ export function CaptureScreen() {
       if (span === undefined) return
       pickSection(span.section === sectionsDetail.length ? null : (span.div ?? null))
     },
-    [pickAhead, pickSection, pickedSection, sectionsDetail],
+    [pickAhead, pickSection, pickedSection, readBeforePick, sectionsDetail],
   )
 
   /* ---- the open field's machinery: who is open, what its filter shows, where focus goes ---- */
@@ -5176,12 +5193,13 @@ export function CaptureScreen() {
   const missedNow = stalledNow + declined
   const them = missedNow === 1 ? 'it' : 'them'
   /* A card pressed behind an S that started no section goes after the S, so the line says that order. An S that
-     got no answer may have started it, so that line never says to press S. */
+     got no answer may have started it, and a card ahead of the S has a step of its own first: those lines send
+     the person to the note. */
   const feedAgain =
     declined === 0 || sectionNote?.cardBehind !== true
       ? `Set ${them} aside and feed ${them} again.`
-      : sectionNote.unanswered === true
-        ? `Set ${them} aside. Check the new section first, as the note under Section says, then feed ${them} again.`
+      : sectionNote.cardAhead !== undefined || sectionNote.unanswered === true
+        ? `Set ${them} aside. Do what the note under Section says, then feed ${them} again.`
         : `Set ${them} aside. Press S again first, then feed ${them} again.`
 
   /* WHILE THE DISPENSER DEALS THE RECENT RAIL SHOWS ONLY THE NEWEST `DEALING_RAIL_TILES` (D316):
@@ -6628,7 +6646,7 @@ export function CaptureScreen() {
                   {sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
                   {cardAheadSaid === null
                     ? sectionNote.text
-                    : `No section was started: ${cardAheadSaid}${sectionNote.cardBehind === true ? ' The next card was not saved. Feed it after S.' : ''}`}
+                    : `No section was started: ${cardAheadSaid}${sectionNote.cardBehind === true ? ' The next card was not saved. Capture it after that S.' : ''}`}
                   {sectionNote.place === null ? null : (
                     <>
                       {' '}

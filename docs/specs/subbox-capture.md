@@ -319,7 +319,8 @@ The tab keeps it in `sessionStorage` (D27). Restoring the prior pick does not re
 of an expired one.
 
 **Every aim sends the box's `layout_token`** alongside a picked `section` or `after`. It is
-read off `BoxRecord.layout_token` at the moment of the press, never composed. It is omitted
+read off `BoxRecord.layout_token` at the moment of the press, never composed. While the row is
+older than the answer that named the pick, the key and token come from that answer. It is omitted
 along with the section field for the default pick. Against a server that sends no token,
 `layoutToken` reads `undefined` and the aim goes with no token. A press before `GET /boxes`
 answers sends the stored pick and its token, and the server judges it.
@@ -361,8 +362,9 @@ against the new layout.
 **An older box row never replaces a newer one** (`takeBoxes`). Each row is stamped with when
 the store was asked for it, and a write's answer when it lands. While the row on screen was
 asked for before the answer that named the pick, the pick is not judged against it, and the
-Section row draws the section from that answer, with no section total. `[` and `]` then read
-the box again and step nothing. If the read fails, this stands until a later read answers.
+Section row draws the section from that answer, with no section total. `[`, `]` and a pick off
+the list then read the box again, pick nothing and say so in the row. The last section is the
+one pick still taken. If the read fails, this stands until a later read answers.
 
 **The three trigger refs (`fireCaptureRef`, `fireUndoRef`, `fireSectionRef`) are assigned in a
 layout effect, not a passive one** (D128's own pattern). An S immediately followed by a U
