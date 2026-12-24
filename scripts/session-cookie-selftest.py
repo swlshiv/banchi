@@ -1455,7 +1455,7 @@ def folders_of(body: dict) -> List[object]:
     return [folder for _label, folder in offered(body)]
 
 
-def labelled(body: dict, *names: str) -> bool:
+def labeled(body: dict, *names: str) -> bool:
     """One text label per name, each holding its name, and no two alike."""
     labels = [label for label, _folder in offered(body)]
     return (
@@ -1477,13 +1477,13 @@ def several_profiles_are_named_and_one_is_picked() -> None:
                 f"status {status}, state {state_of(body)!r}",
             )
             ok(
-                folders_of(body) == ["Default", "Profile 2"] and labelled(body, "Person 1", "Shop"),
+                folders_of(body) == ["Default", "Profile 2"] and labeled(body, "Person 1", "Shop"),
                 "each signed-in profile is offered as a label and a folder, and nothing more",
                 f"{offered(body)}",
             )
             status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Nobody"})
             ok(
-                folders_of(body) == ["Default", "Profile 2", "Profile 3"] and labelled(body, "Person 1", "Shop", "NoLogin"),
+                folders_of(body) == ["Default", "Profile 2", "Profile 3"] and labeled(body, "Person 1", "Shop", "NoLogin"),
                 "a name no profile has offers the profiles the same way",
                 f"{offered(body)}",
             )
@@ -1504,7 +1504,7 @@ def several_profiles_are_named_and_one_is_picked() -> None:
         with running(ctx) as port:
             _, body = call(ctx, port, "POST", "/session/save", payload={})
             ok(
-                folders_of(body) == ["Profile 4", "Profile 5"] and labelled(body, "Work", "Work"),
+                folders_of(body) == ["Profile 4", "Profile 5"] and labeled(body, "Work", "Work"),
                 "two profiles of one name are two different choices, each with its own folder",
                 f"{offered(body)}",
             )
@@ -1543,7 +1543,7 @@ def another_accounts_profile_is_never_taken_without_asking() -> None:
                 f"status {status}, state {state_of(body)!r}",
             )
             ok(
-                folders_of(body) == ["Profile 2"] and labelled(body, "Shop"),
+                folders_of(body) == ["Profile 2"] and labeled(body, "Shop"),
                 "and offers that one profile as a choice",
                 f"{offered(body)}",
             )
@@ -1573,6 +1573,24 @@ def another_accounts_profile_is_never_taken_without_asking() -> None:
             f"status {status}, state {state_of(body)!r}",
         )
 
+    work = SAME_NAME[0]
+    with fixture(profiles=(PERSON_1, (*other, signed_out), (*work[:2], signed_out))) as ctx:
+        with running(ctx) as port:
+            call(ctx, port, "POST", "/session/save", payload={})
+            write_profile(ctx.chrome, *store, signed_out)
+            write_profile(ctx.chrome, *other, SHOP[2])
+            write_profile(ctx.chrome, *work)
+            before = ctx.env.read_bytes()
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        said = str(error_of(body).get("message"))
+        ok(
+            status == 409 and folders_of(body) == ["Profile 2", "Profile 4"] and ctx.env.read_bytes() == before,
+            "with the store's profile signed out and two others signed in, both are offered and nothing is written",
+            f"status {status}, {offered(body)}",
+        )
+        ok("used last is not signed in" in said, "and the message says the profile used last is not signed in", said)
+        ok("--clipboard" in said, "and names the copied header as a way to the store's sign-in (signed out)", said)
+
 
 @case("S27")
 def a_profile_that_cannot_be_read_never_stops_or_steers_the_press() -> None:
@@ -1595,7 +1613,7 @@ def a_profile_that_cannot_be_read_never_stops_or_steers_the_press() -> None:
                     f"status {status}, code {error_of(body).get('code')!r}",
                 )
                 ok(
-                    folders_of(body) == [good[0]] and labelled(body, good[1]),
+                    folders_of(body) == [good[0]] and labeled(body, good[1]),
                     f"the choice holds the readable profile {good[1]} alone",
                     f"{offered(body)}",
                 )
@@ -1606,6 +1624,24 @@ def a_profile_that_cannot_be_read_never_stops_or_steers_the_press() -> None:
                 f"the picked profile {good[1]} is saved",
                 f"status {status}, profile {body.get('profile')!r}",
             )
+
+    with fixture(profiles=(PERSON_1, SHOP, SAME_NAME[0])) as ctx:
+        cookie_file(ctx, "Default").write_bytes(b"synthetic: not a database\n")
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        said = str(error_of(body).get("message"))
+        ok(
+            status == 409 and folders_of(body) == ["Profile 2", "Profile 4"] and ctx.env.read_bytes() == before,
+            "with an unreadable cookie file and two readable sign-ins, both are offered and nothing is written",
+            f"status {status}, {offered(body)}",
+        )
+        ok(
+            "cookie file could not be read" in said,
+            "and the message names the unread cookie file, however many others are signed in",
+            said,
+        )
+        ok("--clipboard" in said, "and names the copied header as a way to the store's sign-in (unread)", said)
 
     with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
         cookie_file(ctx, "Default").write_bytes(b"synthetic: not a database\n")
