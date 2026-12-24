@@ -6230,6 +6230,31 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             checks.equal(len(portal["rows"]), sent, f"{label}: that send puts nothing on TCGplayer")
 
 
+def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> None:
+    """A game corrected after a join stops the whole send. The refusal is read on the screen, so it names
+    the card, the run and Join again, and never a command."""
+    cards = [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")]
+    with send_markdown.send_portal() as portal, send_markdown.synced_home():
+        run_dir, _ = seam_run(checks, cards, join=False)
+        payload = run_dir.read_identifications()
+        for record in payload["cards"].values():
+            record["game"] = "pokemon"
+        run_dir.write_identifications(payload)
+        command(checks, "join", str(run_dir.directory), "--export", str(run_dir.path("export.csv")))
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        capture_server.do_put_card(3, 2, {"game": "riftbound", "cid": cid_at(3, 2)})
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            said = ""
+        except pipeline_routes.PipelineRefusal as refused:
+            said = str(refused)
+        checks.ok(bool(said) and not portal["rows"], "the send is refused and nothing reaches TCGplayer (control)", said)
+        checks.ok(re.search(r"\b3/2\b|Box 3\b[^.]*\bCard 2\b", said) is not None, "the refusal names the card", said)
+        checks.ok(run_dir.name in said, "it names the run", said)
+        checks.ok("join again" in said.lower(), "it names Join again", said)
+        checks.ok("banchi" not in said.lower() and "`" not in said, "and never a command", said)
+
+
 def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
     """A store that has priced before, with no `prices.json`, refuses to join or emit.
 
@@ -6415,6 +6440,7 @@ def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
 
 CHECKS = (
     check_a_lost_prices_file_releases_no_held_card,
+    check_a_send_stopped_by_a_changed_game_names_the_card,
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
     check_emit_claim_decides,
