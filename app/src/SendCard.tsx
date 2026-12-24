@@ -1663,6 +1663,13 @@ export function SendCard({
       const { send, moved } = await takeBackSend(stamp)
       const left = send.taken_back_at === null ? (send.check?.missing ?? []).map((row) => row.name || row.sku) : []
       setTookBack({ moved, left })
+      /* A CARD TAKEN BACK LEAVES THE ROWS A FETCH KEPT DRAWN: kept, it would read as found. */
+      setFetches((was) => {
+        const one = was[stamp]
+        if (one === undefined) return was
+        const still = one.rows.filter((row) => (send.check?.missing ?? []).some((now) => now.sku === row.sku))
+        return { ...was, [stamp]: { ...one, rows: still } }
+      })
       onSent()
     } catch (err) {
       const failed = describeFailure(err)
