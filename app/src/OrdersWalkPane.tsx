@@ -171,7 +171,7 @@ export function pickFigureOf(
   const here = Math.min(wantedLeft, unsold.filter((copy) => copy.here).length, of)
   /* `done`: nothing is left to pick for this take, by the walk's own sales or because it is no longer wanted. `owedBySku`
      is the server's figure and lags the walk's own sales until the orders re-read, so it must not read as "short" here. */
-  const done = wantedLeft === 0
+  const done = false
   return { of, short: Math.max(0, owed - (shippedBySku.get(take.sku) ?? 0) - onHand), total: of, here, done }
 }
 
