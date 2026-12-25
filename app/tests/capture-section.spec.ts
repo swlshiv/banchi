@@ -3851,21 +3851,21 @@ for (const how of ['gets no answer', 'lands'] as const) {
     await pressS(page)
     await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is among the cards this S asks for').toHaveText(
       '2 cards never settled at the lens and were not photographed. ' +
-        '1 of them passed in Sub-box test, so pick that box before you feed that one. ' +
         (how === 'lands'
           ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. Then pick the new section.'
-          : `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}.`),
+          : `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}.`) +
+        ' 1 of them passed in Sub-box test, so pick that box before you feed that one.',
     )
     // One more card of box 6 passes behind that S. The words to feed after it name box 6's cards alone.
     await stallOne(page, 3, 1)
     await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is among the rest fed after this S').toHaveText(
       '3 cards never settled at the lens and were not photographed. ' +
-        '1 of them passed in Sub-box test, so pick that box before you feed that one. ' +
         (how === 'lands'
           ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. ' +
             'Then pick the new section and feed the rest that passed in Second drawer.'
           : 'Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ' +
-            'Then pick the new section if it is there, or press S in Second drawer if it is not, and feed the rest that passed there.'),
+            'Then pick the new section if it is there, or press S in Second drawer if it is not, and feed the rest that passed there.') +
+        ' 1 of them passed in Sub-box test, so pick that box before you feed that one.',
     )
   })
 }
@@ -3893,10 +3893,10 @@ for (const before of [0, 1] as const) {
     await stallOne(page, 2 + before, 1)
     await expect.soft(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is to be fed after the S on box 6').toHaveText(
       `${2 + before} cards never settled at the lens and were not photographed. ` +
-        '1 of them passed in Sub-box test, so pick that box before you feed that one. ' +
         (before === 0
           ? 'Set them aside. Press S again in Second drawer first, then feed the card that passed in Second drawer again.'
-          : 'Set them aside. 1 of them passed before S. Feed that one first, then press S again in Second drawer and feed the rest that passed there.'),
+          : 'Set them aside. 1 of them passed before S. Feed that one first, then press S again in Second drawer and feed the rest that passed there.') +
+        ' 1 of them passed in Sub-box test, so pick that box before you feed that one.',
     )
     // A stop's banner covers that warning and counts the same cards.
     await failGrab(true)
@@ -4231,6 +4231,105 @@ test('Set aside after a refused S, with no card behind it, keeps the step for th
   await expect(done, 'the kept step has no press that ends it').toBeVisible()
   await done.click()
   await expect(sectionNoteLine(page), 'the finished step stays on screen').not.toContainText('card from before S')
+})
+
+/** A card stalled on each side of a refused S, then `Set aside`. */
+async function setAsideBothSidesOfRefusedS(page: Page, six?: 'undeclared'): Promise<void> {
+  await open(page, { six })
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  const release = await failS(page, 'refused')
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('The store is busy')
+  await stallOne(page, 2)
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  await expect(stageWarn(page)).toHaveCount(0)
+}
+
+const sectionCell = (page: Page) => page.locator('.capture-section-cell')
+const keptDone = (page: Page) => sectionCell(page).getByRole('button', { name: 'Done', exact: true })
+const heightOf = async (l: Locator): Promise<number> => (await boxOf(l)).height
+
+/** How much taller the note's cell stands than its own content needs. */
+const blankUnderNote = (page: Page): Promise<number> =>
+  sectionCell(page).evaluate((el: HTMLElement) => {
+    const drawn = el.getBoundingClientRect().height
+    const held = el.style.minBlockSize
+    el.style.minBlockSize = ''
+    const own = el.getBoundingClientRect().height
+    el.style.minBlockSize = held
+    return Math.round(drawn - own)
+  })
+
+test('after Set aside with a card stalled on each side of a refused S, the kept step is read before Press S', async ({ page }) => {
+  await setAsideBothSidesOfRefusedS(page)
+  const note = sectionNoteLine(page)
+  await expect(note, 'the kept step is gone').toContainText('Feed the card from before S if you have not')
+  await expect(note, 'the note no longer asks for S').toContainText('Press S, then capture that card.')
+  await expect(note, 'S is asked for ahead of the card that is to be fed before it').toContainText(
+    /Feed the card from before S if you have not, before you press S\.[\s\S]*Press S, then capture that card\./,
+  )
+})
+
+for (const { width, height, touch } of [
+  { width: 1440, height: 900, touch: false },
+  { width: 820, height: 1180, touch: true },
+]) {
+  test.describe(`the Done press of the kept step at ${width}`, () => {
+    test.use({ hasTouch: touch })
+
+    test('leaves Review where it stood, and a second press on that point stays on Capture', async ({ page }) => {
+      await setViewport(page, { width, height })
+      await setAsideBothSidesOfRefusedS(page)
+      const review = page.locator('.capture-onward').getByRole('button', { name: 'Review' })
+      await expect(review).toBeVisible()
+      await keptDone(page).scrollIntoViewIfNeeded()
+      await settleFonts(page)
+      await afterPaint(page)
+      const before = await review.boundingBox()
+      const done = (await keptDone(page).boundingBox())!
+      const at = { x: done.x + done.width / 2, y: done.y + done.height / 2 }
+      const press = () => (touch ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y))
+      await press()
+      await expect(keptDone(page), 'the first press did not end the kept step').toHaveCount(0)
+      await afterPaint(page)
+      expect.soft(await review.boundingBox(), 'the Done press moved Review').toEqual(before)
+      await press()
+      await afterPaint(page)
+      expect(page.url(), 'a second press on the same point left Capture').toContain('#/capture')
+    })
+  })
+}
+
+test('the height that Done holds goes when he picks another box', async ({ page }) => {
+  await setAsideBothSidesOfRefusedS(page, 'undeclared')
+  const tall = await heightOf(sectionCell(page))
+  await keptDone(page).click()
+  await expect(keptDone(page)).toHaveCount(0)
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await expect.poll(() => blankUnderNote(page), { message: 'blank room is left under the note of the other box' }).toBe(0)
+  expect(await heightOf(sectionCell(page)), 'the other box keeps the height of the note that was ended').toBeLessThan(tall)
+})
+
+test('the height that Done holds goes when Set aside makes a new kept step', async ({ page }) => {
+  await setAsideBothSidesOfRefusedS(page)
+  const tall = await heightOf(sectionCell(page))
+  await keptDone(page).click()
+  await expect(keptDone(page)).toHaveCount(0)
+  await stallOne(page)
+  await sLands(page, 4)
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  await expect(stageWarn(page)).toHaveCount(0)
+  // A saved card takes down the receipt of the S, so the new step stands alone and is the shorter note.
+  const posts = capturePosts(page)
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await expect(keptDone(page), 'Set aside made no new kept step').toBeVisible()
+  await expect.poll(() => blankUnderNote(page), { message: 'blank room is left under the new kept step' }).toBe(0)
+  expect(await heightOf(sectionCell(page)), 'the new step keeps the height of the note that was ended').toBeLessThan(tall)
 })
 
 test('once a card saves in the old section, the line asks for the card from before S only if it was not fed', async ({ page }) => {
