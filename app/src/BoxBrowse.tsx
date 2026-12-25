@@ -9,6 +9,7 @@ import { SectionTitle } from './SectionTitle'
 import type {
   BoxRecord,
   BoxSummary,
+  CardAim,
   FacetCell,
   Inventory,
   InventoryCard,
@@ -46,6 +47,11 @@ import {
   storeFaultSentence,
   SALE_BUILT_ON,
   cardAim,
+  undoMove,
+  moveInTheWay,
+  gotNoAnswer,
+  unconfirmedLine,
+  unconfirmedWrite,
 } from './server'
 import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
@@ -70,6 +76,7 @@ import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
 import { stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
+import { useReadAgainWhenServerBack } from './useRead'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
 import { Button, Chip, EmptyState, FailureNotice, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Pill, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
@@ -1600,12 +1607,16 @@ export function BoxBrowse({
   const loadsOut = useRef(0)
   /* The newest read of the box's cards is still out: a walk-to waits for it, and for no other load. */
   const rowsReading = useRef(false)
+  /* The same, for a render to see, and the ask that reads the box's cards alone. */
+  const [cardsBusy, setCardsBusy] = useState(false)
+  const [cardsAsked, setCardsAsked] = useState(0)
 
   useEffect(() => {
     if (typeof shelf !== 'number') return
     let live = true
     loadsOut.current += 1
     rowsReading.current = true
+    setCardsBusy(true)
     getInventoryBox(shelf)
       .then((inventory) => {
         if (live) takeBox(shelf, inventory)
@@ -1617,13 +1628,16 @@ export function BoxBrowse({
       })
       .finally(() => {
         loadsOut.current -= 1
-        if (live) rowsReading.current = false
+        if (!live) return
+        rowsReading.current = false
+        setCardsBusy(false)
       })
     return () => {
       live = false
       rowsReading.current = false
+      setCardsBusy(false)
     }
-  }, [shelf, reloads, reloadToken, takeBox])
+  }, [shelf, reloads, reloadToken, cardsAsked, takeBox])
 
   /* B2: A ROW THE WALK STANDS ON IS "DRAWN DURING THIS BOX LOAD" EVEN WHEN IT ARRIVED SOLD.
    *
@@ -1685,6 +1699,14 @@ export function BoxBrowse({
       boxReads.current += 1
     }
   }, [reloads, reloadToken, readBoxes])
+
+  /* THE SERVER IS BACK: the walk's failed reads run again by themselves, each alone, so a read that landed is not
+     asked twice. */
+  useReadAgainWhenServerBack([
+    { failure: boxesFailure, out: boxesBusy, retry: () => void readBoxes() },
+    { failure, out: cardsBusy, retry: () => setCardsAsked((n) => n + 1) },
+    { failure: buriedFailure, out: buried === null && buriedFailure === null, retry: retryBuried },
+  ])
 
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
      read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes
@@ -3378,7 +3400,8 @@ export function BoxBrowse({
   )
 }
 
-/* The re-shoot control — a file, not a camera. Never drawn for a sold or retired card. */
+/* The re-shoot control — a file, not a camera. Never drawn for a card that has left its place:
+ * sold, retired, or moved. */
 type ReshootControlProps = {
   row: Row
   busy: boolean
@@ -3389,7 +3412,7 @@ type ReshootControlProps = {
 function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
 
-  if (row.card.state === 'sold' || row.card.state === 'retired') return null
+  if (row.card.state === 'sold' || row.card.state === 'retired' || row.card.state === 'moved') return null
 
   /* The label stays put while busy; the button's own spinner says the replacement is in flight. */
   const label = row.card.photo === null ? 'Add a photo' : 'Re-Shoot This Photo'
@@ -3422,7 +3445,8 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
  * second time. Correct-claims and delete are drawn only for a card still on hand; the
  * resurrect item is drawn only for the terminal states, and moved is excluded — a move is a
  * transplant reached through `Inventory.move_card` alone, and reversing one wears the same
- * word for a different write. */
+ * word for a different write. A moved card's old place offers Reread alone: it keeps only the
+ * record of the move, and the server refuses every write on it. */
 function CardOps({
   row,
   reshoot,
@@ -3448,6 +3472,7 @@ function CardOps({
   const anchor = useRef<HTMLButtonElement | null>(null)
 
   const terminal = row.card.state === 'sold' || row.card.state === 'retired'
+  const moved = row.card.state === 'moved'
   const addressable =
     typeof row.card.box === 'number' &&
     Number.isFinite(row.card.box) &&
@@ -3492,6 +3517,28 @@ function CardOps({
       setBusy(false)
     }
   }
+
+  /* The move a refused delete names as in the way, taken back from the same dialog: a move made on
+     another device left no Undo on this one. */
+  const undoTheMove = async (aim: CardAim) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await afterWrite(() => undoMove(aim))
+      setTrouble(null)
+      toast({ kind: 'ok', icon: 'undo', title: 'Move undone' })
+    } catch (err) {
+      const failure = describeFailure(err)
+      setTrouble(
+        gotNoAnswer(err)
+          ? { ...failure, message: unconfirmedLine(unconfirmedWrite('undo', 'Reload the page to see what the store holds now.')) }
+          : failure,
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  const blockingMove = moveInTheWay(trouble)
 
   /* THE SLOW PATH: bring a departed card back, exactly where it was. No confirm — this route
    * IS the reversal, and `docs/DESIGN.md` bans a confirm on an action that already is one.
@@ -3596,25 +3643,28 @@ function CardOps({
         onClick={() => setMenu((held) => !held)}
       />
       <Popover open={menu} onClose={() => setMenu(false)} anchor={anchor} label="Card actions" role="menu" className="browse-menu">
-          <button
-            role="menuitem"
-            type="button"
-            className="bn-menu-item"
-            data-autofocus=""
-            onClick={() => {
-              setMenu(false)
-              setTrouble(null)
-              setOpen('claims')
-            }}
-          >
-            <Icon name="pencil" size={16} /> Correct
-          </button>
+          {moved ? null : (
+            <button
+              role="menuitem"
+              type="button"
+              className="bn-menu-item"
+              data-autofocus=""
+              onClick={() => {
+                setMenu(false)
+                setTrouble(null)
+                setOpen('claims')
+              }}
+            >
+              <Icon name="pencil" size={16} /> Correct
+            </button>
+          )}
           {/* The screen re-reads after every write of its own; this is for a write made on
               another device. */}
           <button
             role="menuitem"
             type="button"
             className="bn-menu-item"
+            data-autofocus={moved ? '' : undefined}
             onClick={() => {
               setMenu(false)
               rereadNow()
@@ -3622,7 +3672,9 @@ function CardOps({
           >
             <Icon name="refresh" size={16} /> Reread
           </button>
-          {terminal || !addressable ? (
+          {moved ? (
+            <p className="browse-menu-note">This card moved. This place keeps only the record of the move.</p>
+          ) : terminal || !addressable ? (
             <>
               {!terminal || !addressable ? null : (
                 <>
@@ -3738,6 +3790,12 @@ function CardOps({
             </p>
             <p className="bn-muted">Refused if a card after it was sold, retired or listed.</p>
             {trouble === null ? null : <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />}
+            {blockingMove === null ? null : (
+              /* words="word-only-control" (rule 5): the refusal above names this press by its words. */
+              <Button variant="ghost" size="sm" icon="undo" busy={busy} disabled={busy} onClick={() => void undoTheMove(blockingMove)} words="word-only-control">
+                Undo Move
+              </Button>
+            )}
           </div>
           <div className="inv-dialog-foot">
             <Button variant="ghost" onClick={() => setOpen(null)} data-autofocus="">

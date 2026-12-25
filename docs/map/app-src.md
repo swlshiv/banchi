@@ -41,7 +41,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Codes.tsx` — The code-card screen: read a box's QRs into the ledger, see the two lanes C11 tiers the pile into, and hand a lane's codes to a buyer against a named order.
   - Decisions: `D14`, `D70`, `D259`, `D218`, `D272`, `D271`, `D270`, `D172`, `D20`, `D24`, `D33`, `D56`
 - `app/src/DeletedBoxes.tsx` — Inventory's deleted boxes shelf (D134 point `5`), which replaced the tab.
-  - Decisions: `D134`, `D26`, `D31`, `D132`, `D196`, `D259`, `D313`
+  - Decisions: `D134`, `D26`, `D31`, `D132`, `D145`, `D196`, `D259`, `D313`
 - `app/src/Fulfillment.css` — The generous `24`-`64` end of the one system, two densities.
   - Decisions: `D275`, `D218`, `D212`, `D93`, `D97`, `D10`, `D313`, `D5`, `D329`, `D50`
 - `app/src/Fulfillment.tsx` — The Fulfiller's whole product: cards to pull in box-walk order, a photo confirm before each pull, and a one-tap mark-sold with an undo window.
@@ -124,10 +124,10 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D227`, `D278`, `D212`, `D41`, `D218`, `D94`
 - `app/src/ProductHistory.tsx` — `#/product`: one product's market history, with the owner's own sales marked on it.
   - Decisions: `D227`, `D278`, `D212`, `D313`, `D218`, `D50`, `D196`, `D219`
-- `app/src/PullConfirm.css` — Its three states, and why the key hint is absent by default.
+- `app/src/PullConfirm.css` — Its states, and why the key hint is absent by default.
   - Decisions: `D313`, `D5`
 - `app/src/PullConfirm.tsx` — Step `6`'s component: the pull modal's confirm button.
-  - Decisions: `D6`, `D5`
+  - Decisions: `D6`, `D5`, `D329`
 - `app/src/RailFrame.tsx` — The rail's own sticky frame, lifted out of `BoxBrowse.tsx` (lane A2b, the orders-a plan's component reuse map: "Inventory passes its box list and walk.
   - Decisions: `D289`, `D31`, `D97`, `D220`
 - `app/src/Revenue.css` — The summary band, podium, mix tile, board rows and product table's own layout, `--bn-*` only (D298's Direction B).
@@ -177,7 +177,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/SendCard.css` — The send card's own rows: the press and its two quiet doors on one line that wraps as a unit, the download door, and the card lists under a notice.
   - Decisions: `D277`, `D313`, `D117`, `D273`
 - `app/src/SendCard.tsx` — THE SEND CARD on Pricing's send bar: one press from priced to live (D273).
-  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`
+  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D100`
 - `app/src/Shipping.css` — The lane table and its chips, at owner density.
   - Decisions: `D197`, `D218`, `D117`, `D61`, `D38`, `D50`, `D69`
 - `app/src/Shipping.tsx` — The shipping route: points the route at the orders hub on its ship stage.
@@ -363,7 +363,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D168`, `D313`
 - `app/src/usePoll.ts` — ONE POLLING PRIMITIVE, WHERE FIVE HAND-ROLLED TIMERS USED TO STAND (D207).
   - Decisions: `D207`, `D16`
-- `app/src/useRead.ts` — One read that says why it has nothing and can be asked again: the answer or the failure for one key, busy while a retry is out.
+- `app/src/useRead.ts` — One read that says why it has nothing and can be asked again: the answer or the failure for one key, busy while a retry is out. Also the one home of the failed reads that run again when the server is back, for Home and Inventory.
 - `app/src/useSearch.ts` — GET /search behind a debounce, with an out-of-order guard so a slow early answer cannot overwrite a fast later one; and `useQueryFilter`, a list the browser holds narrowed by the one matcher in `kit/match.ts`.
   - Decisions: `D13`, `D5`
 - `app/src/writeLine.ts` — The page's write line: one line per screen, at module level, that sends a screen's writes in the order they were pressed and one at a time. `queueWrite` takes a write and returns a job; `isQueued` and `cancel` act on a write still waiting; `writeOut` names the write now out; `writesInLine` counts the unanswered; `writesAnswered` counts the answered; `lineDrained` settles when a line is empty; `sayQueued` is the words beside a press that waits. The Orders walk, Inventory and Review each hold a line.

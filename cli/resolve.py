@@ -989,18 +989,15 @@ def _out_for(
     # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
     # over the rows the caller read once, instead of three separate per-SKU
     # store reads each time the SKU is visited.
+    # `Inventory.sale_stamps` over the rows already read: the sold rows, and the sales a box
+    # delete buried on the listing.
+    stamps = [row.state_at for row in rows if row.state == master.SOLD]
+    stamps += entry.buried_sales if entry is not None else []
     if read > 0:
-        # `len(positions_for_sku(sku)) - len(copies_not_sold(sku))` — every row of this
-        # SKU that is SOLD, without building either list twice.
-        sold = sum(1 for row in rows if row.state == master.SOLD)
+        sold = len(stamps)
     else:
-        # `sales_before(sku, read_at)` exactly: SOLD, and strictly before the reading.
-        sold = sum(
-            1
-            for row in rows
-            if row.state == master.SOLD
-            and master.newer_stamp(read_at, row.state_at) is True
-        )
+        # `sales_before(sku, read_at)` exactly: strictly before the reading.
+        sold = sum(1 for at in stamps if master.newer_stamp(read_at, at) is True)
     return max(live, claim - sold), live
 
 
@@ -2408,17 +2405,22 @@ def store_payload(keys: Sequence[str], inventory: master.Inventory) -> Dict[str,
 
 
 def record_cards(run: runs.Run, keys: Sequence[str], inventory: master.Inventory) -> None:
-    """Record the manifest's `cards`, `{key: {"cid", "name"}}`, for each key not yet recorded.
+    """Record in the manifest's `cards`, `{id: {"cid", "name"}}`, the card now at each of `keys`
+    whose `cid` no entry holds yet.
 
     The card's `cid` is its identity wherever it later slides to; `name` is its last-known name,
-    which a refusal prints if the card is gone. Writes into the manifest in memory only: the
-    caller's next `run.set` / `save` flushes it.
+    which a refusal prints if the card is gone. Asked by `cid` and never by place: Undo and Remove
+    free a place, and the next card there is another card. An entry's own dict key is never read
+    (some manifests hold the place there). A moved card's tombstone is not a card. Writes into the
+    manifest in memory only: the caller's next `run.set` / `save` flushes it.
     """
     cards = dict(run.manifest.get("cards") or {})
+    recorded = {entry["cid"] for entry in cards.values()}
     for key in keys:
         card = inventory.cards.get(key)
-        if key not in cards and card is not None and card.cid:
-            cards[key] = {"cid": card.cid, "name": card_reading(card).name or card.name or key}
+        if card is None or card.state == master.MOVED or not card.cid or card.cid in recorded:
+            continue
+        cards[card.cid] = {"cid": card.cid, "name": card_reading(card).name or card.name or key}
     run.manifest["cards"] = cards
 
 
@@ -2431,7 +2433,7 @@ def gone_sentence(names: Sequence[str]) -> str:
 def store_backed_payload(run: runs.Run, inventory: master.Inventory) -> Dict[str, Any]:
     """A store-backed run's cards, read FROM THE STORE and FOLLOWING EACH CARD by its `cid`.
 
-    The manifest's `cards` records `{key: {cid, name}}` when the run is made (`record_cards`).
+    The manifest's `cards` records `{cid, name}` per card (`record_cards`).
     Each cid is followed to where its card is NOW; the `run` stamp is never read once the map
     exists, because a later sweep re-stamps a card. SEND THE REST: a recorded cid that is gone
     is skipped, and its `{cid, name}` (last-known name) rides out in the payload's `gone`. A run whose every

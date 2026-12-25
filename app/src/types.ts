@@ -439,6 +439,10 @@ export type InventoryCard = {
    *  it became. Absent on a route mock and null on every other card. */
   moved_to?: string | null
 
+  /** On a tombstone with a `moved_to`: `"box/index"` where the card stands now, however many moves
+   *  on. Null where the links lead to no card. Absent on a route mock. */
+  stands_at?: string | null
+
   /** THE CATALOGUE'S OWN SET (D213), ALREADY ON THIS WIRE AND NEVER TYPED HERE UNTIL NOW.
    *  `server/capture_server.py:_card_row` and `do_inventory` both ship `asdict(card)`
    *  raw — `store/master.py:Card.set_name` has carried this field since schema 8, and it
@@ -1004,6 +1008,9 @@ export type DepartedCard = {
   left_at: string | null
   how: 'sold' | 'retired'
   box: number
+  /** The box's own never-reused id (D145): a number is handed to a later box. Null on a record
+   *  buried before the line carried it. */
+  bid?: number | null
   index: number
   box_name: string | null
   name: string | null
@@ -1052,6 +1059,8 @@ export type PhotoReclaimResult = {
   bytes: number
   keys: string[]
   already_reclaimed: number
+  /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
+  unreadable?: string[]
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,
@@ -1246,6 +1255,10 @@ export type OwedTakeOff = MasterTakeOff & {
   /** The card at that position, which a press aims at. */
   cid?: string | null
 }
+
+/** One held card still for sale (`GET /pipeline/sends/owed`): the next send takes its copies off.
+ *  `copies` is the store's last reading of what is live; the send sizes the take-off off its own. */
+export type HeldTakeOff = { sku: string; name: string; copies: number }
 
 /** What `POST /inventory/<box>/<index>/take-off` answers: the card's state, and the receipt when a row went. */
 export type MasterTakeOffAnswer = { take_off: MasterTakeOff; send?: SendSummary }
@@ -1872,29 +1885,6 @@ export type SectionDetail = {
   div?: string | null
 }
 
-/** What `POST /boxes/<box>/sections/move` answers (D264): the move's id for Undo, the
- *  physical instruction, and both boxes as `GET /boxes` draws them. */
-export type SectionMoveResult = {
-  move: string
-  box: number
-  to_box: number
-  /** The box a split made, or null. */
-  created: number | null
-  moved: number
-  /** Each moved section's new ordinal in the destination. */
-  landed: number[]
-  receipt: {
-    heading: string
-    steps: string[]
-    renumbered: string[]
-    /** How many moved cards open orders are owed, as a sentence, or null for none. */
-    owed: string | null
-    /** Which section the next capture joins, for each box whose last section moved. */
-    next_capture: string[]
-  }
-  boxes: BoxRecord[]
-}
-
 /** What `POST /boxes/sections/move-batch` answers (D264, the Map's edit-mode Confirm,
  *  2026-09-26): the whole draft's one move id for Undo, one combined physical instruction,
  *  and every box the draft touched, as `GET /boxes` draws them. `created` is the box a split
@@ -1952,25 +1942,6 @@ export type MoveBatchStep = SectionMoveBatchStep | RangeMoveBatchStep
 export type SectionMoveBatchInput = {
   digests: Record<string, string>
   moves: readonly MoveBatchStep[]
-}
-
-/** Where a section move lands: in front of a section of `toBox`, or at its near end (null). */
-export type SectionMoveTarget = {
-  toBox: number | 'new'
-  before: number | null
-  /** `toBox`'s `layout_token` as the map drew it: the server refuses a drop onto sections that
-   *  changed since (409 `section_gone`). Omitted for a new box. */
-  layoutToken?: string
-}
-
-/** Where a card or a range lands (D264): in front of a card of `toBox` (its stored index),
- *  or after the last card of one of its sections. */
-export type CardMoveTarget = {
-  toBox: number
-  beforeCard: CardAim | null
-  sectionEnd: number | null
-  /** `toBox`'s `layout_token` as the map drew it (see `SectionMoveTarget`). */
-  layoutToken?: string
 }
 
 /** What `POST /boxes/sections/undo` answers. */
@@ -2955,8 +2926,22 @@ export type RunFile = {
   is_import: boolean
 }
 
-/** A run that holds cards a re-check moved out of Review, with how many of its cards left. */
+/** A run that holds cards a re-check counted, with how many of its cards the count holds. */
 export type MovedRun = RunSummary & { left: number }
+
+/** A re-check's answer. `lost` counts the cards held in Review because the typed-prices file is lost.
+ *  `no_export` counts the cards with no export for their game, and names the runs to fetch one from.
+ *  `stopped` says that no export at all could be read, so the pass ended there. */
+export type RefreshAnswer = {
+  ok: boolean
+  exit_code: number
+  wrote: boolean
+  console: string
+  left?: number
+  runs?: MovedRun[]
+  lost?: { held: number; message: string }
+  no_export?: { total: number; runs: MovedRun[]; stopped: boolean }
+}
 
 export type RunSummary = {
   run: string
@@ -4168,18 +4153,6 @@ export type ClosedLine = { source: string; number: string; sku: string }
  *  true when the store already has that order, so only its refresh failed. */
 export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean; remedy?: string }
 
-/** `POST /orders/reconcile-backlog` preview (`{preview: true}`) — `writes_nothing`, exactly as
- *  `POST /orders/fetch`'s own preview carries it. `breakdown` is grouped by the feed's own
- *  status string, largest first — the whole safety this route offers, since the predicate
- *  itself cannot tell a two-year-old order from a live one sharing its cutoff and its
- *  zero-recorded shape. */
-export type ReconcileBacklogPreview = {
-  cutoff: string
-  total: number
-  breakdown: { status: string | null; count: number }[]
-  writes_nothing: true
-}
-
 /** `POST /orders/reconcile-backlog` press. `closed` is exactly what `reopenLines` takes, so
  *  the receipt's undo needs no new mechanism. `reason` is always `shipped_elsewhere` — this
  *  route never asks for one. */
@@ -4698,11 +4671,8 @@ export type MarkdownSummary = {
   source: string | null
   skus: number
   files: string[]
-  /** What TCGplayer is holding staged for this markdown, or null for nothing sent.
-   *
-   *  IT IS ON THE SUMMARY SO A RELOAD HAS A WAY BACK. The push is a server write, and without
-   *  it on the list an operator who pushed and then reloaded would have rows staged at
-   *  TCGplayer with no control in this app able to publish them. */
+  /** The send's receipt for this markdown, or null for nothing sent. `published_at` is set once
+   *  it is live. */
   pushed?: MarkdownPush['pushed'] | null
 }
 
@@ -4940,7 +4910,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' }
     | {
         sku: string
         name: string
@@ -4974,8 +4944,13 @@ export type SendSummary = {
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
   trimmed_copies: number
-  /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
+  /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
+   *  master-set pull. 0 when none. */
   taken_off: number
+  /** True when the take-off is a master-set pull's: its card was retired, and is not held. */
+  master_set_pull?: boolean
+  /** True when a check found one of those take-offs still for sale. */
+  take_lapsed?: boolean
   accepted: number | null
   /** Rows TCGplayer's own count turned away. The screen never says more went live than it took. */
   turned_away: number
@@ -5114,7 +5089,7 @@ export type SalesFacts = {
 
 /** One step of the price refresh, as `inventory/price-refresh.json` records it. `last_ok_at` is the
  *  time "Prices as of" keeps drawing while a later try fails. */
-export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string }
+export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string }
 
 /** `GET /pipeline/prices/refresh`: where "Refresh now" is, and the note of how the last one ended. */
 export type PricesRefreshState = {
@@ -5123,6 +5098,8 @@ export type PricesRefreshState = {
   done: number
   total: number
   note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string; busy?: boolean }; steps?: Record<string, RefreshStep | undefined> } | null
+  /** Set where the server's last press was turned away: the note's own copy may be dropped by then. */
+  skipped?: { at: number; message: string }
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and
