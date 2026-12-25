@@ -774,15 +774,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false' && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[1]') }}
+        shard: ${{ fromJSON((github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false')) && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[1]') }}
     steps:
       # The first step. Fail-open: only an explicit answer skips (`already-passed` says `true`,
       # or `browser-scope` says `false`). An empty output, a failed gate job and a missing job all
       # RUN the matrix.
+      # A MERGE QUEUE RUN READS NEITHER ANSWER. It proves what lands on main, so a wrong answer from
+      # either job must not skip it. The matrix above and `SPECS` below say the same.
       - name: Does the browser matrix run?
         id: gate
         env:
-          RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false' }}
+          RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false') }}
         run: |
           echo "browser matrix runs: ${RUN}"
           echo "run=${RUN}" >> "$GITHUB_OUTPUT"
@@ -898,7 +900,7 @@ jobs:
       - name: make design-check
         if: steps.gate.outputs.run == 'true'
         env:
-          SPECS: ${{ needs.browser-scope.outputs.specs != 'all' && needs.browser-scope.outputs.specs || '' }}
+          SPECS: ${{ github.event_name != 'merge_group' && needs.browser-scope.outputs.specs != 'all' && needs.browser-scope.outputs.specs || '' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
           # the monthly schedule and a dispatch that asks; nothing else sets it
