@@ -6456,9 +6456,9 @@ def _live_now(
 
 
 def _live_price(sku: str, held: Optional[dict]) -> Optional[str]:
-    """The price a screen may call live: `_live_now`'s, for a SKU listed with copies. None where the export
-    was read before a publish could show in it (`cmd_reprice.published_recently`, D273), or where the
-    receipts that say so cannot be read."""
+    """The SKU's price in the newest export of live listings that was fetched (`held`, `_live_now`'s), where
+    that export lists it with copies. None where the export was read before a publish could show in it
+    (`cmd_reprice.published_recently`, D273), or where the receipts that say so cannot be read."""
     if held is None or not held["copies"] or held["price"] is None:
         return None
     try:
@@ -9330,7 +9330,8 @@ def do_price_facts(sku: str) -> dict:
     figure `do_pipeline_price_now` gives, or null where neither source has a price.
     `market_now_at` and `market_now_source` are that answer's own, so the sheet can date it.
 
-    `live_price` is the price TCGplayer is selling at, or null where no read can say (`_live_price`)."""
+    `live_price` is the price in the newest export of live listings that was fetched, or null where
+    `_live_price` gives none."""
     sku = str(sku or "").strip()
     if not sku:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")

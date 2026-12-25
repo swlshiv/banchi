@@ -19,7 +19,7 @@
  * size is the same while the history loads: the chart box and the four prices are held, and a
  * dash stands in for a figure not read yet. A live price named in the legend may wrap it to one
  * more line, so the card is then placed again and still clears its row. No room is held for it:
- * a card with none to name keeps its legend on one line.
+ * the wide card with none to name keeps its legend on one line.
  *
  * NO PRICE IN THE LAST 90 DAYS still draws the window: the asking line, the suggestion and the sales, with words over
  * them that give the day of the last price. A window too short for any chart says so on the heading line.
@@ -407,8 +407,8 @@ export function HistoryFloat({
         <span className="hfloat-spread"><i className="hfloat-sw hfloat-sw-spread" />{spreadWords(range)}</span>
         <span>
           <i className="hfloat-sw hfloat-sw-ask" />
-          {liveBeside === null ? 'Price you set' : 'Price you set,'}
-          {liveBeside === null ? null : <span>live <Money value={liveBeside} /></span>}
+          {/* One run of text: split across flex items, the swatch's gap stands where a word space belongs. */}
+          <span>Price you set{liveBeside === null ? null : <>, live <Money value={liveBeside} /></>}</span>
         </span>
         <span><i className="hfloat-sw hfloat-sw-sale" />Your sale</span>
         <span><i className="hfloat-sw hfloat-sw-sug" />Suggested</span>
