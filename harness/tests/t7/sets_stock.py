@@ -442,9 +442,16 @@ def check_stock_images(checks: Checks) -> None:
                 # this into "Classic Collection". The unstripped name must hit HERE, on the
                 # first try, before any stripping is ever considered.
                 {"id": "cel", "name": "Celebrations: Classic Collection"},
+                {"id": "sm12", "name": "Cosmic Eclipse"},
+                {"id": "xy12", "name": "Evolutions"},
             ]),
             "utf-8",
         )
+        for series_set in ("sm12", "xy12"):
+            (cards_dir / f"{series_set}.json").write_text(
+                json.dumps([{"number": "1", "images": {"small": f"https://images.pokemontcg.io/{series_set}/1.png"}}]),
+                "utf-8",
+            )
         (cards_dir / "me1.json").write_text(
             json.dumps([
                 {"number": "1", "images": {"small": "https://images.pokemontcg.io/me1/1.png"}},
@@ -488,6 +495,16 @@ def check_stock_images(checks: Checks) -> None:
             None,
             "an unknown set, prefix stripped or not, is a miss and never raises",
         )
+        for written, set_id in (("SM - Cosmic Eclipse", "sm12"), ("XY - Evolutions", "xy12")):
+            checks.equal(
+                pokemon.url_for(written, "1"), f"https://images.pokemontcg.io/{set_id}/1.png",
+                f"TCGplayer's series dash resolves: {written!r}",
+            )
+        lacks = getattr(pokemon, "lacks", lambda _name: None)
+        checks.equal((lacks("ME99: No Such Set"), lacks("SM - Cosmic Eclipse")), (True, False),
+                     "a set the read set list does not name is lacked, a named one is not")
+        unread = getattr(stockimages._PokemonImages(root=Path(tmp) / "no-tree"), "lacks", lambda _name: None)
+        checks.equal(unread("Mega Evolution"), False, "a set list that could not be read lacks nothing")
 
         # `display_name` — THE REVIEW ROUND'S FIX: `do_pipeline_sets` sends this, not the
         # store's raw `set_name`, so the client carries no regex of its own to keep in step
@@ -1267,6 +1284,8 @@ def check_stock_images_stale_groups_list_is_a_failure(checks: Checks) -> None:
                     images.group_pending(*_PAIR),
                     f"{label}: and the group is still pending, never a stored final 'no photo'",
                 )
+                lacks = getattr(images, "catalog_lacks", lambda *_a: None)
+                checks.equal(lacks(*_PAIR), False, f"{label}: a miss on a stale list is a failed read, not an absent set")
 
                 catalog.failure = None
                 clock.now += _AFTER_WAIT
@@ -1278,6 +1297,10 @@ def check_stock_images_stale_groups_list_is_a_failure(checks: Checks) -> None:
                 checks.equal(
                     images.url_for(*_PAIR, _NUMBER), _PHOTO,
                     f"{label}: once the wait has passed and the catalogue is back, the new set resolves",
+                )
+                checks.equal(
+                    lacks("riftbound", "No Such Set"), True,
+                    f"{label}: a set the catalogue answered without is absent",
                 )
 
     story(pricehistory.Offline)
