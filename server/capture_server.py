@@ -10193,7 +10193,7 @@ def _give_back_listing(
 
     `Listing.release` (D34) is the primitive `do_correct_answer` spends when it gives up the
     old SKU's copy; this is that spend running backwards, through the SAME record's own
-    public writers rather than a second direct-`setattr` path — `bump` for `pushed`/`staged`,
+    public writers rather than a second direct-`setattr` path — `put_back` for `pushed`/`staged`,
     `set` for `live`, since `bump` REFUSES `live` on purpose (D115). Only an older line holds a
     released live copy: `_sent_copy_listing` refuses one now.
 
@@ -10214,7 +10214,7 @@ def _give_back_listing(
         if stage == master.LIVE:
             entry.set(master.LIVE, int(entry.live) + count)
         elif stage in (master.PUSHED, master.STAGED):
-            entry.bump(stage, count)
+            entry.put_back(stage, count)
     if stamps is not None:
         entry.staged_at = stamps.get("staged_at")
         if released.get(master.LIVE):

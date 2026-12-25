@@ -1689,10 +1689,13 @@ class Listing:
 
     def unpush(self, copies: int, send: Optional[str]) -> int:
         """`copies` come back off `pushed`. A later send that is taken back gives up its own copies in
-        `later_sends`. Any other copy that leaves the claim is read as one an older order can have
-        bought, which holds back more and offers nothing twice."""
+        `later_sends`. With no send, the copies left TCGplayer by no sale (an Unhold, a take-off), so
+        each live figure a later send recorded falls with them."""
+        before = int(self.pushed)
         value = self.bump(PUSHED, -copies)
-        if send:
+        if not send:
+            self._move_live_seen(value - before)
+        else:
             left, kept = int(copies), []
             for at, added, sent, *reading in self.later_sends:
                 gone = min(left, added) if sent == send else 0
@@ -1701,6 +1704,20 @@ class Listing:
                     kept.append([at, added - gone, sent, *reading])
             self.later_sends = kept
         return value
+
+    def put_back(self, stage: str, copies: int) -> int:
+        """`copies` return to the claim: held copies held again, or a release undone."""
+        value = self.bump(stage, copies)
+        self._move_live_seen(copies)
+        return value
+
+    def _move_live_seen(self, copies: int) -> None:
+        """Each live figure a later send recorded showed copies of the claim, so it moves with those
+        that leave or return by no sale. Never clamped, so a put-back is exact: a figure under 0
+        floors nothing."""
+        self.later_sends = [
+            [at, added, send, live + copies, read] for at, added, send, live, read in self.later_sends
+        ]
 
     @property
     def claim_since(self) -> Optional[str]:
@@ -1783,6 +1800,7 @@ class Listing:
             setattr(self, stage, count - take)
             gave[stage] = take
             remaining -= take
+        self._move_live_seen(-(gave.get(PUSHED, 0) + gave.get(STAGED, 0)))
         if int(self.staged or 0) <= 0:
             self.staged_at = None
         if gave:

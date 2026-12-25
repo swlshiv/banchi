@@ -971,8 +971,7 @@ def _claim_out(
 
     A CARD SOLD BY HAND BESIDE AN ORDER THAT HAS NO CARD YET IS THAT ORDER'S CARD, unless its line
     was closed first. An order placed before the first reading is inside it, so its card takes
-    nothing off. An order with no readable time takes nothing off until a card of it is pulled or
-    sold.
+    nothing off. An order with no readable time takes nothing off, a pull of its card included.
 
     `newest` is the newest reading's figure and `read_at` when it was taken. WITH NOTHING LIVE, a
     sale counts only if it came before that reading (D150): a later one cannot have been a listed
@@ -986,9 +985,14 @@ def _claim_out(
     if sent is None or start is None:
         return None
     first = entry.held - sum(added for _at, added, *_rest in entry.later_sends)
+    # COPIES THAT LEFT THE CLAIM PAST WHAT THE FIRST SEND AND ITS READING HOLD come off the later
+    # sends, oldest first.
+    short = max(0, -(max(0, int(live_then)) + first))
     # (WHEN, RANK, FIGURES)
     events: List[Tuple[datetime, int, Tuple[Any, ...]]] = [(sent, _SENT, (0, first))]
     for at, added, _send, floor, floor_read in entry.later_sends:
+        gone = min(short, added)
+        short, added = short - gone, added - gone
         moment = clock.parse(at) or sent
         if floor_read is None:
             events.append((moment, _SENT, (floor, added)))
@@ -1028,7 +1032,7 @@ def _claim_out(
     # A PULLED CARD WHOSE RECORD IS GONE OR CARRIES NO CAPTURE ID still has its sale here: as many
     # sales with no id are read as theirs.
     known = {str(capture_id) for capture_id, _at in sold if capture_id}
-    lost_since, lost_apart = len(since - known), len(apart - known)
+    lost_since, lost_apart = len((before | since) - known), len(apart - known)
     for capture_id, at in sold:
         when = clock.parse(at)
         if when is None or when <= start or (nothing_live and master.newer_stamp(read_at, at) is not True):
@@ -1220,7 +1224,9 @@ def _out_for(
         # where the reading shows copies live: an order cannot have bought a copy TCGplayer was not
         # showing. And only as far as `Bought.taken_from` allows.
         if bought and entry is not None:
-            sold += bought.taken_from(claim, stamps, entry.claim_since, entry.later_sends)
+            pulled = {card for line in bought.lines for card in line.pulled}
+            by_hand = [row.state_at for row in rows if row.state == master.SOLD and str(row.capture_id) not in pulled]
+            sold += bought.taken_from(claim, stamps, entry.claim_since, entry.later_sends, by_hand + entry.buried_sales)
     else:
         # `sales_before(sku, read_at)` exactly: strictly before the reading. A hand mark made after
         # it counts too where it is the sale of an order placed since the claim.

@@ -740,20 +740,36 @@ class Bought(NamedTuple):
         sold: Sequence[Optional[str]],
         since: Optional[str],
         later: Sequence[Sequence[Any]],
+        by_hand: Sequence[Optional[str]],
     ) -> int:
         """The copies of a claim of `claim` that these orders have bought, for a claim whose first
         send recorded no reading (a claim that did is counted by `cli/resolve.py` `_claim_out`).
-        `sold` is when each sold copy sold, `since` is `Listing.claim_since` and `later` is
-        `Listing.later_sends`.
+        `sold` is when each sold copy sold, `since` is `Listing.claim_since`, `later` is
+        `Listing.later_sends` and `by_hand` is when each copy that no line pulled sold.
+
+        A STOOD-DOWN LINE'S COPIES STAY OFF THE CLAIM, so closing it puts none of them back. A card sold
+        by hand between the order and the close is that line's card, and `sold` already counts it.
 
         An order takes only where it is surely placed at or after `since`, and takes none of the
         copies that a send made after it was placed added. It takes from the copies live first: at
         the first such send, only what the claim held past the live figure can be left to it."""
         sends = [(clock.parse(at), added, live) for at, added, _send, live, _read in later]
         start = clock.parse(since)
+        bought = [(order.placed_at, count) for order, count in self.orders]
+        loose = sorted(at for at in (clock.parse(stamp) for stamp in by_hand) if at is not None)
+        for line in self.lines:
+            closed = clock.parse(line.closed_at)
+            opened = clock.earliest_moment(line.placed_at)
+            if not line.read or closed is None or opened is None:
+                continue
+            owed = max(0, line.quantity - len(line.pulled))
+            stood = [at for at in loose if opened <= at < closed][:owed]
+            for at in stood:
+                loose.remove(at)
+            bought.append((line.placed_at, owed - len(stood)))
         mine: List[Tuple[datetime, int]] = []
-        for order, count in self.orders:
-            placed = clock.earliest_moment(order.placed_at)
+        for placed_at, count in bought:
+            placed = clock.earliest_moment(placed_at)
             if placed is not None and start is not None and placed >= start:
                 mine.append((placed, count))
         taken = 0
@@ -1739,6 +1755,21 @@ class Ledger:
                 rows.append((key, record))
         return self._owing(wanted, rows, lambda: sold, self.pulled)[1]
 
+    def left_unpulled(
+        self,
+        sku: str,
+        since: datetime,
+        sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
+        rows: Sequence[Tuple[str, OrderRecord]],
+        pulled: Callable[[], Set[str]],
+    ) -> int:
+        """The copies that orders placed at or after `since` took with no card pulled or marked here:
+        `shipped_unpulled`'s copies, and those of each line stood down as shipped elsewhere, its order
+        open or shipped. `rows` is this SKU's entry of `lines_by_sku`, and `pulled` is `Ledger.pulled`."""
+        placed = [(key, record, clock.latest_moment(record.placed_at)) for key, record in rows]
+        recent = [(key, record) for key, record, latest in placed if latest is None or latest >= since]
+        return sum(count for _, count in self._owing(sku, recent, sold, pulled, gone=True)[1])
+
     def pulled(self) -> Set[str]:
         """The capture id of every copy any order's line holds: the copies a pull recorded."""
         # THE PULLS ARE READ BY KEY, ONCE: asked order by order each costs a statement, and a read
@@ -1757,25 +1788,28 @@ class Ledger:
         rows: Sequence[Tuple[str, OrderRecord]],
         sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
         pulled: Callable[[], Set[str]],
+        gone: bool = False,
     ) -> Tuple[
         List[Tuple[OrderRecord, int]], List[Tuple[OrderRecord, int]], List[Tuple[datetime, Optional[str]]]
     ]:
         """What these orders still owe of one SKU: `(open, shipped with no pull, marks)`, the one
         walk behind `shipped_unpulled` and `bought`. `marks` are the hand marks that stand for one
         of these orders' copies (`shipped_unpulled`'s rule), each with when that order was placed.
-        `sold` is read only where a mark can stand for one."""
+        `sold` is read only where a mark can stand for one. `gone` counts a line stood down as shipped
+        elsewhere with the shipped ones."""
         unsettled: List[Tuple[OrderRecord, int]] = []
         owing: List[Tuple[OrderRecord, Optional[datetime], int]] = []
         filled: List[Optional[str]] = []  # when the order was placed, one for each copy filled by hand
         for key, record in rows:
             row = self.recorded(key, sku)
             filled += [record.placed_at] * int(row.by_hand)
-            if row.closed:
+            elsewhere = gone and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE
+            if row.closed and not elsewhere:
                 continue
             owed = self.outstanding(key, sku)
             if owed <= 0:
                 continue
-            if is_terminal_status(record.status):
+            if elsewhere or is_terminal_status(record.status):
                 owing.append((record, clock.parse(record.placed_at), owed))
             else:
                 unsettled.append((record, owed))

@@ -519,6 +519,29 @@ class Reading:
             sku, since, _sold_cards(self.store.inventory, self.buried, sku, since)
         )
 
+    @functools.cached_property
+    def lines_by_sku(self) -> Dict[str, List[Tuple[str, Any]]]:
+        """SKU -> each order not canceled with a line of it (`Ledger.lines_by_sku`)."""
+        return self.store.ledger.lines_by_sku()
+
+    @functools.cached_property
+    def pulled(self) -> Set[str]:
+        """The capture id of every pulled copy (`Ledger.pulled`)."""
+        return self.store.ledger.pulled()
+
+    def left_unpulled(self, sku: str, since: datetime) -> int:
+        """`Ledger.left_unpulled` with the cards marked sold by hand."""
+        rows = self.lines_by_sku.get(sku)
+        if not rows:
+            return 0
+        return self.store.ledger.left_unpulled(
+            sku,
+            since,
+            lambda: _sold_cards(self.store.inventory, self.buried, sku, since),
+            rows,
+            lambda: self.pulled,
+        )
+
 
 def _reading(store=None, receipts: Optional[Sequence[Tuple[str, dict]]] = None) -> Reading:
     store = Store().read() if store is None else store
@@ -577,17 +600,20 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     figures stand. The shipped copies are still named then (`_shipped_unjudged`).
 
     outstanding = min(sent and still on the shelf - open-order copies placed since the oldest
-    press, shelf unsold - every open-order copy) - shipped copies with no pull, and
-    gap = max(0, outstanding - live now), per SKU across every receipt that still counts copies out
+    press, shelf unsold - every open-order copy) - the copies that orders took with no pull
+    (`Ledger.left_unpulled`), and gap = max(0, outstanding - live now), per SKU across every receipt
+    that still counts copies out
     (`_kept`: a failed one counts none, and a taken-back one counts the copies it kept). An open
     order placed before that press never had its copy sent, so it takes from the shelf alone. A
     SHIPPED ORDER PLACED SINCE THE OLDEST PRESS IS A SALE TOO
-    (`Ledger.shipped_unpulled`), though no card was marked. A card marked sold by hand
-    is one of those copies, so one sale is taken off once. THE GAP SPLITS (R-S4):
-    `missing = min(gap, never_seen)`, where never_seen is the copies no check credited
-    (`_credited`), and the rest is `removed`: copies seen live that left with no sale and no
-    order, the owner's hand removal. Only `missing` is offered back; `removed` counts as found and
-    is held on the listing. "Sent and still on the shelf" is what the receipts sent,
+    (`Ledger.shipped_unpulled`), though no card was marked, and so is a line since then stood down
+    as shipped elsewhere. A card marked sold by hand is one of those copies, so one sale is taken
+    off once. THE GAP SPLITS (R-S4): `removed = max(0, gap - never_seen)`, where never_seen is the
+    copies no check credited (`_credited`): copies seen live that left with no sale and no order,
+    the owner's hand removal. `missing` is offered back, and `removed` counts as found and is held
+    on the listing. `missing` is never_seen, and no more than the copies still out that are not
+    live. The shelf does not cap it where there is a gap: a Take Back leaves the shelf as it is, so
+    a capped figure would show the rest again after the press. "Sent and still on the shelf" is what the receipts sent,
     plus the copies live when the oldest of them was pressed (`_baseline`: they are TCGplayer's
     too, and a send that did not land must not read as found because of them), less the copies
     sold since that oldest press (`_sold_since`: a copy sold before it is already out of the
@@ -661,16 +687,18 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     # shelf alone. Only an order placed since, or with no readable time, can have bought a sent one.
     owed = reading.open_owed.get(sku, [])
     owed_since = sum(n for placed, n in owed if (store_clock.latest_moment(placed) or pressed) >= pressed)
-    outstanding = min(out_there - owed_since, len(inventory.copies_on_hand(sku)) - sum(n for _, n in owed))
+    sent_out = out_there - owed_since
+    outstanding = min(sent_out, len(inventory.copies_on_hand(sku)) - sum(n for _, n in owed))
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must
     # not turn on whether this card can be judged (`_shipped_unjudged`) or on what TCGplayer shows.
     shipped = reading.shipped_unpulled(sku, pressed)
-    gap = max(0, outstanding - sum(count for _, count in shipped) - live)
+    left_unpulled = reading.left_unpulled(sku, pressed)
+    gap = max(0, outstanding - left_unpulled - live)
     # THE LEDGER IS THE PROOF OF "SEEN LIVE" (D273 R-S4): a copy a check credited was live once. A gap
     # beyond the copies never credited is the owner's hand removal: held, never missing.
     never_seen = sum(max(0, sent[stamp] - _credited(record, sku, sent[stamp])) for stamp, record in parts)
-    missing = min(gap, never_seen)
-    removed = gap - missing
+    missing = min(max(0, sent_out - left_unpulled - live), never_seen) if gap else 0
+    removed = max(0, gap - never_seen)
     # NO SYNC ON RECORD IS NO SYNC KNOWN: an order TCGplayer took may not have reached the ledger.
     awaiting = gap > 0 and (reading.synced is None or reading.synced < read)
     parts.sort(key=lambda item: (_tier(item[1]), _press_order(*item)))
@@ -3040,7 +3068,7 @@ def _rehold(sku: str, payload: dict) -> dict:
                 break
         else:
             raise PipelineRefusal(HTTPStatus.CONFLICT, "not_unheld", "No unhold of these copies is on record. Nothing changed.")
-        entry.bump(master.PUSHED, copies)
+        entry.put_back(master.PUSHED, copies)
         entry.held_copies = int(entry.held_copies) + copies
     return {"sku": sku, "held": copies}
 
@@ -3428,7 +3456,7 @@ def _lower_takes(
             listing = writable.inventory.listings.get(sku)
             if listing is None:
                 continue
-            listing.bump(master.PUSHED, -n)
+            listing.unpush(n, None)
             listing.set(master.LIVE, live_now.get(sku, 0))
         for stamp, record in settling:
             directory = sends_dir() / stamp
