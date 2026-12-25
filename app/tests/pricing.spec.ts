@@ -2810,6 +2810,50 @@ test('send card: after Take Back the card says how many copies moved, and names 
   await expect(notice.getByRole('list').nth(1).getByRole('listitem'), 'and it is named under that sentence').toHaveText([offered.name])
 })
 
+/* ONE PRESS STANDS DOWN EVERY ORDER THE LINE NAMES, as already shipped, and its Undo reopens the lines it closed. */
+test('send card: Stand Down 2 Orders closes both orders as already shipped, and Undo reopens their lines', async ({ page }) => {
+  /* The second number holds the key's own separator. */
+  const orders = [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 1), unpulledOrder('ORDER:2', 'Cy Dale', ['Eevee'], 1)]
+  const closed = ['ORDER-1', 'ORDER:2'].map((number) => ({ source: 'TCGplayer', number, sku: '8608459' }))
+  const send = checkedReceipt({ sold_unpulled: 2, sold_unpulled_orders: orders })
+  const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends: [send] }) })
+  await page.route(/\/orders\/close$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    wire.push({ method: 'POST', path: '/orders/close', body })
+    const undone = body.undo === true
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        undone,
+        scope: undone ? 'lines' : 'orders',
+        orders: 2,
+        moved: 2,
+        lines: 2,
+        closed: undone ? [] : closed,
+        not_reopened: [],
+        reason: undone ? null : 'shipped_elsewhere',
+        still_open: 0,
+      }),
+    })
+  })
+  const bodies = () => wire.filter((r) => r.path === '/orders/close').map((r) => r.body)
+  await unpulledLine(page, 2).getByRole('button', { name: 'Stand Down 2 Orders', exact: true }).click()
+  await expect.poll(() => bodies().length, { message: 'the stand-down reached the server' }).toBe(1)
+  expect(bodies()[0], 'one press names both orders, each by its whole number').toEqual({
+    orders: [
+      { source: 'TCGplayer', number: 'ORDER-1' },
+      { source: 'TCGplayer', number: 'ORDER:2' },
+    ],
+    reason: 'shipped_elsewhere',
+  })
+  const toast = page.locator('.bn-toast', { hasText: 'Stood down 2 orders' })
+  await expect(toast, 'the receipt says that nothing was sold').toContainText('Nothing was marked sold.')
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
+  expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
+})
+
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
 for (const [width, height] of [
   [1440, 900],

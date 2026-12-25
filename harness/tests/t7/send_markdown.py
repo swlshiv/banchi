@@ -3292,11 +3292,11 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
     shipped = "Shipped - In Transit"
     #        label, status, copies ordered, seconds from the press, stood down, live, takeable, sold unpulled
     rows = (
-        ("three shipped and never pulled here", shipped, 3, 1, False, 1, 0, 3),
-        ("one shipped, two never landed", shipped, 1, 1, False, 1, 2, 1),
-        ("one shipped, every sent copy still live", shipped, 1, 1, False, 4, 0, 1),
-        ("control: a canceled order", "Canceled", 3, 1, False, 1, 3, 0),
-        ("control: a line stood down", shipped, 3, 1, True, 1, 3, 0),
+        ("three shipped and never pulled here", shipped, 3, 0, False, 1, 0, 3),
+        ("one shipped, two never landed", shipped, 1, 0, False, 1, 2, 1),
+        ("one shipped, every sent copy still live", shipped, 1, 0, False, 4, 0, 1),
+        ("control: a canceled order", "Canceled", 3, 0, False, 1, 3, 0),
+        ("control: a line stood down", shipped, 3, 0, True, 1, 3, 0),
         ("control: an order placed before the oldest press", shipped, 3, -86400, False, 1, 3, 0),
     )
     for label, status, ordered, offset, stood_down, live, takeable, sold in rows:
@@ -3328,7 +3328,7 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
 
     with _case(checks, "shipped orders: a pulled copy is taken off once"), send_portal() as portal, synced_home():
         stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
-        _open_order(ARTICUNO_SKU, 1, "O-PULLED", _from_press(stamp, 1), shipped)
+        _open_order(ARTICUNO_SKU, 1, "O-PULLED", _from_press(stamp, 0), shipped)
         with Store().write() as snapshot:  # a pull is recorded against the card's capture id
             snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-1"
         capture_server.do_order_pull(
@@ -3392,12 +3392,13 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
 
 
 def _check_copy_gone_and_shipped(checks: Checks, cards) -> None:
-    """A copy that left the shelf without a mark as sold is not taken off a second time as shipped."""
+    """A retired card stands for no order's copy, so the shipped copy stays held. Nothing in the store says
+    whether the retired card is the one the order took or another one, damaged, lost or given away."""
     shipped = "Shipped - In Transit"
     #        label, how one sent copy left, live, copies offered back
     rows = (
         ("control: marked sold", "mark", 2, 1),
-        ("retired in place of the mark", "retire", 2, 1),
+        ("a sent card retired after the order was placed", "retire", 2, 0),
         ("control: retired, every other copy live", "retire", 3, 0),
     )
     for label, how, live, takeable in rows:
@@ -3412,16 +3413,17 @@ def _check_copy_gone_and_shipped(checks: Checks, cards) -> None:
             send_routes.do_live_check({})
             checks.equal(
                 _banner_send(stamp)["takeable"], takeable,
-                f"ONE COPY IS TAKEN OFF ONCE ({label}): a copy missing at TCGplayer is offered back",
+                f"A RETIRED CARD IS NOT AN ORDER'S COPY ({label}): copies offered back",
             )
 
-    # THE COPY LEFT BEFORE THE PRESS, and the order cannot be shown to be older than the press.
-    #        label, the order's date ("day" is the press's own, with no time), one card retired before, offered back
+    # A CARD RETIRED LONG BEFORE THE PRESS, and an order that cannot be shown to be older than the press.
+    #        label, the order's date ("day" is the press's own, with no time),
+    #        seconds before the press that one card was retired (0: none), offered back
     rows = (
-        ("control: no date, no card gone before", None, False, 0),
-        ("no date", None, True, 1),
-        ("control: a date and no time, no card gone before", "day", False, 0),
-        ("a date and no time", "day", True, 1),
+        ("control: no date, no card gone before", None, 0, 0),
+        ("no date", None, 200 * 86400, 0),
+        ("control: a date and no time, no card gone before", "day", 0, 0),
+        ("a date and no time", "day", 3600, 0),
     )
     for label, placed, gone, takeable in rows:
         with _case(checks, f"gone before the send: {label}"), send_portal() as portal, synced_home():
@@ -3433,14 +3435,14 @@ def _check_copy_gone_and_shipped(checks: Checks, cards) -> None:
             stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
             if gone:
                 with Store().write() as snapshot:
-                    snapshot.inventory.cards[master.position_key(4, 1)].state_at = _from_press(stamp, -3600)
+                    snapshot.inventory.cards[master.position_key(4, 1)].state_at = _from_press(stamp, -gone)
             day = clock.central_day(clock.parse(_from_press(stamp, 0))).isoformat()
             _open_order(ARTICUNO_SKU, 1, "O-UNTIMED", day if placed == "day" else None, shipped)
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
             send_routes.do_live_check({})
             checks.equal(
                 _banner_send(stamp)["takeable"], takeable,
-                f"A COPY GONE BEFORE THE SEND IS NOT TAKEN OFF AGAIN ({label}): copies offered back",
+                f"A CARD RETIRED BEFORE THE SEND IS NOT AN ORDER'S COPY ({label}): copies offered back",
             )
 
     with _case(checks, "gone and shipped: marked sold, then its box deleted"), send_portal() as portal, synced_home():
@@ -3504,10 +3506,12 @@ def _check_orders_after_the_reading(checks: Checks) -> None:
 def _check_shipped_order_filled_by_hand(checks: Checks, cards) -> None:
     """A line closed by hand, with no card marked sold, does not put its copy back on offer.
 
-    Four copies are sent and one shows live. One is in an order, so two are missing."""
+    Four copies are sent and one shows live. One is in an order, so two are missing. A shipped order stood
+    down as already shipped has been answered too: its copy stays counted as sold, and is no longer named."""
     #        label, status, the reason the press sends
     rows = (
-        ("shipped, Already Sent", "Shipped - In Transit", "sold_separately"),
+        ("shipped, stood down as Already Shipped", "Shipped - In Transit", order_store.CLOSE_SHIPPED_ELSEWHERE),
+        ("shipped, Already Sent","Shipped - In Transit", "sold_separately"),
         ("shipped, Shipped by Hand", "Shipped - In Transit", "off_system"),
         ("open, Already Sent", "Pending", "sold_separately"),
     )
@@ -3518,13 +3522,21 @@ def _check_shipped_order_filled_by_hand(checks: Checks, cards) -> None:
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
             send_routes.do_live_check({})
             checks.equal(_banner_send(stamp)["takeable"], 2, f"PRECONDITION ({label}): two copies are missing")
-            capture_server.do_order_fill(
-                {"source": "TCGplayer", "number": "O-HAND", "sku": ARTICUNO_SKU, "count": 1, "reason": reason}
-            )
+            stood_down = reason == order_store.CLOSE_SHIPPED_ELSEWHERE
+            if stood_down:
+                checks.equal(_banner_send(stamp).get("sold_unpulled"), 1, f"PRECONDITION ({label}): the copy is named")
+                capture_server.do_order_close({"orders": [{"source": "TCGplayer", "number": "O-HAND"}], "reason": reason})
+            else:
+                capture_server.do_order_fill(
+                    {"source": "TCGplayer", "number": "O-HAND", "sku": ARTICUNO_SKU, "count": 1, "reason": reason}
+                )
+            summary = _banner_send(stamp)
             checks.equal(
-                _banner_send(stamp)["takeable"], 2,
-                f"A HAND FILL OFFERS NO SOLD COPY BACK ({label}): copies offered back",
+                summary["takeable"], 2,
+                f"A LINE ANSWERED BY HAND OFFERS NO SOLD COPY BACK ({label}): copies offered back",
             )
+            if stood_down:
+                checks.equal(summary.get("sold_unpulled") or 0, 0, f"({label}) the answered copy is no longer named")
 
 
 def _check_shipped_order_taken_back(checks: Checks, cards) -> None:
@@ -3544,7 +3556,7 @@ def _check_shipped_order_taken_back(checks: Checks, cards) -> None:
             stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
 
             def order(stamp=stamp, ordered=ordered) -> None:
-                _open_order(ARTICUNO_SKU, ordered, "O-KEPT", _from_press(stamp, 1), "Shipped - In Transit")
+                _open_order(ARTICUNO_SKU, ordered, "O-KEPT", _from_press(stamp, 0), "Shipped - In Transit")
 
             if not late:
                 order()
@@ -4107,10 +4119,8 @@ def _check_checked_release_fails(checks: Checks) -> None:
             return real(self, key, by, *args, **kwargs)
 
         with _patched(claims, "release", release):
-            try:
+            with contextlib.suppress(OSError):  # the disk error is the stop itself
                 send_routes.do_live_check({})
-            except OSError:  # the disk error is the stop itself
-                pass
         checks.equal(failed, [stamp], "PRECONDITION: the first check's release failed")
         send_routes.do_live_check({})
         checks.equal(
