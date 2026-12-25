@@ -1195,7 +1195,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
         HTTPStatus.CONFLICT,
         "send_in_progress",
         f"The listing counts of {len(said.get('stale') or [])} of these cards moved while this one "
-        f"was deciding. Nothing was {step}; press again to send what is left.",
+        f"was deciding. Nothing was {step}; press again for what is left.",
     )
 
 
@@ -1237,10 +1237,43 @@ def _trimmed_words(trimmed: list) -> str:
     return f" {len(trimmed)} held back: TCGplayer already had them ({_named_cards(trimmed)})."
 
 
+def _unfiled_notes(console: str) -> List[dict]:
+    """The new prices `emit` left out because TCGplayer's row for the card has no file to ride in."""
+    left = (_json_line(console, "send_prices") or {}).get("left") or []
+    return [note for note in left if note.get("why") == sendguard.LEFT_NO_FILE]
+
+
+def _unfiled_words(console: str) -> str:
+    """Those prices, counted and named, with the next step, as one or two sentences."""
+    notes = _unfiled_notes(console)
+    if not notes:
+        return ""
+    one = len(notes) == 1
+    return (
+        f" {len(notes)} new price{'' if one else 's'} cannot go, because TCGplayer's file for "
+        f"{'that card' if one else 'those cards'} does not match the file Banchi writes ({_named_cards(notes)}). "
+        f"Change {'it' if one else 'them'} at TCGplayer."
+    )
+
+
+def _unfiled_refusal(console: str, trimmed: list, step: str) -> Optional["PipelineRefusal"]:
+    """A press that sent nothing and left a new price with no file, or None: the copies on the list
+    being at TCGplayer already is not the answer for that price."""
+    notes = _unfiled_notes(console)
+    if not notes:
+        return None
+    return PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "not_sendable",
+        f"Nothing was {step}.{_trimmed_words(trimmed)}{_beside_words(console)}",
+        {"detail": "; ".join(str(note.get("name") or note.get("sku")) for note in notes)},
+    )
+
+
 def _beside_words(console: str) -> str:
-    """The take-offs already outstanding, the cards the store no longer has and the cards held for a disputed read, named
-    beside whatever a press with nothing to send answers."""
-    said = ""
+    """The new prices with no file, the take-offs already outstanding, the cards the store no longer has and the cards
+    held for a disputed read, named beside whatever a press with nothing to send answers."""
+    said = _unfiled_words(console)
     waiting = (_json_line(console, "send_outstanding") or {}).values()
     if waiting:
         said += f" {', '.join(sorted(map(str, waiting)))}: a take-off is already outstanding, so no second one was written."
@@ -2213,7 +2246,8 @@ def _write_and_send(
         if empty.code == "nothing_to_send":
             # NOTHING TO SEND HAS ITS OWN REASONS, and "TCGplayer already has every copy" is false for them.
             empty = (
-                _prices_left_refusal(console, payload["prices"], said_prices.get("left") or [], trimmed, step)
+                _unfiled_refusal(console, trimmed, step)
+                or _prices_left_refusal(console, payload["prices"], said_prices.get("left") or [], trimmed, step)
                 or _nothing_held_refusal(console, payload, offered, trimmed, step)
                 or _earlier_file_refusal({d.name for d in directories}, _trimmed_words(trimmed) + _beside_words(console), step)
                 # NOTHING TO ADD, NO PRICE, AND `emit` NAMED A TAKE-OFF THAT WAITS: that is the answer.
@@ -2297,7 +2331,7 @@ def _write_and_send(
         _fail(
             directory, record, "send_file_ahead",
             "A card in this send was sold or retired while the send was being made, so nothing was "
-            "sent. The other copies are back on the list. Press Send again.",
+            "sent. The other copies are back on the list. Try again.",
             HTTPStatus.CONFLICT,
         )
     if download:

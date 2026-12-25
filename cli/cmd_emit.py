@@ -404,7 +404,10 @@ def _prices_unreadable(say, exc) -> None:
     """A saved price file no send can use, as the console and the screen both say it."""
     say(f"{corpus.FILENAME} is unusable: {exc}")
     _screen_says(
-        say, "Your saved prices cannot be read, so nothing was sent.", detail=f"{corpus.FILENAME} is unusable: {exc}"
+        say,
+        "Your saved prices cannot be read, so nothing was sent. Put a good copy of the price file back, then try "
+        "again. What the server said names the fault.",
+        detail=f"{corpus.FILENAME} is unusable: {exc}",
     )
 
 
@@ -416,7 +419,7 @@ _NO_CARD_LIST_SENTENCE = (
 )
 _ONE_HEADER_SENTENCE = (
     "The games on this list come in files with different columns, so they cannot go in one send. "
-    "Nothing was sent. Send one game at a time."
+    "Nothing was sent. Try one game at a time."
 )
 
 
@@ -851,7 +854,7 @@ def _card_said(name, sku) -> Tuple[str, str]:
 def _unread_live_prices(exc) -> PriceRefused:
     return PriceRefused(
         f"the live export's prices could not be read: {exc}",
-        "Banchi could not read the prices TCGplayer shows now, so nothing was sent. Press Send again.",
+        "Banchi could not read the prices TCGplayer shows now, so nothing was sent. Try again.",
         str(exc),
     )
 
@@ -965,7 +968,7 @@ def _priced_corpus(args, say) -> "corpus.Corpus":
     return book
 
 
-def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, left_out=None):
+def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, left_out=None, headers=None):
     """`(changes, left, moves)`: the price-only rows this press writes, the named prices it
     leaves out, and the live copies its listing rows move, or empties when it asked for none
     (`--reprice-live`).
@@ -983,6 +986,10 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     `left_out` is SKU -> the note for each LISTING row `_leave_out_moved` already took out of the
     press (`going` no longer holds it). It is named with the rest, and a price the button named
     for it is still left as `adds_copies`, as it was when the row went.
+
+    `headers` is game -> the columns of each file the send's runs write. A price filed from the
+    live export's own row that has no file to ride in is LEFT OUT (`no_file`) and the rest goes:
+    one header serves every such card, so a column change at TCGplayer reaches all of them at once.
     """
     if not getattr(args, "reprice_live", None):
         return [], [], []
@@ -991,7 +998,7 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
             "--reprice-live needs --live-guard: a price change is only ever measured against "
             "what TCGplayer holds right now",
             "Banchi did not read what is live at TCGplayer, so no price could be checked and nothing was sent. "
-            "Press Send again.",
+            "Try again.",
         )
     named, told, kept = _named_prices(args.reprice_live)
     try:
@@ -1017,6 +1024,15 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     moves, moved_listing, unnamed = sendguard.live_moves(
         going, told, guarded["live"], prices, floor, leave_live_moved=True
     )
+    unfiled = {
+        change.sku for change in changes if change.row is not None and _no_file(change.row, headers or {}, no_run)
+    }
+    left = list(left) + [
+        sendguard.PriceNote(change.sku, change.name, sendguard.LEFT_NO_FILE, price=change.price, live=change.was)
+        for change in changes
+        if change.sku in unfiled
+    ]
+    changes = [change for change in changes if change.sku not in unfiled]
     left = list(left) + list(moved_listing) + list((left_out or {}).values())
     refused = list(refused) + list(unnamed)
     if refused:
@@ -1135,13 +1151,12 @@ def _takeoffs(resolved_list, withheld, inventory, args):
     store moves at write time. A held SKU the read does not name takes off 0. EVERY HELD SKU
     IN THE STORE comes off, whatever this press sends: one in none of its runs, of another
     game, or in a press with no run at all is taken off on the live read's own row, filed under
-    that row's own game.
+    that row's own game. A live row the file cannot carry refuses the press, naming every such card.
 
     AT MOST ONE TAKE-OFF IS OUTSTANDING PER SKU (`--take-outstanding`, the press's list): such a
     SKU gets no row and `notes` names it. `blocked` names a held SKU Banchi sent copies of when
     there is no fresh read: refused, nothing written. `notes` also names a held SKU in this
-    send with no fresh read and nothing sent, so it is never skipped in silence. A live row the
-    file cannot carry refuses the press (`PriceRefused`, `_fits_header`).
+    send with no fresh read and nothing sent, so it is never skipped in silence.
     """
     guard = _live_guard(args)
     read = guard[1] if guard else {}
@@ -1165,6 +1180,7 @@ def _takeoffs(resolved_list, withheld, inventory, args):
             for sku, match in game_join.report.matches.items():
                 found.setdefault(sku, (game_join.game, match))
     takes: Dict[str, _Take] = {}
+    unfiled: List[Tuple[str, str, str, List[str]]] = []
     blocked: List[Tuple[str, str]] = []
     notes: List[Tuple[str, str, str]] = []
     for sku in sorted(withheld):
@@ -1195,8 +1211,9 @@ def _takeoffs(resolved_list, withheld, inventory, args):
             if game is None:
                 notes.append(("ungamed", sku, name))
                 continue
-        if match is None:
-            _fits_header(name, sku, row, game, headers, "take-off")
+        if match is None and (odd := _odd_columns(row, game, headers)):
+            unfiled.append((sku, name, game, odd))
+            continue
         # THE PRICE IS THE ONE TCGPLAYER ALREADY SHOWS, so the row moves nothing but the
         # quantity: the live export's, else the catalogue row's own, else the join's.
         price = live_price.get(sku) or row.get(tcgcsv.PRICE_COLUMN) or (match.list_price if match else None)
@@ -1204,7 +1221,39 @@ def _takeoffs(resolved_list, withheld, inventory, args):
             blocked.append((sku, name))
             continue
         takes[sku] = _Take(sku, name, game, price, count, row)
+    if unfiled:
+        raise _take_off_unfiled(unfiled)
     return takes, blocked, notes
+
+
+def _take_off_unfiled(cards) -> PriceRefused:
+    """Every held card whose live row has no file to ride in, as `(sku, name, game, columns)`, in one
+    refusal. It refuses the press: a held card left behind would stay for sale."""
+    columns = ", ".join(sorted({column for *_, odd in cards for column in odd}))
+    console = "; ".join(
+        f"{name} ({sku}) is on TCGplayer with different columns than the export its {game} file is written with "
+        f"({', '.join(odd)}), so its take-off has no file to ride in"
+        for sku, name, game, odd in cards
+    )
+    if len(cards) == 1:
+        sku, name, game, _odd = cards[0]
+        who, detail = _card_said(name, sku)
+        return PriceRefused(
+            console,
+            f"{who} is on TCGplayer with different columns ({columns}) from the file Banchi writes "
+            f"{games.get(game)['display']} cards with, so its copies cannot be taken off and nothing was sent. "
+            "Take its copies off at TCGplayer, then try again.",
+            detail,
+        )
+    names = [name for _sku, name, _game, _odd in cards]
+    shown = "; ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return PriceRefused(
+        console,
+        f"{len(cards)} held cards are on TCGplayer with different columns ({columns}) from the file Banchi writes, "
+        f"so their copies cannot be taken off and nothing was sent ({shown}). "
+        "Take their copies off at TCGplayer, then try again.",
+        "; ".join(names),
+    )
 
 
 def _say_take_notes(notes, say) -> None:
@@ -1280,8 +1329,7 @@ def _zero_rows_single(resolved, priced, changes, args, say):
             if sku in wanted and sku in priced[game]:
                 rows["sub" if sku in below else "listed"].append(_price_row(match, priced[game][sku]))
         by_game[game] = rows
-    headers = {game_join.game: game_join.catalog.header for game_join in resolved.joins.values()}
-    for row in _suggested_rows(changes, headers):
+    for row in _suggested_rows(changes):
         # A GAME NO RUN OF THIS SEND FILES gets a bucket of its own, written with `_orphan_join`'s header.
         by_game.setdefault(row.game, {"listed": [], "sub": []})["listed"] += merge.import_rows([row])
     return by_game, changes
@@ -1294,61 +1342,36 @@ def _orphan_join(resolved):
     return next(iter(resolved.joins.values()))
 
 
-def _suggested_rows(changes, headers) -> list:
+def _suggested_rows(changes) -> list:
     """The kept suggestions' price-only rows, shaped as `_Take` is, filed under the game of the
-    live row's Product Line.
+    live row's Product Line. `_price_changes` has already left out a row with no file (`_no_file`).
 
     A GAME NO RUN OF THIS SEND FILES STILL GETS ITS ROWS: the row is the live export's own and
     the import header is shared, so the callers file it under its own game (`_orphan_join`).
-    A Product Line that is no game Banchi files has no name to file under, so it refuses by
-    name (`PriceRefused`) and never drops the row.
     """
-    out = []
-    for change in changes:
-        if change.row is None:
-            continue
-        game = games.game_for_product_line(change.row.get("Product Line"))
-        if game is None:
-            line = change.row.get("Product Line") or "blank"
-            who, detail = _card_said(change.name, change.sku)
-            raise PriceRefused(
-                f"{change.name or change.sku} ({change.sku}) is in a Product Line Banchi does not file "
-                f"({line}), so its suggested price has no file to ride in",
-                f"{who} is in a TCGplayer product line Banchi does not file ({line}), so its new price cannot go "
-                "and nothing was sent. Take its new price off this list, then try again. To change the "
-                "price, use TCGplayer.",
-                detail,
-            )
-        _fits_header(change.name or change.sku, change.sku, change.row, game, headers, "suggested price")
-        out.append(_Take(change.sku, change.name, game, change.price, 0, change.row))
-    return out
+    return [
+        _Take(change.sku, change.name, games.game_for_product_line(change.row.get("Product Line")),
+              change.price, 0, change.row)
+        for change in changes
+        if change.row is not None
+    ]
 
 
-def _fits_header(name, sku, row, game, headers, what) -> None:
-    """Refuse a live export's own row that the file it would ride in cannot carry.
+def _odd_columns(row, game, headers) -> List[str]:
+    """The columns a live export's own row and the file it would ride in do not share, or none.
 
     TCGplayer's columns are one for every game, and a game no run of the send holds is written
     with a sent game's header (`_orphan_join`). With no run the file takes the canonical header.
     """
     target = headers.get(game) or next(iter(headers.values()), tcgcsv.CANONICAL_HEADER)
-    if set(row) != set(target):
-        odd = ", ".join(sorted(set(row) ^ set(target)))
-        who, detail = _card_said(name, sku)
-        stops, step = (
-            ("its copies cannot be taken off", "Take its copies off at TCGplayer, then try again.")
-            if what == "take-off"
-            else (
-                "its new price cannot go",
-                "Take its new price off this list, then try again. To change the price, use TCGplayer.",
-            )
-        )
-        raise PriceRefused(
-            f"{name} ({sku}) is on TCGplayer with different columns than the "
-            f"export its {game} file is written with ({odd}), so its {what} has no file to ride in",
-            f"{who} is on TCGplayer with different columns ({odd}) from the file Banchi writes "
-            f"{games.get(game)['display']} cards with, so {stops} and nothing was sent. {step}",
-            detail,
-        )
+    return sorted(set(row) ^ set(target))
+
+
+def _no_file(row, headers, no_run) -> bool:
+    """Whether a price filed from the live export's own row has no file to ride in. A send of runs
+    files each row under its game, so a Product Line Banchi does not file has none."""
+    game = games.game_for_product_line(row.get("Product Line"))
+    return (game is None and not no_run) or bool(_odd_columns(row, game, headers))
 
 
 def _would(match, typed) -> int:
@@ -1729,6 +1752,8 @@ def run_prices_only(args, say) -> int:
             _price_unused(say, refusal)
         elif isinstance(refusal, GuardRefused):
             _unreadable_live(say)
+        else:
+            _prices_unreadable(say, refusal)
         return 1
     if blocked:
         return _refuse_no_read(blocked, say)
@@ -2106,6 +2131,7 @@ def run(args, say) -> int:
             pricing.check_threshold(policy["threshold"]),
             say,
             left_out=moved_listing,
+            headers={game_join.game: game_join.catalog.header for game_join in resolved.joins.values()},
         )
         zero, changes = _zero_rows_single(resolved, priced, changes, args, say)
         for take in takes.values():
@@ -2224,8 +2250,12 @@ def run(args, say) -> int:
             _price_unused(say, exc)
         elif isinstance(exc, SplitRefused):
             _screen_says(say, _ONE_HEADER_SENTENCE)
-        else:
+        elif isinstance(exc, join.Undecided):
             _screen_says(say, "A card on this list still needs a price decision, so nothing was sent. Set it on Pricing.")
+        elif not all(game_join.report.ok for game_join in resolved.joins.values()):
+            _screen_says(say, _UNMATCHED_SENTENCE.format(where=_places([resolved], snapshot.inventory)))
+        else:
+            _screen_says(say, "Banchi could not build the file for TCGplayer, so nothing was sent.", detail=str(exc))
         return 1
 
     emitted = set(listed_skus) | set(sub_skus)
@@ -2887,6 +2917,11 @@ def _run_merged(args, say) -> int:
             pricing.check_threshold(book.policy_for()["threshold"]),
             say,
             left_out=moved_listing,
+            headers={
+                game: game_join.catalog.header
+                for one in resolved_by_run.values()
+                for game, game_join in one.joins.items()
+            },
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -2896,15 +2931,7 @@ def _run_merged(args, say) -> int:
         changes, {row.sku for row in merged_plan.skus if row.sub_threshold}, args, say
     )
     changed = {change.sku for change in changes}
-    try:
-        suggested_rows = _suggested_rows(
-            changes,
-            {game: game_join.catalog.header for one in resolved_by_run.values() for game, game_join in one.joins.items()},
-        )
-    except PriceRefused as refusal:
-        say(f"REFUSING to write: {refusal}. Nothing was written.")
-        _price_unused(say, refusal)
-        return 1
+    suggested_rows = _suggested_rows(changes)
     # A KEPT SUGGESTION IS FILED FROM THE LIVE ROW, so the plan's own row for that SKU stays out.
     kept = {row.sku for row in suggested_rows}
     rows = rows + [row for row in merged_plan.skus if row.sku in changed and row.sku not in kept]

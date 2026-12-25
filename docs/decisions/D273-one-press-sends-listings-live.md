@@ -129,6 +129,10 @@ deleted to lower a price, and the quantity is not a variable.
   move are named against it. A refusal carries each refused row as data, so the card says
   "TCGplayer shows $22.03 now. Send $30.00?", and one press sends again with that live price
   named. The server still refuses if the price moved again.
+- **A new price with no file to ride in** (TCGplayer's row for the card has other columns than the
+  file Banchi writes, or a product line it does not file) is left out and named (`no_file`), and the
+  rest goes. A held card's take-off with other columns still refuses the press, naming every such
+  card, so no held card stays for sale behind a send.
 - **Each named price, checked against the fresh read.** Under the store's floor
   (`policy.threshold`, the mark-down door's `BELOW_FLOOR`): the press refuses and names it. The
   live price is not the one the screen drew (`live_moved`, the owner's ruling): that card is
