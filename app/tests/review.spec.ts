@@ -2469,6 +2469,49 @@ test('the band shows no press while no card waits for a paid look', async ({ pag
   await expect(page.locator('.review-band')).toBeVisible()
   await expect(page.locator('.review-identify-strip')).toHaveCount(0)
   await expect(press(page)).toHaveCount(0)
+  /* A count that was answered as none is not a failed read. */
+  await expect(page.getByRole('button', { name: /try again/i }), 'an answered store of nothing offers a retry').toHaveCount(0)
+})
+
+test('a status read that failed is not drawn as nothing waiting, and Try Again draws the count', async ({ page }) => {
+  let down = true
+  await waiting(page, 2)
+  await page.route(/\/status$/, (route) =>
+    down
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) })
+      : route.fallback(),
+  )
+  await runsReads(page, [], keysOf(2))
+  const sweep = await paidWait(page, keysOf(2))
+  sweep.scoped = true
+  await open(page)
+  const retry = page.locator('main.review').getByRole('button', { name: /try again/i })
+  await expect(retry, 'a failed count of the waiting cards offers no Try Again').toBeVisible()
+  await expect(
+    page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' }),
+    'a failed read is drawn as no card waiting for a paid look',
+  ).not.toContainText('0')
+  down = false
+  await retry.click()
+  await expect(press(page), 'Try Again did not draw the waiting cards').toHaveText(/Read the 2 left/i)
+})
+
+test('a past-runs read that failed is said, and Try Again draws the cost on the paid press', async ({ page }) => {
+  let down = true
+  await waiting(page, 12)
+  await runsReads(page, [runRow({ counts: { cards_in: 200 }, photographed: 200, batched: 200, usage: { cost_usd: 0.6 } })], keysOf(12))
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    down
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) })
+      : route.fallback(),
+  )
+  await paidWait(page, keysOf(12))
+  await open(page)
+  const retry = page.locator('main.review').getByRole('button', { name: /try again/i })
+  await expect(retry, 'the cost of the paid press is left off with nothing said').toBeVisible()
+  down = false
+  await retry.click()
+  await expect(press(page), 'Try Again did not draw the cost').toHaveText(/about \$0\.04$/i)
 })
 
 test('the press names the waiting count and this store’s own past cost per card', async ({ page }) => {
@@ -2509,6 +2552,7 @@ test('a store with no recorded spend draws the press with no figure rather than 
   await paidWait(page, keysOf(1))
   await open(page)
   await expect(press(page)).toHaveText(/^Read the 1 left$/i)
+  await expect(page.getByRole('button', { name: /try again/i }), 'an answered run list with no rate offers a retry').toHaveCount(0)
 })
 
 /* A REFUSED COUNT IS SAID, NOT SWALLOWED. The server refuses `/pipeline/waiting` over a claim it

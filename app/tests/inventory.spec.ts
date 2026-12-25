@@ -9077,6 +9077,8 @@ test('a photo the store has lost gets a sentence, never a card-shaped hole', asy
   const panel = page.locator('.browse-absent')
   await expect(panel).toBeVisible()
   await expect(page.locator('.browse-photo')).toHaveCount(0)
+  await expect(panel, 'the panel does not say the photo did not load').toContainText(/did not load/i)
+  await expect(panel, 'a photo that did not load is called missing').not.toContainText(/missing/i)
 
   /* The sentence gets a measure to be read at, and no card-shaped box is reserved anywhere for a
      photograph that is not coming. A card box would be 1.4x taller than it is wide (63:88); this

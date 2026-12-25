@@ -394,6 +394,43 @@ test('no typed middle dot or bullet reaches the pricing lens (D218)', async ({ p
   expect(text).not.toMatch(/[·•]/)
 })
 
+/* `POST /pipeline/markdowns` runs `reprice list` and answers 200 whether it worked or not: a file it could not read
+ * comes back `ok: false` with no stamp and the command's own output. */
+async function readThisFile(page: Page, answer: Record<string, unknown>): Promise<void> {
+  await open(page, { route: '/#/pricing' })
+  await page.route(/\/pipeline\/markdowns$/, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
+      : route.fallback(),
+  )
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  await sheet.locator('input[type="file"]').setInputFiles({ name: 'short.csv', mimeType: 'text/csv', buffer: Buffer.from('TCGplayer Id,Set Name\r\n"1","A"\r\n"2"\r\n') })
+  const answered = page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/pipeline/markdowns'))
+  await sheet.getByRole('button', { name: 'Read this file' }).click()
+  await answered
+}
+
+const NOT_READ = /nothing was read|was not read|could not (be )?read/i
+
+test('a price file that was not read says so on the screen', async ({ page }) => {
+  await readThisFile(page, {
+    ok: false,
+    exit_code: 1,
+    wrote: false,
+    stamp: null,
+    console: 'Traceback (most recent call last):\npipeline.tcgcsv.MalformedCsv: Line 3: 1 fields, header has 2\n',
+  })
+  await expect(page.getByText(NOT_READ).first(), 'a file that was not read is refused with no message').toBeVisible()
+  await expect(page.getByText(/Traceback/).first(), 'the command’s own traceback is drawn').toBeHidden()
+})
+
+test('a price file that was read says no such thing', async ({ page }) => {
+  await readThisFile(page, { ok: true, exit_code: 0, wrote: true, stamp: null, console: '' })
+  await expect(page.getByRole('dialog', { name: 'What to mark down' })).toBeHidden()
+  await expect(page.getByText(NOT_READ)).toHaveCount(0)
+})
+
 test('a live count is drawn and it is TCGplayer’s own, never a copy count', async ({ page }) => {
   /* The read was taken three days ago. */
   await open(page, { skus: [live({ live: 4 })], at: new Date(Date.now() - 3 * 86_400_000 - 60_000).toISOString() })
