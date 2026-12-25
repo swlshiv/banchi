@@ -10623,6 +10623,49 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
         checks.ok(all(_name_at(f"3/{i}") for i in (1, 2, 3)), "a later press read all three (control)")
         checks.equal(unread(), (0, 0, 0), "a card a later press read is counted neither as never sent nor as out")
 
+    # A FAILED CARD IS IN NEITHER COUNT, so a later read of it takes nothing off the card that is still out.
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(2)
+        client = _StubClient(lambda _cid, _params, round_no: _errored() if round_no == 1 else _named("Pikachu"))
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client)
+        first = Path(runs.latest().directory)
+        failed, out = (_places_of(sent)[0] for sent in client.messages.batches.sent)
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client, bare=True, extra=("--run-dir", str(first)))
+
+        def still_out() -> tuple:
+            counts = pipeline_routes._summary(first).get("counts") or {}
+            return counts.get("cards_out", 0), counts.get("cards_failed", 0), _claimed_keys()
+
+        checks.equal(still_out(), (1, 1, [out]), "one card failed and one is still out (control)")
+        _press_box(_StubClient(_by_place()), bare=True, extra=("--keys", failed))
+        checks.ok(_name_at(failed), "a later press read the failed card (control)")
+        checks.equal(still_out(), (1, 1, [out]), "a failed card read later leaves the card that is out counted")
+
+    # A CARD A COLLECT GAVE BACK IS NOT IN THE OPEN COUNT, which holds only the card a refused resume left.
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(4)
+        client = _StubClient(lambda *_a: _named("Pikachu"))
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client)
+        first = Path(runs.latest().directory)
+        _press_box(client, bare=True, extra=("--run-dir", str(first)))
+        given_back = runs.latest().manifest.get("left_waiting") or []
+        checks.equal(len(given_back), 2, "the collect gave two never-sent cards back (control)")
+        read_later, refused_again = given_back
+        client.messages.batches.create_raises[3] = refused
+        _press_box(client, bare=True, extra=("--run-dir", str(first), "--keys", refused_again))
+
+        def never_sent() -> tuple:
+            row = pipeline_routes._summary(first)
+            return row.get("unsent"), (row.get("counts") or {}).get("cards_unsent", 0)
+
+        checks.equal(never_sent(), (2, 1), "two were never sent, one of them by a refused resume (control)")
+        _press_box(_StubClient(_by_place()), bare=True, extra=("--keys", read_later))
+        checks.ok(_name_at(read_later), "a later press read one given-back card (control)")
+        checks.equal(never_sent(), (1, 1), "a given-back card read later leaves the refused card counted as not sent")
+
     # A FORCED OR RESUMED SEND THAT IS REFUSED does not make a card with a lost first send "never sent".
     with isolated_home():
         _capture_cards(2)
