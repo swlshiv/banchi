@@ -4659,29 +4659,48 @@ test('a copy back in the boxes on a return is counted by the head, the strip, th
 })
 
 /* The buyer's pill turns from "1 short" into the wider "Partly picked" on the first sale. It holds that width from the
- * start, so the figures beside it never wrap and nothing under them moves (D313). */
-for (const width of [820, 1440]) {
-  test(`a short buyer's first sale and its undo move no walk row, at ${width}`, async ({ page }) => {
+ * start, so the figures beside it never wrap and nothing under them moves (D313). A buyer with two orders that share a
+ * card the store is short of turns the other way: the sale leaves "1 short" on a buyer who now needs a look, and the pill
+ * holds the same width. */
+for (const [width, shared] of [[820, false], [1440, false], [820, true], [1440, true]] as const) {
+  const who = shared ? 'a short buyer of two orders that share a card' : 'a short buyer'
+  test(`${who}'s first sale and its undo move no walk row, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
-    /* Two wanted, one in the boxes, nothing picked. A second buyer keeps the list beside the walk, so the buyer's panel
+    /* Two wanted, one in the boxes, nothing picked: one order for both, or two orders for one each. A second buyer keeps the list beside the walk, so the buyer's panel
        stands in its narrow column at both widths. */
     const flagged = line({ order: 'ORD-B1', order_key: 'TCGplayer:ORD-B1', sku: 'SKU-BEN', reason: 'sku_unseen', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [], line: { ...line().line, sku: 'SKU-BEN' } })
     const ben = order({ key: 'TCGplayer:ORD-B1', number: 'ORD-B1', buyer: 'Ben Franklin', placed_at: '2026-08-30T10:00:00+00:00', lines: [flagged.line], progress: [{ ...progressOf({ wanted: 1, recorded: 0 })[0]!, sku: 'SKU-BEN' }] })
     let sold = false
     const orders = (): OrdersPayload => {
       const owed = sold ? 1 : 2
+      const benAnswer = { key: ben.key, number: ben.number, complete: false, outstanding: 1, lines: [flagged] }
+      if (shared) {
+        /* The first order takes the one copy. The second has none for itself. */
+        const rest = line({ order: 'ORD-A2', order_key: 'TCGplayer:ORD-A2', wanted: 1, owed: 1, fulfilled: 0, reason: sold ? 'no_copies_on_hand' : 'short', outstanding: 1, on_hand: sold ? 0 : 1, picks: [] })
+        const first = line({ wanted: 1, owed: sold ? 0 : 1, fulfilled: sold ? 1 : 0, on_hand: sold ? 0 : 1, picks: sold ? [] : [pick()] })
+        const payload = payloadOf(
+          [order({ wanted: 1 })],
+          [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: sold, outstanding: 0, lines: [first] }],
+        )
+        const one = { ...payload.orders[0]!, recorded: sold ? 1 : 0, open: !sold, progress: progressOf({ wanted: 1, recorded: sold ? 1 : 0 }) }
+        const two = order({ key: 'TCGplayer:ORD-A2', number: 'ORD-A2', wanted: 1 })
+        const answers = [...payload.resolution.orders, { key: two.key, number: two.number, complete: false, outstanding: 1, lines: [rest] }, benAnswer]
+        return { ...payload, orders: [one, two, ben], resolution: { ...payload.resolution, orders: answers } }
+      }
       const payload = payloadOf(
         [order({ wanted: 2 })],
         [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line({ wanted: 2, owed, fulfilled: 2 - owed, reason: sold ? 'no_copies_on_hand' : 'short', outstanding: 1, on_hand: owed - 1, picks: sold ? [] : [pick()] })] }],
       )
       const ada = { ...payload.orders[0]!, recorded: 2 - owed, progress: progressOf({ wanted: 2, recorded: 2 - owed }) }
-      return { ...payload, orders: [ada, ben], resolution: { ...payload.resolution, orders: [...payload.resolution.orders, { key: ben.key, number: ben.number, complete: false, outstanding: 1, lines: [flagged] }] } }
+      return { ...payload, orders: [ada, ben], resolution: { ...payload.resolution, orders: [...payload.resolution.orders, benAnswer] } }
     }
+    const second: WalkPlanRef = { ...owedRef(1), key: 'TCGplayer:ORD-A2', number: 'ORD-A2' }
+    const owing = shared ? [owedRef(1), second] : [owedRef(2)]
     await open(page, {
       plan: () =>
         sold
-          ? walkPlanOf([], [volcanionShort(0)])
-          : walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [owedRef(2)] })] })], [volcanionShort(1, { wanted: 2, for: [owedRef(2)] })]),
+          ? walkPlanOf([], [volcanionShort(0, shared ? { for: [second] } : {})])
+          : walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: owing })] })], [volcanionShort(1, { wanted: 2, for: owing })]),
       orders,
       onPull: () => {
         sold = true
@@ -4708,20 +4727,22 @@ for (const width of [820, 1440]) {
         /* The room the pill takes in its row. Where a font or a column already puts the figures on their own line,
            this is what says a narrower or wider column would see them move. */
         const pillRoom = Math.round(document.querySelector('.orders-panel-facts > :first-child')!.getBoundingClientRect().width)
-        return { pillRoom, figures: from('.orders-panel-figures'), walkRow: from('.orders-walk-line') }
+        const drawn = document.querySelector('.orders-panel-facts .bn-pill')!.getBoundingClientRect()
+        const pillBox = [Math.round(drawn.left - head.left), Math.round(drawn.top - head.top), Math.round(drawn.width), Math.round(drawn.height)]
+        return { pillRoom, pillBox, figures: from('.orders-panel-figures'), walkRow: from('.orders-walk-line') }
       })
     }
     const before = await places()
 
     await row.getByRole('button', { name: /^Mark Sold/ }).click()
     await expect(row.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
-    await expect(pill, 'control: the sale turns the pill’s word').toHaveText('Partly picked')
-    expect.soft(await places(), 'the figures and the walk row stay where they were after the sale').toEqual(before)
+    await expect(pill, 'control: the word the sale leaves on the pill').toHaveText(shared ? '1 short' : 'Partly picked')
+    expect.soft(await places(), 'the pill, the figures and the walk row stay where they were after the sale').toEqual(before)
 
     await row.getByRole('button', { name: /^Undo/ }).click()
     await expect(row.getByRole('button', { name: /^Mark Sold/ }), 'control: the undo has landed').toBeEnabled()
     await expect(pill, 'control: nothing is picked again').toHaveText('1 short')
-    expect.soft(await places(), 'the figures and the walk row stay where they were after the undo').toEqual(before)
+    expect.soft(await places(), 'the pill, the figures and the walk row stay where they were after the undo').toEqual(before)
   })
 }
 
