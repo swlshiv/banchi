@@ -697,6 +697,24 @@ function filedGroup(row: PricingSku, offer: LiveListing | undefined): LiveGroup 
   return own === 'needs_you' || offer.group === 'needs_you' ? 'needs_you' : 'suggested'
 }
 
+/** NEEDS YOU'S ONE SENTENCE. A card filed there for its live listing (`filedGroup`) may hold new copies that no tick
+ *  holds. Rows whose copies do wait share the group, so the sentence names each card whose copies go: three at most,
+ *  then a count. A name that another row here shares also gives the condition and number. */
+function needsYouLede(needs: readonly MergedSku[], listed: ReadonlyMap<string, unknown>): string {
+  const goes = needs.filter((row) => !listed.has(row.sku) && serverGroup(row) !== 'needs_you' && row.add_to_quantity > 0)
+  if (goes.length === 0) return 'Nothing here goes until you tick it or type a price.'
+  const nameOf = (row: MergedSku) => displayName(row.name, row.row['Number'] ?? '')
+  const waits = new Set(needs.filter((row) => !goes.includes(row)).map(nameOf))
+  const named = goes.slice(0, 3).map((row) => {
+    const name = nameOf(row)
+    return waits.has(name) ? `${name} (${[row.condition, row.row['Number']].filter(Boolean).join(', ')})` : name
+  })
+  if (goes.length > named.length) named.push(count(goes.length - named.length, 'more card'))
+  const last = named.pop()
+  const who = named.length === 0 ? last : named.length === 1 ? `${named[0]} and ${last}` : `${named.join('; ')}; and ${last}`
+  return `Nothing here goes without your tick or a typed price, except the new copies of ${who}.`
+}
+
 function takeArrival(
   key: string,
   all: readonly PricingSku[],
@@ -2680,15 +2698,7 @@ export function Pricing() {
     const groups: { head: string; rows: MergedSku[]; lede?: string }[] = filterHeld
       ? [{ head: titleCase('Kept off', true), lede: 'No send lists these. Release one to put it back.', rows: kept }]
       : [
-          {
-            head: titleCase('Needs you', true),
-            /* A CARD FILED HERE FOR ITS LISTING MAY HOLD NEW COPIES THAT ARE AT THE RULE (`filedGroup`). No tick holds
-               those, so the group does not say that nothing goes. */
-            lede: needs.some((row) => !listed.has(row.sku) && serverGroup(row) !== 'needs_you' && row.add_to_quantity > 0)
-              ? 'Each price here waits for your tick or a price you type. New copies at your rule go without one.'
-              : 'Nothing here goes until you tick it or type a price.',
-            rows: needs,
-          },
+          { head: titleCase('Needs you', true), lede: needsYouLede(needs, listed), rows: needs },
           { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
           { head: titleCase('Going at the rule', true), lede: 'New copies go at your rule, the floor or a price you chose.', rows: ready },
         ]
