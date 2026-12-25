@@ -1,9 +1,9 @@
 // Protects: The shell keyboard does what it says and leaves typing alone, and the shell says only what it knows about the build it runs.
 // Governs: D20, D43, D51, D70, D86, D105, D134, D192
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { SERVER_STATUS as STATUS, offered, pageBuiltFrom, pageLoads, sealEveryTest, serverNames, unloadPrevented } from './shell'
+import { SERVER_STATUS as STATUS, offered, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, serverNames, unloadPrevented } from './shell'
 import { seedPopulatedCodes, stubSlabs } from './routeFixtures'
-import { settleMotion } from './motionSettled'
+import { afterPaint, settleMotion } from './motionSettled'
 import { CAPTURE_PORT } from '../devPort'
 import { setViewport } from './phoneSwitch'
 
@@ -1331,15 +1331,21 @@ test('"Go home" on a crashed Home opens Home again', async ({ page }) => {
 
 /* ---- which build the page is ---------------------------------------------------------------
  * A merge rebuilds the app, and most merges restart the server, while a tab stays open on the old
- * bundle. The page may say only what it knows, offers Reload when the server serves another build,
- * and leaves the press to the person. */
+ * bundle. The page may say only what it knows, offers Reload on the next screen opened when the server
+ * serves another build, and leaves the press to the person. */
 
 const RUNS_LATEST = /latest code|running your latest|up to date|newest/i
 const NEWER = /newer Banchi/i
 const reloadOffer = (page: Page) => page.getByRole('button', { name: 'Reload', exact: true })
-/** A page built from `build-1`, open on `hash`, under a server that serves that same build. */
-async function openBuilt(page: Page, hash: (typeof RING)[number] = '#/') {
-  const says = { boot: 'boot-1', build: 'build-1' }
+/** Opens a screen and waits until it is drawn, so that an offer which was due on it is up. */
+async function show(page: Page, hash: (typeof RING)[number]) {
+  await openScreen(page, hash)
+  await expect(page.locator(VIEW[hash])).toBeVisible()
+  await afterPaint(page)
+}
+/** A page built from `build-1`, open on `hash`, under a server that serves `served`. */
+async function openBuilt(page: Page, hash: (typeof RING)[number] = '#/', served = 'build-1') {
+  const says = { boot: 'boot-1', build: served }
   await stub(page)
   await pageBuiltFrom(page, () => 'build-1')
   const poll = await serverNames(page, says, STATUS)
@@ -1371,6 +1377,8 @@ test('after a restart the toast says the server restarted, and claims nothing ab
 test('a server that serves another build than the page offers Reload, with no restart, and only then', async ({ page }) => {
   const { says, poll } = await openBuilt(page)
   await poll()
+  await show(page, '#/inventory')
+  await show(page, '#/')
   await expect(reloadOffer(page), 'the server serves the build this page is: nothing to offer').toHaveCount(0)
   await expect(page.getByText(NEWER)).toHaveCount(0)
 
@@ -1390,42 +1398,67 @@ test('a server that names no build, or a page with no name of its own, is offere
   await page.goto('/#/')
   await expect(page.locator(VIEW['#/'])).toBeVisible()
   await poll()
-  await poll()
+  await show(page, '#/inventory')
   await expect(reloadOffer(page), 'a dev page has no build of its own to differ').toHaveCount(0)
 
   built = 'build-1'
   delete says.build
   await page.reload()
-  await expect(page.locator(VIEW['#/'])).toBeVisible()
+  await expect(page.locator(VIEW['#/inventory'])).toBeVisible()
   await poll()
-  await poll()
+  await show(page, '#/')
   await expect(reloadOffer(page), 'an old server names no build').toHaveCount(0)
 
   says.build = 'build-2'
-  await offered(page, poll, 'the same page is offered the newer build once the server names it')
+  await offered(page, poll, 'the same page is offered the newer build once the server names it', '#/inventory')
 })
 
-test('the offer of a newer build stands until closed, comes once for one build, and never reloads by itself', async ({ page }) => {
+test('the offer of a newer build comes on the next screen only, lasts 20 seconds, comes once for a build, and never reloads by itself', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
   const { says, poll, loads } = await openBuilt(page)
   says.build = 'build-2'
-  await offered(page, poll, 'no offer of the newer build')
+  await poll()
+  await afterPaint(page)
+  await expect(reloadOffer(page), 'the offer came on the screen that was already open').toHaveCount(0)
 
-  await page.clock.runFor(10 * 60_000)
-  await poll()
-  await expect(reloadOffer(page), 'ten minutes on, the one offer still stands').toHaveCount(1)
-  await expect(reloadOffer(page)).toBeVisible()
-  expect(loads.count, 'the page reloaded without a press').toBe(1)
+  await show(page, '#/inventory')
+  await expect(reloadOffer(page), 'the next screen has no offer of the newer build').toBeVisible()
+  await expect(page.locator('.bn-toasts').getByText(NEWER)).toBeVisible()
+  await page.clock.runFor(10_000)
+  await expect(reloadOffer(page), 'the offer went before its 20 seconds').toBeVisible()
+  await page.clock.runFor(15_000)
+  await expect(reloadOffer(page), 'the offer still stands after its 20 seconds').toHaveCount(0)
 
-  await page.getByRole('button', { name: /^(Dismiss|Close)$/ }).click()
-  await expect(reloadOffer(page)).toHaveCount(0)
-  await poll()
-  await poll()
-  await expect(reloadOffer(page), 'a closed offer came back for the same build').toHaveCount(0)
+  for (const hash of ['#/pricing', '#/'] as const) {
+    await poll()
+    await show(page, hash)
+    await expect(reloadOffer(page), `the same build was offered again on ${hash}`).toHaveCount(0)
+  }
 
   says.build = 'build-3'
-  await offered(page, poll, 'a later build is a new offer')
-  expect(loads.count).toBe(1)
+  await poll()
+  await show(page, '#/inventory')
+  await expect(reloadOffer(page), 'a later build is not offered').toBeVisible()
+  expect(loads.count, 'the page reloaded without a press').toBe(1)
+})
+
+test('a page whose build is old at its first load is offered nothing until a screen is opened', async ({ page }) => {
+  const { poll } = await openBuilt(page, '#/', 'build-2')
+  await poll()
+  await afterPaint(page)
+  await expect(reloadOffer(page), 'the offer came at the first load').toHaveCount(0)
+  await show(page, '#/inventory')
+  await expect(reloadOffer(page), 'the first screen opened has no offer').toBeVisible()
+})
+
+test('Capture takes no offer of a newer build, and the next plain screen does', async ({ page }) => {
+  const { says, poll } = await openBuilt(page)
+  says.build = 'build-2'
+  await poll()
+  await show(page, '#/capture')
+  await expect(reloadOffer(page), 'the offer was posted on Capture').toHaveCount(0)
+  await show(page, '#/inventory')
+  await expect(reloadOffer(page), 'the screen after Capture has no offer').toBeVisible()
 })
 
 test('the offer of a newer build moves nothing on screen', async ({ page }) => {
@@ -1466,7 +1499,7 @@ test('Reload of a newer build, pressed with a typed paste not yet read, keeps th
   const paste = page.locator('textarea.orders-paste-box')
   await paste.fill('{"orders": []}')
   says.build = 'build-2'
-  await offered(page, poll, 'no offer of the newer build')
+  await poll()
 
   /* Leave Orders first: the paste outlives that screen, and the screen's own guard does not. */
   page.once('dialog', (dialog) => void dialog.accept())
@@ -1476,9 +1509,14 @@ test('Reload of a newer build, pressed with a typed paste not yet read, keeps th
   await expect(page.locator(VIEW['#/'])).toBeVisible()
   await expect(paste).toHaveCount(0)
 
-  page.on('dialog', (dialog) => void dialog.dismiss())
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked += 1
+    void dialog.dismiss()
+  })
   await reloadOffer(page).click()
   await poll() // an answered read after the press: a reload would have asked for the document by now
+  expect(asked, 'the press did not ask before it threw the paste away').toBe(1)
   expect(loads.count, 'Reload threw away what was typed').toBe(1)
   await page.evaluate(() => {
     window.location.hash = '#/orders'
