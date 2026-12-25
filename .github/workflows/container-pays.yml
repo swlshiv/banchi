@@ -1,0 +1,63 @@
+# Temporary measurement (claude-settings decision ci-container-earns-its-pull, leg L2). Never merged.
+# Ten jobs each way, back to back: the time from job start to "ready to run design-check".
+name: container-pays
+on:
+  push:
+    branches: ['ci-try/container-pays']
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    env:
+      APT_PACKAGES: make fonts-dejavu-core
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - id: debs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/design-check-debs
+          key: container-pays-debs
+      - run: |
+          if [ ! -d /tmp/design-check-debs ]; then
+            mkdir -p /tmp/fetch/partial /tmp/design-check-debs
+            apt-get -qq update
+            apt-get -qq -o Dir::Cache::archives=/tmp/fetch install -y --no-install-recommends --download-only $APT_PACKAGES
+            cp /tmp/fetch/*.deb /tmp/design-check-debs/
+          fi
+          dpkg -i /tmp/design-check-debs/*.deb
+  setup:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - uses: swlshiv/claude-settings/actions/playwright-setup@stable
+        with:
+          package-dir: app
+          npm-ci: 'false'
