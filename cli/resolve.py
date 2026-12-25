@@ -2430,10 +2430,20 @@ def record_cards(run: runs.Run, keys: Sequence[str], inventory: master.Inventory
     run.manifest["cards"] = cards
 
 
-def gone_sentence(names: Sequence[str]) -> str:
-    """The one sentence for cards a store-backed run held that the store no longer has."""
-    return (f"Not sent: {', '.join(names)}. "
-            + ("It is" if len(names) == 1 else "They are") + " no longer in the store.")
+def a_few(names: Sequence[str]) -> str:
+    """The first three of `names`, then how many more, for a sentence that gives the count. Semicolons set them
+    apart, since a card's name may hold a comma."""
+    return "; ".join(names[:3]) + (f"; and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def gone_sentence(names: Sequence[str], apart: bool = False) -> str:
+    """The one sentence for cards a store-backed run held that the store no longer has: counted, and a few named.
+    `apart` is for a refusal, where the line follows a cause that these cards are no part of."""
+    one = len(names) == 1
+    who = names[0] if one else f"{len(names)} cards ({a_few(names)})"
+    if apart:
+        return f"Separately, {who} {'is' if one else 'are'} no longer in the store."
+    return f"Not sent: {who}. {'It is' if one else 'They are'} no longer in the store."
 
 
 def store_backed_payload(run: runs.Run, inventory: master.Inventory) -> Dict[str, Any]:

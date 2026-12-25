@@ -52,7 +52,9 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   `left_out`; the rest still go. A press left with nothing else refuses `suggestion_changed`. A kept suggestion
   in a game no run of the send files goes as a price-only row of its own game. A kept suggestion on a card with
   new copies is judged the same way, and a card left out keeps its new copies back. Once the send is published,
-  the price that went is saved as the card's price (D273).
+  the price that went is saved as the card's price (D273). It is marked `source: "suggested"`, so no rule for typed
+  prices reads it as typed: the mass-clear leaves it, "Mark down" does not skip it, the Live tab does not send it, and
+  its row reads "Suggested".
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`
   keeps `{sku: {price, on, group, asking}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
   corpus revision. `price` is the suggested price the press was made against, `asking` is the price TCGplayer showed

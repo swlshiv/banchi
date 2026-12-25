@@ -609,15 +609,18 @@ function OwedTakeOffsLine({
   )
 }
 
-/** SEND THE REST: the cards the run held that the store no longer has, by last-known name. */
+/** SEND THE REST: the cards the run held that the store no longer has, by last-known name: counted, and a few
+ *  named. Semicolons set the names apart, since a name may hold a comma (`cli/resolve.py` `gone_sentence`). */
 function NotSent({ gone }: { readonly gone?: readonly string[] }) {
   if (gone === undefined || gone.length === 0) return null
+  const one = gone.length === 1
+  const few = `${gone.slice(0, 3).join('; ')}${gone.length > 3 ? `; and ${gone.length - 3} more` : ''}`
   return (
     <Notice
       tone="info"
       compact
       className="send-not-sent"
-      title={`Not sent: ${gone.join(', ')}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the store.`}
+      title={`Not sent: ${one ? gone[0] : `${gone.length} cards (${few})`}. ${one ? 'It is' : 'They are'} no longer in the store.`}
     />
   )
 }
@@ -2542,12 +2545,13 @@ export function SendCard({
           onRetry={() => press(intent, only)}
         />
       ) : failure.code === 'not_sendable' ? (
-        /* THE PRICING STEP'S OWN SENTENCE names the cause and the next step, so it stands in the open. */
+        /* THE PRICING STEP'S OWN SENTENCE names the cause and the next step, so it stands in the open. With no detail
+           behind it there is no fold: the code alone says nothing. */
         <Refusal
           compact
           className="send-failure"
           title={failure.press?.download ? 'Banchi could not write this file.' : 'Banchi could not make this send.'}
-          code={failure.code}
+          code={(failure.data as { detail?: string } | undefined)?.detail === undefined ? undefined : failure.code}
           detail={(failure.data as { detail?: string } | undefined)?.detail}
         >
           {moneyRuns(failure.message)}

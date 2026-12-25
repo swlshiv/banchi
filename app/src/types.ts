@@ -2578,7 +2578,7 @@ export type WithheldRecord = {
    *  answer. `decisions.parse` reads only the three keys above, so a send never sees it.
    *  `at` is the answer's first date. A release sends it back, and the server keeps it
    *  (`corpus.stamp_answers`, the owner's ruling "Keep the first date"). */
-  before?: { value: string | number | null; channel?: string; at?: string }
+  before?: { value: string | number | null; channel?: string; at?: string; source?: 'suggested' }
 }
 
 /** One run's pricing decision, as `GET .../pricing` projects the corpus for one run (D86).
@@ -2726,6 +2726,9 @@ export type CorpusAnswer = {
   /** `"price"` for `overrides`, `"unknown"` for `no_market_data`. The channel decides which
    *  gate `emit` measures the answer against, so it is carried rather than inferred. */
   channel?: string
+  /** `"suggested"` on a kept suggestion that was sent: the card's price, and not one the owner typed
+   *  (`pipeline/corpus.py` `Answer`). Absent on every other answer. */
+  source?: 'suggested'
 }
 
 /** `GET /pricing` — every listing answer this operator has given, and the standing policy.

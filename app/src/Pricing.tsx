@@ -490,7 +490,9 @@ function withRestored(
   return { ...book, skus }
 }
 
-function setAnswer(book: PricingCorpus, sku: string, value: unknown, channel: 'price' | 'unknown'): PricingCorpus {
+/** `sent` puts back an answer that was a sent suggestion (a released hold). Any other write is the owner's own, so
+ *  the mark goes (`CorpusAnswer.source`), at the same figure too. */
+function setAnswer(book: PricingCorpus, sku: string, value: unknown, channel: 'price' | 'unknown', sent?: 'suggested'): PricingCorpus {
   const skus = { ...(book.skus ?? {}) }
   if (value === undefined) delete skus[sku]
   else {
@@ -499,8 +501,14 @@ function setAnswer(book: PricingCorpus, sku: string, value: unknown, channel: 'p
      * would be one the server has already replaced, and a hold would carry it forward. */
     const old = skus[sku]
     const same = old !== undefined && old !== null && JSON.stringify(old.value) === JSON.stringify(value)
-    const { at: _stale, ...rest } = old ?? {}
-    skus[sku] = { ...(same ? (old ?? {}) : rest), value: value as never, channel }
+    const { at, source: _origin, ...rest } = old ?? {}
+    skus[sku] = {
+      ...rest,
+      ...(same && at !== undefined ? { at } : {}),
+      value: value as never,
+      channel,
+      ...(sent === undefined ? {} : { source: sent }),
+    }
   }
   return { ...book, skus }
 }
@@ -1418,6 +1426,12 @@ export function Pricing() {
   const liveBySku = useMemo(() => new Map((work?.live ?? []).map((one) => [one.sku, one])), [work])
   const backed = useMemo(() => new Set((work?.skus ?? []).map((row) => row.sku)), [work])
   const runNeedsYou = useMemo(() => new Set((work?.skus ?? []).filter((row) => serverGroup(row) === 'needs_you').map((row) => row.sku)), [work])
+  /* THE ANSWERS THAT ARE SENT SUGGESTIONS (`CorpusAnswer.source`). Each is its card's price, and none is a price the
+     owner typed: the Live tab does not send it, the mark-down does not skip it, and its row does not read "You". */
+  const sentSuggestions = useMemo(
+    () => new Set(Object.entries(book?.skus ?? {}).filter(([, answer]) => answer?.source === 'suggested').map(([sku]) => sku)),
+    [book],
+  )
   /** Live listings are drawn in the one list under the server's groups, and they price from what the
    *  server suggests: the field opens on it, and a typed price is held here until a send. A hold is
    *  stored, and so is a price typed on a card a run holds. */
@@ -1661,7 +1675,7 @@ export function Pricing() {
    *  holds by the time the button is pressed. `before` is read off the SAME `book` for every
    *  op in the batch — the state before any of them landed, never a later op's own write. */
   const writeMany = useCallback(
-    (ops: readonly { sku: string; bucket: PricingSku['bucket']; value: unknown; channel?: 'price' | 'unknown'; at?: string }[]): number => {
+    (ops: readonly { sku: string; bucket: PricingSku['bucket']; value: unknown; channel?: 'price' | 'unknown'; at?: string; sent?: 'suggested' }[]): number => {
       /* `channel` NAMES THE CHANNEL OUTRIGHT, for a release that puts back the answer a hold
        * replaced on the channel it was stored on. Otherwise the bucket decides. */
       const writes = ops.map(({ sku, bucket, channel }) => ({
@@ -1675,7 +1689,7 @@ export function Pricing() {
         let next = current
         for (let i = 0; i < ops.length; i += 1) {
           const op = ops[i]!
-          next = setAnswer(next, op.sku, op.value, writes[i]!.channel)
+          next = setAnswer(next, op.sku, op.value, writes[i]!.channel, op.sent)
           /* A RELEASE NAMES THE DATE IT BRINGS BACK, or none. Never the hold's own slot's date. */
           if ('at' in op && next.skus?.[op.sku] !== undefined) {
             const { at: _dropped, ...rest } = next.skus[op.sku]!
@@ -2058,15 +2072,17 @@ export function Pricing() {
       if (offerPrice(row) !== null) return 'Suggested'
       const standing = shownOn(row)
       const one = listed.get(row.sku)
+      /* A SENT SUGGESTION READS AS ONE. A price typed on a listing no run holds is held in `listedTyped` alone, so there it is his. */
+      const whose = sentSuggestions.has(row.sku) && (backed.has(row.sku) || listedTyped[row.sku] === undefined) ? 'Suggested' : 'You'
       if (one !== undefined) {
         const typed = typeof standing === 'string' && standing.trim() !== '' ? (moneyField(standing) ?? standing.trim()) : null
-        return typed !== null && centsOf(typed) !== centsOf(one.asking) ? 'You' : one.source
+        return typed !== null && centsOf(typed) !== centsOf(one.asking) ? whose : one.source
       }
-      if (typeof standing === 'string') return 'You'
+      if (typeof standing === 'string') return whose
       if (shareOf(row, standing).needsPrice) return 'No price yet'
       return row.bucket === 'sub_threshold' ? 'Floor' : 'Rule'
     },
-    [readView, shownOn, listed, offerPrice, shareOf],
+    [readView, shownOn, listed, offerPrice, shareOf, sentSuggestions, backed, listedTyped],
   )
 
   /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so
@@ -2122,14 +2138,15 @@ export function Pricing() {
       if (now !== null && was !== null && now === was) continue
       const price = moneyField(answer) ?? answer.trim()
       if (!typedHere.has(row.sku)) {
-        if (now === null || was === null || now < was) continue
+        /* A SENT SUGGESTION IS NOT A PRICE HE TYPED, so it never raises a listing he has lowered since. */
+        if (sentSuggestions.has(row.sku) || now === null || was === null || now < was) continue
         earlier.push({ sku: row.sku, name: row.name, price, was: moneyField(askingOf.get(row.sku)) ?? '' })
       }
       /* SENT AS SHOWN: the field draws the answer to the cent, so the pair carries that string. */
       out.push({ sku: row.sku, price })
     }
     return { pushable: out, earlierRides: earlier }
-  }, [stamp, readStale, rows, answers, source, askingOf, typedHere])
+  }, [stamp, readStale, rows, answers, source, askingOf, typedHere, sentSuggestions])
 
   /* A READ IS SENT ONCE: the server refuses every second send of it (`already_published`). This visit's send says so, and
      the table read says so (`sent`) after a reload. */
@@ -2528,7 +2545,7 @@ export function Pricing() {
       if (going <= 0) continue
       const offered = offerPrice(row)
       const price = centsOf(offered ?? (typeof standing === 'string' ? (moneyField(standing) ?? standing) : suggestionFor(row))) ?? 0
-      if (offered === null && typeof standing === 'string') {
+      if (offered === null && typeof standing === 'string' && !sentSuggestions.has(row.sku)) {
         t.typed += going
         t.typedCents += going * price
       } else {
@@ -2550,7 +2567,7 @@ export function Pricing() {
       }
     }
     return { ...t, copies: t.fresh + t.typed, changes: t.up + t.down }
-  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, priceChanges, listedChanges])
+  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, priceChanges, listedChanges, sentSuggestions])
 
   /* THE LIVE COPIES A LISTING ROW MOVES (the owner's ruling, round 7): a new copy of a card
      already live carries the stored price, and the live copies move with it. */
@@ -2652,7 +2669,15 @@ export function Pricing() {
     const groups: { head: string; rows: MergedSku[]; lede?: string }[] = filterHeld
       ? [{ head: titleCase('Kept off', true), lede: 'No send lists these. Release one to put it back.', rows: kept }]
       : [
-          { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
+          {
+            head: titleCase('Needs you', true),
+            /* A CARD FILED HERE FOR ITS LISTING MAY HOLD NEW COPIES THAT ARE AT THE RULE (`filedGroup`). No tick holds
+               those, so the group does not say that nothing goes. */
+            lede: needs.some((row) => !listed.has(row.sku) && serverGroup(row) !== 'needs_you' && row.add_to_quantity > 0)
+              ? 'Each price here waits for your tick or a price you type. New copies at your rule go without one.'
+              : 'Nothing here goes until you tick it or type a price.',
+            rows: needs,
+          },
           { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
           { head: titleCase('Going at the rule', true), lede: 'New copies go at your rule, the floor or a price you chose.', rows: ready },
         ]
@@ -2864,11 +2889,11 @@ export function Pricing() {
       if (proposed === null) return false
       const standing = answers[row.sku]
       if (isWithheld(standing)) return false
-      const typed = typeof standing === 'string' && standing.trim() !== '' ? centsOf(standing) : null
+      const typed = typeof standing === 'string' && standing.trim() !== '' && !sentSuggestions.has(row.sku) ? centsOf(standing) : null
       if (typed !== null && typed !== centsOf(askingOf.get(row.sku))) return false
       return typed !== proposed
     })
-  }, [stamp, readStale, rows, standingOf, source, answers, askingOf])
+  }, [stamp, readStale, rows, standingOf, source, answers, askingOf, sentSuggestions])
 
   /** Write the rule's price onto those rows, in ONE press and ONE undo — the Live tab's presets'
    *  own shape (D103): nothing moves until a press writes an answer, and a blank box keeps its
@@ -3140,7 +3165,7 @@ export function Pricing() {
         const empty = prior === undefined || prior.value === null
         const id = empty
             ? write(sku.sku, sku.bucket, undefined)
-            : writeMany([{ sku: sku.sku, bucket: sku.bucket, value: prior.value, channel: prior.channel === 'unknown' ? 'unknown' : 'price', at: prior.at }])
+            : writeMany([{ sku: sku.sku, bucket: sku.bucket, value: prior.value, channel: prior.channel === 'unknown' ? 'unknown' : 'price', at: prior.at, sent: prior.source }])
         setHoldFor(null)
         const one = listed.get(sku.sku)
         /* ON A LISTED CARD A RUN HOLDS, THE PRICE PUT BACK IS ONE PUT ON THE CARD NOW, so it goes with the next send. A kept
@@ -3236,6 +3261,8 @@ export function Pricing() {
         record.before = { value: prior.value as string | number, channel: prior.channel ?? 'price' }
         /* AND ITS FIRST DATE, so a release keeps it (the owner's ruling, "Keep the first date"). */
         if (prior.at !== undefined) record.before.at = prior.at
+        /* AND WHOSE IT WAS, so a release does not turn a sent suggestion into a typed price. */
+        if (prior.source !== undefined) record.before.source = prior.source
       }
       /* ONE ANSWER, ON THE `price` CHANNEL, FOR EVERY ROW (the final Pricing review, HIGH).
        * `book.skus[sku]` holds ONE answer per SKU, so the old second write ('unlisted' on the
