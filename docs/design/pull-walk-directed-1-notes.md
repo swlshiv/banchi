@@ -1,30 +1,33 @@
 # Pull walk, directed 1: the boxes are the screen
 
-Page: `pull-walk-directed-1.html`, states `#s=first|open|mid|sold|missing|done`, with `&t=light` or `&t=dark`.
+Page: `pull-walk-directed-1.html`. States: `#s=first|open|mid|sold|missing|done|notin`, each with `&t=light` or `&t=dark`.
 
 **Idea.** Each box is one strip with an edge for every card, and each copy you can take stands up out of it at its true depth. A section unfolds under its own strip as the row in your hand. You watch the shelf empty.
 
-**What it gives up.** The buyer list at the left, and buyer names on short envelope segments. Neighbor art in the row is partly hidden. Strips are tall only while no section is open.
+**What it gives up.** The buyer list at the left. A section of five or more cards reads as two rows, not one.
 
 ## Choices
 
-1. **Least sure: the strips change height.** Tall strips fill the first view. Enter makes them slim and unfolds one section. Gain: large photos. Loss: the shelf moves once on open and on close. Pick: keep.
-2. **Least sure: neighbors stack behind the card.** Back shows up and left, front down and right, both dimmed, with names below. The row under it shows each copy's two neighbors whole. Gain: it reads like the box. Loss: with 8 cards the peek is narrow. Pick: keep.
-3. **Least sure: one photo per card, back to front by its first copy.** Each copy in the section is a numbered key under it. Gain: one total, large. Loss: a card with copies far apart sits only at its first one. Pick: keep.
-4. **Marks.** Tall bar: take here. Grey stub: spare. Notch: sold. Cross: not there. Red (pink in dark): every copy of the card in hand, in all boxes.
-5. **The envelope line is also the buyer pick.** None ticked is all. Press a segment or type a name with B.
-6. **Not There.** The walk moves to the card's other places. With none left, it says Short and goes on.
-7. **Keys.** Enter or Space: open, Mark Sold, next section. Arrows: card and copy. N: Not There. U: Undo. Esc: close. Z: look closer.
+1. **Least sure: two rows.** Up to four cards stand in one row, five or more in two. Gain: each neighbor is whole, with the back one higher at the left and the front one lower at the right. Loss: a longer eye path. Pick: keep.
+2. **Least sure: hollow marks.** Solid means take this copy. Hollow means the section holds more copies than you take, so any of them will do. Gain: two marks never mean take one, and no copy is picked for you. Loss: one more mark to learn. Pick: keep.
+3. **Least sure: the strips change height.** Tall strips fill the first view; an open section makes them slim. Gain: large cards. Loss: the shelf moves on open and close. Pick: keep.
+4. **One figure per card.** "Take 4" is the total. "3 Here" stands under it when some are planned elsewhere. The section head adds Here, Later and Sold.
+5. **Not There.** The card goes to another planned section that has a spare copy, or a new section joins the walk. Enter then moves on. It never sells from a section you have not opened. With no copy left, one named buyer goes without.
+6. **The card in the middle** is the printing's main photo. Neighbors and copy tiles are each copy's own.
+7. **The envelope line** is the buyer pick: first name and count. Green is in; the thin amber end is owed and not in boxes. Full means the whole order is in.
+8. **Keys.** Enter or Space: open, Mark Sold, next. Arrows: card and copy. N: Not There. U: Undo. B: buyer. Z: zoom. Esc: close.
+9. **Done.** Each envelope shows every card it got, large enough to check. Press a picture to zoom, a name for what is owed.
+10. **Not in Boxes** takes the shelf's place: card, buyer and last place. Esc returns.
 
 ## Departs from his rulings
 
-- **Orders layout** (D220, Orders is Inventory's screen): no buyer list and no card pane. `Owner grant: yes`
-- **Sold stays in view** until you leave the section, struck or dimmed (D132, sold is folded away). `Owner grant: yes`
-- **Order inside a section** is position, not most copies first. `Owner grant: yes`
-- **A sold copy is named to an envelope**, the first owed buyer in order (D212, copies are never claimed). Nothing is claimed before the sale. `Owner grant: yes`
+- Departs from: Orders is Inventory's screen (D220). No buyer list and no card pane. `Owner grant: yes`
+- Departs from: sold is hidden (D132). Sold stays, faded, until you leave the section. `Owner grant: yes`
+- Departs from: most copies first inside a section. The order is position in the box. `Owner grant: yes`
+- Departs from: no copy is claimed (D212). A sold copy is named to the first buyer still owed, and a shortfall to the last. Nothing is claimed before the sale. `Owner grant: yes`
 
 Kept: card numbers count only cards on hand, so they close up after a sale (`pipeline/join.py` `Position`). Sections run fullest first.
 
-**At 820:** strips keep the full width, the cards wrap to two rows of four, and the envelope line shows fill only.
+**At 820:** strips keep the full width, the cards stand two to a row and the page scrolls, and the envelope line shows counts without names.
 
-**Data.** The route in `real-cards/pull.js` lists two sections twice with one copy each. The page merges them and takes the second copy from its other place.
+**Data.** `real-cards/pull.js` lists two sections twice; the page merges them. It puts three card numbers past their section's count; the page draws that section as long as its highest number. Every card in it has a photo, so `#s=missing` takes one away to draw a card never photographed.
