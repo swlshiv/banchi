@@ -2892,18 +2892,36 @@ def _still_waiting(manifest: dict, places: set, names: Dict[int, "BoxFacts"]) ->
     return places - done
 
 
-def _open_counts(manifest: dict) -> dict:
-    """The run's counts, with a card that may be billed left out of the ones never sent. A send that is
-    refused after one that got no reply records that card as not sent."""
+def _read_since(manifest: dict, names: Dict[int, "BoxFacts"]) -> Tuple[int, int]:
+    """Of the cards an unfinished run counts as never sent, and as out, how many wait no longer: a later
+    press read them. A card this run saved is in neither count, and an unconfirmed or billed one is counted
+    apart."""
+    if not _cut_off(manifest):
+        return 0, 0
+    sent = manifest.get("sent_cards") or {}
+    written = manifest.get("written") or []
+    gone = set(sent) - _still_waiting(manifest, set(sent), names) - _maybe_out(manifest) - _billed_places(manifest)
+    gone = {place for place in gone if not run_files.written_before(written, sent[place])}
+    never = set(manifest.get("not_sent") or [])
+    # A killed send names no card as not sent, so the ones with no batch are taken first.
+    unsent = len(gone & never) if never else min(len(gone), _unsent(manifest) or 0)
+    return unsent, len(gone) - unsent
+
+
+def _open_counts(manifest: dict, unsent_read: int, out_read: int) -> dict:
+    """The run's counts, less the cards read since (`_read_since`), and with a card that may be billed left
+    out of the ones never sent. A send that is refused after one that got no reply records that card as not
+    sent."""
     counts = dict(manifest.get("counts") or {})
-    never = counts.get("cards_unsent")
-    if never:
-        billed = set(manifest.get("may_be_billed") or []) & set(manifest.get("not_sent") or [])
-        left = max(never - len(billed), 0)
-        if left:
-            counts["cards_unsent"] = left
+    billed = set(manifest.get("may_be_billed") or []) & set(manifest.get("not_sent") or [])
+    for name, gone in (("cards_unsent", len(billed) + unsent_read), ("cards_out", out_read)):
+        held = counts.get(name)
+        if not held:
+            continue
+        if held > gone:
+            counts[name] = held - gone
         else:
-            del counts["cards_unsent"]
+            del counts[name]
     return counts
 
 
@@ -3037,6 +3055,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
                 (place for facts in names.values() for cid, place in facts.captured if cid in ids),
                 key=claims.by_position,
             )
+    unsent = _unsent(manifest) if _cut_off(manifest) else None
+    unsent_read, out_read = _read_since(manifest, names)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -3084,7 +3104,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # are in no batch, how many a collect gave back with no answer, and how many a save of this run has
         # written an answer for. Null where the run did not record it.
         "batched": manifest.get("batched") if isinstance(manifest.get("batched"), int) else None,
-        "unsent": _unsent(manifest) if _cut_off(manifest) else None,
+        "unsent": None if unsent is None else max(unsent - unsent_read, 0),
         # A card released since and not yet taken up by a resume waits the same way.
         "billed_waiting": (
             len(_still_waiting(manifest, _billed_places(manifest) | released, names)) if _cut_off(manifest) else 0
@@ -3112,7 +3132,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
         "to_identify": to_identify,
-        "counts": _open_counts(manifest),
+        "counts": _open_counts(manifest, unsent_read, out_read),
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
         "photographed": (

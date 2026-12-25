@@ -287,10 +287,11 @@ function Spent({ usd }: { readonly usd: number }) {
 
 /** Whether the service may bill more than the run counted: a send got no usable reply, or the service took a batch
  *  whose answers this run does not hold yet. The server calls an unfinished run `identify`, and that alone does not
- *  say a batch is out: cards never sent and none still out means every batch taken is in. */
+ *  say a batch is out: cards never sent and none still out means every batch taken is in. A card that a later
+ *  press read is in neither count, so with both at zero `answers_pending` says whether a batch is out. */
 function maybeBilled(detail: RunDetail): boolean {
   const { out, unsent } = openCounts(detail)
-  const batchOut = detail.phase === 'identify' && (out > 0 || unsent === 0)
+  const batchOut = detail.phase === 'identify' && (out > 0 || (unsent === 0 && detail.answers_pending !== false))
   return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
 }
 

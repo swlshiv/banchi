@@ -121,7 +121,7 @@ trusted. `--dry-run` claims nothing.
 
 The same commit that banks the answers (§4.6) releases the claim, or neither happens. A run that
 dies before that commit keeps its claim on purpose. The batch is paid for, and its results keep for
-29 days. So the cards stay held until someone looks. The way out is the release control on `#/runs`.
+29 days. So the cards stay held until someone looks. The way out is the Unlock button on `#/runs`.
 `--run-dir` re-entering a run releases that run's own claim as it resumes. It is refused while another
 live process holds a claim of that run.
 
@@ -202,11 +202,12 @@ report says to resume first, because a release before that buys the earlier part
 A lost create holds what may have been bought. Cards never sent are let go, except on a resume that has
 answers to save: there they stay held. A card whose answer is saved
 is let go by that save, even where its retry got no reply. A card with no answer stays held and its run
-stays open. After the operator releases the claim, the run reads that card as released and maybe billed, and
+stays open. After the operator unlocks the card, the run reads it as unlocked and maybe billed, and
 a resume sends it.
 The report names a card that was never sent apart from a card still out. A send with no reply stays on the
 run's record after its card is saved or released, and the run panel says that it may be billed. An open run
-says how many cards are read, still out and not sent. The claims panel says that a release is safe only where
+says how many cards are read, still out and not sent, and leaves out of the last two a card that a later
+press read. The claims panel says that unlocking is safe only where
 no send of the held cards was taken, and a refused re-shoot names the console first where one may be billed.
 
 Per-request failures are `errored`, `expired`, `canceled`, `max_tokens` and `malformed`. Each is

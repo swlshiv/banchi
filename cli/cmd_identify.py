@@ -2446,7 +2446,8 @@ def _run(args, say) -> int:
             left_waiting=[],  # places a collect gave back with no answer
             second_read_due={},
             written=[],
-            read_open=False,
+            # A matched run's read stays open: without it the earlier match reads as finishing this send.
+            read_open=bool(run_dir.manifest.get("joined") and run_dir.manifest.get("read_open")),
         )
         _set_open_counts(run_dir, failed=0)
     else:
