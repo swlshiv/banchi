@@ -980,6 +980,15 @@ test('a run that predates the recorded figure does not warn about money already 
   await expect(page.locator('.run-step-money')).not.toHaveClass(/bn-pill-warn/)
 })
 
+test('the free reader’s own background run does not say it was paid for', async ({ page }) => {
+  /* A RUN THE BACKGROUND READER MADE (`cli/cmd_match.py` `_write_chunk`): joined, no batch, never
+     `collected`, no usage, and a manifest that names no engine. */
+  await open(page, { detail: { phase: 'emit', collected: false, joined: true, batch_ids: [], usage: {}, manifest: { joined: true } } })
+  await openRun(page)
+  await expect(page.locator('.run-step-money')).toHaveText(/free|nothing spent/i)
+  await expect(page.locator('.run-step-money')).not.toHaveText(/already paid/i)
+})
+
 test('the warning survives for the one state that has not spent anything', async ({ page }) => {
   /* A CHILD THAT DIED BEFORE IT SUBMITTED — `phase: 'ready'` is a manifest with no batch ids
      (server/pipeline_routes.py:_phase) — is the only state this card can be drawn in where

@@ -3029,6 +3029,17 @@ test.describe('the Review summary band', () => {
         expect(sent, 'only the paid cards in the sitting, never 3/13').not.toContain('3/13')
       })
 
+      test('a pause that is not the store’s fault does not blame the store', async ({ page }) => {
+        /* the server's words for an error it cannot name (`store/files.py` `plain_cause`) */
+        await seed(page, { fault: 'something unexpected went wrong' })
+        await setViewport(page, size)
+        await openReview(page)
+        await health(page).getByRole('button', { name: 'Why It Paused' }).click()
+        await expect(page.getByRole('dialog')).toContainText('something unexpected went wrong')
+        await expect(page.getByRole('dialog')).toContainText('tries again by itself')
+        await expect(page.getByRole('dialog')).not.toContainText(/store could not be used/i)
+      })
+
       test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
         /* the longest line the band can say: a pause, cards not filed, cards set aside and cards with no set */
         const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'it was busy for too long', unadopted: 128 })
@@ -3040,7 +3051,8 @@ test.describe('the Review summary band', () => {
         await expect(health(page)).toHaveText(/2 need a set named/i)
         await expect(press(page)).toBeVisible()
         await health(page).getByRole('button', { name: 'Why It Paused' }).click()
-        await expect(page.getByRole('dialog')).toContainText('The store could not be used because it was busy for too long. The free reader tries again by itself.')
+        await expect(page.getByRole('dialog')).toContainText('it was busy for too long')
+        await expect(page.getByRole('dialog')).toContainText('The free reader tries again by itself.')
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog')).toHaveCount(0)
         await settleMotion(page)
@@ -3378,6 +3390,8 @@ test.describe('the Review band sheets', () => {
     blocked: null | 'runtime_missing'
     /** the game of a not-filed card, as `[id, name on screen]`; Pokemon where none is given */
     games: Record<string, [string, string]>
+    /** the games whose whole list was downloaded today: `list_here` on each of their not-filed rows */
+    listsHere: string[]
   }
 
   function reviewEntry(key: string) {
@@ -3399,7 +3413,7 @@ test.describe('the Review band sheets', () => {
   }
 
   async function seed(page: Page, over: Partial<Wire> = {}): Promise<Wire> {
-    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, ...over }
+    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, listsHere: [], ...over }
     const keysOf = (fate: Fate, keys: string[]) => keys.filter((key) => wire.fates[key] === fate)
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
@@ -3409,7 +3423,7 @@ test.describe('the Review band sheets', () => {
       if (fate === 'matched' || fate === 'unadopted') {
         const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
         const [game_id, game] = wire.games[key] ?? ['pokemon', 'Pokémon']
-        return fate === 'unadopted' ? { ...said, game, game_id } : said
+        return fate === 'unadopted' ? { ...said, game, game_id, list_here: wire.listsHere.includes(game_id) } : said
       }
       /* the first card has no product and a kept cause; any other keeps its product */
       if (fate === 'aside') return index === 1
@@ -3746,6 +3760,16 @@ test.describe('the Review band sheets', () => {
         await expect(sheet(page)).toContainText('The Riftbound price list was not fetched.')
       })
 
+      test('a price list that was fetched before a reload is not offered again', async ({ page }) => {
+        await seed(page, { ...waitingForLists(), listsHere: ['pokemon'] })
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await expect(sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true }), 'control: a list that is not here').toBeEnabled()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+        await expect(sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })).toHaveCount(0)
+      })
+
       test('a whole-game list over the download limit is not offered another press', async ({ page }) => {
         await seed(page, waitingForLists())
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
@@ -3757,6 +3781,10 @@ test.describe('the Review band sheets', () => {
         await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
         await expect(sheet(page)).toContainText('It is larger than this app downloads, so pressing again will not help.')
         await expect(sheet(page)).not.toContainText('to try again')
+        /* and the sheet names a next step: something to do beyond the press that will not help */
+        const said = await sheet(page).locator('.rbs-lists .bn-notice-body').innerText()
+        const rest = said.replace('It is larger than this app downloads, so pressing again will not help.', '')
+        expect(rest, `no next step is named: ${said}`).toMatch(/\b(press|open|download|add|upload|fetch|go|choose|turn|join|name|set)\b/i)
       })
 
       test('the set-aside count opens a sheet with each card, by whether it keeps a product, and the cause behind a press', async ({ page }) => {
@@ -3773,7 +3801,9 @@ test.describe('the Review band sheets', () => {
         await expect(held).toContainText('The free reader leaves it until then.')
         await expect(kept.getByRole('listitem')).toHaveCount(1)
         await expect(kept).toContainText('Snorlax')
-        await expect(kept).toContainText('Correct what is wrong on the card. It then leaves this list.')
+        /* a corrected card whose product only a join gave stays set aside, and no row says which card that is */
+        await expect(kept.locator('.rbs-pointer')).toContainText(/\S/)
+        await expect(kept).not.toContainText(/It then leaves this list/i)
         const said = held.locator('summary', { hasText: 'What the server said' })
         await expect(said, 'the summary reads as a press').toHaveCSS('text-decoration-line', 'underline')
         await expect(said).toHaveCSS('text-decoration-style', 'dotted')
