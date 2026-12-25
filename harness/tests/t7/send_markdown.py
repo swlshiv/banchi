@@ -4543,7 +4543,7 @@ def _check_unreadable_held_order(checks: Checks) -> None:
             takeable = _banner_send(stamp)["takeable"]
             if held:
                 checks.equal(takeable, 0, f"AN UNREADABLE ORDER HOLDS ITS OWN CARD ({label}): copies offered back")
-                _, refused = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
+                _, refused = attempt(lambda stamp=stamp: send_routes.do_take_back(stamp, {"confirm": True}))
                 checks.equal(getattr(refused, "code", None), "take_back_held", f"control: ({label}) the press says held")
                 checks.ok(
                     "an order could not be read" in str(refused),
