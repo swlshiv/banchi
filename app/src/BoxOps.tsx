@@ -1440,7 +1440,7 @@ export function openRunPress(runs: readonly JoinAgainRun[]): { readonly label: s
   const day = runWhen(only.run, null)
   return {
     label: day === '' ? 'Open Run' : `Open Run of ${day}`,
-    href: `#/runs?run=${encodeURIComponent(only.run)}&step=join`,
+    href: `#/runs?run=${encodeURIComponent(only.run)}`,
   }
 }
 
