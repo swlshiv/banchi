@@ -60,7 +60,11 @@ Inventory follows the same receipt rule: a newer receipt with an Undo, whether a
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
 way, as the walk does (§10). One exception: a newer receipt does not spend the Try Again on a move's Undo that did not
-go through, which still reaches its own move (`keepUndo` in `app/src/Inventory.tsx`).
+go through, which still reaches its own move (`keepUndo` in `app/src/Inventory.tsx`). On Cards to pull, a sale of
+another card waits in the same line and shows the same
+state. A second press on a card whose sale is out or waiting sends nothing. Leaving the screen stops no sale: the
+screen he comes back to shows what waits and says what each sale came to. A sale with no order that waited behind an
+Undo also sends nothing when the orders cannot be read (`doSell` in `app/src/Fulfillment.tsx`).
 
 On Inventory a press acts on the receipt it names and on no other (`doUndo`). A `U` takes the newest receipt standing
 when it is pressed. When a newer write has taken that card by the time the press runs, the press undoes nothing and

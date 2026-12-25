@@ -1,1 +1,0 @@
-- ci-queue-gate-browser-run: The `gate` step of `design-check` and its matrix run on the answer of `browser-scope`. Start `RUN` with `github.event_name == 'merge_group' || (...)`, so a wrong answer there can never skip the browser tests in the merge queue. Seen: 2026-12-25 x1

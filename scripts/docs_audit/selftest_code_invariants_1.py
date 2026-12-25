@@ -101,13 +101,28 @@ def run(ok) -> None:
 
     _gate_closed = _in_job(
         "design-check",
-        "RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false'",
-        "RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run == 'true'",
+        "RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false')",
+        "RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run == 'true')",
         "fail-closed spelling in the gate step",
     )
     ok(any("gate step does not read `needs.browser-scope.outputs.run != 'false'`" in m
            for _, m in browser_gate_findings(_gate_closed)),
        "the fail-closed spelling in the gate step is refused by name")
+    # A MERGE QUEUE RUN TAKES NO "NOTHING TO RUN". Each expression is computed for a queue run whose
+    # scope answer is `false`, whose spec list is one file and whose tree reads as passed already.
+    for _key, _old, _new, _names in (
+        ("gate", "RUN: ${{ github.event_name == 'merge_group' || (", "RUN: ${{ (", "`RUN`"),
+        ("matrix", "fromJSON((github.event_name == 'merge_group' || (", "fromJSON(((", "`shard`"),
+        ("spec list", "SPECS: ${{ github.event_name != 'merge_group' && ", "SPECS: ${{ ", "`SPECS`"),
+        ("gate on the wrong event", "RUN: ${{ github.event_name == 'merge_group'",
+         "RUN: ${{ github.event_name == 'push'", "`RUN`"),
+    ):
+        _obeys = browser_gate_findings(_in_job("design-check", _old, _new, f"queue-run {_key}"))
+        ok(any("on a merge queue run" in m and _names in m for _, m in _obeys),
+           f"a {_key} that obeys the scope answer on a merge queue run is refused")
+    _unread = browser_gate_findings(_in_job(
+        "design-check", "RUN: ${{ github.event_name == 'merge_group'", "RUN: ${{ contains('merge_group', 'm')", "unread gate"))
+    ok(any("`RUN` could not be read" in m for _, m in _unread), "a gate the reader cannot compute is a finding, never a pass")
     _heavy_if = "${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}"
     _record_if = "${{ needs.scope.outputs.pr_full != 'false' }}"
     _design = _yaml_job_block(_workflow, "design-check") or ""
@@ -128,7 +143,7 @@ def run(ok) -> None:
        "a later step that does not read steps.gate.outputs.run is refused, and named")
     # The real shape: the head's gate reads clean, and each text the three mutations above change is in it.
     _anchors = (
-        "RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false'",
+        "RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false')",
         f"    if: {_heavy_if}",
         "if: steps.gate.outputs.run == 'true'\n        run: npm ci --prefix app",
     )
