@@ -326,7 +326,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
   /* In one cell the newest standing toast is in front of the others there. One that stands apart is not behind it.
      A screen's own rule may make its column one cell, with no `data-cell`, so the cell is read off the style. */
   const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving], [data-apart])')].slice(0, -1)
-  const undo = getComputedStyle(stack).display === 'grid' ? behind.filter(hasUndo).length : 0
+  const undo = stack.matches('[data-cell]') ? behind.filter(hasUndo).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
   /* Nothing makes room under a corner, so a body that scrolls there hides one press at least. */
   if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, view)) presses = Math.max(presses, 1)

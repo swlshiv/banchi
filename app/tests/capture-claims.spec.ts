@@ -1,7 +1,7 @@
 // Protects: Every claim control on the Capture screen (box, game, set hint, finish, rarity) works in a real browser.
 // Governs: D3, D10, D27, D65, D313, D142, D145, D218
 import { expect, test } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { raiseReceipt, raiseRefusal, sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
@@ -2156,3 +2156,28 @@ for (const width of [1440, 820] as const) {
     await expect(page.locator('.capture-tuning > summary'), 'the Tuning press is still there').toBeVisible()
   })
 }
+
+/* BELOW 1280px CAPTURE'S TOASTS SHARE ONE CELL, AND A RECEIPT'S UNDO CAN RUN OUT OF TIME. Over a dialog it must
+ * not stand behind a newer toast, so the press at its own center has to reach it. */
+test('below 1280px, over a Capture dialog, a receipt’s Undo is not behind a newer toast', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page, { box: 3, bid: 23, setHint: 'MEG', finish: ['normal'] }, GAMES, HAND_BOXES)
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }), 'scope: the dialog is up').toBeFocused()
+  await raiseReceipt(page)
+  await raiseRefusal(page)
+
+  const undo = page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action')
+  await expect(undo).toHaveCount(1)
+  await expect
+    .poll(
+      () =>
+        undo.evaluate((button) => {
+          const box = button.getBoundingClientRect()
+          const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+          return at !== null && button.contains(at) ? 'Undo' : (at?.closest('.bn-toast')?.textContent ?? at?.nodeName)
+        }),
+      { message: 'something stands on the receipt’s Undo' },
+    )
+    .toBe('Undo')
+})

@@ -1764,7 +1764,7 @@
   /* One cell, so no second toast reaches down, and no taller than the head: longer words scroll inside. A receipt
      that the kit stands apart over a dialog takes the row under the cell, so its Undo is not behind a newer toast. */
   body:has(.capture-shell) .bn-toast { max-height: var(--cap-toast-h); overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
-  body:has(.capture-shell) .bn-toast:not([data-apart]) { grid-area: 1 / 1; }
+  body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
   /* The halt's buttons stay pressable while a toast stands: it is fixed under the toast's slot, so no scroll
