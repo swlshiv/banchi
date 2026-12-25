@@ -77,7 +77,7 @@
 :root[data-theme='dark'] .review-group-grid { box-shadow: var(--bn-shadow-2), inset 0 0 0 1px var(--bn-line-strong); }
 @media (max-width: 1199px) {
   /* The band grows with the press's height, which is taller under a thumb. */
-  .review { --rv-photo-h: min(calc(100vh - 168px), 640px); --rv-band-h: calc(96px + var(--bn-control-h)); }
+  .review { --rv-photo-h: min(calc(100vh - 168px), 640px); --rv-band-h: 130px; }
   /* The health line takes its own row, and the band is sized for two of its lines always: the longest line wraps once,
      and a short one gives the same height. The second line's room comes from the band's own spacing and from the gap
      under the page head, so the card starts no lower. */
