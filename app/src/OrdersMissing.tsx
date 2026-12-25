@@ -295,7 +295,7 @@ export class HoldWalkHeight extends Component<HoldProps> {
       }
     }
     /* Every sale undone lets the press's hold go, once the orders the sales closed are back. */
-    if (this.props.sales === 0 && this.props.settled) this.pressed = false
+    if (this.props.sales === 0 && this.props.settled) { this.pressed = false; this.arrived.clear(); delete column.dataset.held; return }
     const listed = this.props.cards.some((card) => this.arrived.has(card.sku))
     if (!listed) this.arrived.clear()
     if (!listed && !this.pressed) {
