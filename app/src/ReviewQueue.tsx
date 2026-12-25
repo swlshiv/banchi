@@ -18,6 +18,7 @@ import type {
   CardAim,
   RunSummary,
   MovedRun,
+  RefreshAnswer,
 } from './types'
 import type { Failure } from './server'
 import {
@@ -48,6 +49,8 @@ import {
   cardAim,
   gotNoAnswer,
   unconfirmedWrite,
+  PRICES_LOST_CODE,
+  PRICES_LOST_LINE,
 } from './server'
 import {
   Button,
@@ -65,6 +68,7 @@ import {
   Pill,
   QueuedNote,
   ReloadButton,
+  Retry,
   Sheet,
   Skeleton,
   Slot,
@@ -3251,6 +3255,29 @@ function runName(row: RunSummary): string {
    the sheet and the screen, so the links are still there on the next open, until the next re-check writes. */
 let lastMoved: { readonly total: number; readonly runs: readonly MovedRun[] } = { total: 0, runs: [] }
 
+/* One link for each run that holds cards a re-check counted. */
+function RunLinks({ rows, onOpen }: { readonly rows: readonly MovedRun[]; readonly onOpen: (run: string) => void }) {
+  /* The link stays a link, and a plain press opens the run over this sheet: following the address would draw Review
+     again and lose the other runs' links. A modified press is the browser's own. */
+  const openHere = (event: MouseEvent<HTMLAnchorElement>, run: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onOpen(run)
+  }
+  if (rows.length === 0) return null
+  return (
+    <ul>
+      {rows.map((row) => (
+        <li key={row.run}>
+          <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
+            <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /* EVERY WAITING CARD, PUT BACK THROUGH THE LADDER — `POST /queues/refresh`, reachable from
  * this screen's header because this is the screen the waiting cards are on.
  *
@@ -3271,9 +3298,10 @@ let lastMoved: { readonly total: number; readonly runs: readonly MovedRun[] } = 
  * door back out of an answer. It is on screen because the operator is being asked for a
  * store-wide write over the work they have just been doing by hand.
  *
- * A NON-ZERO EXIT IS AN ANSWER, NOT A CRASH. The command's own stdout is the only thing that
- * says what went wrong, so a refusal draws the console too, under a danger notice carrying
- * the exit code. What CANNOT be drawn is a request that never reached the command — that is a
+ * A NON-ZERO EXIT IS AN ANSWER, NOT A CRASH. Where the answer counts what it could not do (a lost
+ * price file, no export for a game), the sheet says the count and the next step in its own words,
+ * and the command's text stays behind "What the server said". Any other refusal draws the console
+ * under a danger notice carrying the exit code. A request that never reached the command is a
  * `Failure`, and it gets the message and the code it came with. */
 function QueueRefresh({
   open,
@@ -3295,6 +3323,8 @@ function QueueRefresh({
   /** The command's own exit code when it refused; null while it has not. */
   const [refused, setRefused] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
+  /** What the last answer could not do. */
+  const [held, setHeld] = useState<Pick<RefreshAnswer, 'lost' | 'no_export'>>({})
 
   const send = useCallback(
     async (write: boolean) => {
@@ -3302,6 +3332,7 @@ function QueueRefresh({
       setFailure(null)
       try {
         const answer = await refreshQueues({ write })
+        setHeld({ lost: answer.lost, no_export: answer.no_export })
         setReport(answer.console)
         setWrote(answer.ok && answer.wrote)
         setRefused(answer.ok ? null : answer.exit_code)
@@ -3340,23 +3371,25 @@ function QueueRefresh({
     setWrote(false)
     setRefused(null)
     setFailure(null)
+    setHeld({})
     void send(false)
   }, [open, send])
-
-  /* The link stays a link, and a plain press opens the run over this sheet: following the address would draw Review
-     again and lose the other runs' links. A modified press is the browser's own. */
-  const openHere = (event: MouseEvent<HTMLAnchorElement>, run: string) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    onOpenRun(run)
-  }
 
   /* The press that writes exists only while there is a preview to have read and nothing has
      been written yet. A refusal takes it away too: the write would refuse identically, and
      the remedy is in the console rather than in a second press. */
   const applyable = report !== null && !wrote && refused === null
-  /* Moved cards that no run holds, so no link reaches them. */
-  const unheld = moved.total - moved.runs.reduce((sum, row) => sum + row.left, 0)
+  /* Cards of a count that no run holds, so no link reaches them. */
+  const unlinked = (total: number, runs: readonly MovedRun[]) => {
+    const rest = total - runs.reduce((sum, row) => sum + row.left, 0)
+    return rest > 0 ? ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.` : ''
+  }
+  /* The cards with no export are said once the price file is back: fetching one is refused while it is lost. */
+  const { lost } = held
+  const unread = lost === undefined ? held.no_export : undefined
+  /* A refusal that the notices below explain draws no console of its own. */
+  const explained = lost !== undefined || unread?.stopped === true
+  const tryAgain = () => void send(false)
 
   /* R2-dialog/R2-class (2026-09-27): this was a hand-rolled `<aside role="dialog">`, its own
      scrim and `useOverlayFocus`, duplicating the kit's own `Sheet` -- already imported in this
@@ -3393,7 +3426,7 @@ function QueueRefresh({
         </span>
         <p className="review-recheck-says">
           Re-resolves every waiting card against the current export. A card it can place gets
-          its product and leaves Review.{' '}
+          its product and leaves Review, unless something it needs is missing.{' '}
           {/* The line above the run links holds the steps once there are links to press. */}
           {moved.total === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
           The rest stay, often with a better reason.{' '}
@@ -3441,22 +3474,52 @@ function QueueRefresh({
           </Notice>
         )}
 
-        {report === null ? null : (
-          <>
-            {refused !== null ? (
-              <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
-                Stopped on its own. Output is below.
-              </Notice>
-            ) : wrote ? (
-              <Notice tone="ok" title="Re-checked">
-                Queues written and re-read. Your answers are untouched.
-              </Notice>
-            ) : (
-              <Notice tone="info" title="Preview — nothing written yet">
-                Read what would move, then apply it below.
-              </Notice>
-            )}
-          </>
+        {report === null ? null : lost !== undefined ? (
+          <Retry
+            title={`${nounCount(lost.held, 'card')} could be settled and ${lost.held === 1 ? 'stays' : 'stay'} in Review`}
+            code={PRICES_LOST_CODE}
+            detail={lost.message}
+            busy={busy}
+            retryLabel="Try Again"
+            onRetry={tryAgain}
+          >
+            {PRICES_LOST_LINE}
+          </Retry>
+        ) : explained ? null : refused !== null ? (
+          <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
+            Stopped on its own. Output is below.
+          </Notice>
+        ) : wrote ? (
+          <Notice tone="ok" title="Re-checked">
+            Queues written and re-read. Your answers are untouched.
+          </Notice>
+        ) : (
+          <Notice tone="info" title="Preview — nothing written yet">
+            Read what would move, then apply it below.
+          </Notice>
+        )}
+
+        {report === null || unread === undefined ? null : (
+          <div className="review-recheck-runs">
+            <Notice
+              tone="warn"
+              title={`${nounCount(unread.total, 'card')} ${unread.total === 1 ? 'stays' : 'stay'} in Review with no card list`}
+              code={explained ? `exit ${refused}` : undefined}
+              detail={explained ? report : undefined}
+              action={
+                explained ? (
+                  <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={tryAgain}>
+                    Try Again
+                  </Button>
+                ) : undefined
+              }
+            >
+              Banchi holds no TCGplayer card list for their game, so it could not check them. To get one,{' '}
+              {unread.runs.length === 0 ? 'open Runs, open a run of their game' : 'open each run below'}, open its Match step and press
+              Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}
+            </Notice>
+            <RunLinks rows={unread.runs} onOpen={onOpenRun} />
+          </div>
         )}
 
         {/* Held back for the first read only, so it arrives with the preview's notice. */}
@@ -3465,23 +3528,13 @@ function QueueRefresh({
             <p>
               The last re-check moved {nounCount(moved.total, 'card')} out of Review.
               {moved.runs.length === 0 ? '' : ' To price them, open each run below, open its Match step and press Fetch from TCGplayer.'}
-              {unheld > 0 ? ` ${unheld} of them ${unheld === 1 ? 'is' : 'are'} in no run.` : ''}
+              {unlinked(moved.total, moved.runs)}
             </p>
-            {moved.runs.length === 0 ? null : (
-              <ul>
-                {moved.runs.map((row) => (
-                  <li key={row.run}>
-                    <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
-                      <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <RunLinks rows={moved.runs} onOpen={onOpenRun} />
           </div>
         )}
 
-        {report === null ? null : (
+        {report === null || explained ? null : (
           <LogWell
             text={report}
             label={wrote ? 'What the re-check printed' : 'What the preview printed'}

@@ -87,6 +87,27 @@ def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
     return out
 
 
+def _say_report(args, say, plan, lost: Optional[str] = None, *, no_file: bool = False) -> None:
+    """With `--json`, what this pass could not do, in one line a screen says in its own words: the
+    cards a lost price file holds, and the positions of the open cards with no export for their game."""
+    if not getattr(args, "json", False):
+        return
+    report = {
+        "lost": lost,
+        "held": len(plan.resolved) if lost else 0,
+        "no_export": [s.position for s in plan.skipped if s.reason == requeue.NO_EXPORT],
+        "no_file": no_file,
+    }
+    say(json.dumps({"queue_refresh": report}, sort_keys=True))
+
+
+def _say_unread(args, say) -> None:
+    """The report where no file can be read at all: every open card that only lacks an export."""
+    if getattr(args, "json", False):
+        held = Store().read()
+        _say_report(args, say, requeue.plan(held.inventory, held.review, held.parked, {}), no_file=True)
+
+
 def run(args, say) -> int:
     if getattr(args, "queue_command", None) != "refresh":
         say("give a subcommand: `banchi queue refresh [--export <file.csv>] [--write]`")
@@ -117,6 +138,7 @@ def refresh(args, say) -> int:
                 "used — so an empty list here means no run in this checkout has been joined. "
                 "Name one with `--export <file.csv>`."
             )
+            _say_unread(args, say)
             return 1
 
     catalogs, source, unreadable = requeue.catalogs_from(paths)
@@ -125,6 +147,7 @@ def refresh(args, say) -> int:
     if not catalogs:
         say("")
         say("no usable catalogue in any export given — nothing can be re-resolved.")
+        _say_unread(args, say)
         return 1
 
     store = Store()
@@ -151,6 +174,7 @@ def refresh(args, say) -> int:
     # default, a card kept off TCGplayer included. The pass then writes nothing, as a join does.
     lost = cmd_prices.lost_prices() if plan.resolved else None
 
+    _say_report(args, say, plan, lost)
     say("")
     say(f"catalogues      {len(catalogs)} game(s), {chose}")
     for game in sorted(catalogs):

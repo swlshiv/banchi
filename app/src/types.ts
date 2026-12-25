@@ -2955,8 +2955,22 @@ export type RunFile = {
   is_import: boolean
 }
 
-/** A run that holds cards a re-check moved out of Review, with how many of its cards left. */
+/** A run that holds cards a re-check counted, with how many of its cards the count holds. */
 export type MovedRun = RunSummary & { left: number }
+
+/** A re-check's answer. `lost` counts the cards held in Review because the typed-prices file is lost.
+ *  `no_export` counts the cards with no export for their game, and names the runs to fetch one from.
+ *  `stopped` says that no export at all could be read, so the pass ended there. */
+export type RefreshAnswer = {
+  ok: boolean
+  exit_code: number
+  wrote: boolean
+  console: string
+  left?: number
+  runs?: MovedRun[]
+  lost?: { held: number; message: string }
+  no_export?: { total: number; runs: MovedRun[]; stopped: boolean }
+}
 
 export type RunSummary = {
   run: string
