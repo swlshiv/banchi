@@ -1189,8 +1189,9 @@ const WAIT_ROOM = (
 
 /* ONE CELL HOLDS EVERY FACE OF THE SALE, AND IT IS AS TALL AS ITS TALLEST FROM THE FIRST PAINT (D313). The unseen room
  * under the live face is drawn by CSS from `data-words`, so it puts no words and no button in the page. THE TWO STEPS
- * NEVER SHARE A SPOT: where "Pull" was, "Pulled." stands, "Mark it sold" arrives below it, and Try Again below that, so
- * the second tap of a double-tap lands on words. */
+ * NEVER SHARE A SPOT: in the cell, "Pulled." stands where "Pull" was, "Mark it sold" arrives below it, and Try Again
+ * below that. Where `scrollClear` moves the page, the button stands wholly above Pull's spot on screen. Either way the
+ * second tap of a double-tap does not land on the sale. */
 function SaleCell({
   cellKey,
   face,
