@@ -1154,14 +1154,22 @@ async function readHidden(panel: Locator): Promise<{ now: Hidden; corner: Hidden
 }
 
 /** One toast on the product's own stack: a `receipt` carries an Undo, anything else is a refusal that stays. */
-export async function raiseReceipt(page: Page, ttlMs = 600_000): Promise<void> {
+export async function raiseReceipt(page: Page, ttlMs = 600_000, answeredBy?: string): Promise<void> {
   const before = await page.locator(STANDING).count()
-  await page.evaluate(async (ttl) => {
-    const kit = (await import('/src/kit/toast.tsx' as string)) as {
-      toast: (input: { kind: 'receipt'; title: string; ttlMs: number; action: { label: string; onPress: () => void } }) => number
-    }
-    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: ttl, action: { label: 'Undo', onPress: () => ((window as unknown as { undone?: boolean }).undone = true) } })
-  }, ttlMs)
+  await page.evaluate(
+    async ([ttl, answer]) => {
+      const kit = (await import('/src/kit/toast.tsx' as string)) as {
+        toast: (input: { kind: 'receipt' | 'ok'; title: string; ttlMs: number; action?: { label: string; onPress: () => void } }) => number
+      }
+      const press = () => {
+        ;(window as unknown as { undone?: boolean }).undone = true
+        /* The server's answer lands after the pressed toast has faded, and says so in a toast of its own. */
+        if (answer !== null) window.setTimeout(() => kit.toast({ kind: 'ok', title: answer as string, ttlMs: 600_000 }), 400)
+      }
+      kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: ttl as number, action: { label: 'Undo', onPress: press } })
+    },
+    [ttlMs, answeredBy ?? null] as const,
+  )
   await expect(page.locator(STANDING)).toHaveCount(before + 1)
   await settleAnimations(page)
 }

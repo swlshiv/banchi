@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { wear } from './themeAttrs'
-import { sealEveryTest, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, settleAnimations, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
 
@@ -1457,5 +1457,29 @@ test('a solid red button stays red and readable under the pointer, in every them
     expect
       .soft(contrast(under.ink, under.ground), `${id}: the label is fainter under the pointer than at rest`)
       .toBeGreaterThanOrEqual(contrast(rest.ink, rest.ground) * 0.8)
+  }
+})
+
+test('a button that is off does not light up under the pointer, whatever its kind', async ({ page }) => {
+  const looks = (el: Element) => {
+    const style = getComputedStyle(el)
+    return [style.backgroundColor, style.color, style.boxShadow, style.filter].join(' | ')
+  }
+  const kinds = await page.locator('[data-specimen^="button-"] .bn-btn:first-child').all()
+  expect(kinds.length, 'the kit page draws no button of each kind').toBeGreaterThanOrEqual(8)
+  for (const off of ['aria-disabled', 'disabled']) {
+    for (const button of kinds) {
+      await button.scrollIntoViewIfNeeded()
+      await button.evaluate((el, name) => el.setAttribute(name, 'true'), off)
+      await page.mouse.move(0, 0)
+      await settleAnimations(page)
+      const rest = await button.evaluate(looks)
+      await button.hover({ force: true })
+      await settleAnimations(page)
+      expect
+        .soft(await button.evaluate(looks), `${await button.evaluate((el) => el.className)} set ${off} lights up under the pointer`)
+        .toBe(rest)
+      await button.evaluate((el, name) => el.removeAttribute(name), off)
+    }
   }
 })
