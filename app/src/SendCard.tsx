@@ -1951,9 +1951,8 @@ export function SendCard({
   const label = takeOnly ? (
     <RestingLabel takeOff={heldCopies} />
   ) : liveMoves.length > 0 ? (
-    /* THE LIVE COPIES THE PRESS MOVES ARE NAMED ON IT (the owner's ruling, round 7): "Send 1 copy, 2 live copies move to
-       $19.99". One element, so the price wraps with its words: the press is a flex box, where a figure on its own would
-       sit apart. */
+    /* THE LIVE COPIES THE PRESS MOVES ARE NAMED ON IT: "Send 1 copy, 2 live copies move to $19.99". One element, so the
+       price wraps with its words: the press is a flex box, where a figure on its own would sit apart. */
     <span>
       {`Send ${pressCarries(skus, copies ?? 0, priceChanges.length + listed.length)}, `}
       <MovesPhrase moves={liveMoves} />

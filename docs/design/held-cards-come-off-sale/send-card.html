@@ -7,7 +7,8 @@
 <script>
   /* The system picks the theme before first paint; the hash's t= overrides it. */
   (function () {
-    var t = new URLSearchParams(location.hash.slice(1)).get('t') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    var asked = new URLSearchParams(location.hash.slice(1)).get('t')
+    var t = ['light', 'dark', 'abyssal-bloom', 'carnival-midway'].find(function (v) { return v === asked }) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     var root = document.documentElement
     if (t === 'abyssal-bloom' || t === 'carnival-midway') { root.dataset.theme = 'dark'; root.dataset.palette = t }
     else { root.dataset.theme = t }
@@ -4530,6 +4531,9 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   function price(body) { return under(body, { on: true, label: 'Send 1 Price Change to TCGplayer' }) }
 
   function params() { return new URLSearchParams(location.hash.slice(1)) }
+  /* Only a value from this page's own lists is used, never the text of the address. */
+  function pick(p, k, known, other) { return known.find(function (v) { return v === p.get(k) }) || other }
+  function stateIds() { return STATES.map(function (s) { return s.id }) }
   function setParam(k, v) { var p = params(); p.set(k, v); location.hash = p.toString() }
   function theme(t) {
     var root = document.documentElement
@@ -4582,37 +4586,38 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   }
 
   function controls(p) {
-    var t = p.get('t') || document.documentElement.dataset.palette || document.documentElement.dataset.theme
+    var t = pick(p, 't', THEMES, document.documentElement.dataset.palette || document.documentElement.dataset.theme)
     function group(label, key, items, current) {
       return '<div><b>' + label + '</b>' + items.map(function (i) {
         return '<button type="button" data-k="' + key + '" data-v="' + i[0] + '" aria-pressed="' + (i[0] === current) + '">' + i[1] + '</button>'
       }).join('') + '</div>'
     }
     document.getElementById('mk-controls').innerHTML =
-      group('State', 's', [['all', 'All']].concat(STATES.map(function (s) { return [s.id, s.tab] })), p.get('s') || 'all') +
+      group('State', 's', [['all', 'All']].concat(STATES.map(function (s) { return [s.id, s.tab] })), pick(p, 's', stateIds(), 'all')) +
       group('Theme', 't', THEMES.map(function (x) { return [x, x] }), t) +
-      group('Width', 'w', [['full', 'This window'], ['820', '820']], p.get('w') || 'full') +
-      group('Labels', 'l', [['1', 'On'], ['0', 'Off']], p.get('l') || '1')
+      group('Width', 'w', [['full', 'This window'], ['820', '820']], pick(p, 'w', ['820'], 'full')) +
+      group('Labels', 'l', [['1', 'On'], ['0', 'Off']], pick(p, 'l', ['0'], '1'))
   }
 
   var main = document.getElementById('mk-main')
   function render() {
     var p = params()
-    if (p.get('t')) theme(p.get('t'))
-    document.body.dataset.labels = p.get('l') || '1'
+    var asked = pick(p, 't', THEMES, null)
+    if (asked) theme(asked)
+    document.body.dataset.labels = pick(p, 'l', ['0'], '1')
     controls(p)
     document.getElementById('mk-check').hidden = true
+    var want = pick(p, 's', stateIds(), 'all')
     if (p.get('w') === '820' && window.innerWidth > 860) {
       var inner = new URLSearchParams(p); inner.delete('w')
       var frame = document.createElement('iframe')
       frame.className = 'mk-frame'
       frame.title = 'The page at 820 wide'
-      frame.height = p.get('s') && p.get('s') !== 'all' ? 1800 : 9000
+      frame.height = want !== 'all' ? 1800 : 9000
       frame.src = '#' + inner.toString()
       main.replaceChildren(frame)
       return
     }
-    var want = p.get('s') || 'all'
     main.innerHTML = STATES.filter(function (s) { return want === 'all' || s.id === want }).map(function (s) {
       return '<section class="mk-state" id="' + s.id + '"><h2>' + s.head + '</h2><p>' + s.why + '</p>' +
         s.cases.map(function (c) {
