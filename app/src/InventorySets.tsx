@@ -320,7 +320,7 @@ export function InventorySets({
               busy={pricesUnread.busy}
               retryLabel="Try Again"
               compact
-              className="bn-notice-tight"
+              tight
             />
           ) : null}
         </div>

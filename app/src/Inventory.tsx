@@ -611,11 +611,15 @@ function InventoryWalk({
   }, [reloads, ordersAsked])
   /* THE RETURN READ of the orders, beside the copies' own (`changedElsewhere.tsx`, D313): without it a copy that an
      order fetched elsewhere wants reads as free. */
-  useChangedElsewhere(async () => {
+  useChangedElsewhere(async (atPress) => {
     const held = claimsDrawn.current
     if (held === null) return null
-    /* A failed orders read says nothing and leaves the marks. A throw here would hide a change the other reads found. */
-    const payload = await getOrders().catch(() => null)
+    /* On the return a failed orders read says nothing and leaves the marks: a throw would hide a change the other reads
+       found. At the press it throws, so the press draws every answer or none. */
+    const payload = await getOrders().catch((err: unknown) => {
+      if (atPress) throw err
+      return null
+    })
     if (payload === null) return null
     const fresh = claimsBySku(payload.orders)
     if (claimsDrawn.current !== held || JSON.stringify([...fresh]) === JSON.stringify([...held])) return null
