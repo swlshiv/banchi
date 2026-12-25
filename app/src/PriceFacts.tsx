@@ -10,12 +10,12 @@
  * slot tall enough for it, offers itself again, and is never said as "not read yet".
  */
 
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import type { ReactNode } from 'react'
 import { FailureNotice, Money } from './kit'
 import { closeSheet } from './kit/sheets'
 import { absoluteDate, clockTime, dayDate, monthDay, relativeDate, utcDay } from './dates'
-import { getPriceFacts } from './server'
+import { getPriceFacts, storeFaultSentence } from './server'
 import { useRead } from './useRead'
 import type { PriceFacts } from './types'
 import './PriceFacts.css'
@@ -118,13 +118,19 @@ export function marketDay(facts: Pick<PriceFacts, 'market_now' | 'market_now_at'
  *  from the first paint (D313). */
 const BLANK: PriceFacts = { sku: '', name: null, at: null, through: null, prices: { market: '', low: null, low_with_shipping: null, direct_low: null }, market_now: null, market_now_at: null, market_now_source: null, shelf: { on_hand: null, can_be_sent: null, listed_now: null, asking: null }, days: [], facts: {} }
 
-export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readonly onSales?: (sold: boolean) => void }) {
+export function PriceFactsBlock({ sku, onSales, onFault }: { readonly sku: string; readonly onSales?: (sold: boolean) => void; readonly onFault?: (sentence: string | null) => void }) {
   const { data: facts, failure, busy, retry } = useRead<PriceFacts>(() => getPriceFacts(sku), sku)
   useEffect(() => {
     if (facts !== null) onSales?.((facts.facts?.sold_30d ?? 0) > 0 || (facts.days ?? []).some((day) => day[1] > 0))
   }, [facts, onSales])
 
   const failed = failure !== null && failure.code !== 'aborted'
+  /* The sentence of a full disk or a damaged store that this block draws, for the notices under it to leave out.
+     A layout effect, so no frame draws it twice. */
+  const fault = failed ? storeFaultSentence(failure) : null
+  useLayoutEffect(() => {
+    onFault?.(fault)
+  }, [fault, onFault])
   const loading = facts === null && !failed
   /* Nothing read to draw: the dashes of the loading frame stay, under a read that failed too. */
   const blank = facts === null

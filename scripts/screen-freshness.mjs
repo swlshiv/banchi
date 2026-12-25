@@ -309,6 +309,7 @@ const RECORDED = {
     'undoSectionMove',                        // D264, the undo of a box map move
     'closeSection',                           // UN-15, S's own undo
     'releaseUnreadableClaim', 'restoreUnreadableClaim', // DEBT59, a stuck live claim's way out and back
+    'releaseUnreadableSubmission', 'restoreUnreadableSubmission', // the same, for a paid read's claim
     'startPricesRefresh',                     // spec 7b: Refresh now; the screen re-reads rows and strips when it ends
     'moveSectionsBatch',                      // D264, the Map's edit-mode Confirm: a whole
                                                // draft — sections and ranges — in one write
@@ -353,8 +354,8 @@ const RECORDED = {
     'isFinalUndoRefusal',
     // A pure classifier in app/src/server.ts: says whether an error means the server gave no answer at all. It makes no request.
     'gotNoAnswer',
-    // Reads the move-undo aim off a refusal already in hand. No request.
-    'moveInTheWay',
+    // Reads the move-undo aim, or the card that left, off a refusal already in hand. No request.
+    'moveInTheWay', 'cardThatLeft',
     // The words a write says when the server gave no answer (`failureGotNoAnswer`, `unconfirmed*`,
     // `noAnswerFailure`, `noAnswerToast`, `failureParts`): pure string and failure builders in app/src/server.ts, no request.
     'failureGotNoAnswer', 'unconfirmedWrite', 'unconfirmedLine', 'unconfirmedCopyWrite',

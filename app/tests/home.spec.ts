@@ -732,11 +732,17 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
           counts: { cards_in: 12, skus: 9, queued_main: 0, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
           scope: { box: 9, whole_box: true, cards: null },
         }),
+        /* A run over no single box, whose cards stand in two boxes now. */
+        runRow({ run: '2026-09-18-two-boxes-01', updated_at: at, created_at: at, box: null, scope: null, boxes: 2 }),
       ],
     }),
   )
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
+  await expect(
+    page.locator('a.home-run[title="2026-09-18-two-boxes-01"] .home-run-box'),
+    'a run over two boxes is titled by how many',
+  ).toHaveText('2 boxes')
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the run row').toBeVisible()
   const text = await row.innerText()

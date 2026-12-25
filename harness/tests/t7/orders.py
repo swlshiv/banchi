@@ -667,6 +667,31 @@ def check_listing_commands(checks: Checks) -> None:
             "and a second reconcile stages nothing twice — there is no pushed count left",
         )
 
+    # --- what Runs is told about a compare ---------------------------------------------------
+    # A compare that found mismatches exits non-zero, as a refused one does. The route says which it was.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards)
+
+        def compared(staged: dict) -> tuple:
+            path = write_staged(run_dir.path("uploaded.csv"), staged)
+            upload = {"name": "staged.csv", "content": path.read_text("utf-8")}
+            answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "reconcile", {"staged_export": upload})
+            return answer["ok"], answer.get("differences")
+
+        checks.equal(
+            compared({DUNSPARCE_SKU: 3}), (False, False),
+            "a compare of a run that has sent nothing is refused, and is not said to have found differences",
+        )
+        command(checks, "emit", str(run_dir.directory))
+        checks.equal(
+            compared({DUNSPARCE_SKU: 3}), (False, True),
+            "a compare where a sent row did not land says it ran and found differences",
+        )
+        checks.equal(
+            compared({DUNSPARCE_SKU: 3, ARTICUNO_SKU: 1}), (True, False),
+            "a clean compare says no differences",
+        )
+
     # --- reconcile reads `Add to Quantity`, never `Total Quantity` -------------------------
     with isolated_home():
         run_dir, _ = seam_run(checks, cards)
@@ -4909,6 +4934,22 @@ def check_order_walk_plan_route(checks: Checks) -> None:
             lambda: capture_server.do_order_walk_plan({"keys": ["tcgplayer:w-1"]}),
             "POST /orders/walk-plan answers a plan over that order",
         )
+        # THE TAKE SAYS THE PRINTING ITS SKU NAMES, which the walk's head draws: none for a plain condition.
+        for condition, printing in (("Near Mint Foil", "Foil"), ("Near Mint", None)):
+            with Store().write() as snapshot:
+                for key in ("3/4", "3/5", "7/2"):
+                    snapshot.inventory.cards[key].condition = condition
+            said = answers(
+                checks,
+                lambda: capture_server.do_order_walk_plan({"keys": ["tcgplayer:w-1"]}),
+                f"the walk plan answers over copies that are {condition}",
+            )
+            if said is not None:
+                checks.equal(
+                    [(take["condition"], take.get("printing")) for stop in said["stops"] for take in stop["takes"]],
+                    [(condition, printing)],
+                    f"a take whose SKU is {condition} sends printing {printing!r}",
+                )
         if plan is not None:
             stops = [stop for stop in plan["stops"] if not stop["pooled"]]
             checks.equal(len(stops), 1, "one drawer to open — box 7's copy never earns a stop")

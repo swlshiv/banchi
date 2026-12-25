@@ -54,11 +54,14 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   new copies is judged the same way, and a card left out keeps its new copies back. Once the send is published,
   the price that went is saved as the card's price (D273).
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`
-  keeps `{sku: {price, on}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
-  corpus revision. `price` is the suggested price the press was made against, and an untick is kept too. A kept tick
-  holds while the row's suggested price is within `sendguard.drift_allowed` of that price (the same tolerance a send
-  applies to a drawn price), and `GET /pipeline/pricing` says so per row as `ticked`; past it the row reads as
-  not yet ticked, in its group's own start. On the screen, an untick pressed in this visit stands until the next
+  keeps `{sku: {price, on, group, asking}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
+  corpus revision. `price` is the suggested price the press was made against, `asking` is the price TCGplayer showed
+  then, and an untick is kept too. A kept tick holds while the row's suggested price and, for a tick, its asking price
+  are each within `sendguard.drift_allowed` of those (the same tolerance a send applies to a drawn price), and
+  `GET /pipeline/pricing` says so per row as `ticked`; past it the row reads as not yet ticked, in its group's own
+  start. So a price the owner set by hand on TCGplayer is not overwritten on an old tick. An untick keeps holding when
+  the asking price moves, and a tick kept with no asking price holds nothing. A send carries the revision of the typed
+  prices the screen read, and refuses `corpus_moved` when they were saved since. On the screen, an untick pressed in this visit stands until the next
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
@@ -71,7 +74,7 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   lapses by price drift and never by a clock. A new copy of a listed card that shows the suggestion takes
   the same kept tick. A price saved on such a copy can keep it from the suggestion. Where a tick is kept, a clear or an
   erase of that price gives the suggestion back in the same visit, in the group the row is in. Not covered: the tick on a new copy under Needs you with no suggestion to hold it against,
-  which is still held for the visit.
+  which is held for the visit, and only while the figure on its row is the one it was pressed against.
 - A suggestion may raise a price, up to the cap. The owner reopened D107 (a typed price goes
   either direction, and only the rule never proposes a raise) for it: section 5, step 4.
   D100 (never delete to lower a price) stands.

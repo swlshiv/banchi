@@ -360,7 +360,8 @@ export function HistoryFloat({
   return createPortal(
     <section
       ref={cardRef}
-      className="hfloat"
+      /* The narrow card is a narrow column: a failed read's sentence takes its whole width, over the press. */
+      className={wide ? 'hfloat' : 'hfloat bn-narrow-column'}
       role="group"
       aria-label={`Price history for ${payload?.name ?? 'this card'}`}
       tabIndex={-1}

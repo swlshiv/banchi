@@ -21,16 +21,18 @@ export function readingAgo(at: string | null | undefined): string | null {
   return toDate(at) === null ? null : relativeDate(at)
 }
 
-/** `Recent`, or `Recent, 5 hours`: a reading's age said as a bound, never a date. Null where unread. */
+/** `Recent`, or `Recent, 5 hours`: a reading's age said as a bound, never a date. From `STALE_READING_DAYS` on it is not
+ *  recent, so the age stands alone (`115 days`). Null where unread. */
 export function readingBound(at: string | null | undefined): string | null {
   const when = toDate(at)
   if (when === null) return null
   const elapsed = Math.max(0, Date.now() - when.getTime())
-  const unit = (n: number, one: string): string => `Recent, ${n} ${one}${n === 1 ? '' : 's'}`
+  const age = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
   if (elapsed < 2 * 60_000) return 'Recent'
-  if (elapsed < 3_600_000) return unit(Math.floor(elapsed / 60_000), 'minute')
+  if (elapsed < 3_600_000) return `Recent, ${age(Math.floor(elapsed / 60_000), 'minute')}`
   const days = ageDays(when, new Date())
-  return days === 0 ? unit(Math.floor(elapsed / 3_600_000), 'hour') : unit(days, 'day')
+  if (days >= STALE_READING_DAYS) return age(days, 'day')
+  return `Recent, ${days === 0 ? age(Math.floor(elapsed / 3_600_000), 'hour') : age(days, 'day')}`
 }
 
 /** The days of a reading's age, as its age phrase counts them, or null when it has no usable stamp. */
@@ -39,9 +41,9 @@ export function readingDays(at: string | null | undefined): number | null {
   return when === null ? null : ageDays(when, new Date())
 }
 
-/** A reading this many days old draws its dot amber. PROVISIONAL (card-detail spec, item 4): the
- *  owner may drop the amber state, and deleting this constant, `staleReading` below and their one
- *  call site in `CardHero.tsx` is the whole removal. */
+/** A reading this many days old is not recent: `readingBound` above says its age alone, and `CardHero.tsx` draws its dot
+ *  amber. The amber state is PROVISIONAL (card-detail spec, item 4): the owner may drop it, and deleting `staleReading`
+ *  below with its one call site is the whole removal. */
 export const STALE_READING_DAYS = 3
 export function staleReading(at: string | null | undefined): boolean {
   const days = readingDays(at)
@@ -73,6 +75,14 @@ export const RETIRED = 'retired'
 /** The ordinary state, and so the one a screen does not draw as a pill (UX-221): nearly every
  *  copy is identified, so the word tells the hand nothing. */
 export const IDENTIFIED = 'identified'
+
+/* The three states `store/master.py:TERMINAL_STATES` names: gone from the box, permanently. `moved` is one of them
+   and is not a retire reason, because the card is fully sellable at a new key. A record may carry no state, and an
+   unknown state is not a departure. A pooled card has no place, so its state is all that says it left. */
+const GONE: ReadonlySet<string> = new Set([SOLD, RETIRED, 'moved'])
+export function isGone(state: string | null): boolean {
+  return state !== null && GONE.has(state)
+}
 
 /** The tone of a state pill. Shared with `BoxBrowse` so the two draw one register. */
 export function stateTone(state: string): 'default' | 'ok' | 'warn' | 'accent' {

@@ -56,6 +56,7 @@ import {
   confirmIdentity,
   correctAnswer,
   describeFailure,
+  type Failure,
   getHeldPrice,
   getPricing,
   previewUrl,
@@ -138,6 +139,14 @@ export function claimList(claim: string | string[] | null): string[] {
   )
 }
 
+/** The head's finish pill. A card with a SKU is the printing its SKU names, and a plain SKU draws
+ *  no pill. A card with no SKU draws the claim made at the shutter. Details' Claims row always says
+ *  the claim. `printing` is for a screen whose card route sends no listing facts (the `#/orders` walk). */
+function finishWords(card: InventoryCard, printing: string | null | undefined = card.listing?.printing): string[] {
+  if (card.sku) return printing ? [printing] : []
+  return claimList(card.metadata_finish).map((member) => titleCase(member, true))
+}
+
 /* ------------------------------------------------------------------------------ the market */
 
 export type MarketRead =
@@ -176,11 +185,11 @@ type Detail = { label: string; value: string; kind?: 'mono' | 'money'; node?: Re
 function marketFact(card: InventoryCard, read: MarketRead | undefined): Detail {
   const value = marketText(card, read)
   if (!value.startsWith('$') || read === undefined || read.kind !== 'table') {
-    return { label: 'At capture', value, kind: isCode(value) ? 'mono' : undefined }
+    return { label: 'At last match', value, kind: isCode(value) ? 'mono' : undefined }
   }
   const price = read.rows[`${card.box}/${card.index}`]
   return {
-    label: 'At capture',
+    label: 'At last match',
     value,
     kind: 'money',
     node: (
@@ -365,7 +374,7 @@ export type HeroFigures = {
  *  `card.sku` out of the pricing payload's `held_market_readings`, else the snapshot the card's own
  *  run was priced with (`marketTable`). The latest reading comes first because copies of one SKU
  *  from different runs hold different snapshots, and the band must draw one figure per SKU. Details'
- *  At capture row is the run's snapshot and its age, not this. One home, called by `CardPane`, so
+ *  At last match row is the run's snapshot and its age, not this. One home, called by `CardPane`, so
  *  `#/inventory` and the `#/orders` walk draw the same figure from the same read. Null while it
  *  loads, on a failed read, and where neither a reading nor a run row exists for this card: the
  *  band draws a quiet dash and never a made-up figure. */
@@ -593,7 +602,10 @@ export function CardHeroHead({
   figuresNote = null,
   market = null,
   standDown,
+  printing,
 }: {
+  /** The SKU's printing, where the card's own route sends none (`finishWords`). */
+  readonly printing?: string | null
   /** What a Bring Back press learned (`useStandDown`). It takes the "Closed on Review" pill down before the next read. */
   readonly standDown?: StandDown
   readonly card: InventoryCard
@@ -647,9 +659,9 @@ export function CardHeroHead({
               ))}
           </span>
           {preChips}
-          {claimList(card.metadata_finish).map((finish) => (
-            <Pill key={`f-${finish}`} icon="sparkles" outline title={titleCase(finish, true)}>
-              {titleCase(finish, true)}
+          {finishWords(card, printing).map((finish) => (
+            <Pill key={`f-${finish}`} icon="sparkles" outline title={finish}>
+              {finish}
             </Pill>
           ))}
           {/* THE CATALOG'S RARITY, NEVER THE SHUTTER CLAIM (D023).
@@ -741,9 +753,11 @@ export type CardPaneProps = {
   readonly detail?: ReactNode
   /** Inventory only: the same value `CardDetailsSection` takes. */
   readonly standDown?: StandDown
+  /** The `#/orders` walk's own: the SKU's printing, off the walk plan's take. */
+  readonly printing?: string | null
 }
 
-export function CardPane({ row, boxRows, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown }: CardPaneProps) {
+export function CardPane({ row, boxRows, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, printing }: CardPaneProps) {
   const market = useMarketPrice(row.card, boxRows)
   return (
     <section
@@ -752,7 +766,7 @@ export function CardPane({ row, boxRows, game, dimmed = false, preChips, postChi
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} standDown={standDown} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} standDown={standDown} printing={printing} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph
@@ -786,22 +800,74 @@ export function isMovedCid(cid: string | null | undefined): boolean {
   return typeof cid === 'string' && cid.startsWith('moved:')
 }
 
+/** The name of the card a tombstone was left for: `moved:<name>`, with `@<its own key>` on a later one. */
+export function movedName(cid: string): string {
+  return cid.replace(/^moved:/, '').replace(/@\d+\/\d+$/, '')
+}
+
+/** Where a moved record's card is now, as `Inventory.tsx` reads it off the move links. `of` is the record's store key.
+ *  `held`, `sold` and `retired` say how the card stands, at `key`. `deleted`: the store says it was deleted. `lost`: the
+ *  links do not lead to it, so the way on is a `search` for its name, absent where it has none. */
+export type MovedWhere = { readonly of: string } & (
+  | { readonly at: 'reading' }
+  | { readonly at: 'unread'; readonly retry: () => void }
+  | { readonly at: 'held' | 'sold' | 'retired'; readonly key: string; readonly card: InventoryCard; readonly show: () => void }
+  | { readonly at: 'deleted' }
+  | { readonly at: 'lost'; readonly search?: () => void }
+)
+
+/** What a screen says of a move whose links lead to no card: nothing is claimed about where the card is. */
+export const CANNOT_FOLLOW = "Banchi cannot follow this card's moves from here."
+
 /** THE ONE SENTENCE FOR A CARD WHOSE NAME IS NO PHOTOGRAPH'S (`photoUrl` gives it no address).
  *  A moved card lives on elsewhere with its photograph, so it says where it went, by box name
  *  (D259) and never the digits, and never "never photographed". Every view that draws a photo
  *  calls this, so no view words the case itself. `movedTo` is the `"box/index"` the card stands at
  *  now, null where the server cleared the move link because the moved card was deleted, and
- *  undefined where the caller does not know the place. */
+ *  undefined where the caller does not know the place. `where` is a moved record's own trail, from
+ *  a screen that read it: it outranks `movedTo`. */
 export function noPhotoSentence(
   cid: string | null | undefined,
   movedTo: string | null | undefined,
   boxes: readonly BoxRecord[] = [],
+  where?: MovedWhere,
 ): string {
-  if (!isMovedCid(cid)) return 'This card was never photographed.'
-  if (movedTo === null) return 'This card moved, and was deleted afterwards.'
-  const boxN = Number(movedTo?.split('/')[0])
+  if (where === undefined && !isMovedCid(cid)) return 'This card was never photographed.'
+  if (where?.at === 'reading') return 'This card moved.'
+  if (where?.at === 'unread') return 'This card moved. Where it is now could not be read.'
+  if (where?.at === 'deleted' || (where === undefined && movedTo === null)) return 'This card moved, and was deleted afterwards.'
+  if (where?.at === 'lost') return CANNOT_FOLLOW
+  const boxN = Number((where === undefined ? movedTo : where.key)?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
-  return `This card moved to ${typeof name === 'string' && name.trim() !== '' ? name : 'another box'}.`
+  const to = typeof name === 'string' && name.trim() !== '' ? name : 'another box'
+  if (where?.at === 'sold' || where?.at === 'retired') return `This card moved to ${to}. It was ${where.at} there.`
+  /* The photo is named only where the card at the destination is known to have one. */
+  return `This card${where !== undefined && where.card.photo !== null ? ' and its photo' : ''} moved to ${to}.`
+}
+
+/** The press under a moved record's sentence: the way to the card, the read again, or the search for its name. None
+ *  where the card was deleted. */
+function MovedPress({ where }: { readonly where: MovedWhere }) {
+  if (where.at === 'deleted') return null
+  if (where.at === 'lost') {
+    return where.search === undefined ? null : (
+      <Button size="sm" icon="search" onClick={where.search}>
+        Search by Name
+      </Button>
+    )
+  }
+  if (where.at === 'unread') {
+    return (
+      <Button size="sm" icon="refresh" onClick={where.retry}>
+        Try Again
+      </Button>
+    )
+  }
+  return (
+    <Button size="sm" icon="arrowUpRight" busy={where.at === 'reading'} disabled={where.at === 'reading'} onClick={where.at === 'reading' ? undefined : where.show}>
+      Show Card
+    </Button>
+  )
 }
 
 /** What every screen says when the file is gone. */
@@ -818,17 +884,19 @@ export function AbsentPhotoNote({
   icon = 'image',
   reshoot,
   at = null,
+  className,
 }: {
   sentence: string
   icon?: 'image' | 'alert' | 'check' | 'arrowRight'
   reshoot?: ReactNode
   at?: { box: number; cid?: string | null } | null
+  className?: string
 }) {
   const cid = at?.cid
   const card = typeof cid === 'string' && cid !== '' && !isMovedCid(cid) ? `&card=${encodeURIComponent(cid)}` : ''
   const href = at === null || at.box < 1 ? null : `#/inventory?box=${at.box}${card}`
   return (
-    <div className="absent-photo">
+    <div className={className === undefined ? 'absent-photo' : `absent-photo ${className}`}>
       <Icon name={icon} size={28} />
       <p>{sentence}</p>
       {reshoot ??
@@ -857,6 +925,8 @@ export type PhotoPanelProps = {
   /** A record whose box was deleted: the sentence for a photograph that went with it, drawn with
    *  no re-shoot link, since there is no box to shoot into. */
   gone?: string
+  /** A moved record's trail to its card. Without one, the pane says where `moved_to` points and offers no press. */
+  moved?: MovedWhere
 }
 
 /** A sold card's photograph, reclaimed on purpose (D89). With a stock image (D301) it draws that
@@ -893,7 +963,7 @@ function ReclaimedPhoto({ row, stockImage }: { row: Row; stockImage: string | nu
  *  (D89), or claimed and not on disk — each a card-shaped placeholder. `reshoot` is optional
  *  by the caller's own choice: `#/orders` passes `null`, since re-shooting a card mid-walk is
  *  an Inventory-only correction. */
-export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = null, onZoom, reshoot, boxes = [], gone }: PhotoPanelProps) {
+export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = null, onZoom, reshoot, boxes = [], gone, moved }: PhotoPanelProps) {
   /* D218: `label` is the server's `Position.label`, and this panel only ever speaks it —
      the paragraph below and the photo's own `alt` are plain text and an accessible name,
      where there is no CSS to draw the ` · ' with, so `sayPlace` reads it as a sentence
@@ -915,14 +985,19 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
   /* A moved card's old place: its photograph left with the card and the server takes no new one
      here, so the panel says where the card went and offers no re-shoot. Ahead of the empty-`photo`
      test, which such a record also meets. */
-  if (isMovedCid(row.card.cid)) {
+  if (row.card.state === 'moved' || isMovedCid(row.card.cid)) {
     /* The end of the move links where the server sends it, never the first hop. Links that lead
        to no card name no box. */
     const { moved_to: next, stands_at: end } = row.card
-    const at = next === null || end === undefined ? next : (end ?? undefined)
+    const trail = moved ?? (next !== null && end === null ? { of: row.key, at: 'lost' as const } : undefined)
     return (
       <div className="bn-photo browse-absent">
-        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, at, boxes)} icon="arrowRight" />
+        <AbsentPhotoNote
+          className="is-moved"
+          sentence={noPhotoSentence(row.card.cid, next === null ? null : (end ?? next), boxes, trail)}
+          icon={trail?.at === 'unread' || trail?.at === 'lost' ? 'alert' : 'arrowRight'}
+          reshoot={trail === undefined ? null : <MovedPress where={trail} />}
+        />
       </div>
     )
   }
@@ -1178,7 +1253,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useState<Failure | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [written, setWritten] = useState<Written | null>(null)
@@ -1217,7 +1292,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
         if (inflight.current === mine) setLookup(found)
       })
       .catch((err: unknown) => {
-        if (inflight.current === mine) setFailed(describeFailure(err).message)
+        if (inflight.current === mine) setFailed(describeFailure(err))
       })
   }
 
@@ -1354,7 +1429,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
             // `Written.via`'s own comment above for why drawing this note for a confirm too
             // would grow this reserved slot for no card panel ever needs.
             <p className="card-correction-note">
-              Now {name ?? 'unnamed'}, SKU {sku}. The rest of this panel updates on the next reload.
+              Now {name ?? 'unnamed'}, SKU {sku}.
             </p>
           ) : null}
           {!open ? (
@@ -1377,7 +1452,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
                 </Button>
               )}
               <Button variant="quiet" size="sm" icon="search" onClick={openPanel}>
-                Correct
+                Wrong card?
               </Button>
             </div>
           ) : (

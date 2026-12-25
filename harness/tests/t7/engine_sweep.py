@@ -718,15 +718,16 @@ def _bad_claim(key: str) -> None:
         snap.inventory.cards[key].metadata_finish = "no-such-finish"
 
 
-def _worker_until_done(cards: dict, *, runs: int = 6) -> list:
+def _worker_until_done(cards: dict, *, runs: int = 6, read=None) -> list:
     """The worker as the watcher restarts it: again after each non-zero exit, at most `runs` times.
-    `cards` maps a key to the answer the fake reader accepts for it. Returns the exit codes."""
+    `cards` maps a key to the answer the fake reader accepts for it; `read` stands in for that reader.
+    Returns the exit codes."""
     from cli import cmd_match
     from harness.tests.t7 import free_adopt as fa  # lazy: it imports this module
 
     codes: list = []
     _switch(True)
-    with fa._fake_matcher(fa._results(None, cards)), quiet():
+    with fa._fake_matcher(read or fa._results(None, cards)), quiet():
         while len(codes) < runs and (not codes or codes[-1] != 0):
             codes.append(cmd_match.sweep_worker(lambda _line: None))
     return codes
@@ -944,6 +945,39 @@ def check_sweep_band_counts(checks: Checks) -> None:
             status, body, _ = request(port, "GET", "/pipeline/match/sweep?keys=")
             answer = json.loads(body) if status == 200 else {}
             checks.equal((answer.get("paid"), answer.get("unread")), (0, 0), "an empty keys list counts zero")
+
+            # HELD CARDS: a paid run that is out holds one of two waiting cards. The answer names it beside
+            # `paid_keys` and drops it from neither `paid` nor `paid_keys`, so the card stays in one group.
+            from harness.tests.t7.cli_identify import _claim, _hold_as, _release_claims
+            from harness.tests.t7.send_markdown import _dead_pid
+
+            sweep.remember_tried({fresh: capture_id[fresh] or ""})
+            _claim(tried_one, outside)
+            named = "/pipeline/match/sweep?keys=" + ",".join([tried_one, fresh])
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(answer.get("held_keys"), [tried_one], "HELD: held_keys names the waiting card a run holds, and no card outside the keys")
+            checks.equal(
+                (answer.get("paid"), sorted(answer.get("paid_keys") or [])),
+                (2, sorted([tried_one, fresh])),
+                "HELD: paid and paid_keys keep the held card",
+            )
+            checks.equal(answer.get("stuck_keys"), [], "STUCK: a claim whose holder is alive locks no card for a release")
+            # One holder is gone and one is alive: only the first one's card waits for a release.
+            _hold_as(_dead_pid())
+            _claim(fresh)
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(
+                (sorted(answer.get("held_keys") or []), answer.get("stuck_keys")),
+                (sorted([tried_one, fresh]), [tried_one]),
+                "STUCK: stuck_keys names only the cards whose claim holder is gone",
+            )
+            _release_claims()
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(answer.get("held_keys"), [], "HELD: a released claim holds nothing")
+            checks.equal(answer.get("stuck_keys"), [], "STUCK: a released claim locks nothing")
         finally:
             httpd.shutdown()
             httpd.server_close()
@@ -1089,6 +1123,24 @@ def check_claims_correction_requeues(checks: Checks) -> None:
         checks.ok(f in sweep.aside(), "9. a corrected card with no product stays set aside")
         box5({"set_hint": "sv9"})
         checks.equal((a in sweep.aside(), b in sweep.aside()), (False, True), "10. box claims route: the same, per card")
+
+        g, h = _capture(box=7, game="pokemon", set_hint="sv9"), _capture(box=7, game="pokemon", set_hint="sv9")
+        with Store().write() as snap:  # a product only a join gave: a corrected claim drops it
+            for key, sku in ((g, "7000003"), (h, "7000004")):
+                card = snap.inventory.cards[key]
+                card.state, card.sku, card.bound_by = master.IDENTIFIED, sku, "join"
+        mark_aside(g, h)
+        at = int(g.split("/")[1])
+        capture_server.do_put_card(7, at, {"set_hint": "sv8", "cid": cid_at(7, at)})
+        checks.equal((Store().read().inventory.cards[g].sku, g in sweep.aside()), (None, True),
+                     "11. card route: the correction drops the join's product, and the card stays set aside")
+        said_again = "reads these cards again" in (capture_server._requeue_free_read.__doc__ or "")
+        checks.ok(g in _queue() or not said_again,
+                  "12. a card whose product was just dropped is read again, or nothing says the free reader reads it again",
+                  f"queued: {g in _queue()}")
+        capture_server.do_put_box_claims(7, {"set_hint": "sv7"})
+        checks.equal((Store().read().inventory.cards[h].sku, h in sweep.aside()), (None, True),
+                     "13. box claims route: the same")
 
 
 # ------------------------------------------------------------- the band's sheets (identify-engine-pick.md, 10.5)
