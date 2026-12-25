@@ -5158,6 +5158,35 @@ def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
         checks.equal(work["roster"][0]["owed"], [], "sent before the rule changed to TCG Low: nothing is owed")
 
 
+def check_one_run_refusal_says_its_own_cause(checks: Checks) -> None:
+    """A send over one batch that cannot build its file says its own cause on the screen. A report with unmatched
+    cards says they are not in Review, and any other failure says the file could not be built. Only an undecided price
+    says a price decision is owed. Each failure is injected, because the resolve step puts a real card in Review."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A ONE-BATCH REFUSAL — the screen says the cause it has")
+    owed = "still needs a price decision"
+    for label, injected, words in (
+        ("an unmatched report", mock.patch.object(join.JoinReport, "ok", new_callable=mock.PropertyMock, return_value=False),
+         "match nothing and are not in Review yet"),
+        ("a file that cannot be built",
+         mock.patch.object(cmd_emit, "_write_merged", side_effect=tcgcsv.ReadOnlyColumn("the column is read-only")),
+         "Banchi could not build the file for TCGplayer"),
+        ("an undecided price", mock.patch.object(cmd_emit, "_write_merged", side_effect=join.Undecided("no price")), owed),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+            with injected, quiet() as said:
+                code = entry.main(["emit", str(run_dir.directory)])
+            console = said.getvalue()
+            checks.equal(code, 1, f"{label}: precondition: the send is refused")
+            sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
+            checks.ok(words in sentence, f"{label}: the screen says {words!r}", sentence)
+            if words != owed:
+                checks.ok(owed not in sentence, f"{label}: and asks for no price decision", sentence)
+
+
 def check_batch_floor_refusal_says_why(checks: Checks) -> None:
     """A send over two batches priced at different floors is refused. The screen's sentence names the
     floor and the batch that differs, never only the console's last line. It says to send a batch on
@@ -6737,6 +6766,7 @@ CHECKS = (
     check_rule_saved_after_join_is_the_worklist_price,
     check_rule_cannot_price_one_card_and_the_rest_go,
     check_batch_floor_refusal_says_why,
+    check_one_run_refusal_says_its_own_cause,
     check_emit_identity_stamp,
     check_pricing_authority,
     check_prices_adopt,
