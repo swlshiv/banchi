@@ -1053,6 +1053,19 @@ test('an unconfirmed send beside a counted cost says at 820 that more may be bil
   await expectSaysBilledOnce(page, 'More may be billed')
 })
 
+/* While answers are collected the body's sentence says it where the head's pill is hidden. No grey line says it too. */
+test('a send with no reply, while answers are collected, is called billed by its sentence alone', async ({ page }) => {
+  const fields = { phase: 'identifying', collected: false, live: true, pid: 999, batch_ids: ['msgbatch_a'], collecting_since: '2000-01-01T00:00:00+00:00', unconfirmed: 3, usage: {} }
+  await open(page, { runs: [runRow(fields)], detail: fields })
+  await openRun(page)
+  const step = await identifyStep(page)
+  await expect(step.locator('.run-step-money'), 'at 1440 the head’s pill does not say it').toHaveText('May be billed')
+  await expect(step, 'at 1440 the sentence says it a second time').toContainText('The send for 3 cards got no reply.', { useInnerText: true })
+  await setViewport(page, { width: 820, height: 1180 })
+  await expect.soft(step, 'at 820 the sentence does not say it as one run of text').toContainText('The send for 3 cards got no reply and may be billed.', { useInnerText: true })
+  await expect.soft(step.getByText('May be billed', { exact: true }).filter({ visible: true }), 'at 820 a second line says it').toHaveCount(0)
+})
+
 for (const at of [
   { when: 'before the join', fields: { phase: 'join', joined: false } },
   { when: 'after the join', fields: { phase: 'emit', joined: true } },
@@ -1248,22 +1261,24 @@ test('a long line over the run’s title leaves the stage pill beside it at 820'
   expect(pill.y, 'the stage pill dropped under the title').toBeLessThan(title.y + title.height)
 })
 
-/* A refused answer in Review sends the person to "the run with the date in the card's run name". That date is
- * the folder's, which on a run made late in the evening can differ from the local day of `created_at`. */
-/* The age is counted from the day the row says, also where the name holds another day than the stamp's local
- * one. Each `said` is the whole line, at 18:00 on Aug 26 in the suite's zone. */
+/* A run's day is the US Central day of its own stamp, the day a refused answer in Review names. Its name may hold
+ * another one (a UTC day), which does not stand over the stamp. The age is counted from the day said.
+ * Each `said` is the whole line in the suite's zone, at 18:00 on Aug 26 unless `now` says otherwise. */
 for (const at of [
   { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago' },
-  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 24, 2 days ago' },
-  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 27' },
-  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 20, 6 days ago' },
-  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 19, 2026' },
+  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago' },
+  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago' },
+  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026' },
+  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago' },
+  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', now: '2026-12-26T12:00:00-06:00' },
 ]) {
-  test(`a row of Past Runs says the day in the run’s name, beside its age, the name ${at.when}`, async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+  test(`a row and a head of Past Runs say the run’s Central day, the name ${at.when}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(at.now ?? '2026-08-26T18:00:00-05:00'))
     const late = { run: `${at.day}-box9-01`, created_at: at.stamp }
     await open(page, { runs: [runRow(late)], detail: late })
     await expect(page.locator('.run-row-when'), 'the day and the age in the row do not agree').toHaveText(at.said)
+    await openRun(page)
+    await expect(page.locator('.runs-detail-title'), 'the head says another day than the row').toContainText(at.said)
   })
 }
 
@@ -2577,7 +2592,7 @@ for (const state of [
   {
     name: 'long',
     over: { phase: 'identifying', live: true, pid: 999, collecting_since: '2000-01-01T00:00:00+00:00', billed_waiting: 1 },
-    says: /Still waiting after .* you can close this tab\. The send for 1 card got no reply\.$/,
+    says: /Still waiting after .* you can close this tab\. The send for 1 card got no reply and may be billed\.$/,
     collect: 'busy',
   },
   {
@@ -4213,6 +4228,8 @@ for (const width of [1440, 820]) {
 }
 
 test('a live send says what it is holding, and is NOT offered a release', async ({ page }) => {
+  /* The day after the claim's own, which started at 4:00 AM Central. */
+  await page.clock.setFixedTime(new Date('2026-09-13T12:00:00-05:00'))
   await open(page, { claims: [claimRow()] })
   const panel = page.locator('.claims')
   await expect(panel).toBeVisible()
@@ -4221,6 +4238,7 @@ test('a live send says what it is holding, and is NOT offered a release', async 
   await expect(panel).toContainText(/14 cards locked by 1 send/i)
   await expect(panel).toContainText('Cards locked by a running send')
   await expect(panel).toContainText('2026-09-12-box3-01')
+  await expect.soft(panel, 'a send of an earlier day reads as today’s').toContainText(/started at 4:00\s+AM yesterday/i)
   /* The row's own pill: the heading says "a running send" too. */
   await expect(panel.getByText('Running', { exact: true })).toBeVisible()
   /* THE SAFETY PROPERTY, AND THE REASON THIS CASE EXISTS. Releasing a claim whose run is
