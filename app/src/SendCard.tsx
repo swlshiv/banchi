@@ -80,6 +80,9 @@ const STANDS_MS = 24 * 60 * 60 * 1000
  *  same answer, so the card offers no retry for it. */
 const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'unreachable'])
 
+/** The refusals a new read of the list answers: each asks for that read, or speaks of an unsaved price that the read drops. */
+const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
+
 /** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
  *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
 export function UnreadSlot({ children }: { readonly children?: ReactNode }) {
@@ -210,7 +213,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
     case 'readings_stale':
       return 'The market prices behind some suggestions are from an earlier day, so nothing was sent.'
     case 'corpus_moved':
-      return `The prices changed after this screen read them, so nothing was ${press?.download ? 'written' : 'sent'}.`
+      return `The file with your typed prices changed since this screen read it, so nothing was ${press?.download ? 'written' : 'sent'}.`
     case 'suggestion_changed':
       return 'A suggested price changed since you loaded this list, so nothing was sent. Reload the list.'
     case 'suggestion_past_cap':
@@ -1645,6 +1648,7 @@ export function SendCard({
   owed,
   revision,
   held,
+  read,
   onSent,
   onReread,
   onPress,
@@ -1685,9 +1689,12 @@ export function SendCard({
   readonly owed: OwedTakeOffs
   /** The digest of the typed prices the screen holds. Every press carries it, so none sends a price the screen never showed. */
   readonly revision: () => string
-  /** The worklist is being read again, so its rows are not yet the ones a press would name: every press that sends
-   *  or writes them is off. A press that names no row of the list stays on. */
+  /** The worklist is being read again, so its rows are not yet the ones a press would name: Send, the file press,
+   *  Try Again and a send of refused or left-out prices are off. The owed take-offs, Take Back, Fetch Orders and
+   *  Release name no row of the list and stay on. */
   readonly held: boolean
+  /** Which read of the list is on screen. It moves when a new one lands, whichever press asked for it. */
+  readonly read: number
   /** A send or a download of what was typed landed: what was typed is spent, and the worklist should read again. */
   readonly onSent: () => void
   /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
@@ -1720,6 +1727,11 @@ export function SendCard({
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'sending' | 'downloading'>('idle')
   const [intent, setIntent] = useState<'send' | 'download'>('send')
   const [failure, setFailure] = useState<(Failure & { readonly noAnswer?: boolean; readonly press?: Carried }) | null>(null)
+  const [seenRead, setSeenRead] = useState(read)
+  if (seenRead !== read) {
+    setSeenRead(read)
+    if (failure !== null && ANSWERED_BY_A_READ.has(failure.code)) setFailure(null)
+  }
   /* The copies held cards still have for sale, which this press takes off. */
   const heldCopies = owed.held.reduce((sum, card) => sum + card.copies, 0)
   /* An expired TCGplayer sign-in stops a send or a Refresh, and one press answers it beside Try again (`SignIn.tsx`).
@@ -2220,7 +2232,7 @@ export function SendCard({
         <Refusal
           compact
           className="send-failure"
-          title={refusalTitle(failure.code, failure.data, failure.noAnswer, intent === 'download')}
+          title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)}
           code={failure.code}
           detail={failure.message}
           action={
@@ -2235,7 +2247,10 @@ export function SendCard({
               Read Prices Again
             </Button>
           }
-        />
+        >
+          {/* SAID BEFORE HE TYPES: every save after this refusal is refused too, and the read drops what it did not save. */}
+          Reading the prices again drops any price that is not saved.
+        </Refusal>
       ) : expired !== null ? (
         <SignInNotice
           signIn={signIn}

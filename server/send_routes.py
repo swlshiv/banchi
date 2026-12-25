@@ -1600,8 +1600,7 @@ def _prices_moved(step: str) -> PipelineRefusal:
     return PipelineRefusal(
         HTTPStatus.CONFLICT,
         "corpus_moved",
-        f"Prices were saved on another screen, or changed on disk, after this screen read them. Nothing was {step}. "
-        "Read the prices again, then press again.",
+        f"{pipeline_routes._MOVED_SINCE_READ} Nothing was {step}. Read the prices again, then press again.",
     )
 
 

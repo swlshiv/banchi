@@ -3969,6 +3969,7 @@ export function Pricing() {
             owed={owedTakeOffs}
             revision={readRevision}
             held={loading}
+            read={landed}
             onSent={afterSend}
             onReread={reload}
             onPress={notePress}

@@ -7034,10 +7034,10 @@ def _refuse_bad_holds(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
             ) from None
 
 
-#: Why a write offered against an older revision of the price file is refused: the save, the clear and the restore say it.
+#: Why a press offered against an older revision of the price file is refused: the save, the clear, the restore and the send say it.
 _MOVED_SINCE_READ = (
-    "The pricing file changed since this screen read it — another tab, an edit on disk, or an earlier save that got no "
-    "answer."
+    "The pricing file changed since this screen read it — another tab, an edit on disk, a price refresh, or an earlier "
+    "save that got no answer."
 )
 
 
