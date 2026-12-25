@@ -1948,12 +1948,13 @@ def _why_no_tick(sku: str, ticks: Dict[str, dict]) -> str:
 
 def _saved_prices_with_no_box(
     payload: dict, skus: Sequence[str], book: Any, prices: Dict[str, Optional[str]], live: Dict[str, int]
-) -> Dict[str, str]:
-    """SKU -> saved price, for each card of `skus` whose row has no box to tick: the press adds copies of it, its
-    saved price is not the one TCGplayer shows now, and copies of it are live. `app/src/Pricing.tsx` `offerable` draws
-    that box only while the two prices are equal. A price change that adds no copy keeps its box and never sends a
-    saved price, so it is not named. The rows are the worklist's own, which the screen draws."""
-    saved: Dict[str, str] = {}
+) -> Dict[str, dict]:
+    """SKU -> `{saved, live, adds}`, for each card of `skus` whose row has no box to tick: its run has copies to add,
+    its saved price is not the `live` one TCGplayer shows now, and copies of it are live. `app/src/Pricing.tsx`
+    `offerable` draws that box only while the two prices are equal, whatever quantity is typed. `adds` is False on a
+    typed quantity of 0: a second press then adds no copy and moves no price. A card with no copy to add keeps its box
+    and never sends a saved price, so it is not named. The rows are the worklist's own, which the screen draws."""
+    saved: Dict[str, dict] = {}
     for sku in skus:
         answer = book.answers.get(sku)
         if answer is None or answer.is_hold or not prices.get(sku) or live.get(sku, 0) <= 0:
@@ -1962,29 +1963,33 @@ def _saved_prices_with_no_box(
             price = tcgcsv.parse_price(str(answer.value))
         except (ArithmeticError, ValueError):
             continue
-        if price is not None and price != Decimal(prices[sku]):
-            saved[sku] = tcgcsv.format_price(price)
+        shown = Decimal(prices[sku])
+        if price is not None and price != shown:
+            saved[sku] = {"saved": tcgcsv.format_price(price), "live": tcgcsv.format_price(shown)}
     if not saved or not payload["runs"]:
         return {}
-    adds = {row["sku"] for row in pipeline_routes.do_pipeline_worklist(payload["runs"])["skus"] if not row.get("at_cap")}
+    open_rows = {row["sku"] for row in pipeline_routes.do_pipeline_worklist(payload["runs"])["skus"] if not row.get("at_cap")}
     asked = payload.get("quantities")
     none_typed = {sku for sku, n in asked.items() if n == 0} if isinstance(asked, dict) else set()
-    return {sku: price for sku, price in saved.items() if sku in adds - none_typed}
+    return {sku: dict(said, adds=sku not in none_typed) for sku, said in saved.items() if sku in open_rows}
 
 
-def _left_row(sku: str, name: str, price: str, now: Optional[str], why: Optional[str], no_box: Dict[str, str]) -> dict:
+def _left_row(sku: str, name: str, price: str, now: Optional[str], why: Optional[str], no_box: Dict[str, dict]) -> dict:
     """One `left_out` row, and why the card stayed out. A card with no box on its row is `saved_price` whatever else
     was so, because a tick or another press is no answer to it. No `why`: its suggestion changed or is gone."""
     row = {"sku": sku, "name": name, "price": price, "now": now}
     if sku in no_box:
-        return dict(row, why=SAVED_PRICE, saved=no_box[sku])
+        return dict(row, why=SAVED_PRICE, **no_box[sku])
     return row if why is None else dict(row, why=why)
 
 
 def _saved_price_words(row: dict) -> str:
+    said = f"{row['name']} was left out. TCGplayer shows ${row['live']} now."
+    if not row["adds"]:
+        return f"{said} Your saved price is ${row['saved']}, so its row has no tick box. To send a new price, type it."
     return (
-        f"{row['name']} was left out. TCGplayer's price for it changed since you loaded this list. "
-        f"Your saved price is ${row['saved']}: sending again moves its live copies to it."
+        f"{said} Sending again adds its new copies and moves its live copies to your saved price, ${row['saved']}. "
+        f"To keep ${row['live']}, type it first."
     )
 
 
@@ -2082,7 +2087,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
                 HTTPStatus.CONFLICT,
                 "suggestion_changed",
                 f"Banchi's suggestion changed for {', '.join(row['name'] for row in left_out)} since you loaded this list. "
-                f"Nothing was {step}. Reload the list and keep the suggestions again.",
+                f"Nothing was {step}. Read the prices again.",
                 data={"changed": sorted(out)},
             )
         payload = rest
@@ -2137,7 +2142,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "suggestion_unticked",
-                f"{' '.join(said)} Nothing was {step}. Load the list again{again}.",
+                f"{' '.join(said)} Nothing was {step}. Read the prices again{again}.",
                 data={
                     "changed": sorted(unticked),
                     "no_tick": sorted(row["sku"] for row in none),

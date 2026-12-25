@@ -51,10 +51,12 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   names it under `moved`. A suggestion that changed further, or is gone, stays out and the answer names it under
   `left_out`; the rest still go. A press left with nothing else refuses `suggestion_changed`. A kept suggestion
   in a game no run of the send files goes as a price-only row of its own game. A kept suggestion on a card with
-  new copies is judged the same way, and a card left out keeps its new copies back. A card left out that adds copies,
-  has live copies and has a saved price other than TCGplayer's has no box on its row: it is named `saved_price`, and
-  the send card says that sending again moves its live copies to the saved price, with no advice to tick or to send
-  again. Once the send is published, the price that went is saved as the card's price (D273).
+  new copies is judged the same way, and a card left out keeps its new copies back. A card left out whose run has
+  copies to add, has live copies and has a saved price other than TCGplayer's has no box on its row: it is named
+  `saved_price`, with both prices and no advice to tick. The send card says that sending again adds its new copies and
+  moves its live copies to the saved price, and that typing TCGplayer's price keeps it. With a typed quantity of 0 a
+  second send does neither, and the card says only that typing a price sends a new one. Once the send is published,
+  the price that went is saved as the card's price (D273).
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`
   keeps `{sku: {price, on, group, asking}}` in `inventory/pricing-ticks.json`, beside `prices.json` and not in it, so a tick moves no
   corpus revision. `price` is the suggested price the press was made against, `asking` is the price TCGplayer showed

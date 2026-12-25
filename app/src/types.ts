@@ -5114,8 +5114,10 @@ export type SendAnswer = {
   /** Kept suggestions left out because the card's suggestion changed past the drift allowed or is
    *  gone (`now` is null), or because there is no tick to send on (`why`): the tick was taken off, or
    *  the store holds none at this price. The rest of the press still went. Absent when none. `saved_price` outranks
-   *  those: the card's row has no box, and the next send moves its live copies to `saved`. */
-  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' | 'saved_price'; saved?: string }>
+   *  those: the card's row has no box. It then carries `live`, the price TCGplayer shows, the `saved` price, and
+   *  `adds`: true where the next send adds its copies and moves its live ones to `saved`, false on a typed
+   *  quantity of 0, where the next send does neither. */
+  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' | 'saved_price'; saved?: string; live?: string; adds?: boolean }>
 }
 
 export type LiveCheckAnswer = {
