@@ -2190,7 +2190,7 @@ test('a renamed box renames the head of the stop kept for a sold row', async ({ 
     plan: () => (sold.has(SKU) ? after : walkPlanOf([first!, other('RB Epics')])),
     orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion'], [SKU_B, 'Tricksy Tentacles']] }], sold),
     /* The store lists no sold copy: a card still on hand would read as the sale taken back elsewhere. */
-    cards: () => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
+    cards: (): Record<string, object> => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
     onPull: () => {
       sold.add(SKU)
     },
@@ -4912,6 +4912,49 @@ for (const { who, aWanted, shared, ticked, width } of SHORT_BUYERS.flatMap((one)
       await afterPaint(page)
       for (const [what, one] of inView) await expect.soft(one, `after the Undo ${what} is in view as before the sale`).toBeInViewport()
     }
+  })
+}
+
+/* A sale's plan read can find a card another screen took. The column holds its height across the sale (D313). His Undo
+ * leaves the walk with no sale, so the column takes its own height back and the missing card is not cut off. */
+for (const width of [820, 1440]) {
+  test(`an Undo after a sale that left a card missing gives the walk column its height back, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const both = twoStopTwoSkuPlan()
+    const tricksy: WalkPlanShort = { sku: SKU_B, name: 'Tricksy Tentacles', wanted: 1, on_hand: 0, short: 1, for: [owedRef(1)] }
+    let sold = false
+    let taken = false
+    /* The orders read after the sale says Tricksy Tentacles has no copy left. */
+    const orders = (): OrdersPayload => {
+      const read = allInBoxes()
+      if (!taken) return read
+      const [answer] = read.resolution.orders
+      const [volcanion, other] = answer!.lines
+      const none = { ...other!, reason: 'no_copies_on_hand' as const, on_hand: 0, fulfilled: 0, outstanding: 1, picks: [] }
+      return { ...read, resolution: { ...read.resolution, orders: [{ ...answer!, outstanding: 1, lines: [volcanion!, none] }] } }
+    }
+    await open(page, {
+      plan: () => (!taken ? both : walkPlanOf(sold ? [] : [both.stops[0]!], [tricksy])),
+      orders,
+      onPull: () => {
+        sold = true
+        taken = true
+      },
+      onUndo: () => {
+        sold = false
+      },
+    })
+    const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+    if ((await row.count()) === 0) await walkLine(page, 0).click()
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    const missing = page.locator('.orders-walk .orders-missing-card')
+    await expect(missing, 'control: the sale’s plan read lists the card as missing').toHaveCount(1)
+    await expect(row.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
+    await row.getByRole('button', { name: /^Undo/ }).click()
+    await expect(row.getByRole('button', { name: /^Mark Sold/ }), 'control: the undo has landed').toBeEnabled()
+    await settleMotion(page)
+    await afterPaint(page)
+    await expect(missing, 'after the Undo the missing card is in view whole').toBeInViewport({ ratio: 1, timeout: 2000 })
   })
 }
 
