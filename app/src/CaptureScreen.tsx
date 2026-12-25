@@ -130,6 +130,8 @@ const STALE_PICK_NOTE: Record<'gone', string> = {
 const UNREAD_PICK_NOTE = 'Not changed'
 /** What a press that moves a card says while a photo is held and can be sent again. */
 const RETRY_FIRST = 'Retry saving first.'
+/** The same press under a section stop, where `Retry saving` is off until a section is chosen. */
+const CHOOSE_FIRST = 'Choose a section first.'
 /** A frame that failed with no words of its own. Its steps begin with Resume, which a stop over a photo that cannot be
  *  sent does not offer, so that stop leaves this sentence out. */
 const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
@@ -1961,6 +1963,8 @@ export function CaptureScreen() {
   /* Where the next card goes, and where each counted card went, in the order they passed. Written by the render. */
   const spotRef = useRef(NO_SPOT)
   const countedInRef = useRef<Spot[]>([])
+  /* The entry there of the card that a section stop refused, and that card's press. */
+  const refusedSpotRef = useRef<{ press: number | undefined; spot: Spot } | null>(null)
   const [landed, setLanded] = useState<Landed | null>(null)
   const [kept, setKept] = useState<Kept | null>(null)
   /* The counted cards from before a landed S, written by the render: a save asks whether it may be one of them. */
@@ -2189,9 +2193,8 @@ export function CaptureScreen() {
         return refuse(
           haltCodeInfoOf(heldSaves.current[0]?.code)?.stuck
             ? 'A photo cannot be sent. Read the notice above.'
-            : // Under a section stop `Retry saving` is off until a section is chosen.
-              sectionStopRef.current || haltNow.current?.where === 'section'
-              ? 'Choose a section first.'
+            : sectionStopRef.current || haltNow.current?.where === 'section'
+              ? CHOOSE_FIRST
               : RETRY_FIRST,
         )
       if (!writes) return false
@@ -5818,9 +5821,10 @@ export function CaptureScreen() {
     !busy &&
     !sectionBusy &&
     !held
-  // A `U` answered before the stop rose names a press that is off now.
+  // A `U` answered before the stop rose, or under it, names a press that is off now.
   useEffect(() => {
-    if (sectionFirst) setUndoNote((note) => (note?.text === RETRY_FIRST ? null : note))
+    const off = sectionFirst ? RETRY_FIRST : CHOOSE_FIRST
+    setUndoNote((note) => (note?.text === off ? null : note))
   }, [sectionFirst])
   if (held) {
     blockers.push({
@@ -5976,7 +5980,19 @@ export function CaptureScreen() {
   const aimedAt = halt?.where === 'section' ? null : (aheadNow ?? pickedSection)
   spotRef.current = { box, div: aimedAt?.div ?? null, section: aimedAt?.section ?? null }
   const countedNow = declined + stalledNow + passed
+  /* The card that a section stop refused passed in the stop's box, however late it joins the count. It leaves
+   * the count again where the stop can take it again. */
+  const refusal = halt?.where === 'section' && halt.retake === true ? halt : null
+  const refused = refusedSpotRef.current
+  const refusedAt =
+    refusal !== null && refused !== null && refused.press === refusal.press ? countedInRef.current.indexOf(refused.spot) : -1
+  if (retakes && refusedAt !== -1) countedInRef.current.splice(refusedAt, 1)
   countedInRef.current.length = Math.min(countedInRef.current.length, countedNow)
+  if (refusal !== null && !retakes && refusedAt === -1 && countedInRef.current.length < countedNow) {
+    const spot = { box: refusal.box, div: null, section: null }
+    countedInRef.current.push(spot)
+    refusedSpotRef.current = { press: refusal.press, spot }
+  }
   while (countedInRef.current.length < countedNow) countedInRef.current.push(spotRef.current)
   const oldIn = (cards: number) => countedInRef.current.slice(0, cards)
   const landedOlds = landed !== null && landed.box === box ? oldIn(landed.ahead) : []
@@ -6102,17 +6118,19 @@ export function CaptureScreen() {
               : toNote
                 ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${them} again${heldEnd}.`}`
                 : `Set ${them} aside. Press S again first, then feed ${them} again${heldEnd}.`
-  /* A counted card goes in the box it passed in. With another box on screen, the warning names that box first. */
-  const strayed = countedInRef.current.slice(0, missedNow).flatMap((spot) => (spot.box === null || spot.box === box ? [] : [spot.box]))
-  const strayedBox = strayed[0]
-  const strayedCount = strayed.filter((from) => from === strayedBox).length
-  const strayedName = strayedBox === undefined ? '' : captureBoxLabel(strayedBox, boxNameOf(strayedBox))
-  const warnSteps =
-    strayedBox === undefined
-      ? feedAgain
-      : strayedCount === missedNow
-        ? `Set ${them} aside. Pick ${strayedName} first, then feed ${them} again${heldEnd}.`
-        : `${feedAgain} ${strayedCount} of them passed in ${strayedName}, so pick it before you feed ${strayedCount === 1 ? 'that one' : 'those'}.`
+  /* A counted card goes in the box it passed in. With another box on screen, each line that counts such cards
+   * names that box ahead of its steps, and keeps all of the steps. */
+  const boxSaid = (spots: readonly Spot[]): string => {
+    const others = spots.flatMap((spot) => (spot.box === null || spot.box === box ? [] : [spot.box]))
+    return [...new Set(others)]
+      .map((from) => {
+        const n = others.filter((other) => other === from).length
+        const who = n < spots.length ? `${n} of them` : n === 1 ? 'It' : 'They'
+        const which = spots.length === 1 ? 'it' : n === spots.length ? 'them' : n === 1 ? 'that one' : 'those'
+        return ` ${who} passed in ${captureBoxLabel(from, boxNameOf(from))}, so pick that box before you feed ${which}.`
+      })
+      .join('')
+  }
   /* ONE TOTAL UNDER A BANNER. The banner covers the viewfinder's warning, so it counts those cards with its own,
      gives their order, and the warning is not drawn. */
   const oneTotal = haltShown && !emptyStand && missedNow > 0
@@ -6164,7 +6182,8 @@ export function CaptureScreen() {
           ? `passed and ${inBanner === 1 ? 'was' : 'were'} not saved.`
           : sectionStopped // the card that raised the stop is among them, and it passed before the stop
             ? `${inBanner === 1 ? 'was' : 'were'} not saved.`
-            : 'may have passed the lens unrecorded while captures were stopped.'}{' '}
+            : 'may have passed the lens unrecorded while captures were stopped.'}
+        {boxSaid(countedInRef.current.slice(countedNow - inBanner))}{' '}
         {passedSteps}
       </p>
     ) : null
@@ -7092,9 +7111,9 @@ export function CaptureScreen() {
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
                   {missedNow === stalledNow
-                    ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed. ${warnSteps}`
+                    ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed.${boxSaid(oldIn(missedNow))} ${feedAgain}`
                     // A declined card may be a photo that was taken and then dropped, so the words are about saving.
-                    : `${count(missedNow, 'card')} passed and ${missedNow === 1 ? 'was' : 'were'} not saved. ${warnSteps}`}
+                    : `${count(missedNow, 'card')} passed and ${missedNow === 1 ? 'was' : 'were'} not saved.${boxSaid(oldIn(missedNow))} ${feedAgain}`}
                 </p>
                 <Button
                   size="sm"

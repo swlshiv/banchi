@@ -234,8 +234,9 @@ A card that passes is recorded, or the screen says why not:
   to feed cards from before the `S` first also says to choose a section before that.
 - A card that stalled behind such an `S` stays counted behind it after `Set aside`. A card
   refused at a section stop in key mode is asked for in front of an `S` pressed under that stop.
-- With another box on screen, the viewfinder warning names the box that the counted cards passed
-  in, and says to pick it first.
+- With another box on screen, the viewfinder warning and a stop banner name the box that the
+  counted cards passed in, and say to pick it before those cards are fed. They keep every other
+  step. A card that a section stop refused passed in the box of that stop.
 - An `S` with no answer may have written its divider. While a counted card from before it is
   not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
   old section, feed that card there, and then pick the new section, or press `S` if it is not
