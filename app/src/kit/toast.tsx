@@ -63,7 +63,8 @@ const faded = new Set<number>()
 
 /** A dismissed toast fades and keeps its box, so no toast someone can see moves. The boxes go
  *  together, once every toast in the stack has faded. A kept toast may stand for hours, so while one does, the
- *  faded toasts newer than every standing one go too: they are past it in the stack, so it does not move. */
+ *  faded toasts newer than every standing one go too: they are past it in the stack, so it does not move. Over a
+ *  dialog the boxes also go when the stack is placed anew (`dropFaded`). */
 export function dismissToast(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving) return

@@ -1748,7 +1748,8 @@ img.bn-crop[data-cropped='true'] {
 }
 :root[data-theme='dark'] .bn-toast { background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-3); }
 /* A dismissed toast fades and keeps its box (opacity and transform only), so the toasts beside it hold
-   their places. The stack drops the boxes together once every toast has faded. */
+   their places. The stack drops the boxes together once every toast has faded, and over a dialog also when it
+   is placed anew. */
 .bn-toast[data-leaving] { animation: bn-toast-out var(--bn-t) var(--bn-ease-in) forwards; }
 /* For a moment after a toast goes, its place takes the presses (kit/toast.tsx `PRESS_GUARD_MS`): the fading box
    itself, with nothing in it to press, and a guard that stands on when the box has left. Then both let them through. */
