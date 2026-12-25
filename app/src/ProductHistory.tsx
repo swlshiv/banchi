@@ -557,7 +557,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
           <h3>Sales older than this history</h3>
           <p className="producthistory-note">
             No market data exists for these at all — they sold before{' '}
-            {payload.history_begins === null ? 'the first price in this history' : "the archive's own start date"}. Shown for the record, not plotted against anything.
+            {payload.history_begins === null ? 'the oldest day in this history' : "the archive's own start date"}. Shown for the record, not plotted against anything.
           </p>
           <table className="bn-table">
             <thead>

@@ -89,7 +89,7 @@ export type Route = {
    phone, so a toggle would change nothing on screen and still be stored for the wide window. */
 const NO_RAIL_CHOICE = '(max-width: 1023px)'
 
-/** The shell's phone width. A phone has no keyboard, so the sheet offers it no key that reloads a screen. */
+/** The shell's phone width. A phone has no keyboard, so the sheet offers it no R row. */
 const PHONE_WIDTH = '(max-width: 767px)'
 const hasKeyboard = (): boolean => !window.matchMedia(PHONE_WIDTH).matches
 
@@ -113,7 +113,7 @@ const CAPTURE_KEYS: ScreenKeys = {
     { keys: ['B'], does: 'Open or close the Box field' },
     { keys: ['H'], does: 'Open or close the Set hint field' },
     { keys: ['G'], does: 'Open or close the Game field' },
-    { keys: ['R'], does: 'Open or close the Rarity field', when: 'when the game has rarities' },
+    { keys: ['R'], does: 'Open or close the Rarity field', when: 'when the game has rarities', works: hasKeyboard },
     { keys: ['F'], does: 'Open or close the Finish field', when: 'when the game has finishes' },
     { keys: ['P'], does: 'Open or close the Product field' },
     { keys: ['V'], does: 'Open or close the Camera field' },
@@ -201,14 +201,14 @@ const INVENTORY_KEYS: ScreenKeys = {
 
 const CODES_KEYS: ScreenKeys = {
   rows: [
-    { keys: ['R'], does: 'Reload' },
+    { keys: ['R'], does: 'Reload', works: hasKeyboard },
     { keys: ['Esc'], does: 'Close the open sheet' },
   ],
 }
 
 const SLABS_KEYS: ScreenKeys = {
   rows: [
-    { keys: ['R'], does: 'Reload' },
+    { keys: ['R'], does: 'Reload', works: hasKeyboard },
     { keys: ['Esc'], does: 'Close the open sheet' },
   ],
 }
