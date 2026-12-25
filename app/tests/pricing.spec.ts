@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, expectSizedPhoto } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -299,6 +299,11 @@ async function open(
      *  exist to hold. Absent means a server that predates the route, and the control is then
      *  not offered at all. */
     clearable?: { days: Record<string, number | null>; holds: number; unknown: number }
+    /** The card's box in the 2160x3840 frame, as left, top, right and bottom. */
+    cropRect?: [number, number, number, number]
+    /** The width and height of the drawn `/photo/` file. A case that measures where the card lands, up and down,
+     *  needs the frame's own shape. */
+    photoSize?: [number, number]
     /** Answers `PUT /pricing` (the price save) with a refusal or a 5xx instead of the written file. The PUT is still recorded
      *  into the wire; the GETs of the same path are answered as before. */
     corpusSave?: { status: number; code: string; message?: string }
@@ -921,7 +926,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${(options.photoSize ?? [63, 88])[0]}" height="${(options.photoSize ?? [63, 88])[1]}"/>`,
     })
   })
 
@@ -954,7 +959,7 @@ async function open(
           game: 'pokemon',
           frame: [2160, 3840],
           sent: [144, 256],
-          rect: [216, 384, 1944, 3456],
+          rect: options.cropRect ?? [216, 384, 1944, 3456],
           method: 'edges',
           crop_refused: null,
         },
@@ -1358,12 +1363,35 @@ test('the stock image is the main view, and two SKUs sharing one keep their own 
 })
 
 test('a join miss falls back to the owner\'s own photograph, never a broken-image icon', async ({ page }) => {
-  await open(page, { skus: [sku({ image_url: null })] })
+  await open(page, { skus: [sku({ image_url: null })], cropRect: [126, 741, 1770, 3038], photoSize: [216, 384] })
   await expect(page.locator('.pricing-thumb img.pricing-stock-img')).toHaveCount(0)
   // `sku()`'s own fixture carries a position, so the fallback is the cropped photograph —
   // `PricingThumb`'s existing `.bn-crop` <img>, not the icon (that draws only with no
   // position at all).
   await expect(page.locator('.pricing-thumb img.bn-crop')).toHaveCount(1)
+  await expectSizedPhoto(page.locator('.pricing-thumb img.bn-crop'), 'a Pricing row with no stock picture')
+
+  /* The rect is four edges. So the card's own box, not the frame, fills the window from side to side. The
+     window is almost as tall as the card, so the window starts at the card's top edge: no strip of stand
+     shows above the card. */
+  const crop = page.locator('.pricing-thumb img.bn-crop')
+  await expect(crop).toHaveAttribute('data-cropped', 'true')
+  await expect
+    .poll(
+      () =>
+        crop.evaluate((el) => {
+          const img = el.getBoundingClientRect()
+          const win = el.parentElement!.getBoundingClientRect()
+          const near = (got: number, want: number) => Math.abs(got - want) < 0.02
+          return {
+            cardLeftAtWindowLeft: near((img.left + (img.width * 126) / 2160 - win.left) / win.width, 0),
+            cardRightAtWindowRight: near((img.left + (img.width * 1770) / 2160 - win.left) / win.width, 1),
+            cardTopAtWindowTop: near((img.top + (img.height * 741) / 3840 - win.top) / win.height, 0),
+          }
+        }),
+      { message: 'the window frames the card by its four edges' },
+    )
+    .toEqual({ cardLeftAtWindowLeft: true, cardRightAtWindowRight: true, cardTopAtWindowTop: true })
 })
 
 test('a suggested row carries the rule price and writes no key at all', async ({ page }) => {

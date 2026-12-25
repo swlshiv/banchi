@@ -36,6 +36,7 @@ import {
   neighborWords,
   placeParts,
   photoUrl,
+  type PhotoWidth,
   refreshQueues,
   retireCard,
   reviewCatalog,
@@ -80,6 +81,7 @@ import { LogWell } from './RunsLog'
 import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './Runs'
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
+import { usePhotoWidth } from './cardCrop'
 import { money } from './money'
 import { count as nounCount } from './kit/dataRules'
 import { sinceText } from './dates'
@@ -1592,15 +1594,20 @@ export function ReviewQueue() {
     [current],
   )
 
+  /* The well's width says which file the card is drawn from, for it and for the look-ahead. */
+  const [well, setWell] = useState<HTMLDivElement | null>(null)
+  const photoWidth = usePhotoWidth(well)
+
   /* The next card's photograph, fetched while this one is judged (D28). One card ahead. */
   const nextPhoto = useMemo(() => {
+    if (photoWidth === null) return null
     const next = worklist[1]
     if (next === undefined) return null
     if (next.entry.box < 1 || next.entry.photo === null) return null
     /* By name when the entry carries one, exactly as `QueuePhoto` renders it, or the prefetch
        warms a URL nothing asks for. */
-    return photoUrl(next.entry.box, next.entry.index, next.entry)
-  }, [worklist])
+    return photoUrl(next.entry.box, next.entry.index, next.entry, null, photoWidth)
+  }, [worklist, photoWidth])
 
   useEffect(() => {
     if (nextPhoto === null) return
@@ -1936,6 +1943,8 @@ export function ReviewQueue() {
             activity={activity}
             photoAbsent={photoAbsent === current.key}
             onPhotoAbsent={() => setPhotoAbsent(current.key)}
+            wellRef={setWell}
+            photoWidth={photoWidth}
             onChoose={(candidate) => answer(current, candidate)}
             onSkip={() => skip(current)}
             lookup={lookup}
@@ -2289,7 +2298,7 @@ function GroupConfirm({
               <img
                 className="review-group-photo"
                 /* By name (D172); the slot route only for an entry with no cid. */
-                src={photoUrl(row.entry.box, row.entry.index, row.entry) ?? undefined}
+                src={photoUrl(row.entry.box, row.entry.index, row.entry, null, 480) ?? undefined}
                 alt={`The card photographed at ${row.entry.label}`}
                 loading="lazy"
                 onError={() =>
@@ -2344,6 +2353,8 @@ type CardProps = {
   activity: string | null
   photoAbsent: boolean
   onPhotoAbsent: () => void
+  wellRef: (well: HTMLDivElement | null) => void
+  photoWidth: PhotoWidth | undefined | null
   onChoose: (candidate: CandidateRow) => void
   onSkip: () => void
   lookup: CatalogLookup | null
@@ -2368,6 +2379,8 @@ function Card({
   activity,
   photoAbsent,
   onPhotoAbsent,
+  wellRef,
+  photoWidth,
   onChoose,
   onSkip,
   lookup,
@@ -2404,7 +2417,7 @@ function Card({
   return (
     <section className="review-card">
       <div className="review-stage">
-        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} />
+        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} wellRef={wellRef} width={photoWidth} />
         <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason)}`}>
           {next === null ? (
             <span className="review-next-empty">Last</span>
@@ -2907,15 +2920,17 @@ function Facts({ row }: { row: Row }) {
 
 // ------------------------------------------------------------------------------ the photo
 
+type PhotoProps = { row: Row; absent: boolean; onAbsent: () => void; width: PhotoWidth | undefined | null }
+
 /* D4: the stored capture beside the rows; the card never leaves its box. Four states in one
  * reserved frame (D28) so the rows never move: loaded, loading, failed, never existed. */
-function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
+function Photo({ wellRef, ...props }: PhotoProps & { wellRef: (well: HTMLDivElement | null) => void }) {
   const { entry } = props.row
   /* THE PLACE CHIP IS THE WELL'S SIBLING, NOT ITS CHILD: over the photograph on a desk, under it
      where the column is too narrow to spare the card's lower third (F4, `.review-photoblock`). */
   return (
     <div className="review-photoblock">
-      <div className="review-frame review-well">
+      <div ref={wellRef} className="review-frame review-well">
         <PhotoContent {...props} />
       </div>
       <PositionCaption label={entry.label} box={entry.box} cid={entry.cid} place={entry.place} />
@@ -2923,9 +2938,32 @@ function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
   )
 }
 
-function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; onAbsent: () => void }) {
+function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
   const { entry } = row
   const [aim, setAim] = useState<LoupeAim | null>(null)
+  const [full, setFull] = useState<{ src: string; width: number; height: number } | null>(null)
+
+  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
+     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
+     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts.
+     The card is drawn from a file of its size; the glass paints `whole`. */
+  const whole = photoUrl(entry.box, entry.index, entry)
+  const src = width === null ? null : photoUrl(entry.box, entry.index, entry, null, width)
+
+  /* The glass shows the picture on screen at once, and the whole file in its place when that has
+     come. That file is asked for once the pointer is on the card, and not before: a card nobody
+     zooms loads no large file. One that does not load leaves the first picture in the glass, and
+     the next hover asks again. */
+  const aimed = aim !== null
+  useEffect(() => {
+    if (!aimed || whole === null) return
+    const image = new Image()
+    image.onload = () => setFull({ src: whole, width: image.naturalWidth, height: image.naturalHeight })
+    image.src = whole
+    return () => {
+      image.onload = null
+    }
+  }, [aimed, whole])
 
   if (entry.box < 1) {
     return (
@@ -2937,12 +2975,7 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
     return <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={entry} />
   }
 
-  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
-     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
-     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts. */
-  const src = photoUrl(entry.box, entry.index, entry)
-
-  if (src === null) {
+  if (whole === null) {
     return (
       <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={isMovedCid(entry.cid) ? undefined : entry} />
     )
@@ -2950,24 +2983,28 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
 
   if (absent) return <AbsentPhoto sentence={ABSENT_SENTENCE} icon="alert" entry={entry} />
 
+  /* What the glass paints, at its natural size: the whole file once it is here. */
+  const glass =
+    aim === null || src === null ? null : full?.src === whole ? full : { src, width: aim.width, height: aim.height }
+
   return (
     <>
       <img
         key={row.key}
         className="review-photo"
-        src={src}
+        src={src ?? undefined}
         alt={`The card photographed at ${entry.label}`}
         onError={onAbsent}
         draggable={false}
         onPointerMove={(event) => setAim(loupeAim(event.currentTarget, event.clientX, event.clientY))}
         onPointerLeave={() => setAim(null)}
       />
-      {aim === null ? null : (
+      {aim === null || glass === null ? null : (
         <span
           className="review-inset"
           style={{
-            backgroundImage: `url(${src})`,
-            backgroundPosition: `${-aim.bx}px ${-aim.by}px`,
+            backgroundImage: `url(${glass.src})`,
+            backgroundPosition: `${LOUPE / 2 - aim.fx * glass.width}px ${LOUPE / 2 - aim.fy * glass.height}px`,
             left: `${aim.x + aim.ox - LOUPE / 2}px`,
             top: `${aim.y + aim.oy - LOUPE / 2}px`,
           }}
@@ -3081,14 +3118,16 @@ function PositionCaption({ label, box, cid, place }: { label: string; box?: numb
 }
 
 /* The 1:1 loupe (owner, 2026-08-24): hidden at rest, aimed by the pointer, painting the
- * stored frame at natural size. The <img> box IS the drawn image — no object-fit — so the
- * pointer maps to a natural pixel with no letterbox arithmetic. */
+ * stored frame at natural size once the whole file has come. The <img> box IS the drawn image —
+ * no object-fit — so the pointer's share of the box is its share of the frame, with no letterbox
+ * arithmetic. */
 const LOUPE = 220
 
 /* `x`/`y` are the pointer inside the <img>; `ox`/`oy` are the image's offset inside the well
    it is centred in, so the glass is positioned in the well's frame and stays centred on the
-   pointer. */
-type LoupeAim = { x: number; y: number; ox: number; oy: number; bx: number; by: number }
+   pointer. `fx`/`fy` are the pointer's share of the picture, 0 to 1, and `width`/`height` are the
+   natural size of the file on screen. */
+type LoupeAim = { x: number; y: number; ox: number; oy: number; fx: number; fy: number; width: number; height: number }
 
 function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): LoupeAim | null {
   const box = img.getBoundingClientRect()
@@ -3096,9 +3135,16 @@ function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): Loup
   const y = clientY - box.top
   if (x < 0 || y < 0 || x > box.width || y > box.height) return null
   if (img.naturalWidth === 0 || img.naturalHeight === 0 || box.width === 0) return null
-  const nx = (x / box.width) * img.naturalWidth
-  const ny = (y / box.height) * img.naturalHeight
-  return { x, y, ox: img.offsetLeft, oy: img.offsetTop, bx: nx - LOUPE / 2, by: ny - LOUPE / 2 }
+  return {
+    x,
+    y,
+    ox: img.offsetLeft,
+    oy: img.offsetTop,
+    fx: x / box.width,
+    fy: y / box.height,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+  }
 }
 
 // ------------------------------------------------------------------------- what is waiting
