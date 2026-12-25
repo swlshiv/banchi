@@ -956,6 +956,30 @@ test('the cost is beside the tokens too, which is where a phone still sees it', 
   await expect(row).toContainText('Cost $0.15')
 })
 
+/* A refused copy's words share the head of the log with its label. A label that gives up any of its width is cut, and
+   scrollWidth rounds a third of a pixel away, so the text itself is measured. */
+test('a refused copy leaves the label of the run log whole, and Copy inside its head', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page)
+  await openRun(page)
+  await page.locator('.runs-step').first().locator('.runs-step-head').click()
+  await page.getByRole('button', { name: 'Copy what identify printed' }).click()
+  const head = page.locator('.runslog-head').filter({ has: page.getByRole('alert') })
+  await expect(head).toContainText('Not copied. Select the text by hand.')
+  const short = await head.evaluate((el) => {
+    const label = el.querySelector('.runslog-label')!
+    const text = document.createRange()
+    text.selectNodeContents(label)
+    const copy = el.querySelector(':scope > .bn-btn')!.getBoundingClientRect()
+    return {
+      label: Math.max(0, text.getBoundingClientRect().width - label.getBoundingClientRect().width),
+      copyOutside: Math.max(0, copy.right - el.getBoundingClientRect().right),
+    }
+  })
+  expect(short, "the log's label is cut, or Copy stands outside the head").toEqual({ label: 0, copyOutside: 0 })
+})
+
 test('a run still in flight says the money is moving, in the live register', async ({ page }) => {
   /* `live` ON THE LIST ROW IS NOT ENOUGH — the steps are drawn against the DETAIL, so this
      passes `detail` rather than the `live` option, which is a different fixture. */
