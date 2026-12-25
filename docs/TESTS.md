@@ -122,7 +122,7 @@ None.
 | `app/tests/icon-button.spec.ts` | The icon button keeps its 40px hit area, unclipped tooltip, no ghost click after a long press, readable toast close and correct glyph size. | D313, D288 |
 | `app/tests/kit-data.spec.ts` | The kit data primitives and the shared search matcher give the right output and draw right at four widths in both themes. | D313, D195, D288 |
 | `app/tests/match.spec.ts` | The one search matcher passes every row of the shared case table and stays fast on a large list. | none |
-| `app/tests/nav.spec.ts` | The shell keyboard (comma-then-letter jump, Cmd-arrow ring step, help sheet) does what it says and leaves typing alone. | D20, D43, D51, D70, D86, D105, D134, D192 |
+| `app/tests/nav.spec.ts` | The shell keyboard does what it says and leaves typing alone, and the shell says only what it knows about the build it runs. | D20, D43, D51, D70, D86, D105, D134, D192 |
 | `app/tests/page-edge.spec.ts` | Every screen starts its content at one shared left edge, whatever its width cap. | D5, D197 |
 | `app/tests/phone.spec.ts` | The owner-side shell at phone width fits without sideways scroll and keeps every touch target at 40px or more, including menus, sheets and the palette. | D117, D134, D266, D288, D291 |
 | `app/tests/request-budget.spec.ts` | the client asks the capture server for no more than a screen needs, and never keeps asking for a screen that is gone. | D207 |
