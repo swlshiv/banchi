@@ -5,7 +5,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { CAPTURE_PORT } from '../devPort'
-import { sealEveryTest, unloadPrevented } from './shell'
+import { offerNewerBuild, pageBuiltFrom, sealEveryTest, unloadPrevented } from './shell'
+import { expectPressesReach } from './noticePresses'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { scanMachineWords } from './machineWords'
@@ -792,6 +793,17 @@ test('the Add sheet has a Cert, a Grader and an Add that stays off while the cer
   await expect(sheet).toBeHidden()
   await expect.poll(() => unloadPrevented(page), 'a closed sheet still holds the page').toBe(false)
 })
+
+for (const width of [1440, 820]) {
+  test(`at ${width}, the standing offer covers neither Cancel nor Add in the Add sheet`, async ({ page }) => {
+    await pageBuiltFrom(page, () => 'build-1')
+    await open(page, makeWire(), width)
+    const sheet = await openAdd(page)
+    await certField(sheet).fill('12345678')
+    await offerNewerBuild(page)
+    await expectPressesReach(page, page.locator('.bn-sheet .bn-overlay-foot'), ['Cancel', 'Add'], `${width}`)
+  })
+}
 
 test('the grader list on screen is the one in store/slabs.GRADERS, in its order', async ({ page }) => {
   /* A dynamic import, so only this case fails while `slabGraders.ts` is missing. */

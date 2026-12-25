@@ -1,7 +1,7 @@
 // Protects: The shell keyboard does what it says and leaves typing alone, and the shell says only what it knows about the build it runs.
 // Governs: D20, D43, D51, D70, D86, D105, D134, D192
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { pageBuiltFrom, pageLoads, sealEveryTest, serverNames, unloadPrevented } from './shell'
+import { SERVER_STATUS as STATUS, offered, pageBuiltFrom, pageLoads, sealEveryTest, serverNames, unloadPrevented } from './shell'
 import { seedPopulatedCodes, stubSlabs } from './routeFixtures'
 import { settleMotion } from './motionSettled'
 import { CAPTURE_PORT } from '../devPort'
@@ -1316,16 +1316,6 @@ test('"Go home" on a crashed Home opens Home again', async ({ page }) => {
 const RUNS_LATEST = /latest code|running your latest|up to date|newest/i
 const NEWER = /newer Banchi/i
 const reloadOffer = (page: Page) => page.getByRole('button', { name: 'Reload', exact: true })
-const STATUS = {
-  captures_root: 'captures',
-  store: 'inventory/store.sqlite',
-  store_exists: true,
-  cards: 0,
-  states: {},
-  queues: { review: 0, parked: 0 },
-  next_index: {},
-}
-
 /** A page built from `build-1`, open on `hash`, under a server that serves that same build. */
 async function openBuilt(page: Page, hash: (typeof RING)[number] = '#/') {
   const says = { boot: 'boot-1', build: 'build-1' }
@@ -1337,14 +1327,6 @@ async function openBuilt(page: Page, hash: (typeof RING)[number] = '#/') {
   await expect(page.locator(VIEW[hash])).toBeVisible()
   await poll()
   return { says, poll, loads }
-}
-
-/** Polls until the offer is drawn. A poll can join a read that was already out, so one is not enough. */
-async function offered(page: Page, poll: () => Promise<void>, why: string): Promise<void> {
-  await expect(async () => {
-    await poll()
-    await expect(reloadOffer(page), why).toBeVisible({ timeout: 500 })
-  }).toPass({ timeout: 10_000 })
 }
 
 test('after a restart the toast says the server restarted, and claims nothing about the code the tab runs', async ({ page }) => {
@@ -1552,4 +1534,55 @@ test('Reload of a newer build, pressed while a write is still out, does not cut 
   await reloadOffer(page).click()
   await poll()
   expect(loads.count, 'Reload cut off a write that had no answer yet').toBe(1)
+})
+
+/* These POSTs carry a body and change nothing, so leaving the page loses nothing while one is out. */
+test('a POST that only reads holds no unload while it is out, and a write does', async ({ page }) => {
+  await stub(page)
+  await page.goto('/#/')
+  await expect(page.locator(VIEW['#/'])).toBeVisible()
+
+  /** Calls one client function and leaves its answer out until the returned function runs. */
+  const callAndHold = async (name: string, path: RegExp, arg: unknown) => {
+    let asked = 0
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(path, async (route) => {
+      asked += 1
+      await held
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+    })
+    await page.evaluate(
+      async ([call, value]) => {
+        const client = (await import('/src/server.ts' as string)) as Record<string, (value: unknown) => Promise<unknown>>
+        ;(window as unknown as { __out: Promise<unknown> }).__out = client[call as string]!(value).catch(() => {})
+      },
+      [name, arg] as const,
+    )
+    await expect.poll(() => asked, { message: `${name} reached the server` }).toBe(1)
+    return async () => {
+      release()
+      await page.evaluate(() => (window as unknown as { __out: Promise<unknown> }).__out)
+    }
+  }
+
+  const reads: [string, RegExp, unknown][] = [
+    ['walkPlan', /\/orders\/walk-plan$/, ['a']],
+    ['fetchOrderPicks', /\/orders\/picks$/, ['a']],
+    ['getInventoryCopies', /\/inventory\/copies$/, ['1']],
+    ['preflightRun', /\/pipeline\/preflight$/, { selection: { state: 'captured' } }],
+    ['waitingCards', /\/pipeline\/waiting$/, { state: 'captured' }],
+    ['previewOrders', /\/orders\/fetch$/, undefined],
+  ]
+  for (const [name, path, arg] of reads) {
+    const answer = await callAndHold(name, path, arg)
+    expect.soft(await unloadPrevented(page), `${name} only reads, is still out, and holds the page`).toBe(false)
+    await answer()
+  }
+
+  const answer = await callAndHold('releaseBoxListings', /\/boxes\/1\/listings\/release$/, 1)
+  expect(await unloadPrevented(page), 'a write that is still out does not hold the page').toBe(true)
+  await answer()
 })
