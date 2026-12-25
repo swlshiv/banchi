@@ -324,6 +324,15 @@ export const ALREADY_SOLD = 'already_sold'
 export const SALE_BUILT_ON = 'sale_built_on'
 /** A pull refused because another client already pulled that copy (`_ledger_pull`). */
 export const COPY_ALREADY_PULLED = 'copy_already_pulled'
+/** A capture whose photograph is byte for byte one already stored (`do_capture`). Nothing was
+ *  written, and the same frame can never save. */
+export const PHOTO_ALREADY_STORED = 'photo_already_stored'
+/** The move a refusal names as standing in the way, where the server says that move's undo still
+ *  goes through: the aim for `undoMove`. Reads a thrown error or a `describeFailure` answer. */
+export function moveInTheWay(refusal: unknown): CardAim | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
  *  refusal drops the pull from the screen's undo list, whatever its code. */
@@ -2124,10 +2133,10 @@ export async function getBoxes(
       params.set(key, value ?? '')
     }
   }
-  /* THE MAP'S EDIT-LAYOUT SNAPSHOT ONLY (D264, the strict review's finding, 2026-09-27): a
-   *  per-box `content_digest` over its cards, not only its dividers, so the batch Confirm's
-   *  freshness check can see a card arriving or leaving between the draft and the write.
-   *  Every other caller of this route omits it and pays nothing for it. */
+  /* THE MAP ONLY (D264): a per-box `content_digest` over its cards, not only its dividers. The
+   *  batch Confirm's freshness check sees by it a card that arrived or left between the draft
+   *  and the write, and the Map's read after an Undo with no answer sees by it that the boxes
+   *  stand as before. Every other caller of this route omits it and pays nothing for it. */
   if (opts?.withDigest) params.set('with_digest', '1')
   const query = params.toString()
   return (await request(`/boxes${query ? `?${query}` : ''}`, NO_CACHE)) as BoxSummary
