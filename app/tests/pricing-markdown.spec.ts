@@ -157,6 +157,8 @@ async function open(
     noWait?: boolean
     /** The cards a send left behind, as the read's table carries them (`markdown_stayed`). Default: none. */
     stayed?: Record<string, unknown>[]
+    /** The store's floor, as the read's table carries it. Default: $0.49. */
+    floor?: string
     /** One batch behind the list, with this many of its cards waiting in Review. Default: no batch. */
     queued?: number
   } = {},
@@ -316,7 +318,7 @@ async function open(
            else (D9, amended 2026-09-09): the cut-off IS the floor, and `do_markdown_table` reads
            one key for both. This said '0.40' beside a threshold of '0.49' — a wire shape that had
            stopped being producible, which is the way a stub quietly stops testing the product. */
-        floor: '0.49',
+        floor: options.floor ?? '0.49',
         /* `reprice.fresh_for_s`, which the server sends so the screen never types its own. */
         stale_after_s: 86400,
       }),
@@ -2919,6 +2921,12 @@ for (const unread of [
     second: { unread: true },
     says: 'Banchi could not read 2 price changes, the first sent at 2:25 PM. Check their prices on TCGplayer.',
   },
+  {
+    what: 'one price change, beside two that show prices something else set,',
+    second: { unchanged: [stillOld('13.00', '999999', ZAPDOS)] },
+    first: { unchanged: [stillOld('13.00', '999998', 'Moltres ex - 201/165')] },
+    says: '2 cards do not show the price sent, the first sent at 2:25 PM.',
+  },
 ]) {
   test(`a check that could not read what ${unread.what} sent says when, beside a read that took every price`, async ({ page }) => {
     await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
@@ -2930,7 +2938,7 @@ for (const unread of [
         ...SENDS_CLEAN,
         markdown_outcomes: [
           { ...result, stamp: OTHER, sent_at: SENT_LATER, ...unread.second },
-          { ...result, stamp: STAMP, sent_at: SENT_FIRST, unread: true },
+          { ...result, stamp: STAMP, sent_at: SENT_FIRST, unread: true, ...unread.first },
         ],
       }),
     })
@@ -3047,7 +3055,7 @@ test('a price file that moved under the press sends nothing, says so, and takes 
   })
   await pressOnePrice(page)
   await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent.')
-  await expect(sendCard(page), 'the card another tab repriced is named').toContainText('Articuno - 161/159 was left out: priced after this read, $25.00 kept.')
+  await expect(sendCard(page), 'the card another tab repriced is named').toContainText('Articuno - 161/159 will not go: priced after this read, $25.00 kept.')
   expect(count(wire, '/send'), 'nothing is sent').toBe(0)
   const pressed = wire.find((row) => row.path.endsWith('/apply'))?.body as { revision?: string } | undefined
   expect(pressed?.revision, 'the press names the digest of the prices this screen read, so the server can refuse it').toBe('rev-1')
@@ -3100,6 +3108,7 @@ for (const card of [
   { what: 'with the price it keeps', kept: '25.00', why: 'priced after this read, $25.00 kept', over: { sent_at: SENT_FIRST }, says: 'The price change sent at 2:25 PM is live. 1 card was not sent.' },
   { what: 'with no kept price', kept: null, why: 'priced after this read', over: {}, says: 'The price change is live. 1 card was not sent.' },
   { what: 'of a price change that did not go live', kept: null, why: 'priced after this read', over: { state: 'not_live', sent_at: SENT_FIRST }, says: '1 card was not sent.' },
+  { what: 'and one under the floor with its figure', kept: null, why: 'under the $0.49 floor', over: { left_rows: [{ sku: '999999', name: 'Zapdos ex - 202/165', why: 'below_floor' }] }, says: 'The price change is live. 1 card was not sent.' },
 ]) {
   test(`a check result names a card priced after the read ${card.what}`, async ({ page }) => {
     await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
@@ -3271,6 +3280,17 @@ for (const held of [
     }
     const price = (await priceBox.boundingBox())!
     expect.soft(Math.abs(price.y - priceBefore), 'pixels the first price box moved').toBeLessThanOrEqual(0.5)
+    /* On a desk the result's presses stand clear of Send above and of the block under the row. */
+    if (held.width !== 820) {
+      const under = (await page.locator('.send-act + *').first().boundingBox())!.y
+      const presses = row.locator('.send-unread > .bn-btn, .send-unread > .bn-icon-btn')
+      expect(await presses.count(), 'PRECONDITION: the result has a press').toBeGreaterThan(0)
+      for (const press of await presses.all()) {
+        const box = (await press.boundingBox())!
+        expect.soft(box.y - (send.y + send.height), 'pixels between Send and a press of the result').toBeGreaterThanOrEqual(1.5)
+        expect.soft(under - (box.y + box.height), 'pixels between a press of the result and the block under the row').toBeGreaterThanOrEqual(1.5)
+      }
+    }
     /* At 820 the bar is taller, so only the two desk sizes hold the first price box on the first screen. */
     if (held.width === 1280 || held.width === 1440) {
       expect.soft(price.y + price.height, 'the first price box ends on the first screen, 900 high').toBeLessThanOrEqual(900)
@@ -3369,7 +3389,7 @@ test('Read Again after TCGplayer moved a price carries the typed price to the ne
   await typePrice(page, '17.50')
   answers['8608859'] = { value: '17.50' }
   await page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }).click()
-  await expect(sendCard(page)).toContainText('TCGplayer shows $30.00 now, not $20.00.')
+  await expect(sendCard(page)).toContainText('Articuno - 161/159 will not go: TCGplayer shows $30.00 now, not $20.00.')
   await sendCard(page).getByRole('button', { name: 'Read Again' }).click()
   await expect(page, 'the new read is opened').toHaveURL(new RegExp(NEW_STAMP))
   await expect(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'the typed price rides on the new read').toBeEnabled()
@@ -3412,7 +3432,7 @@ test('a check result or a published read with no card list or live price claims 
 /* WHAT A SEND LEFT BEHIND IS SAID AFTER A RELOAD, before any check: the bar counts it, and each such row says why. */
 test('after a reload a price that was not sent is said by the bar and by its row, until the price changes', async ({ page }) => {
   await open(page, {
-    skus: [live(), live({ sku: '8608464', name: 'Dunsparce - 120/159' }), live({ sku: '8608000', name: 'Kled' })],
+    skus: [live(), live({ sku: '8608464', name: 'Dunsparce - 120/159', market: null, row: { 'TCG Market Price': '' } }), live({ sku: '8608000', name: 'Kled' })],
     answers: { '8608859': { value: '17.50' }, '8608464': { value: '0.10' }, '8608000': { value: 'unlisted' } },
     sent: () => ['8608859'],
     pushed: () => ({ upload_id: 'u-1', rows: 1, accepted: 1, messages: [], pushed_at: WENT, published_at: WENT }),
@@ -3424,6 +3444,8 @@ test('after a reload a price that was not sent is said by the bar and by its row
   const row = (name: string) => page.locator('.pricing-row', { hasText: name })
   await expect.soft(sendCard(page), 'the bar counts what went live and what was not sent').toContainText('TCGplayer took 1 price. 2 cards were left out.')
   await expect.soft(row('Dunsparce').locator('.pricing-stayed'), 'the refused row says why').toHaveText('Not sent: under the $0.49 floor')
+  await expect(row('Dunsparce'), 'PRECONDITION: the refused row has no market price').toContainText('Market —')
+  await expect.soft(row('Dunsparce').locator('.pricing-state'), 'a refused row with no market price says one line under its price').toHaveCount(1)
   await expect.soft(row('Articuno'), 'the sent row says nothing of it').not.toContainText('Not sent')
   /* A card held before this load is filed behind the kept-off press. */
   const keptOff = page.getByRole('button', { name: /^Show Kept Off/ })
@@ -3438,7 +3460,9 @@ test('after a reload a price that was not sent is said by the bar and by its row
   await expect(row('Dunsparce'), 'a new price takes the word away').not.toContainText('Not sent')
 })
 
-/* A ROW'S PRICE COLUMN HOLDS TWO LINES, so each reason is said short enough to be whole there, at the largest price. */
+/* A ROW'S PRICE COLUMN HOLDS TWO LINES, so each reason is said short enough to be whole there, at the largest price and
+   floor, with 12px to spare on a Mac, so that a wider font still fits it: elsewhere the reason only has to be whole. Only what the server keeps reaches a row after a reload: the prices the file
+   refused (`refused.json`) and the ones the send left out (the push record's `left`). */
 for (const width of [1440, 1280]) {
   test(`after a reload every reason is whole on its row (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
@@ -3446,26 +3470,46 @@ for (const width of [1440, 1280]) {
     const rows = [
       { sku: '8608859', name: 'Articuno', why: 'already', price: most },
       { sku: '8608464', name: 'Dunsparce', why: 'priced_after', price: '18.00', kept: most },
-      { sku: '8608000', name: 'Kled', why: 'price_cleared', price: most },
+      { sku: '8608000', name: 'Kled', why: 'unreadable', price: most },
       { sku: '8608001', name: 'Iono', why: 'earlier_lower', price: most },
-      { sku: '8608002', name: 'Mew ex', why: 'live_moved', price: most, live: most, shown: most },
+      { sku: '8608002', name: 'Mew ex', why: 'not_live', price: most },
       { sku: '8608003', name: 'Pecharunt ex', why: 'held', price: most },
+      { sku: '8608004', name: 'Zapdos ex', why: 'below_floor', price: '0.10' },
+      { sku: '8608005', name: 'Moltres ex', why: 'duplicate', price: most },
+      { sku: '8608006', name: 'Roaring Moon ex', why: 'not_in_worklist', price: most },
     ]
     await open(page, {
+      floor: most,
       skus: rows.map((row) => live({ sku: row.sku, name: row.name })),
       answers: Object.fromEntries(rows.map((row) => [row.sku, { value: row.why === 'held' ? 'unlisted' : (row.kept ?? row.price) }])),
       pushed: () => ({ upload_id: 'u-1', rows: 1, accepted: 1, messages: [], pushed_at: WENT, published_at: WENT }),
       stayed: rows.map((row) => ({ here: true, kept: null, ...row })),
     })
-    const whole = async (name: string) => {
+    /* One list of the rows that have less to spare, so one run names every one with its figure. */
+    const need = process.platform === 'darwin' ? 12 : 0
+    const short: string[] = []
+    const measure = async (name: string) => {
       const line = page.locator('.pricing-row', { hasText: name }).locator('.pricing-stayed')
       await expect(line, `PRECONDITION: the row of ${name} says why`).toContainText('Not sent:')
       await settleFonts(page)
-      expect.soft(await line.evaluate((el) => el.scrollHeight - el.clientHeight), `pixels of the reason of ${name} that are cut off`).toBeLessThanOrEqual(1)
+      const { full, spare, words } = await line.evaluate((el) => {
+        const span = el as HTMLElement
+        const full = span.clientWidth
+        const cut = (width: number) => {
+          span.style.width = `${width}px`
+          return span.clientWidth !== width || span.scrollHeight - span.clientHeight > 1 || span.scrollWidth - span.clientWidth > 1
+        }
+        let width = full + 1
+        while (width > full - 12 && !cut(width - 1)) width -= 1
+        span.style.width = ''
+        return { full, spare: full - width, words: span.textContent ?? '' }
+      })
+      if (spare < need) short.push(`${name}: ${spare}px spare of ${full}px, "${words}"`)
     }
-    for (const row of rows.filter((one) => one.why !== 'held')) await whole(row.name)
+    for (const row of rows.filter((one) => one.why !== 'held')) await measure(row.name)
     await page.getByRole('button', { name: /^Show Kept Off/ }).click()
-    await whole('Pecharunt ex')
+    await measure('Pecharunt ex')
+    expect(short, `rows whose reason has less than ${need}px to spare (-1px: cut as it stands)`).toEqual([])
   })
 }
 
