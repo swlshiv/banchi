@@ -407,8 +407,15 @@ function targetOf(bucket: PricingSku['bucket']): 'overrides' | 'no_market_data' 
   return bucket === 'no_market_data' ? 'no_market_data' : 'overrides'
 }
 
-/** Why this run adds no row for this SKU, as a heading — or null for the ordinary row. */
-function groupOf(sku: PricingSku): string | null {
+/** Why this run adds no row for this SKU, as a heading — or null for the ordinary row. A listed card
+ *  keeps its listing's group, except where orders have bought every copy it could send: it asks for no
+ *  tick, holds more than TCGplayer shows live and can send none, so it stands under that reason. */
+function groupOf(sku: PricingSku, listing: LiveListing | undefined): string | null {
+  if (listing !== undefined) {
+    const allBought =
+      listing.group === 'at_rule' && sku.add_to_quantity === 0 && (sku.bought ?? 0) > 0 && (sku.on_hand ?? 0) > (sku.listing?.live ?? 0)
+    return allBought ? (sku.nothing_to_add ?? null) : null
+  }
   return sku.at_cap ? (sku.nothing_to_add ?? 'Nothing to add this run.') : null
 }
 
@@ -656,10 +663,16 @@ function byValue(a: PricingSku, b: PricingSku): number {
   return vb - va || a.name.localeCompare(b.name)
 }
 
-/** A ROW'S PLACE IS TAKEN ONCE, ON ARRIVAL (D313, D181): every row's group, live listings included, and the order of
- *  the new copies. A price typed on a row may give it a flag, and a saved floor may move the server's group; the row
- *  does not move for either. The next load files and ranks anew. */
-type Arrival = { key: string; group: ReadonlyMap<string, LiveGroup>; order: ReadonlyMap<string, number> }
+/** A ROW'S PLACE IS TAKEN ONCE, ON ARRIVAL (D313, D181): every row's group, live listings included, the reason
+ *  heading it stands under (`groupOf`), and the order of the new copies. A price typed on a row may give it a flag, a
+ *  saved floor may move the server's group, and an order may change what it can send; the row does not move for any
+ *  of them. The next load files and ranks anew. */
+type Arrival = {
+  key: string
+  group: ReadonlyMap<string, LiveGroup>
+  why: ReadonlyMap<string, string | null>
+  order: ReadonlyMap<string, number>
+}
 
 /** The group a row files in, on the server's word. A row that takes its listing's suggestion (`offer`) sits in the
  *  stricter of the two. */
@@ -672,16 +685,17 @@ function filedGroup(row: PricingSku, offer: LiveListing | undefined): LiveGroup 
 function takeArrival(
   key: string,
   all: readonly PricingSku[],
-  listed: ReadonlyMap<string, unknown>,
+  listed: ReadonlyMap<string, LiveListing>,
   offerFor: (sku: string) => LiveListing | undefined,
 ): Arrival {
   const group = new Map(all.map((row) => [row.sku, filedGroup(row, offerFor(row.sku))]))
+  const why = new Map(all.map((row) => [row.sku, groupOf(row, listed.get(row.sku))]))
   const flagged: PricingSku[] = []
   const rest: PricingSku[] = []
   const closed: PricingSku[] = []
   for (const row of all) {
-    if (listed.has(row.sku)) continue
-    if (row.at_cap) closed.push(row)
+    if ((why.get(row.sku) ?? null) !== null) closed.push(row)
+    else if (listed.has(row.sku)) continue
     else if (serverGroup(row) === 'needs_you') flagged.push(row)
     else rest.push(row)
   }
@@ -690,7 +704,7 @@ function takeArrival(
   closed.sort(byValue)
   const order = new Map<string, number>()
   for (const row of [...flagged, ...rest, ...closed]) order.set(row.sku, order.size)
-  return { key, group, order }
+  return { key, group, why, order }
 }
 
 /* ------------------------------------------------------------------------ small parts */
@@ -1308,15 +1322,19 @@ export function Pricing() {
   const [arrival, setArrival] = useState<Arrival | null>(null)
   /** Each row's group as this load filed it. Undefined until this load's arrival is taken. */
   const groupAtLoad = arrival?.key === loadKey ? arrival.group : undefined
-  /** The same, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
+  /** Each row's reason heading as this load filed it. */
+  const whyAtLoad = arrival?.key === loadKey ? arrival.why : undefined
+  /** `groupAtLoad` again, for the re-read below, which looks after its answer is in: by then a newer load may have filed the rows. */
   const groupAtLoadNow = useRef(groupAtLoad)
   groupAtLoadNow.current = groupAtLoad
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and each live
-   *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. It adds and
-   *  drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or loses its reason
-   *  line. So a listing the load filed at the rule stays as it was until the next load, and one whose
+   *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. So are the copies
+   *  on hand, bought and free to send, which a stand-down or a pull moves, its Undo from a toast included. A row that loaded at
+   *  its limit keeps adding none until the next load. It adds and
+   *  drops no row (D313): each stays in the group, under the reason heading and in the order the load gave it (`Arrival`).
+   *  So a listing the load filed at the rule stays as it was until the next load, and one whose
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
@@ -1348,21 +1366,29 @@ export function Pricing() {
     }
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
+    /* WHAT ORDERS MOVE. A tick press moves none of it, and nor does it lie over a newer load. */
+    const rowNow = new Map((figuresRead ? fresh.skus : []).map((one) => [one.sku, one]))
+    const figuresOf = (one: PricingSku) => [one.on_hand, one.add_to_quantity, one.bought, one.bought_orders]
+    const ordered = <Row extends PricingSku>(one: Row): Row => {
+      const now = rowNow.get(one.sku)
+      if (now === undefined) return one
+      const next = { ...one, on_hand: now.on_hand, add_to_quantity: one.at_cap ? one.add_to_quantity : now.add_to_quantity, bought: now.bought, bought_orders: now.bought_orders }
+      return JSON.stringify(figuresOf(next)) === JSON.stringify(figuresOf(one)) ? one : next
+    }
+    /* THE SEND CARD'S LINE OF SHIPPED ORDERS reads the sends' status, so it is read again with the rows. */
+    if (latestRows.current.some((one) => ordered(one) !== one)) void refreshLive()
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
       if (held === null) return held
       const live = held.live?.map(laid)
       const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
-      const copies = held.skus.some(heldMoved)
+      const skus = held.skus.map((one) =>
+        ordered(heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one),
+      )
+      const copies = skus.some((one, at) => one !== held.skus[at])
       if (!listings && !copies) return held
-      return {
-        ...held,
-        ...(listings ? { live } : {}),
-        ...(copies
-          ? { skus: held.skus.map((one) => (heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one)) }
-          : {}),
-      }
+      return { ...held, ...(listings ? { live } : {}), ...(copies ? { skus } : {}) }
     })
   }, [readView, picked])
   useRereadOnWrite(rereadTicks)
@@ -2342,7 +2368,7 @@ export function Pricing() {
      press adds no copy of, already live, whose TYPED price is not the live one. The server
      applies `pipeline/sendguard.py:price_changes` against a fresh read; this only gives the
      press its words. */
-  const addsNoCopy = useCallback((row: PricingSku) => row.at_cap || askedFor(row) === 0, [askedFor])
+  const addsNoCopy = useCallback((row: PricingSku) => row.at_cap || row.add_to_quantity === 0 || askedFor(row) === 0, [askedFor])
   /** A kept suggestion on a run row, named to the server as one, so every check on a suggestion runs on it. */
   const keptChange = useCallback(
     (row: PricingSku, price: string, was: string | null): PriceChange => ({
@@ -2531,7 +2557,7 @@ export function Pricing() {
     const kept: MergedSku[] = []
     const closed = new Map<string, MergedSku[]>()
     for (const row of sorted) {
-      const why = listed.has(row.sku) ? null : groupOf(row)
+      const why = whyAtLoad?.has(row.sku) ? (whyAtLoad.get(row.sku) ?? null) : groupOf(row, listed.get(row.sku))
       if (why !== null) {
         const group = closed.get(why)
         if (group === undefined) closed.set(why, [row])
@@ -2559,7 +2585,7 @@ export function Pricing() {
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
     return groups
-  }, [arrival, rows, facetShape, facetPicks, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad])
+  }, [arrival, rows, facetShape, facetPicks, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, whyAtLoad])
 
   const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
 
@@ -3109,7 +3135,8 @@ export function Pricing() {
       /* NO COPY GOES, so only a typed price or a ticked offer that moves the live copies does (`priceChanges`). */
       const now = liveOf(row)
       const price = offered ?? (typed ? restored : null)
-      const reprices = price !== null && (row.at_cap || asked === 0) && now.copies > 0 && (now.price === null || Number(price) !== Number(now.price))
+      const adds = !row.at_cap && row.add_to_quantity > 0 && asked !== 0
+      const reprices = price !== null && !adds && now.copies > 0 && (now.price === null || Number(price) !== Number(now.price))
       return reprices ? goes : stays
     },
     [readView, readStale, source, askingOf, listed, backed, tickedOf, canTick, ticks, askedByHand, offeredAtLoad, offeredWhenBare, offerable],

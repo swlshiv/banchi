@@ -1256,6 +1256,10 @@ const SEALED_LABEL = 'Sealed Product'
 const NOT_SHIPPING_LABEL = "It Isn't Shipping"
 const STOOD_DOWN_ORDER_RECEIPT = 'Stood down 1 order'
 const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
+/* A STAND-DOWN ENDS THE HOLD ON THE COPIES AN ORDER STILL OWED, so a press on a shipped order says that they can be
+   sent. */
+const SENDABLE_AGAIN = 'Its copies can be sent again.'
+const THEIR_COPIES_SENDABLE = 'Their copies can be sent again.'
 const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
@@ -2551,7 +2555,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold.`,
+          body: `${done.still_open} still open. Nothing was marked sold. ${THEIR_COPIES_SENDABLE}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -2635,7 +2639,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.`,
+            body: `${done.still_open} still open. Nothing was marked sold.${order.open ? '' : ` ${SENDABLE_AGAIN}`}`,
             ttlMs: UNDO_WINDOW_MS,
             action: {
               label: 'Undo',
@@ -2686,7 +2690,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold.`,
+          body: `${done.still_open} still open. Nothing was marked sold. ${THEIR_COPIES_SENDABLE}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -3124,7 +3128,7 @@ function BacklogPrompt({
       </h3>
       <p>
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
-        marks nothing sold.
+        marks nothing sold. {THEIR_COPIES_SENDABLE}
       </p>
       {answer}
       <div className="orders-standdown-row">
@@ -3203,7 +3207,7 @@ function ReconcileBacklogPanel({
       <h3 className="bn-section-title" id={`${fieldId}-title`}>
         Stand down old orders
       </h3>
-      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold.</p>
+      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold. {THEIR_COPIES_SENDABLE}</p>
       <div className="bn-field orders-reconcile-cutoff">
         <label className="bn-field-label" htmlFor={fieldId}>
           Placed before
@@ -5053,9 +5057,10 @@ function ManagePanel({
           {/* A line already closed says so in its own box (`OrderLineRow`); every other failure is said here. */}
           <SettingsTrouble failure={refused === undefined ? failure : null} />
           {/* A SHIPPED ORDER THAT STILL OWES COPIES holds them off every send, and its cards may still be owned: it
-              takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock. */}
+              takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock.
+              The press ends the hold, so the note says that its copies can go out again. */}
           {order.open || (order.terminal && !isCanceled(order.status) && copiesOwedOf(order) > 0) ? (
-            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note="Marks nothing sold" danger>
+            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={order.open ? 'Marks nothing sold' : `Marks nothing sold. ${SENDABLE_AGAIN}`} danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
