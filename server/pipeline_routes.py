@@ -1024,7 +1024,7 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
     one waits for an answer. It is not stood down, which the join skips. Its run was matched once:
     before that, Join Again is not the run's next press."""
     # A game string the registry does not know is not held out here: a join stops on it by name.
-    held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}
+    held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
     waits = {
         place: run
         for place, (run, state, sku, source, game) in rows
