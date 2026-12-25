@@ -235,8 +235,11 @@ A card that passes is recorded, or the screen says why not:
 - A card that stalled behind such an `S` stays counted behind it after `Set aside`. A card
   refused at a section stop in key mode is asked for in front of an `S` pressed under that stop.
 - With another box on screen, the viewfinder warning and a stop banner name the box that the
-  counted cards passed in, and say to pick it before those cards are fed. They keep every other
-  step. A card that a section stop refused passed in the box of that stop.
+  counted cards passed in, and say to pick it before those cards are fed. A card that a section
+  stop refused passed in the box of that stop.
+- An `S` on the box on screen asks nothing of a card counted in another box. No line, and no
+  kept step, counts that card as before or after that `S`. The other steps, such as to set it
+  aside, what to feed first and what was fed already, stay.
 - An `S` with no answer may have written its divider. While a counted card from before it is
   not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
   old section, feed that card there, and then pick the new section, or press `S` if it is not
