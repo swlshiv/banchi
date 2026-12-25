@@ -10,6 +10,7 @@ import base64
 import inspect
 import json
 import hashlib
+import os
 import re
 
 from typing import Optional
@@ -17,12 +18,14 @@ from harness.tests import Checks
 from cli import cmd_reconcile, requeue, resolve, runs
 from pipeline import corpus, join, tcgcsv
 from server import capture_server, send_routes
+from store import clock as store_clock
 from store import files, master, photos, queues
 # `orders` is already `pipeline.orders` above. The store's ledger is a DIFFERENT module
 # — the resolver computes and stores nothing, this one persists — so it takes an alias
 # rather than shadowing the name half this file's order cases are written against.
 from store import orders as order_store
 from store.session import Store
+from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
     _refusal_text,
     ARTICUNO_SKU,
@@ -31,6 +34,7 @@ from harness.tests.t7.common import (
     DUNSPARCE_SKU,
     NEVER_BOUND_IDENTITY_SNAPSHOT,
     _bind,
+    _live_export_bytes,
     _seed_sku_table,
     answers,
     append_history,
@@ -735,10 +739,18 @@ def _check_press_over_a_move(checks: Checks) -> None:
             3, {"indices": [3, 4], "cid": [cid_at(3, 3), cid_at(3, 4)], "to_box": 4, **back_of(4)}
         )
         _move(3, 5, 4)
+        with Store().write() as snapshot:
+            for key, name in (("3/3", "Pidgey"), ("3/4", "Rattata"), ("3/5", "Zubat")):
+                snapshot.inventory.cards[key].name = name
         said = _no_offer(checks, remove_2, "cards 3 and 4 moved together, then 5: remove card 2")
         checks.equal(
-            re.findall(r"Card (\d+) is moved", said), ["3", "4", "5"],
+            re.findall(r"Card (\d+)\b[^;]{0,60}?\bwas moved", said), ["3", "4", "5"],
             "and each card that left is named by its own place, never one place twice",
+        )
+        checks.ok(" is moved" not in said, "and a card that left is never said to be moved now", said)
+        checks.equal(
+            [name for name in ("Pidgey", "Rattata", "Zubat") if name in said], ["Pidgey", "Rattata", "Zubat"],
+            "and each card in the way is named by its name as well as its place",
         )
         _no_offer(checks, undo_3, "cards 3 and 4 moved together, then 5: Capture undo of card 3")
 
@@ -775,7 +787,7 @@ def _check_press_over_a_move(checks: Checks) -> None:
         _move(3, 3, 4)
         _move(3, 4, 4)
         said = _no_offer(checks, remove_2, "two cards moved one at a time: remove card 2")
-        checks.equal(re.findall(r"Card (\d+) is moved", said), ["3", "4"], "and the two moved cards have two places")
+        checks.equal(re.findall(r"Card (\d+) was moved", said), ["3", "4"], "and the two moved cards have two places")
 
     # THE ALLOWED CASE: one moved card above and nothing else. The offered press is taken, and the removal goes through.
     with isolated_home():
@@ -791,6 +803,132 @@ def _check_press_over_a_move(checks: Checks) -> None:
                 "and that press goes through",
             )
             answers(checks, remove_2, "and then the removal goes through")
+
+    _check_every_card_in_the_way(checks)
+    _check_the_first_act_that_works(checks)
+    _check_refusal_reads_history_once(checks)
+
+
+def _check_every_card_in_the_way(checks: Checks) -> None:
+    """A sold card's delete names every card that blocks it, and offers no act that cannot lead to it."""
+
+    def remove_2():
+        return capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
+
+    for moved in (True, False):
+        label = "cards 2 and 4 sold" + (", card 5 moved" if moved else "")
+        with isolated_home():
+            for box in (3, 3, 3, 3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            _sold(2)
+            _sold(4)
+            if moved:
+                _move(3, 5, 4)
+            said = _said(checks, remove_2, f"{label}: remove card 2 refuses")
+            checks.ok(bool(re.search(r"Card 4\b", said)), f"{label}: the second sold card in the way is named", said)
+            if moved:
+                checks.ok(bool(re.search(r"Card 5\b", said)), f"{label}: the moved card in the way is named", said)
+
+    with isolated_home():
+        for box in (3, 3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _sold(2)
+        _move(3, 3, 4)
+        capture_server.do_capture(capture_payload(4))  # builds on the move: it can never be undone
+        said = _no_offer(checks, remove_2, "card 2 sold under a move that is built on: remove card 2")
+        checks.ok(
+            "then delete the card" not in said,
+            "a card under a move that is built on is never promised a delete after undoing its sale", said,
+        )
+        checks.ok("stays" in said, "and it says that this card stays", said)
+
+
+def _check_the_first_act_that_works(checks: Checks) -> None:
+    """The Capture undo never sends the person to a press that will refuse him."""
+
+    def undo_1():
+        return capture_server.do_delete_card(3, 1, cid_at(3, 1))
+
+    def code_of(press) -> str:
+        said = _refusal_text(press)
+        return "" if said is None else said[0]
+
+    def listed_card_2() -> None:
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["3/2"].sku = ARTICUNO_SKU
+            snapshot.inventory.listing(ARTICUNO_SKU, condition="Near Mint").set(master.PUSHED, 1)
+
+    with isolated_home():
+        for box in (3, 3):
+            capture_server.do_capture(capture_payload(box))
+        listed_card_2()
+        checks.equal(
+            code_of(lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})), "card_listed",
+            "scope: Inventory refuses to delete the listed card 2",
+        )
+        said = _said(checks, undo_1, "Capture undo below a listed card refuses")
+        checks.ok(
+            "delete this card on inventory" not in said.lower(),
+            "Capture undo below a listed card never says to delete that card on Inventory", said,
+        )
+
+    with isolated_home():
+        for box in (4, 3, 5):
+            capture_server.do_capture(capture_payload(box))
+        _move(4, 1, 3)
+        capture_server.do_capture(capture_payload(3))
+        _move(3, 3, 5)
+        below = _said(
+            checks, lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)}),
+            "scope: Inventory refuses to delete the card moved in while card 3 is moved",
+        )
+        checks.ok("Undo Move" in below, "scope: and it names Undo Move first", below)
+        said = _said(checks, undo_1, "Capture undo below a card moved in and a card moved out refuses")
+        checks.ok("Undo Move" in said, "and it names Undo Move, the first act that works", said)
+
+    with isolated_home():
+        for box in (3, 3):
+            capture_server.do_capture(capture_payload(box))
+        _sold(2)
+        listed_card_2()
+        said = _said(checks, undo_1, "Capture undo below a sold card of a listed product refuses")
+        _sold(2, undo=True)
+        checks.equal(
+            code_of(lambda: capture_server.do_delete_card(3, 2, cid_at(3, 2))), "undo_too_late",
+            "scope: once the sale is undone, Undo refuses card 2 for its listing",
+        )
+        checks.ok("press Undo again" not in said, "so the sold card's refusal never said to press Undo again", said)
+
+
+def _check_refusal_reads_history_once(checks: Checks) -> None:
+    """A refused delete below many moved cards costs no more reads than below few: it holds the store's lock."""
+
+    def cost(moved: int) -> dict:
+        with isolated_home():
+            for _ in range(moved + 1):
+                capture_server.do_capture(capture_payload(3))
+            capture_server.do_capture(capture_payload(4))
+            for index in range(2, moved + 2):
+                _move(3, index, 4)
+            out = {}
+            for label, press in (
+                ("Delete this card", lambda: capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})),
+                ("U on Capture", lambda: capture_server.do_delete_card(3, 1, cid_at(3, 1))),
+            ):
+                with _Meter() as meter:
+                    said = _refusal_text(press)
+                checks.ok(said is not None, f"scope: {label} below {moved} moved cards is refused")
+                out[label] = meter.counts["sql"]
+            return out
+
+    few, many = cost(3), cost(15)
+    checks.ok(min(few.values()) > 0, "scope: the meter sees each press's statements", str(few))
+    for label in few:
+        checks.ok(
+            many[label] <= few[label] + 3,
+            f"{label}, refused, reads no more for 15 moved cards than for 3",
+            f"{few[label]} statements below 3 moved cards, {many[label]} below 15",
+        )
 
 
 # --------------------------------------------------------------------- the standing queues
@@ -2249,6 +2387,31 @@ def check_remove_and_box_delete(checks: Checks) -> None:
                 {sku: before[sku][figure] for sku in skus},
                 f"a box delete leaves this unchanged per SKU: {figure}",
             )
+
+    # AND THE LIVE CHECK'S REPORT, over an export read BEFORE the sale: it still shows both copies, one
+    # of them sold since. Deleting the sold card's box must not turn that into a copy to lower.
+    with isolated_home():
+        for box in (3, 8):
+            _, taken = capture_server.do_capture(capture_payload(box))
+            with Store().write() as snapshot:
+                snapshot.inventory.cards[taken["key"]].sku = ARTICUNO_SKU
+        with Store().write() as snapshot:
+            snapshot.inventory.listing(ARTICUNO_SKU, condition="Near Mint").set(master.PUSHED, 2)
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        export = files.home() / "read-before-the-sale.csv"
+        export.write_bytes(_live_export_bytes({ARTICUNO_SKU: 2}))
+        read_at = store_clock.parse(Store().read().inventory.cards["3/1"].state_at).timestamp() - 3600
+        os.utime(export, (read_at, read_at))
+        checks.ok(
+            "live beyond on hand" not in command(checks, "reconcile", "--live", str(export)),
+            "scope: the copy sold since the reading is not named as one to lower",
+        )
+        capture_server.do_delete_box(3)
+        said = command(checks, "reconcile", "--live", str(export))
+        checks.ok(
+            "live beyond on hand" not in said,
+            "and after its box is deleted the live check still does not name it as one to lower", said,
+        )
 
     # A DELETED DESTINATION LEAVES NO LINK TO WHATEVER TAKES ITS NUMBER.
     with isolated_home():

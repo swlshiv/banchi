@@ -3123,6 +3123,25 @@ def check_send_sold_since(checks: Checks) -> None:
         )
         judged("A SALE COUNTS AFTER ITS BOX IS DELETED", stamp, 2)
 
+    # A SHIPPED ORDER'S COPY MARKED SOLD BY HAND, THEN ITS BOX DELETED: one sale, taken off once. Two
+    # copies sent, one sold this way, and the other never landed.
+    with _case(checks, "a hand-marked shipped copy, then its box deleted"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+        _open_order(ARTICUNO_SKU, 1, "O-BY-HAND", _from_press(stamp, 1), "Shipped - In Transit")
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        seam_run(checks, [(4, index, "Articuno", "161", None) for index in range(1, 6)])
+        with Store().write() as snapshot:
+            for index in range(1, 6):
+                snapshot.inventory.cards[master.position_key(4, index)].sku = ARTICUNO_SKU
+        capture_server.do_delete_box(3)
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["check"]["found"], summary["check"]["expected"], summary["takeable"], summary.get("sold_unpulled", 0)),
+            (1, 2, 1, 0),
+            "THE DELETED SALE IS TAKEN OFF ONCE: the copy that never landed is still missing and offered again",
+        )
+
 
 def _banner_send(stamp: str) -> dict:
     """One send's row as `#/pricing`'s SendCard reads it, from `do_sends`."""
