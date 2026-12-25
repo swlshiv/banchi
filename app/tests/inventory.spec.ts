@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, placesOf, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, expectSizedPhoto, expectWholePhoto, placesOf, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -3209,6 +3209,12 @@ for (const [name, answer, cropped] of [
     const retire = page.locator('.inventory-confirm-photo')
     await expect(retire).toHaveAttribute('src', /[?&]crop=card(&|$)/)
     expect(asked.length).toBeGreaterThan(0)
+    await expectSizedPhoto(retire, 'the retire dialog')
+    await page.keyboard.press('Escape')
+    await expect(retire).toHaveCount(0)
+    await expectSizedPhoto(preview, 'the card page')
+    await page.getByRole('button', { name: 'Open the photograph full size' }).click()
+    await expectWholePhoto(page.getByRole('dialog', { name: 'The photograph, full size' }).locator('img'), 'the full view')
   })
 }
 
@@ -3850,7 +3856,7 @@ test('a departed card draws no number, and the cards behind it count past it', a
    * D58 that is invisible on screen and load-bearing everywhere else: the sixth row draws
    * `Card 1` of section 2 and its photograph is still `/photo/2/6`. Nothing was renamed. */
   await page.locator('.browse-row').nth(5).click()
-  await expect(page.locator('.browse-photo')).toHaveAttribute('src', /\/photo\/2\/6\?v=cap-6(&crop=card)?$/)
+  await expect(page.locator('.browse-photo')).toHaveAttribute('src', /\/photo\/2\/6\?v=cap-6(&|$)/)
   await expect(page.locator('.card-locations-row.is-current .card-locations-label .card-locations-identity')).toHaveAttribute(
     'aria-label',
     'Box 2, Section 2, Card 1',
@@ -4750,7 +4756,7 @@ test('and the photograph follows the shift, because the URL names the capture', 
 
   /* Before: the slot's URL carries the id of the card standing in it. */
   const photo = page.locator('.browse-photo')
-  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-3(&crop=card)?$/)
+  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-3(&|$)/)
 
   await openCardOps(page)
   await page.getByRole('menuitem', { name: 'Remove' }).click()
@@ -4760,7 +4766,7 @@ test('and the photograph follows the shift, because the URL names the capture', 
      is re-fetched rather than reused. The facts beside it moved on their own and always
      did; it is the photograph that used to lie. */
   await expect(page.locator('.browse-about')).toContainText('Eiscue')
-  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-slid-into-3(&crop=card)?$/)
+  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-slid-into-3(&|$)/)
 })
 
 /* AND WHERE THE ROW CARRIES A NAME, THE ADDRESS IS THE NAME (D172).
@@ -4810,7 +4816,7 @@ test('a card whose row carries a name is addressed by the name, stamp and all', 
 
   await expect(page.locator('.browse-photo')).toHaveAttribute(
     'src',
-    new RegExp(`/photo/by-card/${NAME}\\?v=cap-1(&crop=card)?$`),
+    new RegExp(`/photo/by-card/${NAME}\\?v=cap-1(&|$)`),
   )
 })
 
