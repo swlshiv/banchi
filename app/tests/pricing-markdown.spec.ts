@@ -1984,9 +1984,17 @@ for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
     for (const side of ['x', 'y', 'width', 'height'] as const) {
       expect(Math.abs((during?.[side] ?? 0) - (before?.[side] ?? 0)), side).toBeLessThanOrEqual(0.5)
     }
-    /* The read's failure offers its press in Title Case. `exact`, or the match ignores case. */
-    const failed = page.locator('.bn-notice').filter({ hasText: /could not read what is live|TCGplayer accepted the new sign-in/ })
-    if (code === 'tcg_session_expired') await failed.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
+    if (code === 'tcg_cookie_missing') {
+      /* A failed read is said on the line that held the press, and that press is the way to try again. */
+      await expect(page.locator('.pricing-line-trouble'), 'the line says the read failed').toContainText('Could not read what is live.')
+      await expect(press, 'one Read Again stands beside it').toHaveCount(1)
+      await expect(press, 'it can be pressed').toBeEnabled()
+      await expect(page.getByRole('button', { name: /try again/i }), 'no Try Again stands anywhere').toHaveCount(0)
+      return
+    }
+    /* The expired sign-in offers its press in Title Case. `exact`, or the match ignores case. */
+    const failed = page.locator('.bn-notice').filter({ hasText: /TCGplayer accepted the new sign-in|could not read what is live/i })
+    await failed.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
     await expect(failed.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(1)
   })
 }
@@ -2903,35 +2911,36 @@ test('check results for two reads count every card not sent once, and list each 
   await expect(page.locator('.send-names li', { hasText: 'Moltres ex - 201/165' })).toBeVisible()
 })
 
-/* ONE UNCHANGED PRICE AND ONE LEFT-OUT CARD, from two reads: the newer one, with only a card left out, is not hidden. Where
-   both name one card, it did not take its earlier price: it is listed once, as unchanged, and not counted as not sent. */
+/* ONE UNCHANGED PRICE AND LEFT-OUT CARDS, from two reads: the newer one, with only cards left out, is not hidden. Where
+   both name one card, it is listed once, said with the newer read's reason alone, and not counted among the others. */
 for (const beside of [
   {
     what: 'a left-out card beside an unchanged price is counted and listed with its reason',
-    leftOut: pricedAfter('Moltres ex - 201/165', null, '999998'),
+    leftOut: [pricedAfter('Moltres ex - 201/165', null, '999998')],
     says: 'Zapdos ex - 202/165 did not change, still $11.60. 1 card was not sent.',
     cards: 'Show 2 Cards',
     figures: [['Zapdos ex - 202/165', 'still $11.60'], ['Moltres ex - 201/165', 'priced after this read']],
   },
   {
-    what: 'a card a newer press left out stays listed as unchanged, once, with that reason',
-    leftOut: pricedAfter('Zapdos ex - 202/165', null),
-    says: 'Zapdos ex - 202/165 did not change, still $11.60.',
-    cards: 'Show 1 Card',
-    figures: [['Zapdos ex - 202/165', 'still $11.60, priced after this read']],
+    what: 'a card a newer press left out is listed once, with that reason alone, and the other card is counted as other',
+    leftOut: [pricedAfter('Zapdos ex - 202/165', null), pricedAfter('Moltres ex - 201/165', null, '999998')],
+    says: 'Zapdos ex - 202/165 was left out: priced after this read. 1 other card was not sent.',
+    cards: 'Show 2 Cards',
+    figures: [['Zapdos ex - 202/165', 'priced after this read'], ['Moltres ex - 201/165', 'priced after this read']],
   },
 ]) {
   test(beside.what, async ({ page }) => {
     await open(page, {
       route: '/#/pricing',
-      sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [stayedResult(OTHER, [beside.leftOut]), checked('11.60', '11.60')] }),
+      sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [stayedResult(OTHER, beside.leftOut), checked('11.60', '11.60')] }),
     })
     await expect.poll(() => outsideList(page)).toContain(beside.says)
     await page.getByRole('button', { name: beside.cards }).click()
     for (const [name, figure] of beside.figures) {
-      await expect(page.locator('.send-names li', { hasText: name }).locator('.send-figure')).toHaveText(figure!)
+      const row = page.locator('.send-names li', { hasText: name })
+      await expect(row, `${name} is listed once`).toHaveCount(1)
+      await expect(row.locator('.send-figure')).toHaveText(figure!)
     }
-    if (beside.figures.length === 1) expect(await outsideList(page), 'the card is not counted again').not.toMatch(/not sent/)
   })
 }
 
@@ -2952,33 +2961,46 @@ test('a long reason in a check result reads as its own card\u2019s', async ({ pa
   await expect.soft(rows.nth(1), 'a rule before the next card').toHaveCSS('border-top-width', '1px')
 })
 
-/* D313: a timer draws the result, so the press row holds its three lines before there is one. */
-test('a three-line check result does not grow the press row', async ({ page }) => {
-  await setViewport(page, { width: 1280, height: 900 })
-  await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
-  let found = false
-  const unread = { ...stayedResult(STAMP, [pricedAfter('Moltres ex - 201/165', null)]), unread: true, sent_at: SENT_FIRST }
-  await open(page, {
-    route: '/#/pricing',
-    at: '2026-09-24T19:29:00+00:00',
-    sends: () => ({
-      ...SENDS_CLEAN,
-      markdown_outcomes: found ? [unread] : [],
-    }),
+/* D313: a timer draws the result, so the press row holds its line's height before there is one. */
+for (const held of [
+  { width: 1280, lines: 1, what: 'a one-line check result', over: {} },
+  {
+    width: 820,
+    lines: 3,
+    what: 'a three-line check result',
+    over: {
+      unchanged: [{ sku: '999999', name: 'Zapdos ex Special Illustration Rare - 202/165', live: '1234.56', was: '1100.00', sent: '1200.00' }],
+      staged: true,
+    },
+  },
+]) {
+  test(`${held.what} does not grow the press row (${held.width})`, async ({ page }) => {
+    await setViewport(page, { width: held.width, height: 900 })
+    await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
+    let found = false
+    const unread = { ...stayedResult(STAMP, [pricedAfter('Moltres ex - 201/165', null)]), unread: true, sent_at: SENT_FIRST, ...held.over }
+    await open(page, {
+      route: '/#/pricing',
+      at: '2026-09-24T19:29:00+00:00',
+      sends: () => ({
+        ...SENDS_CLEAN,
+        markdown_outcomes: found ? [unread] : [],
+      }),
+    })
+    const row = page.locator('.send-act')
+    await expect(row.getByRole('button', { name: 'Refresh' }), 'PRECONDITION: the send card is drawn').toBeVisible()
+    await settleFonts(page)
+    const before = (await row.boundingBox())!.height
+    found = true
+    await page.reload()
+    const said = row.locator('.send-why', { hasText: 'Banchi could not read the price change' })
+    await expect(said, 'PRECONDITION: the result is in the press row').toBeVisible()
+    await settleFonts(page)
+    const lines = await said.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
+    expect(Math.round(lines), `PRECONDITION: the result runs to ${held.lines} lines, and ran to ${lines}`).toBe(held.lines)
+    expect(Math.abs((await row.boundingBox())!.height - before), 'pixels the press row grew').toBeLessThanOrEqual(0.5)
   })
-  const row = page.locator('.send-act')
-  await expect(row.getByRole('button', { name: 'Refresh' }), 'PRECONDITION: the send card is drawn').toBeVisible()
-  await settleFonts(page)
-  const before = (await row.boundingBox())!.height
-  found = true
-  await page.reload()
-  const said = row.locator('.send-why', { hasText: 'Banchi could not read the price change' })
-  await expect(said, 'PRECONDITION: the result is in the press row').toBeVisible()
-  await settleFonts(page)
-  const lines = await said.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
-  expect(Math.round(lines), `PRECONDITION: the result runs to three lines, and ran to ${lines}`).toBe(3)
-  expect(Math.abs((await row.boundingBox())!.height - before), 'pixels the press row grew').toBeLessThanOrEqual(0.5)
-})
+}
 
 /* A FAILURE LONGER THAN THE READ'S WORDS wraps inside its cell, never over the presses beside it. */
 test('a long failed read stays inside its cell', async ({ page }) => {

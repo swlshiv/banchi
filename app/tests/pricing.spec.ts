@@ -8470,37 +8470,61 @@ test('ux-wave1: with no incomplete last send, Send is enabled and no line says w
 
 /* ux-wave1 B21, nothing moves unless the person moved it. The first status read answers a send still
    sending, so no warning is drawn at first paint. The page re-reads the status every few seconds while a
-   send is sending (`liveCheck.ts`, SENDING_POLL_MS), and the next read answers a short send. The Send
-   button's top edge must hold across that read: a warning that lands above the button pushes it down. */
-test('ux-wave1: the Send button does not move when the last-send warning arrives on a later poll', async ({ page }) => {
-  test.setTimeout(90_000)
-  const short = sendSummary({
-    state: 'short',
-    published_at: null,
-    held: false,
-    takeable: 3,
-    checked_at: new Date().toISOString(),
-    check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+   send is sending (`liveCheck.ts`, SENDING_POLL_MS), and the next read answers a short send. Every press
+   of the Send card must hold its place across that read: neither the warning nor the reason beside Send pushes one. */
+for (const at of [
+  { width: 1280, presses: ['Send', 'Download', 'Refresh'] },
+  { width: 820, presses: ['Send', 'More Send Options'] },
+]) {
+  test(`ux-wave1: no press of the Send card moves when the last-send warning arrives on a later poll (${at.width})`, async ({ page }) => {
+    test.setTimeout(90_000)
+    await setViewport(page, { width: at.width, height: 900 })
+    const short = sendSummary({
+      state: 'short',
+      published_at: null,
+      held: false,
+      takeable: 3,
+      checked_at: new Date().toISOString(),
+      check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
+    })
+    let reads = 0
+    await open(page, {
+      sends: () => {
+        reads += 1
+        if (reads === 1) {
+          const sending = sendSummary({ state: 'sending', copies: 3, at: new Date().toISOString(), published_at: null, held: false, takeable: 0, checked_at: null, check: null })
+          return { ...SENDS_NONE, sends: [sending] }
+        }
+        return { ...SENDS_NONE, sends: [short] }
+      },
+    })
+    const send = page.locator('.pricing-emit')
+    await expect(send, 'the Send button is drawn at first paint').toBeVisible()
+    await expect(page.locator('.send-short-check'), 'the warning is absent at first paint').toHaveCount(0)
+    await settleFonts(page)
+    await settleMotion(page)
+    const places = () =>
+      page.locator('.send-card .send-act > button').evaluateAll((buttons) =>
+        buttons
+          .filter((button) => button.getClientRects().length > 0)
+          .map((button) => {
+            const box = button.getBoundingClientRect()
+            const name = button.classList.contains('pricing-emit') ? 'Send' : (button.getAttribute('aria-label') ?? button.textContent ?? '').trim()
+            return { name, x: box.x, y: box.y }
+          }),
+      )
+    const first = await places()
+    expect(first.map((press) => press.name), 'PRECONDITION: the presses of the Send card').toEqual(at.presses)
+    await expect(page.locator('.send-short-check'), 'the warning arrives on a later status read').toHaveCount(1, { timeout: 30_000 })
+    await settleMotion(page)
+    const later = await places()
+    for (const was of first) {
+      const now = later.find((press) => press.name === was.name)
+      const moved = now === undefined ? Infinity : Math.max(Math.abs(now.x - was.x), Math.abs(now.y - was.y))
+      expect.soft(moved, `pixels ${was.name} moved when the warning landed`).toBeLessThanOrEqual(1)
+    }
   })
-  let reads = 0
-  await open(page, {
-    sends: () => {
-      reads += 1
-      if (reads === 1) {
-        const sending = sendSummary({ state: 'sending', copies: 3, at: new Date().toISOString(), published_at: null, held: false, takeable: 0, checked_at: null, check: null })
-        return { ...SENDS_NONE, sends: [sending] }
-      }
-      return { ...SENDS_NONE, sends: [short] }
-    },
-  })
-  const send = page.locator('.pricing-emit')
-  await expect(send, 'the Send button is drawn at first paint').toBeVisible()
-  await expect(page.locator('.send-short-check'), 'the warning is absent at first paint').toHaveCount(0)
-  const first = await send.boundingBox()
-  await expect(page.locator('.send-short-check'), 'the warning arrives on a later status read').toHaveCount(1, { timeout: 30_000 })
-  const later = await send.boundingBox()
-  expect(Math.abs((later?.y ?? -1e9) - (first?.y ?? 1e9)), `Send top moved from ${first?.y}px to ${later?.y}px when the warning landed`).toBeLessThanOrEqual(1)
-})
+}
 
 /* A FAILED READ OF THE SEND STATUS KEEPS WHAT IS KNOWN AND HOLDS SEND. The route's own failure is a 503 while the store is busy or down. */
 const SENDS_UNREAD = { refused: { status: 503, code: 'store_unavailable' } }
