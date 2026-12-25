@@ -55,6 +55,7 @@ loopback port. They import no route module, so a route that is not there fails a
   H2  a logon redirect (302) or a 401 from either host is a dead session: exit 1, .env unchanged
   H3  a 403 from either host is unclear: the cookie is written and the line says not verified live
   R1  the app's own refusal codes for a 200 HTML page: filters gives tcg_filters_unreadable, search gives order_session_expired
+  R2  no saved sign-in, or a bad one, names Use Chrome's Sign-in on the orders host, and no header or .env edit
   S1  before any save, GET /session answers 200 with no save time and says the caller is the Mac
   S2  a save from Chrome answers saved: the header is written, the profile and both hosts are named
   S3  a web page from a host answers unverified, and the session is still written and timed
@@ -1143,6 +1144,14 @@ def two_profiles_with_one_name_refuse() -> None:
         ok("Profile 4" in text and "Profile 5" in text, "the refusal lists both profiles", "")
         ok("--profile" in text, "in the terminal the refusal of a shared name says to run with --profile", "")
         ok(ctx.env.read_bytes() == before, "the refused run writes nothing", "")
+        # The command says which of the two it took, and which one is signed out.
+        _code, text = from_chrome(ctx, "--profile", "Profile 5", "--dry-run")
+        source = next((line for line in text.splitlines() if "source:" in line), "")
+        ok("Profile 5" in source, "the source line tells the two profiles of one name apart", source)
+    with fixture(profiles=((*SAME_NAME[0][:2], NO_LOGIN[2]), SAME_NAME[1])) as ctx:
+        code, text = from_chrome(ctx, "--profile", "Profile 4")
+        ok(code == 2 and "holds no" in text, "control: the signed-out profile is refused", f"exit {code}")
+        ok("Profile 4" in text, "and the refusal tells which of the two is signed out", text)
 
 
 @case("F14")
@@ -1473,6 +1482,31 @@ def names_no_flag(said: str) -> bool:
     return bool(said) and not re.search(r"--[a-z]|run again", said, re.I)
 
 
+def names_no_terminal(said: str) -> bool:
+    """And nothing that only a person at a terminal can do: no "this terminal" and no `make` target."""
+    return bool(said) and not re.search(r"\bterminal\b|`make |\bmake venv\b", said, re.I)
+
+
+@case("R2")
+def no_saved_sign_in_names_the_press_on_the_orders_host() -> None:
+    """Orders draws these two sentences as they are, so they say the press and not the browser's inner parts."""
+    with fixture(env=b"FOO=bar\n") as ctx:
+        cookie_line = f"{COOKIE}=not a cookie\n".encode()
+        for code, env in (("order_cookie_missing", b"FOO=bar\n"), ("order_cookie_malformed", cookie_line)):
+            ctx.env.write_bytes(env)
+            os.environ.pop(COOKIE, None)
+            envfile._loaded = False
+            envfile._from_file.clear()
+            got, said = raised_code(ctx.order_transport._session)
+            ok(got == code, f"control: the saved value is refused as {code}", f"got {got}")
+            ok("Use Chrome" in said, f"{code} names the Use Chrome's Sign-in press", said)
+            ok(
+                not re.search(r"cookie header|network tab|\.env\b", said, re.I),
+                f"{code} asks for no header, network tab or .env edit",
+                said,
+            )
+
+
 @case("S5")
 def several_profiles_are_named_and_one_is_picked() -> None:
     with fixture(profiles=(PERSON_1, SHOP, NO_LOGIN)) as ctx:
@@ -1493,8 +1527,8 @@ def several_profiles_are_named_and_one_is_picked() -> None:
             ok(names_no_flag(said), "the app's refusal for two signed-in profiles names no terminal flag", said)
             status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Nobody"})
             ok(
-                folders_of(body) == ["Default", "Profile 2", "Profile 3"] and labeled(body, "Person 1", "Shop", "NoLogin"),
-                "a name no profile has offers the profiles the same way",
+                folders_of(body) == ["Default", "Profile 2"] and labeled(body, "Person 1", "Shop"),
+                "a name no profile has offers the signed-in profiles only",
                 f"{offered(body)}",
             )
             ok(ctx.env.read_bytes() == before, "the refused saves write nothing", "")
@@ -1738,6 +1772,32 @@ def unreadable_chrome_folder_never_falls_back_to_clipboard() -> None:
         ok(state_of(body) == "unreadable", "that refusal names the state unreadable", f"state {state_of(body)!r}")
         ok(ctx.clipboard_reads == 0, "a Chrome press never reads the clipboard", f"read {ctx.clipboard_reads} time(s)")
         ok(ctx.env.read_bytes() == before, "and writes nothing", "")
+        said = str(error.get("message"))
+        ok(names_no_terminal(said), "the app's refusal for an unreadable folder speaks of no terminal", said)
+        ok("Full Disk Access" in said, "and keeps the Full Disk Access remedy", said)
+
+    # The command keeps its terminal way for the same refusal.
+    with fixture(profiles=(PERSON_1,)) as ctx:
+        mode = stat.S_IMODE(os.stat(ctx.chrome).st_mode)
+        os.chmod(ctx.chrome, 0)
+        try:
+            _code, text = from_chrome(ctx, "--profile", "person 1")
+        finally:
+            os.chmod(ctx.chrome, mode)
+        ok("terminal" in text, "in the terminal the refusal still says what to do with the terminal", text)
+
+    # The cipher package is missing: the app has no terminal to run `make` in, and the command does.
+    missing = {"cryptography.hazmat.primitives.ciphers": None}
+    with fixture(profiles=(PERSON_1,)) as ctx:
+        with running(ctx) as port, mock.patch.dict(sys.modules, missing):
+            _, body = call(ctx, port, "POST", "/session/save", payload={})
+        error = error_of(body)
+        said = str(error.get("message"))
+        ok(error.get("code") == "dependency_missing", "a missing cipher package is dependency_missing", f"{error.get('code')!r}")
+        ok(names_no_terminal(said), "the app's refusal for a missing package names no terminal command", said)
+        with mock.patch.dict(sys.modules, missing):
+            _code, text = from_chrome(ctx, "--profile", "person 1")
+        ok("make venv" in text, "in the terminal the refusal still says to run make venv", text)
 
 
 @case("S7")
@@ -1754,6 +1814,29 @@ def no_login_is_refused_without_a_clipboard_fallback() -> None:
             f"status {status}, code {error.get('code')!r}",
         )
         ok(ctx.clipboard_reads == 0, "the clipboard is not read when Chrome holds no sign-in", f"read {ctx.clipboard_reads} time(s)")
+        ok(ctx.env.read_bytes() == before, "and nothing is written", "")
+        # A name no profile has, with none signed in: no choice of signed-out profiles is drawn.
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Nobody"})
+        ok(
+            status == 409 and state_of(body) == "no_login" and not offered(body),
+            "an unknown name with no profile signed in offers no choice",
+            f"status {status}, state {state_of(body)!r}, {offered(body)}",
+        )
+
+    # A profile holds an unexpired ticket that no header can carry, while another is signed out. Chrome is not
+    # without a sign-in, so the refusal does not say so.
+    unusable = ("Default", "Person 1", [(".tcgplayer.com", TICKET, "synthetic;unusable", None, 365)])
+    with fixture(profiles=(unusable, NO_LOGIN)) as ctx:
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            status, body = call(ctx, port, "POST", "/session/save", payload={})
+        code = error_of(body).get("code")
+        ok(
+            status == 409 and code != "no_chrome_login" and state_of(body) not in ("no_login", "profiles"),
+            "an unusable sign-in is not answered as Chrome holding none",
+            f"status {status}, code {code!r}, state {state_of(body)!r}",
+        )
         ok(ctx.env.read_bytes() == before, "and nothing is written", "")
 
     # A profile offered as a choice signs out before its press, while two others stay signed in.

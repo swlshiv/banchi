@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
-import { revealServerSaid, sealEveryTest } from './shell'
+import { revealServerSaid, sealEveryTest, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import { setViewport } from './phoneSwitch'
 
 /* THE FOURTH COMMAND, OVER THE WHOLE STORE — asserted where nothing else can see it (D87).
@@ -775,4 +775,21 @@ test('Copy on a run log that worked raises no failure', async ({ page }) => {
 
   await expect(panel(page).getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1)
   await expect(said(page)).toHaveCount(0)
+})
+
+/* `server/pipeline_routes.py` `do_live_export` passes `tcg_export`'s refusal through, under its own code. */
+test('a fetch of the live listings an expired sign-in stopped offers the sign-in press, and fetches again after the save', async ({ page }) => {
+  let fetches = 0
+  await open(page)
+  await page.route(/\/pipeline\/live-export$/, async (route) => {
+    fetches += 1
+    const message =
+      "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written."
+    await route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message } }) })
+  })
+  const saves = await stubSignIn(page)
+  await panel(page).getByRole('button', { name: 'Fetch your live listings' }).click()
+  await expect.poll(() => fetches, { message: 'control: the fetch reached the server' }).toBe(1)
+  await expect(panel(page).getByRole('button', { name: SIGN_IN_PRESS }), 'the sheet offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(panel(page), saves, () => fetches, /try again|fetch your live listings/i)
 })

@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto } from './shell'
+import { sealEveryTest, expectSizedPhoto, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -8371,6 +8371,52 @@ test('7b-17: a visit presses nothing: no refresh POST at first paint', async ({ 
   const wire = await open(page)
   expect(wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh')).toHaveLength(0)
 })
+
+/* A REFRESH THE EXPIRED SIGN-IN STOPPED. The note is `pricerefresh.run`'s and `note_step`'s, the sentence `tcg_export`'s. */
+test('a refresh an expired sign-in stopped offers the sign-in press, and refreshes again after the save', async ({ page }) => {
+  const message =
+    "TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written."
+  const note = refreshNote(CATALOG_AT(), { ok: false, code: 'tcg_session_expired', message })
+  const listings = { at: CATALOG_AT(), ok: false, code: 'tcg_session_expired', message }
+  const wire = await open(page, { refresh: refreshState('failed', { note: { ...note, steps: { ...note.steps, listings } } }) })
+  const saves = await stubSignIn(page)
+  await expect(page.getByText(AS_OF), 'control: the header is drawn').toBeVisible()
+  await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the expired refresh offers the sign-in press').toBeVisible()
+  const sent = () => wire.filter((call) => call.method === 'POST' && call.path === '/pipeline/prices/refresh').length
+  await signInThenTriedAgain(page.locator('body'), saves, sent, /try again|refresh now/i)
+})
+
+/* A STOPPED ARCHIVE SWEEP beside a good refresh: `price-refresh-daily.py` `sweep_archive` notes it and nothing else fails. */
+for (const swept of [false, true]) {
+  test(`a price archive ${swept ? 'that finished says nothing' : 'that stopped early is said'} beside a good refresh`, async ({ page }) => {
+    const note = refreshNote(CATALOG_AT())
+    const archive = swept
+      ? { at: CATALOG_AT(), ok: true, message: 'Price archive swept.' }
+      : { at: CATALOG_AT(), ok: false, message: 'Price archive sweep did not finish; buckets written so far are kept.' }
+    await open(page, { refresh: refreshState('idle', { note: { ...note, steps: { ...note.steps, archive } } }) })
+    const header = page.locator('.pricesasof')
+    await expect(header.getByText(AS_OF), 'control: the header is drawn').toBeVisible()
+    if (swept) await expect(header).not.toContainText(/archive|did not finish/i)
+    else await expect(header, 'the header says the price history read stopped early').toContainText(/(archive|history)[^.]*(not finish|stopped)/i)
+    await expect(header, 'in words a person reads').not.toContainText(/bucket|sweep/i)
+  })
+}
+
+/* A TAKE-OFF THE STORE COULD NOT TRY FOR WANT OF A SIGN-IN (`no_session` on `GET /pipeline/sends/owed`). */
+for (const [how, names] of [
+  ['one card', ['Thievul']],
+  ['two cards', ['Thievul', 'Dunsparce']],
+] as const) {
+  test(`a take-off of ${how} that waits on the sign-in offers the sign-in press, and reads the list again after the save`, async ({ page }) => {
+    const owed = names.map((name, at) => owedRow({ name, sku: `860845${at}`, box: 2, index: at + 1, state: 'no_session' }))
+    const wire = await open(page, { takeOffsOwed: owed })
+    const saves = await stubSignIn(page)
+    await expect(page.locator(OWED_SHOWN).first(), 'control: the line says the sign-in is why').toContainText('TCGplayer is not signed in')
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the line offers the sign-in press').toBeVisible()
+    const sent = () => wire.filter((call) => call.method === 'GET' && call.path === '/pipeline/sends/owed').length
+    await signInThenTriedAgain(page.locator('body'), saves, sent, /^refresh$|refresh now|try again/i)
+  })
+}
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [1440, 820]) {
