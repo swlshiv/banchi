@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, expectSizedPhoto, expectWholePhoto, placesOf, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -12612,6 +12612,8 @@ for (const panel of ['Move', 'Retire'] as const) {
     { width: 1180, height: 820 },
     { width: 820, height: 800 },
     { width: 820, height: 1180 },
+    { width: 1440, height: 900 },
+    { width: 1440, height: 800 },
   ]) {
     test(`refusal toasts that stay neither cover nor move the ${panel} dialog’s title and buttons, at ${size.width}x${size.height}`, async ({ page }) => {
       await setViewport(page, size)
@@ -12634,6 +12636,18 @@ for (const panel of ['Move', 'Retire'] as const) {
       }
       await dismissToasts(page)
       expect.soft(await placesOf(controls), 'dismissing the toasts moved a control of the dialog').toEqual(before)
+      /* The line over the foot takes its pixel from the foot's own padding, so the foot is no taller. */
+      const foot = await dialog.locator('.inv-dialog-foot').evaluate((el) => {
+        const style = getComputedStyle(el)
+        return {
+          line: style.borderTopWidth,
+          overPresses: parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop),
+          token: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bn-3')),
+        }
+      })
+      expect.soft(foot.line, 'the foot has no line between it and the scrolling body').toBe('1px')
+      expect.soft(foot.overPresses, 'the foot’s line made the foot taller').toBe(foot.token)
+      await everyStackHidesNothingItNeedNot(page, dialog)
     })
   }
 }
@@ -12681,26 +12695,99 @@ for (const size of [
 }
 
 /* One cell hides what stands behind its front toast, so a receipt's Undo would be out of reach until the refusal goes. */
-test('a sale receipt’s Undo stays pressable under a newer refusal over the Move dialog', async ({ page }) => {
+for (const [panel, width, height, refusals] of [
+  ['Move', 1180, 820, 1],
+  ['Move', 820, 1180, 2],
+  ['Move', 820, 1180, 3],
+  ['Retire', 1180, 820, 1],
+  ['Retire', 820, 1180, 3],
+] as const) {
+  test(`a sale receipt’s Undo takes a click under ${refusals} newer refusals over the ${panel} dialog, at ${width}x${height}`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    await openCopyDialog(page, panel, 9)
+    await settleAnimations(page)
+    await raiseReceipt(page)
+    for (let n = 0; n < refusals; n += 1) await raiseRefusal(page)
+    await page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action').click({ timeout: 3000 })
+    expect(await page.evaluate(() => (window as unknown as { undone?: boolean }).undone), 'the click did not reach the receipt’s Undo').toBe(true)
+  })
+}
+
+test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
   await setViewport(page, { width: 1180, height: 820 })
   await openCopyDialog(page, 'Move', 9)
   await settleAnimations(page)
-  await page.evaluate(async () => {
-    const kit = (await import('/src/kit/toast.tsx' as string)) as {
-      toast: (input: { kind: 'receipt'; title: string; ttlMs: number; action: { label: string; run: () => void } }) => number
-    }
-    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: 600_000, action: { label: 'Undo', run: () => {} } })
-  })
-  const undo = page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action')
-  await expect(undo).toBeVisible()
-  await raiseRefusal(page)
-  await expect(page.locator('.bn-toasts[data-over]'), 'the stack does not stand over the Move dialog, so nothing is tested').toHaveCount(1)
-  const onTop = await undo.evaluate((el) => {
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  const stack = page.locator('.bn-toasts')
+  const placed = () => stack.evaluate((el) => [el.hasAttribute('data-over'), el.hasAttribute('data-cell'), el.getAttribute('style') ?? ''])
+  expect((await placed()).slice(0, 2), 'the stack is a plain corner column at 1180x820, so the resize tests nothing').not.toEqual([false, false])
+  const held = await placed()
+  const next: Control[] = [['the next toast', page.locator('.bn-toasts .bn-toast').nth(1)]]
+  const before = await placesOf(next)
+  await page.locator('.bn-toasts .bn-toast-close').last().click()
+  /* A dismissed toast keeps its box until every toast has faded, so it is counted as gone by its mark. */
+  await expect(page.locator('.bn-toasts .bn-toast:not([data-leaving])')).toHaveCount(2)
+  await settleAnimations(page)
+  expect.soft(await placed(), 'a dismissed toast moved the stack to another place').toEqual(held)
+  expect.soft(await placesOf(next), 'the next toast moved when the one over it was dismissed').toEqual(before)
+
+  await setViewport(page, { width: 1440, height: 900 })
+  await expect.poll(async () => (await placed()).slice(0, 2), { message: 'the stack did not go back to a column in the corner' }).toEqual([false, false])
+  const gap = await stack.evaluate((el) => {
     const r = el.getBoundingClientRect()
-    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    const usable = document.querySelector('.bn-scrim')!.getBoundingClientRect()
+    return Math.max(usable.right - r.right, usable.bottom - r.bottom)
   })
-  expect(onTop, 'the newer refusal stands on the sale receipt’s Undo').toBe(true)
+  expect(gap, 'the stack does not stand in the window’s corner').toBeLessThanOrEqual(24)
 })
+
+/* An arrow key moves the focus along the section rows, and the browser brings each into the body's view, where the
+ * stack stands. A pointer press must scroll nothing: the row is already under the finger. */
+for (const size of [
+  { width: 1180, height: 820 },
+  { width: 820, height: 800 },
+]) {
+  test(`ArrowDown through the Move dialog’s section rows leaves no focused row under the stack, at ${size.width}x${size.height}`, async ({ page }) => {
+    await setViewport(page, size)
+    const dialog = await openCopyDialog(page, 'Move', 9)
+    const body = dialog.locator('.inv-dialog-body')
+    await settleAnimations(page)
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+    await expect(page.locator('.bn-toasts[data-over]'), 'the stack does not stand over the Move dialog, so no row can be under it').toHaveCount(1)
+    const rows = dialog.locator('.bn-section-pick-item')
+    const focusedRow = () => rows.evaluateAll((all) => all.findIndex((el) => el === document.activeElement))
+    await dialog.locator('.bn-pick').focus()
+    for (let press = 0; press < 6 && (await focusedRow()) === -1; press += 1) await page.keyboard.press('Tab')
+    expect(await focusedRow(), 'Tab did not reach the section rows').not.toBe(-1)
+    const seen = new Set<number>()
+    for (let press = 0; press < 9; press += 1) {
+      await page.keyboard.press('ArrowDown')
+      await afterPaint(page)
+      const at = await focusedRow()
+      expect(at, 'an arrow key took the focus off the section rows').not.toBe(-1)
+      seen.add(at)
+      expect.soft(await covered(page, [[`section row ${at + 1}`, rows.nth(at)]]), 'a focused row is under the stack').toEqual([])
+    }
+    expect(seen.size, 'the arrow keys did not reach each of the nine rows').toBe(9)
+
+    /* The pointer: the first row is scrolled half under the stack, then pressed on the half that shows. */
+    const first = rows.first()
+    await body.evaluate((el) => (el.scrollTop = 0))
+    const top = await page.locator('.bn-toasts').evaluate((el) => Math.min(...[...el.children].map((toast) => toast.getBoundingClientRect().top)))
+    await first.evaluate((el, cover) => {
+      const scroller = el.closest('.inv-dialog-body')!
+      const r = el.getBoundingClientRect()
+      scroller.scrollTop += r.top + r.height / 2 - cover
+    }, top)
+    const box = (await first.boundingBox())!
+    if (box.y < top && box.y + box.height > top) {
+      const scrolled = await body.evaluate((el) => el.scrollTop)
+      await page.mouse.click(box.x + 8, box.y + 4)
+      await afterPaint(page)
+      expect.soft(await body.evaluate((el) => el.scrollTop), 'a pointer press scrolled the body under the finger').toBe(scrolled)
+    }
+  })
+}
 
 /* In one cell an older toast taller than the front one would stand out above it, its text cut through. */
 test('an older, taller toast does not stand out above a newer, shorter one over the Move dialog', async ({ page }) => {
