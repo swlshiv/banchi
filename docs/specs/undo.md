@@ -226,8 +226,8 @@ an ordinary action.
   another card sits there (D332). For the move undo and the capture undo, a move's tombstone counts as naming
   the card that left it.
 - A sale undo from a screen also names the sale it takes back, by the card's `state_at`. A card sold again since is
-  refused (`sale_changed`), and that sale stands. The screen offers "Show It Again". The "Put Back" list on Orders
-  offers none, because it draws the new read by itself.
+  refused (`sale_changed`), and that sale stands. Inventory and its card menu offer "Show It Again". Orders offers
+  none, because it draws the new read by itself.
 
 ### 11.3 The rules, by id
 

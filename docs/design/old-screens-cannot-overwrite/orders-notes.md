@@ -18,22 +18,26 @@ Examples: `orders.html#s=stand-some&p=held`, `orders.html#s=stand-closed&p=fresh
 
 The brief asks for one version per state, so no item has an option to hide.
 
-1. **A refused pull Undo is the same toast as on Inventory.** The walk's row reads Sold with no
-   Undo (`app/src/OrdersWalkPane.tsx` `strandLineSale`), and the button slot stays. Departs from:
-   `app/src/Orders.tsx` `undoPullNow`, where today the old Undo takes the newer sale back. Gain:
-   one refusal for one fact on both screens. Loss: none seen. Pick: the same toast.
+1. **A refused pull Undo says what Inventory's toast says, with no press.** The walk's row reads
+   Sold with no Undo (`app/src/OrdersWalkPane.tsx` `strandLineSale`), and the button slot stays. The
+   screen and the walk read again by themselves, so "Show It Again" would change nothing
+   (`app/src/Orders.tsx` `undoFailureToast`). Departs from: `orders.html`, which draws that press.
+   Gain: one sentence for one fact on both screens, and no dead press. Loss: none seen. Pick: no
+   press.
 2. **Some lines pulled: the press lands on the rest.** The panel draws the new read, as it does
    after any stand-down. The receipt "Stood down 1 order" keeps its Undo, which covers only the
    lines this press closed. One more line in it: "Hollow Heron was already pulled, so it stays
    sold." For more lines: "2 lines were already pulled, so they stay sold." It has no press,
    because the panel is already new. Gain: the sold card stays sold, and the person is told. Loss:
    the line leaves with the receipt; the panel's "All 2 sold" still says it. Pick: a receipt line.
-3. **Every line pulled: nothing is written.** Refusal toast "Nothing to stand down", "Every copy of
-   this order was pulled in another window. Those cards stay sold.", and "Show It Again". The panel
-   stays as it was pressed until then (`app/src/Orders.tsx` `ManagePanel` already holds `atPress`
-   for a refused hand fill). No receipt and no Undo. Departs from: `app/src/Orders.tsx` `sayNothingToStandDown`, an `ok`
-   toast that reads "Every line of this order is already closed." and expires. Gain: a filled order
-   is never recorded as canceled. Loss: one more press. Pick: refuse.
+3. **Every line pulled: nothing is stood down.** Refusal toast "Nothing to stand down", "Every copy
+   of this order was pulled in another window. Those cards stay sold." It has no press, because the
+   screen and the walk read again by themselves (`app/src/Orders.tsx` `refuseStandDown`). No receipt
+   and no Undo. "Already Shipped" still notes the press: its receipt adds "The order is noted as
+   already shipped." and its Undo takes the note back. Departs from: `orders.html`, which draws
+   "Show It Again", and `app/src/Orders.tsx` `sayNothingToStandDown`, an `ok` toast that reads
+   "Every line of this order is already closed." and expires. Gain: a filled order is never
+   recorded as canceled. Loss: none seen. Pick: refuse.
 4. **Stood down in another window: the first reason stays.** "This order was already stood down in
    another window as <reason>. That reason stays." The reason is the screen's own label, from
    `app/src/Orders.tsx` `STAND_DOWN_REASON_LABEL`. Where the lines hold two reasons: "This order was already stood down

@@ -1231,15 +1231,6 @@ async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<str
   return done
 }
 
-/** The way out of a refusal of an old screen: read the store again, the walk too. */
-const SHOW_IT_AGAIN = {
-  label: 'Show It Again',
-  onPress: () => {
-    rereadNow()
-    rereadWalk()
-  },
-}
-
 /** A line's address, as the close route answers with it. */
 const lineAt = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
 
@@ -1312,9 +1303,11 @@ function skippedSaid(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLin
 
 /** A stand-down that moved nothing because another screen got there first. "Already Shipped" over a pulled line still
  *  notes the press (`said`), which a later cancel reads: then the toast says so, and its Undo takes the note back. With
- *  no note nothing was written, so there is nothing to undo, and the screen has drawn the new read: the words say what
- *  is so now, with no press. */
+ *  no note nothing was written, so there is nothing to undo, and the screen draws the new read by itself: the words say
+ *  what is so now, with no press. */
 function refuseStandDown(body: string, said: readonly ClosedLine[] = [], names: ReadonlyMap<string, string> = new Map()): void {
+  /* The re-read after a write leaves the walk's plan, which may still ask for a copy the other screen sent. */
+  rereadWalk()
   if (said.length === 0) {
     toast({ kind: 'refusal', title: 'Nothing to stand down', body })
     return
@@ -1369,7 +1362,7 @@ function undoFailure(err: unknown, place: string, name: string): Failure {
  *  `retry`, an Undo that sends the reversal again (`undoFromReceipt`, which says why when it can send nothing). */
 function undoFailureToast(err: unknown, trouble: Failure, retry: { readonly label: string; readonly onPress: () => void }) {
   const tone = failureTone(trouble)
-  const action = trouble.code === SALE_CHANGED ? SHOW_IT_AGAIN : isFinalUndoRefusal(trouble) ? undefined : retry
+  const action = isFinalUndoRefusal(trouble) ? undefined : retry
   if (gotNoAnswer(err) && trouble.title !== undefined) return { kind: 'refusal' as const, tone, title: trouble.title, body: trouble.message, action }
   return { kind: 'refusal' as const, tone, title: 'The card was not put back', body: trouble.message, action }
 }
@@ -1427,7 +1420,7 @@ function soldTarget(target: PullTarget): PullTarget {
 /** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
 function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
   const said = toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
-  /* A final refusal's toast offers no Undo, only Show It Again where it has one, so `forgetPull` must not spend it. */
+  /* A final refusal's toast offers no press, so it is not one of `retryToasts`. */
   if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
   else retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said])
 }
@@ -2574,6 +2567,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
          section since this copy was sold. The success receipt and the refusals keep the place it was sold at. */
       const trouble = undoFailure(err, gotNoAnswer(err) ? rowPlace : place, name)
       sayUndoFailed(err, trouble, sale, place, name)
+      /* Another screen sold this card again, and the re-read after a write leaves the walk's plan. */
+      if (trouble.code === SALE_CHANGED) rereadWalk()
       return { ok: false, failure: trouble }
     } finally {
       setHub({ busy: null })

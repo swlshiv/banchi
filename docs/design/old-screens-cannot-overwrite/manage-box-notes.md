@@ -41,7 +41,10 @@ The brief asks for one version per state, so no item has an option to hide.
    listed in `nonRequests` of `scripts/screen-freshness.mjs`. The pressed button stays busy until
    the new read lands, because the count comes from it. If that read fails, the popover shows the
    title, the first sentence and the press. Gain: the person can judge the press again. Loss: a
-   count does not name which card changed. Pick: the count.
+   count does not name which card changed. Pick: the count. An answer whose button has closed is a
+   toast. It names the box in place of "This box", because it can stand over another screen. It
+   leaves when a later answer on that box lands or its sheet opens again (`app/src/BoxOps.tsx`
+   `dismissRefusal`).
 4. **One press: Show It Again.** Title Case, as R5 (casing) asks of a button. It draws the new
    read and closes the popover. It never repeats the refused press. Gain: the person presses
    Delete or Move again only after they see the new figures. Loss: one more press. Pick: no

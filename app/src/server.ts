@@ -406,11 +406,12 @@ const BOX_PRESS_UNDONE: Readonly<Record<BoxPress, string>> = {
 }
 
 /** What a refused whole-box press says (`BOX_CHANGED`): what was not done, then what changed. `read` is the box as the
- *  press named it. `now` is the box as read after the refusal: null when it is gone, undefined when that read failed. */
-export function boxChangedSaid(press: BoxPress, read: BoxRecord, now: BoxRecord | null | undefined): { title: string; body: string } {
+ *  press named it. `now` is the box as read after the refusal: null when it is gone, undefined when that read failed.
+ *  `name` is for an answer that can stand away from the box's own sheet, where "This box" would name whatever is in view. */
+export function boxChangedSaid(press: BoxPress, read: BoxRecord, now: BoxRecord | null | undefined, name = 'This box'): { title: string; body: string } {
   const title = BOX_PRESS_UNDONE[press]
-  if (now === null) return { title, body: 'This box was deleted in another window.' }
-  const opened = 'This box changed since you opened it.'
+  if (now === null) return { title, body: `${name} was deleted in another window.` }
+  const opened = `${name} changed since you opened it.`
   if (now === undefined) return { title, body: opened }
   const [was, is, noun] =
     press === 'names' || press === 'sections'

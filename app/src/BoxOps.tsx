@@ -47,8 +47,8 @@ import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
 } from './kit'
-import { UNNAMED_BOX } from './kit/data'
-import { clearToastAction, toast } from './kit/toast'
+import { boxTitle, UNNAMED_BOX } from './kit/data'
+import { clearToastAction, dismissToast, toast } from './kit/toast'
 import { Dialog as Overlay, Popover } from './kit/overlay'
 import './BoxOps.css'
 
@@ -301,6 +301,16 @@ type Editing = 'name' | 'sections' | 'section-names' | 'claims' | 'move' | null
 /** Run one write over the whole box. A refusal because the box changed answers null and is said at the press. */
 type Guarded = <T,>(press: BoxPress, run: () => Promise<T>) => Promise<T | null>
 
+/** The refusal toast that stands for each box, by box number. It has no clock and it states counts, so it leaves when a
+ *  later answer on that box lands or its sheet opens again. It lives here because the toast outlives the screen. */
+const refusalToasts = new Map<number, number>()
+
+function dismissRefusal(box: number): void {
+  const id = refusalToasts.get(box)
+  if (id !== undefined) dismissToast(id)
+  refusalToasts.delete(box)
+}
+
 /** The typed section names, moved with their dividers from one read of the box to the next. A field the person did not
  *  type takes the stored name. A typed name whose divider is gone stays on its section number. */
 function rekeyNames(was: BoxRecord, now: BoxRecord, drafts: Readonly<Record<number, string>>): Record<number, string> {
@@ -367,6 +377,9 @@ export function BoxOps({
       standing.offers.forEach(clearToastAction)
     }
   }, [open])
+  useEffect(() => {
+    if (open) dismissRefusal(record.box)
+  }, [open, record.box])
   const takeNewRead = (gone: boolean) => {
     setStale(null)
     onShowAgain()
@@ -380,27 +393,31 @@ export function BoxOps({
     const sheetStands = () => pressedOn !== null && opening.current === pressedOn
     setStale(null)
     try {
-      return await run()
+      const done = await run()
+      dismissRefusal(record.box)
+      return done
     } catch (err) {
       if (describeFailure(err).code !== BOX_CHANGED) throw err
       if (sheetStands()) onStale(record)
       const now = await getBoxes(undefined, { withDigest: true })
         .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
         .catch(() => undefined)
+      dismissRefusal(record.box)
       if (sheetStands() && button?.isConnected === true) {
         pressed.current = button
         setStale({ press, read: record, now, open: true })
         return null
       }
-      const refusal = { kind: 'refusal', tone: 'warn', ...boxChangedSaid(press, record, now) } as const
+      const refusal = { kind: 'refusal', tone: 'warn', ...boxChangedSaid(press, record, now, boxTitle(record.name, record.box)) } as const
       if (sheetStands()) {
         const offer = toast({ ...refusal, action: { label: 'Show It Again', onPress: () => takeNewRead(now === null) } })
         pressedOn?.offers.push(offer)
+        refusalToasts.set(record.box, offer)
       } else {
         /* With no sheet up, nothing drawn is the old read, so the box screen takes the new one now. A sheet opened
            since the press keeps its own read. */
         if (opening.current === null) onShowAgain()
-        toast(refusal)
+        refusalToasts.set(record.box, toast(refusal))
       }
       return null
     }
