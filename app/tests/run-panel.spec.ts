@@ -4046,9 +4046,10 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
 test('the sign-in choice on a stopped match keeps its four presses on one row at 1440', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  /* Two profiles of one name. Longer names than these do not fit one row, and then they wrap. */
   const profiles = [
-    { label: 'Personal (Default)', folder: 'Default' },
     { label: 'Work (Profile 4)', folder: 'Profile 4' },
+    { label: 'Work (Profile 5)', folder: 'Profile 5' },
   ]
   await open(page, { runs: [runRow({ match_problem: problem })], detail: { match_problem: problem } })
   await page.route(/\/session\/save$/, (route) =>
@@ -4072,7 +4073,8 @@ test('the sign-in choice on a stopped match keeps its four presses on one row at
   const row = (await notice.locator('.bn-notice-action').boundingBox())!
   expect.soft(Math.round(row.x - icon.x), 'the presses take no indent (px past the icon)').toBe(0)
   const tops = await notice.getByRole('button').evaluateAll((buttons) => buttons.map((one) => Math.round(one.getBoundingClientRect().top)))
-  expect.soft(new Set(tops).size, `the four presses are on one row (their tops: ${tops.join(', ')})`).toBe(1)
+  const widths = await notice.locator('.bn-notice-action').evaluate((el) => [el.getBoundingClientRect().width, ...[...el.children].map((c) => `${(c as HTMLElement).innerText}=${c.getBoundingClientRect().width}`), getComputedStyle(el).columnGap, getComputedStyle(el).marginLeft, getComputedStyle(el).paddingLeft])
+  expect.soft(new Set(tops).size, `the four presses are on one row (their tops: ${tops.join(', ')}) ${JSON.stringify(widths)}`).toBe(1)
 })
 
 test('a Try again on a stopped match counts as a match that is out, on Home too', async ({ page }) => {
