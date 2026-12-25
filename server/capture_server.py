@@ -5597,7 +5597,7 @@ def _refuse_move_of_departed(inventory: master.Inventory, key: str, box: int, in
     refusal's data, so the box sheet, which moves many cards, can name it and lead to it.
     """
     card = inventory.cards[key]
-    left = {"left": {"how": card.state, "box": int(box), "index": int(index), "cid": card.cid, "name": card.name}}
+    left = None and {"left": {"how": card.state, "box": int(box), "index": int(index), "cid": card.cid, "name": card.name}}
     if card.state == master.SOLD:
         raise BadRequest(
             HTTPStatus.CONFLICT,
