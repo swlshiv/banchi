@@ -38,7 +38,7 @@ import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
-import { fetchStoppedSays, LIVE_STOPPED, noSavedSignIn, SignInNotice, SignInPress, useSignIn, type SignIn } from './SignIn'
+import { fetchStoppedSays, LIVE_STOPPED, SignInNotice, SignInPress, useSignIn, type SignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, isSignInExpired, needsSignIn, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
@@ -448,6 +448,10 @@ function OwedTakeOffsLine({
 
   const viewOfEntry = (entry: OwedTakeOff): TakeOffView => answers[entryKey(entry)]?.view ?? viewOf(entry.state)
   const off = taking !== null || locked
+  /* A LINE THAT WAITED ON THE SIGN-IN KEEPS WHAT ITS PRESS ANSWERED. The press reads the list again, so an entry
+     may draw its take-off press while a refusal still offers the profiles, or a save still warns. */
+  const [waited, setWaited] = useState(false)
+  if (!waited && shown.some((entry) => viewOfEntry(entry) === 'nosession')) setWaited(true)
 
   const pressOne = async (entry: OwedTakeOff) => {
     /* A receipt of an earlier save is not an answer to what this press meets. */
@@ -482,7 +486,7 @@ function OwedTakeOffsLine({
       <SignInPress signIn={signIn} />
     </span>
   )
-  const signInAnswer = answersHere && signIn.phase.kind !== 'idle' ? <SignInNotice signIn={signIn} className="send-failure" /> : null
+  const signInAnswer = waited && answersHere && signIn.phase.kind !== 'idle' ? <SignInNotice signIn={signIn} className="send-failure" /> : null
 
   if (shown.length === 0) return null
   if (shown.length === 1) {
@@ -536,7 +540,7 @@ function OwedTakeOffsLine({
           </>
         }
       />
-      {view === 'nosession' ? signInAnswer : null}
+      {signInAnswer}
       </>
     )
   }
@@ -611,7 +615,7 @@ function OwedTakeOffsLine({
         })}
       </ul>
     </Notice>
-    {mode === 'nosession' ? signInAnswer : null}
+    {signInAnswer}
     </>
   )
 }
@@ -1199,10 +1203,10 @@ type OrderFetch = { readonly rows: MissingRows; readonly locked: boolean } & (
   | { readonly phase: 'failed'; readonly failure: Failure }
 )
 
-/** A Fetch Orders press that failed, where the card says so itself: an expired sign-in has its own
- *  notice, with its own press. */
+/** A Fetch Orders press that failed, where the card says so itself: a refusal that a sign-in fixes has its
+ *  own notice, with its own press. */
 const fetchFailure = (fetched: OrderFetch | undefined): Failure | undefined =>
-  fetched?.phase === 'failed' && !isSignInExpired(fetched.failure.code) ? fetched.failure : undefined
+  fetched?.phase === 'failed' && !needsSignIn(fetched.failure.code) ? fetched.failure : undefined
 
 const NO_ORDERS: readonly UnreadOrder[] = []
 
@@ -1296,12 +1300,10 @@ function WaitLine({
   says,
   unread,
   failed,
-  way,
 }: {
   readonly says: string | null
   readonly unread: readonly UnreadOrder[]
   readonly failed: Failure | undefined
-  readonly way: boolean
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -1313,12 +1315,6 @@ function WaitLine({
       {says === null ? null : (
         <div className="send-orders send-moves">
           <span>{says}</span>
-          {/* The sign-in press is in the Add Orders sheet, which has no address of its own. */}
-          {way && failed !== undefined && noSavedSignIn(failed.code) ? (
-            <a className="bn-btn bn-btn-quiet bn-btn-sm" href="#/orders">
-              Open Orders
-            </a>
-          ) : null}
           <ServerSaid code={failed?.code} detail={failed?.message} />
           {unread.length === 0 ? null : (
             <>
@@ -1616,10 +1612,7 @@ function SendStanding({
   fetched,
   fetching,
   fetchOrders,
-  way,
 }: {
-  /** This receipt is the one that gives the card's way to Orders after a failed fetch. */
-  readonly way: boolean
   readonly send: SendSummary
   readonly takeBack: (stamp: string) => void
   readonly takingBack: boolean
@@ -1776,7 +1769,7 @@ function SendStanding({
           {fetched === undefined ? null : (
             <>
               <MissingList send={send} kept={fetched.rows} />
-              <WaitLine says={says} unread={unread} failed={failed} way={way} />
+              <WaitLine says={says} unread={unread} failed={failed} />
             </>
           )}
         </Notice>
@@ -1813,7 +1806,7 @@ function SendStanding({
           <MissingList send={send} kept={fetched?.rows} />
           <OtherSendShort send={send} />
           <PriceMisses send={send} />
-          {orderStep ? <WaitLine says={says} unread={unread} failed={failed} way={way} /> : null}
+          {orderStep ? <WaitLine says={says} unread={unread} failed={failed} /> : null}
         </Notice>
       )
     default:
@@ -1971,19 +1964,21 @@ export function SendCard({
   /* The copies held cards still have for sale, which this press takes off. */
   const heldCopies = owed.held.reduce((sum, card) => sum + card.copies, 0)
   /* A missing TCGplayer sign-in stops a send, a Refresh or a take-off, and one press answers it (`SignIn.tsx`).
-     One hook for all, so a save answers all. A live read that a save answered, here or on another press, is not
+     One hook for all, so a save answers all. A refusal that a save answered, here or on another press, is not
      drawn as stopped again: this card's own save keeps its receipt and Try Again while it stands. */
-  const expired = failure !== null && needsSignIn(failure.code) ? failure : null
+  const sendStopped = failure !== null && needsSignIn(failure.code) ? failure : null
   const liveExpired = live.failure !== null && needsSignIn(live.failure.code) ? live.failure : null
   /* A FETCH ORDERS PRESS THE SIGN-IN STOPPED, answered by the same press beside its own. */
-  const fetchExpired = Object.entries(fetches).flatMap(([stamp, one]) =>
+  const fetchStops = Object.entries(fetches).flatMap(([stamp, one]) =>
     one.phase === 'failed' && needsSignIn(one.failure.code) ? [{ stamp, failure: one.failure }] : [],
-  )[0]
-  const stopped = expired ?? fetchExpired?.failure ?? liveExpired
+  )
+  const stopped = sendStopped ?? fetchStops[0]?.failure ?? liveExpired
   const owedStopped = owed.owed.some((entry) => entry.state === 'no_session') ? 'owed' : null
   /* A take-off press that the sign-in stopped: the owed list may still draw its entry as offered. */
   const [takeOffStopped, setTakeOffStopped] = useState(false)
   const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || takeOffStopped || owedStopped !== null)
+  const expired = sendStopped !== null && !signIn.answeredElsewhere(sendStopped) ? sendStopped : null
+  const fetchExpired = fetchStops.filter((one) => !signIn.answeredElsewhere(one.failure))[0]
   const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || (live.answeredBySignIn && signIn.phase.kind !== 'done'))
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
@@ -2296,22 +2291,16 @@ export function SendCard({
       const failure = describeFailure(err)
       set({ phase: 'failed', rows, locked, failure })
       /* The sign-in notice is drawn above the receipts: the older ones close off it. */
-      if (isSignInExpired(failure.code)) setOlderOpen(false)
+      if (needsSignIn(failure.code)) setOlderOpen(false)
     }
   }
   const fetching = Object.values(fetches).some((one) => one.phase === 'busy')
   /* A SEND PRESSED BEFORE THE LAST ONE. The list is newest press first. */
   const position = (stamp: string) => (live.status?.sends ?? []).findIndex((send) => send.stamp === stamp)
-  /* ONE WAY TO ORDERS FOR THE WHOLE CARD: the first receipt the saved sign-in stopped, drawn ones first, gives it. */
-  const signInWay = [...drawn, blocking, standing, ...behind].find((send) => {
-    const failed = send === null ? undefined : fetchFailure(fetches[send.stamp])
-    return failed !== undefined && noSavedSignIn(failed.code)
-  })?.stamp
   const receipt = (send: SendSummary) => {
     const older = lastSend !== null && position(send.stamp) > position(lastSend.stamp)
     return (
       <SendStanding
-        way={send.stamp === signInWay}
         send={send}
         takeBack={(stamp) => void takeBack(stamp)}
         takingBack={takingBack}
@@ -2471,7 +2460,7 @@ export function SendCard({
           setTaking(key)
         }}
         signIn={signIn}
-        answersHere={stopped === null || (stopped === liveExpired && liveAnswered)}
+        answersHere={expired === null && fetchExpired === undefined && (liveExpired === null || liveAnswered)}
         onSignInStop={() => setTakeOffStopped(true)}
       />
       <UnfiledHeld cards={owed.unfiled} />
@@ -2528,7 +2517,7 @@ export function SendCard({
           {/* SAID BEFORE HE TYPES: every save after this refusal is refused too, and the read drops what it did not save. */}
           Reading the prices again drops each price that could not be saved.
         </Refusal>
-      ) : expired !== null ? (
+      ) : sendStopped !== null && expired === null ? null : expired !== null ? (
         <SignInNotice
           signIn={signIn}
           className="send-failure"

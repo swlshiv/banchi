@@ -3529,6 +3529,8 @@ export function Pricing() {
     liveExpired !== null || refreshStopped !== null || (shipStopped !== undefined && !('unwritten' in shipStopped) && needsSignIn(shipStopped.code)),
   )
   const { reset: resetSignIn } = signIn
+  /* A live read refused from before a save made elsewhere is not said again. */
+  const liveSaid = liveExpired !== null && signIn.answeredElsewhere(liveExpired) ? null : liveFailure
   const lastAsk = useRef<readonly [LiveAsk, File | null] | null>(null)
   const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
 
@@ -3876,7 +3878,8 @@ export function Pricing() {
      A sent read draws no failed press. An unwritten file's notice stands only while every price to send was in its press. A
      failed press's Try Again repeats that press while there is a price to carry; a send that may have gone offers only a check. */
   const onRead = stamp === null || wasSent ? null : (pressTroubles.get(stamp) ?? null)
-  const pressTrouble = onRead !== null && 'unwritten' in onRead && pushable.some((pair) => !onRead.of.has(pairKey(pair))) ? null : onRead
+  const shipAnswered = onRead !== null && !('unwritten' in onRead) && needsSignIn(onRead.code) && signIn.answeredElsewhere(onRead)
+  const pressTrouble = shipAnswered || (onRead !== null && 'unwritten' in onRead && pushable.some((pair) => !onRead.of.has(pairKey(pair)))) ? null : onRead
   const trouble =
     sendHeld ? (
       <Retry
@@ -4122,7 +4125,7 @@ export function Pricing() {
       {queued === 0 ? null : (
         <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves them out.`} />
       )}
-      {liveFailure === null ? null : liveExpired !== null ? (
+      {liveSaid === null ? null : liveExpired !== null ? (
         <SignInNotice
           signIn={signIn}
           stopped={LIVE_STOPPED}
@@ -4137,13 +4140,13 @@ export function Pricing() {
         <Retry
           compact
           title="Banchi could not read what is live."
-          code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
-          detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
+          code={LIVE_READ_CODES.has(liveSaid.code) ? undefined : liveSaid.code}
+          detail={LIVE_READ_CODES.has(liveSaid.code) ? undefined : liveSaid.message}
           busy={liveBusy}
           retryLabel="Try Again"
           onRetry={retryRead}
         >
-          {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
+          {LIVE_READ_CODES.has(liveSaid.code) ? liveSaid.message : undefined}
         </Retry>
       )}
     </>
@@ -4154,7 +4157,7 @@ export function Pricing() {
      preset's note is said in the sheet that was pressed. So an empty slot would only be a band of
      nothing above the list. */
   const hasStatus =
-    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null
+    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveSaid !== null
 
   /* ------------------------------------------------------------------------ the empty states */
 
@@ -4516,9 +4519,9 @@ export function Pricing() {
         onClose={() => setLiveSettings(false)}
         asked={newest?.asked}
         busy={liveBusy}
-        failure={liveFailure}
+        failure={liveSaid}
         signInRefusal={
-          liveExpired === null ? null : (
+          liveExpired === null || liveSaid === null ? null : (
             <SignInNotice signIn={signIn} stopped={LIVE_STOPPED} code={liveExpired.code} detail={liveExpired.message} compact={false} />
           )
         }

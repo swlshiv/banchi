@@ -143,7 +143,10 @@ export function PricesAsOf({
 }) {
   const running = state?.state === 'running'
   const failed = refused !== null || state?.state === 'failed'
-  const stopped = refused === null ? signInStep(state) : null
+  const step = refused === null ? signInStep(state) : null
+  /* A step from before a save made elsewhere no longer says how the sign-in stands, and neither does its message. */
+  const savedSince = step !== null && signIn.answeredElsewhere(step)
+  const stopped = savedSince ? null : step
   /* The nightly sweep of the price history can stop early beside a good refresh, and nothing else then says so. */
   const historyStopped = state?.note?.steps?.['archive']?.ok === false
   const at = asOfOf(state)
@@ -153,7 +156,10 @@ export function PricesAsOf({
   const atRest = skipped !== '' ? skipped : historyStopped ? 'The price history read stopped early. What it read so far is kept.' : ''
   const warned = failed || (!running && atRest !== '')
   /* THE OLD PANEL'S FACTS (price moves, the daily read, the trends read) ARE THE CHILDREN, so this is the one block that says how fresh things are. */
-  const line = failed ? (refused ?? (state === null ? '' : failureOf(state))) : running && state !== null ? stepsLine(state) : atRest
+  const failedSays = savedSince
+    ? 'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Try again.'
+    : (refused ?? (state === null ? '' : failureOf(state)))
+  const line = failed ? failedSays : running && state !== null ? stepsLine(state) : atRest
   return (
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
       <div className="pricesasof-head">
