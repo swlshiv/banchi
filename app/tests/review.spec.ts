@@ -2556,12 +2556,17 @@ test('a store with no recorded spend draws the press with no figure rather than 
 })
 
 /* A REFUSED COUNT IS SAID, NOT SWALLOWED. The server refuses `/pipeline/waiting` over a claim it
- * cannot read; the band's place shows that sentence, and offers no press. */
+ * cannot read; the band's place shows that sentence, and offers no press. The band's own counts say
+ * they are unknown, and its Try Again stays live across the reloads that follow. */
 test('the band says why when the server refuses to count', async ({ page }) => {
+  let down = false
+  let refused = 0
   await waiting(page, 3)
-  await runsReads(page, PAST, [])
-  await page.route(/\/pipeline\/waiting$/, (route) =>
-    route.fulfill({
+  await runsReads(page, PAST, keysOf(3))
+  await page.route(/\/pipeline\/waiting$/, (route) => {
+    if (!down) return route.fallback()
+    refused += 1
+    return route.fulfill({
       status: 409,
       contentType: 'application/json',
       body: JSON.stringify({
@@ -2570,12 +2575,34 @@ test('the band says why when the server refuses to count', async ({ page }) => {
           message: 'Sending stopped because one saved record cannot be read. Nothing was sent.',
         },
       }),
-    }),
-  )
+    })
+  })
+  await paidWait(page, keysOf(3))
   await open(page)
+  await expect(press(page), 'the fixture never counted the waiting cards').toHaveText(/Read the 3 left/i)
+
+  down = true
+  const reload = page.getByRole('button', { name: 'Reload the Queue' })
+  for (const asks of [1, 2]) {
+    await reload.click()
+    await expect.poll(() => refused, { message: 'a reload did not ask for the waiting list again' }).toBeGreaterThanOrEqual(asks)
+    await expect(reload).toBeEnabled()
+  }
   const notice = page.locator('.review-identify-refusal')
   await expect(notice).toContainText('Sending stopped because one saved record cannot be read. Nothing was sent.')
   await expect(press(page)).toHaveCount(0)
+  const band = page.locator('.review-band')
+  await expect(band, 'the band does not say its counts were not read').toContainText('The waiting cards were not counted.')
+  await expect(
+    band.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' }),
+    'a waiting list that was not read is drawn as a count',
+  ).toContainText('?')
+  const retry = band.getByRole('button', { name: /try again/i })
+  await expect(retry, 'Try Again stays disabled after the reloads').toBeEnabled()
+
+  down = false
+  await retry.click()
+  await expect(press(page), 'Try Again did not count the waiting cards again').toHaveText(/Read the 3 left/i)
 })
 
 /* THE PRESS COUNTS WHAT THE SPEND COUNTS. `/status` says 14 cards are in the captured state, but
@@ -3203,6 +3230,52 @@ test.describe('the Review summary band', () => {
   }
 
   test.beforeEach(async ({ page }) => stubStore(page))
+
+  const storeDown = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
+
+  test('a capture sitting that was not read draws no count and no paid press, and Try Again draws the sitting’s cards', async ({ page }) => {
+    await seed(page)
+    let down = true
+    let captured = 8
+    await page.route(/\/capture\/sitting$/, (route) => (down ? route.fulfill(storeDown) : route.fallback()))
+    await page.route(/\/status$/, (route) =>
+      route.fulfill(json({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 14, states: { captured }, queues: { review: 3, parked: 0 }, next_index: { '3': 15 } })),
+    )
+    const runsAsked = page.waitForResponse(/\/pipeline\/runs$/)
+    await openReview(page)
+    await expect(band(page), 'a sitting that was not read is not said').toContainText('The capture sitting was not read.')
+    for (const label of ['Matched Free', 'Waiting for a Paid Look', 'Not Looked at Yet', 'Waiting for You']) {
+      await expect(count(page, label), `${label} is drawn as a count with the sitting unread`).toContainText('?')
+    }
+    await expect(band(page).locator('.review-band-read'), 'a paid press is offered over cards no sitting named').toHaveCount(0)
+    await runsAsked
+
+    /* A reload that finds nothing captured holds the past-runs read back. That must not leave Try Again busy. */
+    captured = 0
+    const reload = page.getByRole('button', { name: 'Reload the Queue' })
+    for (let turn = 0; turn < 2; turn += 1) {
+      const reread = page.waitForResponse(/\/status$/)
+      await reload.click()
+      await reread
+      await expect(reload).toBeEnabled()
+    }
+    const retry = band(page).getByRole('button', { name: /try again/i })
+    await expect(retry, 'Try Again is held busy by a read that was never asked').toBeEnabled()
+
+    down = false
+    await retry.click()
+    await expect(press(page), 'Try Again did not draw the sitting’s own cards').toHaveText(/Read the 2 left/i)
+  })
+
+  test('with a sitting open and the status unread, the counts and cost are drawn and nothing says they were not counted', async ({ page }) => {
+    await seed(page)
+    await page.route(/\/status$/, (route) => route.fulfill(storeDown))
+    await openReview(page)
+    await expect(press(page), 'the sitting’s press is drawn with no past cost').toHaveText(/^Read the 2 left, about \$0\.06$/i)
+    await expect(count(page, 'Waiting for a Paid Look')).toContainText('2')
+    await expect(band(page), 'cards that were counted are called not counted').not.toContainText('not counted')
+    await expect(band(page), 'a cost that was read is called unread').not.toContainText('was not read')
+  })
 
   for (const size of SIZES) {
     test.describe(`${size.width}`, () => {
