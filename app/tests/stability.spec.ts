@@ -898,36 +898,69 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
 /* A SALE MOUNTS THE STATE PILL BEFORE THE FOR AND PICK CHIPS (the card is no longer identified once the store is re-read). Like
    Inventory's S12 it is new content, so the set text gives way for it, but the pick chip stays last and its figures hold, the row keeps one
    line and Sold keeps its own width (it never shrinks). */
-test('L3 S13: a sale mounts Sold before the pick chip, which stays last, on one line, at 820', async ({ page }) => {
-  const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
-  let sold = false
-  const epic = (state: string) => ({ ...card({ box: 3, index: 21, section: 2, card: 17, name: 'Volcanion', state, sku: '9191486', boxName: 'RB Epics', boxTotal: 133 }), rarity_claim: 'epic', metadata_finish: 'foil', game: 'riftbound', condition: 'Near Mint' })
-  await page.route(/\/inventory\/copies$/, (route) => json(route, { cards: { '3/21': epic(sold ? 'sold' : 'identified') }, listings: {} }))
-  await page.route(/\/orders\/pull$/, (route) => {
-    sold = true
-    return json(route, { undone: false, order_key: severalOrders().orders[0]!.key, sku: '9191486', newly: 1, recorded: 1, outstanding: 0, places: [], sales: [] })
-  })
-  await setViewport(page, { width: 820, height: 1000 })
-  await seedPopulatedOrders(page)
-  await page.goto(screen('orders'))
-  await expect(page.locator('.orders-pick-chip')).toBeVisible()
-  await settleFonts(page)
-  await page.keyboard.press('1')
-  await expect(page.locator('.browse-hero-sub')).toContainText('Sold')
-  await settleMotion(page)
-  const r = await page.evaluate(() => {
-    const row = document.querySelector('.browse-hero-sub') as HTMLElement
-    const kids = [...row.children] as HTMLElement[]
-    const state = kids.find((c) => c.textContent === 'Sold') as HTMLElement
-    return {
-      stateBeforePick: kids.indexOf(state) === kids.length - 2,
-      pickLast: kids[kids.length - 1]?.classList.contains('orders-pick-chip') === true,
-      unclipped: state.scrollWidth <= state.clientWidth,
-      lines: new Set(kids.map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size,
+for (const { short, width } of [{ short: false, width: 820 }, { short: true, width: 820 }, { short: true, width: 1440 }]) {
+  test(`L3 S13: a sale mounts Sold before the pick chip, which stays last, on one line${short ? ', on a short card whose set name stays whole' : ''}, at ${width}`, async ({ page }) => {
+    const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    let sold = false
+    const epic = (state: string) => ({ ...card({ box: 3, index: 21, section: 2, card: 17, name: 'Volcanion', state, sku: '9191486', boxName: 'RB Epics', boxTotal: 133 }), rarity_claim: 'epic', metadata_finish: 'foil', game: 'riftbound', condition: 'Near Mint', ...(short ? { set_name: 'Origins' } : {}) })
+    await page.route(/\/inventory\/copies$/, (route) => json(route, { cards: { '3/21': epic(sold ? 'sold' : 'identified') }, listings: {} }))
+    await page.route(/\/orders\/pull$/, (route) => {
+      sold = true
+      return json(route, { undone: false, order_key: severalOrders().orders[0]!.key, sku: '9191486', newly: 1, recorded: 1, outstanding: 0, places: [], sales: [] })
+    })
+    await setViewport(page, { width, height: 1000 })
+    await seedPopulatedOrders(page)
+    if (short) {
+      /* The buyer wants two and one is in the boxes. After its sale that copy is gone and one is still owed. */
+      const plan = severalOrdersWalkPlan()
+      const take = plan.stops[0]!.takes[0]!
+      const owed = () => (sold ? 1 : 2)
+      const owers = () => take.for.map((ref) => ({ ...ref, owed: owed() }))
+      const missing = () => ({ sku: take.sku, name: take.name, wanted: owed(), on_hand: sold ? 0 : 1, short: 1, for: owers() })
+      const ledger = () => {
+        const read = severalOrders()
+        const recorded = sold ? 1 : 0
+        read.orders[0] = { ...read.orders[0]!, wanted: 2, recorded, progress: progressOf({ wanted: 2, recorded }) }
+        read.resolution.orders[0]!.lines = [line({ reason: sold ? 'no_copies_on_hand' : 'short', wanted: 2, owed: owed(), fulfilled: recorded, outstanding: 1, on_hand: 1 - recorded, ...(sold ? { picks: [] } : {}) })]
+        return read
+      }
+      await page.route(/\/orders\/walk-plan$/, (route) =>
+        json(route, { ...plan, stops: sold ? [] : [{ ...plan.stops[0]!, takes: [{ ...take, for: owers() }] }], shortfall: [missing()] }),
+      )
+      await page.route(/\/orders$/, (route) => json(route, ledger()))
+      await page.route(/\/orders\/picks$/, (route) => json(route, { orders: ledger().resolution.orders }))
     }
+    await page.goto(screen('orders'))
+    await expect(page.locator('.orders-pick-chip')).toBeVisible()
+    await settleFonts(page)
+    if (short) {
+      await expect(page.locator('.orders-pick-live'), 'control: one to pick and one short').toHaveText(/Pick 1\s+1 short/i)
+      await settleMotion(page)
+      const widths = await page.evaluate(() => ['.orders-pick-chip', '.orders-pick-live'].map((one) => document.querySelector(one)!.getBoundingClientRect().width))
+      expect.soft(widths[0]!, 'the chip holds no more room than "Pick 1" and "1 short"').toBeLessThanOrEqual(widths[1]! + 1)
+    }
+    await page.keyboard.press('1')
+    await expect(page.locator('.browse-hero-sub')).toContainText('Sold')
+    await settleMotion(page)
+    if (short) {
+      await expect(page.locator('.orders-pick-live'), 'control: picked, and one still short').toHaveText(/Picked\s*1 short/i)
+      const set = page.locator('.browse-hero-parts > span', { hasText: 'Origins' })
+      expect.soft(await set.evaluate((el) => el.scrollWidth - el.clientWidth), 'the set name is not cut').toBeLessThanOrEqual(0)
+    }
+    const r = await page.evaluate(() => {
+      const row = document.querySelector('.browse-hero-sub') as HTMLElement
+      const kids = [...row.children] as HTMLElement[]
+      const state = kids.find((c) => c.textContent === 'Sold') as HTMLElement
+      return {
+        stateBeforePick: kids.indexOf(state) === kids.length - 2,
+        pickLast: kids[kids.length - 1]?.classList.contains('orders-pick-chip') === true,
+        unclipped: state.scrollWidth <= state.clientWidth,
+        lines: new Set(kids.map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2))).size,
+      }
+    })
+    expect(r, 'Sold sits just before the pick chip, whole, on one line').toEqual({ stateBeforePick: true, pickLast: true, unclipped: true, lines: 1 })
   })
-  expect(r, 'Sold sits just before the pick chip, whole, on one line').toEqual({ stateBeforePick: true, pickLast: true, unclipped: true, lines: 1 })
-})
+}
 
 for (const width of [1440, 820]) {
   test(`L3 S14: the next card's price holds one box whatever it says, at ${width}`, async ({ page }) => {
