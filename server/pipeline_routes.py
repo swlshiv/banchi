@@ -6459,7 +6459,7 @@ def _live_price(sku: str, held: Optional[dict]) -> Optional[str]:
     """The price a screen may call live: `_live_now`'s, for a SKU listed with copies. None where the export
     was read before a publish could show in it (`cmd_reprice.published_recently`, D273), or where the
     receipts that say so cannot be read."""
-    if held is None or not held["copies"] or held["price"] is None:
+    if held is None or held["price"] is None:
         return None
     try:
         read_at = (files.inventory_dir() / LIVE_DIR / held["export"]).stat().st_mtime
@@ -6467,7 +6467,7 @@ def _live_price(sku: str, held: Optional[dict]) -> Optional[str]:
     except (files.StoreError, OSError, ValueError, TypeError, AttributeError) as exc:
         files.log_cause("price facts", exc)
         return None
-    return None if sku in unshown else held["price"]
+    return held["price"]
 
 
 def do_live_export() -> dict:
