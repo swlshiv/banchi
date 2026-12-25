@@ -4698,6 +4698,37 @@ test('a newer sale keeps the "Already sold." receipt until he closes it, and the
   await expect(saidUnder(page), 'the closed receipt came back').toHaveCount(0)
 })
 
+test('two cards somebody else sold share one box under the receipt, in sight without a scroll', async ({ page }) => {
+  const elsewhere = [
+    { name: 'Charizard ex', key: '3/7' },
+    { name: 'Iono', key: '1/3' },
+  ]
+  const mood: Mood = {
+    sold: (undo, key, states) => {
+      if (!elsewhere.some((card) => card.key === key)) return soldModel(undo, key, states)
+      states[key] = 'sold'
+      return refuses('already_sold', 'Already sold.')
+    },
+  }
+  await setViewport(page, { width: 1440, height: 900 })
+  await openList(page, [], mood)
+  for (const card of elsewhere) {
+    await openCard(page, card.name)
+    await sellOpenCard(page)
+    await expect(view(page).locator('.ff-receipt .ff-receipt-name')).toHaveText(card.name)
+  }
+  await openCard(page, 'Pidgeot ex')
+  await sellOpenCard(page)
+  await expect(view(page).locator('.ff-receipt .ff-receipt-name')).toHaveText('Pidgeot ex')
+
+  await expect(saidUnder(page), 'the cards sold elsewhere do not share one box').toHaveCount(1)
+  await expect(saidUnder(page)).toContainText('Somebody else sold these cards')
+  for (const card of elsewhere) await expect(saidUnder(page), 'a card is not named').toContainText(card.name)
+  await settleLayout(page)
+  const hidden = await page.locator('.ff-sheet').evaluate((el) => el.scrollHeight - el.clientHeight)
+  expect(hidden, "part of what stays said is below the sheet's cap").toBeLessThanOrEqual(0)
+})
+
 /* Card A answers "already sold" while card B waits behind it. A's words stand under whatever B comes to. */
 for (const second of ['saved', 'refused too'] as const) {
   for (const where of ['on screen', 'after he left and came back'] as const) {
@@ -6496,6 +6527,134 @@ for (const then of ['went back to the cards', 'pulled another card'] as const) {
   })
 }
 
+/* Words that already stand beside a card are still said after he moves on: on their card while it is drawn, else on a
+ * receipt. */
+async function stillSaid(page: Page, name: string, words: string): Promise<void> {
+  await expect(
+    view(page).locator('.ff-trouble, .ff-receipt', { hasText: words }).filter({ hasText: name }).first(),
+    "the failed sale's words are gone",
+  ).toBeVisible()
+}
+
+/** A failed sale on Iono's own card view, with the read it starts taken in. */
+async function failOnCardView(page: Page, answer: Sold, words: string): Promise<void> {
+  await openList(page, [], { sold: () => answer })
+  await openCard(page, 'Iono')
+  const read = page.waitForResponse(/\/inventory$/)
+  await sellOpenCard(page)
+  await read
+  await settleLayout(page)
+  await expect(view(page).locator('.ff-action'), 'the failure is not said on the card').toContainText(words)
+}
+
+test("a failed sale's words are still said after Back to the cards", async ({ page }) => {
+  await failOnCardView(page, NO_ANSWER, NOT_CONFIRMED)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await stillSaid(page, 'Iono', NOT_CONFIRMED)
+})
+
+for (const { what, answer, words } of [
+  { what: 'refused sale', answer: refuses('box_locked', 'Refused.'), words: 'Nothing was saved' },
+  { what: 'lost sale that a read found on hand', answer: NO_ANSWER, words: NOT_CONFIRMED },
+]) {
+  test(`a ${what} is still said after he leaves the screen and comes back`, async ({ page }) => {
+    await failOnCardView(page, answer, words)
+    await leaveAndReturn(page)
+    await stillSaid(page, 'Iono', words)
+  })
+}
+
+test('a refused sale is still said after a reload', async ({ page }) => {
+  await failOnCardView(page, refuses('box_locked', 'Refused.'), 'Nothing was saved')
+  await reloadScreen(page)
+  await stillSaid(page, 'Iono', 'Nothing was saved')
+})
+
+/* Tall enough on the list and in a search that the words stand on the copy before he moves. */
+for (const move of ['opens another card', 'pulls another copy', 'clears the search'] as const) {
+  test(`a failed sale's words on a copy are still said after he ${move}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 2000 })
+    let place = ASKED_FOR
+    let name = 'Charizard ex'
+    if (move === 'opens another card') {
+      await openList(page, [], { ...OWING, pull: () => NO_ANSWER })
+    } else if (move === 'pulls another copy') {
+      place = PAIR_FIRST
+      name = 'Eiscue'
+      await openList(page, [], { ...twoOrders({ [FIRST_ORDER]: 1, [SECOND_ORDER]: 1 }), pull: () => NO_ANSWER })
+    } else {
+      await openSearch(page, 'Charizard', 1, [], { sold: () => NO_ANSWER })
+    }
+    const read = page.waitForResponse(/\/inventory$/)
+    await sellCopy(page, place)
+    await read
+    await settleLayout(page)
+    await expect(copyCard(page, place), 'the failure is not said on its copy').toContainText(NOT_CONFIRMED)
+
+    if (move === 'opens another card') await openCard(page, 'Iono')
+    else if (move === 'pulls another copy') {
+      await copyCard(page, PAIR_SECOND).getByRole('button', { name: 'Pull' }).click()
+      await expect(copyCard(page, PAIR_SECOND)).toContainText('Pulled.')
+    } else await page.getByRole('button', { name: 'Show every card' }).click()
+    await settleLayout(page)
+    // On its own copy the words need no name; on a receipt they give it.
+    await expect(
+      copyCard(page, place)
+        .locator('.ff-trouble', { hasText: NOT_CONFIRMED })
+        .or(view(page).locator('.ff-receipt', { hasText: NOT_CONFIRMED }).filter({ hasText: name }))
+        .first(),
+      "the failed sale's words are gone",
+    ).toBeVisible()
+  })
+}
+
+/* The first press on Charizard has no answer and no read has settled it, and the second press waits behind an Undo. */
+test('a reload while a second press waits says once that the lost first press is not confirmed', async ({ page }) => {
+  const wire: Wire[] = []
+  const undo = gate()
+  const mood: Mood = { holdSold: (isUndo) => (isUndo ? undo.promise : null) }
+  mood.sold = (isUndo, key, states) => (!isUndo && key === '3/7' ? NO_ANSWER : soldModel(isUndo, key, states))
+  await openList(page, wire, mood)
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect(receiptOrRow(page, 'Iono')).toContainText('Marked sold.')
+  mood.fail = true
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(saidAnywhere(page)).toHaveCount(1)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await receiptOrRow(page, 'Iono').getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => reversals(wire).length, 'the undo is out and held').toBe(1)
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(view(page), 'the second press does not wait for the undo').toContainText(/waits for the .*undo to save/i)
+
+  mood.fail = false
+  const read = page.waitForResponse(/\/inventory$/)
+  await reloadScreen(page)
+  await read
+  await settleLayout(page)
+  await expect(view(page).locator('.ff-receipt'), 'the lost press is not said as unconfirmed').toContainText(
+    'did not confirm the sale of Charizard ex',
+  )
+  await expect(view(page), 'the words say nothing was saved, and his first press may have been').not.toContainText(
+    'Nothing was saved',
+  )
+  await expect(saidAnywhere(page), 'the read after the reload says the press a second time').toHaveCount(1)
+})
+
+test('a changed-list refusal does not tell him to press Pull once the card is pulled', async ({ page }) => {
+  await openList(page, [], { ...OWING, pull: () => refuses('over_fulfilled', 'Filled.') })
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  const said = view(page).locator('.ff-action .ff-trouble')
+  await expect(said, 'before the press, the words do not name Pull').toContainText('press Pull')
+  await page.getByRole('button', { name: 'Pull', exact: true }).click()
+  await expect(view(page)).toContainText('Pulled.')
+  await expect(said, 'the refusal is no longer said').toContainText('The list has changed')
+  await expect(said, 'the words name a button that is not there').not.toContainText('press Pull')
+})
+
 test('a lost sale with the orders not loading either names no missing button and draws one red box', async ({ page }) => {
   const mood: Mood = { ...OWING }
   mood.sold = () => {
@@ -6644,7 +6803,12 @@ for (const between of [
       await openCard(page, 'Iono')
       await sellOpenCard(page)
       if (between === 'a good sale of another card') await expect(receiptOrRow(page, 'Iono')).toContainText('Marked sold.')
-      else await expect(saidAnywhere(page)).toHaveCount(1)
+      else {
+        await expect(view(page).locator('.ff-action'), "the other card's lost sale is not said").toContainText(NOT_CONFIRMED)
+        await expect(view(page).locator('.ff-receipt'), "the first lost sale's words are gone").toContainText(
+          'did not confirm the sale of Charizard ex',
+        )
+      }
     }
     // A sale that succeeded has already put him back on the cards, and the reload path left no card open.
     if (between !== 'a good sale of another card' && between !== 'a reload after a read found it on hand') {
