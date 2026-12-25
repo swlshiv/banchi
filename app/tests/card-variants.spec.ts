@@ -85,7 +85,7 @@ async function open(page: Page): Promise<void> {
   await page.route(/\/pipeline\/runs$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
   )
-  await page.route(/\/boxes$/, (route) =>
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -276,7 +276,7 @@ async function openDredge(page: Page): Promise<void> {
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   await page.route(/\/photo\/\d+\/\d+/, (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
   await page.route(/\/pipeline\/runs$/, (r) => r.fulfill(json({ runs: [] })))
-  await page.route(/\/boxes$/, (r) =>
+  await page.route(/\/boxes(\?.*)?$/, (r) =>
     r.fulfill(
       json({
         boxes: [1, 2].map((box) => ({
@@ -403,7 +403,7 @@ async function openTie(page: Page): Promise<void> {
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   await page.route(/\/photo\/\d+\/\d+/, (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
   await page.route(/\/pipeline\/runs$/, (r) => r.fulfill(json({ runs: [] })))
-  await page.route(/\/boxes$/, (r) =>
+  await page.route(/\/boxes(\?.*)?$/, (r) =>
     r.fulfill(
       json({
         boxes: [1, 2].map((box) => ({

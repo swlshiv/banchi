@@ -187,7 +187,7 @@ async function open(
       body: JSON.stringify({ cards: 0, next_index: options.nextIndex ?? {} }),
     }),
   )
-  await page.route(/\/boxes$/, (route) =>
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -876,7 +876,7 @@ for (const read of ['shows the divider', 'fails', 'shows it gone'] as const) {
       read === 'fails' ? asked.abort() : asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }),
     )
     const spans = (read === 'shows it gone' ? ['1'] : ['1', '3']).map((div, at) => ({ section: at + 1, start: Number(div), end: Number(div), count: 1, name: null, div }))
-    await page.route(/\/boxes$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
+    await page.route(/\/boxes(\?.*)?$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
 
     await page.keyboard.press('u')
     const note = page.locator('.capture-undo-note')

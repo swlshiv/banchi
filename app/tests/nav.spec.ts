@@ -134,7 +134,7 @@ async function stub(page: Page, cards: unknown[] = []) {
   const boxNumbers = [
     ...new Set(cards.map((card) => (card as { box?: unknown }).box).filter((box): box is number => typeof box === 'number')),
   ]
-  await page.route(/\/boxes$/, (route) =>
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
     json(route, {
       boxes: boxNumbers.map((box) => ({
         box,

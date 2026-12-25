@@ -734,7 +734,7 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
 
   // THE SHELF'S LIFT BAR: a section lifted in Layout mode draws its scope picker (`This section`, `This and the next`,
   // `The whole box`, `Some Cards`). The grip is pressed from the keyboard, so the bar opens the same way for every reader.
-  // THE SHELF READS `/boxes?...` (WITH A QUERY), which the shell's `/boxes$` stub does not answer. One box with two sections
+  // THE SHELF'S OWN ANSWER, registered over the shell's for its read with a query. One box with two sections
   // gives the bar both range scopes (`This and the next`, `The whole box`).
   await page.route(/\/boxes\?.*$/, (route) =>
     route.fulfill(

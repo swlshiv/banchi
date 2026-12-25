@@ -486,7 +486,7 @@ export async function stubStore(page: Page): Promise<void> {
      with names on everything cannot exercise the branch a real store spends most of its time
      in. Box 2 carries dividers; box 5 declares none, which since D10's amendment renders as
      the one undivided section it physically is. */
-  await page.route(/\/boxes$/, (route) =>
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
     json(route, {
       boxes: [
         {

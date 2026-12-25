@@ -1062,7 +1062,7 @@ for (const width of [1440, 820]) {
     await page.clock.install()
     await installCanvasCamera(page)
     let held = 15
-    await page.route(/\/boxes$/, (route) =>
+    await page.route(/\/boxes(\?.*)?$/, (route) =>
       json(route, {
         boxes: [
           {

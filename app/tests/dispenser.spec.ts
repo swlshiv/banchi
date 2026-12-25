@@ -63,7 +63,7 @@ async function stubWire(page: Page): Promise<void> {
   capturePosts = 0
   await page.route(/\/games$/, (r) => r.fulfill(json({ default: 'pokemon', products: [], product_game: 'pokemon_code', games: [GAME] })))
   await page.route(/\/status$/, (r) => r.fulfill(json({ cards: 0, next_index: { '5': 1 } })))
-  await page.route(/\/boxes$/, (r) => r.fulfill(json({ boxes: [BOX] })))
+  await page.route(/\/boxes(\?.*)?$/, (r) => r.fulfill(json({ boxes: [BOX] })))
   await page.route(/\/capture\/sitting$/, (r) => r.fulfill(json({ open: true, gap_minutes: 30, cards: [] })))
   await page.route(/\/capture$/, (r) => {
     capturePosts += 1
@@ -563,7 +563,7 @@ test('R8: while held, another box and another section are refused and the claim 
   let w!: Awaited<ReturnType<typeof countWrites>>
   await held(page, (n) => n <= 2, async () => {
     w = await countWrites(page)
-    await page.route(/\/boxes$/, (r) => r.fulfill(json({ boxes: [{ ...BOX, sections_detail: SPANS_AFTER_S }, { ...BOX, box: 6, bid: 16, name: 'Other box' }] })))
+    await page.route(/\/boxes(\?.*)?$/, (r) => r.fulfill(json({ boxes: [{ ...BOX, sections_detail: SPANS_AFTER_S }, { ...BOX, box: 6, bid: 16, name: 'Other box' }] })))
     await page.keyboard.press('s')
     await expect.poll(w.opened, { timeout: 5_000 }).toBe(1)
   })

@@ -197,7 +197,7 @@ async function open(
      shape `nav.spec.ts` records taking the whole shell down when `Sidebar` reads
      `status.cards` off a short payload. It survived here only because this screen renders no
      sidebar. */
-  await page.route(/\/boxes$/, async (route) => {
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(boxes) })
   })
 
