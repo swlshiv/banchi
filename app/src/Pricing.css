@@ -469,6 +469,8 @@ span.pricing-thumb { cursor: default; }
 .pricing-state { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pricing-state-ok { color: var(--bn-ok); }
 .pricing-state-warn { color: var(--bn-warn); }
+/* A SEND'S REASON TAKES TWO LINES under the field: the second runs into the row's own foot, so no row grows (D313). */
+.pricing-stayed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: none; margin-top: calc(-1 * var(--bn-0-5)); line-height: var(--bn-lh-tight); white-space: normal; }
 /* ONE LOCK TREATMENT IN EITHER STATE (the owner's review, 2026-09-26: "the lock is a tinted
    square in one state and bare in the other"). `IconButton`'s shared `aria-pressed` style
    (kit.css) tints a toggle's pressed state everywhere else in the app, and that reads fine on

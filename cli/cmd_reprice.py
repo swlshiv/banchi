@@ -899,6 +899,7 @@ def _apply_rows(args, say, report: dict) -> int:
             "name": edit.name or edit.sku,
             "why": edit.refusal,
             "kept": _cash(edit.kept),
+            "price": _cash(edit.now),
         }
         for edit in application.refused
     ]

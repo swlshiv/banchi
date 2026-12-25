@@ -46,7 +46,7 @@ const known = (value: string | null | undefined): value is string => value !== n
 const money = (value: string | null | undefined): ReactNode => (known(value) ? <Money value={Number(value)} /> : null)
 
 /** Why one card's price did not go, in the owner's words. Never the server's sentence or code. */
-function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null): ReactNode {
+export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null): ReactNode {
   switch (row.why) {
     case 'not_live':
     case 'sold_out':

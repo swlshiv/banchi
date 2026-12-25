@@ -68,6 +68,7 @@ import type {
   PricingClearResult,
   PricingRestoreSkip,
   MarkdownAnswer,
+  MarkdownStayed,
   MarkdownSummary,
   MarkdownTable,
   PricingWorklist,
@@ -153,7 +154,7 @@ import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
 import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
-import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, type PressResult, type PriceRow } from './markdownResult'
+import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
@@ -291,6 +292,15 @@ function cents(text: string | null | undefined): number | null {
 /** Money as integer cents off any money text, four places included (`349.9900`). */
 function centsOf(text: string | null | undefined): number | null {
   return cents(moneyField(text))
+}
+
+/** A card's "not sent" stands while the answer that did not go stands: the hold, or that price. A new price, an erased
+ *  one, or a floor lowered to under it ends it. */
+function stillStayed(row: MarkdownStayed, standing: unknown, floor: string): boolean {
+  if (row.why === 'held') return isWithheld(standing)
+  if (typeof standing !== 'string' || standing.trim() === '') return false
+  if (centsOf(standing) !== centsOf(row.kept ?? row.price)) return false
+  return row.why !== 'below_floor' || (centsOf(standing) ?? 0) < (centsOf(floor) ?? 0)
 }
 
 /** THE LIVE TAB'S TWO LENSES (D103): the rule's picks (`offered`, and `deferred`, which also
@@ -3922,6 +3932,9 @@ export function Pricing() {
   const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && !barKept))
   /* ON A READ'S OWN LINE ONLY THAT READ'S CHECK IS SHOWN; the Send card and the stale bar show every one not dismissed. */
   const check = useMarkdownCheck(readView && !staleRead ? stamp : null)
+  /* WHAT A SEND LEFT BEHIND, said by the bar and by each row from the first draw, after a reload as after the press. */
+  const stayed = readView && sheet !== null && sheet.stamp === stamp ? sheet.stayed : undefined
+  const stayedBy = new Map((stayed ?? []).map((row) => [row.sku, row]))
   /* A TYPED PRICE STARTED A NEW READ AND IT FAILED: the read view's bar says so, with its own press. */
   const newReadFailed = readView && closed === 'published' && typedHere.size > 0 && readTrouble !== null
   /* ONE PLACE SAYS A FAILED READ: the bar where it offers the press, else this line. */
@@ -4187,6 +4200,8 @@ export function Pricing() {
         busy={liveBusy}
         onRetry={readAgain}
       />
+    ) : reloaded !== null && check.outcome === null ? (
+      <PressResultLine result={reloaded} floor={sheet?.floor ?? cut} busy={liveBusy} onReadAgain={readAgain} />
     ) : readView && check.outcome !== null && closed !== 'held' ? (
       <MarkdownCheckLine check={check} />
     ) : null
@@ -4205,6 +4220,12 @@ export function Pricing() {
         : took < asked
           ? `TCGplayer took ${took} of ${count(asked, 'price')} at ${wentAt}.`
           : `These prices were sent at ${wentAt}.`
+  /* THE PRESS'S OWN LINE, DRAWN AGAIN FROM WHAT THE SEND WROTE, until the check after the wait speaks for it. */
+  const stayedHere = (stayed ?? []).filter((row) => row.here)
+  const reloaded: PressResult | null =
+    stamp !== null && closed === 'published' && !liveBusy && readPushed !== null && !readPushed.outcome && stayedHere.length > 0 && typeof readPushed.accepted === 'number'
+      ? { stamp, press: 'sending', wrote: true, took: readPushed.accepted, of: readPushed.rows, restAfter: null, rows: stayedHere }
+      : null
   const says =
     closed === 'published' && liveBusy
       ? 'Reading what is live at TCGplayer…'
@@ -4618,6 +4639,11 @@ export function Pricing() {
                     send={sendOn}
                     standing={standing}
                     unsent={savedOn(sku) !== null}
+                    notSent={(() => {
+                      const row = stayedBy.get(sku.sku)
+                      const floor = sheet?.floor ?? cut
+                      return row !== undefined && stillStayed(row, standing, floor) ? whyNotSent(row, floor) : null
+                    })()}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
@@ -4930,6 +4956,7 @@ function PricingRow({
   send,
   standing,
   unsent,
+  notSent,
   flag,
   suggestion,
   fieldKey,
@@ -4969,6 +4996,8 @@ function PricingRow({
   standing: unknown
   /** The field holds a saved price that no press carries (`savedOn`). */
   unsent: boolean
+  /** Why a send left this card behind, while that still stands (`stillStayed`), or null. */
+  notSent: ReactNode
   flag: Flag | null
   suggestion: string
   /** A new value draws the field again, for a price that a tick changed. */
@@ -5299,6 +5328,11 @@ function PricingRow({
         )}
         {note !== null ? (
           <span className="pricing-state pricing-state-warn pricing-refusal">{note}</span>
+        ) : notSent !== null ? (
+          /* THE TITLE IS THE LINE'S OWN WORDS, whole where two lines cut them. */
+          <span className="pricing-state pricing-state-warn pricing-stayed" ref={(line) => { if (line !== null) line.title = line.textContent ?? '' }}>
+            Not sent: {notSent}
+          </span>
         ) : state === null ? null : (
           <span className={`pricing-state pricing-state-${state.tone}`} title={state.title}>
             {state.text}

@@ -4653,10 +4653,25 @@ export type MarkdownSku = {
 }
 
 /** The lens's whole input — `survey.json` as `GET /pipeline/markdowns/<stamp>/table` serves it. */
+export type MarkdownStayed = {
+  sku: string
+  name: string
+  why: string
+  here: boolean
+  kept?: string | null
+  price?: string | null
+  live?: string | null
+  shown?: string | null
+}
+
 export type MarkdownTable = {
   stamp: string
   /** The SKUs this read sent (`sent.csv`), once it is published. Absent before that. */
   sent?: string[]
+  /** The cards a send left behind (`server/send_routes.py` `markdown_stayed`). `here` marks this read's own send;
+   *  the others are earlier sends' prices under the floor. `price` is what did not go, and `kept` the later price a
+   *  `priced_after` card keeps. Absent when none. */
+  stayed?: MarkdownStayed[]
   at: string | null
   asked: Record<string, unknown>
   counts: Record<string, number>

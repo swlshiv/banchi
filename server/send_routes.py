@@ -4107,6 +4107,49 @@ def _priced_since(stamp: str, since: Any) -> set:
     return out
 
 
+def _stayed_rows(directory: Path, record: dict) -> List[dict]:
+    """Every card of one press that never went: the rows the file refused, then the rows the send left out."""
+    try:
+        refused = list(files.read_json(directory / cmd_reprice.REFUSED, []) or [])
+    except files.StoreError:
+        # A DAMAGED LIST NAMES NOTHING, and never takes the read with it.
+        refused = []
+    return refused + list(record.get("left") or [])
+
+
+def markdown_stayed(stamp: str) -> List[dict]:
+    """The cards a sent or held press left behind, less each one a later send made live. This read's own come with
+    `here`. An earlier read's comes only for a price under the floor: that is true of the price on any read, and
+    every other reason is about its own read. Each row carries the price that did not go, so the screen says it
+    only while that price stands."""
+    sent = []
+    for other in pipeline_routes._stamps():
+        directory = pipeline_routes._markdowns_dir() / other
+        record = pipeline_routes._read_push(directory) or {}
+        since = record.get("published_at") or (record.get("unknown") or {}).get("at")
+        at = store_clock.parse(since)
+        if at is not None:
+            sent.append((at, other, since, directory, record))
+    out: Dict[str, dict] = {}
+    for _, other, since, directory, record in sorted(sent, key=lambda one: (one[1] == stamp, one[0]), reverse=True):
+        stayed = [
+            row for row in _stayed_rows(directory, record)
+            if other == stamp or row.get("why") == reprice.BELOW_FLOOR
+        ]
+        if not stayed:
+            continue
+        repriced = _priced_since(other, since)
+        for row in stayed:
+            sku = row.get("sku")
+            if sku in repriced or sku in out:
+                continue
+            out[sku] = {
+                "sku": sku, "name": row.get("name") or sku, "here": other == stamp,
+                **{key: row.get(key) for key in ("why", "kept", "price", "live", "shown")},
+            }
+    return list(out.values())
+
+
 def _markdown_outcomes(now: datetime) -> List[dict]:
     """What the check past the wait found of each mark-down, newest first, until it is dismissed. A card priced
     again since is not named: a result left with no card, no Staged upload and nothing unread is not listed."""
@@ -4118,13 +4161,7 @@ def _markdown_outcomes(now: datetime) -> List[dict]:
         if not outcome or outcome.get("dismissed_at"):
             continue
         unchanged = list(outcome.get("unchanged") or [])
-        # EVERY CARD OF THE PRESS THAT NEVER WENT: the rows the file refused, then the rows the send left out.
-        try:
-            refused = list(files.read_json(directory / cmd_reprice.REFUSED, []) or [])
-        except files.StoreError:
-            # A DAMAGED LIST NAMES NOTHING, and never takes the status read with it.
-            refused = []
-        stayed = refused + list(record.get("left") or [])
+        stayed = _stayed_rows(directory, record)
         if unchanged or stayed:
             repriced = _priced_since(stamp, record.get("published_at") or outcome.get("at"))
             unchanged = [row for row in unchanged if row.get("sku") not in repriced]
