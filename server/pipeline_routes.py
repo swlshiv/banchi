@@ -3230,7 +3230,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         ),
         "left_waiting": len(manifest.get("left_waiting") or []),
         # Cards of this run that a claim correction took off their product: they wait for Join Again.
-        "join_again": sum(run == directory.name for facts in names.values() for run, _place in facts.unbound),
+        "join_again": 0,
         "saved_answers": len(manifest["written"]) if isinstance(manifest.get("written"), list) else None,
         # Whether a paid press now would read with the model that read this run.
         "current_model": cost.is_current(manifest.get("model")),
