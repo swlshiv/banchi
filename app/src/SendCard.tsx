@@ -1864,11 +1864,12 @@ function openReceipts(sends: readonly SendSummary[], fetched: Readonly<Record<st
 }
 
 /** The three receipts the bar draws, in the list's own order: those to settle first, then those
- *  fetched this visit, then those that wait on the orders, then those with no press of their own, so
- *  none of the later takes an earlier's place. */
+ *  fetched this visit, then those that wait on the orders, so none of the later takes an earlier's
+ *  place. ONE WHOSE CARDS ARE ONLY NOT JUDGED YET NEVER TAKES A PLACE, however many are free: it has
+ *  no press that ends it and no known end, so it stays behind "More Sends", its cards named there. */
 function drawnReceipts(open: readonly SendSummary[], fetched: Readonly<Record<string, OrderFetch>>): SendSummary[] {
   const rank = (send: SendSummary) => (toSettle(send) ? 0 : fetched[send.stamp] !== undefined ? 1 : waitsOnOrders(send) ? 2 : 3)
-  const three = new Set([...open].sort((a, b) => rank(a) - rank(b)).slice(0, 3))
+  const three = new Set([...open].filter((send) => rank(send) < 3).sort((a, b) => rank(a) - rank(b)).slice(0, 3))
   return open.filter((send) => three.has(send))
 }
 
@@ -2212,9 +2213,10 @@ export function SendCard({
   const blocking = lastSend !== null && lastSend.state === 'short' && !passed.includes(lastSend.stamp) ? lastSend : null
   const incomplete = blocking !== null
   /* THE BAR STAYS SHORT ENOUGH TO SEE PAST: it draws three receipts (`drawnReceipts`), and the one
-     that holds Send. The rest open over the screen behind one press. */
+     that holds Send, or held it until a Send Anyway of this visit, so that press moves no receipt.
+     The rest open over the screen behind one press. */
   const three = drawnReceipts(open, fetches)
-  const drawn = open.filter((send) => three.includes(send) || send.stamp === blocking?.stamp)
+  const drawn = open.filter((send) => three.includes(send) || send.stamp === blocking?.stamp || passed.includes(send.stamp))
   const behind = open.filter((send) => !drawn.includes(send))
   /* EVERY RECEIPT'S COPIES SOLD AND SHIPPED WITH NO PULL, whatever its age or state, said in one line.
      It stays until those orders are marked. The line's box is held while a Fetch Orders press can
