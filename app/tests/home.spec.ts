@@ -1387,7 +1387,7 @@ for (const [what, sku, finish, says] of [
       json(route, {
         cards: {
           '2/1': {
-            box: 2, index: 1, cid: 'c1', state: 'identified', name: 'Volcanion', number: '025', number_display: '025', sku,
+            box: 2, index: 1, state: 'identified', name: 'Volcanion', number: '025', number_display: '025', sku,
             metadata_finish: 'normal', photo: 'photos/2/1.jpg', captured_at: '2026-09-01T10:00:00+00:00', place: { label: 'Box 2, Section 1, Card 1', box_name: 'SV commons' },
             ...(sku === null ? {} : { listing: { name: 'Volcanion', number: '025', printed_total: null, ...(finish === null ? {} : { finish }) }, listing_differs: false, reading_differs: false }),
           },

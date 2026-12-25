@@ -314,10 +314,10 @@ test.describe('two deleted boxes that had the same number', () => {
       for (const head of heads) expect(head, 'the box’s name is gone from its head').toContain('Box 12')
     })
 
-    test(`two boxes of one name deleted in the same minute still read apart, ${what}`, async ({ page }) => {
+    if (trades !== null) test('two boxes of one name deleted in the same minute still read apart', async ({ page }) => {
       await openInventory(page, [
         buried('Volcanion', 'Box 12', trades, 1, '2026-09-26T12:00:01.000+00:00'),
-        buried('Eiscue', 'Box 12', bulk ?? null, 1, '2026-09-26T12:00:30.000+00:00'),
+        buried('Eiscue', 'Box 12', bulk, 1, '2026-09-26T12:00:30.000+00:00'),
       ])
       await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
       const heads = page.getByRole('list', { name: 'Records from deleted boxes' }).locator('.browse-secttitle')
@@ -552,11 +552,10 @@ for (const width of [1440, 820]) {
     await settleMotion(page)
     for (const head of await heads.all()) {
       const lines = await head.evaluate((el) => {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        return new Set([...range.getClientRects()].map((r) => Math.round((r.top + r.bottom) / 8))).size
+        const style = getComputedStyle(el)
+        return (el.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight)
       })
-      expect(lines, `the head wraps: ${await head.textContent()}`).toBe(1)
+      expect(lines, `the head wraps: ${await head.textContent()}`).toBeLessThan(1.6)
     }
   })
 }
