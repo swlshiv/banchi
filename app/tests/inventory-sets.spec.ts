@@ -275,7 +275,7 @@ test.describe('the set view', () => {
   test('a tile for an owed card says Wanted and names who waits', async ({ page }) => {
     await page.route(/\/orders$/, (route) => route.fulfill(owedThievul))
     await page.goto(VIEW_ROUTE)
-    const mark = page.locator('.sets-tile', { hasText: 'Thievul' }).locator('.sets-tile-mark .bn-pill')
+    const mark = page.locator('.sets-tile', { hasText: 'Thievul' }).locator('.sets-tile-mark .bn-pill', { hasText: 'Wanted' })
     await expect(mark, 'the owed tile has no Wanted mark').toContainText('Wanted')
     await expect(mark.locator('.sets-wanted-buyer'), 'the tile does not name the buyer of the oldest order').toHaveText('Older Buyer')
     await expect(mark.locator('.wanted-more'), 'the tile does not count the second buyer').toHaveText('+1')
