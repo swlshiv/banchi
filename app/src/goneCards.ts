@@ -10,5 +10,5 @@ export function goneSentence(gone: readonly string[]): string {
   const copies = new Map<string, number>()
   for (const name of gone) copies.set(name, (copies.get(name) ?? 0) + 1)
   const names = [...copies].map(([name, n]) => (n === 1 ? name : `${name}, ${count(n, 'copy', 'copies')}`)).join('; ')
-  return `Not sent: ${names}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the store.`
+  return `Not sent: ${names}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the stare.`
 }
