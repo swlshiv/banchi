@@ -363,6 +363,7 @@ from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
 from store import submissions as submission_store  # noqa: E402
+from store.skus import split_condition  # noqa: E402
 
 # The pipeline seam, in its own module because it is the one part of this server that can
 # cause money to be spent — see its header for what replaced the promise this file's own
@@ -8883,6 +8884,8 @@ def _listing_decoration(card, skus: "Skus") -> Dict[str, object]:  # noqa: F821 
     listing = {
         "name": listing_name, "number": listing_number, "printed_total": listing_printed_total,
     }
+    if row.printing:  # omitted for a plain SKU: the screen draws no finish for one
+        listing["printing"] = row.printing
 
     shown_key = _read_number_key(strategy, card.number, card.printed_total)
     listing_key = _read_number_key(strategy, listing_number, listing_printed_total)
@@ -15140,14 +15143,16 @@ def _walk_plan_take(
     # shelf. `condition` falls back to the listing's own recorded condition the same way.
     positions = inventory.positions_for_sku(take.sku)
     listing = inventory.listings.get(take.sku)
+    condition = _agreed(record.condition for record in positions) or (listing.condition if listing is not None else None)
     return {
         "sku": take.sku,
         "name": name,
         "number_display": number_display,
         "set": _agreed(record.set_name for record in positions),
         "rarity": _agreed(record.rarity for record in positions),
-        "condition": _agreed(record.condition for record in positions)
-        or (listing.condition if listing is not None else None),
+        "condition": condition,
+        # The walk's copies come from a route with no listing facts, so the take says the printing its head draws.
+        "printing": split_condition(condition or "")[1],
         "wanted": take.wanted,
         "for": _walk_plan_refs(ledger, take.orders, take.sku),
         "copies": rows,

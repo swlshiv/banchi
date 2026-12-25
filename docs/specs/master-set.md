@@ -48,10 +48,10 @@ Inside the Sets view, under the set picker:
 
 - **A filter, "Hide your master set"** (the kit toggle names what it hides). It lives in the URL, as `?master=open` (D285, filter,
   sort and search live in the URL). Off by default. On, it hides every collected row.
-- **Each tile carries one of four marks**, drawn by CSS and named in words, never a typed dot
-  (D218, a typed dot is a defect):
-  - **Wanted** and the buyer's name, for a row on hand whose SKU an open order still owes. It comes before
-    the two marks below, because a buyer waits.
+- **Each tile carries its marks**, drawn by CSS and named in words, never a typed dot
+  (D218, a typed dot is a defect). A tile keeps two mark lines. Last copy or In master set takes the first. Wanted
+  takes the next free line, so a wanted tile says both.
+  - **Wanted** and the buyer's name, for a row on hand whose SKU an open order still owes.
   - **In master set**, for a collected row.
   - **Last copy**, for a row with `qty: 1` and not collected. This is the one the owner asked to
     see fast.

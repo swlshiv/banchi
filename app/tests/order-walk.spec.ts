@@ -613,7 +613,7 @@ test('the walk\'s card pane carries no listing-correction control — Inventory 
   await expect(page.locator('.browse-card')).toBeVisible()
   // The details table is #/inventory's (UX-169): the walk's pane never draws it, nor its control.
   await expect(page.locator('.browse-details')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Correct' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /wrong card/i })).toHaveCount(0)
   await expect(page.locator('.card-correction')).toHaveCount(0)
 })
 
@@ -647,6 +647,23 @@ test('a walk row fills the pane with the hero head, the photo, and every on-hand
 })
 
 /* -------------------------------------------------------------------------------------- 7 */
+
+/* A take lists every copy on hand, so one may stand in a box whose section layout does not read: the server sends
+ * `place: null` for it (`_copy_row`), and the planner never picks it (`here: false`). */
+test('a walk copy with no place is listed in the card pane, and the walk still draws', async ({ page }) => {
+  const lost = { ...walkPlanCopy({ box: 7, index: 1, key: '7/1', here: false, has_photo: false }), place: null } as unknown as WalkPlanCopy
+  const plan = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ copies: [walkPlanCopy(), lost] })] })])
+  await open(page, { plan, orders: oneOpenOrder(0) })
+
+  await expect(page.getByRole('heading', { name: 'Volcanion' }), 'the walk does not draw its card').toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Volcanion' }), 'the walk does not draw its card').toBeVisible()
+  const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'control: the placed copy can be sold').toBeVisible()
+  /* A copy the planner did not pick stands under the fold of spares. */
+  await page.getByRole('button', { name: '1 more elsewhere' }).click()
+  await expect(rows, 'the two copies are not both listed').toHaveCount(2)
+  await expect(rows.nth(1), 'the row with no place does not say so').toContainText('Place unknown')
+})
 
 /* PLAN.md's point 3 test (A4): every walk row carries its own here-copies as `CardLocations`
  * rows — box, section and card, the neighbours, the strip and the ruler — and Mark sold on one
@@ -1274,7 +1291,7 @@ function shippedPlan(gone: ReadonlySet<string>, aWanted: number, bWanted: number
       section: 2,
       order: 1,
       span: { start: 12, end: 30 },
-      takes: [walkPlanTake({ wanted: aWanted, for: [forRef], copies: shippedCopies(gone, 'A') })],
+      takes: [walkPlanTake({ printing: 'Foil', wanted: aWanted, for: [forRef], copies: shippedCopies(gone, 'A') })],
     }),
     walkPlanStop({
       key: 'box/5/section/1',
@@ -1283,7 +1300,7 @@ function shippedPlan(gone: ReadonlySet<string>, aWanted: number, bWanted: number
       section: 1,
       order: 2,
       span: { start: 1, end: 11 },
-      takes: [walkPlanTake({ wanted: bWanted, for: [forRef], copies: shippedCopies(gone, 'B') })],
+      takes: [walkPlanTake({ printing: 'Foil', wanted: bWanted, for: [forRef], copies: shippedCopies(gone, 'B') })],
     }),
   ].filter((stop) => stop.takes[0]!.wanted > 0)
   return walkPlanOf(stops)
@@ -1304,7 +1321,6 @@ function shippedCards(gone: ReadonlySet<string>): Record<string, object> {
       section: copy.section,
       label: `Box ${copy.box}, Section ${copy.section}, Card ${copy.card}`,
       photo: `photos/${copy.box}/${copy.index}.jpg`,
-      metadata_finish: 'foil',
     }
   }
   return out

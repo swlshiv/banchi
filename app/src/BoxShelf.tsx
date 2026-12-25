@@ -667,6 +667,11 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const editing = mode === 'edit'
   const dirty = moves.length > 0
 
+  /* ONE CAUSE, SAID ONCE. A failed press (a Confirm, or the receipt's Undo while it shows) already draws the sentence
+     of a full disk or a damaged store, so the re-read's notice draws its title and press alone. */
+  const readFault = readFailure === null ? null : storeFaultSentence(readFailure)
+  const pressed = [failure, receipt === null ? null : undoFailure]
+  const readFaultSaid = pressed.some((one) => one !== null && storeFaultSentence(one) === readFault)
   /* A re-read that failed is said once: in the receipt after an Undo, else under the toolbar. The receipt stands below
      every box, out of sight of the toolbar. */
   const mapUnread =
@@ -680,7 +685,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         onRetry={readAgain}
         compact
       >
-        {storeFaultSentence(readFailure)}
+        {readFaultSaid ? null : readFault}
       </Retry>
     )
   const unreadInReceipt = receipt !== null && readFrom === 'receipt'
