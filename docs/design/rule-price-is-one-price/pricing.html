@@ -5497,7 +5497,17 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var THEMES = ['light', 'dark', 'abyssal-bloom', 'carnival-midway']
   var main = document.getElementById('mk-main')
 
-  function params() { return new URLSearchParams(location.hash.slice(1)) }
+  /* The address names a state, a theme, a width or the labels only by a value that stands in these lists. */
+  var KNOWN = { s: ['all'].concat(STATES.map(function (s) { return s.id })), t: THEMES, w: ['full', '820'], l: ['1', '0'], check: ['1'] }
+  function params() {
+    var asked = new URLSearchParams(location.hash.slice(1))
+    var known = new URLSearchParams()
+    Object.keys(KNOWN).forEach(function (key) {
+      var value = KNOWN[key].find(function (one) { return one === asked.get(key) })
+      if (value !== undefined) known.set(key, value)
+    })
+    return known
+  }
   function setParam(k, v) { var p = params(); p.set(k, v); location.hash = p.toString() }
   function theme(t) {
     var root = document.documentElement
