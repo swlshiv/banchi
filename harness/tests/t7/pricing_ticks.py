@@ -54,11 +54,13 @@ from harness.tests.t7.one_list_wire import (  # noqa: E402
     _rows,
     _seed_send_suggestions,
     _set_listing,
+    _typed,
     _write_live,
 )
 from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal  # noqa: E402
 from pipeline import corpus  # noqa: E402
 from server import capture_server, pipeline_routes, send_routes  # noqa: E402
+from server.pipeline_routes import PipelineRefusal  # noqa: E402
 from store import files  # noqa: E402
 
 NAME = "T7 pricing ticks"
@@ -564,13 +566,19 @@ def check_send_ticked_flag_needs_a_kept_tick(checks: Checks) -> None:
                          "a tick pressed against 3.00 does not send 2.06 over a price he raised to 6.00")
             checks.equal(portal["rows"], [], "and no price goes to TCGplayer")
 
-    # AN UNTICK PRESSED IN A SECOND TAB. The first tab still shows the tick and sends the row. Inside the cap,
-    # so the cap cannot stop it: the row sits in Needs you by the value line, or in Suggested.
-    for label, value_line, group, then, flag, sent in (
-        ("a Needs you row unticked in a second tab", "2.00", NEEDS_YOU, "untick", {"ticked": True}, False),
-        ("a Needs you row whose tick the store dropped", "2.00", NEEDS_YOU, "drop", {"ticked": True}, False),
-        ("a Suggested row unticked in a second tab", None, SUGGESTED, "untick", {}, False),
-        ("control: a Needs you row whose tick the store keeps", "2.00", NEEDS_YOU, "keep", {"ticked": True}, True),
+    # A ROW THE FIRST TAB STILL SHOWS TICKED, WITH NO TICK TO GO ON. Inside the cap, so the cap cannot stop it: the
+    # row sits in Needs you by the value line, or in Suggested. `why` is what the refusal and the left-out row say:
+    # the tick was taken off (`unticked`), or none is held at this price (`no_tick`). None is a row that goes.
+    ticked = {"ticked": True}
+    for label, value_line, group, then, flag, why in (
+        ("a Needs you row unticked in a second tab", "2.00", NEEDS_YOU, "untick", ticked, "unticked"),
+        ("a Needs you row whose tick the store dropped", "2.00", NEEDS_YOU, "drop", ticked, "unticked"),
+        ("a Suggested row unticked in a second tab", None, SUGGESTED, "untick", {}, "unticked"),
+        ("a Needs you row whose asking price moved since the tick", "2.00", NEEDS_YOU, "asking moved", ticked, "no_tick"),
+        ("a Needs you row whose tick has no asking price", "2.00", NEEDS_YOU, "no asking", ticked, "no_tick"),
+        ("a Needs you row over a ticks file that will not parse", "2.00", NEEDS_YOU, "unreadable", ticked, "no_tick"),
+        ("a Needs you row that was never ticked", "2.00", NEEDS_YOU, "never", ticked, "no_tick"),
+        ("control: a Needs you row whose tick the store keeps", "2.00", NEEDS_YOU, "keep", ticked, None),
     ):
         with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
             _seed_sync()
@@ -584,15 +592,59 @@ def check_send_ticked_flag_needs_a_kept_tick(checks: Checks) -> None:
                     book.write()
                 checks.equal(_wire_row(port, DUNSPARCE_SKU).get("group"), group,
                              f"control ({label}): the row is in {group}")
-                _press(port, {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": group}})
+                kept = {"price": "2.06", "asking": "2.50", "on": True, "group": group}
+                if then == "no asking":
+                    del kept["asking"]
+                if then != "never":
+                    status, _ = _press(port, {DUNSPARCE_SKU: kept})
+                    checks.equal(status, 200, f"precondition ({label}): the tick is pressed: 200")
+                    checks.equal(_ticked(port, DUNSPARCE_SKU), None if then == "no asking" else True,
+                                 f"precondition ({label}): the tick reads as held only with its asking price")
+                was = "2.50"
                 if then == "drop":
                     _press(port, drop=[DUNSPARCE_SKU])
                 elif then == "untick":
-                    _press(port, {DUNSPARCE_SKU: {"price": "2.06", "on": False, "group": group}})
-                row = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested", **flag}
-                _outcome(lambda row=row: send_routes.do_send({"runs": [], "confirm": True, "prices": [row]}), any_error=True)
-                checks.equal(DUNSPARCE_SKU in _rows(portal), sent,
-                             f"{label}: its price {'reaches' if sent else 'does not reach'} TCGplayer")
+                    _press(port, {DUNSPARCE_SKU: {**kept, "on": False}})
+                elif then == "unreadable":
+                    _ticks_file().write_text("{not json", "utf-8")
+                elif then == "asking moved":
+                    # He raises the price by hand on TCGplayer, past the drift and inside the cap.
+                    was = "2.65"
+                    portal["live"] = _live_export_priced(
+                        {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: was})
+                row = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": was, "source": "suggested", **flag}
+                code, refusal = _sent_or_refused([row])
+                checks.equal(DUNSPARCE_SKU in _rows(portal), why is None,
+                             f"{label}: its price {'reaches' if why is None else 'does not reach'} TCGplayer")
+                if why is None:
+                    continue
+                said = (why == "unticked", why == "no_tick")
+                checks.equal(code, "suggestion_unticked", f"{label}: a press left with nothing is refused")
+                checks.equal(("was taken off" in str(refusal), "holds no tick" in str(refusal)), said,
+                             f"{label}: the refusal says (taken off, no tick held)")
+                checks.equal((getattr(refusal, "data", None) or {}).get("no_tick"), [DUNSPARCE_SKU] if said[1] else [],
+                             f"{label}: the refusal names under no_tick the rows with no tick held")
+
+                # BESIDE A CARD THAT GOES: the answer says why this one stayed out.
+                other = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
+                code, answer = _sent_or_refused([row, other])
+                left = answer.get("left_out") or [] if code == "answered" else []
+                checks.equal((code, [(one["sku"], one.get("why")) for one in left]), ("answered", [(DUNSPARCE_SKU, why)]),
+                             f"{label}: the send that goes names the row left out, and why")
+
+                # AND BESIDE A HELD CARD'S OWN PRICE, so the press is left empty by the hold and names both.
+                _typed(ARTICUNO_SKU, {"withheld": "keeping"})
+                _, refusal = _sent_or_refused([row, {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03"}])
+                checks.equal(("had its tick taken off" in str(refusal), "holds no tick" in str(refusal)), said,
+                             f"{label}: the refusal of a held press says (taken off, no tick held)")
+
+
+def _sent_or_refused(prices: list) -> tuple:
+    """`("answered", answer)`, or the refusal's code with the refusal itself, so a case reads its words and its data."""
+    try:
+        return "answered", send_routes.do_send({"runs": [], "confirm": True, "prices": prices})
+    except PipelineRefusal as caught:
+        return caught.code, caught
 
 
 def check_send_drops_a_tick_whose_suggestion_is_gone(checks: Checks) -> None:

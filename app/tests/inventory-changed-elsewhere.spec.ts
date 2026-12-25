@@ -563,9 +563,12 @@ const LATE: readonly {
   closesAfter?: true
   /** A later write on the box lands from the open sheet, in place of the press. */
   savesAfter?: true
+  /** A second delete from the same opening is refused too, over a box that has changed again. */
+  refusedAgain?: true
 }[] = [
   { after: 'Cancel', leave: cancelDelete, offers: true },
   { after: 'Cancel, with Manage closed once the toast is up', leave: cancelDelete, offers: true, closesAfter: true },
+  { after: 'Cancel, with a second delete refused from the same opening', leave: cancelDelete, offers: true, refusedAgain: true },
   { after: 'Escape', leave: closeManage, offers: false },
   {
     after: 'Manage was closed and opened again',
@@ -613,6 +616,21 @@ for (const late of LATE) {
     await expect(page.locator('.boxops-stale'), 'no popover stands with nothing to stand at').toHaveCount(0)
     const offer = said.getByRole('button', { name: 'Show It Again' })
     await expect(offer, 'the press is offered only to the opening of Manage that was pressed on').toHaveCount(late.offers ? 1 : 0)
+    if (late.refusedAgain) {
+      store.boxes = { boxes: [{ ...TWO_BOXES.boxes[0]!, cards: 6, on_hand: 6, fill: 6, next_index: 7 }, TWO_BOXES.boxes[1]!] }
+      const holdAgain = gate()
+      await guardedBox(page, store, /\/boxes\/1(\?.*)?$/, 'DELETE', writes, holdAgain)
+      await page.getByRole('button', { name: /^Delete$/ }).click()
+      await page.getByRole('button', { name: 'Delete this box permanently' }).click()
+      await expect.poll(() => writes.length, 'control: the second press sends its write').toBe(2)
+      await cancelDelete(page)
+      holdAgain.open()
+      // A toast that was replaced fades and keeps its box in the stack, so only the standing ones are counted.
+      const standing = page.locator('.bn-toast:not([data-leaving])', { hasText: 'Nothing was deleted.' })
+      await expect(standing.filter({ hasText: 'It has 6 now.' }), 'control: the newer refusal is up').toHaveCount(1)
+      await expect(standing, 'the newer refusal takes the place of the older one on this box').toHaveCount(1)
+      return
+    }
     if (late.savesAfter) {
       const saves: string[] = []
       await page.route(/\/boxes\/1$/, (route) => {
