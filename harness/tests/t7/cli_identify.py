@@ -60,6 +60,7 @@ from harness.tests.t7.common import (
     QuietHandler,
     RIFTBOUND_EXPORT,
     _as_http,
+    _STRATEGY_BY_GAME,
     _bind,
     _live_export_bytes,
     _refusal_text,
@@ -2736,6 +2737,11 @@ def check_identity_binding(checks: Checks) -> None:
         with Store().write() as snapshot:
             snapshot.inventory.set_state("60/1", master.IDENTIFIED)
             snapshot.review.upsert(entry(60, 1))  # default candidates: both of CANDIDATES
+            snapshot.inventory.cards["60/1"].run = "2026-12-15-box60-01"
+        # Made at 6:16 PM Central on Dec 14: the run's name holds the next day.
+        made = files.runs_dir() / "2026-12-15-box60-01"
+        made.mkdir(parents=True)
+        (made / "manifest.json").write_text(json.dumps({"created_at": "2026-12-15T00:16:00+00:00"}))
 
         picked = CANDIDATES[0]
 
@@ -2778,6 +2784,13 @@ def check_identity_binding(checks: Checks) -> None:
             "and the card's own run and its Match step, where the fetch can ask for this card's set",
             sentence,
         )
+        checks.ok(
+            "pick the card's run of Dec 14," in sentence,
+            "and the run by the Central day of its own stamp, the day Past Runs says of it",
+            sentence,
+        )
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["60/1"].run = None
         checks.ok(
             Store().read().inventory.cards["60/1"].sku is None,
             "and that refusal wrote nothing onto the card",
@@ -11823,9 +11836,9 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
 
     normal, reverse = "8608459", "8608464"
 
-    def waiting_run() -> Path:
+    def waiting_run(payload=DUNSPARCE_PAYLOAD) -> Path:
         _capture_cards(2, variant="normal", set_hint="SV09")
-        client = _StubClient(lambda _cid, _params, _round: _succeeded(_message(text=json.dumps(DUNSPARCE_PAYLOAD))))
+        client = _StubClient(lambda _cid, _params, _round: _succeeded(_message(text=json.dumps(payload))))
         with mock.patch.dict(os.environ, {"BANCHI_HARNESS": "1"}):
             checks.equal(_press_box(client), 0, "the paid run is read and waits at join (control)")
         return runs.latest().directory
@@ -11893,6 +11906,112 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             joined_then_corrected(2, first=(1,), listing={"live": 1, "sold_here": 1}), None,
             "a live copy that was sold here is no longer out",
         )
+
+    # THE MARK `join` DOES NOT SAY THAT NOBODY CHOSE THE LISTING: a later join writes over the mark of an answer,
+    # so the history is asked. By the card route and by the box route, on the box's second card.
+    both = ["normal", "reverse_holo"]
+
+    def claim_corrected(route: str, variant) -> int:
+        """Correct the finish claim of 3/2 by `route`. -> the cards that wait for Join Again."""
+        if route == "card":
+            return capture_server.do_put_card(3, 2, {"variant": variant, "cid": cid_at(3, 2)})["join_again"]
+        body = {"indices": [2], "variant": variant, "cid": [cid_at(3, 2)]}
+        return capture_server.do_put_box_claims(3, body)["join_again"]
+
+    def asked_about() -> None:
+        """An open question on 3/2 that offers both listings of the card."""
+        skus = Store().read().skus.entries
+        rows = [{**CANDIDATES[0], "sku": sku, "condition": skus[sku].condition} for sku in (normal, reverse)]
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(3, 2, candidates=rows))
+
+    def answered_with(sku: str) -> None:
+        asked_about()
+        condition = Store().read().skus.entries[sku].condition
+        capture_server.do_review_answer(3, 2, {"sku": sku, "condition": condition, "cid": cid_at(3, 2)})
+
+    def a_join_marks_it(sku: str) -> None:
+        with Store().write() as snapshot:
+            snapshot.inventory.bind_sku(
+                "3/2", sku, bound_by="join", skus=snapshot.skus, number_strategy=_STRATEGY_BY_GAME["pokemon"]
+            )
+
+    def correct_answer(payload: dict) -> None:
+        capture_server.do_correct_answer(3, 2, {**payload, "cid": cid_at(3, 2)})
+
+    def correction_taken_back() -> None:
+        answered_with(normal)
+        correct_answer({"sku": reverse})
+        correct_answer({"undo": True})
+
+    def answer_taken_back() -> None:
+        answered_with(normal)
+        capture_server.do_review_answer(3, 2, {"undo": True, "cid": cid_at(3, 2)})
+
+    for route in ("card", "box"):
+        for label, act, chosen, stays in (
+            ("he answered with the same listing", lambda: answered_with(normal), normal, True),
+            ("he corrected the listing", lambda: correct_answer({"sku": reverse}), reverse, True),
+            ("he took a correction of his answer back", correction_taken_back, normal, True),
+            ("he took his answer back", answer_taken_back, normal, False),
+        ):
+            with isolated_home():
+                run_dir = waiting_run()
+                join(run_dir)
+                act()
+                a_join_marks_it(chosen)
+                waits = claim_corrected(route, "reverse_holo")
+                checks.equal(
+                    (_held_card("3/2").sku, waits),
+                    (chosen, 0) if stays else (None, 1),
+                    f"by the {route} route, {label}: the listing {'stays and nothing waits' if stays else 'goes'}",
+                )
+
+        with isolated_home():
+            # A read with no finish: two claimed finishes then leave the join two listings to pick from.
+            run_dir = waiting_run({**DUNSPARCE_PAYLOAD, "finish": "unknown"})
+            join(run_dir)
+            answered_with(reverse)
+            a_join_marks_it(normal)
+            waits = claim_corrected(route, both)
+            after = Store().read()
+            checks.equal(
+                (_held_card("3/2").sku, waits), (None, 1),
+                f"by the {route} route, he answered with one listing and a join bound another: the listing goes",
+            )
+            checks.equal(
+                ("3/2" in after.review.entries, "3/2" in after.parked.entries), (False, False),
+                f"by the {route} route, and the closed question goes with it",
+            )
+            checks.equal(
+                last_event("3/2").get("event"), "unanswered",
+                f"by the {route} route, and the history says that the answer is taken back",
+            )
+            join(run_dir)
+            back = Store().read().review.entries.get("3/2")
+            checks.equal(
+                None if back is None else (back.cleared_by_human, sorted(row["sku"] for row in back.candidates)),
+                (False, sorted([normal, reverse])),
+                f"by the {route} route, and a join with two candidates puts the card into Review again",
+            )
+
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            asked_about()
+            capture_server.do_review_stand_down(3, 2, {"reason": "not_listing", "cid": cid_at(3, 2)})
+            waits = claim_corrected(route, "reverse_holo")
+            join(run_dir)
+            after = Store().read()
+            kept = after.review.entries.get("3/2")
+            checks.equal(
+                (
+                    None if kept is None else (kept.cleared_by_human, kept.stood_down),
+                    "3/2" in after.stood_down(), _held_card("3/2").sku, waits,
+                ),
+                ((True, "not_listing"), True, None, 0),
+                f"by the {route} route, a stood-down card keeps its stand-down, waits for nothing and no join binds it",
+            )
 
     # The other way round: the card was read as Riftbound, so the run alone needs a Riftbound export.
     with isolated_home():

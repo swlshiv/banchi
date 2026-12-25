@@ -4409,7 +4409,7 @@ test('the box claim sends only the switched-on fields, over only the cards picke
 const waitingRun = (run: string, at: string, cards: number) => ({ run, created_at: `${run.slice(0, 10)}T${at}:00-05:00`, cards })
 
 /* A claim a join reads takes the listing off a card, so the receipt says how many wait and has one press to them.
- * It does not name several runs: it says how many there are, and the runs list marks each one and shows them
+ * It does not name or count several runs: the runs list marks each one that waits and shows them
  * first. The list's address is matched by a pattern, because typed as a string it reads as a roster of screens. */
 const RUNS_LIST = /^#\/runs$/
 for (const at of [
@@ -4421,16 +4421,24 @@ for (const at of [
     href: '#/runs?run=2026-09-12-box2-01&step=join',
   },
   {
+    /* Made at 6:16 PM Central on Dec 14: the name holds the next day. */
+    name: 'one run made in the Central evening',
+    runs: [{ run: '2026-12-15-box2-01', created_at: '2026-12-15T00:16:00+00:00', cards: 2 }],
+    says: 'Open their run on Runs and press it under Match.',
+    press: 'Open Run of Dec 14',
+    href: '#/runs?run=2026-12-15-box2-01&step=join',
+  },
+  {
     name: 'three runs, two of one day',
     runs: [waitingRun('2026-09-13-box2-01', '10:00', 1), waitingRun('2026-09-12-box2-02', '15:30', 2), waitingRun('2026-09-12-box2-01', '09:05', 1)],
-    says: 'Open Runs lists their 3 runs first. Press Join Again under Match in each.',
+    says: 'Open Runs lists the runs that wait first. Press Join Again under Match in each.',
     press: 'Open Runs',
     href: RUNS_LIST,
   },
   {
     name: 'five runs',
     runs: [15, 14, 13, 12, 11].map((day) => waitingRun(`2026-09-${day}-box2-01`, '09:05', 1)),
-    says: 'Open Runs lists their 5 runs first. Press Join Again under Match in each.',
+    says: 'Open Runs lists the runs that wait first. Press Join Again under Match in each.',
     press: 'Open Runs',
     href: RUNS_LIST,
   },
@@ -13998,6 +14006,10 @@ test('the claims receipt of a card that waits for Join Again has a press that op
   await page.route(/\/pipeline\/runs$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [row] }) }))
   await page.route(new RegExp(`/pipeline/runs/${run}$`), (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...row, console: '', files: [], manifest: {} }) }),
+  )
+  /* Review asks for the listings of its queued card as it opens. The answer offers none. */
+  await page.route(/\/review\/2\/1\/catalog/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, game: 'pokemon', query: '', searched: false, rows: [], found: 0, truncated: false }) }),
   )
   await openCorrectClaims(page)
   await page.locator('.boxops-claim-row', { hasText: 'Set Hint' }).getByRole('switch').check()
