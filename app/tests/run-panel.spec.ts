@@ -3999,9 +3999,11 @@ test('a Try again answered that the match is already going says so, and never Ma
   const { wire } = await openStoppedMatch(page, { match: () => ({ ran: false, reason: 'running', summary: runRow() }) })
   await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => matchPosts(wire).length, 'the Try again reached the server').toBe(1)
-  await expect(page.locator('body'), 'nothing says a match is already going').toContainText(
-    /\balready\b[^.]*\b(match|matching|matched|going|running|under way)\b|\bmatch(ing)?\b[^.]*\balready\b|still (being )?match/i,
-  )
+  /* Each element on its own: the text of `body` glues neighbors together, and a word boundary is lost. */
+  await expect(
+    page.getByText(/\balready\b[^.]*\b(match|matching|matched|going|running|under way)\b|\bmatch(ing)?\b[^.]*\balready\b|still (being )?match/i).first(),
+    'nothing says a match is already going',
+  ).toBeVisible()
   await expect(page.getByText('Matched', { exact: true }), 'a match that is still going is called Matched').toHaveCount(0)
 })
 
