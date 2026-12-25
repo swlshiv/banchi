@@ -56,7 +56,7 @@ Rewritten in place on each run by compliance-check.
 | Test-pick: shared | partial | in shape | 34 paths pick more than half of 71 suites, wide by nature | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: stale-case | unknown | in shape | two stored cases whose catcher cannot be read | pick_check.py |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child b4f5c07189f13409fec5fa10030a909cd4579d4e, parent 62715e2ef14dedbcecbf2430cadd86ff78fb563a | none cited |
+| hand | in shape | in shape | child a32feb0219e19d7d2ea893b99c51ad829fe12f95, parent ecb798575633c68624ddb52c309eb560bc06ae62 | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
