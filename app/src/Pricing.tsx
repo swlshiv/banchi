@@ -5626,7 +5626,7 @@ function PricingRow({
           <span className="pricing-state pricing-state-warn pricing-stayed" ref={(line) => { if (line !== null) line.title = line.textContent ?? '' }}>
             Not sent: {notSent}
           </span>
-        ) : state === null ? null : (
+        ) : null}{state === null ? null : (
           <span className={`pricing-state pricing-state-${state.tone}`} title={state.title}>
             {state.text}
           </span>
