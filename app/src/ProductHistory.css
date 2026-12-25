@@ -173,6 +173,13 @@
   color: var(--bn-ink-3);
   font-size: var(--bn-fs-sm);
 }
+.producthistory-chart-words {
+  flex-direction: column;
+  text-align: center;
+}
+/* The unread line inside a notice takes the sentence's size and height, so Try Again moves nothing. */
+.producthistory-body .bn-notice .bn-unread { font-size: inherit; color: inherit; }
+.producthistory-body .bn-notice .bn-unread .bn-filtercount-clear { min-height: 0; }
 
 /* THE MARKET LINE — an aggregate. Ink, never accent: accent is reserved for "needs a
    decision", and this is a reading. */
