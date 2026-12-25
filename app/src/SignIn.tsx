@@ -253,7 +253,7 @@ function refused(failure: Failure, source: Source, pressed: string | undefined):
       if (failure.code === 'no_chrome_login') {
         return {
           title: signedOut(pressed),
-          body: one ? `Press the other profile only if it is the store’s. If it is not, ${ELSEWHERE}` : many,
+          body: one ? `${ELSEWHERE}` : many,
           presses: 'profiles',
         }
       }
@@ -290,12 +290,12 @@ function refused(failure: Failure, source: Source, pressed: string | undefined):
   }
   if (failure.code === 'chrome_unreadable' || failure.code === 'chrome_db_unreadable' || failure.code === 'no_chrome') {
     return {
-      title: 'Banchi could not read Chrome’s folder on the Mac. Nothing was saved.',
+      title: 'Nothing was saved.',
       body: 'Check that Chrome is installed for this Mac user and signed in to TCGplayer, then press this again.',
       presses: 'copied',
     }
   }
-  return { title: 'Banchi could not use Chrome’s sign-in. Nothing was saved.', presses: 'copied' }
+  return { title: 'Nothing was saved.', presses: 'copied' }
 }
 
 /**
