@@ -547,6 +547,11 @@
    own `.bn-sheet` already becomes a bottom sheet under 639px (kit-frame-2, 2026-09-24), so
    nothing here repeats that breakpoint. */
 .codes-sheet { width: min(540px, 100vw); }
+/* while a sheet is open the toast stack steps left of it, so a receipt never covers the codes */
+@media (min-width: 768px) { body[data-codes-sheet] .bn-toasts { right: calc(min(540px, 100vw) + var(--bn-4)); } }
+/* phones: the sheet rises from the bottom, so the receipt goes to the top — over the bar, which
+   is dimmed and inert under the scrim, because a toast placed under it clips the sheet's head */
+@media (max-width: 767px) { body[data-codes-sheet] .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); bottom: auto; } }
 .codes-sheet-lede { font-size: var(--bn-fs-md); color: var(--bn-ink-3); line-height: 1.5; }
 .codes-sheet-lede strong { color: var(--bn-ink); }
 .codes-form { display: flex; flex-direction: column; gap: var(--bn-4); }

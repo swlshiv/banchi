@@ -415,6 +415,15 @@ export function Codes() {
 
   const closeSheet = useCallback(() => setSheet(null), [])
 
+  /* The kit's Sheet owns focus, Escape and the scroll lock now — this is the one thing it does
+     not do for a screen it does not know about: step the toast stack aside so a receipt never
+     covers the open sheet (Codes.css's `body[data-codes-sheet] .bn-toasts` rule). */
+  useEffect(() => {
+    if (sheet === null) return
+    document.body.setAttribute('data-codes-sheet', '')
+    return () => document.body.removeAttribute('data-codes-sheet')
+  }, [sheet])
+
   const runScan = useCallback(
     async (dryRun: boolean) => {
       const n = Number(box)

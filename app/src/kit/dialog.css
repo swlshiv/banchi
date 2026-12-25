@@ -13,7 +13,7 @@
 
 .inv-sheet { width: var(--inv-sheet-w); }
 :root { --inv-sheet-w: min(460px, 100vw); }
-/* The toast stack steps left of this sheet, as beside a kit `Sheet` (kit.css), so it never covers what the sheet counts. */
+/* The toast stack steps left of this sheet, as beside the Codes sheet, so it never covers what the sheet counts. */
 @media (min-width: 768px) {
   body:has(.bn-sheet.inv-sheet) .bn-toasts {
     right: calc(var(--inv-sheet-w) + var(--bn-4));
