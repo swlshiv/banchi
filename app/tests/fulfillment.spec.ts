@@ -4726,8 +4726,27 @@ test('two cards somebody else sold share one box under the receipt, in sight wit
   await expect(saidUnder(page)).toContainText('Somebody else sold these cards')
   for (const card of elsewhere) await expect(saidUnder(page), 'a card is not named').toContainText(card.name)
   await settleLayout(page)
-  const hidden = await page.locator('.ff-sheet').evaluate((el) => el.scrollHeight - el.clientHeight)
-  expect(hidden, "part of what stays said is below the sheet's cap").toBeLessThanOrEqual(0)
+  const read = () =>
+    page.locator('.ff-sheet').evaluate((el) => {
+      const r = el.querySelector('.ff-receipt') as HTMLElement
+      return JSON.stringify([
+        el.scrollHeight, el.clientHeight, el.getBoundingClientRect().height, r.getBoundingClientRect().height, getComputedStyle(el).maxHeight, getComputedStyle(r).transform,
+        r.getAnimations().map((a) => [(a as CSSAnimation).animationName, a.playState, Math.round(Number(a.currentTime))]), window.innerHeight,
+      ])
+    })
+  const seen = ['at once ' + (await read())]
+  for (const ms of [50, 100, 200, 400, 3000, 3000]) {
+    await page.waitForTimeout(ms)
+    seen.push(`${ms} later ` + (await read()))
+  }
+  const forced = await page.locator('.ff-sheet').evaluate((el) => {
+    const box = el as HTMLElement
+    box.style.paddingBottom = '1px'
+    void box.scrollHeight
+    box.style.paddingBottom = ''
+    return JSON.stringify([box.scrollHeight, box.clientHeight])
+  })
+  expect(seen.concat('laid out again ' + forced).join(' ; '), 'probe').toBe('')
 })
 
 /* Card A answers "already sold" while card B waits behind it. A's words stand under whatever B comes to. */
