@@ -435,6 +435,10 @@ type Receipt = {
   readonly saved?: boolean
 }
 
+/** A press refused because someone else took the copy (`elsewhere`) is no sale of this walk's. Its row keeps the
+ *  receipt, so it reads Sold, but the copy counts for no line: it is a copy gone, like one a re-read finds missing. */
+const isSale = (receipt: Receipt): boolean => receipt.phase !== 'elsewhere'
+
 /* ------------------------------------------------------------------------------ the sales line */
 
 /** ONE SALE THE LINE IS HANDLING, queued, out, or waiting to be reversed. Mutable on purpose: the line moves it
@@ -883,9 +887,11 @@ function askedNow(
     for (const [copyKey, receipt] of sales) {
       if (!listed.has(copyKey)) continue
       taken.add(copyKey)
-      const pressed = card.findIndex((line) => line.takeKey === receipt.takeKey)
-      const at = pressed >= 0 && sold[pressed]! < room[pressed]! ? pressed : room.findIndex((n, i) => sold[i]! < n)
-      if (at >= 0) sold[at] = sold[at]! + 1
+      if (isSale(receipt)) {
+        const pressed = card.findIndex((line) => line.takeKey === receipt.takeKey)
+        const at = pressed >= 0 && sold[pressed]! < room[pressed]! ? pressed : room.findIndex((n, i) => sold[i]! < n)
+        if (at >= 0) sold[at] = sold[at]! + 1
+      }
       handOn(sumOf(still()))
     }
     /* The orders may owe less than the lines were drawn for. */
@@ -972,6 +978,52 @@ function reversedSales(receipts: ReadonlyMap<string, Receipt>, answer: WalkPlan,
   return [...receipts].filter(([, receipt]) => there.has(receipt.target.cid) || onHand?.places.has(receipt.target.cid) === true).map(([key]) => key)
 }
 
+/** `items` with `item` put back at the place `order` gives its key: before the first one that stood after it. */
+function putBack<T>(items: readonly T[], item: T, order: readonly T[], keyOf: (one: T) => string): T[] {
+  const at = new Map(order.map((one, index) => [keyOf(one), index] as const))
+  const own = at.get(keyOf(item))!
+  const next = items.findIndex((one) => (at.get(keyOf(one)) ?? -1) > own)
+  return next < 0 ? [...items, item] : [...items.slice(0, next), item, ...items.slice(next)]
+}
+
+/** A NEW PLAN FOR THE SAME BUYERS KEEPS THE ROWS THIS WALK SOLD, and so their Undo: its answer lists no sold copy.
+ *  Each goes back to the stop and pick it was pressed at, in the held order, and that pick and its card want the sale
+ *  on top of what the answer asks for, which `askedNow` counts there. */
+function keepingSales(next: HeldPlan, held: WalkPlan, receipts: ReadonlyMap<string, Receipt>): HeldPlan {
+  const listed = new Set(takesOf(next.plan).flatMap((take) => take.copies.map((copy) => copy.key)))
+  const totals = new Map(next.totals)
+  let stops: readonly WalkPlanStop[] = next.plan.stops
+  for (const heldStop of held.stops) {
+    for (const heldTake of heldStop.takes) {
+      const takeKey = rowKeyOf(heldStop.key, heldTake.sku)
+      const sold = heldTake.copies.filter((copy) => {
+        const receipt = receipts.get(copy.key)
+        return receipt !== undefined && isSale(receipt) && receipt.takeKey === takeKey && !listed.has(copy.key)
+      })
+      if (sold.length === 0) continue
+      const stop = stops.find((one) => one.key === heldStop.key)
+      const take = stop?.takes.find((one) => one.sku === heldTake.sku)
+      const owed = next.plan.shortfall.find((short) => short.sku === heldTake.sku)?.for ?? []
+      let copies = take?.copies ?? []
+      for (const copy of sold) copies = putBack(copies, copy, heldTake.copies, (one) => one.key)
+      /* A pick with no copy at its stop draws no row, so a sold spare's pick keeps it there. */
+      if (!copies.some((copy) => copy.here)) copies = copies.map((copy) => (sold.includes(copy) ? { ...copy, here: true } : copy))
+      const kept: WalkPlanTake = {
+        ...(take ?? { ...heldTake, for: heldTake.for.map((ref) => ({ ...ref, owed: owed.find((one) => one.key === ref.key)?.owed ?? 0 })) }),
+        wanted: (take?.wanted ?? 0) + sold.length,
+        copies,
+      }
+      totals.set(heldTake.sku, (totals.get(heldTake.sku) ?? 0) + sold.length)
+      if (stop === undefined) stops = putBack(stops, { ...heldStop, takes: [kept] }, held.stops, (one) => one.key)
+      else {
+        const takes = take === undefined ? putBack(stop.takes, kept, heldStop.takes, (one) => one.sku) : stop.takes.map((one) => (one === take ? kept : one))
+        stops = stops.map((one) => (one === stop ? { ...stop, takes } : one))
+      }
+    }
+  }
+  return stops === next.plan.stops ? next : { ...next, plan: { ...next.plan, stops: [...stops] }, totals }
+}
+
 /** The copies of the SKU the answer says the store cannot supply. */
 const shortOf = (plan: WalkPlan, sku: string): number => plan.shortfall.filter((one) => one.sku === sku).reduce((sum, one) => sum + one.short, 0)
 
@@ -1015,7 +1067,7 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
   ])
   const listed = new Set(answered.map((take) => take.sku))
   const emptied = new Set(answer.shortfall.filter((short) => short.on_hand === 0).map((short) => short.sku))
-  const picked = new Set(receipts.keys())
+  const picked = new Set([...receipts].filter(([, receipt]) => isSale(receipt)).map(([key]) => key))
   const homed = new Set(rowsOf(held.plan).map((row) => row.copy.key))
 
   const gone = new Set<string>()
@@ -1028,13 +1080,15 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
   }
 
   const moved = new Set<string>()
-  for (const { take } of lines) {
-    for (const copy of take.copies) {
+  for (const stop of held.plan.stops) {
+    for (const copy of stop.takes.flatMap((take) => take.copies)) {
       const now = fresh.get(copyIdOf(copy))
       if (!copy.here || picked.has(copy.key) || !now) continue
-      /* A pooled copy and a box the store cannot count have no section, and say nothing about a move. */
-      if (now.section === null || copy.place.section === null) continue
-      if (now.box !== copy.place.box || now.section !== copy.place.section) moved.add(copy.key)
+      /* Another box is a move, whatever section it says. In the same box, a pooled copy and a box the store cannot
+         count have no section, and say nothing about a move. The section is compared with the stop's own: a sale's
+         answer may already have given the copy its new place. */
+      const section = stop.section ?? copy.place.section
+      if (now.box !== copy.place.box || (now.section !== null && section !== null && now.section !== section)) moved.add(copy.key)
     }
   }
 
@@ -1364,12 +1418,16 @@ export function useOrderWalk({
     if (!same || !overtaken) {
       const back = same ? reversedSales(receiptsRef.current, answer, onHand) : []
       const standing = new Map([...receiptsRef.current].filter(([key]) => !back.includes(key)))
-      const next: HeldPlan = (same ? holdWalk(held, answer, standing, onHand) : null) ?? {
-        plan: same ? keepingKeys(answer, held.plan, receiptsRef.current) : keepNewerOwed(answer, held?.plan ?? null, answeredAt.current, issued.owed),
-        totals: totalsOf(answer),
-        gone: NO_SOLD,
-        waived: NO_WAIVED,
+      const drawnAnew = (): HeldPlan => {
+        const fresh: HeldPlan = {
+          plan: same ? keepingKeys(answer, held.plan, receiptsRef.current) : keepNewerOwed(answer, held?.plan ?? null, answeredAt.current, issued.owed),
+          totals: totalsOf(answer),
+          gone: NO_SOLD,
+          waived: NO_WAIVED,
+        }
+        return same ? keepingSales(fresh, held.plan, standing) : fresh
       }
+      const next: HeldPlan = (same ? holdWalk(held, answer, standing, onHand) : null) ?? drawnAnew()
       if (back.length > 0) commitReceipts(standing)
       /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
       if (!same || drawnAs(next) !== drawnAs(held)) {
