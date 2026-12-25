@@ -4,16 +4,19 @@
 # Protects: A cloud session's clone gets its packages and git hooks; the owner's main checkout is left alone.
 # Governs: D18, D257
 #
-# THE REAL HOOK, THE REAL MAKEFILE, STUBBED DOWNLOADS. `npm` and `python3.12` are stand-ins on a
-# fixture-only PATH that write a placeholder and log the call, so no case touches the network.
-# `make hooks` runs for real, inside the fixture's own `.git`. HOME is the fixture's too. A failed
-# download leaves a `.venv` with an interpreter and no packages, as a real one does.
+# THE REAL HOOK, THE REAL MAKEFILE, THE REAL `.session-setup.json`, STUBBED DOWNLOADS. `npm` and
+# `python3.12` are stand-ins on a fixture-only PATH that write a placeholder and log the call, so no
+# case touches the network. `make hooks` runs for real, inside the fixture's own `.git`. HOME is the
+# fixture's too. A failed download fails `pip install` alone, so the `.venv` has an interpreter and
+# no packages, as a real one does.
 #
 # `scripts/harness-files.sh`, the worktree step that copies the harness cache, is run here too: a
 # missing source is said and ends with 0, and a failed copy ends with 1 and leaves no cache.
 #
-# A WORKTREE SESSION, WITH A STUB OF `session-setup`. The stub holds the harness step's `done`
-# rule and keeps the step's text in a log, as the shared command does.
+# THE SHARED `session-setup` COMMAND IS A STUB. It logs each `start`. For a cloud clone it runs
+# the `cloud-clone` steps in turn, with the shared command's `done` and `input` digest rule; its own
+# background runner and lock are proved by that command's own test. For a worktree it runs the
+# harness step alone. A step's text stays in a log.
 #
 # `scripts/venv-files.py`, the `.venv` step, runs against a tiny real `.venv` in the fixture's main
 # checkout. A stub `cp` stands for the copy-on-write copy and keeps the times, as a clone does.
@@ -32,7 +35,7 @@ fail=0
 check() { # check <message> <command...>
   local message="$1"; shift
   if "$@"; then pass=$((pass + 1)); echo "  ok     $message"
-  else fail=$((fail + 1)); echo "  FAIL   $message"; fi
+  else fail=$((fail + 1)); echo "FAIL     $message"; fi
 }
 
 tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/banchi-cloud-setup.XXXXXX")" && pwd -P)" || exit 1
@@ -48,9 +51,44 @@ STUB
 cat > "$tmp/bin/python3.12" <<'STUB'
 #!/usr/bin/env bash
 echo venv >> "$STUB_LOG"
-mkdir -p .venv/bin && printf '#!/bin/sh\n[ "${STUB_FAILS:-}" != 1 ]\n' > .venv/bin/python && chmod +x .venv/bin/python
+mkdir -p .venv/bin && printf '#!/bin/sh\ncase "$*" in *"pip install"*) [ "${STUB_FAILS:-}" != 1 ] ;; esac\n' > .venv/bin/python && chmod +x .venv/bin/python
 STUB
 chmod +x "$tmp/bin/npm" "$tmp/bin/python3.12"
+
+mkdir -p "$tmp/home/.claude/bin" "$tmp/bare-home"
+cat > "$tmp/home/.claude/bin/session-setup" <<'STUB'
+#!/usr/bin/env python3
+import hashlib, json, os, subprocess, sys
+assert sys.argv[1:3] == ["start", "--tree"]
+tree = sys.argv[3]
+with open(os.environ["STUB_LOG"], "a") as calls:
+    calls.write("start %s\n" % tree)
+with open(os.path.join(tree, ".session-setup.json")) as handle:
+    steps = json.load(handle)["steps"]
+cloud = os.path.isdir(os.path.join(tree, ".git")) and os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+steps = [s for s in steps if ("cloud-clone" in s["kinds"] if cloud else s["name"] == "harness files")]
+for step in steps:
+    done = os.path.join(tree, step["done"]) if "done" in step else None
+    digest = None
+    if "input" in step:
+        with open(os.path.join(tree, step["input"]), "rb") as handle:
+            digest = (hashlib.sha256(handle.read()).hexdigest() + "\n").encode("ascii")
+    if done and os.path.isfile(done):
+        with open(done, "rb") as handle:
+            if not digest or handle.read() == digest:
+                continue
+    with open(tree + ".steps.log", "a") as log:
+        code = subprocess.run(step["run"], cwd=tree, stdout=log, stderr=log).returncode
+    if code:
+        print("session-setup: %s: failed (exit %d)" % (step["name"], code))
+        continue
+    if digest:
+        os.makedirs(os.path.dirname(done), exist_ok=True)
+        with open(done, "wb") as handle:
+            handle.write(digest)
+    print("session-setup: %s: ran" % step["name"])
+STUB
+chmod +x "$tmp/home/.claude/bin/session-setup"
 
 # A primary checkout: `.git` is a directory, as it is on the Mac and in the cloud.
 fresh_clone() {
@@ -59,7 +97,7 @@ fresh_clone() {
   : > "$STUB_LOG"
   mkdir -p "$clone/scripts" "$clone/server" "$clone/store" "$clone/app"
   cp "$ROOT/Makefile" "$ROOT/envfile.py" "$ROOT/requirements.txt" "$clone/"
-  cp "$ROOT"/scripts/{worktree-guard.sh,worktree-provision.sh,launch-config.py,port-slots.py,primary_sync.py,serve.py,reap.py,reap_mark.py} "$clone/scripts/"
+  cp "$ROOT"/scripts/{worktree-guard.sh,launch-config.py,port-slots.py,primary_sync.py,serve.py,reap.py,reap_mark.py} "$clone/scripts/"
   cp -R "$ROOT/scripts/githooks" "$clone/scripts/githooks"
   cp "$ROOT/scripts/harness-files.sh" "$ROOT/scripts/venv-files.py" "$clone/scripts/"
   cp "$ROOT/.session-setup.json" "$clone/"
@@ -81,17 +119,17 @@ start_session() { # start_session <cloud|mac|not-true> — runs the hook, sets $
   status=$?
 }
 
-# The app install runs in the background and drops its lock last. At most 200 looks, 10 s.
-npm_settled() {
-  for _ in $(seq 1 200); do
-    [ -d "$clone/.serve/npm-install.lock" ] || return 0
-    sleep 0.05
-  done
-  return 1
-}
-
 calls() { grep -c "^$1\$" "$STUB_LOG"; }
 called() { [ "$(calls "$1")" = "$2" ]; }
+started() { [ "$(grep -c '^start ' "$STUB_LOG")" = "$1" ]; }
+digest_matches() { # digest_matches <tree> — .venv holds the digest of the tree's requirements.txt
+  python3 - "$1" 2>/dev/null <<'PY'
+import hashlib, pathlib, sys
+tree = pathlib.Path(sys.argv[1])
+want = hashlib.sha256((tree / "requirements.txt").read_bytes()).hexdigest() + "\n"
+sys.exit((tree / ".venv/.requirements-digest").read_text() != want)
+PY
+}
 armed() {
   [ "$(git -C "$clone" config --get core.hooksPath)" = "$clone/.git/hooks-armed" ] \
     && [ -x "$clone/.git/hooks-armed/pre-commit" ] && [ -x "$clone/.git/hooks-armed/pre-push" ]
@@ -110,8 +148,8 @@ PY
 echo "a cloud session's fresh clone"
 fresh_clone cloud
 start_session cloud
-check "the app install finishes" npm_settled
 check "the hook exits 0" is "$status" 0
+check "the shared command is started once for this clone" grep -qxF "start $clone" "$STUB_LOG"
 check "Python packages are installed" test -e "$clone/.venv/.deps-stamp"
 check "app packages are installed" test -f "$clone/app/node_modules/left-pad.js"
 check "and the install is recorded for this lockfile" receipt_matches
@@ -120,7 +158,6 @@ check "git hooks are armed" armed
 echo "the next session in that clone"
 echo '# changed' >> "$clone/scripts/githooks/pre-commit"
 start_session cloud
-check "the app step settles" npm_settled
 check "Python packages are not installed again" called venv 1
 check "app packages are not installed again" called npm 1
 check "an edited git hook is re-armed" cmp -s "$clone/scripts/githooks/pre-commit" "$clone/.git/hooks-armed/pre-commit"
@@ -128,7 +165,6 @@ check "an edited git hook is re-armed" cmp -s "$clone/scripts/githooks/pre-commi
 echo "the lockfile moved"
 echo '{"name":"a","lockfileVersion":3,"moved":true}' > "$clone/app/package-lock.json"
 start_session cloud
-check "the app step settles" npm_settled
 check "app packages are installed again" called npm 2
 check "and the new lockfile is recorded" receipt_matches
 
@@ -138,13 +174,12 @@ echo "a clone on the session's own branch, with an older main on origin"
 fresh_clone branch
 git -C "$clone" switch -q -c older
 printf '#!/usr/bin/env bash\nexit 0\n' > "$clone/scripts/worktree-guard.sh"
-cp "$clone/scripts/worktree-guard.sh" "$clone/scripts/worktree-provision.sh"
+echo '{"steps": []}' > "$clone/.session-setup.json"
 git -C "$clone" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam older
 git -C "$clone" switch -q -c claude/session main
 git -C "$clone" branch -qf main older
 git -C "$clone" update-ref refs/remotes/origin/main older
 start_session cloud
-check "the app install finishes" npm_settled
 check "the clone stays on the session's branch" is "$(git -C "$clone" rev-parse --abbrev-ref HEAD)" claude/session
 check "Python packages are installed" test -e "$clone/.venv/.deps-stamp"
 check "app packages are installed" test -f "$clone/app/node_modules/left-pad.js"
@@ -154,25 +189,32 @@ echo "downloads fail"
 fresh_clone broken
 export STUB_FAILS=1
 start_session cloud
-check "the app step settles" npm_settled
 unset STUB_FAILS
 check "the hook still exits 0" is "$status" 0
-check "and says the Python install failed" says "make venv"
+check "and the failed Python install reaches the session" says "venv: failed"
 check "git hooks are armed anyway" armed
 start_session cloud
-check "the app step settles on the next start" npm_settled
 check "the next start installs the Python packages" test -e "$clone/.venv/.deps-stamp"
 check "and the app packages" test -f "$clone/app/node_modules/left-pad.js"
-touch -t 200001010000 "$clone/.venv/.deps-stamp"   # older than requirements.txt
+echo '# one more' >> "$clone/requirements.txt"
+touch -t 200001010000 "$clone/requirements.txt"   # older than the stamp
 start_session cloud
-check "a changed requirements.txt is installed" called venv 3
+check "a changed requirements.txt is installed, whatever its time" called venv 3
+
+echo "a cloud clone with no shared command"
+fresh_clone nocommand
+session_home="$tmp/bare-home"
+start_session cloud
+unset session_home
+check "the hook exits 0" is "$status" 0
+check "one line says the clone is not set up" is "$(printf '%s\n' "$said" | grep -c 'cloud clone is not set up')" 1
+check "nothing is installed" is "$(cat "$STUB_LOG")" ""
 
 echo "a linked worktree in a cloud session"
 mkdir -p "$clone/harness/.cache" && echo run > "$clone/harness/.cache/run"
 git -C "$clone" -c core.hooksPath="$tmp/none" worktree add -q "$tmp/linked" -b linked
 main_clone="$clone"; clone="$tmp/linked"
 start_session cloud
-check "the app step settles" npm_settled
 check "it is set up as a worktree, harness cache included" test -f "$clone/harness/.cache/run"
 clone="$main_clone"
 
@@ -207,23 +249,6 @@ done
 harness_step "$tmp/badcopy-tree"
 check "and with a working copy the next run makes the cache" test -f "$tmp/badcopy-tree/harness/.cache/run"
 
-mkdir -p "$tmp/shared-home/.claude/bin"
-cat > "$tmp/shared-home/.claude/bin/session-setup" <<'STUB'
-#!/usr/bin/env python3
-# `start --tree <tree>`, the harness step alone: it runs while its `done` file is not there, and its
-# text goes to a log.
-import json, os, subprocess, sys
-assert sys.argv[1:3] == ["start", "--tree"]
-tree = sys.argv[3]
-with open(os.path.join(tree, ".session-setup.json")) as handle:
-    step = next(s for s in json.load(handle)["steps"] if s["name"] == "harness files")
-if "done" not in step or not os.path.isfile(os.path.join(tree, step["done"])):
-    with open(tree + ".steps.log", "a") as log:
-        subprocess.run(step["run"], cwd=tree, stdout=log, stderr=log)
-    print("session-setup: harness files: ran")
-STUB
-chmod +x "$tmp/shared-home/.claude/bin/session-setup"
-
 # fresh_worktree <name> — a main checkout at $main and a linked worktree of it at $tree.
 fresh_worktree() {
   fresh_clone "$1"
@@ -235,7 +260,7 @@ silent_on() { ! says "$1"; }
 echo "a second start of a worktree session, with both harness sources in main"
 fresh_worktree quiet
 mkdir -p "$main/harness/.cache" "$main/harness/images" && echo run > "$main/harness/.cache/run"
-clone="$tree"; session_home="$tmp/shared-home"
+clone="$tree"
 start_session mac
 check "the first start runs the harness step" says "session-setup: harness files"
 check "and the tree has the cache" test -f "$tree/harness/.cache/run"
@@ -251,8 +276,6 @@ check "the session is told the cache is missing" says "has no harness/.cache"
 mkdir -p "$main/harness/.cache" && echo run > "$main/harness/.cache/run"
 start_session mac
 check "the next start tries the missing source again" test -f "$tree/harness/.cache/run"
-unset session_home
-
 # fake_venv — a tiny real .venv in $main, current for its requirements.txt: one script of its own,
 # one whose interpreter is under a folder that moved, and one file only main's copy holds.
 fake_venv() {
@@ -288,7 +311,7 @@ for top, dirs, files in os.walk(sys.argv[1]):
 print("\n".join(sorted(lines)))
 PY
 }
-listing() { (cd "$1" && find . | sort); }
+listing() { (cd "$1" && find . ! -name .requirements-digest | sort); }
 names_main() { grep -rqF -e "$main/.venv" "$1/bin" "$1/pyvenv.cfg"; }
 not_names_main() { [ -d "$1/bin" ] && ! names_main "$1"; }
 
@@ -313,6 +336,13 @@ check "activate names the tree" grep -qF -e "$tree/.venv" "$tree/.venv/bin/activ
 check "no script in the copy names main's folder" not_names_main "$tree/.venv"
 check "the copy's stamp is not older than requirements.txt" test ! "$tree/requirements.txt" -nt "$tree/.venv/.deps-stamp"
 check "main's .venv is untouched" is "$(snapshot "$main/.venv")" "$before"
+check "the copy holds this tree's digest, where main has none" digest_matches "$tree"
+echo wrong > "$main/.venv/.requirements-digest"
+tree="$tmp/copied-second"
+git -C "$main" -c core.hooksPath="$tmp/none" worktree add -q "$tree" -b copied-second
+venv_step "$tmp/clonecp"
+check "and where main's digest is wrong" digest_matches "$tree"
+check "with nothing installed" is "$(cat "$STUB_LOG")" ""
 
 # falls_back <what> — the step installs, and takes nothing of main's.
 falls_back() {
@@ -335,6 +365,27 @@ falls_back "an outdated .venv in main"
 echo "the venv step, and no .venv in main"
 fresh_worktree novenv
 falls_back "no .venv in main"
+check "no .venv in main: the digest is recorded" digest_matches "$tree"
+
+echo "the venv step, and a \`pip install\` that fails"
+fresh_worktree pipfails
+venv_step
+echo '# one more' >> "$tree/requirements.txt"
+export STUB_FAILS=1
+venv_step
+unset STUB_FAILS
+check "the step fails" test "$status" -ne 0
+check "no digest is left" test ! -e "$tree/.venv/.requirements-digest"
+venv_step
+check "the next run installs" called venv 3
+check "and records the digest" digest_matches "$tree"
+
+echo "the venv step, and a current .venv with no digest file"
+fresh_worktree nodigest
+mkdir -p "$tree/.venv" && touch -t 202001010000 "$tree/requirements.txt" && : > "$tree/.venv/.deps-stamp"
+venv_step
+check "nothing is installed" is "$(cat "$STUB_LOG")" ""
+check "the digest file is written" digest_matches "$tree"
 
 echo "the venv step, and a copy that fails part way"
 fresh_worktree partway
@@ -349,6 +400,7 @@ echo "the owner's main checkout"
 fresh_clone mac
 start_session mac
 check "the hook exits 0" is "$status" 0
+check "the shared command is not called" started 0
 check "nothing is installed" is "$(cat "$STUB_LOG")" ""
 check "no Python environment appears" test ! -e "$clone/.venv"
 check "no app packages appear" test ! -e "$clone/app/node_modules"

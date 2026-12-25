@@ -5,7 +5,9 @@
 
 Prints the repo-relative suites that load `<path>`, one per line, sorted:
 `harness/tests/tN_*.py` (a module with a top-level `run`), `harness/tests/t7/<group>.py` (a
-module with a top-level `CHECKS`) and `app/tests/unit/*.unit.ts`. A file no suite reaches prints
+module with a top-level `CHECKS`), `app/tests/unit/*.unit.ts`, the browser specs `app/tests/*.spec.ts`
+and the script self-tests (`scripts/*-selftest.py`, `scripts/*-selftest.sh`,
+`scripts/docs_audit/selftest_*.py`, which `docs-audit.py --self-test` runs). A file no suite reaches prints
 nothing and exits 0. Only a bad argument exits nonzero. When unsure it selects more: an
 unparseable module reaches every file of the packages, never none.
 
@@ -27,14 +29,32 @@ THE REACH RULES (each is a case of `scripts/tests-for-selftest.py`):
   every suite, and the `__init__.py` of each folder above it.
 - Every T7 group inherits the import-time closure of `harness/tests/t7/common.py` (the hermetic setup) and of
   `harness/tests/t7_store_and_seams.py` (the module every group run loads), whether it imports them or not.
+- The aggregator's imports of the group modules (`harness/tests/t7/*.py` except `common.py` and `__init__.py`,
+  and `t7_box_map.py`) are followed for the aggregator alone. Another suite reaches a group module when it is that
+  module or names it: `from ... import`, `import`, or `t7_store_and_seams.<group>`. A group run imports the
+  aggregator and then its group, so a break in a group, or in a file only it loads, turns that group and the
+  aggregator red.
 - What a group loads only inside a check body reaches that group, and the aggregator that runs it, alone.
 - A `tN_*.py` module with no top-level `run` is no suite: its checks run inside the aggregator. A module that cannot be
   parsed might be one, so it is printed.
 
+A BROWSER SPEC reaches a file by `scripts/browser-scope.py`'s spec map (`build_reverse_map`, `is_shared_surface`)
+and by the text reads of the spec and its helpers. A shared surface under `app/` reaches every spec, a gated spec
+only through its own closure. A `SCOPE` path outside `app/` reaches the specs that read it, and every spec when
+none does (the recipe and the gate run them all). An `app/` path the spec map does not hold reaches every spec, as
+`classify_specs` answers for it. A spec prints itself.
+
+A SELF-TEST reaches what `scripts/guard-scope.py` `subjects_for` derives from it, what its `ROSTER` entry adds in
+`EXTRA_SUBJECTS` (a subject `NARROW` drops or reads only for existence is left out), and what its own source
+imports or names by a literal. A file a Python self-test names in backticks in the first paragraph of its docstring
+is its subject, and is reached: a tool such as `eslint` loads its config with no path in the code. The imports of
+each Python file so reached are followed, its literals are not. A self-test prints itself, and so does a `ROSTER`
+test under another name (`scripts/screen-freshness.mjs`), for itself alone.
+
 THE HOMES IT REUSES, never copies: `scripts/guard-scope.py` for the Python scan (`_PathCollector`,
 `_tree_package_imports` read at any depth or at import time, `derive_subjects` for a script a suite runs) and
 `scripts/browser-scope.py` for the TypeScript scan (`import_closure`; strings and comments of a
-test are read in one pass here). Both read the module global `ROOT`, which this sets to `--root`.
+test are read in one pass here) and the spec map. Both read the module global `ROOT`, which this sets to `--root`.
 
 KNOWN GAPS, each a miss that narrows the answer: a file a suite reaches only through a name built at run time
 (an f-string, a variable, an environment lookup); a directory a Python suite reads with `glob`; a file deleted
@@ -47,8 +67,7 @@ by the change (nothing resolves it). The TypeScript scan also misses these shape
 The consumer runs the full set on a file this prints nothing for only when
 it chooses to: an empty answer is "no suite reaches it", not "it is safe".
 
-COST: reads and parses each Python file the suites reach (6 CPU seconds here at idle, 24 at load
-7.6, measured on this repo). It keeps every suite's reach for one state of the tree, so the next ask of that tree costs one stat
+COST: reads and parses each file the suites reach (18 seconds cold and 0.1 warm, measured on this repo at load 4.6 on 4 cores). It keeps every suite's reach for one state of the tree, so the next ask of that tree costs one stat
 of each file and no parse. The kept copy is one JSON file per tree state under --cache-dir (default
 `~/.cache/banchi/tests-for`), at most CACHE_KEEP of them. A change to the size or the change time of any file
 under the tree, or to the three scripts, makes a new state. Starts no process. Stdlib only.
@@ -58,6 +77,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import hashlib
 import importlib.util
 import json
@@ -76,7 +96,11 @@ SCRIPTS = Path(__file__).resolve().parent
 HOME = "harness/tests/home.py"
 HERMETIC = "harness/tests/t7/common.py"
 AGGREGATOR = "harness/tests/t7_store_and_seams.py"
+_AGGREGATOR_NAME = posixpath.basename(AGGREGATOR)[:-3]
+GROUP_DIR = "harness/tests/t7/"
+BOX_MAP = "harness/tests/t7_box_map.py"  # a group in one file beside the aggregator
 UNIT_DIR = "app/tests/unit"
+_SELFTESTS = ("scripts/*-selftest.py", "scripts/*-selftest.sh", "scripts/docs_audit/selftest_*.py")
 CACHE_KEEP = 20
 _HOMES = ("tests-for.py", "guard-scope.py", "browser-scope.py")
 # Folders no suite's reach depends on: git's own, installed packages, run output and nested worktrees.
@@ -88,6 +112,7 @@ _WEB_SUFFIXES = (".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".css")
 _SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")  # a literal that is run, so its imports are followed
 _SUITE_NAME = re.compile(r"^t\d+_\w+\.py$")
 _MAX_PATH = 200
+_QUOTED = re.compile(r"`([^`\s]+)`")
 _DASH_M = re.compile(r"(?:^|\s)-m\s+([A-Za-z_][\w.]*)")  # `python3 -m cli`, in a shim or a command string
 
 
@@ -101,6 +126,13 @@ def _load(filename: str, alias: str):
     sys.modules[alias] = module
     spec.loader.exec_module(module)
     return module
+
+
+def is_group_module(rel: str) -> bool:
+    """A module the aggregator loads to run its checks: not the hermetic setup the groups share."""
+    if rel == BOX_MAP:
+        return True
+    return rel.startswith(GROUP_DIR) and rel not in (HERMETIC, GROUP_DIR + "__init__.py")
 
 
 def defines_top_level(path: Path, name: str) -> Optional[bool]:
@@ -271,6 +303,11 @@ class Reach:
         self.bs = _load("browser-scope.py", "_browser_scope_for_tests_for")
         self.gs.ROOT = root
         self.bs.ROOT = root
+        # The spec map walks the same imports once per spec: read each file once.
+        self.bs.file_imports = functools.lru_cache(maxsize=None)(self.bs.file_imports)
+        # Self-tests share most of what they import: read each file once.
+        self.gs._package_imports = functools.lru_cache(maxsize=None)(self.gs._package_imports)
+        self.gs.derive_subjects = functools.lru_cache(maxsize=None)(self.gs.derive_subjects)
         self.packages = self._packages()
         self._trees: Dict[str, Optional[ast.AST]] = {}
         self._files: Dict[str, bool] = {}
@@ -395,6 +432,8 @@ class Reach:
             return bucket
         for imported in self.gs._tree_package_imports(tree, rel, self.packages, import_time):
             self.file_of(imported, bucket)
+        for path in self.aggregator_names(tree, import_time):
+            self.file_of(path, bucket)
         collector = self.gs._PathCollector(import_time=import_time)
         collector.visit(tree)
         folder = posixpath.dirname(rel)
@@ -431,6 +470,27 @@ class Reach:
                     self.file_of(path, bucket)
         return bucket
 
+    def aggregator_names(self, tree: ast.AST, import_time: bool) -> List[str]:
+        """The group modules `tree` names through the aggregator: `t7_store_and_seams.<group>`, under any alias of
+        it, or `from ...t7_store_and_seams import <group>`."""
+        nodes = list(self.gs.walk_import_time(tree) if import_time else ast.walk(tree))
+        aliases = {_AGGREGATOR_NAME}
+        names: Set[str] = set()
+        for node in nodes:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                aliases.update(a.asname for a in node.names
+                               if a.asname and a.name.split(".")[-1] == _AGGREGATOR_NAME)
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == _AGGREGATOR_NAME:
+                names.update(a.name for a in node.names)
+        for node in nodes:
+            if isinstance(node, ast.Attribute):
+                owner = node.value
+                if ((isinstance(owner, ast.Name) and owner.id in aliases)
+                        or (isinstance(owner, ast.Attribute) and owner.attr == _AGGREGATOR_NAME)):
+                    names.add(node.attr)
+        found = [f"{GROUP_DIR}{name}.py" for name in names] + ([BOX_MAP] if "t7_box_map" in names else [])
+        return [path for path in found if is_group_module(path) and self.is_file(path)]
+
     def snippet(self, value: str, bucket: Tuple[Set[str], Set[str], Set[str]]) -> None:
         """A string that is Python source with an import in it (`python3 -c "from store import slabs"`)."""
         try:
@@ -446,8 +506,9 @@ class Reach:
             return [p.relative_to(self.root).as_posix() for p in base.rglob("*") if p.is_file()]
         return [subject] if self.is_file(subject) else []
 
-    def closure(self, starts: Iterable[str], import_time: bool) -> Set[str]:
-        """Every file `starts` reaches. A Python module is followed; a web file brings its relative-import closure."""
+    def closure(self, starts: Iterable[str], import_time: bool, cut_groups: bool = False) -> Set[str]:
+        """Every file `starts` reaches. A Python module is followed; a web file brings its relative-import closure.
+        `cut_groups` drops the aggregator's own imports of the group modules; an unparseable one keeps them all."""
         seen: Set[str] = set()
         queue = [s for s in starts if self.is_file(s)]
         while queue:
@@ -461,6 +522,8 @@ class Reach:
             if self.kind(rel) != "py":
                 continue
             py, web, leaf = self.edges(rel, import_time)
+            if cut_groups and rel == AGGREGATOR and self.parse(rel) is not None:
+                py = {path for path in py if not is_group_module(path)}
             queue.extend(py - seen)
             for path in web:
                 seen |= self.web_closure(path)
@@ -487,7 +550,7 @@ class Reach:
         return found
 
     def python_reach(self, suite: str, inherited_all: Set[str], inherited_group: Set[str]) -> Set[str]:
-        reach = self.closure([suite, *self.parent_inits(suite)], import_time=False)
+        reach = self.closure([suite, *self.parent_inits(suite)], import_time=False, cut_groups=suite != AGGREGATOR)
         reach |= inherited_all
         if suite.startswith("harness/tests/t7/"):
             reach |= inherited_group
@@ -603,14 +666,85 @@ class Reach:
         return reach
 
 
+    # ---- browser specs
+
+    def browser_reach(self) -> List[Tuple[str, Set[str]]]:
+        """Each spec with the files it reaches: the spec map turned round, plus what the spec reads as text."""
+        specs = self.bs.all_specs()
+        found = {spec: {spec} for spec in specs}
+        reverse = self.bs.build_reverse_map()
+        for path, reachers in reverse.items():
+            for spec in reachers:
+                found[spec].add(path)
+        for spec in specs:
+            found[spec] |= self.unit_reach(spec)
+        everyone = [spec for spec in specs if spec not in self.bs.GATED_SPECS]
+        for folder, folders, names in os.walk(self.root / "app"):
+            folders[:] = [d for d in folders if d not in _UNKEYED]
+            for name in names:
+                rel = Path(folder, name).relative_to(self.root).as_posix()
+                if self.bs.is_shared_surface(rel):
+                    for spec in everyone:
+                        found[spec].add(rel)
+                elif rel not in reverse:  # `classify_specs`' own answer for an unmapped path: every spec
+                    for spec in self.bs.classify_specs([rel], reverse=reverse).specs:
+                        found[spec].add(rel)
+        for entry in self.bs.SCOPE:
+            path = entry["path"]
+            if not path.startswith("app/") and not any(path in files for files in found.values()):
+                for files in found.values():
+                    files.add(path)
+        return list(found.items())
+
+    # ---- script self-tests
+
+    def selftest_reach(self) -> List[Tuple[str, Set[str]]]:
+        """Each script self-test with the files it reaches, from guard-scope's derivation and its own literals."""
+        tests = sorted({p.relative_to(self.root).as_posix() for pattern in _SELFTESTS
+                        for p in self.root.glob(pattern)})
+        entries = {e["test"]: e for e in self.gs.ROSTER}
+        found = []
+        for test in tests:
+            entry = entries.get(test, {"target": None, "test": test})
+            target = entry["target"]
+            narrow = self.gs.NARROW.get(target, {})
+            subjects = {s for s in self.gs.subjects_for(entry) if narrow.get(s, ("",))[0] not in (None, "exists")}
+            reach = {path for subject in subjects for path in self.expand(subject)}
+            for pattern, _why in self.gs.EXTRA_SUBJECTS.get(target, ()):
+                if pattern.endswith("/**"):
+                    reach.update(self.expand(pattern))
+                else:
+                    reach.update(p.relative_to(self.root).as_posix() for p in self.root.glob(pattern))
+            if self.kind(test) == "py":
+                py, web, leaf = self.edges(test, import_time=False)
+                # `edges` expands `derive_subjects` too, so a subject `NARROW` leaves out is taken out again.
+                reach |= (py | leaf) - (set(narrow) - reach)
+                for path in web:
+                    reach |= self.web_closure(path)
+                reach.update(self.docstring_subjects(test))
+            reach = self.gs._follow_package_imports(reach, [test], self.packages)
+            reach.add(test)
+            found.append((test, reach))
+        found += [(test, {test}) for test in sorted(set(entries) - set(tests)) if self.is_file(test)]
+        return found
+
+    def docstring_subjects(self, rel: str) -> List[str]:
+        """The files the first paragraph of the module's docstring names in backticks."""
+        tree = self.parse(rel)
+        text = ast.get_docstring(tree) if isinstance(tree, ast.Module) else None
+        return [name for name in _QUOTED.findall((text or "").split("\n\n")[0]) if self.is_file(name)]
+
+
 def every_reach(root: Path) -> List[Tuple[str, Set[str]]]:
-    """(suite, the files it reaches), Python suites first."""
+    """(suite, the files it reaches): Python suites, unit tests, browser specs, then script self-tests."""
     reach = Reach(root)
     suites_py = reach.python_suites()
     inherited_all = reach.closure([HOME, *reach.parent_inits(HOME)], import_time=True)
-    inherited_group = reach.closure([HERMETIC, AGGREGATOR], import_time=True)
+    inherited_group = reach.closure([HERMETIC, AGGREGATOR], import_time=True, cut_groups=True)
     found = [(suite, reach.python_reach(suite, inherited_all, inherited_group)) for suite in suites_py]
     found += [(suite, reach.unit_reach(suite)) for suite in reach.unit_suites()]
+    found += reach.browser_reach()
+    found += reach.selftest_reach()
     return found
 
 
