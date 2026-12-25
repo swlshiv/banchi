@@ -2364,10 +2364,10 @@ def _run(args, say) -> int:
     # at box 3 leave the same `scope` and different selections.
     if not collect:
         run_dir.set(selection=selection.describe())
-    # AND WHAT WAS ACTUALLY SUBMITTED FOR IDENTIFICATION, BESIDE BOTH OF THOSE. `selection`
+    # AND WHICH CARDS THIS RUN SET OUT TO READ, BESIDE BOTH OF THOSE. `selection`
     # is the query and `scope` is the drawer it turned out to touch; neither says which
-    # position keys were actually SENT to the model this run — a cache-hit-heavy selection
-    # can process 678 cards and send 214, and nothing before this recorded that 214 anywhere
+    # position keys were left to read this run — a cache-hit-heavy selection
+    # can process 678 cards and leave 214, and nothing before this recorded that 214 anywhere
     # a caller could read without opening `identifications.json`. `to_send` is already final
     # here: the claim negotiation above (D174) has already narrowed it against cards another
     # run banked in the meantime. The list is not what was billed: it also holds cards the free
