@@ -33,7 +33,8 @@
 .home-standing { --standing-lh: 1.35; --standing-ic: 34px; margin-top: var(--bn-4); max-width: 620px; display: flex; flex-direction: column; gap: var(--bn-3);
   /* The icon or the sentence's lines, plus the press padding (58px at one line). The skeleton cannot know the sentence. */
   --standing-floor: calc(max(var(--standing-ic), var(--standing-lines, 1) * var(--standing-lh) * var(--bn-fs-lg)) + 2 * var(--bn-3));
-  /* The row, and the one "behind that" line a landed read may add under it: the block never changes height (D313). */
+  /* The row, and the one "behind that" line a landed read may add under it: a read that landed never changes the
+     block's height (D313). A read that failed takes the lines its note needs. */
   min-height: calc(var(--standing-floor) + var(--bn-3) + var(--standing-lh) * var(--bn-fs-md)); }
 .home-standing-skel-bar { flex: 1 1 auto; height: var(--bn-3); max-width: 60%; }
 .home-standing[data-tone='danger'] { --tone: var(--bn-danger); --tone-tint: var(--bn-danger-tint); }
@@ -85,7 +86,10 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 .home-standing-behind { margin: 0; padding-left: var(--bn-5); font-size: var(--bn-fs-md); line-height: var(--standing-lh); color: var(--bn-ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-standing-behind-lab { color: var(--bn-ink-3); margin-right: var(--bn-4); }
-/* The press for the line behind takes the line's own height, so the block does not grow (D313). */
+/* A read that failed is said in full, since a thumb cannot reach a title: each such note wraps, on its own lines. */
+.home-standing-behind:has([data-unread]) { white-space: normal; }
+.home-standing-behind-lab[data-unread] { display: block; }
+/* The press takes no more height than one line of the note beside it (D313). */
 .home-standing-unread { display: flex; align-items: center; gap: var(--bn-3); }
 .home-standing-unread .home-standing-behind { min-width: 0; }
 .home-standing-unread .home-standing-retry { margin-block: calc((var(--standing-lh) * var(--bn-fs-md) - var(--bn-control-h-sm)) / 2); }

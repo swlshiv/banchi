@@ -113,6 +113,11 @@ export type StandingInput = {
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
 const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match'
+/** Said behind every line that counts while the typed prices are unread. */
+const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may be off'
+
+/** A line behind that says a read failed. It is drawn in full, and the other lines behind may be cut. */
+export const isUnreadNote = (line: string): boolean => line === RUNS_UNREAD || line === PRICES_UNREAD
 
 /** A held or unlisted answer: the row stays back on purpose. */
 export function isWithheld(value: unknown): value is WithheldRecord | 'unlisted' {
@@ -353,7 +358,7 @@ function rankOf(input: StandingInput): Standing | null {
      pull, to review, runs to price, parked) never repeat here. THE FAILED-READ NOTE RIDES EVERY RANK THAT
      DRAWS BEHIND THE LINE, ranks 5 and 6 too, which draw their own list. */
   const runsUnread: string[] = input.runsFailed && runs === null ? [RUNS_UNREAD] : []
-  const unread: string[] = bookFailed ? ['Your typed prices could not be read, so these counts may be off', ...runsUnread] : runsUnread
+  const unread: string[] = bookFailed ? [PRICES_UNREAD, ...runsUnread] : runsUnread
   const behind: string[] = [...unread]
   const add = (figure: number | null, label: string, when: boolean) => {
     if (when) behind.push(figure === null ? label : `${figure.toLocaleString()} ${label}`)
