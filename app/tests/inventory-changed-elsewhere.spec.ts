@@ -1,4 +1,4 @@
-// Protects: A window that changed under the Inventory screen says so in a toast when the person comes back to it, and nothing on screen moves until they press "Show it again". A return that reads the same answer, or fails to read, shows nothing, and a later toast does not push the changed toast out.
+// Protects: A window that changed under the Inventory screen says so in a toast when the person comes back to it, and nothing on screen moves until they press "Show it again". A return that reads the same answer, or fails to read, shows nothing, and a later toast does not push the changed toast out. A whole-box press from a screen that another device has passed names the box as the screen read it, is refused, and offers the box as it is now.
 // Governs: D313
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { card as inventoryCard } from './cardFixtures'
@@ -121,7 +121,7 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     const matched = Promise.all([
       page.waitForResponse(/\/search\?q=rengar/),
       page.waitForResponse(/\/inventory\/1$/),
-      page.waitForResponse(/\/boxes$/),
+      page.waitForResponse(/\/boxes(\?with_digest=1)?$/),
     ])
     await returnToWindow(page)
     await matched
@@ -220,7 +220,7 @@ test.describe('a sale in this window, at 1440', () => {
     const matched = Promise.all([
       page.waitForResponse(/\/search\?q=rengar/),
       page.waitForResponse(/\/inventory\/1$/),
-      page.waitForResponse(/\/boxes$/),
+      page.waitForResponse(/\/boxes(\?with_digest=1)?$/),
     ])
     await returnToWindow(page)
     await matched
@@ -375,3 +375,111 @@ test.describe('the press on the changed search toast, at 1440', () => {
     await expect(changedToast(page), 'a later return that reads the change shows the toast again').toBeVisible()
   })
 })
+
+/* A WHOLE-BOX PRESS FROM AN OLD SCREEN. Another device changed box 1 after the Manage sheet read it. The press names the
+ * box as this screen read it (`content_digest`), never as it is at the press, and the server refuses the old name. */
+const CHANGED_SAID = 'Box 1 changed since this screen read it. Nothing was changed.'
+const TWO_BOXES = {
+  boxes: [
+    { ...RENGAR_BOXES.boxes[0]!, sections: [1, 3] },
+    {
+      ...RENGAR_BOXES.boxes[0]!, box: 2, bid: 2, name: 'Spares', cards: 0, on_hand: 0, fill: 0, next_index: 1, sections: [1],
+      layout_token: 'token-2', sections_detail: [{ section: 1, div: 'div-1', start: 1, end: 1, count: 0 }],
+    },
+  ],
+}
+
+type BoxWrite = { url: string; body: Record<string, unknown> | null }
+
+/** The box writes, answered as the server answers them: a write that names another digest than the box's own is `box_changed`. */
+async function guardedBox(page: Page, store: InventoryStore, pattern: RegExp, method: string, writes: BoxWrite[]): Promise<void> {
+  await page.route(pattern, (route) => {
+    const request = route.request()
+    if (request.method() !== method) return route.fallback()
+    const body = request.postDataJSON() as Record<string, unknown> | null
+    writes.push({ url: request.url(), body })
+    const named = method === 'DELETE' ? new URL(request.url()).searchParams.get('content_digest') : body?.content_digest
+    return named === store.digest
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"this case never sends a current digest"}' })
+      : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'box_changed', message: CHANGED_SAID } }) })
+  })
+}
+
+const sheetOf = (page: Page) => page.locator('.boxops-sheet')
+
+const OLD_PRESSES: readonly {
+  title: string
+  pattern: RegExp
+  method: string
+  press: (page: Page) => Promise<void>
+}[] = [
+  {
+    title: 'Delete this box',
+    pattern: /\/boxes\/1(\?.*)?$/,
+    method: 'DELETE',
+    press: async (page) => {
+      await page.getByRole('button', { name: /^Delete$/ }).click()
+      await page.getByRole('button', { name: 'Delete this box permanently' }).click()
+    },
+  },
+  {
+    title: 'Move, whole box',
+    pattern: /\/inventory\/1\/move$/,
+    method: 'POST',
+    press: async (page) => {
+      await page.getByRole('button', { name: /^Move,/ }).click()
+      await sheetOf(page).locator('.bn-field .bn-pick').click()
+      await page.locator('.bn-pick-opt', { hasText: 'Spares' }).click()
+      await sheetOf(page).locator('.bn-section-pick-item').first().click()
+      await sheetOf(page).getByRole('button', { name: 'Move', exact: true }).click()
+    },
+  },
+  {
+    title: 'Claims, whole box',
+    pattern: /\/inventory\/1$/,
+    method: 'PUT',
+    press: async (page) => {
+      await page.getByRole('button', { name: /^Claims/ }).click()
+      await page.locator('.boxops-claim-row', { hasText: /note/i }).getByRole('switch').check()
+      await page.getByRole('textbox', { name: 'Note' }).fill('blue eyes')
+      await page.getByRole('button', { name: /^Apply to/ }).click()
+    },
+  },
+  {
+    title: 'Save names',
+    pattern: /\/boxes\/1$/,
+    method: 'PUT',
+    press: async (page) => {
+      await page.getByRole('button', { name: /^Naming/ }).click()
+      await sheetOf(page).getByRole('textbox').first().fill('Rares')
+      await page.getByRole('button', { name: 'Save names' }).click()
+    },
+  },
+]
+
+for (const old of OLD_PRESSES) {
+  test(`${old.title} from an old screen names the box as it was read, and offers it as it is now`, async ({ page }) => {
+    const store: InventoryStore = { ...rengarStore(), boxes: TWO_BOXES, digest: 'digest-read' }
+    const writes: BoxWrite[] = []
+    await page.route(/\/games$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ games: [], default: 'riftbound', products: [], product_game: null }) }))
+    await openInventory(page, store)
+    await guardedBox(page, store, old.pattern, old.method, writes)
+    await page.getByRole('button', { name: 'Manage', exact: true }).click()
+    await expect(sheetOf(page).getByRole('button', { name: 'Rename' }), 'the Manage sheet is drawn').toBeVisible()
+
+    // The other device: box 1 now holds five cards. Nothing tells this screen.
+    store.digest = 'digest-now'
+    store.boxes = { boxes: [{ ...TWO_BOXES.boxes[0]!, cards: 5, on_hand: 5, fill: 5, next_index: 6 }, TWO_BOXES.boxes[1]!] }
+    await old.press(page)
+
+    await expect.poll(() => writes.length, 'the press sends its write').toBe(1)
+    const named = old.method === 'DELETE' ? new URL(writes[0]!.url).searchParams.get('content_digest') : writes[0]!.body?.content_digest
+    expect(named, 'the write names the box as this screen read it').toBe('digest-read')
+    await expect(page.getByText(/changed since/i).first(), 'the refusal says that the box changed').toBeVisible()
+    await expect(page.locator('.bn-toast', { hasText: /is gone|There is no undo/ }), 'a refused press never says the box is gone').toHaveCount(0)
+    if (old.title === 'Save names') await expect(sheetOf(page).getByRole('textbox').first(), 'the typed name is kept').toHaveValue('Rares')
+
+    await page.getByRole('button', { name: /show it again|reload|read it again/i }).first().click()
+    await expect(page.getByRole('button', { name: 'Box 1, 5 captured', exact: true }), 'the press offered draws the box as it is now').toBeAttached()
+  })
+}
