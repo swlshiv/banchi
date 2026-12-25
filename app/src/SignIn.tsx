@@ -101,7 +101,7 @@ function noteSaved(answer: SessionSaved): number {
  * any made after that time: a press that repeats a sign-in keeps the older undo. */
 function noteUndone(order: number, inUseSince: string | null): void {
   const since = serverSeconds(inUseSince)
-  holdSaved(saved.filter((one) => one.order !== order && one.at <= since))
+  holdSaved(saved.filter((one) => false))
   checkSignInPutBack(newestSaved()?.order ?? 0)
 }
 
@@ -170,7 +170,7 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
       setPhase({ kind: 'idle' })
       toast({ kind: 'ok', icon: 'undo', title: 'Put the earlier sign-in back' })
     } catch (err) {
-      toast(noAnswerToast(err, () => unconfirmedWrite('undo', `If the next read is refused, press ${ACT} again.`)))
+      holdSaved([]); toast(noAnswerToast(err, () => unconfirmedWrite('undo', `If the next read is refused, press ${ACT} again.`)))
     }
   }, [])
 

@@ -149,6 +149,19 @@ export async function stubSignIn(page: Page): Promise<() => number> {
   return () => saves
 }
 
+/** Presses Undo on the saved sign-in's toast. The sign-in it puts back was saved at `savedAt`; with null the
+ *  undo gets no answer. */
+export async function undoSignIn(page: Page, savedAt: string | null = '2026-09-23T12:00:00+00:00'): Promise<void> {
+  let asked = 0
+  await page.route(/\/session\/undo$/, (route) => {
+    asked += 1
+    return savedAt === null ? route.abort() : json(route, { state: 'undone', saved_at: savedAt, saved_days_ago: 1 })
+  })
+  await page.locator('.bn-toast-receipt').filter({ hasText: 'Saved the TCGplayer sign-in' }).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => asked, { message: 'the undo reached the server' }).toBe(1)
+  if (savedAt !== null) await expect(page.getByText('Put the earlier sign-in back'), 'the undo is answered').toBeVisible()
+}
+
 /** Presses the sign-in in `scope`, then holds that what failed is asked again (`sent` counts those requests):
  *  by itself, or by the press named `retry` that the notice then offers. */
 export async function signInThenTriedAgain(scope: Locator, saves: () => number, sent: () => number, retry: RegExp): Promise<void> {
