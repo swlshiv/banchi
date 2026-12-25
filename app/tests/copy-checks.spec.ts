@@ -773,6 +773,8 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
   await expect(page.locator('.shelf-lift'), 'the lift bar is drawn once a section is lifted').toBeVisible()
   read(hashOf('inventory'), await page.evaluate(scanCopy))
   await page.keyboard.press('Escape')
+  // The walk reads `/boxes` with a query too, so this answer goes: the later states read the shell's boxes.
+  await page.unroute(/\/boxes\?.*$/)
 
   // THE REVIEW BAND'S UNHINTED LINE: two cards with no set hint. Its health button is read, then its sheet opens and is read.
   await page.route(MATCH_SWEEP, (route) => route.fulfill(answer({ ...NO_SWEEP, unhinted: 2 })))

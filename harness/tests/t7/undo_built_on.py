@@ -1331,9 +1331,9 @@ def check_undo_until_built_on(checks: Checks) -> None:
         checks.equal(field(undone, "to"), live.key, "and the card is back at its own key")
 
 
-def _feed_order(number: str, status: str, quantity: int = 1) -> None:
-    """One order as the feed writes it on a fetch: `quantity` copies of 9191486, at `status`. The
-    ledger stamps `changed_at` only where this content moved, so a fetch that ships the order after
+def _feed_order(number: str, status: str, quantity: int = 1, beside: str = "") -> None:
+    """One order as the feed writes it on a fetch: `quantity` copies of 9191486, at `status`, and
+    one line of the `beside` SKU where it is given. The ledger stamps `changed_at` only where this content moved, so a fetch that ships the order after
     a sale restamps it past the sale."""
     with Store().write() as snapshot:
         snapshot.ledger.ingest([
@@ -1342,7 +1342,8 @@ def _feed_order(number: str, status: str, quantity: int = 1) -> None:
                 number=number,
                 placed_at="2026-09-25T10:00:00.000+00:00",
                 status=status,
-                lines=[order_store.OrderLine(sku="9191486", quantity=quantity)],
+                lines=[order_store.OrderLine(sku="9191486", quantity=quantity)]
+                + ([order_store.OrderLine(sku=beside, quantity=1)] if beside else []),
             )
         ])
 
@@ -1355,14 +1356,14 @@ def _held_before_the_flag(number: str) -> None:
 
 
 def _sold_to_order(capture_id: str, number: str, status: str, quantity: int = 1,
-                   legacy: bool = False) -> None:
+                   legacy: bool = False, beside: str = "") -> None:
     """Card 4/1, identified, pulled to one order that the feed reports at `status`. `legacy` holds the
-    order as a row from before the flag existed."""
+    order as a row from before the flag existed. `beside` adds an open line of that SKU."""
     capture_server.do_capture(capture_payload(4, capture_id=capture_id))
     with Store().write() as snapshot:
         snapshot.inventory.set_state("4/1", master.IDENTIFIED)
         _bind(snapshot, "4/1", "9191486")
-    _feed_order(number, status, quantity)
+    _feed_order(number, status, quantity, beside)
     if legacy:
         _held_before_the_flag(number)
     target = [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]
@@ -1671,6 +1672,26 @@ def check_undo_refused_after_shipped_elsewhere_then_canceled(checks: Checks) -> 
         checks, "pulled-elsewhere", "a fully pulled line pressed as shipped elsewhere, then canceled",
         pressed_over_a_pulled_line, lambda c: None,
     )
+
+    # THE UNDO OF THAT PRESS takes its mark off the pulled line, so a cancel after it allows the sale's undo.
+    with isolated_home():
+        _sold_to_order("undone-elsewhere", "UNDONE-ELSEWHERE", "Ready to Ship", beside="9191487")
+        pressed = capture_server.do_order_close({
+            "orders": [{"source": "TCGplayer", "number": "UNDONE-ELSEWHERE"}],
+            "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
+        })
+        checks.equal(
+            ([r["sku"] for r in pressed["closed"]], [r["sku"] for r in pressed["pulled"]]),
+            (["9191487"], ["9191486"]),
+            "precondition: the press stood down the open line and skipped the pulled one",
+        )
+        capture_server.do_order_close({"lines": pressed["closed"], "undo": True})
+        _feed_order("UNDONE-ELSEWHERE", "Canceled", beside="9191487")
+        answers(
+            checks,
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
+            "after the Undo of a shipped-elsewhere stand-down, then a cancel, the sale's undo is allowed",
+        )
 
 
 def check_undo_refused_legacy_order_canceled(checks: Checks) -> None:

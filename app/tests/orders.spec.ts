@@ -5347,26 +5347,67 @@ test('standing down an order with nothing open says so plainly, with no write an
   expect(wire.filter((one) => one.path === '/orders/close')).toEqual([])
 })
 
-/* ANOTHER SCREEN PULLED A LINE THIS ONE STILL SHOWS AS OWED. The server skips it and names it under `pulled`. */
+/* ANOTHER SCREEN GOT TO A LINE THIS ONE STILL SHOWS AS OWED: it pulled it, marked it as sent, or stood it down. The
+ * server skips it and names it under `pulled`, `filled` or `kept`. */
+const SKIPPED_LINE = { source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }
+const STOOD_BESIDE = { source: 'TCGplayer', number: SECOND_ORDER, sku: '9197754' }
+const closeAnswer = (moved: number, skip: Record<string, unknown>) => ({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({ undone: false, scope: 'lines', orders: 1, moved, lines: moved, closed: moved === 0 ? [] : [STOOD_BESIDE], not_reopened: [], reason: 'shipped_elsewhere', still_open: 1, ...skip }),
+})
+const SKIPS = [
+  { was: 'a pulled line says it was pulled', skip: { pulled: [SKIPPED_LINE] }, says: /pulled/i, never: /already closed/i },
+  { was: 'a line marked as sent says so', skip: { filled: [SKIPPED_LINE] }, says: /marked as sent/i, never: /pulled|stays? sold|already closed/i },
+  { was: 'a stood-down line says it was stood down', skip: { kept: [{ ...SKIPPED_LINE, reason: 'not_shipping' }] }, says: /already stood down/i, never: /pulled|stays? sold|already closed/i },
+]
 for (const moved of [0, 1]) {
-  test(`a stand-down that skips a pulled line says it was pulled${moved === 0 ? ', and claims no stand-down' : ' beside the lines it stood down'}`, async ({ page }) => {
-    await open(page, { orders: twoOrderBuyer() })
-    await page.route(/\/orders\/close$/, (route) => {
-      const pulled = [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }]
-      const closed = moved === 0 ? [] : [{ source: 'TCGplayer', number: SECOND_ORDER, sku: '9197754' }]
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ undone: false, scope: 'lines', orders: 1, moved, lines: moved, closed, pulled, not_reopened: [], reason: 'shipped_elsewhere', still_open: 1 }) })
-    })
-    await openManage(page, 'overview')
-    const sheet = page.locator('.orders-manage-sheet')
-    await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
-    await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+  for (const { was, skip, says, never } of SKIPS) {
+    test(`a stand-down that skips ${was}${moved === 0 ? ', and claims no stand-down' : ' beside the lines it stood down'}`, async ({ page }) => {
+      await open(page, { orders: twoOrderBuyer() })
+      const sent: unknown[] = []
+      await page.route(/\/orders\/close$/, (route) => {
+        sent.push(route.request().postDataJSON())
+        return route.fulfill(closeAnswer(moved, skip))
+      })
+      await openManage(page, 'overview')
+      const sheet = page.locator('.orders-manage-sheet')
+      await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
+      await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
 
-    await expect(page.locator('.bn-toast', { hasText: /pulled/i }), 'the press says the line was pulled').toBeVisible()
-    await expect(page.locator('.bn-toast', { hasText: /already closed/i }), 'a pulled line is never called closed').toHaveCount(0)
-    if (moved === 0) {
-      await expect(page.locator('.bn-toast', { hasText: 'Stood down 1' }), 'nothing was stood down').toHaveCount(0)
-      await expect(page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' }), 'no Undo for a press that moved nothing').toHaveCount(0)
-    }
+      await expect(page.locator('.bn-toast', { hasText: says }), 'the press says what the other screen did').toBeVisible()
+      await expect(page.locator('.bn-toast', { hasText: never }), 'it never says what the other screen did not do').toHaveCount(0)
+      if (moved === 0) {
+        await expect(page.locator('.bn-toast', { hasText: 'Stood down 1' }), 'nothing was stood down').toHaveCount(0)
+        await expect(page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' }), 'no Undo for a press that moved nothing').toHaveCount(0)
+        return
+      }
+      await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+      await expect.poll(() => sent.length, { message: 'the Undo reached the server' }).toBe(2)
+      expect(sent[1], 'the Undo names only the line this press stood down').toEqual({ lines: [STOOD_BESIDE], undo: true })
+    })
+  }
+}
+
+/* `It Isn't Shipping` ON ONE LINE. A line this screen already draws as stood down is no news of another window. */
+const KEPT_LINE = { kept: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, reason: 'not_shipping' }] }
+for (const { what, closedHere, skip, says, never } of [
+  { what: 'a line this screen already drew as stood down names no other window', closedHere: true, skip: KEPT_LINE, says: /already stood down as/i, never: /another window/i },
+  { what: 'a line this screen showed as open names the other window', closedHere: false, skip: KEPT_LINE, says: /stood down in another window/i, never: /pulled|stays? sold/i },
+  { what: 'a line another screen marked as sent never says it was pulled', closedHere: false, skip: { filled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }] }, says: /marked as sent/i, never: /pulled|stays? sold/i },
+]) {
+  test(`It Isn't Shipping on ${what}, with no Undo`, async ({ page }) => {
+    const row = order().progress[0]!
+    const progress = [closedHere ? { ...row, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const } : row]
+    const gone = line({ reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 3, picks: [] })
+    await open(page, { orders: payloadOf([order({ progress })], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [gone] }]) })
+    await page.route(/\/orders\/close$/, (route) => route.fulfill(closeAnswer(0, skip)))
+    await openManage(page)
+    await page.locator('.orders-standdown').first().getByRole('button', { name: /It Isn.t Shipping/ }).click()
+
+    await expect(page.locator('.bn-toast', { hasText: says }), 'the press says why nothing moved').toBeVisible()
+    await expect(page.locator('.bn-toast', { hasText: never }), 'it never says what did not happen').toHaveCount(0)
+    await expect(page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' }), 'no Undo for a press that moved nothing').toHaveCount(0)
   })
 }
 

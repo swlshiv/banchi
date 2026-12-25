@@ -3173,6 +3173,19 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
                 f"{label}: after the pull is undone, the order asks for its copy again",
             )
 
+    # A LINE ANOTHER SCREEN FILLED BY HAND had no card pulled: it is answered under `filled`, never `pulled`.
+    for reason in (order_store.CLOSE_NOT_SHIPPING, order_store.CLOSE_SHIPPED_ELSEWHERE):
+        with isolated_home():
+            capture_server.do_order_ingest(paste("HAND", line("sku-hand")))
+            aim = {"source": "TCGplayer", "number": "HAND", "sku": "sku-hand"}
+            capture_server.do_order_fill(dict(aim, count=1, reason=order_store.FILL_SEALED))
+            pressed = capture_server.do_order_close({"lines": [aim], "reason": reason})
+            checks.equal(
+                (pressed["moved"], pressed["closed"], pressed["pulled"], [r["sku"] for r in pressed.get("filled", [])]),
+                (0, [], [], ["sku-hand"]),
+                f"{reason} over a line filled by hand: nothing moves, and no card is called pulled",
+            )
+
 
 def check_order_line_sealed_from_title(checks: Checks) -> None:
     """A sold sealed box whose SKU left the `skus` table, on a paste with no condition cell,
