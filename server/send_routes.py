@@ -528,13 +528,12 @@ class Reading:
         lines = self.order_lines.get(sku)
         if not lines:
             return []
-        inventory = self.store.inventory
         return self.store.ledger.order_sales(
             sku,
             lines,
             since,
             self.pulled,
-            _sold_cards(inventory, self.buried, sku, since),
+            _sold_cards(self.store.inventory, sku, since),
         )
 
     def shipped_unpulled(self, sku: str, since: datetime) -> List[Tuple[Any, int]]:
@@ -700,7 +699,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     later = [sale for sale, is_later in zip(sales, after) if is_later]
     later_pulled = {copy for sale in later for copy in sale.pulled}
     later_sold = sum(sale.marked for sale in later) + sum(
-        1 for capture_id, _ in _sold_cards(inventory, reading.buried, sku, pressed) if capture_id in later_pulled
+        1 for capture_id, _ in _sold_cards(inventory, sku, pressed) if capture_id in later_pulled
     )
 
     def outstanding(counted, sold_of: int, here: int, open_of: int) -> int:
