@@ -1053,18 +1053,29 @@ test('an unconfirmed send beside a counted cost says at 820 that more may be bil
   await expectSaysBilledOnce(page, 'More may be billed')
 })
 
-/* While answers are collected the body's sentence says it where the head's pill is hidden. No grey line says it too. */
-test('a send with no reply, while answers are collected, is called billed by its sentence alone', async ({ page }) => {
-  const fields = { phase: 'identifying', collected: false, live: true, pid: 999, batch_ids: ['msgbatch_a'], collecting_since: '2000-01-01T00:00:00+00:00', unconfirmed: 3, usage: {} }
-  await open(page, { runs: [runRow(fields)], detail: fields })
-  await openRun(page)
-  const step = await identifyStep(page)
-  await expect(step.locator('.run-step-money'), 'at 1440 the head’s pill does not say it').toHaveText('May be billed')
-  await expect(step, 'at 1440 the sentence says it a second time').toContainText('The send for 3 cards got no reply.', { useInnerText: true })
-  await setViewport(page, { width: 820, height: 1180 })
-  await expect.soft(step, 'at 820 the sentence does not say it as one run of text').toContainText('The send for 3 cards got no reply and may be billed.', { useInnerText: true })
-  await expect.soft(step.getByText('May be billed', { exact: true }).filter({ visible: true }), 'at 820 a second line says it').toHaveCount(0)
-})
+/* The body's sentence says it where the head's pill is hidden, so no grey line says it too: while answers are
+ * collected, and before the press that collects them. */
+for (const at of [
+  {
+    when: 'while answers are collected',
+    fields: { phase: 'identifying', collected: false, live: true, pid: 999, batch_ids: ['msgbatch_a'], collecting_since: '2000-01-01T00:00:00+00:00', unconfirmed: 3, usage: {} },
+  },
+  {
+    when: 'before they are collected',
+    fields: { phase: 'identify', collected: false, live: false, pid: null, batch_ids: ['msgbatch_a'], batched: 1, unsent: 1, billed_waiting: 3, answers_pending: true, collectable: true, usage: {} },
+  },
+]) {
+  test(`a send with no reply, ${at.when}, is called billed by its sentence alone`, async ({ page }) => {
+    await open(page, { runs: [runRow(at.fields)], detail: at.fields })
+    await openRun(page)
+    const step = await identifyStep(page)
+    await expect(step.locator('.run-step-money'), 'at 1440 the head’s pill does not say it').toHaveText('May be billed')
+    await expect(step, 'at 1440 the sentence says it a second time').toContainText('The send for 3 cards got no reply.', { useInnerText: true })
+    await setViewport(page, { width: 820, height: 1180 })
+    await expect.soft(step, 'at 820 the sentence does not say it as one run of text').toContainText('The send for 3 cards got no reply and may be billed.', { useInnerText: true })
+    await expect.soft(step.getByText('May be billed', { exact: true }).filter({ visible: true }), 'at 820 a second line says it').toHaveCount(0)
+  })
+}
 
 for (const at of [
   { when: 'before the join', fields: { phase: 'join', joined: false } },
@@ -2578,7 +2589,7 @@ for (const state of [
   {
     name: 'offer',
     over: { batched: 1, unsent: 1, billed_waiting: 1 },
-    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply\. Collecting sends nothing new and costs nothing more\. After that, those 2 cards wait for a read\./,
+    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply and may be billed\. Collecting sends nothing new and costs nothing more\. After that, those 2 cards wait for a read\./,
     collect: 'ready',
   },
   {
