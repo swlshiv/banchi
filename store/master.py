@@ -1671,7 +1671,7 @@ class Listing:
         lack of one, and the send is added to `later_sends`."""
         starts = self.held == 0
         value = self.bump(PUSHED, copies)
-        reading = [self.live, self.live_observed_at] if live is None else [max(0, int(live)), None]
+        reading: List[Any] = [self.live, self.live_observed_at] if live is None else [max(0, int(live)), None]
         if copies > 0 and starts:
             self.pushed_at, self.first_reading, self.later_sends = self.at, reading, []
         elif copies > 0:

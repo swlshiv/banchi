@@ -1025,8 +1025,8 @@ def _claim_out(
     known = {str(capture_id) for capture_id, _at in sold if capture_id}
     lost_since, lost_apart = len(since - known), len(apart - known)
     for capture_id, at in sold:
-        moment = clock.parse(at)
-        if moment is None or moment <= start or (nothing_live and master.newer_stamp(read_at, at) is not True):
+        when = clock.parse(at)
+        if when is None or when <= start or (nothing_live and master.newer_stamp(read_at, at) is not True):
             continue
         card = str(capture_id) if capture_id else None
         if card in before or card in since:
@@ -1037,7 +1037,7 @@ def _claim_out(
         by_hand = card not in apart
         if card is None and lost_apart > 0:
             lost_apart, by_hand = lost_apart - 1, False
-        events.append((moment, _SOLD, (by_hand, master.newer_stamp(read_at, at) is True)))
+        events.append((when, _SOLD, (by_hand, master.newer_stamp(read_at, at) is True)))
     seen = clock.parse(read_at)
     if seen is not None and seen > start and not nothing_live:
         events.append((seen, _READ, (newest,)))

@@ -1366,8 +1366,9 @@ export function Pricing() {
     }
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
-    /* WHAT ORDERS MOVE. A tick press moves none of it, and nor does it lie over a newer load. */
-    const rowNow = new Map((figuresRead ? fresh.skus : []).map((one) => [one.sku, one]))
+    /* WHAT ORDERS MOVE. A tick press moves none of it, nor does it lie over a newer load, and a read opened by its
+       stamp draws none of it. */
+    const rowNow = new Map((figuresRead && !readView ? fresh.skus : []).map((one) => [one.sku, one]))
     const figuresOf = (one: PricingSku) => [one.on_hand, one.add_to_quantity, one.bought, one.bought_orders]
     const ordered = <Row extends PricingSku>(one: Row): Row => {
       const now = rowNow.get(one.sku)
