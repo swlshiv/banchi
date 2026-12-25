@@ -3024,6 +3024,11 @@ export type RunSummary = {
   collected: boolean
   joined: boolean
   counts: Record<string, number>
+  /** Cards of this run that Review holds now, off a send. On the run list only, and absent where the store
+   *  could not be read. */
+  in_review?: number
+  /** Of those, the ones whose claim changed and that no join has answered: a send may still list them. */
+  in_review_unjoined?: number
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null

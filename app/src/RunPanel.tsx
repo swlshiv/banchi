@@ -308,7 +308,7 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
           '\u00a0'
         ) : freeRun(detail) ? (
           'Free'
-        ) : (detail.already_answered ?? 0) > 0 && detail.batch_ids.length === 0 ? (
+        ) : (detail.already_answered ?? 0) > 0 && detail.photographed === 0 && detail.batch_ids.length === 0 ? (
           'Nothing spent — every card was already cached'
         ) : (
           'Nothing spent'
@@ -569,10 +569,10 @@ const NO_REASON = 'The read stopped before anything was sent.'
 
 const theseCards = (n: number) => (n === 1 ? 'this card' : 'these cards')
 
-/* What a run says where it saved no answer at all, in the place of any word of saved answers. */
-const noAnswerSaid = (detail: RunDetail) => `No answer came back for ${theseCards(cardsSent(detail) ?? 2)}.`
-
-const READ_WHAT_WAITS = 'Press Identify to read what still waits.'
+/* What a run says where it saved no answer at all, in the place of any word of saved answers. Tokens out
+ * show that an answer did come back: it could not be read, or its card had moved. */
+const noAnswerSaid = (detail: RunDetail) =>
+  `No ${(detail.usage.output_tokens ?? 0) > 0 ? 'usable ' : ''}answer came back for ${theseCards(cardsSent(detail) ?? 2)}.`
 
 const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
 
@@ -580,6 +580,10 @@ const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
 const noneWaits = (detail: RunDetail) => detail.to_identify != null && detail.to_identify.length === 0
 
 const NONE_WAITS = 'None of this run’s cards waits for a read now.'
+
+/* The press to name after a run that saved no answer, only while a card of it still waits. */
+const readWhatWaits = (detail: RunDetail) =>
+  noneWaits(detail) ? NONE_WAITS : 'Press Identify to read what still waits.'
 
 /* What a run says when its answers can no longer be collected: past their keeping time, or sent with no card
  * list. An answer already saved stays saved, partly or wholly, so then only the cards with none are named.
@@ -765,7 +769,7 @@ function RunBecame({
             : `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved.`,
         'Nothing new was sent.',
         left > 0 ? leftSaid(left) : '',
-        noneSaved ? READ_WHAT_WAITS : '',
+        noneSaved ? readWhatWaits(detail) : '',
       ]
         .filter(Boolean)
         .join(' '),
@@ -802,7 +806,7 @@ function RunBecame({
     const left = detail.left_waiting ?? 0
     /* A sent run that saved nothing says so on every visit, not only after the press that collected it. */
     if (detail.collected && detail.saved_answers === 0 && detail.batch_ids.length > 0 && detail.nothing_to_join !== true) {
-      const said = [noAnswerSaid(detail), left > 0 ? leftSaid(left) : '', READ_WHAT_WAITS].filter(Boolean).join(' ')
+      const said = [noAnswerSaid(detail), left > 0 ? leftSaid(left) : '', readWhatWaits(detail)].filter(Boolean).join(' ')
       return <p className="runs-step-lede">{said}</p>
     }
     if (detail.collected && left > 0) return <p className="runs-step-lede">{leftSaid(left)}</p>

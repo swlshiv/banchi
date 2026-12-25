@@ -1525,7 +1525,10 @@ export function Pricing() {
 
   useLeaveWarning(dirty || saving)
 
-  const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
+  const openBatch = runs.find((row) => row.run === run)
+  const queued = openBatch?.in_review ?? 0
+  /* A claim change no join has answered may still find a listing at the send, so no leaving out is said then. */
+  const sendMayList = (openBatch?.in_review_unjoined ?? 0) > 0
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -4082,7 +4085,11 @@ export function Pricing() {
         <Notice tone="warn" compact title={`${(work?.skipped ?? []).length} ${(work?.skipped ?? []).length === 1 ? 'batch' : 'batches'} could not be read, and ${(work?.skipped ?? []).length === 1 ? 'is' : 'are'} left out of this list.`} />
       )}
       {queued === 0 ? null : (
-        <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves ${queued === 1 ? 'it' : 'them'} out.`} />
+        <Notice
+          tone="warn"
+          compact
+          title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review${sendMayList ? '' : `, and a send now leaves ${queued === 1 ? 'it' : 'them'} out`}.`}
+        />
       )}
       {liveFailure === null ? null : liveExpired !== null ? (
         <SignInNotice
