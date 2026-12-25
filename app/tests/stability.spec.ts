@@ -848,7 +848,7 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
     await seedPopulatedOrders(page)
     const plan = severalOrdersWalkPlan()
     const first = plan.stops[0]!.takes[0]!
-    first.printing = 'Foil' // the walk's finish pill is the SKU's printing, off the take
+    first.finish = 'Foil' // the walk's finish pill is the SKU's finish, off the take
     plan.stops[0]!.takes.push({ ...first, sku: '9191487', wanted: 3, copies: [{ ...first.copies[0]!, key: '3/22', place: { ...first.copies[0]!.place, index: 22 } }] })
     plan.shortfall.push({ sku: '9191487', name: first.name, wanted: 3, on_hand: 1, short: 2, for: first.for })
     await page.route(/\/orders\/walk-plan$/, (route) => json(route, plan))
@@ -877,6 +877,7 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
           gapToPick: mid ? pick.getBoundingClientRect().left - mid.getBoundingClientRect().right : null,
           gap: parseFloat(getComputedStyle(row).columnGap),
           kinds: before.map((c) => c.className),
+          words: before.map((c) => (c.textContent ?? '').trim()),
         }
       })
     const a = await read()
@@ -889,6 +890,7 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
     expect(b.text).toMatch(/2 short/i)
     expect(a.last && b.last, 'the pick chip is the last thing in the facts row').toBe(true)
     expect(a.kinds.some((k) => k.includes('bn-pill-outline')), 'the card has a finish and a rarity chip').toBe(true)
+    expect(a.words, 'the walk draws the finish that the take sends').toContain('Foil')
     expect(b.lefts, 'the parts, finish, rarity or For chip moved when the pick chip grew').toEqual(a.lefts)
     expect([a.tops, b.tops], 'the facts row kept one line').toEqual([1, 1])
     expect(b.gapToPick, 'no blank box between the last chip and the pick chip').toBeCloseTo(b.gap, 0)
