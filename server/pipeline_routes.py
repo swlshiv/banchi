@@ -9213,7 +9213,7 @@ def _prices_refresh_steps(
             trouble.append("Another match of the same cards is running.")
         elif answer.get("reason") == "problem_stands":
             said = ((_read_match(_open_run(name)) or {}).get("problem") or {}).get("message") or "its last match left a problem."
-            held.append(f"A match waits on its own problem until it is retried: {said}")
+            held.append(f"{name} waits on its own problem until it is retried: {said}")
     pricerefresh.note_step(
         "join", not trouble, runs=len(fetched) + len(waiting), joined=joined, message=(trouble + held)[0] if trouble or held else ""
     )
