@@ -91,5 +91,5 @@ export function useRead<T>(read: () => Promise<T>, key: string | number = '', re
   const asked = useRef(again)
   asked.current = again
   const put = useCallback((data: T) => setResult({ key: current.current, again: asked.current, data, failure: null }), [])
-  return { data: mine?.data ?? null, failure: mine?.failure ?? null, loading: mine === null, busy: ready && mine !== null && mine.again !== again, retry, put }
+  return { data: mine?.data ?? null, failure: mine?.failure ?? null, loading: mine === null, busy: mine !== null && mine.again !== again, retry, put }
 }

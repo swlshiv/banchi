@@ -1033,7 +1033,7 @@ export function ReviewQueue() {
 
   /* What this screen could not read for the band. The band says it, since only the band knows its scope. */
   const bandUnread = {
-    count: statusUnread || pendingFailure !== null,
+    count: statusUnread,
     cost: priced && runsRead.failure !== null && runsRead.data === null,
     busy: statusRead.busy || runsRead.busy,
     onRetry: () => {

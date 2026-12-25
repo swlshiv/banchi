@@ -5307,7 +5307,7 @@ type LiveAsk = { days: string; percent: string; match: boolean; cap: string }
 /** Why the live read has nothing new. `said` is the command's own output, for behind "What the server said". */
 type LiveFailure = Failure & { readonly said?: string }
 /** The refusals whose message is a sentence about this read, drawn as its title. */
-const LIVE_OWN_WORDS: ReadonlySet<string> = new Set(['export_unreadable', 'reprice_refused'])
+const LIVE_OWN_WORDS: ReadonlySet<string> = new Set(['reprice_refused'])
 
 /** THE LIVE TAB'S SETTINGS (D277, Q6): the Mark-down sheet's form, as one short sheet. */
 function LiveSheet({
