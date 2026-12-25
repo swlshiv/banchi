@@ -4129,7 +4129,8 @@ for (const answered of ['while he is away', 'after he is back'] as const) {
     const held = gate()
     await openList(page, wire, {
       holdSold: (undo) => (undo ? held.promise : null),
-      sold: (undo, key, states) => (undo ? refuses('box_locked', 'Refused.') : soldModel(undo, key, states)),
+      // A 503, so the Undo stays one he can press again. A 4xx is final and draws none.
+      sold: (undo, key, states) => (undo ? busy() : soldModel(undo, key, states)),
     })
     await openCard(page, 'Iono')
     await sellOpenCard(page)
@@ -7315,11 +7316,13 @@ for (const where of ['on Cards to Pull', 'on the card'] as const) {
     )
     expect(Math.abs(gap - 4), 'the fixture did not put Pull just above the sheet').toBeLessThanOrEqual(2)
     expect(await pressable(pull), 'the fixture covered Pull itself').toBe(true)
+    // Both boxes are in window coordinates: a second tap lands on the same spot of the screen, scrolled page or not.
+    const spot = (await pull.boundingBox())!
     await pull.click()
     await expect(place).toContainText('Pulled.')
-    await expect
-      .poll(() => pressable(place.getByRole('button', { name: 'Mark it sold' })), 'Mark it sold is behind the receipt sheet')
-      .toBe(true)
+    const sale = place.getByRole('button', { name: 'Mark it sold' })
+    await expect.poll(() => pressable(sale), 'Mark it sold is behind the receipt sheet').toBe(true)
+    expect(overlaps(spot, (await sale.boundingBox())!), 'Mark it sold took the spot of Pull, so a second tap sells').toBe(false)
   })
 }
 
