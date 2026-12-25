@@ -487,14 +487,42 @@ class Reading:
         """The SKUs a shipped order still owes copies of (`Ledger.shipped_owing_skus`)."""
         return self.store.ledger.shipped_owing_skus()
 
+    @functools.cached_property
+    def unread_skus(self) -> Set[str]:
+        """The SKUs on the held orders the last sync could not read (`Ledger.unread_skus`)."""
+        return self.store.ledger.unread_skus()
+
+    @functools.cached_property
+    def order_keys(self) -> Dict[str, List[str]]:
+        """SKU -> the orders that carry it (`Ledger.keys_by_sku`)."""
+        return self.store.ledger.keys_by_sku()
+
+    @functools.cached_property
+    def pulled(self) -> Set[str]:
+        """The capture id of every copy an order line holds (`Ledger.pulled_copies`)."""
+        return self.store.ledger.pulled_copies()
+
+    def order_sales(self, sku: str, since: datetime) -> List[Any]:
+        """`Ledger.order_sales` with the cards marked sold by hand and the cards retired."""
+        keys = self.order_keys.get(sku)
+        if not keys:
+            return []
+        inventory = self.store.inventory
+        return self.store.ledger.order_sales(
+            sku,
+            keys,
+            since,
+            self.pulled,
+            _sold_cards(inventory, self.buried, sku, since),
+            _retired_cards(inventory, self.buried, sku),
+        )
+
     def shipped_unpulled(self, sku: str, since: datetime) -> List[Tuple[Any, int]]:
-        """`Ledger.shipped_unpulled` with the cards marked sold by hand, walked only for a SKU a
-        shipped order owes."""
+        """The shipped orders that nobody has answered for, with the copies of each, walked only for
+        a SKU a shipped order owes."""
         if sku not in self.shipped_owing:
             return []
-        return self.store.ledger.shipped_unpulled(
-            sku, since, _sold_cards(self.store.inventory, self.buried, sku, since)
-        )
+        return [(sale.order, sale.named) for sale in self.order_sales(sku, since) if sale.named]
 
 
 def _reading(store=None, receipts: Optional[Sequence[Tuple[str, dict]]] = None) -> Reading:
@@ -553,12 +581,15 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     `_hold_removed` writes `removed` to the listing. None when it cannot judge, and the stored
     figures stand. The shipped copies are still named then (`_shipped_unjudged`).
 
-    outstanding = min(sent and still on the shelf, shelf unsold) - open-order copies -
-    shipped copies with no pull, and gap = max(0, outstanding - live now), per SKU across every
+    outstanding = min(sent and still on the shelf - copies sold with no pull, shelf unsold - those
+    of them whose card is still counted on the shelf) - open-order copies, and
+    gap = max(0, outstanding - live now), per SKU across every
     receipt that still counts copies out (`_kept`: a failed one counts none, and a taken-back one
-    counts the copies it kept). A SHIPPED ORDER PLACED SINCE THE OLDEST PRESS IS A SALE TOO
-    (`Ledger.shipped_unpulled`), though no card was marked. A card marked sold by hand
-    is one of those copies, so one sale is taken off once. THE GAP SPLITS (R-S4):
+    counts the copies it kept). AN ORDER PLACED SINCE THE OLDEST PRESS IS A SALE TOO
+    (`Ledger.order_sales`), though no card was marked. A card marked sold by hand, or retired, can be
+    one of those copies, so one sale is taken off once. ONLY A SALE THAT CAN HAVE BEEN MADE BEFORE
+    THE READING LOWERS THE GAP: the gap is judged with the later orders' cards back on the shelf,
+    and is never more than the copies still there now. THE GAP SPLITS (R-S4):
     `missing = min(gap, never_seen)`, where never_seen is the copies no check credited
     (`_credited`), and the rest is `removed`: copies seen live that left with no sale and no
     order, the owner's hand removal. Only `missing` is offered back; `removed` counts as found and
@@ -581,8 +612,9 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
 
     A GAP WAITS ON THE ORDERS (`Snapshot.awaiting_orders`) while the last complete order sync
     (`Ledger.last_sync`) is older than that reading, or there is none: TCGplayer may have sold the
-    copy on an order not yet synced. A sync that brings nothing new counts. One with an order
-    unread, a narrowed one and a paste do not.
+    copy on an order not yet synced. A sync that brings nothing new counts. A narrowed one, a paste
+    and one with an unread order the store does not hold do not. A held order the sync could not
+    read holds the gap of the SKUs on it alone (`Ledger.unread_skus`).
     """
     receipts, store, cache = reading.receipts, reading.store, reading.cache
     if sku in cache:
@@ -630,19 +662,42 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
         for name, other in receipts
         if not other.get("failure") and _press_order(name, other) >= since
     )
-    out_there = max(0, int(_baseline(oldest).get(sku, 0)) + sum(sent.values()) - sold - taken - unheld)
-    outstanding = min(out_there, len(inventory.copies_on_hand(sku))) - reading.owed.get(sku, 0)
+    carried = int(_baseline(oldest).get(sku, 0)) + sum(sent.values()) - taken - unheld
+    on_hand = len(inventory.copies_on_hand(sku))
+    owed = reading.owed.get(sku, 0)
+    pressed = _pressed_at(oldest_stamp, oldest)
+    sales = reading.order_sales(sku, pressed)
+    # AN ORDER THAT CAN ONLY HAVE BEEN PLACED AFTER THE READING does not explain what it showed short.
+    after = [(store_clock.earliest_moment(sale.order.placed_at) or read) > read for sale in sales]
+    early = [sale for sale, is_later in zip(sales, after) if not is_later]
+    later = [sale for sale, is_later in zip(sales, after) if is_later]
+    later_pulled = {copy for sale in later for copy in sale.pulled}
+    later_sold = sum(sale.marked for sale in later) + sum(
+        1 for capture_id, _ in _sold_cards(inventory, reading.buried, sku, pressed) if capture_id in later_pulled
+    )
+
+    def outstanding(counted, sold_of: int, here: int, open_of: int) -> int:
+        unpulled = sum(sale.unpulled for sale in counted)
+        here_still = here - max(0, unpulled - sum(sale.gone for sale in counted))
+        return min(max(0, carried - sold_of) - unpulled, here_still) - open_of
+
+    then = outstanding(
+        early,
+        sold - later_sold,
+        on_hand + later_sold + sum(sale.gone for sale in later),
+        owed - sum(sale.owed for sale in later),
+    )
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must
     # not turn on whether this card can be judged (`_shipped_unjudged`) or on what TCGplayer shows.
-    shipped = reading.shipped_unpulled(sku, _pressed_at(oldest_stamp, oldest))
-    gap = max(0, outstanding - sum(count for _, count in shipped) - live)
+    shipped = [(sale.order, sale.named) for sale in sales if sale.named]
+    gap = max(0, min(then - live, outstanding(sales, sold, on_hand, owed)))
     # THE LEDGER IS THE PROOF OF "SEEN LIVE" (D273 R-S4): a copy a check credited was live once. A gap
     # beyond the copies never credited is the owner's hand removal: held, never missing.
     never_seen = sum(max(0, sent[stamp] - _credited(record, sku, sent[stamp])) for stamp, record in parts)
     missing = min(gap, never_seen)
     removed = gap - missing
     # NO SYNC ON RECORD IS NO SYNC KNOWN: an order TCGplayer took may not have reached the ledger.
-    awaiting = gap > 0 and (reading.synced is None or reading.synced < read)
+    awaiting = gap > 0 and (reading.synced is None or reading.synced < read or sku in reading.unread_skus)
     parts.sort(key=lambda item: (_tier(item[1]), _press_order(*item)))
     left = max(0, sum(sent.values()) - missing)
     out: Dict[str, Tuple[int, int]] = {}
@@ -2729,6 +2784,25 @@ def _sold_cards(
     return [(capture_id, at) for capture_id, at in _sales(inventory, buried, sku) if at is not None and at >= since]
 
 
+def _retired_cards(inventory, buried: Callable[[], List[dict]], sku: str) -> List[Tuple[Optional[str], datetime]]:
+    """(capture id, when) for each copy of `sku` that left the shelf with no sale: retired, cards and
+    `buried` records as `_sales`. One retired into a master set is kept here, so it went to no buyer."""
+    retired = [
+        (card.capture_id, card.state_at)
+        for card in inventory.positions_for_sku(sku)
+        if card.state == master.RETIRED and card.retire_reason != master.MASTER_SET
+    ]
+    retired += [
+        (event.get("capture_id"), event.get("state_at"))
+        for event in buried()
+        if event.get("state") == master.RETIRED
+        and event.get("retire_reason") != master.MASTER_SET
+        and event.get("sku") == sku
+    ]
+    parsed = [(capture_id, store_clock.parse(at)) for capture_id, at in retired]
+    return [(capture_id, at) for capture_id, at in parsed if at is not None]
+
+
 def do_live_check(payload: dict) -> dict:
     """`POST /pipeline/live-check` — read what is live, settle the store, confirm the sends.
 
@@ -3202,6 +3276,13 @@ def _live_check(force: bool) -> dict:
                 settling.append((stamp, record))
         finish.append((stamp, record))
 
+    # A CHECK PAST THE WAIT RESOLVES A HOLD: what is live is now known, and what is not can be taken
+    # back. The claim goes whether the copies were found or not. THE RELEASE IS COMMITTED BEFORE THE
+    # RECEIPT SAYS CHECKED: no later check reads a checked receipt, so one written over a failed
+    # release would keep its claim live. A failure between the two leaves the receipt due.
+    for stamp, record in finish:
+        if _checked_past_wait(record):
+            _release(stamp, "checked")
     # A RECEIPT THAT SETTLED A TAKE IS WRITTEN WITH THE STORE (`_lower_takes`), and the rest after
     # it: a settle kept on a receipt over a failed store write would never be retried.
     written = _lower_takes(lowered, live_now, settling)
@@ -3213,10 +3294,6 @@ def _live_check(force: bool) -> dict:
             with files.exclusive(Store().directory):
                 record = _write_check(sends_dir() / stamp, record)
         as_written.append((stamp, record))
-        # A CHECK PAST THE WAIT RESOLVES A HOLD: what is live is now known, and what is not can
-        # be taken back. The claim goes whether the copies were found or not.
-        if _checked_past_wait(record):
-            _release(stamp, "checked")
     for stamp in markdowns:
         _resolve_markdown(stamp, path, now)
     _hold_removed({sku for copies in sent_by.values() for sku in copies})

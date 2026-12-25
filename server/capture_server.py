@@ -338,7 +338,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Container, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 # `make server` runs this by path, so sys.path[0] is server/ and the project packages are
@@ -15201,8 +15201,8 @@ def do_order_ingest(payload: dict) -> dict:
             report.changed += one.changed
             report.unchanged += one.unchanged
             stored.append(record.key)
-        if _orders_awaiting_store is not None and _orders_awaiting_store <= set(stored):
-            snapshot.ledger.record_sync()
+        if _orders_awaiting_store is not None and _orders_awaiting_store[0] <= set(stored):
+            snapshot.ledger.record_sync(_orders_awaiting_store[1])
             _orders_awaiting_store = None
 
     return {
@@ -15217,26 +15217,34 @@ def do_order_ingest(payload: dict) -> dict:
     }
 
 
-#: The order keys a complete fetch answered and nothing has stored yet, or None. In the process
-#: and not the store: losing it on a restart only leaves the last sync reading older.
-_orders_awaiting_store: Optional[FrozenSet[str]] = None
+#: The order keys a complete fetch answered and nothing has stored yet, with the held orders it
+#: could not read, or None. In the process and not the store: losing it on a restart only leaves
+#: the last sync reading older.
+_orders_awaiting_store: Optional[Tuple[FrozenSet[str], Tuple[str, ...]]] = None
 
 
-def _note_order_sync(result: "order_transport.FetchResult", every_status: bool) -> None:
+def _note_order_sync(result: "order_transport.FetchResult", every_status: bool, known: Container[str]) -> None:
     """Record a successful order sync (`Ledger.record_sync`), now or once its orders are stored.
 
-    Successful is every status, nothing left past the cap and nothing unread: a sale this press
-    did not bring in must not read as synced. A fetch with no new orders is recorded at once.
+    Successful is every status, nothing left past the cap and nothing unread that the store does
+    not hold (`known`, off `_known_orders`): a sale this press did not bring in must not read as
+    synced. A held order it could not read is recorded with the sync, and holds only the cards on
+    it (`Ledger.unread_skus`). A fetch with no new orders is recorded at once.
     """
     global _orders_awaiting_store
-    complete = every_status and result.remaining == 0 and not result.unread
+    held = tuple(
+        order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"])
+        for order in result.unread
+        if str(order["orderNumber"]).strip().casefold() in known
+    )
+    complete = every_status and result.remaining == 0 and len(held) == len(result.unread)
     keys = frozenset(
         order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"]) for order in result.orders
     )
-    _orders_awaiting_store = keys if complete and keys else None
+    _orders_awaiting_store = (keys, held) if complete and keys else None
     if complete and not keys:
         with Store().write() as snapshot:
-            snapshot.ledger.record_sync()
+            snapshot.ledger.record_sync(held)
 
 
 def _known_orders(ledger: order_store.Ledger) -> Dict[str, str]:
@@ -15425,7 +15433,7 @@ def do_order_fetch(payload: dict) -> dict:
         )
     except order_transport.FetchRefusal as exc:
         raise BadRequest(HTTPStatus.BAD_REQUEST, exc.code, exc.message) from None
-    _note_order_sync(result, every_status=wanted_statuses is None)
+    _note_order_sync(result, every_status=wanted_statuses is None, known=known)
 
     # THE SECOND, NARROWER FILTER (see `_known_buyers`'s docstring). The transport already
     # excludes an order it is about to detail — that one's `buyer` rides on `orders[]`
