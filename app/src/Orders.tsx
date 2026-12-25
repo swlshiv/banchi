@@ -5093,7 +5093,7 @@ function ManagePanel({
         : { ...was.answer, lines: was.answer.lines.map((line) => answerNow?.lines.find((now) => now.sku === line.sku) ?? line) }
     /* The legend reads each line as the presses under it do (`foundAgain`), and after a refused one as it was pressed. */
     const legend =
-      was === null || refused === undefined ? { lines: liveLinesOf(order, answers), back: backSkus } : { lines: was.live, back: was.back }
+      was === null || refused === undefined ? { lines: liveLinesOf(order, answers), back: backSkus } : { lines: was.answer.lines, back: was.back }
     /* A whole-order stand-down also closes the lines already filled. Reopened, such a line would still owe nothing, so
        there is nothing to offer. */
     const stoodDown = order.progress.flatMap((row) => {
