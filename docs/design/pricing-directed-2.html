@@ -46,7 +46,7 @@
 
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--bg);color:var(--ink)}
-body{font:13px/1.35 'Inter',system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;padding-left:72px;padding-bottom:64px}
+body{font:13px/1.35 'Inter',system-ui,sans-serif;--art-lift:none;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;padding-left:72px;padding-bottom:64px}
 button,input{font:inherit;color:inherit;font-variant-numeric:tabular-nums}
 button{background:none;border:0;cursor:pointer}
 .mono{font-family:'JetBrains Mono',ui-monospace,monospace}
@@ -71,16 +71,35 @@ kbd{font:500 10px/1 'JetBrains Mono',monospace;border:1px solid var(--line2);bor
 .opts label{display:flex;gap:8px;align-items:center}
 
 /* chart */
-#chartwrap{position:relative;background:var(--chart);height:388px;border-bottom:1px solid var(--line2);user-select:none}
-#chart{display:block;width:100%;height:388px;touch-action:none;cursor:crosshair}
-.lens{position:absolute;left:16px;top:8px;display:flex;gap:4px;align-items:center}
+:root[data-theme="dark"] body{--art-lift:brightness(1.16) saturate(1.06)}
+.thumb,.art,.peek img,.star image{filter:var(--art-lift)}
+
+#chartwrap{position:relative;background:var(--chart);height:376px;border-bottom:1px solid var(--line2);user-select:none}
+#chart{display:block;width:100%;height:376px;touch-action:none;cursor:crosshair}
+.lens{position:absolute;left:12px;top:7px;display:flex;gap:4px;align-items:center;z-index:8}
+#lensrest{display:flex;gap:4px;align-items:center}
+.find{display:flex;align-items:center;gap:7px;width:232px;height:30px;padding:0 6px 0 9px;border-radius:8px;border:1px solid var(--edge-field);background:var(--panel)}
+.find:focus-within{border-color:var(--yours);box-shadow:0 0 0 1px var(--yours)}
+.find svg{width:13px;height:13px;flex:none;fill:none;stroke:var(--ink3);stroke-width:1.6}
+.find input{flex:1;min-width:0;border:0;background:transparent;outline:0;font-size:12.5px}
+.find input::placeholder{color:var(--ink3)}
+.lens #fbtn{height:30px;border:1px solid var(--line2);background:var(--panel);margin-right:8px}
+.lens #fbtn.on{border-color:var(--yours);color:var(--yours)}
+.lens #fbtn.on b{color:var(--yours)}
+.pop{position:absolute;left:250px;top:42px;z-index:40;background:var(--panel);box-shadow:var(--shadow);border-radius:10px;padding:12px;display:none;grid-template-columns:auto auto;gap:8px 12px;align-items:start;width:496px}
+.pop.on{display:grid;grid-template-columns:56px 1fr}
+.pop .k{color:var(--ink3);font-size:12px;padding-top:5px}
+.pop .set{display:flex;flex-wrap:wrap;gap:4px}
+.pop .set button{height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--line2);font-size:12px;display:flex;gap:7px;align-items:center}
+.pop .set button b{font:500 11px 'JetBrains Mono',monospace;color:var(--ink3)}
+.pop .set button[aria-pressed="true"]{border-color:var(--yours);background:color-mix(in srgb,var(--yours) 12%,transparent);color:var(--ink);font-weight:600}
 .lens button{height:26px;padding:0 9px;border-radius:6px;color:var(--ink2);display:flex;gap:6px;align-items:center;font-size:12px}
 .lens button b{font:600 12px 'JetBrains Mono',monospace;color:var(--ink)}
 .lens button:hover{background:var(--lift)}
 .lens button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .lens button[aria-pressed="true"] b{color:var(--bg)}
 .lens svg{width:12px;height:12px}
-.lens .age{color:var(--ink3);font-size:12px;margin-right:10px}
+.lens .age{color:var(--ink3);font-size:12px;margin-left:10px;white-space:nowrap}
 .legend{position:absolute;right:66px;top:13px;display:flex;gap:16px;font-size:12px;color:var(--ink2);align-items:center}
 .legend span{display:flex;gap:6px;align-items:center}
 .legend svg{width:10px;height:10px;overflow:visible}
@@ -102,25 +121,29 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .edge path.grip{stroke:var(--on-yours);stroke-width:1.4;fill:none;pointer-events:none}
 
 .pt{cursor:pointer}
-.pt .m{fill:var(--c);stroke:none;opacity:var(--dim);transition:opacity .14s}
+.pt .m{fill:var(--c);stroke:none;transition:opacity .14s}
 .pt .h{fill:var(--c);opacity:0;transition:opacity .14s}
 .pt.rise{--c:var(--rise)} .pt.fall{--c:var(--fall)} .pt.new{--c:var(--new)} .pt.flat{--c:var(--ink3)}
-.pt.wait .m{opacity:1}
+#quiet{opacity:var(--dim)}
+#quiet .h{opacity:0}
+.lensed #quiet{opacity:.13}
+body.sent #quiet{opacity:.55}
+body.sent .lensed #quiet{opacity:.13}
+.pt.still{display:none}
+.pt.still.hit,.pt.still.sel{display:inline}
+.pt.wait .m{opacity:1;stroke:var(--chart);stroke-width:.9}
 .pt.wait .h{opacity:var(--halo)}
 .pt.done .m{opacity:.9;fill:var(--chart);stroke:var(--c);stroke-width:1.6}
 .pt.off .m{opacity:.8;fill:none;stroke:var(--ink3);stroke-width:1.2;stroke-dasharray:2 1.6}
 .pt.err .m{fill:var(--err);opacity:1}
 .pt.err .h{fill:var(--err);opacity:.4}
-.lensed .pt .m{opacity:.12}
-.lensed .pt .h{opacity:0}
 .lensed .pt.hit .m{opacity:1}
 .lensed .pt.hit .h{opacity:var(--halo)}
 .pt.sel .h{opacity:.5}
 .star{cursor:pointer}
-.star image{filter:none}
 .star rect{fill:none;stroke:var(--c);stroke-width:1.5}
 .star path{stroke:var(--c);stroke-width:1;opacity:.7;fill:none}
-.star.rise{--c:var(--rise)} .star.fall{--c:var(--fall)} .star.new{--c:var(--new)} .star.err{--c:var(--err)}
+.star.rise{--c:var(--rise)} .star.fall{--c:var(--fall)} .star.new{--c:var(--new)} .star.err{--c:var(--err)} .star.flat{--c:var(--ink3)}
 .cross line{stroke:var(--ink2);stroke-width:1;stroke-dasharray:3 3;opacity:.6;shape-rendering:crispEdges}
 .cross rect{fill:var(--ink)} .cross text{fill:var(--bg);font-weight:700}
 .cross circle{fill:none;stroke:var(--ink);stroke-width:1.5}
@@ -139,10 +162,13 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .peek .why{margin-top:auto;font-size:12px;color:var(--ink2)}
 
 /* list head, also the group bar */
-.head,.row{display:grid;grid-template-columns:14px 62px minmax(190px,1fr) 82px 66px 150px 52px 40px 100px 84px 62px 72px 132px;column-gap:12px;align-items:center;padding:0 16px}
-.head{position:sticky;top:0;z-index:10;height:36px;background:var(--bg);border-bottom:1px solid var(--line2);color:var(--ink3);font-size:12px}
+.head,.row{display:grid;grid-template-columns:14px 62px minmax(190px,1fr) 82px 66px 150px 52px 40px 96px 92px 62px 68px 132px;column-gap:12px;align-items:center;padding:0 16px}
+.head{position:sticky;top:0;z-index:10;height:34px;background:var(--bg);border-bottom:1px solid var(--line2);color:var(--ink3);font-size:12px}
 .head .r{text-align:right}
-.head .past{color:var(--yours);font:800 14px 'Manrope',sans-serif}
+.head .c{text-align:center}
+.head .past{color:var(--yours);font:800 14px 'Manrope',sans-serif;white-space:nowrap}
+.head .past.plain{color:var(--ink)}
+.head .past.bad{color:var(--err)}
 .head.group{display:flex;gap:8px;background:var(--panel);color:var(--ink)}
 .head.group .what{font:800 15px 'Manrope',sans-serif;margin-right:8px;white-space:nowrap}
 .btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:var(--panel);display:inline-flex;gap:8px;align-items:center;white-space:nowrap;font-weight:500;font-size:12.5px}
@@ -151,17 +177,20 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .btn.go kbd{color:var(--on-yours);border-color:color-mix(in srgb,var(--on-yours) 40%,transparent)}
 .head .grow{flex:1}
 
-.row{height:104px;background:var(--rowbg);border-bottom:1px solid var(--line);position:relative;content-visibility:auto;contain-intrinsic-size:auto 104px}
+.row{height:100px;background:var(--rowbg);border-bottom:1px solid var(--line);position:relative;content-visibility:auto;contain-intrinsic-size:auto 100px;scroll-margin:34px 0 66px}
+body.sent .row{height:96px;contain-intrinsic-size:auto 96px}
+body.sent .thumb{width:60px;height:90px;justify-self:center}
 .row:hover,.row.hot{background:var(--lift)}
-.row.cur{background:var(--lift);box-shadow:inset 0 0 0 1px var(--line2)}
+.row.cur{background:var(--lift);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--yours) 55%,transparent)}
 .mk{width:11px;height:11px;justify-self:center}
 .mk svg{display:block;width:11px;height:11px;overflow:visible}
 .thumb{width:62px;height:93px;border-radius:5px;display:block;object-fit:contain;cursor:zoom-in;box-shadow:var(--card-shadow)}
 .who{min-width:0;cursor:pointer}
 .who .n{font:700 15px/1.25 'Manrope',sans-serif;letter-spacing:-.01em;overflow-wrap:anywhere}
-.who .s{color:var(--ink3);font-size:12px;margin-top:3px}
-.who .e{color:var(--err);font-size:12.5px;margin-top:5px;font-weight:600}
-.askline{display:flex;gap:6px;align-items:center;margin-top:8px;color:var(--yours);font-weight:700;font-size:12px;white-space:nowrap}
+.who .s{color:var(--ink3);font-size:12px;margin-top:2px}
+.who .w{color:var(--yours);font-size:12px;font-weight:600;margin-top:7px}
+.who .e{color:var(--err);font-size:12px;line-height:1.3;margin-top:4px;font-weight:600}
+.askline{display:flex;gap:6px;align-items:center;margin-top:5px;color:var(--yours);font-weight:700;font-size:12px;white-space:nowrap}
 .askline .btn{height:24px;padding:0 8px;font-size:12px}
 .num{text-align:right;font-family:'JetBrains Mono',monospace;font-size:13px;white-space:nowrap}
 .num small{font:400 10px 'Inter',sans-serif;color:var(--ink3);display:block;margin-top:1px}
@@ -170,11 +199,17 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .spark svg{display:block;width:150px;height:38px;overflow:visible}
 .spark .sig{font-size:11px;height:14px;font-weight:600;white-space:nowrap}
 .sig.rose{color:var(--rise)} .sig.past{color:var(--fall)}
-.step{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.step{display:flex;align-items:center;justify-content:center;gap:2px}
 .step button{width:26px;height:28px;border-radius:6px;color:var(--ink3);font-size:15px}
 .step button:hover{background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(--line2)}
 .step b{font:600 15px 'JetBrains Mono',monospace;min-width:30px;text-align:center}
-.keep{height:28px;border-radius:7px;border:1px solid var(--line);font-size:12px;color:var(--ink3);width:84px;justify-self:end;white-space:nowrap}
+.keepcell{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.keepcell small{font-size:11px;color:var(--ink2);white-space:nowrap;padding-right:2px}
+.keep{height:28px;border-radius:7px;border:1px solid var(--line2);font-size:12px;color:var(--ink2);width:92px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.keep kbd{display:none}
+.row.cur .keep kbd{display:inline}
+.pricecell{display:flex;flex-direction:column;gap:3px}
+.pricecell small{font-size:11px;color:var(--ink3);text-align:right;padding-right:25px;height:13px;white-space:nowrap}
 .keep:hover{border-color:var(--edge-field);color:var(--ink)}
 .keep[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
 .chg{font-weight:600}
@@ -186,19 +221,19 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .field.typed{border-color:var(--yours);background:color-mix(in srgb,var(--yours) 9%,var(--panel))}
 .field .ok{position:absolute;right:7px;width:12px;height:12px;stroke:var(--yours);stroke-width:2.2;fill:none;opacity:0}
 .field.saved .ok{opacity:1}
-.sect{background:var(--rowbg);height:38px;display:flex;align-items:center;gap:10px;padding:0 16px;font:800 14px 'Manrope',sans-serif;border-bottom:1px solid var(--line)}
-.sect.bad{color:var(--err)}
+.sect{background:var(--rowbg);height:34px;display:flex;align-items:center;gap:10px;padding:0 16px;font:800 14px 'Manrope',sans-serif;border-bottom:1px solid var(--line)}
 .empty{padding:28px 16px;display:flex;gap:14px;align-items:center;font:700 16px 'Manrope',sans-serif}
 
 /* opened card */
-.open{scroll-margin:40px 0 68px;display:grid;grid-template-columns:200px minmax(0,1fr) 300px;gap:20px;padding:16px 16px 16px 16px;background:var(--panel);border-bottom:1px solid var(--line2);position:relative;animation:unfold .18s ease-out}
+.open{scroll-margin:34px 0 66px;display:grid;grid-template-columns:186px minmax(0,1fr) 292px;gap:18px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line2);position:relative;animation:unfold .18s ease-out}
 @keyframes unfold{from{transform:translateY(-6px)}to{transform:none}}
-.open .art{width:200px;height:300px;border-radius:9px;object-fit:contain;display:block;box-shadow:var(--card-shadow)}
-.open .mid{min-width:0;display:flex;flex-direction:column;gap:6px}
-.open .title{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
-.open h2{font:800 24px/1.1 'Manrope',sans-serif;letter-spacing:-.02em}
+.open .art{width:186px;height:279px;border-radius:9px;object-fit:contain;display:block;box-shadow:var(--card-shadow)}
+.open .mid{min-width:0;display:flex;flex-direction:column;gap:5px}
+.open .title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.open h2{font:800 22px/1.15 'Manrope',sans-serif;letter-spacing:-.02em}
 .open .print{color:var(--ink3)}
-.open .facts{display:flex;gap:22px;font-size:12.5px;color:var(--ink3);flex-wrap:wrap;align-items:baseline}
+.open .w{color:var(--yours);font-weight:700;font-size:12.5px;margin-left:auto;white-space:nowrap}
+.open .facts{display:flex;gap:20px;font-size:12.5px;color:var(--ink3);flex-wrap:wrap;align-items:baseline}
 .open .facts b{font:700 15px 'JetBrains Mono',monospace;color:var(--ink);margin-left:6px}
 .open .facts .sig{font-weight:600}
 .big{width:100%;display:block;touch-action:none}
@@ -218,19 +253,20 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .big .vol.peak{fill:var(--ink);opacity:.9}
 .big .hl{fill:var(--ink3);opacity:.13}
 .ask{position:absolute;z-index:20;background:var(--panel);box-shadow:var(--shadow),0 0 0 1.5px var(--yours);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap}
-.choices{display:flex;flex-direction:column;gap:6px}
-.choice{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:10px;height:46px;padding:0 12px 0 10px;border-radius:9px;border:1px solid var(--line2);text-align:left;font-weight:600;background:var(--chart)}
+.choices{display:flex;flex-direction:column;gap:4px}
+.choice{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:10px;height:37px;flex:none;padding:0 12px 0 10px;border-radius:8px;border:1px solid var(--line2);text-align:left;font-weight:600;background:var(--chart)}
 .choice:hover{border-color:var(--edge-field);background:var(--lift)}
-.choice b{font:700 17px 'JetBrains Mono',monospace}
+.choice b{font:700 16px 'JetBrains Mono',monospace}
+.choice b.words{font:600 12px 'Inter',sans-serif;color:var(--ink3)}
 .choice.first{background:var(--yours);border-color:var(--yours);color:var(--on-yours)}
 .choice.first kbd{color:var(--on-yours);border-color:color-mix(in srgb,var(--on-yours) 45%,transparent)}
 .choice.on{box-shadow:0 0 0 2px var(--ink)}
 .choice kbd{justify-self:center}
-.choices .copies{display:flex;align-items:center;justify-content:space-between;margin-top:6px;color:var(--ink3)}
-.choices .copies b{color:var(--ink)}
-.choices .field{margin-top:2px}
+.addline{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:8px;margin-top:4px;color:var(--ink3)}
+.addline .step b{min-width:26px;color:var(--ink)}
+.addline .field{color:var(--ink)}
 .walk{display:flex;justify-content:space-between;align-items:center;margin-top:auto;color:var(--ink3);font-size:12px;gap:8px}
-.walk button{display:flex;gap:6px;align-items:center;height:26px;color:var(--ink2)}
+.walk button{display:flex;gap:6px;align-items:center;height:24px;color:var(--ink2)}
 
 /* history float at the price field */
 .float{position:absolute;z-index:25;width:340px;background:var(--panel);box-shadow:var(--shadow);border-radius:10px;padding:10px 12px;pointer-events:none}
@@ -240,7 +276,11 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 
 /* the press */
 .bar{position:fixed;left:72px;right:0;bottom:0;height:64px;background:var(--panel);border-top:1px solid var(--line2);display:flex;align-items:center;padding:0 16px;gap:4px;z-index:20;white-space:nowrap}
-.cnt{height:36px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:8px;color:var(--ink2);position:relative}
+.cnt{height:36px;padding:0 9px;border-radius:8px;display:flex;align-items:center;gap:7px;color:var(--ink2);position:relative}
+.cnt em{font-style:normal;color:var(--ink3);font-size:12px}
+.cnt[aria-pressed="true"] em{color:var(--bg)}
+.cnt[aria-pressed="true"] kbd{color:var(--bg);border-color:color-mix(in srgb,var(--bg) 45%,transparent)}
+.unit{color:var(--ink3);font-size:12px;margin-right:2px}
 .cnt b{font:700 17px 'JetBrains Mono',monospace;color:var(--ink)}
 .cnt:hover{background:var(--lift)}
 .cnt[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
@@ -250,10 +290,13 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .cnt.wait b{color:var(--yours);font-size:22px}
 .cnt.wait b.disp{font:800 17px 'Manrope',sans-serif}
 .cnt.wait[aria-pressed="true"]{background:color-mix(in srgb,var(--yours) 16%,transparent)}
+.cnt.wait[aria-pressed="true"] kbd{color:var(--yours);border-color:color-mix(in srgb,var(--yours) 45%,transparent)}
 .say{display:flex;gap:10px;align-items:center;color:var(--ink2);margin-left:10px;min-width:0;overflow:hidden}
 .say span{overflow:hidden;text-overflow:ellipsis}
+.say .nm{min-width:28px}
+.say b{font-weight:600;color:var(--ink);flex:none;margin-left:-5px}
 .bar .grow{flex:1}
-.post{height:46px;min-width:276px;justify-content:center;padding:0 18px;border-radius:10px;background:var(--yours);color:var(--on-yours);font:800 16px 'Manrope',sans-serif;display:flex;align-items:center;gap:12px;margin-left:8px;box-shadow:0 0 28px -6px color-mix(in srgb,var(--yours) calc(var(--glow) * 70%),transparent)}
+.post{height:46px;min-width:236px;justify-content:center;padding:0 18px;border-radius:10px;background:var(--yours);color:var(--on-yours);font:800 16px 'Manrope',sans-serif;display:flex;align-items:center;gap:12px;margin-left:8px;box-shadow:0 0 28px -6px color-mix(in srgb,var(--yours) calc(var(--glow) * 70%),transparent)}
 .post kbd{color:var(--on-yours);border-color:color-mix(in srgb,var(--on-yours) 45%,transparent)}
 .post.sent{background:transparent;color:var(--ink);border:1px solid var(--line2);box-shadow:none}
 
@@ -262,13 +305,24 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
 .zoom img{height:min(92vh,810px);border-radius:14px}
 
 @media (max-width:1100px){
-  .head,.row{grid-template-columns:14px 54px minmax(130px,1fr) 62px 56px 0 0 0 92px 0 0 58px 104px;column-gap:8px;padding:0 10px}
+  .head,.row{grid-template-columns:14px 54px minmax(0,1fr) 58px 52px 84px 56px 100px;column-gap:8px;padding:0 10px}
   .head > :nth-child(6),.head > :nth-child(7),.head > :nth-child(8),.head > :nth-child(10),.head > :nth-child(11),
-  .row > :nth-child(6),.row > :nth-child(7),.row > :nth-child(8),.row > :nth-child(10),.row > :nth-child(11){visibility:hidden;overflow:hidden}
+  .row > :nth-child(6),.row > :nth-child(7),.row > :nth-child(8),.row > :nth-child(10),.row > :nth-child(11){display:none}
+  body.sent .head > :nth-child(9),body.sent .row > :nth-child(9){display:none}
+  body.sent .head > :nth-child(10),body.sent .row > :nth-child(10){display:flex}
+  .who .n{font-size:14px}
+  .who .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .thumb{width:54px;height:81px}
-  .legend{display:none}
+  .legend,.lens .age,#lensrest kbd{display:none}
+  .find{width:170px}
+  .pop{left:12px}
+  .head .past{font-size:12px}
+  .cnt kbd,.unit,.keep kbd,.row.cur .keep kbd{display:none}
+  .keep{width:100%}
+  .pricecell small{padding-right:0}
   .open{grid-template-columns:150px minmax(0,1fr)}
   .open .art{width:150px;height:225px}
+  .open .w{margin-left:0}
   .choices{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,1fr)}
   .bar{padding:0 8px;gap:0}
   .cnt{padding:0 5px;gap:4px;font-size:11px}
@@ -295,6 +349,7 @@ svg text.ui{font-family:'Inter',system-ui,sans-serif;font-size:12px}
     <div class="lens" id="lens"></div>
     <div class="legend" id="legend"></div>
     <div class="peek" id="peek"></div>
+    <div class="pop" id="pop" role="dialog" aria-label="Filters"></div>
   </section>
   <div id="stage"></div>
   <div class="head" id="head"></div>
@@ -334,7 +389,7 @@ const HARD = new Set(ROWS.filter(r => ['none','far','thin','slow'].includes(r.wh
   ((r.why === 'up' || r.why === 'down') && Math.abs(r.next - r.price) <= DEF + 1e-9)).map(r => r.id));
 
 /* ---------- his state ---------- */
-const fresh = () => ({ hi:DEF, lo:-DEF, over:{}, filter:'wait', box:null, open:null, from:'chart', posted:false, err:{}, done:null, say:null });
+const fresh = () => ({ hi:DEF, lo:-DEF, over:{}, filter:'wait', box:null, open:null, from:'chart', posted:false, sent:new Set(), err:{}, done:null, say:null, q:'', facet:{game:null, set:null, rarity:null, finish:null}, sort:'needs' });
 let st = fresh(), undoStack = [], cur = 0, listIds = [];
 const opt = {stars:true, peek:true, lens:true, float:true};
 
@@ -342,15 +397,49 @@ const ov = id => st.over[id] || {};
 const nextOf = r => ov(r.id).price !== undefined ? ov(r.id).price : (r.next === undefined ? null : r.next);
 const addOf = r => ov(r.id).add !== undefined ? ov(r.id).add : r.add;
 const offOf = r => !!ov(r.id).off;
-const keptOf = r => offOf(r) ? Math.max(r.add + r.live, 1) : (r.keptOff || 0);
+const keptOf = r => offOf(r) ? Math.max(r.onHand, r.live, 1) : (r.keptOff || 0);
+/* What is live at this moment: the old count, plus what a post added. */
+const liveOf = r => offOf(r) ? (st.posted ? 0 : r.live) : r.live + (st.posted && st.sent.has(r.id) && !st.err[r.id] ? addOf(r) : 0);
+/* A row the post has carried. A card that still waited was not carried, and stays his to answer. */
+const carried = r => st.posted && (st.sent.has(r.id) || !!st.err[r.id]);
+const pending = () => st.posted ? ROWS.filter(r => !carried(r) && !offOf(r) && !waits(r) && ov(r.id).done && (changes(r) || addOf(r) > 0)) : [];
+/* The most copies the plus reaches: what is on hand and not live yet, or what the send already carries. */
+const maxAdd = r => Math.max(r.add, r.onHand - r.live, 0);
+
+/* The rule is 15% over market, never under $0.15. A price is called Rule only when it is that. */
+const rawRule = r => Math.max(P.rule.floor, r.market*(1+P.rule.over));
+const isRule = (r, v) => r.market != null && v != null && Math.abs(v - rawRule(r)) <= .00501;
+const ruleOf = r => r.market == null ? null : isRule(r, r.next) ? r.next : Math.round(rawRule(r)*100 + 1e-6)/100;
+/* How far a price stands from market, in words. */
+function far(r, v){
+  if (r.market == null || v == null) return '';
+  const x = v / r.market;
+  if (x >= 2) return `${x.toFixed(1)}× Market`;
+  const p = Math.round((x-1)*100);
+  return p === 0 ? 'At Market' : p > 0 ? `${p}% Over` : `${-p}% Under`;
+}
+const yours = (r, v) => { const w = far(r, v); return /Over|Under/.test(w) ? `${w} Market` : w; };
+/* Why a card waits, said on its row. */
+function reason(r){
+  const at = r.price ?? nextOf(r);
+  if (r.why === 'none') return 'No Market Price';
+  if (r.why === 'far') return `Typed Price ${yours(r, nextOf(r))}`;
+  if (r.why === 'slow') return `Unsold ${r.days} Days, Yours ${yours(r, at)}`;
+  if (r.why === 'thin') return `One-Sale Market, Yours ${far(r, at)}`;
+  if (r.why === 'up') return `Market Rose, Yours ${yours(r, at)}`;
+  if (r.why === 'down') return `Market Fell, Yours ${yours(r, at)}`;
+  return `Past Your Edge, Yours ${yours(r, at)}`;
+}
 const moveOf = r => r.price == null || nextOf(r) == null ? null : Math.round((nextOf(r) - r.price)*100)/100;
 const typedOf = r => ov(r.id).typed !== undefined ? ov(r.id).typed : r.how === 'typed';
 const outside = r => { const m = r.price == null || r.next == null ? null : Math.round((r.next - r.price)*100)/100;
   return m != null && (m > st.hi + 1e-9 || m < st.lo - 1e-9); };
 const waits = r => !ov(r.id).done && !offOf(r) && (HARD.has(r.id) || outside(r));
 const changes = r => (r.price == null && addOf(r) > 0) || (moveOf(r) != null && moveOf(r) !== 0);
-/* A point stays on the chart once it was ever there, so a press never removes one. */
-const ON = ROWS.filter(r => (r.price == null && r.add > 0) || (r.price != null && r.next != null && r.next !== r.price) || r.why);
+/* A point stays on the chart once it was ever there, so a press never removes one. A card with no change has a
+   point too, drawn only while a search or a filter finds it. */
+const MOVES = r => (r.price == null && r.add > 0) || (r.price != null && r.next != null && r.next !== r.price) || !!r.why;
+const ON = ROWS.filter(MOVES);
 const kindOf = r => r.price == null ? 'new' : moveOf(r) == null || moveOf(r) === 0 ? 'flat' : moveOf(r) > 0 ? 'rise' : 'fall';
 
 function tally(){
@@ -375,29 +464,50 @@ const stake = r => { const m = moveOf(r); const d = m != null ? Math.abs(m) : Ma
   return d * Math.max(1, r.live + r.add); };
 const FILTERS = {
   wait: waits,
-  new: r => !waits(r) && !offOf(r) && r.price == null && addOf(r) > 0,
-  rises: r => !waits(r) && !offOf(r) && moveOf(r) > 0,
-  falls: r => !waits(r) && !offOf(r) && moveOf(r) < 0,
-  typed: r => !waits(r) && !offOf(r) && typedOf(r) && changes(r),
+  new: r => !offOf(r) && r.price == null && addOf(r) > 0,
+  rises: r => !offOf(r) && moveOf(r) > 0,
+  falls: r => !offOf(r) && moveOf(r) < 0,
+  typed: r => !offOf(r) && typedOf(r) && changes(r),
   off: r => keptOf(r) > 0,
   rose: r => SIG.get(r.id)?.k === 'rose',
   past: r => SIG.get(r.id)?.k === 'past',
   all: r => !offOf(r) && (changes(r) || addOf(r) > 0),
   box: r => st.box && st.box.has(r.id),
 };
+const NAMES = {new:'New', rises:'Rises', falls:'Falls', typed:'Typed', off:'Kept Off', rose:'Rose', past:'Past Peak'};
+
+/* One matcher: words in any order, a card number with or without its leading zeros, case and punctuation ignored. */
+const fold = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’.]/g,'').replace(/[^a-z0-9/]+/g,' ').trim();
+const bare = t => t.replace(/(^|[ /])0+(?=\d)/g, '$1');
+const HAY = new Map(ROWS.map(r => { const t = fold(`${r.name} ${r.set} ${r.number} ${r.rarity} ${r.foil?'foil':''}`); return [r.id, t + ' ' + bare(t) + ' ' + fold(r.name).replace(/ /g,'')]; }));
+const narrowing = () => !!(st.q.trim() || st.facet.game || st.facet.set || st.facet.rarity || st.facet.finish);
+function passes(r, skip){
+  const f = st.facet;
+  if (skip !== 'game' && f.game && r.game !== f.game) return false;
+  if (skip !== 'set' && f.set && r.set !== f.set) return false;
+  if (skip !== 'rarity' && f.rarity && r.rarity !== f.rarity) return false;
+  if (skip !== 'finish' && f.finish && (r.foil ? 'Foil' : 'Not Foil') !== f.finish) return false;
+  const hay = ' ' + HAY.get(r.id);
+  return fold(st.q).split(' ').every(w => /\d/.test(w) ? hay.includes(' ' + w) || hay.includes(' ' + bare(w)) : hay.includes(w));
+}
 function relist(){
-  const f = FILTERS[st.filter];
-  const past = r => st.filter === 'wait' && outside(r) ? 1 : 0;
-  listIds = ROWS.filter(f).sort((a,b) => past(b) - past(a) || stake(b) - stake(a) || b.market - a.market).map(r => r.id);
+  const narrow = narrowing();
+  const f = narrow ? (r => passes(r)) : FILTERS[st.filter] || (r => st.sent.has(r.id));
+  const first = r => st.filter === 'wait' && !narrow ? (outside(r) ? 1 : 0) : (waits(r) ? 1 : 0);
+  const order = st.sort === 'value' ? (a,b) => (b.market||0) - (a.market||0)
+    : st.sort === 'change' ? (a,b) => Math.abs(moveOf(b)||0) - Math.abs(moveOf(a)||0) || b.market - a.market
+    : (a,b) => first(b) - first(a) || stake(b) - stake(a) || b.market - a.market;
+  listIds = ROWS.filter(f).sort(order).map(r => r.id);
   cur = 0;
 }
 
-function push(){ undoStack.push(JSON.stringify({hi:st.hi, lo:st.lo, over:st.over, posted:st.posted, err:st.err})); if (undoStack.length > 60) undoStack.shift(); }
+function push(){ undoStack.push(JSON.stringify({hi:st.hi, lo:st.lo, over:st.over})); if (undoStack.length > 60) undoStack.shift(); }
+/* A post is not taken back, so Undo ends where the post begins. */
 function undo(){
   const s = undoStack.pop(); if (!s) return;
   Object.assign(st, JSON.parse(s)); st.done = null; st.say = 'Undone';
-  if (!st.posted && st.filter === 'sent') st.filter = 'wait';
-  relist(); render();
+  const at = listIds[cur];
+  relist(); cur = Math.max(0, listIds.indexOf(at)); render(); keepInView();
 }
 function set(id, patch){ st.over[id] = {...ov(id), ...patch}; }
 
@@ -407,55 +517,59 @@ const shape = (d, x, y, r, cls) => d
   : `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`;
 function mark(r){
   if (st.posted && st.err[r.id]) return `<svg viewBox="0 0 11 11"><path d="M2 2l7 7M9 2l-7 7" stroke="var(--err)" stroke-width="2.4"/></svg>`;
-  if (ov(r.id).done || st.posted) return `<svg viewBox="0 0 11 11" fill="none"><path d="M1 6l3.2 3L10 2" stroke="var(--${kindOf(r)==='flat'?'ink3':kindOf(r)})" stroke-width="2"/></svg>`;
+  if (!offOf(r) && (ov(r.id).done || carried(r))) return `<svg viewBox="0 0 11 11" fill="none"><path d="M1 6l3.2 3L10 2" stroke="var(--${kindOf(r)==='flat'?'ink3':kindOf(r)})" stroke-width="2"/></svg>`;
   const c = offOf(r) ? 'var(--ink3)' : `var(--${kindOf(r)==='flat'?'ink3':kindOf(r)})`;
   return `<svg viewBox="0 0 11 11">${shape(HARD.has(r.id), 5.5, 5.5, HARD.has(r.id)?4.2:5, '').replace('class=""', offOf(r)?`fill="none" stroke="${c}"`:`fill="${c}"`)}</svg>`;
 }
 
 /* ---------- the chart ---------- */
-const G = {h:388, top:40, zero:178, half:138, lane:[326,366], left:64, right:62};
+const geom = h => { const top = 40, foot = h - 62; return {h, top, zero:(top+foot-8)/2, half:(foot-8-top)/2, lane:[foot, h-22], left:100, right:62}; };
+let G = geom(376);
+const chartH = () => st.posted ? 290 : 376;
 const f = v => Math.sign(v) * Math.log10(1 + Math.abs(v)/0.1);
 const FMAX = f(6);
 const yOf = v => G.zero - f(Math.max(-6, Math.min(6, v)))/FMAX*G.half;
 const vOfY = y => { const u = (G.zero - y)/G.half*FMAX; return Math.sign(u)*(Math.pow(10, Math.abs(u))-1)*0.1; };
 let W = 1368;
 const X0 = 0.055, X1 = 55;
-const xOf = m => G.left + (Math.log10(m) - Math.log10(X0))/(Math.log10(X1)-Math.log10(X0))*(W - G.left - G.right - 14);
+const xOf = m => G.left + 8 + (Math.log10(m) - Math.log10(X0))/(Math.log10(X1)-Math.log10(X0))*(W - G.left - G.right - 22);
 function pos(r){
   const j = hash(r.id), k = hash(r.id+'y');
-  if (r.market == null) return [20 + j*22, G.zero - 30 + k*60];
-  const x = xOf(r.market) + (j-.5)*11;
+  if (r.market == null) return [G.left/2 - 22 + j*34, G.zero - 22 + k*34];
+  const x = Math.max(G.left + 9, Math.min(W - G.right - 10, xOf(Math.max(X0, r.market)) + (j-.5)*11));
   if (r.price == null) return [x, G.lane[0] + 7 + k*(G.lane[1]-G.lane[0]-14)];
   const m = moveOf(r) ?? 0;
-  return [x, yOf(m) + (k-.5)*4];
+  return [x, yOf(m) + (k-.5)*5];
 }
 const radius = r => Math.min(7.5, 2.4 + Math.sqrt(Math.max(1, r.onHand))*0.62);
 
 function buildChart(){
+  G = geom(chartH());
   const svg = $('#chart'); W = $('#chartwrap').clientWidth;
+  $('#chartwrap').style.height = svg.style.height = G.h + 'px';
   svg.setAttribute('viewBox', `0 0 ${W} ${G.h}`);
   const R = W - G.right;
   let s = `<defs><pattern id="hp" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)" class="hatch"><line x1="0" y1="0" x2="0" y2="7"/></pattern></defs>`;
   s += `<rect class="lanefill" x="0" y="${G.lane[0]}" width="${W}" height="${G.lane[1]-G.lane[0]}"/>`;
-  s += `<g id="band"><rect class="bandfill" x="${G.left-8}" width="${R-G.left+8}"/><rect fill="url(#hp)" x="${G.left-8}" width="${R-G.left+8}"/></g>`;
-  for (const v of [5,2,1,.5,.1,-.1,-.5,-1,-2,-5]) s += `<line class="grid" x1="${G.left-8}" x2="${R}" y1="${yOf(v)}" y2="${yOf(v)}"/>`;
+  s += `<g id="band"><rect class="bandfill" x="${G.left}" width="${R-G.left}"/><rect fill="url(#hp)" x="${G.left}" width="${R-G.left}"/></g>`;
+  for (const v of [5,2,1,.5,.1,-.1,-.5,-1,-2,-5]) s += `<line class="grid" x1="${G.left}" x2="${R}" y1="${yOf(v)}" y2="${yOf(v)}"/>`;
   for (const v of [5,2,1,0,-1,-2,-5]) s += `<text x="${R+8}" y="${yOf(v)+4}">${v===0?'$0':signed(v).replace('.00','')}</text>`;
-  s += `<line class="zero" x1="${G.left-8}" x2="${R}" y1="${G.zero}" y2="${G.zero}"/>`;
+  s += `<line class="zero" x1="${G.left}" x2="${R}" y1="${G.zero}" y2="${G.zero}"/>`;
   for (const v of [.1,.25,.5,1,2,5,10,25,50]){
     s += `<line class="grid" x1="${xOf(v)}" x2="${xOf(v)}" y1="${G.top}" y2="${G.lane[1]}"/>`;
     s += `<text x="${xOf(v)}" y="${G.lane[1]+15}" text-anchor="middle">${v<1?'$'+v.toFixed(2):'$'+v}</text>`;
   }
-  s += `<line class="grid" x1="${G.left-8}" x2="${G.left-8}" y1="${G.top}" y2="${G.lane[1]}"/>`;
-  s += `<text class="ui" x="14" y="${G.lane[0]+25}" style="fill:var(--new);font-weight:600">New</text>`;
-  s += `<text class="ui" x="14" y="${G.lane[1]+15}">Market</text>`;
-  s += `<text class="ui" x="10" y="${G.zero+48}" style="font-size:11px">No Market</text>`;
+  s += `<line class="zero" x1="${G.left}" x2="${G.left}" y1="${G.top}" y2="${G.lane[1]}"/>`;
+  s += `<text class="ui" x="${G.left/2}" y="${(G.lane[0]+G.lane[1])/2+4}" text-anchor="middle" style="fill:var(--new);font-weight:700">New</text>`;
+  s += `<text class="ui" x="${G.left/2}" y="${G.lane[1]+15}" text-anchor="middle">Market</text>`;
+  s += `<text class="ui" x="${G.left/2}" y="${G.zero+32}" text-anchor="middle" style="font-size:11px">No Market</text>`;
   s += `<text class="ui" x="${R+8}" y="${G.top-18}">Change</text>`;
-  s += `<g id="pts">`;
-  for (const r of ON){
+  s += `<g id="pts"><g id="quiet">`;
+  for (const r of ROWS){
     const [x,y] = pos(r), rr = radius(r), d = HARD.has(r.id);
-    s += `<g class="pt" data-id="${r.id}">${`<circle class="h" cx="${x}" cy="${y}" r="${rr+4.5}"/>`}${shape(d, +x.toFixed(1), +y.toFixed(1), +(d?rr*.95:rr).toFixed(1), 'm')}</g>`;
+    s += `<g class="pt${MOVES(r)?'':' still'}" data-id="${r.id}">${`<circle class="h" cx="${x}" cy="${y}" r="${rr+4}"/>`}${shape(d, +x.toFixed(1), +y.toFixed(1), +(d?rr*.95:rr).toFixed(1), 'm')}</g>`;
   }
-  s += `</g><g id="stars"></g> <g id="edges"></g><g id="pin" class="pin" style="pointer-events:none"></g><g id="cross" class="cross" style="pointer-events:none"></g><rect id="lasso" class="lasso" style="display:none"/>`;
+  s += `</g><g id="loud"></g></g><g id="edges"></g><g id="stars"></g><g id="pin" class="pin" style="pointer-events:none"></g><g id="cross" class="cross" style="pointer-events:none"></g><rect id="lasso" class="lasso" style="display:none"/>`;
   svg.innerHTML = s;
 }
 
@@ -465,14 +579,14 @@ function drawEdges(t){
     const y = Math.round(yOf(v)) + .5;
     const ty = k === 'hi' ? y - 7 : y + 16;
     return `<g class="edge" data-edge="${k}" role="slider" tabindex="0" aria-label="${k==='hi'?'Upper':'Lower'} edge" aria-valuetext="${signed(v)}">
-      <line class="glowline" x1="${G.left-8}" x2="${R}" y1="${y}" y2="${y}"/><line class="vis" x1="${G.left-8}" x2="${R}" y1="${y}" y2="${y}"/>
-      <line class="hit" x1="${G.left-8}" x2="${R}" y1="${y}" y2="${y}"/>
+      <line class="glowline" x1="${G.left}" x2="${R}" y1="${y}" y2="${y}"/><line class="vis" x1="${G.left}" x2="${R}" y1="${y}" y2="${y}"/>
+      <line class="hit" x1="${G.left}" x2="${R}" y1="${y}" y2="${y}"/>
       <rect class="tag" x="${R}" y="${y-10}" width="58" height="20" rx="4"/>
       <text class="tagt" x="${R+6}" y="${y+4}">${signed(v)}</text>
       <path class="grip" d="M${R+47} ${y-3}h7M${R+47} ${y}h7M${R+47} ${y+3}h7"/>
       ${count ? `<text class="cnt" x="${R-10}" y="${ty}" text-anchor="end">${n0(count)} ${word}</text>` : ''}</g>`;
   };
-  $('#edges').innerHTML = one('hi', st.hi, t.above, t.above === 1 ? 'rises past' : 'rise past') + one('lo', st.lo, t.below, t.below === 1 ? 'falls past' : 'fall past');
+  $('#edges').innerHTML = one('hi', st.hi, t.above, t.above === 1 ? 'Rises Past' : 'Rise Past') + one('lo', st.lo, t.below, t.below === 1 ? 'Falls Past' : 'Fall Past');
   const [a,b] = [yOf(st.hi), yOf(st.lo)];
   for (const e of $('#band').children){ e.setAttribute('y', a); e.setAttribute('height', Math.max(0, b-a)); }
 }
@@ -481,6 +595,7 @@ function drawStars(){
   const g = $('#stars'); if (!opt.stars){ g.innerHTML=''; return; }
   let pool;
   if (st.posted) pool = Object.keys(st.err).map(i => BY.get(i));
+  else if (narrowing()) pool = listIds.length <= 24 ? listIds.map(i => BY.get(i)) : [];
   else if (st.filter === 'box') pool = [];
   else {
     const lensed = st.filter !== 'wait' && st.filter !== 'all';
@@ -488,45 +603,56 @@ function drawStars(){
       .sort((a,b) => Math.abs(moveOf(b) ?? nextOf(b) - b.market) - Math.abs(moveOf(a) ?? nextOf(a) - a.market)).slice(0, 14);
     if (st.filter === 'all') pool = ON.filter(r => changes(r) && r.market > 8).sort((a,b) => b.market - a.market).slice(0,12);
   }
-  const w = 34, h = 51, taken = [], R = W - G.right;
+  const h = st.posted ? 54 : 72, w = h*2/3, taken = [], R = W - G.right;
   const edgeY = [yOf(st.hi), yOf(st.lo)];
-  const hits = (x,y) => x < G.left || x+w > R-4 || y < G.top-4 || y+h > G.lane[1]-2 ||
+  const hits = (x,y) => x < G.left+3 || x+w > R-4 || y < G.top+1 || y+h > G.lane[1]-1 ||
     taken.some(b => x < b[0]+w+5 && x+w+5 > b[0] && y < b[1]+h+4 && y+h+4 > b[1]) ||
-    edgeY.some(e => y < e+3 && y+h > e-3) || (x+w > R-108 && edgeY.some(e => y < e+20 && y+h > e-20));
+    edgeY.some(e => y < e+3 && y+h > e-3) || (x+w > R-112 && edgeY.some(e => y < e+21 && y+h > e-21));
   const dots = ON.filter(waits).map(pos);
   const covers = (x,y) => dots.some(([a,b]) => a > x-4 && a < x+w+4 && b > y-4 && b < y+h+4);
-  const SPOTS = [[12,-26],[-46,-26],[12,-58],[-46,-58],[12,10],[-46,10],[-17,-66],[-17,16],[40,-30],[-74,-30]];
+  const SPOTS = [[11,-36],[-59,-36],[11,-72],[-59,-72],[11,2],[-59,2],[-24,-84],[-24,12],[44,-40],[-92,-40],[68,-36],[-116,-36]];
   const through = (px,py,x,y) => taken.some(b => [.25,.5,.75].some(u => { const qx = px+(x+w/2-px)*u, qy = py+(y+h/2-py)*u; return qx > b[0] && qx < b[0]+w && qy > b[1] && qy < b[1]+h; }));
   let s = '';
   for (const r of pool){
     const [px,py] = pos(r);
     let spot = null;
     for (const clean of [true, false]){
-      for (const [dx,dy] of SPOTS){ if (!hits(px+dx, py+dy) && !through(px,py,px+dx,py+dy) && !(clean && covers(px+dx, py+dy))){ spot = [px+dx, py+dy]; break; } }
+      for (const [dx,dy] of SPOTS){
+        /* a card may slide along the value axis or up and down to clear an edge */
+        const x = px+dx, y = Math.max(G.top+2, Math.min(G.lane[1]-h-2, py+dy));
+        if (!hits(x, y) && !through(px,py,x,y) && !(clean && covers(x, y))){ spot = [x, y]; break; }
+      }
       if (spot) break;
     }
     if (!spot) continue;
     taken.push(spot);
     const [x,y] = spot, cx = x < px ? x+w : x, cy = Math.max(y+4, Math.min(y+h-4, py));
     const k = st.posted ? 'err' : kindOf(r);
-    s += `<g class="star ${k}" data-id="${r.id}"><path d="M${px} ${py}L${cx} ${cy}"/><image href="${PHOTO(r.photo)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5"/></g>`;
+    s += `<g class="star ${k}" data-id="${r.id}"><path d="M${px} ${py}L${cx} ${cy}"/><image href="${PHOTO(r.photo)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/></g>`;
   }
   g.innerHTML = s;
 }
 
 function drawPoints(){
-  const lensed = !['wait','all','box','sent'].includes(st.filter);
-  $('#pts').classList.toggle('lensed', lensed || st.filter === 'box');
-  for (const el of $('#pts').children){
+  const narrow = narrowing();
+  const lensed = narrow || !['wait','all','sent'].includes(st.filter);
+  const found = narrow ? new Set(listIds) : null;
+  $('#pts').classList.toggle('lensed', lensed);
+  const quiet = $('#quiet'), loud = $('#loud');
+  for (const el of [...quiet.children, ...loud.children]){
     const r = BY.get(el.dataset.id);
     const c = ['pt', kindOf(r)];
-    if (st.posted) c.push(st.err[r.id] ? 'err' : waits(r) ? '' : offOf(r) ? 'off' : 'done');
+    if (!MOVES(r)) c.push('still');
+    let up = false;
+    if (st.posted){ if (st.err[r.id]){ c.push('err'); up = true; } else if (waits(r)){ c.push('wait'); up = true; } else if (offOf(r)) c.push('off'); else if (st.sent.has(r.id)) c.push('done'); }
     else if (offOf(r)) c.push('off');
-    else if (ov(r.id).done) c.push('done');
-    else if (waits(r)) c.push('wait');
-    if ((lensed || st.filter === 'box') && FILTERS[st.filter](r)) c.push('hit');
-    if (st.open === r.id) c.push('sel');
+    else if (ov(r.id).done){ c.push('done'); up = true; }
+    else if (waits(r)){ c.push('wait'); up = !lensed; }
+    if (lensed && (narrow ? found.has(r.id) : FILTERS[st.filter](r))){ c.push('hit'); up = true; }
+    if (st.open === r.id){ c.push('sel'); up = true; }
     el.setAttribute('class', c.join(' '));
+    const to = up ? loud : quiet;
+    if (el.parentNode !== to) to.appendChild(el);
     if (changedPts.has(r.id)){
       const [x,y] = pos(r), rr = radius(r), d = HARD.has(r.id);
       el.children[0].setAttribute('cx', x); el.children[0].setAttribute('cy', y);
@@ -541,7 +667,7 @@ function pin(){
   const g = $('#pin'); if (!g) return;
   if (!st.open){ g.innerHTML = ''; return; }
   const r = BY.get(st.open), [x,y] = pos(r);
-  g.innerHTML = `<line x1="${x}" x2="${x}" y1="${G.top}" y2="${G.lane[1]}"/><line x1="${G.left-8}" x2="${W-G.right}" y1="${y}" y2="${y}"/><circle cx="${x}" cy="${y}" r="${radius(r)+6}"/>`;
+  g.innerHTML = `<line x1="${x}" x2="${x}" y1="${G.top}" y2="${G.lane[1]}"/><line x1="${G.left}" x2="${W-G.right}" y1="${y}" y2="${y}"/><circle cx="${x}" cy="${y}" r="${radius(r)+6}"/>`;
 }
 const changedPts = new Set();
 
@@ -550,7 +676,7 @@ function cross(id){
   if (!id){ g.innerHTML=''; pk.classList.remove('on'); document.querySelector('.row.hot')?.classList.remove('hot'); return; }
   const r = BY.get(id), [x,y] = pos(r), R = W - G.right, m = moveOf(r);
   let s = `<line x1="${x}" x2="${x}" y1="${G.top}" y2="${G.lane[1]}"/>`;
-  if (r.price != null && m != null) s += `<line x1="${G.left-8}" x2="${R}" y1="${y}" y2="${y}"/><rect x="${R}" y="${y-9}" width="58" height="18" rx="3"/><text x="${R+5}" y="${y+4}">${signed(m)}</text>`;
+  if (r.price != null && m != null) s += `<line x1="${G.left}" x2="${R}" y1="${y}" y2="${y}"/><rect x="${R}" y="${y-9}" width="58" height="18" rx="3"/><text x="${R+5}" y="${y+4}">${signed(m)}</text>`;
   if (r.market != null) s += `<rect x="${x-26}" y="${G.lane[1]+3}" width="52" height="17" rx="3"/><text x="${x}" y="${G.lane[1]+15}" text-anchor="middle">${money(r.market)}</text>`;
   s += `<circle cx="${x}" cy="${y}" r="${radius(r)+5}"/>`;
   g.innerHTML = s;
@@ -558,10 +684,10 @@ function cross(id){
   const sg = SIG.get(id);
   pk.innerHTML = `<img src="${PHOTO(r.photo)}" alt=""><div class="t"><div class="n">${esc(r.name)}</div><div class="s">${esc(r.set)} ${esc(r.number)}${r.foil?', Foil':''}</div>
     <dl>${r.price!=null?`<dt>Now</dt><dd>${money(r.price)}</dd>`:''}<dt>Next</dt><dd><b>${money(nextOf(r))}</b></dd><dt>Market</dt><dd>${money(r.market)}</dd><dt>Lowest</dt><dd>${money(r.low)}</dd><dt>On Hand</dt><dd>${r.onHand}</dd></dl>
-    <div class="why">${r.why?esc(P.why[r.why].words):sg?sigText(sg):''}</div></div>`;
+    <div class="why">${waits(r)?esc(reason(r)):sg?sigText(sg):''}</div></div>`;
   const wrapW = $('#chartwrap').clientWidth;
   pk.style.left = (x + 350 < wrapW ? x + 18 : x - 344) + 'px';
-  pk.style.top = Math.max(6, Math.min(388 - 210, y - 100)) + 'px';
+  pk.style.top = Math.max(6, Math.min(G.h - 208, y - 100)) + 'px';
   pk.classList.add('on');
 }
 
@@ -588,66 +714,78 @@ function chgHTML(r){
   return `<span class="chg ${m>0?'rise':'fall'}">${signed(m)}</span>`;
 }
 function rowHTML(r, i){
-  const sg = SIG.get(r.id), off = offOf(r), e = st.posted && st.err[r.id];
-  return `<div class="row${i===cur?' cur':''}" data-id="${r.id}" title="${r.why?esc(P.why[r.why].words):''}">
+  const sg = SIG.get(r.id), off = offOf(r), e = st.posted && st.err[r.id], kept = keptOf(r), gone = carried(r), went = gone && !e;
+  const line = e ? `<div class="e">${esc(e.say)}</div>` : st.ask===r.id && isFar(r) ? askHTML(r) : waits(r) ? `<div class="w">${esc(reason(r))}</div>` : '';
+  return `<div class="row${(st.open ? st.open===r.id : i===cur)?' cur':''}" data-id="${r.id}">
     <span class="mk">${mark(r)}</span>
     <img class="thumb" loading="lazy" src="${PHOTO(r.photo)}" alt="${esc(r.name)}">
-    <div class="who" data-openrow="${r.id}"><div class="n">${esc(r.name)}</div><div class="s">${esc(r.set)} ${esc(r.number)}, ${esc(r.rarity)}${r.foil?', Foil':''}</div>${e?`<div class="e">${esc(e.say)}</div>`:''}${st.ask===r.id?askHTML(r):''}</div>
+    <div class="who" data-openrow="${r.id}"><div class="n">${esc(r.name)}</div><div class="s">${esc(r.set)} ${esc(r.number)}, ${esc(r.rarity)}${r.foil?', Foil':''}</div>${line}</div>
     <div class="num">${money(r.market)}<small>12 min ago</small></div>
     <div class="num">${money(r.low)}</div>
     <div class="spark" data-openrow="${r.id}">${sparkline(r.trend, 150, 38, sg?.k)}<span class="sig ${sg?.k||''}">${sg?sigText(sg):''}</span></div>
     <div class="num">${r.onHand}</div>
-    <div class="num${off||!r.live?' dim':''}">${off?0:r.live}</div>
-    ${st.posted
-      ? (e ? `<button class="btn" data-retry="${r.id}">${esc(e.act)}</button>` : `<div class="num dim">${addOf(r)&&!off?'+'+addOf(r):''}</div>`)
-      : `<div class="step"><button data-add="-1" data-id="${r.id}" aria-label="One copy fewer">−</button><b>${off?0:addOf(r)}</b><button data-add="1" data-id="${r.id}" aria-label="One copy more">+</button></div>`}
-    ${st.posted ? '<span></span>' : `<button class="keep" data-off="${r.id}" aria-pressed="${off}">${off?'Kept Off':r.keptOff?`Kept Off ${r.keptOff}`:'Keep Off'}</button>`}
+    <div class="num${liveOf(r)?'':' dim'}">${liveOf(r)}</div>
+    ${gone
+      ? `<div class="num c${went&&addOf(r)?'':' dim'}" style="text-align:center">${went&&addOf(r)?'+'+addOf(r):'–'}</div>`
+      : `<div class="step"><button data-add="-1" data-id="${r.id}" aria-label="One copy fewer" title="Key −">−</button><b>${off?0:addOf(r)}</b><button data-add="1" data-id="${r.id}" aria-label="One copy more" title="Key +">+</button></div>`}
+    ${gone ? (e ? `<div class="keepcell"><button class="keep" data-retry="${r.id}">${esc(e.act)}</button></div>` : '<span></span>')
+      : `<div class="keepcell"><button class="keep" data-off="${r.id}" aria-pressed="${off}">${off?'Put Back':'Keep Off'}<kbd>K</kbd></button>${kept?`<small>${kept} Kept Off</small>`:''}</div>`}
     <div class="num dim">${money(r.price)}</div>
-    <div class="num">${chgHTML(r)}</div>
-    ${st.posted ? `<div class="num" style="font-size:17px;font-weight:700">${money(e && e.old !== undefined ? e.old : nextOf(r))}</div>` : fieldHTML(r)}
+    <div class="num">${e || off ? '<span style="color:var(--ink3)">–</span>' : chgHTML(r)}</div>
+    ${gone ? `<div class="num" style="font-size:17px;font-weight:700">${money(e ? r.price : nextOf(r))}</div>` : `<div class="pricecell">${fieldHTML(r)}<small>${isRule(r, nextOf(r)) ? 'At Rule' : far(r, nextOf(r))}</small></div>`}
   </div>`;
 }
-const HEAD = () => `<span></span><span></span><span>Card</span><span class="r">Market</span><span class="r">Lowest</span><span>60 Days</span><span class="r">On Hand</span><span class="r">Live</span><span class="r">${st.posted?'Added':'Add'}</span><span></span><span class="r">${st.posted?'Was':'Now'}</span><span class="r">Change</span><span class="r">${st.posted?'Live Price':'Price'}</span>`;
+const HEAD = sent => `<span></span><span></span><span>Card</span><span class="r">Market</span><span class="r">Lowest</span><span>60 Days</span><span class="r">On Hand</span><span class="r">Live</span><span class="c">${sent?'Added':'Add'}</span><span></span><span class="r">${sent?'Was':'Now'}</span><span class="r">Change</span><span class="r">${sent?'Live Price':'Price'}</span>`;
 
+const cards = n => `${n0(n)} ${n === 1 ? 'Card' : 'Cards'}`;
 function drawHead(){
   const h = $('#head');
-  if (st.filter === 'box' && st.box){
-    const left = [...st.box].filter(i => waits(BY.get(i))).length, total = st.box.size;
+  if (st.filter === 'box' && st.box && !narrowing()){
+    const total = st.box.size;
     h.className = 'head group';
     h.innerHTML = st.done
       ? `<span class="what">${esc(st.done)}</span><button class="btn" data-act="undo">Undo <kbd>U</kbd></button><span class="grow"></span><button class="btn" data-act="clearbox">Back to ${n0(tally().wait)} Waiting <kbd>Esc</kbd></button>`
       : `<span class="what">${total} in the Box</span><button class="btn go" data-group="rule">Post at Rule <kbd>1</kbd></button><button class="btn" data-group="low">Match Lowest <kbd>2</kbd></button><button class="btn" data-group="keep">Keep Price <kbd>3</kbd></button><button class="btn" data-group="off">Keep Off <kbd>K</kbd></button><span class="grow"></span><button class="btn" data-act="clearbox">Clear Box <kbd>Esc</kbd></button>`;
-  } else {
-    h.className = 'head'; h.innerHTML = HEAD();
-    const past = st.filter === 'wait' ? listIds.filter(i => outside(BY.get(i))).length : 0;
-    if (past) h.children[2].innerHTML = `<b class="past">Past the Edges: ${past}</b>`;
-    if (st.filter === 'all') h.children[2].innerHTML = `<b class="past">Every Change: ${n0(listIds.length)} Cards</b>`;
+    return;
   }
+  h.className = 'head'; h.innerHTML = HEAD(st.posted && listIds.every(i => carried(BY.get(i))));
+  let title = 'Card', cls = '';
+  const waiting = listIds.filter(i => waits(BY.get(i))).length;
+  if (narrowing()){ title = `${n0(listIds.length)} of ${n0(ROWS.length)} Cards`; cls = 'past plain'; }
+  else if (st.posted && st.filter === 'sent'){ const bad = Object.keys(st.err).length; title = bad ? `Not Posted: ${bad}` : `Live Now: ${cards(listIds.length)}`; cls = bad ? 'past bad' : 'past plain'; }
+  else if (st.filter === 'wait'){ const past = listIds.filter(i => outside(BY.get(i)) && waits(BY.get(i))).length; if (past){ title = `Past the Edges: ${past}`; cls = 'past'; } }
+  else if (st.filter === 'all'){ title = `Every Change: ${cards(listIds.length)}`; cls = 'past plain'; }
+  else if (NAMES[st.filter]){ title = `${NAMES[st.filter]}: ${cards(listIds.length)}${waiting && st.filter !== 'off' ? `, <span style="color:var(--yours)">${waiting === listIds.length ? 'All' : waiting} Wait</span>` : ''}`; cls = 'past plain'; }
+  h.children[2].innerHTML = cls ? `<b class="${cls}">${title}</b>` : title;
 }
 
 function drawList(){
   const list = $('#list');
-  if (st.posted && st.filter === 'sent'){
+  if (st.posted && st.filter === 'sent' && !narrowing()){
     const bad = Object.keys(st.err).map(i => BY.get(i));
-    const rest = ROWS.filter(r => !st.err[r.id] && !waits(r) && !offOf(r) && (changes(r) || addOf(r)>0)).sort((a,b) => stake(b)-stake(a));
+    const rest = [...st.sent].filter(i => !st.err[i]).map(i => BY.get(i)).sort((a,b) => stake(b)-stake(a));
     listIds = [...bad, ...rest].map(r => r.id);
-    list.innerHTML = (bad.length ? `<div class="sect bad">Not Posted: ${bad.length}</div>` + bad.map((r,i) => rowHTML(r,i)).join('') : '')
-      + `<div class="sect">Live Now: ${n0(rest.length)} Cards</div>` + rest.map((r,i) => rowHTML(r, i+bad.length)).join('');
+    const one = (r,i) => rowHTML(r,i) + (st.open===r.id && st.from==='row' ? '<div id="under"></div>' : '');
+    list.innerHTML = bad.map(one).join('')
+      + (bad.length ? `<div class="sect">Live Now: ${cards(rest.length)}</div>` : '') + rest.map((r,i) => one(r, i+bad.length)).join('');
+    drawHead();
     return;
   }
   if (!listIds.length){
-    list.innerHTML = `<div class="empty">${st.filter==='wait'?'Nothing waits':'No cards here'}<button class="btn" data-filter="${st.filter==='wait'?'all':'wait'}">${st.filter==='wait'?'Show Every Change':'Show Waiting'}</button></div>`;
+    list.innerHTML = narrowing()
+      ? `<div class="empty">No Card Matches<button class="btn" data-act="clearfind">Clear Search <kbd>Esc</kbd></button></div>`
+      : `<div class="empty">${st.filter==='wait'?'Nothing Waits':'No Cards Here'}<button class="btn" data-filter="${st.filter==='wait'?'all':'wait'}">${st.filter==='wait'?'Show Every Change':'Show Waiting'}</button></div>`;
     return;
   }
-  const firstHeld = st.filter === 'wait' ? listIds.findIndex(id => !outside(BY.get(id))) : -1;
-  list.innerHTML = listIds.map((id,i) => (i === firstHeld ? `<div class="sect">Waits at Any Edge: ${listIds.length - i}</div>` : '') + rowHTML(BY.get(id), i) + (st.open===id && st.from==='row' ? '<div id="under"></div>' : '')).join('');
+  const firstHeld = st.filter === 'wait' && !narrowing() && st.sort === 'needs' ? listIds.findIndex(id => !outside(BY.get(id))) : -1;
+  list.innerHTML = listIds.map((id,i) => (i === firstHeld ? `<div class="sect">Waits at Any Edge: ${listIds.slice(i).filter(x => waits(BY.get(x))).length}</div>` : '') + rowHTML(BY.get(id), i) + (st.open===id && st.from==='row' ? '<div id="under"></div>' : '')).join('');
 }
 
 /* ---------- the opened card ---------- */
 function bigChart(r, width){
   const hist = r.name === S.card.name && r.number === S.card.number ? S.history : null;
   const n = hist ? hist.length : (r.trend?.length || 0);
-  const H = 232, VH = hist ? 56 : 0, L = 4, Rm = 76, top = 12, bot = H - VH - 6;
+  const H = 200, VH = hist ? 48 : 0, L = 4, Rm = 76, top = 12, bot = H - VH - 6;
   const series = hist ? hist.map(h => h.market) : r.trend || [];
   const mine = nextOf(r);
   const sales = hist ? S.mySales.map(s => ({...s, i:hist.findIndex(h => h.at === s.at)})).filter(s => s.i >= 0) : [];
@@ -685,41 +823,40 @@ function bigChart(r, width){
   else if (n > 1) s += `<text x="${L}" y="${H+13}">${n} Days Ago</text><text x="${x(Math.round((n-1)/2))}" y="${H+13}" text-anchor="middle">${Math.round(n/2)} Days Ago</text><text x="${x(n-1)}" y="${H+13}" text-anchor="end">Today</text>`;
   if (mine != null){
     const my = y(mine);
-    s += `<g class="mine" data-drag="${r.id}" role="slider" aria-label="Your price" aria-valuetext="${money(mine)}"><line class="glowline" x1="${L}" x2="${width-Rm}" y1="${my}" y2="${my}"/><line class="vis" x1="${L}" x2="${width-Rm}" y1="${my}" y2="${my}"/><line class="hit" x1="${L}" x2="${width}" y1="${my}" y2="${my}"/><rect x="${width-Rm}" y="${my-12}" width="${Rm}" height="24" rx="5"/><text x="${width-Rm+8}" y="${my+4}">${money(mine)}</text><path d="M${width-11} ${my-4}l3.5 -3.5 3.5 3.5M${width-11} ${my+4}l3.5 3.5 3.5 -3.5" transform="translate(-1 0)"/></g>`;
+    s += `<g class="mine" data-drag="${r.id}" role="slider" aria-label="Your price" aria-valuetext="${money(mine)}"><line class="glowline" x1="${L}" x2="${width-Rm}" y1="${my}" y2="${my}"/><line class="vis" x1="${L}" x2="${width-Rm}" y1="${my}" y2="${my}"/><line class="hit" x1="${L}" x2="${width}" y1="${my}" y2="${my}"/><rect x="${width-Rm}" y="${my-12}" width="${Rm}" height="24" rx="5"/><text x="${width-Rm+8}" y="${my+4}">${money(mine)}</text>${carried(r)?'':`<path d="M${width-11} ${my-4}l3.5 -3.5 3.5 3.5M${width-11} ${my+4}l3.5 3.5 3.5 -3.5" transform="translate(-1 0)"/>`}</g>`;
   }
   return s + '</svg>';
 }
 function choicesFor(r){
-  const c = [];
-  const rule = r.market == null ? null : Math.max(P.rule.floor, Math.round(r.market*(1+P.rule.over)*100)/100);
-  if (r.next != null) c.push({k:'1', lab: r.how==='typed' ? 'Post Typed' : 'Post at Rule', v:r.next, typed:r.how==='typed'});
-  else if (rule != null) c.push({k:'1', lab:'Post at Rule', v:rule});
-  if (r.how === 'typed' && rule != null && rule !== r.next) c.push({k:'4', lab:'Post at Rule', v:rule});
+  const c = [], rule = ruleOf(r);
+  /* 1 takes the price the row shows. */
+  if (r.next != null) c.push({k:'1', lab: r.how==='typed' ? 'Post Typed' : isRule(r, r.next) ? 'Post at Rule' : `Post ${far(r, r.next)}`, v:r.next, typed:r.how==='typed'});
   if (r.low != null) c.push({k:'2', lab:'Match Lowest', v:r.low, typed:true});
   if (r.price != null) c.push({k:'3', lab:'Keep', v:r.price, typed:true});
   else if (r.market != null) c.push({k:'3', lab:'Post at Market', v:r.market, typed:true});
-  return c.sort((a,b) => (a.k==='4'?1.5:+a.k) - (b.k==='4'?1.5:+b.k));
+  if (rule != null && !(r.next != null && r.how !== 'typed' && isRule(r, r.next))) c.push({k:'4', lab:'Post at Rule', v:rule});
+  return c;
 }
 function openHTML(r, width){
   const sg = SIG.get(r.id), off = offOf(r), v = nextOf(r);
   const narrow = innerWidth <= 1100;
-  const mid = narrow ? width - 150 - 52 : width - 200 - 300 - 72;
-  const hist = r.name === S.card.name && r.number === S.card.number;
+  const mid = narrow ? width - 150 - 50 : width - 186 - 292 - 68;
   const walk = listIds.filter(i => waits(BY.get(i))), at = walk.indexOf(r.id);
   return `<div class="open" data-id="${r.id}">
     <img class="art" src="${PHOTO(r.photo)}" alt="${esc(r.name)}">
     <div class="mid">
-      <div class="title"><h2>${esc(r.name)}</h2><span class="print">${esc(r.set)} ${esc(r.number)}, ${esc(r.rarity)}${r.foil?', Foil':''}</span></div>
-      <div class="facts"><span>Market<b>${money(r.market)}</b> 12 min</span><span>Lowest<b>${money(r.low)}</b></span><span>Sold in 30 Days<b>${n0(r.sold30)}</b></span><span>On Hand<b>${r.onHand}</b></span><span>Live<b>${off?0:r.live}</b></span>${sg?`<span class="sig ${sg.k}">${sg.k==='rose'?`Rose ${sg.pct}%, at Its High`:`Past Peak: ${sg.pct}% Under, ${sg.ago} Days Ago`}</span>`:''}${r.days?`<span>Unsold<b>${r.days}</b> days</span>`:''}</div>
+      <div class="title"><h2>${esc(r.name)}</h2><span class="print">${esc(r.set)} ${esc(r.number)}, ${esc(r.rarity)}${r.foil?', Foil':''}</span>${waits(r)?`<span class="w">${esc(reason(r))}</span>`:''}</div>
+      <div class="facts"><span>Market<b>${money(r.market)}</b> 12 min</span><span>Lowest<b>${money(r.low)}</b></span><span>Sold in 30 Days<b>${n0(r.sold30)}</b></span><span>On Hand<b>${r.onHand}</b></span><span>Live<b>${liveOf(r)}</b></span>${sg?`<span class="sig ${sg.k}">${sg.k==='rose'?`Rose ${sg.pct}%, at Its High`:`Past Peak: ${sg.pct}% Under, ${sg.ago} Days Ago`}</span>`:''}</div>
       ${bigChart(r, Math.max(300, mid))}
     </div>
-    <div class="choices">
-      ${choicesFor(r).map((c,i) => `<button class="choice${i===0&&!off&&ov(r.id).price===undefined?' first':''}${!off&&ov(r.id).done&&v===c.v?' on':''}" data-choice="${c.k}" data-id="${r.id}"><kbd>${c.k}</kbd><span>${c.lab}</span><b>${money(c.v)}</b></button>`).join('')}
-      <button class="choice${off?' on':''}" data-choice="K" data-id="${r.id}"><kbd>K</kbd><span>${off?'Kept Off':'Keep Off'}</span><b>${r.live?`−${r.live} live`:''}</b></button>
-      <div class="copies"><span>Add <b>${off?0:addOf(r)}</b> of ${r.onHand}</span><span class="step"><button data-add="-1" data-id="${r.id}" aria-label="One copy fewer">−</button><button data-add="1" data-id="${r.id}" aria-label="One copy more">+</button></span></div>
-      ${fieldHTML(r)}
+    ${carried(r) ? `<div class="choices"><div class="addline"><span>${st.err[r.id] ? 'Not Posted' : 'Posted'}</span></div>
+      ${st.err[r.id] ? `<button class="choice first" data-retry="${r.id}"><kbd>⌘↵</kbd><span>Post Again</span><b>${money(v)}</b></button>` : `<div class="addline"><span>Live at <b class="mono" style="color:var(--ink);font-size:17px">${money(v)}</b></span></div>`}
+      <div class="walk"><span></span><button data-act="close"><kbd>Esc</kbd>Close</button></div></div>` : `<div class="choices">
+      ${choicesFor(r).map((c,i) => `<button class="choice${c.v===v&&!off&&!choicesFor(r).slice(0,i).some(p => p.v===v)?' first':''}${!off&&ov(r.id).done&&v===c.v?' on':''}" data-choice="${c.k}" data-id="${r.id}"><kbd>${c.k}</kbd><span>${c.lab}</span><b>${money(c.v)}</b></button>`).join('')}
+      <button class="choice${off?' on':''}" data-choice="K" data-id="${r.id}"><kbd>K</kbd><span>${off?'Put Back':'Keep Off'}</span><b class="words">${off?'Kept Off':r.live?`${r.live} Live Come Down`:''}</b></button>
+      <div class="addline"><span>Add</span><span class="step"><button data-add="-1" data-id="${r.id}" aria-label="One copy fewer">−</button><b>${off?0:addOf(r)}</b><button data-add="1" data-id="${r.id}" aria-label="One copy more">+</button></span>${fieldHTML(r)}</div>
       <div class="walk"><button data-walk="-1"><kbd>←</kbd>Prev</button><span>${at>=0?`${at+1} of ${walk.length} Waiting`:`${walk.length} Waiting`}</span><button data-walk="1">Next<kbd>→</kbd></button><button data-act="close"><kbd>Esc</kbd>Close</button></div>
-    </div>
+    </div>`}
   </div>`;
 }
 function drawOpen(){
@@ -731,42 +868,79 @@ function drawOpen(){
 
 /* ---------- lens, legend, bar ---------- */
 function drawLens(){
-  const c = k => ON.filter(FILTERS[k]).length;
-  $('#lens').innerHTML = `<span class="age">Market read 12 min ago</span><span class="age"><kbd>[</kbd> <kbd>]</kbd> Edges</span>` + (opt.lens ? `
-    <button data-filter="rose" aria-pressed="${st.filter==='rose'}"><svg viewBox="0 0 12 12"><path d="M1 9l3.5-4 2.5 2L11 2M7.5 2H11v3.5" fill="none" stroke="var(--rise)" stroke-width="1.8"/></svg>Rose <b>${c('rose')}</b></button>
-    <button data-filter="past" aria-pressed="${st.filter==='past'}"><svg viewBox="0 0 12 12"><path d="M1 9l3-6 2.5 3L11 10" fill="none" stroke="var(--fall)" stroke-width="1.8"/></svg>Past Peak <b>${c('past')}</b></button>` : '');
+  const lens = $('#lens');
+  if (!$('#q')) lens.innerHTML = `<label class="find"><svg viewBox="0 0 14 14"><circle cx="6" cy="6" r="4.3"/><path d="M9.3 9.3L13 13"/></svg><input id="q" placeholder="Search Cards" aria-label="Search cards" autocomplete="off" spellcheck="false"><kbd>/</kbd></label><button id="fbtn" data-act="filters" aria-haspopup="dialog"></button><span id="lensrest"></span>`;
+  if ($('#q').value !== st.q) $('#q').value = st.q;
+  const picks = Object.values(st.facet).filter(Boolean).length + (st.sort !== 'needs' ? 1 : 0);
+  $('#fbtn').className = picks ? 'on' : '';
+  $('#fbtn').innerHTML = `Filters${picks?`<b>${picks}</b>`:''}<kbd>S</kbd>`;
+  const c = k => ROWS.filter(FILTERS[k]).length;
+  const on = k => !narrowing() && st.filter === k;
+  $('#lensrest').innerHTML = (opt.lens ? `
+    <button data-filter="rose" aria-pressed="${on('rose')}"><svg viewBox="0 0 12 12"><path d="M1 9l3.5-4 2.5 2L11 2M7.5 2H11v3.5" fill="none" stroke="var(--rise)" stroke-width="1.8"/></svg>Rose <b>${c('rose')}</b></button>
+    <button data-filter="past" aria-pressed="${on('past')}"><svg viewBox="0 0 12 12"><path d="M1 9l3-6 2.5 3L11 10" fill="none" stroke="var(--fall)" stroke-width="1.8"/></svg>Past Peak <b>${c('past')}</b></button>` : '')
+    + `<span class="age">Market Read 12 min Ago</span>${st.posted?'':'<span class="age"><kbd>[</kbd> <kbd>]</kbd> Edges</span>'}`;
   $('#legend').innerHTML = `
     <span><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.5" fill="var(--rise)"/></svg>Rise</span>
     <span><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.5" fill="var(--fall)"/></svg>Fall</span>
     <span><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.5" fill="var(--new)"/></svg>New</span>
     <span><svg viewBox="0 0 10 10"><path d="M5 -.5L10.5 5 5 10.5-.5 5Z" fill="var(--ink2)"/></svg>Waits at Any Edge</span>`;
+  drawPop();
 }
+function drawPop(){
+  const pop = $('#pop'); if (!pop.classList.contains('on')) return;
+  const group = (key, label, of, values) => `<span class="k">${label}</span><div class="set">${values.map(v => {
+    const n = ROWS.filter(r => passes(r, key) && of(r) === v).length;
+    return `<button data-facet="${key}" data-v="${esc(v)}" aria-pressed="${st.facet[key]===v}">${esc(v)}<b>${n0(n)}</b></button>`; }).join('')}</div>`;
+  const uniq = of => [...new Set(ROWS.map(of))];
+  pop.innerHTML = group('game','Game', r => r.game, uniq(r => r.game))
+    + group('set','Set', r => r.set, uniq(r => r.set))
+    + group('rarity','Rarity', r => r.rarity, uniq(r => r.rarity))
+    + group('finish','Finish', r => r.foil ? 'Foil' : 'Not Foil', ['Foil','Not Foil'])
+    + `<span class="k">Sort</span><div class="set">${[['needs','Needs You First'],['value','Market'],['change','Change']].map(([k,l]) => `<button data-sort="${k}" aria-pressed="${st.sort===k}">${l}</button>`).join('')}<button data-act="clearfind">Clear All</button></div>`;
+}
+const sayHTML = () => Array.isArray(st.say) ? `<span class="nm">${esc(st.say[0])}</span><b>${esc(st.say[1])}</b>` : `<span>${esc(st.say)}</span>`;
+const moreSay = more => { const c = more.reduce((s,r) => s + addOf(r), 0); return c ? `Post ${n0(c)} More ${c === 1 ? 'Copy' : 'Copies'}` : `Post ${n0(more.length)} ${more.length === 1 ? 'Price' : 'Prices'}`; };
 function drawBar(t){
-  const c = (k, label, v, dot) => `<button class="cnt" data-filter="${k}" aria-pressed="${st.filter===k}">${dot?`<i style="background:var(--${dot})"></i>`:''}${label}<b>${n0(v)}</b></button>`;
+  const n = k => ROWS.filter(FILTERS[k]).length;
+  const c = (k, key, dot) => `<button class="cnt" data-filter="${k}" aria-pressed="${!narrowing() && st.filter===k}"><i style="background:var(--${dot})"></i>${NAMES[k]}<b>${n0(n(k))}</b><kbd>${key}</kbd></button>`;
   const bar = $('#bar');
   if (st.posted){
     const bad = Object.values(st.err);
     const missed = bad.reduce((s,e) => s+e.copies, 0);
-    bar.innerHTML = `<button class="cnt" data-filter="sent" aria-pressed="${st.filter==='sent'}">Posted<b>${n0(t.copies-missed)}</b>of ${n0(t.copies)} copies</button>
-      <span class="cnt">Prices Changed<b>${n0(t.changes - bad.filter(e=>e.old!==undefined).length)}</b></span>
-      <span class="cnt">Live on TCGplayer<b>${n0(t.live + t.copies - missed)}</b>copies</span>
+    const ok = [...st.sent].filter(i => !st.err[i]).map(i => BY.get(i));
+    const went = ok.reduce((s,r) => s + addOf(r), 0), more = pending();
+    bar.innerHTML = `<button class="cnt" data-filter="sent" aria-pressed="${!narrowing() && st.filter==='sent'}">Posted<b>${n0(went)}</b><em>of ${n0(went + missed)} Copies</em></button>
+      <span class="cnt">Prices Changed<b>${n0(ok.filter(r => moveOf(r) != null && moveOf(r) !== 0).length)}</b><em>Cards</em></span>
+      <span class="cnt">Live on TCGplayer<b>${n0(ROWS.reduce((s,r) => s + liveOf(r), 0))}</b><em>Copies</em></span>
       ${t.wait?`<button class="cnt wait" data-filter="wait" aria-pressed="${st.filter==='wait'}">Still Waiting<b>${t.wait}</b></button>`:''}
-      <span class="grow"></span>${st.say?`<span class="say">${esc(st.say)}</span>`:''}
-      <button class="btn" data-act="undo" style="height:36px">Undo <kbd>U</kbd></button>
-      ${bad.length ? `<button class="post" data-act="retryall">Post Again: ${bad.length} <kbd>⌘ ↵</kbd></button>` : `<span class="post sent">All Posted</span>`}`;
+      <span class="grow"></span>${st.say?`<span class="say">${sayHTML()}</span>`:''}
+      ${more.length ? `<button class="post" data-act="post">${moreSay(more)}<kbd>⌘ ↵</kbd></button>` : bad.length ? `<button class="post" data-act="retryall">Post Again: ${bad.length} <kbd>⌘ ↵</kbd></button>` : `<span class="post sent">All Posted</span>`}`;
     return;
   }
-  bar.innerHTML = `<button class="cnt wait" data-filter="wait" aria-pressed="${st.filter==='wait'}">${t.wait ? `Waiting<b>${n0(t.wait)}</b>` : '<b class="disp">Nothing Waits</b>'}</button>
-    <span class="say">${st.say?`<span>${esc(st.say)}</span><button class="btn" data-act="undo">Undo <kbd>U</kbd></button>`:''}</span>
-    <span class="grow"></span>
-    ${c('new','New',t.new,'new')}${c('rises','Rises',t.rises,'rise')}${c('falls','Falls',t.falls,'fall')}${c('typed','Typed',t.typed,'yours')}${c('off','Kept Off',t.off,'ink3')}
+  bar.innerHTML = `<button class="cnt wait" data-filter="wait" aria-pressed="${!narrowing() && st.filter==='wait'}">${t.wait ? `Waiting<b>${n0(t.wait)}</b><kbd>W</kbd>` : '<b class="disp">Nothing Waits</b>'}</button>
+    <span class="say">${st.say?`${sayHTML()}<button class="btn" data-act="undo">Undo <kbd>U</kbd></button>`:''}</span>
+    <span class="grow"></span><span class="unit">Cards</span>
+    ${c('new','N','new')}${c('rises','R','rise')}${c('falls','F','fall')}${c('typed','T','yours')}${c('off','O','ink3')}
     <button class="post" data-act="post">Post ${n0(t.copies)} Copies<kbd>⌘ ↵</kbd></button>`;
 }
 
 function render(){
   document.querySelectorAll('.ask,.float').forEach(n => n.remove());
+  if (G.h !== chartH()) buildChart();
+  document.body.classList.toggle('sent', st.posted);
   const t = tally();
-  drawPoints(); drawEdges(t); drawStars(); drawLens(); drawHead(); drawList(); drawOpen(); drawBar(t); pin();
+  drawEdges(t); drawLens(); drawHead(); drawList(); drawPoints(); drawStars(); drawOpen(); drawBar(t); pin();
+}
+/* The current row, and the card opened under it, stay between the list head and the bar. */
+function keepInView(){
+  const row = document.querySelector('.row.cur'); if (!row) return;
+  const under = st.open && st.from === 'row' ? document.querySelector('.open') : null;
+  const head = 34, floor = innerHeight - 64;
+  const top = row.getBoundingClientRect().top, bottom = (under || row).getBoundingClientRect().bottom;
+  if (top >= head && bottom <= floor) return;
+  if (under) scrollBy(0, top - head - Math.max(0, Math.min(100, floor - head - (bottom - top))));
+  else scrollBy(0, top < head ? top - head : bottom - floor);
 }
 
 /* ---------- acts ---------- */
@@ -776,8 +950,8 @@ function settle(ids, how){
     const r = BY.get(id);
     if (how === 'off') set(id, {off:true, done:true});
     else {
-      let v = how === 'rule' ? (r.next ?? Math.max(P.rule.floor, r.price ?? 0)) : how === 'low' ? (r.low ?? r.next) : (r.price ?? r.market);
-      set(id, {price:v, done:true, off:false, typed: how === 'rule' ? r.how === 'typed' : true});
+      let v = how === 'rule' ? (ruleOf(r) ?? r.price) : how === 'low' ? (r.low ?? r.next) : (r.price ?? r.market);
+      set(id, {price:v, done:true, off:false, typed: how !== 'rule'});
     }
     changedPts.add(id); n++;
   }
@@ -799,47 +973,71 @@ function nextWaiting(from, dir){
   }
   return null;
 }
+/* Open a card under its own row, and make that row the current one. */
+function openAt(id){
+  st.open = id; st.from = listIds.includes(id) ? 'row' : 'chart';
+  if (listIds.includes(id)) cur = listIds.indexOf(id);
+}
+const keptSay = (r, on) => [r.name, on ? 'Kept Off' : 'Put Back'];
 function choose(id, key){
-  const r = BY.get(id);
+  const r = BY.get(id), was = waits(r), inPanel = st.open === id;
+  if (carried(r)) return;
+  const c = key === 'K' ? null : choicesFor(r).find(c => c.k === key);
+  if (key !== 'K' && !c) return;
   push();
   if (key === 'K'){
-    const on = !offOf(r); set(id, {off:on, done:on}); st.say = on ? `${r.name} Kept Off` : `${r.name} Back On`;
-  } else {
-    const c = choicesFor(r).find(c => c.k === key); if (!c){ undoStack.pop(); return; }
-    set(id, {price:c.v, done:true, off:false, typed: !!c.typed}); st.say = `${r.name} at ${money(c.v)}`;
-  }
+    const on = !offOf(r); set(id, {off:on, done:on}); st.say = keptSay(r, on);
+  } else { set(id, {price:c.v, done:true, off:false, typed: !!c.typed}); st.say = [r.name, `at ${money(c.v)}`]; }
   changedPts.add(id);
-  const nx = nextWaiting(id, 1);
-  if (nx){ st.open = nx; if (st.from === 'row') st.from = 'chart'; } else st.open = null;
-  render();
+  if (was && !waits(r)){
+    const nx = nextWaiting(id, 1);
+    if (inPanel){ if (nx) openAt(nx); else st.open = null; }
+    else if (nx) cur = listIds.indexOf(nx);
+  }
+  render(); keepInView();
 }
 function open(id, from){
   if (st.open === id && st.from === from){ st.open = null; render(); return; }
-  st.open = id; st.from = from; cross(null); render();
-  if (from === 'row') document.querySelector('.open')?.scrollIntoView({block:'nearest'});
+  st.open = id; st.from = from; cross(null);
+  if (listIds.includes(id)) cur = listIds.indexOf(id);
+  render();
+  if (from === 'row') keepInView();
 }
 function setFilter(k){
-  if (st.filter === k && k !== 'wait') k = st.posted ? 'sent' : 'wait';
+  if (st.filter === k && k !== 'wait' && !narrowing()) k = st.posted ? 'sent' : 'wait';
   st.filter = k; st.box = null; st.done = null; st.open = null; $('#lasso').style.display = 'none';
+  st.q = ''; st.facet = {game:null, set:null, rarity:null, finish:null}; st.sort = 'needs';
   relist(); render();
 }
+/* The search and the filters act on every card, and the chart follows. */
+function refind(){
+  st.open = null; st.box = null; st.done = null; $('#lasso').style.display = 'none';
+  relist(); render(); scrollTo(0,0);
+}
+function clearFind(){
+  st.q = ''; st.facet = {game:null, set:null, rarity:null, finish:null}; st.sort = 'needs'; $('#pop').classList.remove('on'); refind();
+}
 function post(){
-  if (st.posted) return;
-  push();
-  const t = tally();
+  if (st.posted){
+    const more = pending(); if (!more.length) return retry(Object.keys(st.err));
+    for (const r of more) st.sent.add(r.id);
+    undoStack = []; st.say = `${more.length} Posted`; st.filter = 'sent'; st.open = null; relist(); render(); scrollTo(0,0); return;
+  }
   const pool = ROWS.filter(r => !waits(r) && !offOf(r) && (changes(r) || addOf(r)>0)).sort((a,b) => stake(b)-stake(a));
   const a = pool.find(r => moveOf(r) > 0) || pool.find(r => moveOf(r) < -.5);
   const b = pool.find(r => r.price == null && addOf(r) > 1 && r.market > 3);
   const c = pool.find(r => moveOf(r) < -1 && r !== a);
   st.err = {};
-  if (a) st.err[a.id] = {say:`TCGplayer still shows ${money(a.price)}. The new price did not take.`, act:'Post Again', copies:addOf(a), old:a.price};
+  if (a) st.err[a.id] = {say:`TCGplayer still shows ${money(a.price)}, not ${money(nextOf(a))}.`, act:'Post Again', copies:addOf(a), old:a.price};
   if (b) st.err[b.id] = {say:`No answer from TCGplayer. ${addOf(b)} copies are not live.`, act:'Post Again', copies:addOf(b)};
-  if (c) st.err[c.id] = {say:`A sale was in progress, so ${money(c.price)} stays.`, act:'Post Again', copies:addOf(c), old:c.price};
+  if (c) st.err[c.id] = {say:`A sale was in progress, so ${money(c.price)} stays, not ${money(nextOf(c))}.`, act:'Post Again', copies:addOf(c), old:c.price};
+  st.sent = new Set(pool.map(r => r.id)); undoStack = [];
   st.posted = true; st.ask = null; st.filter = 'sent'; st.box = null; st.done = null; st.open = null; st.say = null;
+  st.q = ''; st.facet = {game:null, set:null, rarity:null, finish:null}; st.sort = 'needs'; relist();
   render(); scrollTo(0,0);
 }
 function retry(ids){
-  push();
+  if (!ids.length) return;
   for (const i of ids) delete st.err[i];
   st.say = `${ids.length} Posted`; render();
 }
@@ -847,16 +1045,15 @@ function typed(id, text){
   const v = Math.round(parseFloat(text)*100)/100;
   const r = BY.get(id);
   if (!isFinite(v) || v <= 0 || v === nextOf(r)) return false;
-  push(); set(id, {price:v, typed:true, done:true}); changedPts.add(id); st.say = `${r.name} at ${money(v)}`;
+  push(); set(id, {price:v, typed:true, done:true}); changedPts.add(id); st.say = [r.name, `at ${money(v)}`];
   return true;
 }
 /* A price far from market asks once, beside where it was set. */
-const ruleOf = r => Math.max(P.rule.floor, Math.round(r.market*(1+P.rule.over)*100)/100);
 const isFar = r => { const v = nextOf(r); return r.market != null && v != null && !ov(r.id).asked && (v > r.market*2 || v < r.market*.5); };
 function askHTML(r){
   if (!isFar(r)) return '';
   const v = nextOf(r);
-  return `<div class="askline"><span>${v > r.market ? (v/r.market).toFixed(1)+' Times' : Math.round(v/r.market*100)+'% of'} Market</span><button class="btn go" data-ask="keep" data-id="${r.id}">Keep ${money(v)}</button><button class="btn" data-ask="rule" data-id="${r.id}">Use ${money(ruleOf(r))}</button></div>`;
+  return `<div class="askline"><span>${yours(r, v)}</span><button class="btn go" data-ask="keep" data-id="${r.id}">Keep ${money(v)}</button><button class="btn" data-ask="rule" data-id="${r.id}">Use ${money(ruleOf(r))}</button></div>`;
 }
 function askIfFar(id, anchor){
   document.querySelector('.ask')?.remove();
@@ -864,7 +1061,7 @@ function askIfFar(id, anchor){
   if (!isFar(r)) return;
   if (anchor.closest('.row')){ st.ask = id; drawList(); drawOpen(); return; }
   const d = document.createElement('div'); d.className = 'ask';
-  d.innerHTML = `<span>${money(v)} is ${v > r.market ? (v/r.market).toFixed(1)+' Times' : Math.round(v/r.market*100)+'% of'} Market</span><button class="btn go" data-ask="keep" data-id="${id}">Keep ${money(v)}</button><button class="btn" data-ask="rule" data-id="${id}">Use ${money(ruleOf(r))}</button>`;
+  d.innerHTML = `<span>${money(v)} is ${yours(r, v)}</span><button class="btn go" data-ask="keep" data-id="${id}">Keep ${money(v)}</button><button class="btn" data-ask="rule" data-id="${id}">Use ${money(ruleOf(r))}</button>`;
   document.body.appendChild(d);
   const b = anchor.getBoundingClientRect();
   d.style.left = Math.max(84, Math.min(innerWidth - d.offsetWidth - 10, b.right - d.offsetWidth)) + 'px';
@@ -897,6 +1094,9 @@ const later = fn => held ? document.addEventListener('pointerup', () => setTimeo
 document.addEventListener('click', e => {
   const q = s => e.target.closest(s);
   let el;
+  if (!q('#pop') && !q('#fbtn') && e.target.isConnected) $('#pop').classList.remove('on');
+  if ((el = q('[data-facet]'))){ const k = el.dataset.facet; st.facet[k] = st.facet[k] === el.dataset.v ? null : el.dataset.v; return refind(); }
+  if ((el = q('[data-sort]'))){ st.sort = el.dataset.sort; return refind(); }
   if ((el = q('[data-ask]'))){
     const id = el.dataset.id;
     if (el.dataset.ask === 'rule'){ push(); set(id, {price:ruleOf(BY.get(id)), typed:false, done:true}); changedPts.add(id); }
@@ -907,22 +1107,23 @@ document.addEventListener('click', e => {
     const a = el.dataset.act;
     if (a === 'undo') undo();
     if (a === 'post') post();
-    if (a === 'retryall') retry(Object.keys(st.err));
+    if (a === 'retryall') return retry(Object.keys(st.err));
     if (a === 'clearbox') setFilter('wait');
+    if (a === 'clearfind') clearFind();
+    if (a === 'filters'){ $('#pop').classList.toggle('on'); drawPop(); }
     if (a === 'close'){ st.open = null; render(); }
     return;
   }
   if ((el = q('[data-retry]'))) return retry([el.dataset.retry]);
   if ((el = q('[data-group]'))) return group(el.dataset.group);
   if ((el = q('[data-choice]'))) return choose(el.dataset.id, el.dataset.choice);
-  if ((el = q('[data-walk]'))){ const nx = nextWaiting(st.open, +el.dataset.walk); if (nx){ st.open = nx; st.from='chart'; render(); } return; }
+  if ((el = q('[data-walk]'))) return walk(+el.dataset.walk);
   if ((el = q('[data-off]'))){
     const id = el.dataset.off, on = !offOf(BY.get(id));
-    push(); set(id, {off:on, done:on || ov(id).done}); changedPts.add(id); st.say = `${BY.get(id).name} ${on?'Kept Off':'Back On'}`; render(); return;
+    push(); set(id, {off:on, done:on || ov(id).done}); changedPts.add(id); st.say = keptSay(BY.get(id), on); if (listIds.includes(id)) cur = listIds.indexOf(id); render(); return;
   }
   if ((el = q('[data-add]'))){
-    const r = BY.get(el.dataset.id), v = Math.max(0, Math.min(r.onHand, (offOf(r)?0:addOf(r)) + +el.dataset.add));
-    push(); set(r.id, {add:v, off:false}); render(); return;
+    return step(el.dataset.id, +el.dataset.add);
   }
   if ((el = q('[data-filter]'))) return setFilter(el.dataset.filter);
   if ((el = q('[data-openrow]'))) return open(el.dataset.openrow, 'row');
@@ -931,6 +1132,17 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('focusin', e => { if (e.target.matches('[data-price]')){ e.target.select(); floatHist(e.target); } });
 document.addEventListener('focusout', e => { if (e.target.matches('[data-price]')) document.querySelector('.float')?.remove(); });
+function step(id, d){
+  if (carried(BY.get(id))) return;
+  const r = BY.get(id), was = offOf(r) ? 0 : addOf(r), v = Math.max(0, Math.min(Math.max(maxAdd(r), was), was + d));
+  if (v === was) return;
+  push(); set(r.id, {add:v, off:false}); if (listIds.includes(id)) cur = listIds.indexOf(id); render();
+}
+function walk(dir){
+  const nx = nextWaiting(st.open ?? listIds[cur], dir);
+  if (nx){ openAt(nx); render(); keepInView(); }
+}
+document.addEventListener('input', e => { if (e.target.id === 'q'){ st.q = e.target.value; refind(); } });
 document.addEventListener('change', e => {
   if (e.target.matches('[data-price]')){
     const id = e.target.dataset.price, field = e.target.closest('.field');
@@ -941,7 +1153,7 @@ document.addEventListener('change', e => {
 document.addEventListener('mouseover', e => {
   const row = e.target.closest?.('.row');
   if (row && $('#pts')){
-    const id = row.dataset.id; if (ON.some(r => r.id === id)){ const [x,y] = pos(BY.get(id)); $('#cross').innerHTML = `<line x1="${x}" x2="${x}" y1="${G.top}" y2="${G.lane[1]}"/><line x1="${G.left-8}" x2="${W-G.right}" y1="${y}" y2="${y}"/><circle cx="${x}" cy="${y}" r="${radius(BY.get(id))+6}"/>`; }
+    const id = row.dataset.id; { const [x,y] = pos(BY.get(id)); $('#cross').innerHTML = `<line x1="${x}" x2="${x}" y1="${G.top}" y2="${G.lane[1]}"/><line x1="${G.left}" x2="${W-G.right}" y1="${y}" y2="${y}"/><circle cx="${x}" cy="${y}" r="${radius(BY.get(id))+6}"/>`; }
   }
 });
 $('#list').addEventListener('mouseleave', () => cross(null));
@@ -974,12 +1186,13 @@ chart.addEventListener('pointermove', e => {
   v = Math.round(v/snap)*snap; v = Math.round(v*100)/100;
   if (drag.k === 'hi') st.hi = Math.max(0, Math.min(5, v)); else st.lo = Math.min(0, Math.max(-5, v));
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => { st.filter = 'wait'; st.box = null; st.say = null; relist(); render(); });
+  raf = requestAnimationFrame(() => { st.filter = 'wait'; st.box = null; st.say = null; st.q = ''; st.facet = {game:null, set:null, rarity:null, finish:null}; relist(); render(); });
 });
 chart.addEventListener('pointerup', () => {
   if (drag?.k === 'box' && drag.to){
     const [a,b] = [Math.min(drag.x,drag.to[0]), Math.max(drag.x,drag.to[0])], [c,d] = [Math.min(drag.y,drag.to[1]), Math.max(drag.y,drag.to[1])];
-    const inside = ON.filter(r => { const [x,y] = pos(r); return x>=a && x<=b && y>=c && y<=d; });
+    const inside = ON.filter(r => { const [x,y] = pos(r); return x>=a && x<=b && y>=c && y<=d && (!narrowing() || passes(r)); });
+    st.q = ''; st.facet = {game:null, set:null, rarity:null, finish:null};
     const w = inside.filter(waits);
     const ids = (w.length ? w : inside).map(r => r.id);
     if (ids.length){ st.box = new Set(ids); st.filter = 'box'; st.done = null; st.open = null; relist(); render(); }
@@ -992,7 +1205,7 @@ chart.addEventListener('pointerleave', () => { if (!drag) cross(null); });
 /* price line drag on the opened card */
 let pdrag = null;
 document.addEventListener('pointerdown', e => {
-  const g = e.target.closest?.('.mine'); if (!g) return;
+  const g = e.target.closest?.('.mine'); if (!g || carried(BY.get(g.dataset.drag))) return;
   push(); const svg = g.closest('svg'); pdrag = {id:g.dataset.drag, svg, box:svg.getBoundingClientRect(), d:{...svg.dataset}}; e.preventDefault();
 });
 document.addEventListener('pointermove', e => {
@@ -1010,43 +1223,60 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerup', () => {
   if (!pdrag) return;
   const id = pdrag.id; pdrag = null;
-  st.say = `${BY.get(id).name} at ${money(nextOf(BY.get(id)))}`; render();
+  st.say = [BY.get(id).name, `at ${money(nextOf(BY.get(id)))}`]; render();
   const g = document.querySelector('.open .mine rect'); if (g) askIfFar(id, g);
 });
 
 document.addEventListener('keydown', e => {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); st.posted ? retry(Object.keys(st.err)) : post(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); post(); return; }
+  if (e.target.id === 'q'){
+    if (e.key === 'Escape'){ e.preventDefault(); e.target.blur(); clearFind(); }
+    if (e.key === 'Enter' || e.key === 'ArrowDown'){ e.preventDefault(); e.target.blur(); if (e.key === 'Enter' && listIds[0]) open(listIds[0], 'row'); }
+    return;
+  }
   if (e.target.matches('input')){
     if (e.key === 'Enter'){ e.preventDefault(); e.target.blur(); }
-    if (e.key === 'Escape'){ e.target.value = (nextOf(BY.get(e.target.dataset.price)) ?? '').toString(); e.target.blur(); }
+    if (e.key === 'Escape' && e.target.dataset.price){ e.target.value = (nextOf(BY.get(e.target.dataset.price)) ?? '').toString(); e.target.blur(); }
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  const edge = document.activeElement?.closest?.('.edge');
-  if (edge && (k === 'arrowup' || k === 'arrowdown')){
-    e.preventDefault(); push(); const d = k === 'arrowup' ? .05 : -.05, side = edge.dataset.edge;
-    st[side] = Math.round((st[side]+d)*100)/100; st[side] = side==='hi' ? Math.max(0,st.hi) : Math.min(0,st.lo);
-    relist(); render(); document.querySelector(`.edge[data-edge="${side}"]`).focus(); return;
-  }
-  if (k === 'u') return undo();
-  if (k === '[' || k === ']'){ push(); const d = k === ']' ? .05 : -.05; st.hi = Math.max(0, Math.round((st.hi+d)*100)/100); st.lo = Math.min(0, Math.round((st.lo-d)*100)/100); st.filter='wait'; relist(); render(); return; }
-  if (k === 'escape'){ if ($('#zoom').classList.contains('on')) return $('#zoom').classList.remove('on'); if (st.open){ st.open = null; render(); } else if (st.filter !== 'wait') setFilter(st.posted?'sent':'wait'); return; }
-  if (st.posted) return;
-  if (st.open){
-    if ('1234'.includes(k)) return choose(st.open, k);
-    if (k === 'k') return choose(st.open, 'K');
-    if (k === 'arrowright' || k === 'arrowleft'){ const nx = nextWaiting(st.open, k === 'arrowright' ? 1 : -1); if (nx){ st.open = nx; st.from='chart'; render(); } return; }
-  }
-  if (st.filter === 'box' && !st.done){
-    const g = {'1':'rule','2':'low','3':'keep','k':'off'}[k]; if (g) return group(g);
+  if (k === '/'){ e.preventDefault(); scrollTo(0,0); $('#q').focus(); return; }
+  if (k === 's'){ $('#pop').classList.toggle('on'); drawPop(); return; }
+  if (k === 'escape'){
+    if ($('#zoom').classList.contains('on')) return $('#zoom').classList.remove('on');
+    if ($('#pop').classList.contains('on')) return $('#pop').classList.remove('on');
+    if (st.open){ st.open = null; render(); } else if (narrowing()) clearFind(); else if (st.filter !== 'wait') setFilter(st.posted?'sent':'wait'); return;
   }
   if (k === 'arrowdown' || k === 'arrowup'){
+    const edge = document.activeElement?.closest?.('.edge');
+    if (edge && !st.posted){
+      e.preventDefault(); push(); const d = k === 'arrowup' ? .05 : -.05, side = edge.dataset.edge;
+      st[side] = Math.round((st[side]+d)*100)/100; st[side] = side==='hi' ? Math.max(0,st.hi) : Math.min(0,st.lo);
+      relist(); render(); document.querySelector(`.edge[data-edge="${side}"]`).focus(); return;
+    }
     e.preventDefault(); cur = Math.max(0, Math.min(listIds.length-1, cur + (k === 'arrowdown' ? 1 : -1)));
-    document.querySelectorAll('.row').forEach((r,i) => r.classList.toggle('cur', i === cur));
-    document.querySelector('.row.cur')?.scrollIntoView({block:'nearest'}); return;
+    if (st.open){ openAt(listIds[cur]); render(); }
+    else document.querySelectorAll('.row').forEach((r,i) => r.classList.toggle('cur', i === cur));
+    keepInView(); return;
   }
-  if (k === 'enter' && listIds[cur] && !e.target.matches('button')) open(listIds[cur], 'row');
+  if (st.posted && st.filter === 'sent' && !narrowing() && !st.open && (k === 'u' || k === '[' || k === ']')) return;
+  if (k === 'u') return undo();
+  if (k === '[' || k === ']'){ if (st.posted) return; push(); const d = k === ']' ? .05 : -.05; st.hi = Math.max(0, Math.round((st.hi+d)*100)/100); st.lo = Math.min(0, Math.round((st.lo-d)*100)/100); st.filter='wait'; st.box = null; relist(); render(); return; }
+  if (st.filter === 'box' && !st.done && !st.open){
+    const g = {'1':'rule','2':'low','3':'keep','k':'off'}[k]; if (g) return group(g);
+  }
+  const bar = {w:'wait', n:'new', r:'rises', f:'falls', t:'typed', o:'off'}[k];
+  if (bar) return setFilter(bar);
+  /* The keys act on the opened card, else on the current row. */
+  const at = st.open ?? listIds[cur];
+  if (!at) return;
+  if ('1234'.includes(k)) return choose(at, k);
+  if (k === 'k') return choose(at, 'K');
+  if (k === '+' || k === '=') return step(at, 1);
+  if (k === '-') return step(at, -1);
+  if (k === 'arrowright' || k === 'arrowleft'){ e.preventDefault(); return walk(k === 'arrowright' ? 1 : -1); }
+  if (k === 'enter' && !e.target.matches('button')) open(at, 'row');
 });
 
 /* ---------- shell ---------- */
@@ -1083,19 +1313,23 @@ function load(){
   st = fresh(); undoStack = []; changedPts.clear();
   document.querySelectorAll('.ask,.float').forEach(n => n.remove());
   for (const k of (q.get('hide') || '').split(',')) if (k in opt) opt[k] = false;
+  $('#pop').classList.remove('on');
   buildChart(); relist();
   const named = n => ROWS.find(r => r.name === n);
   if (s === 'one'){ st.open = named('Thrill of the Hunt').id; }
   if (s === 'history'){ st.open = named(S.card.name).id; }
   if (s === 'ask'){ const r = named('Baron Nashor'); st.open = r.id; }
+  /* The keys act on the opened card, so its row is the current one. */
+  if (st.open && listIds.includes(st.open)) cur = listIds.indexOf(st.open);
   if (s === 'many'){
     st.box = new Set(ROWS.filter(r => r.why === 'slow').map(r => r.id));
     st.filter = 'box'; relist(); push();
     st.done = `${settle([...st.box], 'rule')} Unsold Cards Settled at Rule`;
   }
-  if (s === 'ready' || s === 'sent'){ push(); acceptAll(); st.filter = 'all'; relist(); }
+  if (s === 'ready' || s === 'sent'){ acceptAll(); st.filter = 'all'; relist(); }
   render();
   if (s === 'sent') post();
+  if (q.get('q')){ st.q = q.get('q'); refind(); }
   if (s === 'many'){
     const pts = [...st.box].map(i => pos(BY.get(i))), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const l = $('#lasso'); l.style.display = '';
