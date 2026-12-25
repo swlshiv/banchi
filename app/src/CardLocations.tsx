@@ -1182,7 +1182,7 @@ function FulfillerCard({
                 {noPhoto ? (
                   unplaced ? null : (
                     <p className="card-locations-say">
-                      The photo is missing. The card is still in the place below.
+                      {missing.includes(copy.key) ? 'The photo did not load.' : 'The photo is missing.'} The card is still in the place below.
                     </p>
                   )
                 ) : (
