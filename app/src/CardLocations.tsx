@@ -1,12 +1,12 @@
 import { count } from './kit/dataRules'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 
 import type { BoxRecord, SearchCopy, SearchGroup, SectionDetail } from './types'
 import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure } from './server'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
-import { placePartsOf, placeUnread, sayPlace, sectionCountOf, type Persona } from './position'
+import { hasNoBar, placePartsOf, placeUnread, sayPlace, sectionCountOf, type Persona } from './position'
 import { collectorNumber } from './cardNumber'
 import { Button, Icon, IconButton, Notice, Pill, type Busy, type LogoVariant } from './kit'
 import type { CopyClaim } from './orderBuyers'
@@ -368,10 +368,15 @@ export function hiddenCopies(
    A REFUSAL THAT TAKES THE BUTTON AWAY (already sold elsewhere) leaves no button to come back. The ask is then
    stranded: no button of its class stands for its copy and no swap is in flight. `OwnerRows` lands that
    focus on the copy's own row (`landStrandedFocus`), the Mark sold of the phone's sticky bar included, since
-   `askFocusBack` raises the same ask. Landing or not, the ask ends there, so it never fires on a later mount. */
+   `askFocusBack` raises the same ask. Landing or not, the ask ends there, so it never fires on a later mount.
+
+   THE PHONE'S STICKY BAR STANDS ON THE SAME COPY AS A ROW. A press that held focus in the bar is noted in
+   `BAR_ASK`: the bar's own button takes that press's focus, and the row's button of the same class leaves it,
+   since the row may be far off the screen. */
 type FocusNote = { readonly key: string; readonly to: 'sell' | 'undo' }
 let FOCUS_NOTE: FocusNote | null = null
 let FOCUS_RESTORE: FocusNote | null = null
+let BAR_ASK: string | null = null
 function noteFocusFor(saleKey: string | undefined, to: FocusNote['to']): void {
   if (saleKey !== undefined) FOCUS_NOTE = { key: saleKey, to }
 }
@@ -379,25 +384,27 @@ function noteFocusFor(saleKey: string | undefined, to: FocusNote['to']): void {
 function endFocusNote(): void {
   if (FOCUS_NOTE !== null && FOCUS_RESTORE?.key === FOCUS_NOTE.key) FOCUS_RESTORE = null
   FOCUS_NOTE = null
+  BAR_ASK = null
 }
 type FocusButton = { readonly current: HTMLButtonElement | HTMLAnchorElement | null }
 /** The buttons standing now, `<class>:<copy key>` to how many, so a stranded ask can tell its button is gone. */
 const LIVE_BUTTONS = new Map<string, number>()
 /** A press that holds focus asks for it back, should the write be refused. Every press replaces the last ask. */
-export function askFocusBack(saleKey: string | undefined, as: FocusNote['to'], pressed: Element | null): void {
+function askFocusBack(saleKey: string | undefined, as: FocusNote['to'], pressed: Element | null, bar: boolean): void {
   const held = pressed !== null && document.activeElement === pressed
   FOCUS_RESTORE = saleKey !== undefined && held ? { key: saleKey, to: as } : null
+  BAR_ASK = saleKey !== undefined && held && bar ? saleKey : null
 }
-function noteRestoreFor(saleKey: string | undefined, as: FocusNote['to'], button: FocusButton): void {
-  askFocusBack(saleKey, as, button.current)
+function noteRestoreFor(saleKey: string | undefined, as: FocusNote['to'], button: FocusButton, bar: boolean): void {
+  askFocusBack(saleKey, as, button.current, bar)
 }
 /** `U` or a toast reverses a sale whose Undo holds focus, as if that Undo were pressed: the Undo is disabled while its
  *  write is out, so the note that hands focus to the Mark sold which replaces it is made now, while it still holds it. */
 export function noteUndoPressedBy(saleKey: string): void {
   const held = document.activeElement
-  if (!(held instanceof HTMLElement) || !held.classList.contains('card-locations-undo')) return
+  if (!(held instanceof HTMLElement) || !held.matches('.card-locations-undo, .card-locations-bar-undo')) return
   if (held.closest(`[data-copy-key="${CSS.escape(saleKey)}"]`) === null) return
-  askFocusBack(saleKey, 'undo', held)
+  askFocusBack(saleKey, 'undo', held, held.matches('.card-locations-bar-undo'))
   noteFocusFor(saleKey, 'sell')
 }
 /** The ask has no button left to return to: put focus on the copy's row, from the body only, and end the ask. */
@@ -407,6 +414,7 @@ function landStrandedFocus(list: HTMLElement | null): void {
   const row = list.querySelector<HTMLElement>(`[data-copy-key="${CSS.escape(ask.key)}"]`)
   if (row === null) return
   FOCUS_RESTORE = null
+  BAR_ASK = null
   const held = document.activeElement
   if (held !== null && held !== document.body) return
   /* A row takes focus only by script, and only for this landing: it is not a stop in the tab order. */
@@ -419,10 +427,10 @@ function landStrandedFocus(list: HTMLElement | null): void {
 function isDisabledButton(el: HTMLButtonElement | HTMLAnchorElement): boolean {
   return (el instanceof HTMLButtonElement && el.disabled) || el.getAttribute('aria-disabled') === 'true'
 }
-function useTakesFocusNote(saleKey: string | undefined, as: FocusNote['to'], button: FocusButton): void {
+function useTakesFocusNote(saleKey: string | undefined, as: FocusNote['to'], button: FocusButton, bar: boolean): void {
   useLayoutEffect(() => {
     const note = FOCUS_NOTE
-    if (saleKey === undefined || note === null || note.key !== saleKey || note.to !== as) return
+    if (saleKey === undefined || note === null || note.key !== saleKey || note.to !== as || bar !== (BAR_ASK === saleKey)) return
     const held = document.activeElement
     const el = button.current
     if (held !== null && held !== document.body && held !== el) {
@@ -451,8 +459,9 @@ function useTakesFocusNote(saleKey: string | undefined, as: FocusNote['to'], but
     const arrived = wasDisabled.current && !disabled
     wasDisabled.current = disabled
     const ask = FOCUS_RESTORE
-    if (!arrived || saleKey === undefined || ask === null || ask.key !== saleKey || ask.to !== as) return
+    if (!arrived || saleKey === undefined || ask === null || ask.key !== saleKey || ask.to !== as || bar !== (BAR_ASK === saleKey)) return
     FOCUS_RESTORE = null
+    BAR_ASK = null
     const held = document.activeElement
     if (held === el) return
     if (held !== null && held !== document.body) return
@@ -466,7 +475,8 @@ function useTakesFocusNote(saleKey: string | undefined, as: FocusNote['to'], but
  *  kit's solid accent, so it reads as the one primary beside Retire and Move, which are bare
  *  icons. Inventory's row, `#/orders`' walk and this list's own fallback all draw it, so one edit
  *  changes all three. `name` is the accessible name and must contain "Mark sold" (Label in Name);
- *  the tooltip says it too. */
+ *  the tooltip says it too. `bar` is the form of the phone's sticky action bar, the one primary there, so it
+ *  keeps its words. */
 export function MarkSoldButton({
   busy,
   disabled,
@@ -474,7 +484,9 @@ export function MarkSoldButton({
   saleKey,
   kbd,
   onClick,
+  bar = false,
 }: {
+  readonly bar?: boolean
   readonly busy: boolean
   readonly disabled: boolean
   readonly name?: string
@@ -489,14 +501,28 @@ export function MarkSoldButton({
 }) {
   const [back, setBack] = useState(false)
   const button = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
-  useTakesFocusNote(saleKey, 'sell', button)
+  useTakesFocusNote(saleKey, 'sell', button, bar)
   /* READ IN AN EFFECT, NOT A RENDER: the Undo's own cleanup (which stamps the undo) runs in the same
      commit that mounts this, after this renders. A layout effect runs after it, before paint. */
   useLayoutEffect(() => {
-    if (saleKey === undefined) return
+    if (saleKey === undefined || bar) return
     SALE_AT.delete(saleKey)
     if (isFreshUndo(saleKey)) setBack(true)
-  }, [saleKey])
+  }, [saleKey, bar])
+  const press = () => {
+    /* A press on the button is a sale like any other. `markFreshSale` is idempotent, so the
+       sell path that follows (`onSell`) may note it again. */
+    if (saleKey !== undefined) markFreshSale(saleKey)
+    noteRestoreFor(saleKey, 'sell', button, bar)
+    noteFocusFor(saleKey, 'undo')
+    onClick()
+  }
+  if (bar)
+    return (
+      <Button variant="primary" size="lg" icon="check" ref={button as RefObject<HTMLButtonElement>} busy={busy} disabled={disabled} onClick={press}>
+        Mark Sold
+      </Button>
+    )
   return (
     <IconButton
       icon="sold"
@@ -510,14 +536,7 @@ export function MarkSoldButton({
       disabled={disabled}
       kbd={kbd}
       burst={back ? <SaleBills reverse onDone={() => setBack(false)} /> : null}
-      onClick={() => {
-        /* A press on the button is a sale like any other. `markFreshSale` is idempotent, so the
-           sell path that follows (`onSell`) may note it again. */
-        if (saleKey !== undefined) markFreshSale(saleKey)
-        noteRestoreFor(saleKey, 'sell', button)
-        noteFocusFor(saleKey, 'undo')
-        onClick()
-      }}
+      onClick={press}
     />
   )
 }
@@ -601,7 +620,8 @@ export const undoShownFor = (saleKey: string): boolean => (SHOWN_UNDOS.get(saleK
  *  neutral outline with the undo glyph, so it never reads as "sell again". Right after a press,
  *  drawn bills fly up and out of it, once. They are `pointer-events: none` and absolutely placed,
  *  so they never take a click and never move the row; reduced motion drops them and the frame is
- *  simply there. Focus moves here after a press. */
+ *  simply there. Focus moves here after a press. `bar` is the form of the phone's sticky action bar: no frame,
+ *  no bills, its label `Undo`. */
 export function UndoSaleButton({
   saleKey,
   name,
@@ -610,7 +630,9 @@ export function UndoSaleButton({
   kbd,
   describedBy,
   onClick,
+  bar = false,
 }: {
+  readonly bar?: boolean
   readonly saleKey: string
   readonly name: string
   /** `'queued'` is a press taken and waiting behind a write (`Busy`): the label stays and nothing here is disabled. */
@@ -645,7 +667,7 @@ export function UndoSaleButton({
   useLayoutEffect(() => {
     if (wasFresh) noteFocusFor(saleKey, 'undo')
   }, [saleKey, wasFresh])
-  useTakesFocusNote(saleKey, 'undo', button)
+  useTakesFocusNote(saleKey, 'undo', button, bar)
   /* THE UNDO LEAVING, BY ANY PATH (a click, `U`, a toast), inside the sale's window: the Mark sold that
      stands here next plays the burst backwards. A LAYOUT cleanup, so it runs before that Mark sold's
      own layout effect reads it in the same commit. An Undo that held focus as it left hands it to that
@@ -655,29 +677,37 @@ export function UndoSaleButton({
     return () => {
       const at = SALE_AT.get(saleKey)
       if (at !== undefined && Date.now() - at < FRESH_MS) UNDONE_AT.set(saleKey, Date.now())
-      if (node !== null && document.activeElement === node) noteFocusFor(saleKey, 'sell')
+      if (node !== null && document.activeElement === node) {
+        if (bar) BAR_ASK = saleKey
+        noteFocusFor(saleKey, 'sell')
+      }
     }
-  }, [saleKey])
+  }, [saleKey, bar])
+  const undo = (
+    <IconButton
+      icon="undo"
+      label={bar ? 'Undo' : 'Undo sale'}
+      name={name}
+      size="xl"
+      className={bar ? 'card-locations-bar-undo' : 'card-locations-undo'}
+      style={bar ? undefined : SALE_FACE}
+      data-copy-key={bar ? saleKey : undefined}
+      ref={button}
+      busy={busy}
+      disabled={disabled}
+      kbd={kbd}
+      aria-describedby={describedBy}
+      onClick={() => {
+        noteRestoreFor(saleKey, 'undo', button, bar)
+        noteFocusFor(saleKey, 'sell')
+        onClick()
+      }}
+    />
+  )
+  if (bar) return undo
   return (
     <span className="card-locations-undo-wrap">
-      <IconButton
-        icon="undo"
-        label="Undo sale"
-        name={name}
-        size="xl"
-        className="card-locations-undo"
-        style={SALE_FACE}
-        ref={button}
-        busy={busy}
-        disabled={disabled}
-        kbd={kbd}
-        aria-describedby={describedBy}
-        onClick={() => {
-          noteRestoreFor(saleKey, 'undo', button)
-          noteFocusFor(saleKey, 'sell')
-          onClick()
-        }}
-      />
+      {undo}
       {fresh ? <SaleBills onDone={() => setFresh(false)} /> : null}
     </span>
   )
@@ -692,11 +722,6 @@ function isSold(copy: SearchCopy, soldKeys: ReadonlySet<string>): boolean {
    reading as located. */
 function isPooled(copy: SearchCopy): boolean {
   return copy.place.located === false
-}
-
-/* A pool is a count, and a copy whose place will not render stands in no box. */
-function hasNoBar(copy: SearchCopy): boolean {
-  return isPooled(copy) || placeUnread(copy.place)
 }
 
 // ------------------------------------------------------------------------- the owner's skin
@@ -835,7 +860,7 @@ function OwnerRows({
              and the mark falls out of it instead.
 
              What is left is a copy that has no coordinate at all (`hasNoBar`). */
-          const noBar = hasNoBar(copy)
+          const noBar = hasNoBar(copy.place)
 
           return (
             <li
@@ -1115,7 +1140,7 @@ function FulfillerCard({
                 {unplaced ? <p className="card-locations-say">The place of this card cannot be shown. Ask for help finding it.</p> : null}
                 {between === null ? null : <p className="card-locations-say">{between}</p>}
 
-                {hasNoBar(copy) ? null : (
+                {hasNoBar(copy.place) ? null : (
                   <PositionBar
                     place={copy.place}
                     persona="fulfiller"

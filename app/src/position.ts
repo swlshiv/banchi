@@ -219,6 +219,11 @@ export function placeUnread(place: Place): boolean {
   return place.located !== false && place.label === null && place.box_total === 0
 }
 
+/** A copy that stands in no box, so no position bar is drawn for it: a pool is a count, and an unread place names none. */
+export function hasNoBar(place: Place): boolean {
+  return place.located === false || placeUnread(place)
+}
+
 /** D218: a typed middle dot is a defect wherever it is typed, and `Position.label`'s own
  *  ` · ' is exactly that — server-composed and real, but never fit to retype as a screen's
  *  visible or spoken text. Every screen that DRAWS a position splits it and lets CSS join the

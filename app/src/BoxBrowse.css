@@ -954,6 +954,8 @@
   .browse { padding-bottom: var(--bn-10); }
   /* the toast stack rises above the screen's own action bar */
   body:has(.browse-actionbar) .bn-toasts { bottom: calc(64px + 60px + env(safe-area-inset-bottom)); }
+  /* a control that takes focus scrolls clear of the tab bar and the action bar, not under them */
+  :root:has(.browse-actionbar) { scroll-padding-bottom: calc(var(--bn-tabbar-h) + 60px); }
 }
 
 /* ---- thumb sizes: 40px+ for anything a thumb presses, 44 for the two it presses most.

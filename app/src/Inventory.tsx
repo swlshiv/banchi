@@ -47,14 +47,14 @@ import {
 import { BoxBrowse, SAYS_BOXES_UNREAD, scrollWithin, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
 import { useViewParam } from './kit/viewState'
-import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
+import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
 import { claimsBySku, type CopyClaim } from './orderBuyers'
 import { inTopTenth, useMarketRead, type HeroFigures } from './CardHero'
 import { InventorySets } from './InventorySets'
 import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
-import { sayPlace } from './position'
+import { hasNoBar, placeUnread, sayPlace } from './position'
 import { figureWrittenAt, RETIRE_REASONS, reasonWord } from './cardState'
 import { useSearch } from './useSearch'
 import { holdUnload } from './useLeaveWarning'
@@ -418,8 +418,9 @@ function report(failure: Failure): void {
 }
 
 /* THE ONE NAME OF A COPY'S PLACE in a dialog title, an alt text and the unconfirmed-write toast: its place label,
-   or its key when it has none. */
+   or its key when it is pooled. A copy whose place will not render has none to say, and its key is not one. */
 function copyPlaceName(copy: SearchCopy): string {
+  if (placeUnread(copy.place)) return 'place unknown'
   return sayPlace(copy.place.label ?? copy.key)
 }
 
@@ -950,13 +951,13 @@ function InventoryWalk({
   /* A toast keeps the press it was posted with, so the view it is pressed on is read from here. */
   const standingView = useRef(view)
   standingView.current = view
-  /* `standing` is the card the walk stood on at the press. It is null for a press on By Set, where there is no walk
-     yet: the card the new walk lands on first then takes that place. */
-  const showRow = useRef<{ readonly key: string; standing: string | null } | null>(null)
+  /* `asks` picks the card whose row is wanted. `standing` is the card the walk stood on at the press. It is null for a
+     press on By Set, where there is no walk yet: the card the new walk lands on first then takes that place. */
+  const showRow = useRef<{ readonly asks: (copy: SearchCopy) => boolean; standing: string | null } | null>(null)
   const showCard = useCallback(
     (key: string, box: number) => {
       const fromSets = standingView.current === 'sets'
-      showRow.current = { key, standing: fromSets ? null : standingCopy.current }
+      showRow.current = { asks: (copy) => copy.key === key, standing: fromSets ? null : standingCopy.current }
       if (fromSets) {
         /* The last walk's copy is not on screen, so it is no sign of where the new walk stands. */
         setCurrentCopy(null)
@@ -966,10 +967,15 @@ function InventoryWalk({
     },
     [goToCard, onView],
   )
+  /* A By Set tile opens the walk through the address, and its card's row is brought into view as Show Card's is. */
+  const showTile = useCallback((cid: string) => {
+    showRow.current = { asks: (copy) => copy.cid === cid, standing: null }
+    setCurrentCopy(null)
+  }, [])
   useEffect(() => {
     const asked = showRow.current
     if (asked === null || currentCopy === null) return
-    if (currentCopy.key === asked.key) {
+    if (asked.asks(currentCopy)) {
       const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
       if (!(row instanceof HTMLElement)) return
       showRow.current = null
@@ -1303,7 +1309,7 @@ function InventoryWalk({
       className="inventory"
     >
       {view === 'sets' ? (
-        <InventorySets reloadToken={reloads} wanted={wanted} ordersUnread={ordersUnread} />
+        <InventorySets reloadToken={reloads} wanted={wanted} ordersUnread={ordersUnread} onOpenCard={showTile} />
       ) : (
       <BoxBrowse
         wanted={wanted}
@@ -1706,29 +1712,16 @@ function Action({
         {/* ICON, U IN THE TOOLTIP (ICONOGRAPHY): Undo is reversed by pressing it again, so it
             keeps no words in either sector — the row and the phone bar both read it from the
             sentence beside it. */}
-        {primary ? (
-          <IconButton
-            icon="undo"
-            label="Undo"
-            name={`Undo the sale at ${standing.place}`}
-            size="xl"
-            busy={waits ? 'queued' : busy}
-            disabled={busyKey !== null && !busy && !waits}
-            kbd={undoKeyOn ? UNDO_KEY_LABEL : undefined}
-            aria-describedby={waits ? noteId : undefined}
-            onClick={() => onUndo(standing)}
-          />
-        ) : (
-          <UndoSaleButton
-            saleKey={copy.key}
-            name={`Undo sale: ${standing.place}`}
-            busy={waits ? 'queued' : busy}
-            disabled={busyKey !== null && !busy && !waits}
-            kbd={undoKeyOn ? UNDO_KEY_LABEL : undefined}
-            describedBy={waits ? noteId : undefined}
-            onClick={() => onUndo(standing)}
-          />
-        )}
+        <UndoSaleButton
+          bar={primary}
+          saleKey={copy.key}
+          name={primary ? `Undo the sale at ${standing.place}` : `Undo sale: ${standing.place}`}
+          busy={waits ? 'queued' : busy}
+          disabled={busyKey !== null && !busy && !waits}
+          kbd={undoKeyOn ? UNDO_KEY_LABEL : undefined}
+          describedBy={waits ? noteId : undefined}
+          onClick={() => onUndo(standing)}
+        />
         {waits ? <QueuedNote id={noteId}>{sayQueued(queued.ahead)}</QueuedNote> : null}
       </span>
     )
@@ -1746,36 +1739,16 @@ function Action({
     <span className={primary ? 'inventory-copy-actions is-primary' : 'inventory-copy-actions'}>
       {/* MARK SOLD KEEPS ITS WORDS ONLY WHERE IT IS THE ONE PRIMARY IN ITS SECTOR, the phone's
           sticky action bar (ICONOGRAPHY). The row form is the icon vocabulary's own `sold`
-          glyph — a round seal, never confused with Retire's box. */}
-      {primary ? (
-        /* THE STICKY BAR'S PRESS ASKS FOR FOCUS BACK like the row's (`MarkSoldButton`): a sale the server
-           refuses as already made leaves no button here, and `OwnerRows` lands it on this copy's row. */
-        <Button
-          variant="primary"
-          size="lg"
-          icon="check"
-          busy={busy}
-          disabled={busyKey !== null && !busy}
-          onClick={(event) => {
-            askFocusBack(copy.key, 'sell', event.currentTarget)
-            onSell(copy)
-          }}
-        >
-          Mark Sold
-        </Button>
-      ) : (
-        /* THE ROW FORM'S OWN FLOOR RAISED TO `xl`, THE KIT'S LARGEST (the owner's Direction-B
-           build, 2026-09-25: "big icons"; the first round's `md` read as only slightly bigger).
-           `xl` is 40px, the kit's own defined ceiling — no new pixel value invented, and "40 or
-           more on a phone, comfortable on desktop" is met at the floor rather than past it. */
-        <MarkSoldButton
-          busy={busy}
-          disabled={busyKey !== null && !busy}
-          name={copy.place.label === null ? undefined : `Mark Sold: ${sayPlace(copy.place.label)}`}
-          saleKey={copy.key}
-          onClick={() => onSell(copy)}
-        />
-      )}
+          glyph — a round seal, never confused with Retire's box — at `xl`, the kit's largest
+          face, which is the 40px thumb floor. */}
+      <MarkSoldButton
+        bar={primary}
+        busy={busy}
+        disabled={busyKey !== null && !busy}
+        name={copy.place.label === null ? undefined : `Mark Sold: ${sayPlace(copy.place.label)}`}
+        saleKey={copy.key}
+        onClick={() => onSell(copy)}
+      />
       {/* ICON IN BOTH SECTORS (ICONOGRAPHY): Retire is reversible (Undo), so it never spends
           words. `archive` — a lidded box — reads as "put away" rather than "delete". */}
       <IconButton
@@ -1977,18 +1950,18 @@ function RetirePanel({
                  dialog is about to retire is the copy on screen, whatever has slid through
                  its slot since the search answered. */
               src={src ?? undefined}
-              alt={`The card stored at ${copyPlaceName(copy)}`}
+              alt={placeUnread(copy.place) ? 'The card' : `The card stored at ${copyPlaceName(copy)}`}
               onError={() => setBroken(true)}
             />
           )}
           <div className="inventory-retire-where">
             <div className="inventory-confirm-place">
-              {copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} />}
+              {placeUnread(copy.place) ? 'Place unknown' : copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} />}
             </div>
             {copy.place.box_name === null ? null : (
               <span className="inventory-confirm-boxname" data-typed>{copy.place.box_name}</span>
             )}
-            {copy.place.located === false || isDeparted(copy.place) ? null : (
+            {hasNoBar(copy.place) || isDeparted(copy.place) ? null : (
               <PositionBar place={copy.place} persona="owner" sections={sections} sectionDepth />
             )}
           </div>
