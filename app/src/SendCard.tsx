@@ -567,7 +567,7 @@ function OwedTakeOffsLine({
             }`,
             /* The accepted count joins this sentence only while it is shown: a hidden state that grew on a press would grow the bar. */
             nosession: `TCGplayer is not signed in, so ${left === 1 ? '1 copy stays' : `these ${count(left, 'copy', 'copies')} stay`} listed. Sign in, then press Refresh.${
-              mode === 'nosession' && accepted > 0 ? ` TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
+              accepted > 0 ? ` TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
             }`,
             done:
               accepted > 0
