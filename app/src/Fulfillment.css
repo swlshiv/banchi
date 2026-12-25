@@ -1191,7 +1191,7 @@
 }
 /* A little taller while a sale stays said under the receipt: one press on the X closes those words too, so they are in
    sight without a scroll as far as the screen allows. */
-.ff-sheet:has(.ff-receipt-also) { --ff-sheet-max: min(60vh, 560px); --ff-sheet-max: min(60dvh, 560px); }
+/* no cap */
 @media (max-width: 767px) {
   .ff-sheet {
     bottom: 0;
