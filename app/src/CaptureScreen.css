@@ -94,7 +94,7 @@
 /* The separator between drawers is drawn here, never typed into the row (D218). It ends a drawer, so a
    wrapped line never starts with it. */
 .capture-odo-drawer ~ .capture-odo-drawer { margin-left: var(--bn-1-5); }
-.capture-odo-drawer:not(:last-child)::after { content: '·'; color: var(--bn-ink-4); }
+.capture-odo-drawer:not(:last-child)::after { content: '·'; color: var(--bn-ink-4); margin-left: var(--bn-1-5); }
 /* The drawer the Box field is on. The whole point of the split is that the operator can see
    the drawer they are NOT on, so the one they are on is the thing to mark. */
 .capture-odo-drawer.is-here { color: var(--bn-ink-2); }
@@ -713,7 +713,7 @@
   min-height: 40px;
   padding: var(--bn-3) var(--bn-4) 0;
 }
-.capture-lamps { display: flex; align-items: center; gap: var(--bn-1-5); flex-wrap: wrap; }
+.capture-lamps { display: flex; align-items: center; gap: var(--bn-1-5); flex-wrap: wrap; } .capture-stage { --bn-pill-ink-accent: var(--vf-accent); --bn-pill-ink-ok: var(--vf-ok); --bn-pill-ink-warn: var(--vf-warn); --bn-pill-ink-danger: var(--vf-danger); --bn-pill-ink-live: var(--vf-live); }
 .capture-lamp {
   height: 26px;
   padding: 0 var(--bn-3) 0 var(--bn-2);
@@ -986,7 +986,7 @@
   font-size: var(--bn-fs-sm);
   color: var(--vf-ink-2);
 }
-.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); min-width: 96px; flex: 0 1 auto; overflow: hidden; }
+.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); min-width: max-content; flex: 0 1 auto; overflow: hidden; }
 .capture-foot-box > .capture-foot-next { flex: none; }
 .capture-foot-box > .bn-icon { color: var(--vf-ink-3); flex: none; }
 .capture-foot-box-name { font-weight: 600; color: var(--vf-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
