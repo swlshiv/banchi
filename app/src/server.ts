@@ -2446,9 +2446,11 @@ export async function applyBoxClaims(
  * It refuses `renumber_blocked` when any higher card in the box is sold, retired or moved:
  * shifting across a permanent gap would close a gap that means something. A listed copy above
  * does not block, because no file holds its position (D10 ruling 1).
+ *
+ * `removing` is for a screen that calls this act removing, not deleting: the refusals then say so.
  */
-export async function removeCardInPlace(at: CardAim): Promise<RemoveResult> {
-  return (await cardWrite('inventory', at, '/remove', {})) as RemoveResult
+export async function removeCardInPlace(at: CardAim, { removing }: { removing?: boolean } = {}): Promise<RemoveResult> {
+  return (await cardWrite('inventory', at, '/remove', { removing })) as RemoveResult
 }
 
 /**
