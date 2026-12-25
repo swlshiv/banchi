@@ -197,6 +197,51 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
   })
 })
 
+test.describe('two deleted boxes that had the same number', () => {
+  /** One record of a deleted box. The server writes each `buried` line with its own stamp, so the
+   *  records of one delete are milliseconds apart. */
+  const buried = (name: string, boxName: string, bid: number | null, index: number, at: string) => ({
+    ...departed({ how: 'sold', name, box: 12, index, boxName, buried: true }),
+    bid,
+    buried_at: at,
+  })
+
+  for (const [what, trades, bulk] of [
+    ['each with its own id', 7, 9],
+    ['buried before a box had an id on record', null, null],
+  ] as const) {
+    test(`a press opens one record and its own box, ${what}`, async ({ page }) => {
+      await openInventory(page, [
+        buried('Volcanion', 'Trades', trades, 1, '2026-09-26T00:00:00.001+00:00'),
+        buried('Eiscue', 'Bulk', bulk, 1, '2026-09-20T00:00:00.001+00:00'),
+      ])
+      await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+      const list = page.getByRole('list', { name: 'Records from deleted boxes' })
+      const marked = list.locator('.browse-row[aria-current="true"]')
+
+      for (const [name, boxName] of [['Eiscue', 'Bulk'], ['Volcanion', 'Trades']] as const) {
+        await list.getByRole('button', { name: new RegExp(name) }).click()
+        await expect(marked).toHaveCount(1)
+        await expect(marked).toContainText(name)
+        await expect(page.getByRole('heading', { name })).toBeVisible()
+        await expect(page.locator('.browse-fact', { hasText: 'Where it sat' })).toContainText(boxName)
+      }
+    })
+
+    test(`two boxes that shared a name stay two groups, one for each delete, ${what}`, async ({ page }) => {
+      await openInventory(page, [
+        buried('Volcanion', 'Box 12', trades, 1, '2026-09-26T00:00:00.001+00:00'),
+        buried('Thievul', 'Box 12', trades, 2, '2026-09-26T00:00:00.002+00:00'),
+        buried('Eiscue', 'Box 12', bulk, 1, '2026-09-20T00:00:00.001+00:00'),
+      ])
+      await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+      const list = page.getByRole('list', { name: 'Records from deleted boxes' })
+      await expect(list.locator('.browse-row')).toHaveCount(3)
+      await expect(list.locator('.browse-secttitle')).toHaveCount(2)
+    })
+  }
+})
+
 test.describe('the Graveyard tab is gone', () => {
   test('the nav has no such row, and the old address is the not-found page', async ({ page }) => {
     await openInventory(page)

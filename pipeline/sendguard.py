@@ -262,6 +262,7 @@ def live_prices(rows: Iterable[Mapping[str, str]]) -> Dict[str, Optional[str]]:
 LEFT_ALREADY = "already"        # TCGplayer already shows this price
 LEFT_NOT_LIVE = "not_live"      # TCGplayer holds no copy now, so there is no price to change
 LEFT_ADDS_COPIES = "adds_copies"  # this press adds a copy, and that row carries the price
+LEFT_HELD = "held"              # the card is held and comes off in this file, so it takes no price row
 #: `emit` leaves a moved live price out (the same word the mark-down door refuses with).
 LEFT_LIVE_MOVED = "live_moved"    # TCGplayer's price is not the one the screen showed
 #: Why a price the screen named REFUSES the whole press.

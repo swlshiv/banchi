@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/worktree-guard.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" worktree-guard.sh"
           }
         ]
       },
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/decision-context.py --reset"
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" decision-context.py --reset"
           }
         ]
       }
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/guard-opsec.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" guard-opsec.sh"
           }
         ]
       },
@@ -60,7 +60,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/decision-context.py"
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" decision-context.py"
           }
         ]
       },
@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "BANCHI_SILENT_WRITE_ONLY=file,bash-c scripts/silent-write-guard.py --hook"
+            "command": "BANCHI_SILENT_WRITE_ONLY=file,bash-c \"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" silent-write-guard.py --hook"
           }
         ]
       },
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/guard-shell.py --hook"
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" guard-shell.py --hook"
           }
         ]
       },
@@ -87,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/guard-shell.py --hook"
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" guard-shell.py --hook"
           }
         ]
       }
@@ -98,7 +98,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/typecheck-hook.py"
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" typecheck-hook.py"
           }
         ]
       }
@@ -108,7 +108,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/session-teardown.sh",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" session-teardown.sh",
             "timeout": 60
           }
         ]
@@ -130,7 +130,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "scripts/session-teardown.sh",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh\" session-teardown.sh",
             "timeout": 60
           }
         ]
