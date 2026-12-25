@@ -5377,16 +5377,17 @@ test('a corpus that moved under the screen refuses the write rather than reverti
 }) => {
   const wire = await open(page)
   /* The file moved between this screen's read and its write — another tab saved, or a command
-     did. The route compares and refuses; nothing is written. */
+     did. The route compares and refuses; nothing is written. A later leg answers a 503, which may have written. */
+  let refused = { status: 409, code: 'corpus_moved' }
   await page.route(/\/pricing$/, async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback()
     wire.push({ method: 'PUT', path: '/pricing', body: route.request().postDataJSON() })
     await route.fulfill({
-      status: 409,
+      status: refused.status,
       contentType: 'application/json',
       body: JSON.stringify({
         error: {
-          code: 'corpus_moved',
+          code: refused.code,
           message: 'The pricing file changed since this screen read it — another tab, or an edit on disk.',
         },
       }),
@@ -5396,14 +5397,36 @@ test('a corpus that moved under the screen refuses the write rather than reverti
   await field(page).fill('19.99')
   await field(page).press('Enter')
 
+  /* THE SCREEN'S OWN SENTENCE, on the status line and in the toast. The server's stays behind "What the server said". */
   const notice = page.locator('.bn-status-slot')
-  await expect(notice).toContainText('changed since this screen read it')
+  const toasted = page.locator('.bn-toast-refusal')
+  const says = 'The file with your typed prices changed since this screen read it. Press Reload, losing what is unsaved here.'
+  for (const [where, said] of [['the status line', notice], ['the toast', toasted]] as const) {
+    await expect.soft(said, `${where} draws the screen sentence`).toContainText(says, { useInnerText: true })
+    await expect.soft(said, `${where} does not draw the server sentence open`).not.toContainText('another tab', { useInnerText: true })
+  }
 
   /* AND A CONFLICT IS THE ONE REFUSAL ON THIS SCREEN WITH SOMEWHERE TO GO. The button says what
      it costs rather than presenting a re-read as free: whatever is typed and unsaved goes. */
-  await expect(
-    notice.getByRole('button', { name: /Read the file again, losing what is unsaved/ }),
-  ).toBeVisible()
+  const again = notice.getByRole('button', { name: /Read the file again, losing what is unsaved/ })
+  await expect(again).toBeVisible()
+
+  /* A SEND OVER THE FAILED SAVE SPEAKS OF AN UNSAVED PRICE, so the read that drops the price drops that line too. */
+  const card = page.locator('.send-card .send-failure')
+  await sendPress(page).click()
+  await expect(card, 'precondition: the card says the price is not saved').toContainText('Your prices could not be saved')
+  await again.click()
+  await expect(card, 'the read dropped the unsaved price, so the card no longer speaks of it').toHaveCount(0)
+
+  /* THE SAME FOR A SAVE THAT GOT NO CLEAR ANSWER, read again from the toolbar. */
+  refused = { status: 503, code: 'store_unavailable' }
+  await field(page).fill('18.88')
+  await field(page).press('Enter')
+  await expect.poll(() => wire.filter((r) => r.method === 'PUT').length, { message: 'the second save reached the server' }).toBe(2)
+  await sendPress(page).click()
+  await expect(card, 'precondition: the card says the send did not go').toBeVisible()
+  await page.getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect(card, 'the read answered the unconfirmed save, so its line is gone').toHaveCount(0)
 })
 
 test('the run door draws the estimate, and says what it was read at', async ({ page }) => {
@@ -13033,11 +13056,13 @@ test('after a reload, a row whose tick was dropped draws the untick another devi
 
 /* A SEND REFUSED AS MOVED HAS A WAY OUT, as a refused save has: read the prices again. */
 test('a send refused because the prices moved offers to read them again', async ({ page }) => {
-  await open(page, { send: () => ({ status: 409, code: 'corpus_moved' }) })
+  let code = 'corpus_moved'
+  await open(page, { send: () => ({ status: 409, code }) })
   const title = page.locator('.send-card .send-failure')
-  const says = 'The prices changed after this screen read them, so nothing was sent.'
+  const says = 'The file with your typed prices changed since this screen read it, so nothing was sent.'
   await sendPress(page).click()
-  await expect(title, 'a refused send has the one title of this refusal').toContainText(says)
+  await expect.soft(title, 'a refused send has the one title of this refusal').toContainText(says)
+  await expect.soft(title, 'the card says before the press that an unsaved price is dropped').toContainText('Reading the prices again drops any price that is not saved.')
   const again = page.locator('.send-card').getByRole('button', { name: /read .*again|reload/i })
   await expect(again, 'the send card offers to read the prices again').toBeVisible()
   const sent = recordSent(page)
@@ -13046,7 +13071,20 @@ test('a send refused because the prices moved offers to read them again', async 
   await expect(title, 'reading again drops the refusal').toHaveCount(0)
   await page.getByRole('button', { name: 'Download' }).click()
   await page.getByRole('button', { name: 'Write the file' }).click()
-  await expect(title, 'a refused download says nothing was written').toContainText('The prices changed after this screen read them, so nothing was written.')
+  await expect.soft(title, 'a refused download says nothing was written').toContainText('The file with your typed prices changed since this screen read it, so nothing was written.')
+
+  /* THE TOOLBAR'S RELOAD IS THE SAME READ, so it answers each refusal that asks for one. */
+  const reload = page.getByRole('button', { name: 'Reload', exact: true })
+  await expect(title, 'precondition: the refused download is on the card').toBeVisible()
+  await reload.click()
+  await expect.soft(title, 'Reload drops the corpus_moved refusal').toHaveCount(0)
+  for (const asks of ['suggestion_changed', 'run_name_invalid', 'no_such_run']) {
+    code = asks
+    await sendPress(page).click()
+    await expect(title, `precondition: the ${asks} refusal is on the card`).toBeVisible()
+    await reload.click()
+    await expect.soft(title, `Reload drops the ${asks} refusal`).toHaveCount(0)
+  }
 })
 
 /* WHILE THE LIST IS READ AGAIN the rows on screen are not yet the ones a press would name. */
