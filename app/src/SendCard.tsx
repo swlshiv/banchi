@@ -1976,7 +1976,7 @@ export function SendCard({
   /* WHAT THE TAKE BACK LEFT IS READ FROM THE NEWEST STATUS, never kept from the press's answer: a
      later read may offer those cards on a receipt, or find them. The answer stands until then. */
   const readSince = tookBack === null || live.status === tookBack.before ? [] : (live.status?.sends ?? [])
-  const short = tookBack === null ? [] : stillShort(readSince.find((send) => send.stamp === tookBack.answer.stamp) ?? tookBack.answer, readSince)
+  const short = tookBack === null ? [] : stillShort(tookBack.answer, [])
 
   return (
     <div className="send-card">

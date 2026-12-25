@@ -105,7 +105,7 @@
 /* ON A RECEIPT'S TINT the muted ink falls under 4.5:1 in dark, so both take the notice's own color.
    The owed line's rows are in a list that floats on the surface, where the muted ink reads. */
 .send-standing:not(.send-owed) :is(.send-figure, .send-more) {
-  color: inherit;
+  color: var(--bn-ink-3);
 }
 
 /* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. */
