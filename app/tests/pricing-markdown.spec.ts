@@ -395,8 +395,11 @@ test('no typed middle dot or bullet reaches the pricing lens (D218)', async ({ p
 })
 
 test('a live count is drawn and it is TCGplayer’s own, never a copy count', async ({ page }) => {
-  await open(page, { skus: [live({ live: 4 })] })
+  /* The read was taken three days ago. */
+  await open(page, { skus: [live({ live: 4 })], at: new Date(Date.now() - 3 * 86_400_000 - 60_000).toISOString() })
   await expect(page.locator('.pricing-row .pricing-live')).toContainText('4')
+  /* THE HOVER DATES THE READ: its age, never a year thousands of years ahead. */
+  await expect(page.locator('.pricing-row .pricing-live')).toHaveAttribute('title', /3 days ago/)
 })
 
 test('staleness is a filter and All is the default, which is the whole of the lens', async ({
@@ -1523,7 +1526,7 @@ test('the cut-off is the run\'s own control, and on a lens it is spent by a pres
 
   /* THE PRESS LIVES IN THE LIVE TAB'S ONE SHEET (D277, Q5 and Q6). No run's own cut-off is
      offered here: a lens is not a lot, so there is no run to give one (D101). */
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'What to mark down' })
   await expect(sheet.getByRole('button', { name: 'Give this run its own floor' })).toHaveCount(0)
 
@@ -1582,7 +1585,7 @@ test('a preset writes answers on a lens, and never the standing rule', async ({ 
     counts: { considered: 2, offered: 2, deferred: 0, refused: 0 },
   })
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Market −5%' }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Close' }).click()
 
@@ -1619,7 +1622,7 @@ test('a preset leaves a row it cannot price, and says how many', async ({ page }
     counts: { considered: 2, offered: 2, deferred: 0, refused: 0 },
   })
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'TCG Low −1%' }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('textbox', { name: 'Price for Dunsparce' })).toHaveValue('1.90')

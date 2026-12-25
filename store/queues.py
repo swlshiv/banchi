@@ -494,6 +494,7 @@ def apply_run(
     main_entries: List[QueueEntry],
     parked_entries: List[QueueEntry],
     freed: set,
+    standing: frozenset = frozenset(),
 ) -> Tuple[int, int, List[str]]:
     """One run's verdict on the standing queues, applied as a unit.
 
@@ -510,7 +511,9 @@ def apply_run(
 
     `Queue.release` still protects entries a human cleared: an answer outlives the
     question, including across a re-route. A position closed in either queue is not asked again
-    in the other, and an open entry it already had there is released.
+    in the other, and an open entry it already had there is released. `standing` names review
+    entries the join did not raise and so cannot answer; one stays unless this join queues its
+    position itself.
 
     Returns (added_main, added_parked, released_positions).
     """
@@ -520,6 +523,8 @@ def apply_run(
     freed = set(freed) | closed
     main_now = {queued.position for queued in main_entries} - closed
     parked_now = {queued.position for queued in parked_entries} - closed
-    released = review.release(set(review.entries) - freed - parked_now)
+    released = review.release(
+        (set(review.entries) - freed - parked_now) | (set(standing) - parked_now - closed)
+    )
     released += parked.release(set(parked.entries) - freed - main_now)
     return added_main, added_parked, released

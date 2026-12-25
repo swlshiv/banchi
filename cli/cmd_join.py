@@ -268,6 +268,20 @@ def _bind_matched(writable, resolved) -> list:
     return disputed
 
 
+def standing_audit(held) -> frozenset:
+    """The `match audit` warnings no join and no queue refresh may release: only a person's answer
+    does, or the card being filed as the product the free reader picked (it was corrected another
+    way). A re-shoot drops one itself, with the photograph it was about (`do_reshoot`). `held` is a
+    store snapshot or the open writable session."""
+    from cli import cmd_match  # lazy: cmd_match imports this module
+
+    cards, rows = held.inventory.cards, held.skus.entries
+    return frozenset(
+        key for key, entry in held.review.entries.items()
+        if entry.reason == routing.FREE_READER_DISAGREES and key in cards and cmd_match._disagrees(cards[key], entry.read, rows)
+    )
+
+
 def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dict[Path, dict]):
     """THE ONE HOME of what a join writes into the store: the SKU table fold, the queues, each
     matched card's SKU, and the live counters. `run` below and the background reader's adoption (`cli/cmd_match.py`) both call
@@ -290,6 +304,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     added_main, added_parked, released = queues.apply_run(
         writable.review, writable.parked, main + disputed, parked,
         freed - {entry.position for entry in disputed},
+        standing_audit(writable),
     )
 
     # `live` is refreshed here and costs nothing new: the export's `Total Quantity` is

@@ -29,7 +29,7 @@ from pipeline import decisions, join
 from store import files
 from store.session import Store
 
-from cli import requeue, runs
+from cli import cmd_join, requeue, runs
 
 #: The line a `--write` with nothing to change prints. `POST /queues/refresh` reads it to answer that it wrote nothing.
 NOTHING_TO_WRITE = "nothing to write — every open entry already reads the way this pass resolves it."
@@ -147,10 +147,12 @@ def refresh(args, say) -> int:
         threshold=threshold,
         rule=rule,
         basis=basis,
+        cache=snapshot.cache,
+        standing=cmd_join.standing_audit(snapshot),
     )
 
     say("")
-    say(f"catalogues       {len(catalogs)} game(s), {chose}")
+    say(f"catalogues      {len(catalogs)} game(s), {chose}")
     for game in sorted(catalogs):
         rows = len(catalogs[game].export.rows)
         say(f"                   {game:<14} {rows} row(s)  {source[game].name}")
@@ -184,10 +186,10 @@ def refresh(args, say) -> int:
     say("")
     say(f"resolves now     {len(plan.resolved)} entry(ies) leave the queue")
     if plan.resolved:
-        say(
-            "                   the ladder settles these against a current catalogue, so "
-            "the card lists rather than waiting for a person."
-        )
+        say("                   the ladder settles these against a current catalog,")
+        say("                   so each leaves Review with its product.")
+        say("                   To price one, open Runs, open its run, open its")
+        say("                   Match step and press Fetch from TCGplayer.")
         for change in plan.resolved[:12]:
             say(f"    {change.describe}")
         if len(plan.resolved) > 12:

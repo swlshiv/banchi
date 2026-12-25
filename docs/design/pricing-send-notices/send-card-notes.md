@@ -20,7 +20,7 @@ prints the measured push on "Prices as of" for each state.
    166px. Loss: the tone covers both kinds, so the list's headings name the kind.
 2. **The sentence counts. The list names.** Two or more cards: "2 cards went at a new price and
    1 was left out. Their prices changed since you loaded this list." The fold, "Show 3 Cards", is
-   `MovesList`'s fold (`.send-moves`, `.send-toggle`). Open, the list floats over the worklist in
+   `PricesList`'s fold (`.send-moves`, `.send-toggle`). Open, the list floats over the worklist in
    its own scroll box, so the bar keeps its height (D313, nothing moves unless moved).
    Thirty-five rows scroll inside it.
 3. **One card: no fold.** The sentence names the card and both prices. Moved: "Gardevoir ex went
@@ -44,7 +44,7 @@ prints the measured push on "Prices as of" for each state.
    the heading names where to look and not a tick state. A gone row has no suggestion to tick,
    and the heading still holds: the row is in the list.
 9. **The fold's press is 40px at every pointer.** The brief asks for 40px targets. Today's
-   `MovesList` press is 34px at a fine pointer. The line takes back that 6px from its own padding
+   `PricesList` press is 34px at a fine pointer. The line takes back that 6px from its own padding
    (`--bn-1-5`), so it stands as high as the receipt above it. Loss: two local rules on
    `.send-suggestions`.
 10. **At 820 the press stays beside the sentence.** The kit puts a compact notice's press on a
