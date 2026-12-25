@@ -30,7 +30,7 @@
    gap for a bar that is not there. The phone block below sets the tab bar's real height. */
 :root { --bn-tabbar-h: 0px; }
 /* How far above the view's foot the lost-server banner starts. The page keeps that much room at its end while the
-   banner shows. */
+   banner shows, and after it goes for as long as the window stands in that room. */
 :root { --bn-banner-reach: 144px; }
 @media (min-width: 640px) {
   :root { --bn-topbar-h: 0px; }
@@ -654,7 +654,8 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
    The card sits bottom left: the header buttons are top right and the toasts bottom right. The room at the
    view's end lets the last lines of a long page scroll out from under it. */
 .bn-banner-slot { position: sticky; top: calc(100dvh - var(--bn-banner-reach)); z-index: 25; height: 0; }
-.bn-banner-slot ~ .bn-view { padding-bottom: var(--bn-banner-reach); }
+/* `app/src/App.tsx` `useBannerRoom` sets the room: a rule keyed on the banner itself would drop it under a scrolled window. */
+.bn-view { padding-bottom: var(--bn-banner-room, 0px); }
 .bn-banner {
   position: absolute;
   inset: 0 auto auto var(--bn-4);
