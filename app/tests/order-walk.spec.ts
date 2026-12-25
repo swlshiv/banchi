@@ -304,6 +304,8 @@ async function open(
     onPull?: (body: unknown) => void
     /** `PullResult.refreshed` for the cards a press asked the server to refresh (`body.refresh`). Absent: the answer has none. */
     refreshed?: (refresh: readonly PullRefresh[], undone: boolean) => Place[]
+    /** `PullResult.sales`: one entry per target, the card as the write left it. */
+    sales?: readonly object[]
     /** A refusal the server gives this pull or undo, as `{ error: { code, message } }` at `status`. Null: the write goes through. */
     refuse?: (body: { undo?: boolean; targets?: PullTarget[] }) => { status: number; code: string; message: string } | null
     /** Holds the two re-reads a write ends with (`GET /orders`, `GET /inventory/copies`) until the promise it returns resolves. */
@@ -344,6 +346,7 @@ async function open(
     const answer = {
       ...places,
       refreshed: options.refreshed?.(body.refresh ?? [], body.undo === true),
+      ...(options.sales === undefined ? {} : { sales: options.sales }),
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
   })
@@ -1579,8 +1582,8 @@ function renumbered(refresh: readonly PullRefresh[], undone: boolean): Place[] {
 
 const pullsOf = (wire: Wire[]) => wire.filter((one) => one.path.endsWith('/orders/pull'))
 
-test('the walk row’s own Undo puts the next copy back at its own place (control)', async ({ page }) => {
-  const wire = await open(page, { plan: renumberPlan(), refreshed: renumbered })
+test('the walk row’s own Undo puts the next copy back at its own place and names the sale', async ({ page }) => {
+  const wire = await open(page, { plan: renumberPlan(), refreshed: renumbered, sales: [{ card: { state_at: '2026-09-20T10:00:01.000+00:00' } }] })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
@@ -1589,6 +1592,7 @@ test('the walk row’s own Undo puts the next copy back at its own place (contro
 
   await rows.nth(0).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
+  expect(pullsOf(wire)[1]?.body, 'the row’s Undo names the sale it takes back').toMatchObject({ targets: [{ ...COPY_A, state_at: '2026-09-20T10:00:01.000+00:00' }] })
   await expect(rows.nth(1), 'the row’s own Undo sends the refresh list, so the next copy reads its restored place').toContainText('Card 15')
 })
 

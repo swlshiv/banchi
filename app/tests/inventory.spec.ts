@@ -2451,13 +2451,20 @@ test('the card panel holds one height for the whole walk', async ({ page }) => {
     .toHaveLength(1)
 })
 
+const SOLD_AT = '2026-09-20T10:00:01.000+00:00'
+
 test('the row that sold the copy becomes the way to take it back', async ({ page }) => {
   const { store, sell, unsell } = sellableStore()
   /* BOTH DIRECTIONS MOVE INSIDE THE SALE (see `movesOnSale`), and the REVERSAL is the half that
      measurably needed it: the undo's own re-read, answered by a stub still holding the card
      sold, leaves the row offering `Undo` forever and `Mark sold` never comes back. */
+  /* The sale's answer carries the card as it was written, with the time of this sale (`state_at`). */
+  const answered: SaleStub = (box, index, undo) => {
+    const plain = SALE(box, index, undo)
+    return { ...plain, body: { ...(plain.body as object), card: { ...store.cards['2/1'], state: undo ? 'identified' : 'sold', state_at: SOLD_AT } } }
+  }
   const wire = await open(page, BOXES, store, () => PRICING,
-    movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
+    movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1')), answered))
 
   const row = copyRow(page, CARD_1)
   await row.getByRole('button', { name: /^Mark Sold/ }).click()
@@ -2482,7 +2489,7 @@ test('the row that sold the copy becomes the way to take it back', async ({ page
 
   await rowUndo.click()
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
+  expect(sales.map((call) => call.body), 'the Undo names the sale it takes back').toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true, state_at: SOLD_AT }])
 
   // And the copy is sellable again, which is what a reversal means on this screen.
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
@@ -5763,7 +5770,8 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   /* `BoxBrowse.tsx:CardOps`'s resurrect toast used to say `B2 #4 is back in its box` off
    * `storeKeyText` — the server's own machine spelling of the store key, a raw box number,
    * on the owner's screen. The box's own name, off `place.box_name`, is what the fix reads. */
-  const wire = await open(page)
+  const cards: Cards = { ...CARDS, '2/4': { ...CARDS['2/4']!, state_at: SOLD_AT } }
+  const wire = await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
   await page.getByRole('button', { name: 'Actions' }).click()
@@ -5776,7 +5784,7 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   await expect(toast).not.toContainText('B2 #4')
 
   const sent = wire.find((entry) => entry.path === '/inventory/2/4/sold')
-  expect(sent?.body).toEqual({ cid: NO_CID, undo: true })
+  expect(sent?.body, 'the Undo names the sale the screen shows').toEqual({ cid: NO_CID, undo: true, state_at: SOLD_AT })
 })
 
 test('the card Actions menu takes focus, moves by arrow keys, and Escape returns it', async ({ page }) => {

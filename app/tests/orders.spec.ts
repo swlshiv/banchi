@@ -1571,7 +1571,7 @@ test('U undoes the newest pull, on the Pull stage', async ({ page }) => {
       recorded: 1,
       outstanding: 0,
       places: [place()],
-      sales: [{ card: { place: place({ label: 'Box 3 · departed', slot: null, section: null, card: null }) } }],
+      sales: [{ card: { state_at: '2026-09-20T10:00:01.000+00:00', place: place({ label: 'Box 3 · departed', slot: null, section: null, card: null }) } }],
     },
     walkPlan: walkPlanOf([walkPlanStop()]),
   })
@@ -1591,7 +1591,7 @@ test('U undoes the newest pull, on the Pull stage', async ({ page }) => {
     .poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length)
     .toBe(2)
   const pulls = wire.filter((one) => one.path.endsWith('/orders/pull'))
-  expect(pulls[1]?.body).toEqual({ undo: true, targets: [{ box: 3, index: 21, cid: 'cap-a' }] })
+  expect(pulls[1]?.body, 'the Undo names the sale it takes back').toEqual({ undo: true, targets: [{ box: 3, index: 21, cid: 'cap-a', state_at: '2026-09-20T10:00:01.000+00:00' }] })
   await expect(page.locator('.bn-toast', { hasText: 'Pull undone' })).toBeVisible()
 })
 
@@ -5346,6 +5346,29 @@ test('standing down an order with nothing open says so plainly, with no write an
   await expect(toastEl.locator('button.bn-toast-action')).toHaveCount(0)
   expect(wire.filter((one) => one.path === '/orders/close')).toEqual([])
 })
+
+/* ANOTHER SCREEN PULLED A LINE THIS ONE STILL SHOWS AS OWED. The server skips it and names it under `pulled`. */
+for (const moved of [0, 1]) {
+  test(`a stand-down that skips a pulled line says it was pulled${moved === 0 ? ', and claims no stand-down' : ' beside the lines it stood down'}`, async ({ page }) => {
+    await open(page, { orders: twoOrderBuyer() })
+    await page.route(/\/orders\/close$/, (route) => {
+      const pulled = [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }]
+      const closed = moved === 0 ? [] : [{ source: 'TCGplayer', number: SECOND_ORDER, sku: '9197754' }]
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ undone: false, scope: 'lines', orders: 1, moved, lines: moved, closed, pulled, not_reopened: [], reason: 'shipped_elsewhere', still_open: 1 }) })
+    })
+    await openManage(page, 'overview')
+    const sheet = page.locator('.orders-manage-sheet')
+    await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
+    await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+
+    await expect(page.locator('.bn-toast', { hasText: /pulled/i }), 'the press says the line was pulled').toBeVisible()
+    await expect(page.locator('.bn-toast', { hasText: /already closed/i }), 'a pulled line is never called closed').toHaveCount(0)
+    if (moved === 0) {
+      await expect(page.locator('.bn-toast', { hasText: 'Stood down 1' }), 'nothing was stood down').toHaveCount(0)
+      await expect(page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' }), 'no Undo for a press that moved nothing').toHaveCount(0)
+    }
+  })
+}
 
 test('a stood-down order says "Stood down" in plain words, with the reason', async ({ page }) => {
   const done = order({ open: false, status: 'Cancelled', terminal: true })
