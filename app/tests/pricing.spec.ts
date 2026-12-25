@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto, offerNewerBuild, offerReload, pageBuiltFrom, pageLoads, unloadPrevented } from './shell'
+import { covered, sealEveryTest, expectSizedPhoto, offerNewerBuild,offerReload, pageBuiltFrom, pageLoads, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -13180,6 +13180,20 @@ for (const width of [1440, 820]) {
     await expect(offerReload(page), 'the offer did not close').toHaveCount(0)
     await expect(panel, 'the press on the X closed the hold panel').toBeVisible()
     await expect(panel.getByLabel('Note'), 'the press on the X dropped the typed note').toHaveValue('waiting on rotation')
+  })
+
+  test(`at ${width}, the standing offer covers neither Cancel nor Keep it off in the hold panel`, async ({ page }) => {
+    const panel = await openHoldPanel(page, width)
+    await offerNewerBuild(page)
+    await settleMotion(page)
+    /* The window ends just under the panel's foot, which is where the toast stack stands by itself. */
+    const actions = panel.locator('.pricing-holdpanel-actions')
+    const foot = (await actions.boundingBox())!
+    await setViewport(page, { width, height: Math.ceil(foot.y + foot.height) + 40 })
+    await settleMotion(page)
+    const presses = ['Cancel', 'Keep it off'].map((name) => [name, actions.getByRole('button', { name, exact: true })] as const)
+    for (const [, press] of presses) await expect(press, 'the hold panel left the window').toBeInViewport()
+    expect(await covered(page, presses), 'the standing offer covers these presses of the hold panel').toEqual([])
   })
 }
 

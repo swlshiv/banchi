@@ -1726,7 +1726,7 @@ img.bn-crop[data-cropped='true'] {
   /* The oldest toast sits on the anchor edge and a new one stacks above it, so a toast arriving
      in this column moves none of the ones already standing. Over a dialog an arrival may move the
      stack to another place (kit/toast.tsx `standClear`). */
-  flex-direction: column-reverse;
+  flex-direction: column;
   gap: var(--bn-2);
   width: min(380px, calc(100vw - 32px));
   pointer-events: none;
