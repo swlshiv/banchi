@@ -85,6 +85,10 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 .home-standing-behind { margin: 0; padding-left: var(--bn-5); font-size: var(--bn-fs-md); line-height: var(--standing-lh); color: var(--bn-ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-standing-behind-lab { color: var(--bn-ink-3); margin-right: var(--bn-4); }
+/* The press for the line behind takes the line's own height, so the block does not grow (D313). */
+.home-standing-unread { display: flex; align-items: center; gap: var(--bn-3); }
+.home-standing-unread .home-standing-behind { min-width: 0; }
+.home-standing-unread .home-standing-retry { margin-block: calc((var(--standing-lh) * var(--bn-fs-md) - var(--bn-control-h-sm)) / 2); }
 .home-standing-problem { margin: 0; padding-left: var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-warn);
   display: flex; align-items: center; gap: var(--bn-2); }
 

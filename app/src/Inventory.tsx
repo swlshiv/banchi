@@ -58,6 +58,7 @@ import { PositionLabel } from './PositionLabel'
 import { sayPlace } from './position'
 import { figureWrittenAt, RETIRE_REASONS, reasonWord } from './cardState'
 import { useSearch } from './useSearch'
+import { useReadAgainWhenServerBack } from './useRead'
 import { holdUnload } from './useLeaveWarning'
 import { useChangedElsewhere } from './changedElsewhere'
 import {
@@ -631,6 +632,11 @@ function InventoryWalk({
     setOrdersBusy(true)
     setOrdersAsked((n) => n + 1)
   }, [])
+  /* A failed read of the orders runs again by itself when the server is back. `NOBODY` with no failure is the read
+     not yet answered. */
+  useReadAgainWhenServerBack([
+    { failure: ordersFailure, out: ordersBusy || (wanted === NOBODY && ordersFailure === null), retry: askOrders },
+  ])
   const ordersUnread = useMemo(
     () => (ordersFailure === null ? null : { failure: ordersFailure, busy: ordersBusy, onRetry: askOrders }),
     [ordersFailure, ordersBusy, askOrders],
