@@ -1501,8 +1501,28 @@ test('removing a middle row deletes that card alone, and the later ones survive 
 /* A SITTING OVER TWO SECTIONS. The routes below answer as the store does: a card number is counted inside its
  * own section, so a remove moves down only the cards behind the removed one in that section. Registered after
  * `open`, so they win over its one-section answers. `down` fails `GET /capture/sitting`. */
-async function twoSections(page: Page): Promise<{ down: boolean; removes: string[]; divideElsewhere: (behind: number) => void }> {
-  const wire = { down: false, removes: [] as string[], divideElsewhere: (_behind: number) => {} }
+async function twoSections(page: Page): Promise<{
+  down: boolean
+  /** The next S writes its divider and its answer is lost. */
+  loseNextS: boolean
+  removes: string[]
+  divideElsewhere: (behind: number) => void
+  /** Keeps the next sitting read back, with the answer it had when it was asked. */
+  holdNextRead: () => { asked: () => boolean; release: () => void }
+}> {
+  let held: { gate: Promise<void>; asked: boolean } | null = null
+  const wire = {
+    down: false,
+    loseNextS: false,
+    removes: [] as string[],
+    divideElsewhere: (_behind: number) => {},
+    holdNextRead: () => {
+      let release: () => void = () => undefined
+      const next = { gate: new Promise<void>((resolve) => (release = resolve)), asked: false }
+      held = next
+      return { asked: () => next.asked, release: () => release() }
+    },
+  }
   const sections = ['1']
   let cards: { index: number; section: string; captureId: string | null }[] = []
   // Another screen puts a divider behind the card at this index, so the cards after it in that section count from 1.
@@ -1546,6 +1566,10 @@ async function twoSections(page: Page): Promise<{ down: boolean; removes: string
     }
     const { after } = route.request().postDataJSON() as { after?: string }
     sections.splice(after === undefined ? sections.length : sections.indexOf(after) + 1, 0, `d${sections.length}`)
+    if (wire.loseNextS) {
+      wire.loseNextS = false
+      return route.abort('connectionreset')
+    }
     return answer(route, boxRow())
   })
   await page.route(/\/capture$/, (route) => {
@@ -1554,18 +1578,24 @@ async function twoSections(page: Page): Promise<{ down: boolean; removes: string
     cards.push(card)
     return answer(route, { ...summary(card), section_div: card.section }, 201)
   })
-  await page.route(/\/capture\/sitting$/, (route) =>
-    wire.down
-      ? answer(route, { error: { code: 'server_error', message: 'The server failed.' } }, 500)
-      : answer(route, {
-          open: true,
-          gap_minutes: 30,
-          cards: cards.map((card) => ({
-            ...summary(card), created: false, captured_at: new Date().toISOString(),
-            set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
-          })),
-        }),
-  )
+  await page.route(/\/capture\/sitting$/, async (route) => {
+    if (wire.down) return answer(route, { error: { code: 'server_error', message: 'The server failed.' } }, 500)
+    const body = {
+      open: true,
+      gap_minutes: 30,
+      cards: cards.map((card) => ({
+        ...summary(card), created: false, captured_at: new Date().toISOString(),
+        set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+      })),
+    }
+    const kept = held
+    held = null
+    if (kept !== null) {
+      kept.asked = true
+      await kept.gate
+    }
+    return answer(route, body)
+  })
   await page.route(/\/inventory\/3\/\d+\/remove$/, (route) => {
     const path = new URL(route.request().url()).pathname
     wire.removes.push(path)
@@ -1675,6 +1705,85 @@ test('a new section after a remove gives every row the place the store holds now
   wire.divideElsewhere(1)
   await page.keyboard.press('u')
   await expectPlaces(page, [[3, 3], [3, 2], [3, 1], [2, 1], [1, 1]])
+})
+
+test('a label read that a remove started, answering after the strip was drawn again, changes no tile', async ({ page }) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  const early = wire.holdNextRead()
+  await removeRow(page, 4)
+  await expect.poll(early.asked).toBe(true)
+
+  // Another screen moves a card, and a remove with no answer draws the strip from a fresh read.
+  wire.divideElsewhere(1)
+  await page.route(/\/inventory\/3\/\d+\/remove$/, (route) => route.abort('connectionreset'))
+  await removeRow(page, 4)
+  const now = [[3, 3], [3, 2], [3, 1], [2, 1], [1, 1]] as const
+  await expectPlaces(page, now)
+
+  const answered = page.waitForResponse(/\/capture\/sitting$/)
+  early.release()
+  await (await answered).finished()
+  await afterPaint(page)
+  await expectPlaces(page, now)
+})
+
+/** Row `at` draws no section and no card number but these. The box's name alone, or no place, is fine. */
+async function expectNoOtherPlace(page: Page, at: number, section: number, card: number): Promise<void> {
+  const row = rows(page).nth(at)
+  await expect.soft(row, `row ${at} names another section`).not.toHaveAttribute('aria-label', new RegExp(`Section (?!${section}\\b)\\d`))
+  await expect.soft(row, `row ${at} names another card`).not.toHaveAttribute('aria-label', new RegExp(`Card (?!${card}\\b)\\d`))
+  await expect.soft(row.locator('.capture-undo-pos'), `row ${at} draws another number`).not.toHaveText(new RegExp(`#(?!${card}\\b)\\d`))
+}
+
+/** The words of the remove confirm for row `at`, which is then closed. */
+async function confirmWords(page: Page, at: number): Promise<string> {
+  await drops(page).nth(at).click()
+  const confirm = page.getByRole('dialog')
+  await expect(confirm).toContainText('Remove just this card?')
+  const said = await confirm.innerText()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  return said
+}
+
+test('after an S whose answer is lost and a failed read, no tile and no confirm names a place the store does not hold', async ({
+  page,
+}) => {
+  await open(page)
+  const wire = await twoSections(page)
+  await shootTwoSections(page)
+
+  // S after section 1 is written, so the old section 2 is section 3 now.
+  await page.keyboard.press('[')
+  wire.down = true
+  wire.loseNextS = true
+  await page.keyboard.press('s')
+  await expect(page.locator('.capture-section-note')).toContainText('did not confirm')
+  await page.keyboard.press(']') // back to the last section
+  await page.keyboard.press('c')
+  await expect(rows(page)).toHaveCount(7)
+
+  const older = await confirmWords(page, 2)
+  expect.soft(older, 'the confirm names the section from before S').not.toMatch(/Section 2\b/i)
+
+  await removeRow(page, 2) // an older card of the last section
+  await expect(rows(page)).toHaveCount(6)
+  const places = [[3, 3], [3, 2], [3, 1], [1, 3], [1, 2], [1, 1]] as const
+  for (const [at, [section, card]] of places.entries()) await expectNoOtherPlace(page, at, section, card)
+  const last = page.locator('.capture-last .capture-label')
+  await expect.soft(last, 'Last capture names card 4, and the store holds card 3').not.toContainText('4')
+  expect.soft(await confirmWords(page, 0), 'the confirm of the newest card names another place').not.toMatch(
+    /Card 4\b|Section 2\b/i,
+  )
+
+  wire.down = false
+  await page.getByRole('button', { name: 'Ask again' }).click()
+  await expectPlaces(page, places)
+  await expect(last, 'Last capture does not name the store\'s card').toContainText('3')
+  expect(await confirmWords(page, 0), 'the confirm does not name the store\'s place').toMatch(/Section 3, Card 3\b/i)
 })
 
 /** Presses `key` and waits for the sitting read that follows it, whatever it answers. */
