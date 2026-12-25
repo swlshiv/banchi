@@ -2112,7 +2112,12 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        for label, names in (("a send", [run_dir.name]), ("a send of two runs", [run_dir.name, second.directory.name])):
+        presses = (
+            ("a send", [run_dir.name]),
+            ("a send of two runs", [run_dir.name, second.directory.name]),
+            ("a press with no run", []),
+        )
+        for label, names in presses:
             try:
                 send_routes.do_send({"runs": names, "confirm": True})
                 code, said, behind = "answered", "", ""
@@ -2121,16 +2126,10 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 code, said, behind = type(raised).__name__, str(raised), ""
             checks.equal(
-                (code, "prices.json" in behind, "prices.json" in said, portal["rows"]),
-                ("not_sendable", True, False, []),
-                f"A DAMAGED PRICES FILE, {label}: the file is named behind the fold alone. Said: {said}",
+                (code, "saved prices cannot be read" in said, "prices.json" in behind, "prices.json" in said, portal["rows"]),
+                ("not_sendable", True, True, False, []),
+                f"A DAMAGED PRICES FILE, {label}: the saved prices are said, the file behind the fold. Said: {said}",
             )
-        code, said = answered(lambda: send_routes.do_send({"runs": [], "confirm": True}))
-        checks.equal(
-            (code, "prices.json" in said, portal["rows"]),
-            ("write_refused", True, []),
-            f"A DAMAGED PRICES FILE, a press with no run: refused by name. Said: {said}",
-        )
         read = {}
         code, said = answered(lambda: read.update(send_routes.do_owed_take_offs()))
         checks.equal(
