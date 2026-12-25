@@ -135,7 +135,12 @@ they read (`demo-assets/`, not its `mirror/`), plus `app/tsconfig.json`.
 The measured saving is unmeasured until the first CI runs after merge.
 
 **AMENDMENT, THE PER-FILE SUITE SELECTOR.** `scripts/tests-for.py` answers the same question one level
-down: which suites reach one file. It reuses `guard-scope.py`'s import reader (now with an import-time
+down: which suites reach one file. It names harness modules, unit tests, browser specs and script
+self-tests. A T7 group module, `t7_box_map.py` among them, is reached only by itself, the aggregator and a
+suite that names it: a group run imports the aggregator and then its group, so a break there turns both red. The browser specs come from `browser-scope.py`'s spec map and from what each spec reads as text.
+The self-tests come from `guard-scope.py`'s `subjects_for` and `ROSTER`, plus their own literals and the files
+the first paragraph of their docstring names. A `ROSTER` test under another name names itself. An
+`app/` path the spec map does not hold names every spec, by `browser-scope.py`'s `classify_specs`. It reuses `guard-scope.py`'s import reader (now with an import-time
 mode and a package list) and `browser-scope.py:import_closure`, so there is no second scanner. The new
 surface is argued by one reason: a mutation run of one file ran every suite (50 harness suites, plus 6 unit
 files) when, for a `tabTitle.ts`-shaped file, one could reach it. The elapsed time of that run is unmeasured and

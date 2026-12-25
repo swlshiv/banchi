@@ -57,6 +57,15 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
   }
 }
 
+/** How many of a run's cards were really sent to be paid for: the cards its batches hold. Where the run
+ *  did not record that, the cards it was over, less the ones never sent and the ones whose send got no
+ *  reply. Null where it recorded neither. */
+export function cardsSent(row: RunSummary): number | null {
+  if (row.batched != null) return row.batched
+  if (row.photographed == null) return null
+  return row.photographed - (row.unsent ?? 0) - (row.billed_waiting ?? 0) - (row.unconfirmed ?? 0)
+}
+
 /** The pill of a run whose read is not finished, in the fewest words that are true. */
 function openStage(row: RunSummary): Stage {
   const { read, out, unsent, failed } = openCounts(row)

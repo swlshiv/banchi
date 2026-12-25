@@ -10,6 +10,11 @@ on:
 
 permissions: {}
 
+# A checkout that goes silent ends and tries again: `checks.yml` says why.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   links:
     runs-on: ubuntu-latest

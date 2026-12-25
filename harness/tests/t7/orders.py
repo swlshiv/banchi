@@ -4934,6 +4934,22 @@ def check_order_walk_plan_route(checks: Checks) -> None:
             lambda: capture_server.do_order_walk_plan({"keys": ["tcgplayer:w-1"]}),
             "POST /orders/walk-plan answers a plan over that order",
         )
+        # THE TAKE SAYS THE PRINTING ITS SKU NAMES, which the walk's head draws: none for a plain condition.
+        for condition, printing in (("Near Mint Foil", "Foil"), ("Near Mint", None)):
+            with Store().write() as snapshot:
+                for key in ("3/4", "3/5", "7/2"):
+                    snapshot.inventory.cards[key].condition = condition
+            said = answers(
+                checks,
+                lambda: capture_server.do_order_walk_plan({"keys": ["tcgplayer:w-1"]}),
+                f"the walk plan answers over copies that are {condition}",
+            )
+            if said is not None:
+                checks.equal(
+                    [(take["condition"], take.get("printing")) for stop in said["stops"] for take in stop["takes"]],
+                    [(condition, printing)],
+                    f"a take whose SKU is {condition} sends printing {printing!r}",
+                )
         if plan is not None:
             stops = [stop for stop in plan["stops"] if not stop["pooled"]]
             checks.equal(len(stops), 1, "one drawer to open — box 7's copy never earns a stop")

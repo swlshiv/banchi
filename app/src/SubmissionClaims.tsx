@@ -429,7 +429,7 @@ export function SubmissionClaims() {
 
   /* THE FIGURES COUNT WHAT IS STILL HELD, never the rows on screen. A row kept for its
      receipt is not holding anything any more, and a headline that counted it would overstate
-     what is locked at the one moment the operator is watching it fall. */
+     what is held at the one moment the operator is watching it fall. */
   const standing = claims.filter((claim) => !released.has(claim.receipt))
   const stale = standing.filter((claim) => !claim.holder_alive)
   const held = standing.reduce((sum, claim) => sum + claim.cards, 0)
@@ -460,7 +460,7 @@ export function SubmissionClaims() {
       <header className="claims-head">
         <h2 className="claims-title" id="claims-heading">
           {/* Read off the rows on screen, like the notice below, so a release moves nothing. */}
-          {staleDrawn.length > 0 ? 'Cards locked by a send' : 'Cards locked by a live send'}
+          {staleDrawn.length > 0 ? 'Cards locked by a send' : 'Cards locked by a running send'}
         </h2>
         {/* THE WORK, ON THE SCREEN. The count of rows and the count of CARDS are different
             facts and both are worth seeing: one claim over four hundred cards and four claims

@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from pipeline import games
 from store import clock, files, photos
+from store.submissions import process_alive
 
 MANIFEST = "manifest.json"
 # What a run printed, as the Runs screen shows it. The app's child prints into it; a resume appends.
@@ -116,6 +117,19 @@ def retire_decisions(directory: Path) -> Path:
 
 class RunError(RuntimeError):
     """The run directory is missing or is not one."""
+
+
+# What a screen says of a read that started and holds no answers. Its cards may be billed. No "yet":
+# for a send with no reply, or answers no longer kept, waiting brings nothing.
+ANSWERS_NOT_IN = "Its answers are not in. Its Identify step shows how far the read got."
+
+
+class AnswersNotIn(RunError):
+    """A read that started and holds no answers on disk, and that did not end having sent nothing."""
+
+
+class NothingSent(RunError):
+    """A run that ended having sent nothing, asked for answers or for cards it does not hold."""
 
 
 def _stamp() -> str:
@@ -277,6 +291,56 @@ def in_flight(manifest: Dict[str, Any]) -> List[str]:
             return []
         places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
     return sorted(places)
+
+
+def read_was_started(manifest: Dict[str, Any]) -> bool:
+    """An `identify` run: `started_by` (the app, before the child starts) or `submitted` (the command,
+    before any send) marks it. Its batch may be out and billed with no answers on disk yet.
+    """
+    return "started_by" in manifest or "submitted" in manifest
+
+
+def maybe_out(manifest: Dict[str, Any]) -> set:
+    """The places the run's own record says a send may hold with no batch id: the ones whose send got no
+    reply, and the ones of a create whose end it does not hold (`in_flight`)."""
+    return set(manifest.get("unconfirmed") or []) | set(in_flight(manifest))
+
+
+def died_unsent(manifest: Dict[str, Any]) -> bool:
+    """For a run with no batch out and no child: whether it ended having sent nothing. Its own process
+    recorded why, or the app started it and no send began. A send that may be out is never this."""
+    if maybe_out(manifest):
+        return False
+    if manifest.get("failed_reason"):
+        return True
+    return manifest.get("started_by") == "app" and not manifest.get("sent_games")
+
+
+def _child_alive(directory: Path) -> bool:
+    """Whether the detached child that the run's marker names is still running."""
+    try:
+        pid = int((directory / PID_FILE).read_text().strip())
+    except (OSError, ValueError):
+        return False
+    return pid > 0 and process_alive(pid)
+
+
+def ended_unsent(directory: Path, manifest: Dict[str, Any]) -> bool:
+    """Whether the run is over, holds no answers and sent nothing. False for an answered run, one with a
+    batch or a send that may be billed, and a read that is still going."""
+    if (directory / IDENTIFICATIONS).exists() or manifest.get("batch_ids") or manifest.get("may_be_billed"):
+        return False
+    return died_unsent(manifest) and not _child_alive(directory)
+
+
+def unsent_press(directory: Path, manifest: Dict[str, Any]) -> Optional[List[str]]:
+    """The cards of a press that ended with nothing sent (`ended_unsent`). Nobody was billed for them, so
+    they may be quoted again. None for every other run, and for one that recorded no cards."""
+    if not ended_unsent(directory, manifest):
+        return None
+    # What the send was about to take; before the command recorded that, what the app's press named.
+    keys = manifest.get("submitted") or manifest.get("pressed") or (manifest.get("selection") or {}).get("keys")
+    return sorted(keys) if keys else None
 
 
 def written_before(written: Sequence, record: Optional[Dict[str, Any]]) -> bool:
@@ -539,43 +603,62 @@ class Run:
         value = self.manifest.get("capture_dir")
         return Path(value) if value else None
 
-    @property
-    def submitted(self) -> Optional[List[str]]:
-        """Every position key this run's identification payload names, if the manifest says.
-
-        A CHEAP READ, WHICH IS THE WHOLE REASON THIS EXISTS: a manifest is a few hundred
-        bytes and `identifications.json` can be megabytes, so a caller that only wants "which
-        keys did this run cover" — `cli/cmd_identify.py:_run_keys_of`, answering `--run <name>`
-        — no longer has to open the larger file to find out. `None` on a run written before
-        `identify` started recording `submitted` (2026-09-12); a caller that needs the keys of
-        such a run falls back to `read_identifications()`.
-        """
-        value = self.manifest.get("submitted")
-        return list(value) if isinstance(value, list) else None
-
     # --------------------------------------------------------------- run-local files
 
     @property
+    def read_was_started(self) -> bool:
+        return read_was_started(self.manifest)
+
+    @property
+    def _names_store_cards(self) -> bool:
+        """A sweep or `join --keys` run: its keys name cards already identified in the store.
+
+        An `identify` press records `selection.keys` too, but its answers go to its own
+        `identifications.json`. Until that file lands it holds no card (`read_was_started`).
+        """
+        if self.read_was_started:
+            return False
+        return bool((self.manifest.get("selection") or {}).get("keys"))
+
+    @property
     def store_backed(self) -> bool:
-        """No frozen `identifications.json`, but a key selection: its cards live in the store."""
-        keys = (self.manifest.get("selection") or {}).get("keys")
-        return bool(keys) and not self.path(IDENTIFICATIONS).exists()
+        """No frozen `identifications.json`: the run's cards live in the store."""
+        return self._names_store_cards and not self.path(IDENTIFICATIONS).exists()
 
     def read_identifications(self) -> Dict[str, Any]:
         payload = files.read_json(self.path(IDENTIFICATIONS))
-        keys = (self.manifest.get("selection") or {}).get("keys")
-        if payload is None and keys:
+        if payload is None and self._names_store_cards:
             # A store-backed run (sweep, `join --keys`) holds no frozen copy: read the store's
             # CURRENT cards for its keys (D65). Lazy import: `cli.resolve` imports this module.
             from cli import resolve
             from store.session import Store
 
             return resolve.store_backed_payload(self, Store().read().inventory)
+        if payload is None and self.read_was_started:
+            if ended_unsent(self.directory, self.manifest):
+                raise NothingSent(f"{self.name}: nothing was sent for this run, so it has no answers")
+            # NEVER "identify first" here: that asks for a second send of cards that may be billed.
+            raise AnswersNotIn(f"{self.name}: {ANSWERS_NOT_IN[0].lower()}{ANSWERS_NOT_IN[1:]}")
         if payload is None:
             raise RunError(
                 f"{self.path(IDENTIFICATIONS)} does not exist — run `banchi identify` first"
             )
         return payload
+
+    def answered_keys(self) -> List[str]:
+        """Every position key this run answered: what `--run <name>` selects, for the route that
+        counts the cards and for the command that takes them. A run that sent nothing names the
+        cards of its press (`unsent_press`), and one that recorded none raises `NothingSent`.
+
+        NOT THE MANIFEST'S `submitted`: a card answered from the store is in the run and not in it.
+        """
+        unsent = unsent_press(self.directory, self.manifest)
+        if unsent is not None:
+            return unsent
+        if self.read_was_started and ended_unsent(self.directory, self.manifest):
+            raise NothingSent(f"{self.name}: nothing was sent for this run, and it did not record which cards it was over")
+        cards = self.read_identifications().get("cards")
+        return sorted(cards) if isinstance(cards, dict) else []
 
     def photograph_digests(self) -> Optional[set]:
         """The digest of every photograph this run's answers name, or None where one cannot be named.

@@ -29,6 +29,7 @@ import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
 import {
   COMMANDS,
+  cardsSent,
   StageBar,
   StagePill,
   durationWords,
@@ -46,7 +47,7 @@ import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
-import { relativeDate } from './dates'
+import { absoluteDate, clockTime, relativeDate } from './dates'
 import './RunPanel.css'
 
 export { runningFor }
@@ -372,6 +373,29 @@ function openSaid(detail: RunDetail): string | null {
   return counted || null
 }
 
+/** The finished Identify step's one line. It stands beside the run's cost, so a card answered before
+ *  the run is never counted as one it read: where there are any, the line says what was sent, and
+ *  what the free reader matched. */
+function readSaid(detail: RunDetail): string {
+  const before = detail.already_answered ?? 0
+  if (before === 0) {
+    return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
+  }
+  const matched = freeMatched(detail)
+  /* Where no batch count was recorded, the count worked out from the run's list holds the matched cards. */
+  const sent = detail.batched ?? Math.max(0, (cardsSent(detail) ?? 0) - matched)
+  return (
+    [
+      [sent, 'sent to be read'],
+      [matched, 'matched free'],
+      [before, 'already answered'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
+    .join(', ')
+}
+
 /** A step's answer, as the run panel keeps it. */
 type StepOut = {
   readonly step: Command
@@ -463,6 +487,18 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
       </Pill>
     )
   }
+  /* Every paid read is a batch. A finished run with none bought nothing: the free reader's own background run is one.
+   * A rescue run holds its source's answers and none of its batches, so it says nothing was spent only where the
+   * source was the free reader alone, with no card sent to a paid second look. */
+  const second = detail.manifest.second_look
+  const bought = Boolean(detail.manifest.rescued_from) && (!freeRun(detail) || (Array.isArray(second) && second.length > 0))
+  if (state === 'done' && detail.batch_ids.length === 0 && !bought) {
+    return (
+      <Pill icon="dollar" className="run-step-money">
+        Nothing spent
+      </Pill>
+    )
+  }
   if (state === 'done' || detail.batch_ids.length > 0) {
     return (
       <Pill icon="dollar" className="run-step-money">
@@ -483,33 +519,41 @@ function freeRun(detail: RunDetail): boolean {
   return flags?.engine === 'marqo-b'
 }
 
+/** How many cards the run's free reader matched. 0 for a paid run. */
+function freeMatched(detail: RunDetail): number {
+  return typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
+}
+
 /** What the free reader did, as a sentence with its figures: matched, and sent to a second look. Where those cards
  *  went is said only from the run's own join record (`counts.second_look_*`, written by `cli/cmd_join.py`'s
  *  `record_join`). Before the join they wait to be matched. After it, "to review" is held and main together, the queue
  *  the "To review" figure counts, and the low-value queue takes Review's own words for it. A run joined before the
  *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
- *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest. A card the run records as never
- *  sent, or as given back with no answer, got no second look, so it is counted apart. */
+ *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest.
+ *
+ *  THE SECOND LOOK IS ONLY WHAT WAS SENT. `manifest.second_look` is written before the send, so it can name a card
+ *  that no batch took (`not_sent`) or that a collect gave back (`left_waiting`). Those got no second look, and are
+ *  counted apart. */
 function matchReceipt(detail: RunDetail): string {
-  const matched = typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
-  const rows = Array.isArray(detail.manifest.second_look) ? (detail.manifest.second_look as { key?: unknown }[]) : []
-  const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
-  if (rows.length === 0) return `Matched ${cards(matched)}.`
-  const places = (list: unknown) => new Set<unknown>(Array.isArray(list) ? list : [])
-  const unsent = places(detail.manifest.not_sent)
+  const matched = freeMatched(detail)
+  const places = (value: unknown) => new Set(Array.isArray(value) ? (value as string[]) : [])
+  const notSent = places(detail.manifest.not_sent)
   const givenBack = places(detail.manifest.left_waiting)
-  const without = rows.filter((row) => unsent.has(row.key) || givenBack.has(row.key)).length
-  /* Of those, the ones the run still holds are counted in `paid_read_out` too. */
-  const heldUnsent = rows.filter((row) => unsent.has(row.key) && !givenBack.has(row.key)).length
-  const second = rows.length - without
+  const passed = Array.isArray(detail.manifest.second_look) ? (detail.manifest.second_look as { key: string }[]) : []
+  const second = passed.filter(({ key }) => !notSent.has(key) && !givenBack.has(key)).length
+  const without = passed.length - second
+  /* The join's `paid_read_out` counts a card never sent, and not one a collect gave back. */
+  const neverSent = passed.filter(({ key }) => notSent.has(key) && !givenBack.has(key)).length
+  const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
+  if (passed.length === 0) return `Matched ${cards(matched)}.`
   if (second === 0) return `Matched ${cards(matched)} free. ${cards(without)} ${without === 1 ? 'has' : 'have'} no second look yet.`
   const rest = without === 0 ? '' : ` ${without} more ${without === 1 ? 'has' : 'have'} no second look yet.`
   const base = `Matched ${cards(matched)} free. ${cards(second)} got a second look from the paid read`
   if (!detail.joined) return `${base}, waiting to be matched.${rest}`
-  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: paidOut = 0 } = detail.counts
+  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: unread = 0 } = detail.counts
   if (held === undefined || main === undefined) return `${base}.${rest}`
   const review = held + main
-  const out = Math.max(0, paidOut - heldUnsent)
+  const out = Math.max(0, unread - neverSent)
   const said = (
     [
       [review, 'to review'],
@@ -554,7 +598,7 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
   const expired = detail.answers_expired === true
   const saved = detail.saved_answers ?? 0
   if (detail.answers_pending !== false && saved === 0) {
-    const one = (detail.batched ?? detail.photographed) === 1
+    const one = cardsSent(detail) === 1
     const why = !expired
       ? 'This run did not record which cards it sent, so its answers cannot be collected here.'
       : one
@@ -1171,10 +1215,17 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const gameDisplay = (game: string): string => scopeInfo?.games.find((row) => row.game === game)?.display ?? game
 
   /* ------------------------------------------------------------------ the commands */
-  /** Which run a press was on, for a toast about one that is not open now. */
+  /** Which run a press was on, for a toast about one that is not open now. Many runs share a box, or are the free
+   *  reader's own, so it says when that run started too. */
   const ranElsewhere = useCallback((run: string | null) => {
     const row = runsNow.current.find((other) => other.run === run)
-    return `It ran on ${(row && runPlaceLabel(row)) ?? 'another run'}, which is not open now.`
+    const place = row === undefined ? null : runPlaceLabel(row)
+    let name = place ?? 'another run'
+    if (row !== undefined && isFreeReaderRun(row)) name = 'a free reader run'
+    else if (row !== undefined && place !== null && boxOf(row) === null) name = `a run over ${place}`
+    const at = row?.created_at
+    const started = at ? ` That run started ${absoluteDate(at)} at ${clockTime(at)}.` : ''
+    return `It ran on ${name}, which is not open now.${started}`
   }, [])
 
   /* A PRESS THAT FAILED AFTER THE PERSON MOVED ON draws nothing on the run now open, so a toast says it. */
@@ -1404,11 +1455,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             const said = openSaid(detail) ?? (detail.phase === 'identify' ? uncollected : null)
             if (said !== null) return withMore(said)
           }
-          if (st === 'done') {
-            const collected =
-              detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
-            return withMore(collected)
-          }
+          if (st === 'done') return withMore(readSaid(detail))
         }
         return 'Reads each card from its photo'
       case 'join':
@@ -1763,8 +1810,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       Will ask TCGplayer for <strong>{scopeSentence.what}</strong>
                       {scopeSentence.why === null ? '.' : ` — ${scopeSentence.why}.`}
                       {/* WHAT IT WEIGHS, BEFORE THE PRESS (D65/D76). A widening is 137x on
-                          Pokemon and lands at 97% of the ceiling the fetch refuses at, which is
-                          not a figure an operator should meet by pressing. Drawn only where it
+                          Pokemon, which is not a figure an operator should meet by pressing. Drawn only where it
                           is the WIDE reading: a narrow measurement beside a widened scope
                           describes a different request, and showing it would reassure about
                           the wrong one. */}

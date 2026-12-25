@@ -4062,6 +4062,23 @@ def check_identify_preflight_stage(checks: Checks) -> None:
                 "and the unregistered game is still refused by name, never sent, never "
                 "dropped — refused BEFORE the decode now, so it costs one hash",
             )
+
+            # ------------------------------ the run detail says how many it did not send
+            from server import pipeline_routes
+
+            def answered_before(run_dir):
+                return pipeline_routes.do_pipeline_run(run_dir.name).get("already_answered")
+
+            checks.equal(answered_before(run_dirs[0]), 0, "ALREADY ANSWERED: the run that paid for both cards skipped none")
+            checks.equal(answered_before(run_dirs[-1]), 2, "ALREADY ANSWERED: the second press sent neither card, so both")
+            second_run = runs.open_run(run_dirs[-1])
+            second_run.set(submitted=["4/1"])
+            checks.equal(
+                answered_before(run_dirs[-1]), 1,
+                "ALREADY ANSWERED: a resume takes its own card's saved answer too, so a card the run sent is not counted",
+            )
+            second_run.set(submitted=None)
+            checks.equal(answered_before(run_dirs[-1]), None, "ALREADY ANSWERED: a run with no record of what it sent cannot say")
         finally:
             cmd_identify.batch.run_batch = real_run_batch
             cmd_identify.images.prepare = real_prepare
