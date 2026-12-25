@@ -969,7 +969,7 @@ def _summary(
         "taken_back_at": record.get("taken_back_at"),
         # THE COPIES TAKE BACK RETURNED, which can be fewer than the send carried. None where the receipt holds no
         # count per card.
-        "taken_back_copies": sum(back.values()) if isinstance(back, dict) else None,
+        "taken_back_copies": None,
         "warning": _warning(record),
         "refresh": record.get("refresh"),
     }
@@ -2701,7 +2701,7 @@ def do_sends() -> dict:
         if not judgeable.intersection(record.get("copies") or {}):
             return False
         judged = _judge(stamp, record, reading)
-        return bool(judged.offer or judged.shipped or judged.held)
+        return bool(judged.offer or judged.shipped or judged.awaiting_orders)
 
     listed = receipts[:SENDS_SHOWN] + [(stamp, record) for stamp, record in older if needed(stamp, record)]
     shown = [_summary(stamp, record, now, held, reading) for stamp, record in listed]

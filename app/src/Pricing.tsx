@@ -3740,7 +3740,7 @@ export function Pricing() {
       node.toggleAttribute('data-tall', tall)
       /* A STUCK BAR THAT GROWS UNDER HIS OWN PRESS STAYS IN VIEW (D313): the page goes to it, so the answer is seen.
          Otherwise the page stays put, and the bar scrolls away with no row moved. */
-      if (tall && atBar && node.getBoundingClientRect().top < top) node.scrollIntoView({ block: 'start' })
+      if (tall && node.getBoundingClientRect().top < top) node.scrollIntoView({ block: 'start' })
     }
     publish()
     const observer = new ResizeObserver(publish)
