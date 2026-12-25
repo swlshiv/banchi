@@ -342,5 +342,3 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D257`
 - `scripts/worktree-guard.sh` — The SessionStart hook: writes the launch config, syncs or reports on the main checkout, starts the shared setup of a worktree or a cloud clone, and prints a worktree's ports.
   - Decisions: `D47`, `D43`, `D18`, `D261`, `D176`, `D158`, `D16`, `D42`, `D138`, `D257`
-- `scripts/worktree-provision-selftest.sh` — The self-test of the deleted cloud setup script. It fails at its first check and is to be deleted.
-  - Decisions: `D257`, `D18`
