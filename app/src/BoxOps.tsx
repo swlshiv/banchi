@@ -41,7 +41,6 @@ import {
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
 import { runWhen } from './RunsStage'
-import { clockTime, toDate } from './dates'
 import { figureWrittenAt, readingAgo, readingBound } from './cardState'
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
@@ -1407,29 +1406,15 @@ function PlainInput({
   )
 }
 
-/** A run as that receipt names it: the day its row on Runs says, the time it was made, and its waiting cards. */
-function runNamed({ run, created_at, cards }: JoinAgainRun): string {
-  const day = runWhen(run, null) || 'a run with no date'
-  const at = toDate(created_at) === null ? '' : ` at ${clockTime(created_at)}`
-  return `${day}${at} (${count(cards, 'card', 'cards')})`
-}
-
-/** How many runs the receipt names before it counts the rest. */
-const RUNS_NAMED = 3
-
 /** What a claim correction's receipt says of the cards that lost their listing, and where they are matched
- *  again. Nothing where none did. */
+ *  again. Nothing where none did. Several runs are not named here: the list of runs marks each one and shows
+ *  them first. */
 export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): string | null {
   if (n === 0) return null
   const waits = `${count(n, 'card waits', 'cards wait')} for Join Again.`
-  if (runs.length <= 1) {
-    const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
-    return `${waits} Open ${whose} on Runs and press it under Match.`
-  }
-  const names = runs.slice(0, RUNS_NAMED).map(runNamed)
-  const more = runs.length - names.length
-  const list = more > 0 ? `${names.join(', ')} and ${more} more` : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-  return `${waits} Open each run on Runs and press it under Match: ${list}.`
+  if (runs.length > 1) return `${waits} Open Runs lists their ${runs.length} runs first. Press Join Again under Match in each.`
+  const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
+  return `${waits} Open ${whose} on Runs and press it under Match.`
 }
 
 /** The one press on that receipt. One run opens with its Match step open. More than one opens the list. */

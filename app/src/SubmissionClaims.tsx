@@ -197,6 +197,8 @@ export function SubmissionClaims() {
   const releasedNow = useRef(new Set<string>())
   /** By receipt, the toasts that say a release got no answer: a press that does answer takes them away. */
   const unanswered = useRef(new Map<string, readonly number[]>())
+  /** Whether the last list read holds a record the server cannot read: no new send starts beside one. */
+  const recordStuck = useRef(false)
 
   /** Whether a read has EVER landed, in a ref rather than derived from `claims`.
    *
@@ -213,6 +215,7 @@ export function SubmissionClaims() {
   const take = useCallback((answer: ClaimsAnswer, polled: boolean) => {
     const next = answer.claims
     setUnreadable(answer.unreadable ?? [])
+    recordStuck.current = (answer.unreadable?.length ?? 0) > 0
     const seen = collectingRuns.current
     for (const claim of next) {
       if (claim.run === null) continue
@@ -324,12 +327,14 @@ export function SubmissionClaims() {
         /* A RECEIPT, BECAUSE A RELEASE IS A WRITE WITH A FIGURE ON IT. `released: false` is
            the already-released answer and is a status rather than a receipt — nothing
            happened, so there is nothing to account for. */
+        const them = answer.cards === 1 ? 'it' : 'them'
+        const next = recordStuck.current ? '' : ` Another send may buy ${them} now.`
         toast(
           answer.released
             ? {
                 kind: 'receipt',
                 title: `Unlocked ${cardCount(answer.cards)}`,
-                body: `${answer.run ?? sendNamed(claim, 'The')} no longer locks ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
+                body: `${answer.run ?? sendNamed(claim, 'The')} no longer locks ${them}.${next}`,
                 icon: 'unlock',
               }
             : {

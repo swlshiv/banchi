@@ -602,8 +602,10 @@ const noneWaits = (detail: RunDetail) => detail.to_identify != null && detail.to
 
 const NONE_WAITS = 'None of this run’s cards waits for a read now.'
 
-/** The cards of the count before it that a later press has read. Nothing where there is none. */
-const readSinceSaid = (n: number) => (n > 0 ? ` ${count(n)} of them ${n === 1 ? 'was' : 'were'} read since.` : '')
+/** The cards of the count before it that wait for no read now: a later press read them, or they left the box.
+ *  Nothing where there is none. */
+const goneSinceSaid = (n: number) =>
+  n > 0 ? ` ${count(n)} of them no longer ${n === 1 ? 'waits' : 'wait'} for a read.` : ''
 
 /* What a run says when its answers can no longer be collected: past their keeping time, or sent with no card
  * list. An answer already saved stays saved, partly or wholly, so then only the cards with none are named.
@@ -630,10 +632,10 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
         taken === 1 ? 'its answer is' : 'their answers are'
       } no longer kept. ${cardsOf(never)} ${never === 1 ? 'was' : 'were'} never sent.`
       if (noneWaits(detail)) return { held: `${lapsed} ${NONE_WAITS}`, free: `${lapsed} ${NONE_WAITS}`, again: false }
-      /* A later press may have read some of these cards, so the sentence counts those that still wait. */
+      /* Some of these cards may be read or gone since, so the sentence counts those that still wait. */
       const waiting = detail.to_identify?.length ?? taken + never
       const those = waiting === 1 ? 'that card' : waiting < taken + never ? `those ${count(waiting)}` : 'these cards'
-      const gone = `${lapsed}${readSinceSaid(taken + never - waiting)}`
+      const gone = `${lapsed}${goneSinceSaid(taken + never - waiting)}`
       return {
         held: `${gone} Unlock ${waiting === 1 ? 'it' : 'them'} above, then identify ${those}.`,
         free: `${gone} Identify ${those}.`,
@@ -645,7 +647,7 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
     const waiting = detail.to_identify?.length
     if (expired && sentCards !== null && waiting !== undefined && waiting < sentCards) {
       const those = waiting === 1 ? 'that card' : `those ${count(waiting)}`
-      const gone = `${why}${readSinceSaid(sentCards - waiting)}`
+      const gone = `${why}${goneSinceSaid(sentCards - waiting)}`
       return {
         held: `${gone} Unlock ${waiting === 1 ? 'it' : 'them'} above, then identify ${those} again.`,
         free: `${gone} Identify ${those} again.`,
@@ -681,17 +683,11 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
     .join(' ')
   /* PAST THE KEEPING TIME, the server offers a finish: it fetches nothing and gives the other cards back. */
   if (expired && detail.collectable === true) {
-    /* An unlocked card with no reply waits already, so only the rest go back. */
-    const waits = detail.billed_waiting ?? 0
-    const goes = left - waits
-    const goBack =
-      waits === 0
-        ? ` ${left === 1 ? 'The other card goes' : `The other ${count(left)} go`} back to waiting.`
-        : ` ${cardsOf(waits)} ${waits === 1 ? 'waits' : 'wait'} already.${
-            goes > 0 ? ` ${count(goes)} more ${goes === 1 ? 'goes' : 'go'} back to waiting.` : ''
-          }`
-    /* Cards that a later press read have nothing to go back to. */
-    const back = left === 0 ? '' : noneWaits(detail) ? ` ${NONE_WAITS}` : goBack
+    /* Some of the cards may wait already, after an unlock, and a claim may still lock the others. The sentence
+       says how they stand after the press, which is true of both. */
+    const after = ` After that, ${left === 1 ? 'the other card waits' : `the other ${count(left)} cards wait`} for a read.`
+    /* With no card left to read, none waits after the press. */
+    const back = left === 0 ? '' : noneWaits(detail) ? ` ${NONE_WAITS}` : after
     const close = `${said} Finish This Run keeps the saved answers. It sends nothing new and costs nothing.${back}`
     return { held: close, free: close, again: false, finish: true }
   }
@@ -776,8 +772,8 @@ function RunBecame({
     const unsure = detail.unconfirmed ?? 0
     const billed = detail.billed_waiting ?? 0
     const back = unsent + billed
-    /* A send with no reply let go of the cards it never sent, and an unlock lets go of the rest: they wait now. */
-    const waitNow = billed > 0 || unsure > 0
+    const noReply = billed + unsure
+    const unanswered = noReply > 0 ? ` The send for ${cardsOf(noReply)} got no reply.` : ''
     const left = detail.left_waiting ?? 0
     /* A run that counted no batch does not know which of its cards were sent, so it names no count. */
     const sent = detail.batched ?? null
@@ -808,20 +804,17 @@ function RunBecame({
         } saved yet. ` +
         (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
         (billed > 0 ? `The send for ${cardsOf(billed)} got no reply. ` : '') +
-        'Collecting sends nothing new and costs nothing more' +
-        (back === 0
-          ? '.'
-          : waitNow
-            ? `. ${back === 1 ? 'That card waits' : `Those ${cardsOf(back)} wait`} already.`
-            : `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.`) +
+        'Collecting sends nothing new and costs nothing more.' +
+        /* A claim may still lock the cards never sent, or none may: how they stand after the press is true of both. */
+        (back === 0 ? '' : ` After that, ${back === 1 ? 'that card waits' : `those ${cardsOf(back)} wait`} for a read.`) +
         (freed ||
           (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed.` : '')),
       held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
       finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
-      waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
-      long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
+      waiting: `Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.${unanswered}`,
+      long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.${unanswered}`,
       saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
     }
     const pressed = collecting || busy
@@ -1034,9 +1027,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* ---------------------------------------------------------------------- the list */
   const announced = useRef(false)
+  /* The runs with cards waiting for Join Again at the first read. They stay on top while the panel is up, so a
+     press of Join Again moves no row. */
+  const [waitedAtFirst, setWaitedAtFirst] = useState<ReadonlySet<string> | null>(null)
   /* A GOOD READ OF THE LIST ENDS ITS OUTAGE: its banner goes and the next outage is announced again. */
   const showRuns = useCallback((rows: RunSummary[]) => {
     announced.current = false
+    setWaitedAtFirst((first) => first ?? new Set(rows.filter((row) => row.join_again).map((row) => row.run)))
     setRuns(rows)
     setLoaded(true)
     setListDown(null)
@@ -1424,22 +1421,26 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      already drew: there is no drawer to be other than, which is the fault D180 found in this
      very block and fixed. */
   const inCart = new Set(drawers)
+  const waiting: RunSummary[] = []
   const running: RunSummary[] = []
   const mine: RunSummary[] = []
   const other: RunSummary[] = []
   for (const row of runs) {
-    if (row.live) running.push(row)
+    /* Above every group, with no caption: each row says what it waits for. */
+    if (waitedAtFirst?.has(row.run) === true) waiting.push(row)
+    else if (row.live) running.push(row)
     else if (inCart.has(boxOf(row) ?? -1)) mine.push(row)
     else other.push(row)
   }
   const grouped = drawers.length > 0
   const groups: { readonly key: string; readonly caption: string | null; readonly rows: RunSummary[] }[] = grouped
     ? [
+        { key: 'waiting', caption: null, rows: waiting },
         { key: 'running', caption: 'Running', rows: running },
         { key: 'mine', caption: 'Picked drawers', rows: mine },
         { key: 'other', caption: 'Other drawers', rows: other },
       ].filter((group) => group.rows.length > 0)
-    : [{ key: 'all', caption: null, rows: [...runs] }]
+    : [{ key: 'all', caption: null, rows: [...waiting, ...runs.filter((row) => !waiting.includes(row))] }]
 
   const live = runs.filter((row) => row.live).length
 
@@ -1465,6 +1466,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           <span className="run-row-scope" title={scopeOf(row)}>
             {scopeOf(row)}
           </span>
+          {row.join_again ? (
+            <span className="run-row-waits">
+              {`${cardsOf(row.join_again)} ${row.join_again === 1 ? 'waits' : 'wait'} for Join Again`}
+            </span>
+          ) : null}
         </span>
         <span className="run-row-side">
           <span className="run-row-when">{runWhen(row.run, row.created_at ?? row.updated_at)}</span>

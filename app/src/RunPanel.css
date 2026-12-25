@@ -160,6 +160,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.run-row-waits { font-size: var(--bn-fs-xs); color: var(--bn-ink-2); }
 .run-row-side {
   grid-area: side;
   display: flex;
