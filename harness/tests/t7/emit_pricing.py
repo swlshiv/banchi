@@ -6253,14 +6253,23 @@ def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> Non
         checks.equal(code, "join_first", "the refusal's code says that a join ends it")
         owed = (data or {}).get("join") or {}
         checks.equal(
-            (owed.get("run"), owed.get("places"), owed.get("more"), owed.get("created_at")),
-            (run_dir.name, [place], 0, run_dir.manifest.get("created_at")),
-            "and it carries the run, the card's place and when the run was made, for the screen's press",
+            (owed.get("run"), owed.get("places"), owed.get("more"), owed.get("created_at"), owed.get("waiting")),
+            (run_dir.name, [place], 0, run_dir.manifest.get("created_at"), True),
+            "and it carries the run, the card's place, when the run was made and that the card already waits in Review",
         )
         checks.ok(place in said, "the refusal names the card", said)
         checks.ok(run_dir.name in said, "it names the run", said)
         checks.ok("Join Again" in said, "it names the Join Again press as the button spells it", said)
         checks.ok("banchi" not in said.lower() and "`" not in said, "and never a command", said)
+        # The same card with no open question: the join is what puts it in Review.
+        with Store().write() as snapshot:
+            del snapshot.review.entries["3/2"]
+        try:
+            send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            owed = {}
+        except pipeline_routes.PipelineRefusal as refused:
+            owed = (refused.data or {}).get("join") or {}
+        checks.equal(owed.get("waiting"), False, "a card that waits in no queue is not said to wait in Review")
 
 
 def check_a_lost_prices_file_releases_no_held_card(checks: Checks) -> None:
