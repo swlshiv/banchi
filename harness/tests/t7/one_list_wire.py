@@ -1236,8 +1236,7 @@ def check_send_held_suggestion_left_out(checks: Checks) -> None:
     is a row of its own (Add to Quantity below 0), and a price-only row beside it is what the
     "Duplicate TCGplayer Id" gate refuses. The answer names the SKU under its top-level `held` key.
 
-    The press names a run: a held SKU in no selected game is `ungamed` and gets no take-off row, so
-    only a run that files Dunsparce can show the collision.
+    This press names a run; the case below names none.
     """
     checks.note("")
     checks.note("SEND, HELD — a kept suggestion on a held live SKU is left out and named under `held`")
@@ -1266,13 +1265,13 @@ def check_send_held_suggestion_left_out(checks: Checks) -> None:
                           "and no suggested posting is written")
 
 
-def check_send_zero_run_only_held_suggestion_refuses_naming_it(checks: Checks) -> None:
-    """A zero-run send whose only row is a kept suggestion on a held live SKU has nothing left to
-    send. It stays refused `nothing_to_send`, but the refusal carries the same top-level `held` key
-    the run path's answer carries, naming the SKU, and its sentence names the card (Dunsparce),
-    not the SKU id. Nothing is sent and no posting is written."""
+def check_send_zero_run_held_suggestion_takes_the_copy_off(checks: Checks) -> None:
+    """A zero-run send whose only named price is a kept suggestion on a held live SKU drops the
+    suggestion and still takes the live copy off (D100). The answer names the SKU under its
+    top-level `held` key, one row goes with Add to Quantity -1, and no suggested posting is
+    written."""
     checks.note("")
-    checks.note("SEND, ZERO RUNS, ONLY A HELD SUGGESTION — refused nothing_to_send, with `held` and the card's name")
+    checks.note("SEND, ZERO RUNS, ONLY A HELD SUGGESTION — the suggestion is dropped and the held copy comes off")
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
         with _case(checks, "send, no runs: the only kept suggestion is on a held live SKU"):
@@ -1286,17 +1285,16 @@ def check_send_zero_run_only_held_suggestion_refuses_naming_it(checks: Checks) -
                     "prices": [{"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}],
                 }))
             except pipeline_routes.PipelineRefusal as caught:
-                outcome = ("refused", caught)
-            checks.equal(outcome[0] == "refused" and outcome[1].code, "nothing_to_send",
-                         "the press is refused nothing_to_send")
-            if outcome[0] == "refused":
-                refusal = outcome[1]
-                checks.ok(str(DUNSPARCE_SKU) in json.dumps((refusal.data or {}).get("held"), sort_keys=True),
-                          "the refusal carries the SKU under its top-level `held` key", repr(refusal.data))
-                checks.ok("Dunsparce" in str(refusal) and str(DUNSPARCE_SKU) not in str(refusal),
-                          "and its sentence names the card, not the SKU id", str(refusal))
-            checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
-            checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
+                outcome = ("refused", f"{caught.code}: {caught}")
+            checks.equal(outcome[0], "answered",
+                         f"the press is answered, not refused (got {outcome[1] if outcome[0] == 'refused' else ''})")
+            if outcome[0] == "answered":
+                checks.ok(str(DUNSPARCE_SKU) in json.dumps(outcome[1].get("held"), sort_keys=True),
+                          "the answer names Dunsparce under its top-level `held` key", repr(outcome[1].get("held")))
+                checks.equal({sku: add for sku, (add, _price) in _rows(portal).items()}, {DUNSPARCE_SKU: "-1"},
+                             "TCGplayer receives one row, the take-off of the held copy")
+                checks.ok("suggested" not in [p["source"] for p in _postings(DUNSPARCE_SKU)],
+                          "and no suggested posting is written")
 
 
 def check_worklist_no_runs_corrupt_corpus(checks: Checks) -> None:
@@ -1894,7 +1892,7 @@ CHECKS = (
     check_send_refuses_stale_readings,
     check_send_with_run_refuses_stale_readings,
     check_send_held_suggestion_left_out,
-    check_send_zero_run_only_held_suggestion_refuses_naming_it,
+    check_send_zero_run_held_suggestion_takes_the_copy_off,
     check_worklist_no_runs_corrupt_corpus,
     check_worklist_live_listing_card_facts,
     check_worklist_new_copy_group,

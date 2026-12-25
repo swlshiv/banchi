@@ -26,8 +26,8 @@ import type {
   Place,
   PlaceNeighbor,
   QueueSnapshot,
-  MasterTakeOff,
   MasterTakeOffAnswer,
+  HeldTakeOff,
   OwedTakeOff,
   RetireReason,
   RetireResult,
@@ -43,11 +43,8 @@ import type {
   MoveUndoResult,
   CaptureSitting,
   MoveCardsResult,
-  SectionMoveResult,
   SectionMoveBatchResult,
   SectionMoveBatchInput,
-  SectionMoveTarget,
-  CardMoveTarget,
   SectionUndoResult,
   BoxDeleteResult,
   GraveyardPayload,
@@ -65,7 +62,6 @@ import type {
   SendsStatus,
   UnreadableClaim,
   SendSummary,
-  MarkdownPush,
   LiveExportFetched,
   MarkdownTable,
   MarkdownAsk,
@@ -92,7 +88,7 @@ import type {
   RunStepResult,
   TcgSets,
   RunSummary,
-  MovedRun,
+  RefreshAnswer,
   IngestResult,
   OrderIngestOrder,
   OrderName,
@@ -118,7 +114,6 @@ import type {
   OrderLineKindResult,
   OrderCloseReason,
   OrderCloseResult,
-  ReconcileBacklogPreview,
   ReconcileBacklogResult,
   ValueTable,
   ValueCopy,
@@ -267,10 +262,10 @@ let demoModule: Promise<typeof import('./demoServer')> | null = null
  * show `message`; anything that wants to branch reads `code`.
  */
 export class ServerError extends Error {
-  /** The server's own code (`box_invalid`, `store_busy`, `card_not_found`, …), or one of
-   *  the four this client invents when there is no server answer to quote: `unreachable`,
-   *  `origin_blocked`, `bad_response` and `no_server_address`. Codes are stable strings and are worth branching
-   *  on; messages are worth showing.
+  /** The server's own code (`box_invalid`, `store_busy`, `card_not_found`, …), or one this
+   *  client invents when there is no server code to quote: `unreachable`, `origin_blocked`,
+   *  `bad_response` and `no_server_address`, and the live read's `refresh_skipped`, `live_read_failed`
+   *  and `live_read_slow`. Codes are stable strings and are worth branching on; messages are worth showing.
    *
    *  `origin_blocked` is the newest and the only one that is a CLAIM ABOUT THE SERVER rather
    *  than about this client: it is raised when a request was refused by the browser before it
@@ -325,6 +320,15 @@ export const ALREADY_SOLD = 'already_sold'
 export const SALE_BUILT_ON = 'sale_built_on'
 /** A pull refused because another client already pulled that copy (`_ledger_pull`). */
 export const COPY_ALREADY_PULLED = 'copy_already_pulled'
+/** A capture whose photograph is byte for byte one already stored (`do_capture`). Nothing was
+ *  written, and the same frame can never save. */
+export const PHOTO_ALREADY_STORED = 'photo_already_stored'
+/** The move a refusal names as standing in the way, where the server says that move's undo still
+ *  goes through: the aim for `undoMove`. Reads a thrown error or a `describeFailure` answer. */
+export function moveInTheWay(refusal: unknown): CardAim | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
  *  refusal drops the pull from the screen's undo list, whatever its code. */
@@ -361,7 +365,7 @@ export function serverDidNotAnswer(failure: { readonly status?: number; readonly
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
  *  write that may already be done, and its raw text stays off the screen, save for a full disk or a damaged store (`unconfirmedSaid`).
  *  Every pair below is built here, and a screen only places it. */
-export type Unconfirmed = { readonly title: string; readonly body: string; readonly whose?: string }
+export type Unconfirmed = { readonly title: string; readonly body: string; readonly whose?: string; readonly look?: string }
 
 /** "The store did not confirm the <thing>", and then what to do about it. */
 export function unconfirmedWrite(thing: string, body: string): Unconfirmed {
@@ -403,11 +407,13 @@ export function unconfirmedCopyMove(name: string, place: string | null): Unconfi
 
 /** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
  *  press, so a touch screen has one. `place` is where the move put the card. `canPress` is false once the screen that
- *  holds the receipt is gone: the toast then has no press, so it says where to look. */
+ *  holds the receipt is gone: the toast then has no press, so it says where to look (`look`), on a full disk or a
+ *  damaged store too. */
 export function unconfirmedMoveUndo(name: string, place: string, canPress = true): Unconfirmed {
   const whose = `${name}, ${place}`
-  const next = canPress ? 'Press Try Again. A card that already went back is not moved twice.' : 'Search for the card to see where it is.'
-  return { ...unconfirmedWrite('undo', `${whose}. ${next}`), whose }
+  const look = canPress ? undefined : 'Search for the card to see where it is.'
+  const next = look ?? 'Press Try Again. A card that already went back is not moved twice.'
+  return { ...unconfirmedWrite('undo', `${whose}. ${next}`), whose, look }
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -514,14 +520,16 @@ export function unconfirmedRestore(count: number): Unconfirmed {
 
 /** WHAT A WRITE THAT GOT NO ANSWER SAYS OF THIS FAILURE: the pair it already carries (`noAnswerFailure`), else the pair `said`
  *  builds. A full disk and a damaged store name their cause, and a second press cures neither: the server's sentence stands where
- *  the pair says what to press. The write may still have committed, so the body says that too, after the card the pair names. */
+ *  the pair says what to press. The write may still have committed, so the body says that too, after the card the pair names, and
+ *  ends with where to look when the pair has no press (`look`). */
 export function unconfirmedSaid(failure: Failure, said: () => Unconfirmed): Unconfirmed {
   if (failure.title !== undefined) return { title: failure.title, body: failure.message }
   const pair = said()
   const fault = storeFaultSentence(failure)
   if (fault === null) return pair
   const whose = pair.whose === undefined ? '' : `${pair.whose}. `
-  return { title: pair.title, body: `${whose}The change may or may not be saved. ${fault}` }
+  const look = pair.look === undefined ? '' : ` ${pair.look}`
+  return { title: pair.title, body: `${whose}The change may or may not be saved. ${fault}${look}` }
 }
 
 /** A failure a screen holds, with the pair of a write that got no answer in place of the server's own. `said` is a function so a
@@ -2025,12 +2033,6 @@ export function undoRetire(at: CardAim): Promise<RetireResult> {
   return retirement(at, { undo: true })
 }
 
-/** Where a `master_set` pull's TCGplayer take-off stands (`GET /inventory/<box>/<index>/take-off`).
- *  Opens no socket on the server. Refused as `not_master_set` for any other card. */
-export async function masterTakeOffState(box: number, index: number): Promise<MasterTakeOff> {
-  return (await request(cardPath('inventory', box, index, '/take-off'))) as MasterTakeOff
-}
-
 /** Take a `master_set` pull's excess live copies off TCGplayer (`POST /inventory/<box>/<index>/take-off`).
  *  The press is the owner's yes. It reads what is live first and sends nothing when the listing
  *  already matches (`take_off.state` is then `matches`). A failed push leaves the retirement standing. */
@@ -2038,11 +2040,13 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
   return (await cardWrite('inventory', at, '/take-off', { confirm: true })) as MasterTakeOffAnswer
 }
 
-/** Every master_set take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`).
- *  Opens no socket on the server. An entry leaves once it is sent and settled, the listing
- *  matches, or the retirement is undone. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[] }
+/** Every take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`). Opens no
+ *  socket on the server. `owed` is the master_set pulls, each with its own press; an entry leaves
+ *  once it is sent and settled, the listing matches, or the retirement is undone.
+ *  `held_take_offs` is the held cards still for sale, which the next send takes off, and
+ *  `held_unfiled` the ones no send can, their game having no list; the demo answers neither. */
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes
@@ -2133,10 +2137,10 @@ export async function getBoxes(
       params.set(key, value ?? '')
     }
   }
-  /* THE MAP'S EDIT-LAYOUT SNAPSHOT ONLY (D264, the strict review's finding, 2026-09-27): a
-   *  per-box `content_digest` over its cards, not only its dividers, so the batch Confirm's
-   *  freshness check can see a card arriving or leaving between the draft and the write.
-   *  Every other caller of this route omits it and pays nothing for it. */
+  /* THE MAP ONLY (D264): a per-box `content_digest` over its cards, not only its dividers. The
+   *  batch Confirm's freshness check sees by it a card that arrived or left between the draft
+   *  and the write, and the Map's read after an Undo with no answer sees by it that the boxes
+   *  stand as before. Every other caller of this route omits it and pays nothing for it. */
   if (opts?.withDigest) params.set('with_digest', '1')
   const query = params.toString()
   return (await request(`/boxes${query ? `?${query}` : ''}`, NO_CACHE)) as BoxSummary
@@ -2502,54 +2506,6 @@ export async function moveCards(
       ...(section === undefined ? {} : { section: section.div, layout_token: section.layoutToken }),
     }),
   })) as MoveCardsResult
-}
-
-/**
- * Move touching sections of one box as objects (D264): dividers, names and cards together.
- * `first`..`last` are the source sections; the target is a gap in front of a section of a box
- * (the same box reorders it), its near end, or a new box. `cids` names every on-hand card the
- * screen saw in those sections, in order, so a box changed on another device refuses and
- * nothing moves.
- */
-export async function moveSections(
-  box: number,
-  first: number,
-  last: number,
-  target: SectionMoveTarget,
-  cids: readonly string[],
-): Promise<SectionMoveResult> {
-  const where =
-    target.toBox === 'new'
-      ? { new_box: true }
-      : { to_box: target.toBox, before: target.before, layout_token: target.layoutToken }
-  return (await request(`/boxes/${box}/sections/move`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ first, last, ...where, cid: cids }),
-  })) as SectionMoveResult
-}
-
-/**
- * Move one card, or a range of cards from one section, to a gap in a box (D264): in front of
- * a card, or at a section's end. No divider moves. The same one write, receipt and undo as a
- * section move (`undoSectionMove`).
- */
-export async function moveRange(
-  box: number,
-  cards: readonly CardAim[],
-  target: CardMoveTarget,
-): Promise<SectionMoveResult> {
-  return (await request(`/boxes/${box}/cards/move`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...aimedList(cards),
-      to_box: target.toBox,
-      before_card: gapCard(target.beforeCard),
-      section_end: target.sectionEnd,
-      layout_token: target.layoutToken,
-    }),
-  })) as SectionMoveResult
 }
 
 /**
@@ -3017,16 +2973,14 @@ export async function reconcileLive(
  * and `release` refuses to drop one, so D28's undo stays the only door back out of an answer.
  *
  * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them,
- * each with its own `left`.
+ * each with its own `left`. `RefreshAnswer` says what a pass could not do.
  */
-export async function refreshQueues(
-  options: { write?: boolean } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }> {
+export async function refreshQueues(options: { write?: boolean } = {}): Promise<RefreshAnswer> {
   return (await request('/queues/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ write: Boolean(options.write) }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }
+  })) as RefreshAnswer
 }
 
 /* ------------------------------------------------- the stale-listing markdown (D100) */
@@ -3111,55 +3065,6 @@ export async function applyMarkdown(
       write: Boolean(options.write),
     }),
   })) as MarkdownAnswer
-}
-
-/**
- * Push this markdown's `import.csv` into TCGplayer's STAGED inventory.
- *
- * NOTHING A BUYER CAN SEE CHANGES HERE. Staged is the operator's own working copy —
- * measured 2026-09-06, a 100-row push moved 0 of 759 live prices and 0 live quantities.
- * `publishMarkdown` is what publishes, and it is a separate call for that reason.
- *
- * `confirm` IS NOT A FORMALITY AND IS NOT DEFAULTED TRUE HERE. The route refuses without it,
- * the same way `POST /pipeline/identify` refuses without one, because both reach outside this
- * machine and change something there.
- */
-export async function pushMarkdown(stamp: string): Promise<MarkdownPush> {
-  return (await request(`/pipeline/markdowns/${encodeURIComponent(stamp)}/push`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
-  })) as MarkdownPush
-}
-
-/**
- * Discard this markdown's staged upload at TCGplayer — the undo for a push.
- *
- * ONLY BEFORE IT IS PUBLISHED, and the route enforces that rather than this client. Once the
- * rows are live TCGplayer no longer holds them staged, and a live price goes back the way it
- * came down: another markdown (D100 — nothing is deleted to change a price).
- */
-export async function rollbackMarkdown(stamp: string): Promise<{ rolled_back: string; stamp: string }> {
-  return (await request(`/pipeline/markdowns/${encodeURIComponent(stamp)}/rollback`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
-  })) as { rolled_back: string; stamp: string }
-}
-
-/**
- * Move this markdown's staged upload LIVE. **This changes what buyers pay.**
- *
- * IT SENDS NO UPLOAD ID. The server reads that off the push receipt on disk, so a replayed or
- * mistyped body cannot publish an upload this markdown never made — and TCGplayer's `scope` is
- * pinned to "this upload" server-side, so the id IS the scope.
- */
-export async function publishMarkdown(stamp: string): Promise<MarkdownPublish> {
-  return (await request(`/pipeline/markdowns/${encodeURIComponent(stamp)}/publish`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
-  })) as MarkdownPublish
 }
 
 /**
@@ -3318,11 +3223,14 @@ export function sendFileUrl(stamp: string, file: string): string {
  * sentence saying whether the credential, the request or the host is the problem.
  */
 export async function fetchLiveExport(): Promise<LiveExportFetched> {
+  /* Read before the press, so what this press's run writes is told from an earlier run's. When this read fails,
+     only a run that ends `done`, or one the press joined, is taken. */
+  const before = await getPricesRefresh().catch(() => null)
   const started = (await request('/pipeline/live-export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: '{}',
-  })) as Partial<LiveExportFetched>
+  })) as Partial<LiveExportFetched> & { started?: boolean }
   if (typeof started.fetched === 'string') return started as LiveExportFetched
   /* THE READ RUNS IN THE BACKGROUND, through the same worker as Refresh now: the press answers at
      once, and this waits for the run to end, then takes the listings' file name from its note. */
@@ -3330,20 +3238,55 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     await new Promise((resolve) => setTimeout(resolve, LIVE_READ_POLL_MS))
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
-    /* A RUN THAT WAS SKIPPED (another refresh held the lock) OR FAILED NEVER HANDS BACK THE PREVIOUS RUN'S FILE. */
-    if (now.state !== 'done') throw liveReadFailure(now.note?.skipped === undefined ? now.note?.code : undefined, now.note?.skipped?.message || now.note?.message)
-    const listings = now.note?.steps?.['listings'] as { ok: boolean; fetched?: string; code?: string; message?: string } | undefined
-    if (listings?.ok === true && typeof listings.fetched === 'string') return { ok: true, fetched: listings.fetched } as LiveExportFetched
-    throw liveReadFailure(listings?.code, listings?.message)
+    /* Whether this press's run wrote the note: its stamp changed since the read above (two server stamps,
+       never this device's clock), or the press joined a run already under way (`started: false`). */
+    const ours = (at: number | undefined, was: number | undefined): boolean =>
+      at !== undefined && (started.started === false || (before !== null && at !== was))
+    const listings = now.note?.steps?.['listings']
+    const listingsWas = before?.note?.steps?.['listings']?.at
+    const noted = now.note?.skipped
+    const skipped =
+      now.skipped !== undefined ||
+      (now.state !== 'done' && noted !== undefined && ours(noted.at, before?.note?.skipped?.at))
+    /* A death is this run's where its stamp moved during the wait, a joined run's too: it was still running
+       at the read above. */
+    const died = now.note?.steps?.['refresh']
+    const death =
+      now.state !== 'done' && before !== null && died !== undefined && died.at !== before.note?.steps?.['refresh']?.at
+        ? died.message
+        : undefined
+    /* A JOINED RUN MAY END WITH NO READ OF ITS OWN: turned away, or dead before the listings step. The note
+       then still holds an earlier run's file, told by a listings time that did not move during the wait. */
+    const unread =
+      started.started === false && (skipped || death !== undefined) && (before === null || listings?.at === listingsWas)
+    /* The listings step answers first, and for itself: neither a later step that failed nor a skip note another
+       job left while this run worked drops the file it saved. A run that failed never hands back an earlier run's file. */
+    if (!unread && listings !== undefined && (now.state === 'done' || ours(listings.at, listingsWas))) {
+      if (listings.ok && listings.fetched !== undefined) return { ok: true, fetched: listings.fetched } as LiveExportFetched
+      throw liveReadFailure(listings.code, listings.message)
+    }
+    /* The run ended before it read the listings. */
+    if (death !== undefined) throw liveReadFailure(undefined, `The live listings were not read. ${death}`)
+    if (skipped) {
+      throw liveReadFailure(
+        'refresh_skipped',
+        'The live listings were not read because another refresh is running. Try again when it ends.',
+      )
+    }
+    throw liveReadFailure(undefined, undefined)
   }
-  throw new Error('The live listings are still being read. Try again in a minute.')
+  throw liveReadFailure('live_read_slow', 'The live listings are still being read. Try again in a minute.')
 }
 
+/** The codes the live read makes up. No server sent them, so a screen draws such a failure with no
+ *  "What the server said". */
+export const LIVE_READ_CODES: ReadonlySet<string> = new Set(['refresh_skipped', 'live_read_failed', 'live_read_slow'])
+
 /* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.
- * The status is 200: the refusal came inside an answer. */
-function liveReadFailure(code: string | undefined, message: string | undefined): Error {
-  const said = message || 'The live listings could not be read.'
-  return code === undefined ? new Error(said) : new ServerError(code, said, 200)
+ * The status is 200: the refusal came inside an answer. Always a `ServerError`: `describeFailure` reads a
+ * plain Error as a bug in the app, and the sentence would be lost. */
+function liveReadFailure(code: string | undefined, message: string | undefined): ServerError {
+  return new ServerError(code ?? 'live_read_failed', message || 'The live listings could not be read.', 200)
 }
 
 const LIVE_READ_POLL_MS = 1000
@@ -3590,48 +3533,6 @@ export async function putPricingCorpus(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(revision === undefined ? { corpus } : { corpus, revision }),
   })) as { ok: boolean; written: string; answers: number; revision: string }
-}
-
-/**
- * One import file over several runs — free, and it writes the CSV and raises `pushed` (D86).
- *
- * A LIST AND NOT N PRESSES OF THE PER-RUN EMIT, because the cap is re-derived across the send:
- * `pipeline/join.py` spends `live_cap - copies_out` per run against a cap that is global, so N
- * separate presses ARE the over-push this prevents. Measured, three separate emits over three
- * real runs wrote two SKUs past the cap of four; one merged emit wrote none.
- */
-export async function emitMerged(
-  runs: readonly string[],
-  /* `splitThreshold` restores the old pair of files — `import-listed.csv` and
-     `import-subthreshold.csv` — around D9's cut-off. Emit writes ONE `import.csv` without it. */
-  /* `cap` IS THIS SEND'S OWN BOUND AND ORDINARILY ABSENT (D7, rewritten 2026-09-07). There is no
-     standing cap any more: every copy this run holds that TCGplayer does not already have
-     goes out, and this is how one press says otherwise. Omitted rather than sent as a
-     sentinel, so "no cap" is the absence of a claim rather than a number meaning none. */
-  /* `quantities` IS THE OPERATOR'S OWN FIGURE FOR A CARD, THIS PRESS ONLY (D7, amended 2026-09-11):
-     SKU -> how many of its copies go in this file, bounded server-side by the copies on hand
-     that are not already listed. A send quantity and not a ceiling, which is what `cap` is.
-     Omitted when empty, for the reason `cap` is: a press that named no card sends no claim. */
-  options: {
-    listedOnly?: boolean
-    splitGames?: boolean
-    splitThreshold?: boolean
-    cap?: number | null
-    quantities?: Record<string, number>
-  } = {},
-): Promise<RunStepResult & { runs: string[] }> {
-  return (await request('/pipeline/emit', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      runs,
-      listed_only: Boolean(options.listedOnly),
-      split_games: Boolean(options.splitGames),
-      split_threshold: Boolean(options.splitThreshold),
-      ...(typeof options.cap === 'number' ? { cap: options.cap } : {}),
-      ...quantitiesClaim(options.quantities),
-    }),
-  })) as RunStepResult & { runs: string[] }
 }
 
 /**
@@ -4188,8 +4089,7 @@ export async function runStep(
     basis?: 'market' | 'low'
     reviewBelowConfidence?: 'none' | 'low' | 'medium'
     dryRun?: boolean
-    /* The emit options, on the per-run step for the same reason `emitMerged` above takes
-       them: one press writes ONE `import.csv`, and either split is asked for rather than
+    /* The emit options. One press writes ONE `import.csv`, and either split is asked for rather than
        arrived at by default. `bypass` sat here until D3's amendment retired the finish
        cross-check — there is no claim left for a flag to override. */
     listedOnly?: boolean
@@ -4755,31 +4655,14 @@ export async function reopenLines(
 }
 
 /**
- * The one-time backlog reconcile (D203): every open order with nothing
- * recorded against it, placed before `cutoff`, grouped by the feed's own status. FREE and
- * WRITES NOTHING — `previewOrders`'s own shape, and the same route's other body.
+ * The one-time backlog reconcile (D203): close every open order with nothing recorded against it,
+ * placed before `cutoff` (today on the server when omitted), with `shipped_elsewhere`, claiming no
+ * copy. `closed` is exactly `reopenLines`' argument shape, so the receipt's undo is that existing
+ * call and needs no new mechanism.
  *
- * `cutoff` defaults to today's date on the server when omitted. The breakdown is the whole
- * safety this route offers: nothing in the predicate can tell a two-year-old order from a live
- * one that happens to share its age and its zero-recorded shape, so a status this screen has
- * never proposed closing before draws its own row rather than being folded into one count.
- */
-export async function previewReconcileBacklog(cutoff?: string): Promise<ReconcileBacklogPreview> {
-  return (await request('/orders/reconcile-backlog', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ preview: true, ...(cutoff === undefined ? {} : { cutoff }) }),
-  })) as ReconcileBacklogPreview
-}
-
-/**
- * Perform the backlog reconcile `previewReconcileBacklog` describes: close every candidate
- * order with `shipped_elsewhere`, claiming no copy. `closed` is exactly `reopenLines`'
- * argument shape, so the receipt's undo is that existing call and needs no new mechanism.
- *
- * NOT A RULE THAT RUNS ON EVERY FETCH — one explicit press, over the cutoff the operator saw
- * in the preview. A second press over the same cutoff finds nothing left to close (the first
- * press's orders are no longer open) and reports it rather than re-stamping anything.
+ * NOT A RULE THAT RUNS ON EVERY FETCH — one explicit press. A second press over the same cutoff
+ * finds nothing left to close (the first press's orders are no longer open) and reports it rather
+ * than re-stamping anything.
  */
 export async function reconcileBacklog(cutoff?: string): Promise<ReconcileBacklogResult> {
   return (await request('/orders/reconcile-backlog', {

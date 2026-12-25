@@ -1637,6 +1637,16 @@ ANSWERS = {
 }
 
 
+# A price file that parses as JSON and that the app's price reader refuses.
+REFUSED_PRICES = {
+    "a list": b"[]",
+    "an unknown basis": b'{"policy": {"basis": "markte"}, "skus": {}}',
+    "an answer that is not a price": b'{"skus": {"1": "abc"}}',
+    "a run's unknown basis": b'{"policy": {"per_run": {"r1": {"basis": "markte"}}}, "skus": {}}',
+    "run overrides that are a list": b'{"policy": {"per_run": [1]}, "skus": {}}',
+}
+
+
 def holding(case: Case, data: bytes) -> list:
     return [rel for rel, path in dest_files(case).items() if path.read_bytes() == data]
 
@@ -1658,6 +1668,40 @@ def check_backup_copies_what_cannot_be_made_again(checks: Checks) -> None:
     checks.ok(second.code == 0, "a price typed since the last night does not fail the next one", said(second))
     checks.ok(bool(holding(case, edited)), "the new price is in the copy")
     checks.ok(bool(holding(case, ANSWERS["inventory/prices.json"])), "and the earlier day's answer is still kept")
+
+    # A file the app cannot read is no newer answer: the sound copy is the only one a restore reads.
+    put(case.src, "inventory/prices.json", b'{"torn', mtime=T0 + 200 * SECOND)
+    put(case.src, "inventory/codes.jsonl", b'{"code": "inv', mtime=T0 + 200 * SECOND)
+    later = b'{"sent": 2}'
+    put(case.src, "inventory/sends/2026-01-02.json", later, mtime=T0 + 200 * SECOND)
+    third = run_job(case)
+    for rel, sound in (("inventory/prices.json", edited), ("inventory/codes.jsonl", ANSWERS["inventory/codes.jsonl"])):
+        path = case.dest / rel
+        checks.ok(path.is_file() and path.read_bytes() == sound, f"a damaged {rel} leaves the sound copy where it is")
+    expect_failed(checks, "a night that meets a damaged answer file fails", third, case)
+    raw = (last_run(case) or {}).get("raw") or ""
+    checks.ok(
+        re.search(r"\b2 files? could not be copied", raw) is not None,
+        "the two damaged files are counted as files that could not be copied", repr(raw),
+    )
+    checks.ok(bool(holding(case, later)), "the sound files of that night are still copied")
+
+    # A file that parses and that the app refuses is no newer answer either.
+    put(case.src, "inventory/codes.jsonl", ANSWERS["inventory/codes.jsonl"])
+    copy = case.dest / "inventory" / "prices.json"
+    for i, (what, data) in enumerate(REFUSED_PRICES.items()):
+        put(case.src, "inventory/prices.json", data, mtime=T0 + (300 + i) * SECOND)
+        night = run_job(case)
+        checks.ok(
+            copy.is_file() and copy.read_bytes() == edited,
+            f"a prices.json with {what} leaves the sound copy where it is",
+        )
+        expect_failed(checks, f"a night that meets a prices.json with {what} fails", night, case)
+        raw = (last_run(case) or {}).get("raw") or ""
+        checks.ok(
+            re.search(r"\b1 files? could not be copied", raw) is not None,
+            f"a prices.json with {what} is counted as a file that could not be copied", repr(raw),
+        )
 
 
 def run_restore(case: Case, snapshot: Path) -> Ran:
@@ -1852,6 +1896,23 @@ def check_restore_brings_back_what_the_backup_holds(checks: Checks) -> None:
         checks.ok(torn in kept, f"the damaged {rel} is kept aside, not deleted")
     checks.ok((case.src / newer[0]).read_bytes() == newer[2], "a sound run file that differs from its copy stays")
     checks.ok((case.src / both[0]).read_bytes() == both[2], "a damaged run file whose copy is damaged too stays")
+
+    # The other way round: the price file here was mended, and the copy in the backup is one the app refuses.
+    mine = b'{"from": "mended by hand"}'
+    for i, (what, bad) in enumerate({"torn text": damaged, **REFUSED_PRICES}.items()):
+        other = Case(f"restore-bad-copy-{i}")
+        named, _, _ = crashed_store(other)
+        put(other.root / "backup", "inventory/prices.json", bad)
+        put(other.src, "inventory/prices.json", mine)
+        ran = run_restore(other, named)
+        checks.ok(
+            (other.src / "inventory" / "prices.json").read_bytes() == mine,
+            f"a prices.json with {what} in the backup never replaces a sound one", ran.out[-600:],
+        )
+        checks.ok(
+            "prices.json is now the backup's" not in ran.out,
+            f"the restore does not say a prices.json with {what} was brought back", ran.out[-600:],
+        )
 
 
 CHECKS = (

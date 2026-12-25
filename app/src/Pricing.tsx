@@ -18,6 +18,7 @@ import {
   describeFailure,
   applyMarkdown,
   fetchLiveExport,
+  LIVE_READ_CODES,
   getMarkdownTable,
   getMarkdowns,
   getOrders,
@@ -149,7 +150,8 @@ import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
-import { PricesList, refusalTitle, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
+import { count } from './kit/dataRules'
+import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
@@ -341,6 +343,15 @@ function floorsOf(book: PricingCorpus | null): string {
     .filter(([, figure]) => figure !== null)
     .sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify([writtenCut(book?.policy), own])
+}
+
+/** The held cards a corpus names, as one key: a save that moves it changes which take-offs are owed. */
+function holdsOf(book: PricingCorpus | null): string {
+  return Object.entries(book?.skus ?? {})
+    .filter(([, answer]) => isWithheld(answer?.value))
+    .map(([sku]) => sku)
+    .sort()
+    .join()
 }
 
 function runCut(book: PricingCorpus | null, run: string | null): string | undefined {
@@ -1121,6 +1132,8 @@ export function Pricing() {
   const failedBook = useRef<PricingCorpus | null>(null)
   /* THE SAVE THAT FAILED GOT NO ANSWER, so it may have committed: the Send line says so rather than "could not be saved". */
   const failedUnconfirmed = useRef(false)
+  /* The owed take-offs' re-read, set where they are read below. */
+  const reloadOwed = useRef<() => void>(() => {})
   /* THE BOXES BEING EDITED, by SKU: false after an erasure alone, true once a figure is put in. The first typed
      character still replaces the prefill after an erasure. */
   const touched = useRef(new Map<string, boolean>())
@@ -1472,6 +1485,8 @@ export function Pricing() {
     setSaving(true)
     /* A SAVE THAT MOVES A FLOOR MOVES THE PRESETS TOO, which the server floors: that one reads the rows as well (`other`). */
     const floorMoved = floorsOf(sent) !== floorsOf(savedBook.current)
+    /* A SAVE THAT HOLDS OR RELEASES A CARD MOVES THE TAKE-OFFS OWED, so the send card reads them again. */
+    const holdsMoved = holdsOf(sent) !== holdsOf(savedBook.current)
     void (async () => {
       try {
         /* THE PRICES ARE READ AGAIN WHATEVER THE SAVE CAME TO (`afterWrite`, D73): a save the server failed may still have been written. */
@@ -1500,6 +1515,8 @@ export function Pricing() {
       } finally {
         inFlight.current = false
         setSaving(false)
+        /* Whatever the save came to: one the server failed may still have been written. */
+        if (holdsMoved) reloadOwed.current()
       }
     })()
   }, [dirty, book, saving, takeRevision, dismissSaveToast])
@@ -2556,7 +2573,7 @@ export function Pricing() {
     /* THE THREE GROUPS IN THE SPEC'S ORDER, each named for what the owner does there. An empty one still
        draws, with its count of 0 and its sentence. A heading is Chicago Title Case (docs/DESIGN.md R5). */
     const groups: { head: string; rows: MergedSku[]; lede?: string }[] = filterHeld
-      ? [{ head: titleCase('Kept off', true), lede: 'Not in this send. Release one to put it back.', rows: kept }]
+      ? [{ head: titleCase('Kept off', true), lede: 'No send lists these. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
           { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
@@ -3716,10 +3733,34 @@ export function Pricing() {
 
   /* THE MASTER-SET TAKE-OFFS STILL OWED are read with the worklist, so the bar's first paint holds their line (D313). */
   const owedTakeOffs = useOwedTakeOffs()
+  useEffect(() => {
+    reloadOwed.current = owedTakeOffs.reload
+  }, [owedTakeOffs.reload])
   const cards = useMemo(() => new Map(rows.map((row) => [row.sku, { name: row.name, set: row.set_name }])), [rows])
 
   /* THE WORKLIST, OR THE OWED LIST, IS STILL IN FLIGHT on the one list. */
   const barLoading = !readView && ((loading && table === null) || owedTakeOffs.loading)
+
+  /* THE HELD CARDS STILL FOR SALE (D100), off the server: one of a game with no loaded batch draws no
+     row, and is counted all the same. */
+  const heldForSale = owedTakeOffs.held.reduce((sum, card) => sum + card.copies, 0)
+  /* A HELD CARD NO SEND CAN TAKE OFF is kept off and still for sale all the same; the card names it. */
+  const allForSale = owedTakeOffs.unfiled.reduce((sum, card) => sum + card.copies, heldForSale)
+  const drawnHeld = new Set(rows.filter((row) => isWithheld(answerFor(row))).map((row) => row.sku))
+  const keptOff = progress.held + [...owedTakeOffs.held, ...owedTakeOffs.unfiled].filter((card) => !drawnHeld.has(card.sku)).length
+  const takeOffsWait = owedTakeOffs.owed.length > 0 || owedTakeOffs.held.length > 0 || owedTakeOffs.unfiled.length > 0
+  /* A PRESS FROM THIS VISIT KEEPS THE BAR, so its receipt or refusal is answered on screen with nothing left to send. */
+  const [pressedHere, setPressedHere] = useState(false)
+  const notePress = useCallback(() => setPressedHere(true), [])
+  /* NOTHING ELSE WOULD DRAW THE BAR: the card that reads the send status is not mounted, so the screen
+     reads it here, and a receipt that still asks something (a file never saved, a send not confirmed) keeps the bar. */
+  const nothingToSend = !readView && !barLoading && loaded.length === 0 && listed.size === 0 && !takeOffsWait
+  useEffect(() => {
+    if (nothingToSend) void refreshLive()
+  }, [nothingToSend])
+  /* What keeps the bar when no batch and no live row is loaded. A SEND RECORD THAT CANNOT BE READ STOPS SENDING, and
+     only the bar draws its release. */
+  const barKept = takeOffsWait || pressedHere || receiptWaiting(sends.status?.sends ?? []) || (sends.status?.unreadable ?? []).length > 0
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
@@ -3766,8 +3807,13 @@ export function Pricing() {
   const tally = (
     <div className="pricing-tally">
       {pricedTile}
-      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${progress.held} kept off TCGplayer`} room="Not in this send.">
-        {progress.held > 0 ? 'Not in this send.' : 'None kept off.'}
+      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`This send takes off ${ROOM_COUNT} copies.`}>
+        {/* WHAT THE PRESS DOES, not what is for sale: a card no send can take off is for sale too. */}
+        {heldForSale > 0
+          ? `This send takes off ${count(heldForSale, 'copy', 'copies')}.`
+          : keptOff > 0
+            ? 'Not in this send.'
+            : 'None kept off.'}
       </Tile>
       <Tile
         data-tile="ready"
@@ -3794,7 +3840,7 @@ export function Pricing() {
      will be and the list lands under it, not over it. */
   /* A READ OLDER THAN A DAY OFFERS READ AGAIN IN PLACE OF SEND: on a read opened by its stamp, and on the
      one list when no new copy waits to go and nothing is owed (a new copy can always be sent). */
-  const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
+  const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && !barKept))
 
   const startPress = (press: 'sending' | 'writing') => {
     setLinkHeld(wroteUpload)
@@ -3857,13 +3903,16 @@ export function Pricing() {
     ) : null
 
   const bar =
-    !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || owedTakeOffs.owed.length > 0) ? (
+    !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || barKept) ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send to TCGplayer" aria-busy={barLoading ? 'true' : undefined}>
         {figures === null ? tally : null}
         {barLoading || figures === null ? null : (
           /* THE FIGURES THE PRESS WILL CARRY, in the mockup's words: copies in all, then each kind with its total. */
           <div className="pricing-figures" role="complementary" aria-label="Send to TCGplayer">
-            <p className="pricing-figures-head">{figures.units === 1 ? '1 copy' : `${figures.units} copies`} ready to send.</p>
+            {/* A SEND THAT HOLDS NO NEW COPY NEVER SPEAKS OF COPIES: its units are price changes. */}
+            <p className="pricing-figures-head">
+              {progress.outCopies === 0 && figures.units > 0 ? count(figures.units, 'price change', 'price changes') : count(figures.units, 'copy', 'copies')} ready to send.
+            </p>
             <p className="pricing-figures-parts">
               <span>
                 <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
@@ -3878,7 +3927,7 @@ export function Pricing() {
                 <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
               </span>
               <span>
-                <b>{progress.held}</b> kept off TCGplayer, not in this send
+                <b>{keptOff}</b> kept off TCGplayer, {allForSale > 0 ? `${count(allForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
               </span>
             </p>
           </div>
@@ -3889,7 +3938,7 @@ export function Pricing() {
           <div className="send-card">
             <div className="send-act">
               <Button variant="primary" size="lg" icon="send" className="pricing-emit send-press send-press-wide" disabled>
-                Send to TCGplayer
+                <RestingLabel />
               </Button>
               <IconButton icon="more" label="More Send Options" className="send-more-press" disabled />
               <Button variant="quiet" icon="download" className="send-door" words="word-only-control" disabled>
@@ -3922,6 +3971,7 @@ export function Pricing() {
             held={loading}
             onSent={afterSend}
             onReread={reload}
+            onPress={notePress}
           />
         )}
       </aside>
@@ -4038,7 +4088,18 @@ export function Pricing() {
           }
         />
       ) : (
-        <Retry compact title="Banchi could not read what is live." code={liveFailure.code} detail={liveFailure.message} busy={liveBusy} retryLabel="Try Again" onRetry={() => setLiveSettings(true)} />
+        /* A sentence no server wrote is read in the open, with no "What the server said" around it. */
+        <Retry
+          compact
+          title="Banchi could not read what is live."
+          code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
+          detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
+          busy={liveBusy}
+          retryLabel="Try Again"
+          onRetry={() => setLiveSettings(true)}
+        >
+          {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
+        </Retry>
       )}
     </>
   )
@@ -4105,8 +4166,8 @@ export function Pricing() {
       status={hasStatus ? status : undefined}
       loading={loading && table === null && !barLoading}
       empty={
-        showList || empty === null || owedTakeOffs.owed.length === 0 ? (showList ? undefined : empty) : (
-          /* A TAKE-OFF OWED KEEPS THE BAR, even with nothing else to send: the empty state sits under it. */
+        showList || empty === null || !barKept ? (showList ? undefined : empty) : (
+          /* A TAKE-OFF OWED, OR A FILE NEVER SAVED, KEEPS THE BAR even with nothing else to send: the empty state sits under it. */
           <div className="pricing-body">
             {bar}
             {empty}
@@ -5351,7 +5412,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />)}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} />)}
     </Sheet>
   )
 }
@@ -5362,7 +5423,7 @@ function SheetPhoto({ name, place }: { name: string; place: MergedSku['positions
   const [broken, setBroken] = useState(false)
   const url = photoUrl(place?.box ?? 0, place?.index ?? 0, place)
   if (url === null) {
-    return <AbsentPhotoNote sentence={noPhotoSentence(place?.cid, null)} at={place === null ? null : { box: place.box, cid: place.cid }} />
+    return <AbsentPhotoNote sentence={noPhotoSentence(place?.cid, undefined)} at={place === null ? null : { box: place.box, cid: place.cid }} />
   }
   if (broken) return <AbsentPhotoNote sentence={ABSENT_SENTENCE} icon="alert" at={place === null ? null : { box: place.box, cid: place.cid }} />
   return <img src={url} alt={name} onError={() => setBroken(true)} />
@@ -5517,7 +5578,8 @@ function HoldPanel({
         }
       }}
     >
-      <p className="pricing-holdpanel-says">This card stays out of every file until you release it.</p>
+      {/* NO PROMISE FOR EVERY CARD: a send cannot take off one Banchi files no list for, and the send bar names it. */}
+      <p className="pricing-holdpanel-says">Until you release it, no send lists this card. A send takes off its copies for sale, unless Banchi tells you to take them off yourself.</p>
       <div className="pricing-holdpanel-reasons" role="group" aria-label="Why">
         {WITHHOLD_REASONS.map((option) => (
           <button
