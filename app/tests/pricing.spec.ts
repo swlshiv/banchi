@@ -2882,6 +2882,43 @@ const heldForOrders = (over: Parameters<typeof sendSummary>[0] = {}) =>
     ...over,
   })
 
+/* RECEIPTS THAT WAIT ON THE ORDERS DO NOT CROWD OUT one that is written or not confirmed. */
+for (const [state, shown] of [
+  ['written', '.send-unconfirmed'],
+  ['unknown', '.send-unknown'],
+] as const) {
+  for (const place of ['newest', 'oldest'] as const) {
+    test(`send card, a ${state} receipt, the ${place} beside three that wait on the orders: it is drawn`, async ({ page }) => {
+      const waiting = ['150000', '140000', '130000'].map((time) => heldForOrders({ stamp: `20260924-${time}` }))
+      const own = sendSummary({ stamp: place === 'newest' ? '20260924-160000' : '20260924-120000', state })
+      await open(page, { sends: () => ({ ...SENDS_NONE, sends: place === 'newest' ? [own, ...waiting] : [...waiting, own] }) })
+      await expect(page.locator('.send-short-check').first(), 'a waiting receipt is drawn').toBeVisible()
+      await expect(page.locator(shown), `the ${state} receipt is drawn`).toBeVisible()
+    })
+  }
+}
+
+test('send card, two receipts whose Fetch Orders needs a sign-in: one Open Orders link', async ({ page }) => {
+  const sends = ['150000', '140000'].map((time) => heldForOrders({ stamp: `20260924-${time}` }))
+  const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await page.route(/\/orders\/fetch$/, async (route) => {
+    wire.push({ method: 'POST', path: '/orders/fetch', body: route.request().postDataJSON() })
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'order_cookie_missing', message: 'The server said no.' } }),
+    })
+  })
+  const cards = page.locator('.send-short-check')
+  const way = page.getByRole('link', { name: 'Open Orders', exact: true })
+  await cards.nth(0).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect(way, 'the first failed press gives the way to Orders').toHaveCount(1)
+  await cards.nth(1).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length, { message: 'both presses fetch' }).toBe(2)
+  await expect(cards.nth(1), 'the second press has its answer').toContainText('sign-in')
+  await expect(way, 'the card gives the way to Orders once').toHaveCount(1)
+})
+
 /* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
    card says why and offers that step. An older send keeps its card for it, behind a newer one. A later
    check can read TCGplayer again after a complete fetch, and the copies are then held for the same reason. */
