@@ -301,6 +301,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [gripHint, setGripHint] = useState(false)
 
   const [rereading, setRereading] = useState(false)
+  /* Where the press stands that last asked for a read of the boxes: a read that fails is said there. */
+  const [readFrom, setReadFrom] = useState<'toolbar' | 'receipt'>('toolbar')
   /* Answers true when the read shows that an Undo with no answer put the cards back. */
   const load = useCallback(
     () =>
@@ -417,6 +419,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     }
     setBusy(true)
     setFailure(null)
+    setReadFrom('toolbar')
     let refused: (Failure & { readonly unconfirmed?: boolean }) | null = null
     try {
       const saved = await moveSectionsBatch({ digests, moves })
@@ -455,6 +458,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     if (receipt === null || undone !== null || busy) return
     setBusy(true)
     setUndoFailure(null)
+    setReadFrom('receipt')
     let failure: Failure | null = null
     try {
       await undoSectionMove(receipt.move)
@@ -663,8 +667,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const editing = mode === 'edit'
   const dirty = moves.length > 0
 
-  /* A re-read that failed is said once, by the press it followed: in the receipt under a refused Undo, else under the
-     toolbar. The receipt stands below every box, out of sight of the toolbar. */
+  /* A re-read that failed is said once: in the receipt after an Undo, else under the toolbar. The receipt stands below
+     every box, out of sight of the toolbar. */
   const mapUnread =
     readFailure === null ? null : (
       <Retry
@@ -679,7 +683,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         {storeFaultSentence(readFailure)}
       </Retry>
     )
-  const unreadUnderUndo = receipt !== null && undoFailure !== null
+  const unreadInReceipt = receipt !== null && readFrom === 'receipt'
 
   return (
     <Page
@@ -732,7 +736,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             Layout
           </Button>
         )}
-        {failure === null && (mapUnread === null || unreadUnderUndo) ? null : (
+        {failure === null && (mapUnread === null || unreadInReceipt) ? null : (
           <Answer>
             {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It stands
                 over the first box row, which it may tell the person to read, so it closes. */}
@@ -743,7 +747,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
                 action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
               />
             )}
-            {unreadUnderUndo ? null : mapUnread}
+            {unreadInReceipt ? null : mapUnread}
           </Answer>
         )}
       </div>
@@ -848,7 +852,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           undone={undone}
           busy={busy}
           failure={undoFailure}
-          mapUnread={mapUnread}
+          mapUnread={unreadInReceipt ? mapUnread : null}
           onUndo={() => void undo()}
           onDone={() => setReceipt(null)}
         />
@@ -1274,7 +1278,7 @@ function MoveReceipt({
   readonly undone: 'now' | 'already' | null
   readonly busy: boolean
   readonly failure: Failure | null
-  /** The notice of a re-read that failed. It is drawn with a refused Undo only. */
+  /** The notice of a read that failed after an Undo. */
   readonly mapUnread: ReactNode
   readonly onUndo: () => void
   readonly onDone: () => void
@@ -1310,9 +1314,10 @@ function MoveReceipt({
       <div className="shelf-receipt-actions">
         {undone !== null ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
         <Button onClick={onDone}>Done</Button>
-        {failure === null ? null : (
-          <Answer>
-            <Answered failure={failure} title={failureTitle(failure, 'undo')} />
+        {failure === null && mapUnread === null ? null : (
+          /* Keyed, so that a refusal drawn above the notice brings the whole answer into view. */
+          <Answer key={failure === null ? 'unread' : 'refused'}>
+            {failure === null ? null : <Answered failure={failure} title={failureTitle(failure, 'undo')} />}
             {mapUnread}
           </Answer>
         )}
