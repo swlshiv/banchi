@@ -2810,17 +2810,23 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
   useEffect(() => setRevealed(MAX_KEYED_CANDIDATES), [lookup?.query])
   const shown = rows.slice(0, revealed)
   const more = rows.length - shown.length
+  const listed = failed === null && rows.length > 0
   return (
     <div className="review-catalog">
       <div className="review-catalog-head">
-        <span className="review-catalog-mode">
+        {/* The line speaks of rows, so a card with none by design draws it only over rows, and keeps its room. */}
+        <span className="review-catalog-mode" data-bare={unoffered && !overruling && !listed ? '' : undefined}>
           <Icon name="search" size={14} />
           {overruling ? (
             <>
               Rows from the export, matched by name. <Kbd>Esc</Kbd> goes back.
             </>
+          ) : unoffered ? (
+            'Export rows matched on what was read.'
+          ) : lookup === null || listed ? (
+            'No matching row. These are export rows matched on what was read.'
           ) : (
-            <>{unoffered ? 'Export rows matched on what was read.' : 'No matching row. These are export rows matched on what was read.'}</>
+            'No matching row.'
           )}
         </span>
         {/* R2-search: the kit's own SearchField, not a hand-built input/icon/label. `onSubmit`

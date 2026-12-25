@@ -842,6 +842,7 @@
 }
 .review-catalog-mode { display: flex; align-items: flex-start; gap: var(--bn-2); font-size: var(--bn-fs-md); color: var(--bn-ink-2); line-height: 1.45; }
 .review-catalog-mode > .bn-icon { color: var(--bn-accent); flex: none; margin-top: var(--bn-0-75); }
+.review-catalog-mode[data-bare] { visibility: hidden; }
 .review-catalog-search { display: flex; gap: var(--bn-2); }
 .review-catalog-wrap { flex: 1 1 auto; }
 .review-catalog-empty { font-size: var(--bn-fs-md); color: var(--bn-ink-3); padding: var(--bn-3) 0; }

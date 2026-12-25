@@ -2226,8 +2226,11 @@ def load(
     live_cap: Optional[int] = None,
     threshold: Decimal = pricing.THRESHOLD,
     quantities: Optional[Mapping[str, int]] = None,
+    for_send: bool = False,
 ) -> Resolved:
     """Read the run, build one catalog per game, walk the ladder, route every card.
+
+    `for_send` is a send's read: a card whose emptied claim no join has answered is queued, not matched.
 
     `exports` is game -> file (an `ExportPlan.by_game`), or a single path — the shape
     every caller passed before D25, resolved through `exports_for` so the file answers for
@@ -2279,6 +2282,7 @@ def load(
         realigned=realigned,
         departed=departed,
         unverified=unverified,
+        for_send=for_send,
     )
 
 
@@ -2535,6 +2539,7 @@ def _resolve(
     departed: List[str],
     unverified: List[int],
     export_cache: Optional[Dict[Path, Tuple[tcgcsv.Export, Dict[str, object]]]] = None,
+    for_send: bool = False,
 ) -> Resolved:
     """The shared tail of `load` and `load_from_store`: build one catalog per game, walk the
     ladder, route every card.
@@ -2594,7 +2599,7 @@ def _resolve(
     }
     views = box_views(snapshot.inventory, boxes=run_boxes)
 
-    refusals = claim_refusals(snapshot)
+    refusals = claim_refusals(snapshot, for_send=for_send)
 
     # Grouped by game as they are built: each game's cards walk their own catalog and
     # nobody else's, which is the partition D25 asks for. Within a game the payload's
@@ -3094,22 +3099,61 @@ def join_set_names(snapshot) -> Callable[[str, str], Tuple[str, ...]]:
     return names
 
 
-def claim_refusals(snapshot) -> Callable[[Optional[master.Card]], Optional[Callable[[tcgcsv.Row], bool]]]:
-    """`card` -> the test a join puts on a row, for a card whose listing a corrected claim took off: True
-    where those claims disagree with the row (`pipeline/identity_binding.py` `claims_disagree`). None for
-    every other card. A join, a send and a queue refresh all ask it, so none gives that listing back."""
-    marks = {
+def _claim_marks(snapshot) -> Dict[str, Dict[str, object]]:
+    """Position -> the claim's mark on the open question of the card there."""
+    return {
         entry.position: entry.claim_off
         for queue in (snapshot.parked, snapshot.review)
         for entry in queue.entries.where(cleared_by_human=0)
         if entry.claim_off
     }
+
+
+def _emptied_since_join(card: master.Card, mark: Mapping[str, object]) -> bool:
+    """Whether a claim that took this card's listing off is empty now, and no join has answered since. An
+    empty claim rules out no row, so any read of the card matches it again."""
+    return not mark.get("joined") and any(
+        not getattr(card, name) for name in mark.get("fields") or () if name != "game"
+    )
+
+
+def emptied_waiting(snapshot) -> Set[str]:
+    """The positions of the cards that lost their listing to an emptied claim and wait for a join: a send
+    must not list one, since the owner has not seen what it would be listed as."""
+    held = set()
+    for position, mark in _claim_marks(snapshot).items():
+        card = snapshot.inventory.cards.get(position)
+        if card is None or card.sku or card.state in master.TERMINAL_STATES or mark.get("cid") != card.cid:
+            continue
+        if _emptied_since_join(card, mark):
+            held.add(position)
+    return held
+
+
+def positions_of(run: runs.Run, inventory: master.Inventory) -> Set[str]:
+    """Where the cards of a run stand now, as `load` places them."""
+    payload = run.read_identifications()
+    if not run.store_backed:
+        payload = realign(payload, inventory, run=run)[0]
+    return set(payload.get("cards") or {})
+
+
+def claim_refusals(
+    snapshot, *, for_send: bool = False
+) -> Callable[[Optional[master.Card]], Optional[Callable[[tcgcsv.Row], bool]]]:
+    """`card` -> the test a join puts on a row, for a card whose listing a corrected claim took off: True
+    where those claims disagree with the row (`pipeline/identity_binding.py` `claims_disagree`). None for
+    every other card. A join, a send and a queue refresh all ask it, so none gives that listing back.
+    A send (`for_send`) takes no row at all for a card whose emptied claim no join has answered."""
+    marks = _claim_marks(snapshot)
     set_names = join_set_names(snapshot)
 
     def of(card):
         mark = None if card is None or card.sku else marks.get(card.key)
         if mark is None or mark.get("cid") != card.cid:
             return None
+        if for_send and _emptied_since_join(card, mark):
+            return lambda _row: True
 
         def refuses(row: tcgcsv.Row) -> bool:
             built = skus_walk.row_from_csv(row, at=0, source="")

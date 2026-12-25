@@ -8857,7 +8857,8 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
     it runs the refresh `#/pricing` runs (`do_prices_refresh`, with these runs added) and
     checks the outcome: every named run must now be from today, or `PipelineRefusal` says why in a
     sentence and nothing is sent. A refresh that fails for another run's sake does not stop a send
-    whose own runs came out current.
+    whose own runs came out current. A run that holds a card waiting on an emptied claim
+    (`cli/resolve.py` `emptied_waiting`) is refused as `join_first` before the refresh joins it.
 
     CALLERS: `do_send` (before its receipt exists, so a refusal leaves none) and `cli/cmd_emit.run`,
     which is the one door every other route's `emit` passes through (`do_pipeline_emit`,
@@ -8880,6 +8881,16 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
             HTTPStatus.CONFLICT, "prices_stale",
             f"{start} Fetch a new export and name it, or leave the file off so the runs' own are refreshed.",
         )
+    # THE REFRESH JOINS, and a join binds a card whose claim was emptied, so such a card is named first.
+    snapshot = Store().read()
+    held = run_resolve.emptied_waiting(snapshot)
+    for run in opened if held else ():
+        missing = sorted(held & run_resolve.positions_of(run, snapshot.inventory))
+        if missing:
+            from cli import cmd_emit  # lazy: cmd_emit imports this module
+
+            sentence, owed = cmd_emit.unjoined_owed(run, missing, snapshot)
+            raise PipelineRefusal(HTTPStatus.CONFLICT, "join_first", sentence, {"join": owed})
     answer = do_prices_refresh(progress, history=None, also=[str(name) for name in names])
     reopened = [run_files.open_run(_open_run(str(name))) for name in names]
     if not run_files.stale_runs(reopened):

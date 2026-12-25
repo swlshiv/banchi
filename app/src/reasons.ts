@@ -100,7 +100,7 @@ export const REASON_LABELS: Readonly<Record<string, string>> = {
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`, opened by `./banchi identify`. */
   cleared_answer_unreadable: 'The saved answer cannot be used',
   /* `pipeline/routing.py:CLAIM_CHANGED`, opened by a claim correction on the server. */
-  claim_changed: 'The claim no longer fits the listing',
+  claim_changed: 'A claim changed',
   /* `pipeline/routing.py:GAME_CHANGED`: the card was read as one game and is now another. */
   game_changed: 'The game changed after the read',
 }

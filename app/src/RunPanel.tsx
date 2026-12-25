@@ -594,7 +594,8 @@ function RunBecame({
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
       waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
       long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
-      saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
+      /* A run that wrote no card claims no saved answer: the line below the step says what happened. */
+      saved: `${detail.nothing_written === true ? '' : `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. `}Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
     }
     const pressed = collecting || busy
     return (
@@ -605,7 +606,7 @@ function RunBecame({
               Collect Answers
             </Button>
           </div>
-          <div className="runs-became-state" {...off(shown !== 'saved')}>
+          <div className="runs-became-state" {...off(shown !== 'saved' || detail.nothing_written === true)}>
             <Pill tone="ok" icon="check">
               Answers saved
             </Pill>

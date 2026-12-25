@@ -188,7 +188,9 @@ where it names the SKU's set among every set the store knows, and never by a bar
 as `claim_changed`, also where a person had closed an earlier question, and the question names the listing that
 came off. A stood-down card stays stood down. A join, a send or a queue refresh gives the card only a listing
 that the corrected claims agree with (`cli/resolve.py` `claim_refusals`), also where the set was not needed to
-find the number or the name released the rarity claim. A match closes the question, and a person's answer closes
+find the number or the name released the rarity claim. An emptied claim rules out no listing, so until a join
+answers it a send takes no listing for the card, and a send that would first refresh stale prices, which joins,
+is refused as for a join. A match closes the question, and a person's answer closes
 it too. Where no listing matches, the card stays in Review, and a send of that run alone is refused until a join
 records its answer for the card. The refusal names the card and the run, and the Send screen offers Join Again
 there (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card
