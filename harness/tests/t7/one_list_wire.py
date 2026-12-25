@@ -58,8 +58,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Dict, Optional
 from unittest import mock
 
@@ -69,6 +71,7 @@ from harness.tests.t7.common import (
     ARTICUNO_SKU,
     DUNSPARCE_REVERSE_SKU,
     DUNSPARCE_SKU,
+    FIXTURE_EXPORT,
     SEAM_SKUS,
     _live_export_bytes,
     append_history,
@@ -84,9 +87,9 @@ from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_syn
 from cli import cmd_emit, runs
 from pipeline import corpus, pricing, readings, tcgcsv, worklist
 from server import capture_server, pipeline_routes, send_routes
-from store import clock, db, files, master
+from store import clock, db, files, master, postings
 from store.pricearchive import RANGE_WIDTH_DAYS, Bucket
-from store.readings import Reading
+from store.readings import KIND_LIVE, Reading
 from store.session import Store
 
 NAME = "T7 one-list wire"
@@ -1043,8 +1046,9 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
                           outcome[1])
                 checks.ok("Extra Note" in outcome[1] and "Photo URL" in outcome[1],
                           "the refusal names both columns that differ", outcome[1])
-                checks.ok("Take its new price off this list, then try again." in outcome[1],
-                          "the refusal says the next step", outcome[1])
+                checks.ok("Clear its Send tick" in outcome[1], "the refusal says the press that works", outcome[1])
+                checks.ok("Take its new price off this list" not in outcome[1],
+                          "and not a press that puts the price back", outcome[1])
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
     with run_folder() as run, isolated_home(run), send_portal() as portal:
@@ -1120,8 +1124,9 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
             checks.equal(code, "not_sendable", "a product line not filed is refused")
             checks.equal([part for part in (
                 f"Dunsparce ({DUNSPARCE_SKU})", "product line Banchi does not file (Card Sleeves)",
-                "Take its new price off this list, then try again.") if part not in said], [],
+                "Clear its Send tick") if part not in said], [],
                          f"the card, cause and next step are in the open. Said: {said}")
+            checks.ok("Take its new price off this list" not in said, f"and not a press that puts the price back. Said: {said}")
 
 
 def check_send_empty_runs_without_prices_refused(checks: Checks) -> None:
@@ -2137,7 +2142,131 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
             checks.equal(write.call_count, 0, f"{label}: and the price file is not written")
 
 
+def check_send_keeps_a_sent_suggestion_apart_from_a_typed_price(checks: Checks) -> None:
+    """A sent suggestion is its card's price (D273), and it is still not a price the owner typed. `GET /pricing` says so
+    with `source: "suggested"`, the word a named price carries, and Clear Typed Prices neither counts nor removes it. A
+    price he types over it is his own."""
+    checks.note("")
+    checks.note("SEND, WHOSE PRICE IT IS — a sent suggestion is not counted as typed")
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: a sent suggestion is not a typed price"):
+            _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _typed(ARTICUNO_SKU, "23.00")
+            send_routes.do_send({"runs": [], "confirm": True, "prices": [
+                {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]})
+
+            def read():
+                seen = pipeline_routes.do_pricing_corpus()
+                return seen, seen["corpus"]["skus"].get(DUNSPARCE_SKU) or {}, seen["clearable"]["days"]
+
+            seen, answer, clearable = read()
+            checks.equal(answer.get("value"), "2.06", "control: the sent suggestion is still the card's price")
+            checks.ok(ARTICUNO_SKU in clearable, "control: a typed price is counted as typed")
+            checks.equal(answer.get("source"), postings.SUGGESTED, "the price read says it is a suggestion, not typed")
+            checks.ok(DUNSPARCE_SKU not in clearable, "Clear Typed Prices does not count it")
+            pipeline_routes.do_pricing_corpus_write({"corpus": seen["corpus"], "revision": seen["revision"]})
+            seen, answer, clearable = read()
+            checks.ok(DUNSPARCE_SKU not in clearable, "nor after the screen saves the whole document back")
+            pipeline_routes.do_pricing_clear({})
+            seen, answer, clearable = read()
+            checks.ok(ARTICUNO_SKU not in seen["corpus"]["skus"], "control: the clear removes the typed price")
+            checks.equal(answer.get("value"), "2.06", "and the clear leaves the sent suggestion")
+            document = seen["corpus"]
+            document["skus"][DUNSPARCE_SKU] = {"value": "2.40"}
+            pipeline_routes.do_pricing_corpus_write({"corpus": document, "revision": seen["revision"]})
+            seen, answer, clearable = read()
+            checks.ok(DUNSPARCE_SKU in clearable and answer.get("source") is None,
+                      "a price he types over it is counted as typed", str(answer))
+
+
+def check_send_long_refusals_give_a_count(checks: Checks) -> None:
+    """A refusal that names hundreds of cards is a wall he cannot read. It gives the count and names a few."""
+    checks.note("")
+    checks.note("SEND, HUNDREDS REFUSED — the count and a few names, never every card")
+    skus = [str(9100000 + i) for i in range(200)]
+    names = {sku: f"Card{i:03d}" for i, sku in enumerate(skus)}
+
+    def judge(label, call, want):
+        try:
+            call()
+            code, said = "answered", ""
+        except pipeline_routes.PipelineRefusal as caught:
+            code, said = caught.code, str(caught)
+        named = set(re.findall(r"Card\d{3}|91\d{5}", said))
+        checks.equal(code, want, f"control, {label}: refused for this reason")
+        checks.ok(re.search(r"\b200\b", said) is not None, f"{label}: the refusal gives the count", said[:200])
+        checks.ok(1 <= len(named) <= 10, f"{label}: it names a few cards, not every one", f"{len(named)} named")
+
+    with _case(checks, "send: 200 stale readings"):
+        drawn = SimpleNamespace(readings=SimpleNamespace(entries={
+            sku: Reading("2.00", _yesterday_at(), "live-x.csv", KIND_LIVE, names[sku]) for sku in skus}))
+        payload = {"runs": [], "prices": [{"sku": sku, "price": "2.00", "was": "2.00", "source": "suggested"} for sku in skus]}
+        judge("stale readings", lambda: send_routes._refuse_stale_readings(payload, drawn, "sent"), "readings_stale")
+    with run_folder() as run, isolated_home(run), _case(checks, "send: 200 prices past the limit"):
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        template = source.by_sku()[DUNSPARCE_SKU]
+        rows = [{**template, tcgcsv.SKU_COLUMN: sku, tcgcsv.NAME_COLUMN: names[sku],
+                 tcgcsv.LIVE_QUANTITY_COLUMN: "1", tcgcsv.PRICE_COLUMN: "1.00"} for sku in skus]
+        path = files.inventory_dir() / "past-cap.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tcgcsv.write_csv(path, source.header, rows)
+        over = {"runs": [], "prices": [{"sku": sku, "price": "9.00", "was": "1.00"} for sku in skus]}
+        stored = Store().read()
+        judge("past the limit", lambda: send_routes._refuse_past_cap(over, path, "sent", stored), "suggestion_past_cap")
+
+
+def check_send_gone_cards_are_counted(checks: Checks) -> None:
+    """The cards a send skips because the store no longer has them: the count and a few names, never one comma list
+    (a card's name can hold a comma)."""
+    checks.note("")
+    checks.note("SEND, CARDS NO LONGER IN THE STORE — counted, and their names told apart")
+
+    def said(names):
+        return send_routes._beside_words(json.dumps({"send_gone": {"names": names, "cids": list(range(len(names)))}}))
+
+    with _case(checks, "send: three gone cards, two of one name"):
+        line = said(["Spinning Axe", "Spinning Axe", "Neeko, Bleeding In"])
+        checks.ok("Neeko, Bleeding In" in line and "in the store" in line, "control: the cards are named as not in the store", line)
+        checks.ok(re.search(r"\b3\b", line) is not None, "the count is said", line)
+        checks.equal([bad for bad in ("Spinning Axe, Spinning Axe", "Spinning Axe, Neeko") if bad in line], [],
+                     f"the names are not one comma list. Said: {line}")
+    with _case(checks, "send: twelve gone cards"):
+        line = said([f"Card{i:03d}" for i in range(12)])
+        named = set(re.findall(r"Card\d{3}", line))
+        checks.ok(re.search(r"\b12\b", line) is not None, "the count of twelve is said", line)
+        checks.ok(1 <= len(named) <= 6, "a few are named, not all twelve", f"{len(named)} named: {line}")
+
+
+def check_send_unreadable_prices_says_the_step(checks: Checks) -> None:
+    """A price file that cannot be read stops the send, and the refusal says what to repair, then to send again."""
+    checks.note("")
+    checks.note("SEND, PRICES UNREADABLE — the refusal names what to do")
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: the saved prices cannot be read"):
+            run_dir = _one_copy_live(checks, portal)
+            files.prices_path().write_text("{not json", encoding="utf-8")
+            try:
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+                code, message = "answered", ""
+            except pipeline_routes.PipelineRefusal as caught:
+                code, message = caught.code, str(caught)
+            checks.ok(code != "answered" and "saved prices cannot be read" in message,
+                      "control: the press is refused for the price file", f"{code}: {message}")
+            checks.ok(re.search(r"(?i)repair|restore|back ?up|\bfix\b", message) is not None,
+                      "the refusal says what to repair", message)
+            checks.ok(re.search(r"(?i)send again|try again", message) is not None, "and then to send again", message)
+            checks.ok("prices.json" not in message, "with no file name in the open", message)
+            checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
+
+
 CHECKS = (
+    check_send_keeps_a_sent_suggestion_apart_from_a_typed_price,
+    check_send_long_refusals_give_a_count,
+    check_send_gone_cards_are_counted,
+    check_send_unreadable_prices_says_the_step,
     check_worklist_carries_live_listings,
     check_worklist_without_runs_reads_newest_export,
     check_worklist_market_on_listing_day,
