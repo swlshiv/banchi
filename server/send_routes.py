@@ -102,6 +102,9 @@ RECEIPT = "send.json"
 #: store holds no tick for it at this price (`_why_no_tick`).
 UNTICKED = "unticked"
 NO_TICK = "no_tick"
+#: Why a card left out for any cause is named this instead: its row has no box to tick, and the next send moves its
+#: live copies to its saved price (`_saved_prices_with_no_box`).
+SAVED_PRICE = "saved_price"
 #: The screen's own list of price changes, beside the receipt: what `emit --reprice-live` reads.
 NAMED_PRICES = "named-prices.json"
 #: A mark-down's rollback receipt, beside its `push.json` (round 6, B3 and S4).
@@ -1943,6 +1946,48 @@ def _why_no_tick(sku: str, ticks: Dict[str, dict]) -> str:
     return NO_TICK if kept["on"] else UNTICKED
 
 
+def _saved_prices_with_no_box(
+    payload: dict, skus: Sequence[str], book: Any, prices: Dict[str, Optional[str]], live: Dict[str, int]
+) -> Dict[str, str]:
+    """SKU -> saved price, for each card of `skus` whose row has no box to tick: the press adds copies of it, its
+    saved price is not the one TCGplayer shows now, and copies of it are live. `app/src/Pricing.tsx` `offerable` draws
+    that box only while the two prices are equal. A price change that adds no copy keeps its box and never sends a
+    saved price, so it is not named. The rows are the worklist's own, which the screen draws."""
+    saved: Dict[str, str] = {}
+    for sku in skus:
+        answer = book.answers.get(sku)
+        if answer is None or answer.is_hold or not prices.get(sku) or live.get(sku, 0) <= 0:
+            continue
+        try:
+            price = tcgcsv.parse_price(str(answer.value))
+        except (ArithmeticError, ValueError):
+            continue
+        if price is not None and price != Decimal(prices[sku]):
+            saved[sku] = tcgcsv.format_price(price)
+    if not saved or not payload["runs"]:
+        return {}
+    adds = {row["sku"] for row in pipeline_routes.do_pipeline_worklist(payload["runs"])["skus"] if not row.get("at_cap")}
+    asked = payload.get("quantities")
+    none_typed = {sku for sku, n in asked.items() if n == 0} if isinstance(asked, dict) else set()
+    return {sku: price for sku, price in saved.items() if sku in adds - none_typed}
+
+
+def _left_row(sku: str, name: str, price: str, now: Optional[str], why: Optional[str], no_box: Dict[str, str]) -> dict:
+    """One `left_out` row, and why the card stayed out. A card with no box on its row is `saved_price` whatever else
+    was so, because a tick or another press is no answer to it. No `why`: its suggestion changed or is gone."""
+    row = {"sku": sku, "name": name, "price": price, "now": now}
+    if sku in no_box:
+        return dict(row, why=SAVED_PRICE, saved=no_box[sku])
+    return row if why is None else dict(row, why=why)
+
+
+def _saved_price_words(row: dict) -> str:
+    return (
+        f"{row['name']} was left out. TCGplayer's price for it changed since you loaded this list. "
+        f"Your saved price is ${row['saved']}: sending again moves its live copies to it."
+    )
+
+
 def _no_tick_words(names: Sequence[str]) -> str:
     """The sentence for cards with no tick held, without its end. It holds for every cause `_why_no_tick` calls `NO_TICK`."""
     rows = "its row shows" if len(names) == 1 else "their rows show"
@@ -1983,6 +2028,8 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
          not have seen what became of the tick: a kept untick that still holds, or a Needs you row marked `ticked`
          with no kept tick that holds. `why` says whether the tick was taken off (`_why_no_tick`). A press left
          with nothing refuses `suggestion_unticked`, and names the rows with no tick held under `no_tick`.
+         Such a row is not judged by 2: no tick can let its price go, so it stays out and the rest go.
+    A card left out by 1 or 3 whose row has no box to tick is `saved_price` (`_saved_prices_with_no_box`).
     A card left out by 1 or 3 keeps its new copies back (`_leave_out`). A refusal made after a card was left out
     carries it under `left_out`.
     """
@@ -2015,6 +2062,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     # A Needs you row goes on a tick alone, so there a `ticked` flag with no kept tick behind it cannot send.
     needs_tick = {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row.get("group") == "needs_you"}
     names = {tcgcsv.sku_cell(row): row.get(tcgcsv.NAME_COLUMN) for row in fresh.rows}
+    no_box = _saved_prices_with_no_box(payload, sorted(kept), book, prices, sendguard.live_by_sku(fresh.rows, fresh.header))
     moved: List[dict] = []
     left_out: List[dict] = []
     sending: Dict[str, str] = {}
@@ -2022,7 +2070,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
         named = tcgcsv.format_price(price)
         now = rebuilt.get(sku)
         if now is None or not sendguard.drift_allowed(Decimal(named), Decimal(tcgcsv.format_price(now))):
-            left_out.append({"sku": sku, "name": names.get(sku) or sku, "price": named, "now": now})
+            left_out.append(_left_row(sku, names.get(sku) or sku, named, now, None, no_box))
         elif tcgcsv.format_price(now) != named:
             sending[sku] = tcgcsv.format_price(now)
             moved.append({"sku": sku, "name": names.get(sku) or sku, "was": named, "price": sending[sku]})
@@ -2056,18 +2104,18 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     }
     payload = _keep_server_ticks(payload, kept_ticks)
     gone = [
-        {"sku": row["sku"], "name": names.get(row["sku"]) or row["sku"], "price": row["price"], "now": None,
-         "why": _why_no_tick(row["sku"], ticks)}
+        _left_row(row["sku"], names.get(row["sku"]) or row["sku"], row["price"], None, _why_no_tick(row["sku"], ticks), no_box)
         for row in payload["prices"] if row["sku"] in unticked
     ]
-    over = sendguard.suggestions_past_cap({s: v for s, v in checked.items() if s not in ticked}, prices, limit, names)
+    over = sendguard.suggestions_past_cap(
+        {s: v for s, v in checked.items() if s not in ticked and s not in unticked}, prices, limit, names
+    )
     if over:
         parts = [
             f"{note.name or note.sku}: ${note.price} is more than {int(limit * 100)}% from the ${note.live} TCGplayer shows"
             for note in over
         ]
-        capped = {note.sku for note in over}
-        left = left_out + [row for row in gone if row["sku"] not in capped]
+        left = left_out + gone
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "suggestion_past_cap",
@@ -2079,7 +2127,10 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
         if not rest.get("runs") and not rest["prices"] and not rest["moves"]:
             taken = [row["name"] for row in gone if row["why"] == UNTICKED]
             none = [row for row in gone if row["why"] == NO_TICK]
-            said = [f"The tick on {', '.join(taken)} was taken off since you loaded this list."] if taken else []
+            said = []
+            if taken:
+                ticks_were = "The tick on" if len(taken) == 1 else "The ticks on"
+                said.append(f"{ticks_were} {', '.join(taken)} {'was' if len(taken) == 1 else 'were'} taken off since you loaded this list.")
             if none:
                 said.append(f"{_no_tick_words([row['name'] for row in none])}.")
             again = f" and tick {'it' if len(gone) == 1 else 'them'}" if none else ""
@@ -2239,7 +2290,7 @@ def _name_held(refusal: PipelineRefusal, held: List[str], names: Dict[str, str],
         one = len(held) == 1
         refusal.args = (
             f"{refusal.args[0]} {', '.join(names.get(sku) or sku for sku in held)} "
-            f"{'is' if one else 'are'} held, so {'its' if one else 'their'} suggested price stayed out of this send.",
+            f"{'is' if one else 'are'} held, so {'its suggested price' if one else 'their suggested prices'} stayed out of this send.",
         )
         refusal.data = dict(refusal.data or {}, held=held)
     if left_out:
@@ -2247,11 +2298,18 @@ def _name_held(refusal: PipelineRefusal, held: List[str], names: Dict[str, str],
             named = [row["name"] for row in left_out if row.get("why") == why]
             if not named:
                 continue
+            one = len(named) == 1
             if why == NO_TICK:
                 words = _no_tick_words(named)
+            elif why == UNTICKED:
+                words = f"{', '.join(named)} {'had its tick' if one else 'had their ticks'} taken off"
             else:
-                words = f"{', '.join(named)} {'had its tick taken off' if why == UNTICKED else 'changed since you loaded this list'}"
-            refusal.args = (f"{refusal.args[0]} {words}, so the suggested price stayed out of this send.",)
+                words = f"{', '.join(named)} changed since you loaded this list"
+            stayed = "the suggested price" if one else "the suggested prices"
+            refusal.args = (f"{refusal.args[0]} {words}, so {stayed} stayed out of this send.",)
+        for row in left_out:
+            if row.get("why") == SAVED_PRICE:
+                refusal.args = (f"{refusal.args[0]} {_saved_price_words(row)}",)
         refusal.data = dict(refusal.data or {}, left_out=list(left_out))
 
 

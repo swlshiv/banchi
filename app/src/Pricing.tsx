@@ -1618,6 +1618,18 @@ export function Pricing() {
     reload()
   }, [clearAsked, reload, forgetTyped])
 
+  /** A send said these cards have no tick to go on. This tab's press on each is dropped: its box reads unticked until
+   *  the next load brings what the store holds. The entry holds no figure, so it matches no later read, and it keeps
+   *  the box on a row that has one only for a press (`offerable`). */
+  const lapseTicks = useCallback(
+    (skus: readonly string[]) => {
+      if (skus.length === 0) return
+      const none = { on: false, price: '', asking: null, group: 'needs_you' as const, load: loadKey }
+      setListedTicks((held) => ({ ...held, ...Object.fromEntries(skus.map((sku) => [sku, none])) }))
+    },
+    [loadKey],
+  )
+
   /** Write one or more answers as ONE undo entry (UN-12), pushing each one's previous value —
    *  including its ABSENCE — onto the undo stack together. Returns the entry's own id
    *  (finding #2), so a toast can reverse THIS write and never whatever the stack's front
@@ -3971,6 +3983,7 @@ export function Pricing() {
             held={loading}
             read={landed}
             onSent={afterSend}
+            onLapsed={lapseTicks}
             onReread={reload}
             onPress={notePress}
           />

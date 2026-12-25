@@ -613,8 +613,11 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
  *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both a changed price and a
  *  tick taken off: a Needs-you row is unticked, a Suggested row is ticked again by default at its new price unless a saved
  *  price stands in its field. A row with no tick held is a Needs-you row, so it is ticked again there.
- *  A refused press draws the rows it left out here too, under the refusal. */
-function SuggestionNotes({ answer }: { readonly answer: Pick<SendAnswer, 'moved' | 'left_out'> }) {
+ *  A card with no box (`why: 'saved_price'`) is told neither to tick nor to send again: sending again moves its live
+ *  copies to its saved price, and the sentence says so.
+ *  A refused press draws the rows it left out here too, under the refusal. `unconfirmed` is a press TCGplayer did not
+ *  confirm, whose refusal says not to send: the note then keeps its first sentence alone. */
+function SuggestionNotes({ answer, unconfirmed }: { readonly answer: Pick<SendAnswer, 'moved' | 'left_out'>; readonly unconfirmed?: boolean }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
   const moved = answer.moved ?? []
@@ -625,13 +628,18 @@ function SuggestionNotes({ answer }: { readonly answer: Pick<SendAnswer, 'moved'
   const since = 'since you loaded this list'
   const unticked = left.filter((row) => row.why === 'unticked').length
   const noTick = left.filter((row) => row.why === 'no_tick').length
+  const saved = left.filter((row) => row.why === 'saved_price').length
   /* A row with no tick held may have had neither its price nor its tick changed, so no sentence here says one did. */
   const changed =
-    noTick === total
-      ? 'Banchi holds no tick for them at the prices their rows show now. Tick them in your list and send again.'
-      : noTick > 0
-        ? 'Check your list and send again.'
-        : `${unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'} ${since}.`
+    saved === total
+      ? `TCGplayer's prices for them changed ${since}. Sending again moves their live copies to your saved prices.`
+      : saved > 0
+        ? `Sending again moves the live copies of ${count(saved, 'card')} to your saved ${saved === 1 ? 'price' : 'prices'}. Check your list first.`
+        : noTick === total
+          ? 'Banchi holds no tick for them at the prices their rows show now. Tick them in your list and send again.'
+          : noTick > 0
+            ? 'Check your list and send again.'
+            : `${unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'} ${since}.`
   if (total === 1) {
     const one = moved[0]
     const out = left[0]
@@ -644,6 +652,14 @@ function SuggestionNotes({ answer }: { readonly answer: Pick<SendAnswer, 'moved'
           one !== undefined ? (
             <>
               <span data-typed>{one.name || one.sku}</span> went at <Money value={Number(one.price)} />, not <Money value={Number(one.was)} />. Its price moved {since}.
+            </>
+          ) : out !== undefined && unconfirmed ? (
+            <>
+              <span data-typed>{out.name || out.sku}</span> was left out.
+            </>
+          ) : out?.why === 'saved_price' ? (
+            <>
+              <span data-typed>{out.name || out.sku}</span> was left out. TCGplayer's price for it changed {since}. Your saved price is <Money value={Number(out.saved)} />: sending again moves its live copies to it.
             </>
           ) : out?.why === 'unticked' ? (
             <>
@@ -676,7 +692,7 @@ function SuggestionNotes({ answer }: { readonly answer: Pick<SendAnswer, 'moved'
       tone={tone}
       compact
       className="send-suggestions send-moves"
-      title={`${said.join(' and ')}. ${changed}`}
+      title={unconfirmed ? `${said.join(' and ')}.` : `${said.join(' and ')}. ${changed}`}
       action={
         <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} aria-controls={listId} words="word-only-control">
           {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
@@ -697,8 +713,10 @@ function SuggestionNotes({ answer }: { readonly answer: Pick<SendAnswer, 'moved'
           <li key={`out-${row.sku}`}>
             <span className="send-name" data-typed>{row.name || row.sku}</span>
             <span className="send-figure">
-              <Money value={Number(row.price)} />
-              {row.why === 'unticked' ? (
+              <Money value={Number(row.why === 'saved_price' ? row.saved : row.price)} />
+              {row.why === 'saved_price' ? (
+                ', your saved price'
+              ) : row.why === 'unticked' ? (
                 ', tick taken off'
               ) : row.why === 'no_tick' ? (
                 ', no tick held'
@@ -805,6 +823,14 @@ function MovesPhrase({ moves }: { readonly moves: readonly { copies: number; pri
   ) : (
     <>{`${head}New Prices`}</>
   )
+}
+
+/** The cards an answer or a refusal names as having no tick to send on: each left out for its tick or its saved price,
+ *  and each one a refusal for ticks names. */
+function lapsedCards(data: unknown, code?: string): readonly string[] {
+  const told = data as { left_out?: SendAnswer['left_out']; changed?: readonly string[] } | undefined
+  const left = (told?.left_out ?? []).filter((row) => row.why !== undefined).map((row) => row.sku)
+  return code === 'suggestion_unticked' ? [...left, ...(told?.changed ?? [])] : left
 }
 
 /** The refused rows a press can send again, named (round 7, R6-1): a price whose live figure
@@ -1387,10 +1413,10 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
       /* A LINE LEFT ALONE IS NOT ALWAYS CLOSED: another screen may have pulled it or marked it as sent. A pulled
          one is still noted as already shipped (`said`), so the Undo takes that note back too. */
       const skipped = [...(done.pulled ?? []), ...(done.filled ?? [])]
-      const words = ordersLeftSaid(aim.length - done.moved, skipped.some((line) => line.by_hand > 0))
+      const words = ordersLeftSaid(aim.length - done.moved, skipped.some((line) => line.by_hand > 0), aim.length)
       const said = done.said ?? []
       if (done.moved === 0) {
-        if (skipped.length === 0) sayNothingToStandDown('Those orders are already closed.')
+        if (skipped.length === 0) sayNothingToStandDown(words.closed)
         else refuseStandDown(words.alone, said)
       } else {
         const receipt = `Stood down ${count(done.moved, 'order')}`
@@ -1892,6 +1918,7 @@ export function SendCard({
   held,
   read,
   onSent,
+  onLapsed,
   onReread,
   onPress,
 }: {
@@ -1939,6 +1966,8 @@ export function SendCard({
   readonly read: number
   /** A send or a download of what was typed landed: what was typed is spent, and the worklist should read again. */
   readonly onSent: () => void
+  /** A send named cards with no tick to go on: the screen drops its own press on each. */
+  readonly onLapsed: (skus: readonly string[]) => void
   /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
   readonly onReread: () => void
   /** A press that goes to TCGplayer, writes a file or releases a record began: the screen keeps this bar for its answer. */
@@ -1992,6 +2021,9 @@ export function SendCard({
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)
+  /* CARDS WITH NO TICK TO SEND ON, since the last press that answered: a left-out price of one is not offered again,
+     because that press would only be refused. */
+  const [lapsed, setLapsed] = useState<readonly string[]>([])
   const [downloadOpen, setDownloadOpen] = useState(false)
   /* ON A PHONE THE BAR IS ONE LINE (D277, Q4): the press, and a More press that opens the two
      quiet doors beneath it. Above a phone the doors are always drawn and More is not. */
@@ -2048,13 +2080,18 @@ export function SendCard({
       takeOff: heldCopies,
       download,
     }
+    const answeredWith = (answer: SendAnswer) => {
+      setSent(answer.send)
+      setAnswered(answer)
+      setLapsed(lapsedCards(answer))
+      onLapsed(lapsedCards(answer))
+    }
     void (async () => {
       try {
         /* THE LEFT-OUT PRICES ALONE: no run, no live-copy move, each against the live price the owner was shown. */
         if (only !== null && !download) {
           const answer = await afterWrite(() => sendCopies([], { prices: only, revision: revision() }), sendKind)
-          setSent(answer.send)
-          setAnswered(answer)
+          answeredWith(answer)
           setFailure(null)
           setOnly(null)
           onReread()
@@ -2075,8 +2112,7 @@ export function SendCard({
             : sendCopies(runs, { download, splitThreshold: download && split, quantities: quantities(), prices, moves, revision: revision() }),
           sendKind,
         )
-        setSent(answer.send)
-        setAnswered(answer)
+        answeredWith(answer)
         setFailure(null)
         setConfirmed({ was: {}, moves: {} })
         onSent()
@@ -2089,6 +2125,9 @@ export function SendCard({
           return
         }
         setFailure({ ...failed, noAnswer: gotNoAnswer(err), press })
+        const refused = lapsedCards(failed.data, failed.code)
+        setLapsed((was) => [...was, ...refused])
+        onLapsed(refused)
         /* COPIES IN AN EARLIER FILE ARE NOT READY: a tab read before that file still offers them. A take-off alone
            offered none, and the owed list was read again with the press. */
         if (failed.code === 'copies_in_file' && press.copies > 0) onReread()
@@ -2097,7 +2136,7 @@ export function SendCard({
         void refreshLive()
       }
     })()
-  }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, onSent, onReread, copies, heldCopies])
+  }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, onSent, onLapsed, onReread, copies, heldCopies])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -2181,6 +2220,10 @@ export function SendCard({
           ? latest
           : null
   const running = open.some((send) => send.state === 'sending')
+  /* THE PRICES THE STANDING SEND LEFT OUT. A row that adds copies, and a card with no tick to send on, gets no press. */
+  const movedPrices = standing === null ? [] : movedLeft(standing)
+  const again = movedPrices.filter((row) => !lapsed.includes(row.sku))
+  const noPress = standing === null ? [] : [...movedLeft(standing, true), ...movedPrices.filter((row) => lapsed.includes(row.sku))]
   /* AN INCOMPLETE LAST SEND HOLDS THE PRESS (R14): Send stays off until the owner has seen what is
      missing, and the line beside it says why. */
   /* THE LOCK IS THE INCOMPLETE SEND ITSELF, NOT THE NEWEST RECEIPT (R15): a download writes a newer
@@ -2506,7 +2549,7 @@ export function SendCard({
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} held={unread || held} onSend={() => resend(offered)} />
-      ) : failure === null ? null : failure.code === 'corpus_moved' ? (
+      ) : failure === null ? null : failure.code === 'corpus_moved' || failure.code === 'suggestion_unticked' || failure.code === 'suggestion_changed' ? (
         <Refusal
           compact
           className="send-failure"
@@ -2527,7 +2570,7 @@ export function SendCard({
           }
         >
           {/* SAID BEFORE HE TYPES: every save after this refusal is refused too, and the read drops what it did not save. */}
-          Reading the prices again drops each price that could not be saved.
+          {failure.code === 'corpus_moved' ? 'Reading the prices again drops each price that could not be saved.' : null}
         </Refusal>
       ) : expired !== null ? (
         <SignInNotice
@@ -2562,7 +2605,9 @@ export function SendCard({
         <Refusal compact className="send-failure" title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)} code={failure.code} detail={failure.message} />
       )}
       {/* WHAT THE REFUSED PRESS HAD ALREADY LEFT OUT: the next read unticks those boxes, so they are named here. */}
-      {failure === null ? null : <SuggestionNotes answer={{ left_out: (failure.data as Pick<SendAnswer, 'left_out'> | undefined)?.left_out }} />}
+      {failure === null ? null : (
+        <SuggestionNotes answer={{ left_out: (failure.data as Pick<SendAnswer, 'left_out'> | undefined)?.left_out }} unconfirmed={failure.code === 'send_unknown'} />
+      )}
 
       {undoFailure === null ? null : (
         <Refusal compact className="send-failure send-undo-failure" title={undoFailure.title} code={undoFailure.failure.code} detail={undoFailure.failure.message} />
@@ -2664,12 +2709,10 @@ export function SendCard({
           {/* "CAME OFF" IS SAID ONLY OF A TAKE-OFF NOTHING DOUBTS: with a row turned away, or one a check found still live, the receipt above says what becomes of it. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' && !standing.take_lapsed && !(standing.state === 'waiting' && standing.turned_away > 0) ? <TookOff taken={standing.taken_off} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}
-          {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && movedLeft(standing).length > 0 ? (
-            <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread || held} onSend={() => resendLeft(movedLeft(standing))} />
+          {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && again.length > 0 ? (
+            <ResendPrices leftOut rows={again} busy={busy} held={unread || held} onSend={() => resendLeft(again)} />
           ) : null}
-          {sent !== null && sent.stamp === standing.stamp && movedLeft(standing, true).length > 0 ? (
-            <ResendPrices leftOut rows={movedLeft(standing, true)} busy={busy} />
-          ) : null}
+          {sent !== null && sent.stamp === standing.stamp && noPress.length > 0 ? <ResendPrices leftOut rows={noPress} busy={busy} /> : null}
           {/* THE RECEIPT KEEPS IT, so a reload still says the prices were read again. */}
           <PricesRefreshed send={standing} />
         </>

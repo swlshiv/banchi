@@ -1355,12 +1355,15 @@ function ordersLeft(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLine
 }
 
 /** The words for whole orders a press left as they were because another screen got there first. `alone` is for a press
- *  that moved nothing, `beside` rides the receipt of one that moved something. `sent` where a line was marked as sent.
- *  Both presses that stand whole orders down say these (`onStandDown` here, and the send card's). */
-export function ordersLeftSaid(left: number, sent: boolean): { readonly alone: string; readonly beside: string } {
+ *  that moved nothing, `closed` for one that found them all closed, `beside` rides the receipt of one that moved
+ *  something. `asked` is how many orders the press named, and `sent` is set where a line was marked as sent.
+ *  Every press that stands whole orders down says these (here, and on the send card). */
+export function ordersLeftSaid(left: number, sent: boolean, asked: number): { readonly alone: string; readonly closed: string; readonly beside: string } {
   const how = sent ? 'pulled, sent or closed' : 'pulled or closed'
+  const they = asked === 1 ? 'That order is' : 'Those orders are'
   return {
-    alone: `Those orders are already ${how}.`,
+    alone: `${they} already ${how}.`,
+    closed: `${they} already closed.`,
     beside: left === 0 ? '' : left === 1 ? ` 1 order was already ${how}, and was left as it is.` : ` ${left} orders were already ${how}, and were left as they are.`,
   }
 }
@@ -2699,10 +2702,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const done = await afterWrite(() => closeOrders(aim, reason)).finally(rereadWalk)
         if (!live.current) return
         const left = ordersLeft(done, shown)
-        const words = ordersLeftSaid(left, skippedSince(done, shown).filled.length > 0)
+        const words = ordersLeftSaid(left, skippedSince(done, shown).filled.length > 0, rows.length)
         const said = done.said ?? []
         if (done.moved === 0) {
-          if (left === 0 && said.length === 0) sayNothingToStandDown('Those orders are already closed.')
+          if (left === 0 && said.length === 0) sayNothingToStandDown(words.closed)
           else refuseStandDown(words.alone, said, names)
           return
         }
@@ -2847,7 +2850,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const done = await afterWrite(() => reconcileBacklog(cutoff)).finally(rereadWalk)
         if (!live.current) return
         if (done.moved === 0) {
-          sayNothingToStandDown('Those orders are already closed.')
+          sayNothingToStandDown(ordersLeftSaid(0, false, candidates).closed)
           return
         }
         const receipt = `Stood down ${countOf(done.moved, 'order')}`

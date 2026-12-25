@@ -5113,8 +5113,9 @@ export type SendAnswer = {
   moved?: Array<{ sku: string; name: string; was: string; price: string }>
   /** Kept suggestions left out because the card's suggestion changed past the drift allowed or is
    *  gone (`now` is null), or because there is no tick to send on (`why`): the tick was taken off, or
-   *  the store holds none at this price. The rest of the press still went. Absent when none. */
-  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' }>
+   *  the store holds none at this price. The rest of the press still went. Absent when none. `saved_price` outranks
+   *  those: the card's row has no box, and the next send moves its live copies to `saved`. */
+  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' | 'saved_price'; saved?: string }>
 }
 
 export type LiveCheckAnswer = {
