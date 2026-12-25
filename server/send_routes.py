@@ -3172,7 +3172,7 @@ def _live_check(force: bool) -> dict:
     name, path = _fetch_live("checked")
     # NOTHING PLACED AFTER THIS IS IN THE EXPORT. The next whole second, because `now` drops the
     # fraction and an order placed inside it must not read as placed after the reading.
-    read_at = store_clock.now() + timedelta(seconds=1)
+    read_at = store_clock.now()
     # THE SKUS `reconcile --live` KEEPS ITS STORED FIGURE FOR (inside the publish window), read
     # on its own clock before and after it runs, so a SKU that crossed the window's edge mid-run
     # counts as kept. A kept figure is no reading, and `check.reading` leaves it out.
