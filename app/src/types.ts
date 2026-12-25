@@ -134,8 +134,8 @@ export type GameEntry = {
 
   /** MUST EVERY CARD OF THIS GAME NAME ITS SET BEFORE ITS EXPORT MAY BE FETCHED?
    *
-   *  `true` on a game whose whole TCGplayer category has been weighed and found too close
-   *  to the transport's own ceiling to widen into on a guess. D76 scopes an export to the
+   *  `true` on a game whose whole TCGplayer category has been weighed and found too wide
+   *  to widen into on a guess. D76 scopes an export to the
    *  sets the run's cards name and widens the moment they stop agreeing, so on such a game
    *  ONE unhinted card is the whole difference between a narrow fetch and a refused one.
    *  `server/pipeline_routes.py:_scope_for_run` refuses that run; this flag is why.
@@ -3157,6 +3157,8 @@ export type MatchSweep = {
   down?: boolean
   /** Only on the keys-scoped read: what stopped the last read, in words that read after "because". */
   fault?: string
+  /** Only on the keys-scoped read: the games whose cards alone `fault` stops. Absent, it stops the reader. */
+  fault_games?: string
   /** Only on the keys-scoped read: named cards the reader matched that are not identified yet. */
   unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */

@@ -1516,6 +1516,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         # Switched on with no live watcher; and what stopped the last read, when it was not a photograph.
         "down": on and not alive,
         **({"fault": fault} if (fault := sweep.fault()) else {}),
+        **({"fault_games": stopped} if (stopped := sweep.fault_games()) else {}),
         "unadopted": len(unadopted_keys),
         "aside": len(set_aside),
         "matched_here": len(matched_keys),

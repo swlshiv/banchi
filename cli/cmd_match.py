@@ -153,8 +153,8 @@ class _PriceListFault(Exception):
     """One game's price list could not be read. It holds that game's cards and no other's."""
 
 
-def _pause_cause(exc: BaseException) -> str:
-    """Why the reader paused, in words that read after "because" with nothing named before them:
+def _stop_cause(exc: BaseException) -> str:
+    """Why the reader stopped, in words that read after "because" with nothing named before them:
     `plain_cause` calls the store "it"."""
     cause = store_files.plain_cause(exc)
     return f"the store could not be used, as {cause}" if re.search(r"\bits?\b", cause) else cause
@@ -451,7 +451,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                     raise
                 except Exception as exc:
                     if not (session.keys and _a_cards_own_data(exc)):
-                        raise  # the reader pauses or halves the chunk, and the same run is tried again
+                        raise  # the reader stops or halves the chunk, and the same run is tried again
                     # A CARD THE RUN ALREADY HOLDS CAN STOP THE JOIN, AND THAT IS NOT THE NEW CARDS'
                     # FAULT. It is set aside only once the rest join without it: a raise here is theirs.
                     stops = _cards_that_stop(join_over, run, session.keys)
@@ -671,7 +671,10 @@ def sweep_worker(say) -> int:
                 sweep.hold({k: (meta[k][1], exports[k], signatures[exports[k]]) for k in banked})
                 left_here.update((k, meta[k][1]) for k in banked)
                 sweep.reset_chunk()
-                sweep.set_fault(next(iter(broken.values()), None))
+                sweep.set_fault(
+                    " and ".join(broken.values()) or None,
+                    " and ".join(games.get(g)["display"] for g in broken) or None,
+                )
                 chunk = {}
                 tried += len(noted)
     except ImportError as exc:
@@ -694,7 +697,7 @@ def sweep_worker(say) -> int:
             sweep.settle_inflight(crashed=True, cause=f"{type(exc).__name__}: {said}")
         else:
             sweep.clear_inflight()  # nobody's card: the cards stay queued, and the screen names the fault
-            sweep.set_fault(_pause_cause(exc))
+            sweep.set_fault(_stop_cause(exc))
         return 1
     say(f"sweep           {accepted} matched, {tried} left for a press")
     for lost, why in ((False, "no export from today"), (True, "prices.json is missing")):

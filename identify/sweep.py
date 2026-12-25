@@ -31,8 +31,8 @@ to 30 minutes) and its stderr goes to `.serve/match-sweep.log`. The cards it was
 (a crash never moves a card to the paid pile). The next chunk is half the size. A card's own failures
 are one met while its photograph is read, and one in its own data as its answer is put on it. Any
 other (the store, the disk, a shared file) is named for the screen (`set_fault`) and retried. A price
-list that cannot be read holds its own game's cards only: the worker reads the other games, and a newer
-capture ends the wait, because it may be another game's. A card
+list that cannot be read holds its own game's cards only: the worker reads the other games, the fault
+names the game it stops, and a newer capture ends the wait, because it may be another game's. A card
 that crashes a chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted
 in `.serve/match-sweep` state as `aside` until it is re-shot or the model changes. So is a card of a
 run whose own data stops a later join of that run; one that keeps a product is let go when it is corrected.
@@ -249,11 +249,17 @@ def fault() -> Optional[str]:
     return record.get("cause") if isinstance(record, dict) else None
 
 
-def set_fault(cause: Optional[str]) -> None:
+def fault_games() -> Optional[str]:
+    """The games whose cards alone the fault stops, as the screen names them, or None where it stops the reader."""
+    record = _read_json(fault_path())
+    return record.get("games") if isinstance(record, dict) else None
+
+
+def set_fault(cause: Optional[str], games: Optional[str] = None) -> None:
     if cause is None:
         fault_path().unlink(missing_ok=True)
-    elif fault() != cause:
-        _write_json(fault_path(), {"cause": cause})
+    elif (fault(), fault_games()) != (cause, games):
+        _write_json(fault_path(), {"cause": cause, **({"games": games} if games else {})})
 
 
 def held_path() -> Path:
