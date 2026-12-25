@@ -1039,6 +1039,15 @@ export function RunsComposer({
     void doQuote()
   }, [open, scoped, stage, quote, starting, quoting, doQuote, free, matchReady, edgeWrong])
 
+  /* Whether the dialog is on screen when a held start answers. */
+  const onScreen = useRef(false)
+  useEffect(() => {
+    onScreen.current = open
+    return () => {
+      onScreen.current = false
+    }
+  }, [open])
+
   const doStart = async () => {
     if (quote === null) return
     setStarting(true)
@@ -1071,11 +1080,14 @@ export function RunsComposer({
       const first = answer.started[0]
       if (first !== undefined) {
         onStarted(first.run)
-        toast({
-          kind: 'ok',
-          title: `${runLabel(first, boxes) ?? line} started`,
-          body: `${money(quote.total.estimate_usd ?? quote.total.ceiling_usd)} (${paid.atMost ? 'at most ' : ''}${nounCount(paid.count, 'card')})`,
-        })
+        /* The open dialog's own Started stage says it. */
+        if (!onScreen.current) {
+          toast({
+            kind: 'ok',
+            title: `${runLabel(first, boxes) ?? line} started`,
+            body: `${money(quote.total.estimate_usd ?? quote.total.ceiling_usd)} (${paid.atMost ? 'at most ' : ''}${nounCount(paid.count, 'card')})`,
+          })
+        }
       }
     } catch (err) {
       setTrouble(describeFailure(err))
