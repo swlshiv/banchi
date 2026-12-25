@@ -4138,11 +4138,17 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _unbind_join_match(snapshot, key: str, changed, box_lines: Callable[[], Sequence[dict]]) -> bool:
+def _box_lines(snapshot) -> Callable[[str], Sequence[dict]]:
+    """`(position) -> the history lines of that position's box`, each box read once."""
+    read = functools.cache(lambda box: snapshot.events_at(f"{box}/1"))
+    return lambda place: read(str(place).split("/", 1)[0])
+
+
+def _unbind_join_match(snapshot, key: str, changed, lines_of: Callable[[str], Sequence[dict]]) -> bool:
     """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
     reads the card again. A SKU a person chose stays. The mark `join` does not say that nobody chose
-    it, since a join has written over the mark of an answer, so the history is asked too:
-    `box_lines()` is the box's lines, read once for all its cards. So does the SKU of a copy that may
+    it, since a join has written over the mark of an answer, so the history is asked too, through
+    `lines_of` (`_box_lines`), wherever the card has stood. So does the SKU of a copy that may
     be out at TCGplayer, which Correct Answer moves and releases. Copies of one SKU are
     interchangeable (D7), so the SKU goes while the other copies on hand cover every one that is out.
 
@@ -4153,7 +4159,8 @@ def _unbind_join_match(snapshot, key: str, changed, box_lines: Callable[[], Sequ
         return False
     if not set(changed) & set(JOIN_CLAIM_FIELDS):
         return False
-    if newest_human_sku(box_lines(), key, card.captured_at, CHOICES_AND_TAKE_BACKS) == str(card.sku):
+    chosen = newest_human_sku(lines_of(key), key, card.captured_at, CHOICES_AND_TAKE_BACKS, events_at=lines_of)
+    if chosen == str(card.sku):
         return False
     listing = snapshot.inventory.listings.get(card.sku)
     out = run_resolve._out_for(
@@ -4175,6 +4182,16 @@ def _unbind_join_match(snapshot, key: str, changed, box_lines: Callable[[], Sequ
         # The answer is taken back: the reversal readers stop at this line.
         _history(snapshot.inventory, UNANSWERED, key, queues=", ".join(gone))
     return True
+
+
+def _join_again_said(snapshot, unbound: Sequence[str]) -> Dict[str, str]:
+    """`{position: run}` of the cards a claim correction's receipt counts: every card that waits for Join
+    Again in a run this correction took one from, so the receipt says the number that run's row says."""
+    cards, columns = snapshot.inventory.cards, pipeline_routes.JOIN_AGAIN_COLUMNS
+    added = pipeline_routes.join_again_waits(snapshot, cards.select_in(columns, "key", unbound))
+    if not added:
+        return {}
+    return pipeline_routes.join_again_waits(snapshot, cards.select_in(columns, "run", set(added.values())))
 
 
 def _join_again_runs(waiting: Mapping[str, int]) -> List[dict]:
@@ -4352,10 +4369,10 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         unbound = False
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
-            unbound = _unbind_join_match(snapshot, key, changed, functools.partial(snapshot.events_at, key))
+            unbound = _unbind_join_match(snapshot, key, changed, _box_lines(snapshot))
 
         body = _card_summary(snapshot.inventory, card, created=False)
-        waits = pipeline_routes.join_again_waits(snapshot, [key]) if unbound else {}
+        waits = _join_again_said(snapshot, [key] if unbound else [])
         body["join_again"] = len(waits)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
         filed = [key] if card.sku else []
@@ -4588,13 +4605,12 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 sidecars += 1
 
         unbound: List[str] = []
-        # One key of the box reads the lines of the whole box.
-        box_lines = functools.cache(lambda: snapshot.events_at(master.position_key(box, 1)))
+        lines_of = _box_lines(snapshot)
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
-            if _unbind_join_match(snapshot, key, changed, box_lines):
+            if _unbind_join_match(snapshot, key, changed, lines_of):
                 unbound.append(key)
-        waits = pipeline_routes.join_again_waits(snapshot, unbound)
+        waits = _join_again_said(snapshot, unbound)
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -4612,7 +4628,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             {"index": at, "state": state} for at, state in skipped[:8]
         ],
         "sidecars_rewritten": sidecars,
-        # Cards that lost their listing and wait for Join Again, and the runs that hold them.
+        # Cards that wait for Join Again in the runs this correction took a card from, and those runs.
         "join_again": len(waits),
         "join_again_runs": _join_again_runs(Counter(waits.values())),
     }
@@ -8973,12 +8989,12 @@ def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> s
     if days and all(days):
         *first, last = dict.fromkeys(days)
         pick = f"pick {whose} run of {', '.join(first) + ' or ' if first else ''}{last}"
+        where = ""
     else:
         pick = f"pick the run with the date in {whose} run name"
-    return (
-        f"On Review, open Past Runs, {pick}, open Match, press Fetch from "
-        f"TCGplayer, then try again. {holder} Details on Inventory name its run."
-    )
+        # The name is said only here: an older run's name can hold another day than Past Runs does.
+        where = f" {holder} Details on Inventory name its run."
+    return f"On Review, open Past Runs, {pick}, open Match, press Fetch from TCGplayer, then try again.{where}"
 
 
 def _sku_unknown_sentence(run: Optional[str] = None) -> str:

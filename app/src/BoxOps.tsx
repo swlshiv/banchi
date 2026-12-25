@@ -1410,9 +1410,10 @@ function PlainInput({
   )
 }
 
-/** What a claim correction's receipt says of the cards that lost their listing, and where they are matched
- *  again. Nothing where none did. Several runs are not named or counted here: the list of runs marks each run
- *  that waits, one from an earlier correction too, and shows them first. */
+/** What a claim correction's receipt says of the cards that wait for Join Again, and where they are matched
+ *  again. The count is that of the runs it took a listing from, so it is the number their rows say. Nothing
+ *  where it took none. Several runs are not named or counted here: the list of runs marks each run that waits
+ *  and shows them first. */
 export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): string | null {
   if (n === 0) return null
   const waits = `${count(n, 'card waits', 'cards wait')} for Join Again.`

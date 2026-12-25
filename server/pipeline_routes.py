@@ -1009,33 +1009,39 @@ def _run_drawer(
     return RunDrawer(name=None, former=True)
 
 
-def join_again_waits(snapshot, places: Sequence[str]) -> Dict[str, str]:
-    """`{position: run}` of the cards among `places` that a press of Join Again would take up. The
-    rows of Runs and a claim correction's receipt both count these.
+#: The indexed columns of a card that `join_again_waits` judges, in the order each of its rows holds them.
+JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source")
+
+
+def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
+    """`{position: run}` of the cards among `rows` that a press of Join Again would take up. The
+    rows of Runs and a claim correction's receipt both count these. `rows` are `(position,
+    JOIN_AGAIN_COLUMNS)`, as a card select answers them: a caller that has read them pays no second
+    read, and where none can wait nothing more is read.
 
     Such a card is on hand, read, and has no product. No question is open for it in Review or Parked:
     that one waits for an answer. It is not stood down, which the join skips. Its run was matched
     once: before that, Join Again is not the run's next press."""
-    if not places:
-        return {}
-    rows = snapshot.inventory.cards.select_in(("run", "state", "sku", "identity_source"), "key", places)
     waits = {
         place: run
         for place, (run, state, sku, source) in rows
         if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED
     }
-    asked = {
-        place
-        for queue in (snapshot.review, snapshot.parked)
-        for place, cleared in queue.entries.pluck("cleared_by_human", waits).items()
-        if not cleared
-    }
-    waits = {place: run for place, run in waits.items() if place not in asked}
     if not waits:
         return {}
-    down = snapshot.stood_down()
+    held = [
+        (place, cleared)
+        for queue in (snapshot.review, snapshot.parked)
+        for place, cleared in queue.entries.pluck("cleared_by_human", waits).items()
+    ]
+    asked = {place for place, cleared in held if not cleared}
+    # A stood-down card holds a closed entry, so only those are asked about.
+    closed = {place for place, cleared in held if cleared} - asked
+    if closed:
+        asked |= snapshot.stood_down(closed)
+    waits = {place: run for place, run in waits.items() if place not in asked}
     matched = {run for run in set(waits.values()) if _manifest(files.runs_dir() / run).get("joined")}
-    return {place: run for place, run in waits.items() if run in matched and place not in down}
+    return {place: run for place, run in waits.items() if run in matched}
 
 
 def _box_names() -> Dict[int, "BoxFacts"]:
@@ -1088,7 +1094,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
         cids: Dict[int, set] = {}
         retired: Dict[int, set] = {}
         captured: Dict[int, set] = {}
-        unbound: Dict[int, set] = {}
+        judged: Dict[int, list] = {}
         for key in inventory.boxes:
             try:
                 box = int(key)
@@ -1096,7 +1102,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
                 continue
             rows = list(inventory.cards.select(("run", "cid", "state", "sku", "identity_source"), box=box))
             stamps = [values[:3] for _key, values in rows]
-            unbound[box] = {place for place, (_run, _cid, _state, sku, _source) in rows if not sku}
+            judged[box] = [(place, (run, state, sku, source)) for place, (run, _cid, state, sku, source) in rows]
             runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
@@ -1105,7 +1111,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             captured[box] = {
                 (cid, place) for place, (_run, cid, state, _sku, _source) in rows if cid and state == master.CAPTURED
             }
-        waits = join_again_waits(snapshot, [place for places in unbound.values() for place in places])
+        waits = join_again_waits(snapshot, [row for rows in judged.values() for row in rows])
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
     names: Dict[int, BoxFacts] = {}
@@ -1132,7 +1138,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             cids=frozenset(cids.get(box, ())),
             retired=frozenset(retired.get(box, ())),
             captured=frozenset(captured.get(box, ())),
-            unbound=frozenset((waits[place], place) for place in unbound.get(box, ()) if place in waits),
+            unbound=frozenset((waits[place], place) for place, _row in judged.get(box, ()) if place in waits),
         )
     return names
 

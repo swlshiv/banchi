@@ -241,7 +241,7 @@ export type CardSummary = {
    *  reads this field instead so that one shape answers the question. */
   created: boolean
 
-  /** On a claim correction alone: the cards that lost their listing and wait for Join Again. */
+  /** On a claim correction alone: where it took a listing off, every card that waits for Join Again in those runs. */
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]
@@ -864,7 +864,7 @@ export type BoxClaimResult = {
   skipped_terminal: number
   skipped: { index: number; state: string }[]
   sidecars_rewritten: number
-  /** Cards that lost their listing and wait for Join Again. */
+  /** Where the correction took a listing off: every card that waits for Join Again in those runs. */
   join_again?: number
   /** The runs that hold those cards, made last first. */
   join_again_runs?: JoinAgainRun[]

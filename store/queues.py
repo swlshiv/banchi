@@ -38,7 +38,8 @@ one. See `Queue.reopen` for how narrow the door is, and D28 for why it exists at
 
 `withdraw` DROPS A CLOSED QUESTION WHOSE SUBJECT HAS CHANGED. A claim correction takes the card's
 product, so the answer was about the claim that he has just changed, and the next join must be
-able to ask again. A stand-down is not withdrawn (D37).
+able to ask again. A join drops one too, where it has a question to raise about a card with no
+product (`cli/cmd_join.py` `_ask_again`). A stand-down is not withdrawn (D37).
 """
 
 from __future__ import annotations
@@ -481,18 +482,29 @@ def put_stand_down(review: Queue, parked: Queue, position: str, reason: str, nam
             queue.entries[position] = entry
 
 
-def stood_down(review: Queue, parked: Queue, stand_down_lines, events_at) -> Set[str]:
+def stood_down(
+    review: Queue, parked: Queue, stand_down_lines, events_at, among: Optional[Set[str]] = None
+) -> Set[str]:
     """The positions of the cards a person stood down and has not brought back (D37). No join
     binds one and no send carries one.
 
     `stand_down_lines()` is every `stood_down` history line and `events_at(key)` one position's
     lines. Both are read only for a closed entry that carries no mark: a stand-down written
-    before the entry held it."""
+    before the entry held it.
+
+    `among` asks about those positions alone, and reads their entries and no other: a polled list
+    must not load every closed entry."""
     down: Set[str] = set()
     unmarked: Set[str] = set()
     for queue in (review, parked):
-        for entry in queue.entries.where(cleared_by_human=1):
-            (down if entry.stood_down else unmarked).add(entry.position)
+        if among is None:
+            entries = queue.entries.where(cleared_by_human=1)
+        else:
+            queue.entries.load(among)
+            entries = [queue.entries.get(position) for position in among]
+        for entry in entries:
+            if entry is not None and entry.cleared_by_human:
+                (down if entry.stood_down else unmarked).add(entry.position)
     unmarked -= down
     if unmarked:
         unmarked &= {str(line.get("position")) for line in stand_down_lines()}

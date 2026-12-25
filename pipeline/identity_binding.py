@@ -46,13 +46,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from pipeline import games as games_module
 from pipeline import tcgcsv
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
-from store.master import IDENTITY_READ, IDENTITY_SKU, Card, is_on_hand
+from store.master import IDENTITY_READ, IDENTITY_SKU, MOVED, Card, is_on_hand
 from store.queues import slid_into
 
 if TYPE_CHECKING:
@@ -261,13 +262,64 @@ def matching_products(
 # ------------------------------------------------------------- the newest human act (§3.1, §7.4)
 
 
+def _departure(lines: Sequence[Mapping[str, object]], before: int, old: str, new: Optional[str]) -> int:
+    """The index in `lines`, under `before`, of the newest line by which a card left `old`, for `new`
+    where one is given. -1 where none says so."""
+    for at in range(before - 1, -1, -1):
+        line = lines[at]
+        if line.get("event") == MOVED and line.get("position") == old and line.get("moved_to"):
+            if new is None or line.get("moved_to") == new:
+                return at
+    return -1
+
+
+def _card_lines(
+    events: Sequence[Mapping[str, object]],
+    key: str,
+    events_at: Optional[Callable[[str], Sequence[Mapping[str, object]]]],
+) -> Iterator[Mapping[str, object]]:
+    """The history lines of the card that stands at `key`, newest first, under each position it has
+    held. A card that a mid-box delete slid has a line with `renumbered_from`, a moved one a line with
+    `moved_from`, and one whose move was undone a line with `moved_back_from`. `events_at(position)`
+    gives the lines of that position's box, for a card that came from another one."""
+    lines = events
+    at = len(lines) - 1
+    slid = False  # the card's own slide was followed, so its `renumbered` marker is still to come
+    while at >= 0:
+        event = lines[at]
+        at -= 1
+        if slid_into(event, key):
+            if not slid:
+                return  # older lines here are about another card
+            slid = False
+            continue
+        if event.get("position") != key:
+            continue
+        yield event
+        if event.get("renumbered_from"):
+            key, slid = str(event["renumbered_from"]), True
+        elif event.get("moved_back_from"):
+            # What happened between the move and its undo happened to the card elsewhere: nothing did,
+            # or the undo was refused. Go on from where it left here.
+            left = _departure(lines, at + 1, key, None)
+            at = left if left >= 0 else at
+        elif event.get("moved_from"):
+            old = str(event["moved_from"])
+            if old.split("/", 1)[0] != key.split("/", 1)[0]:
+                lines = events_at(old) if events_at is not None else ()
+                at = len(lines) - 1
+            at = _departure(lines, at + 1, old, key)
+            key = old
+
+
 def newest_human_sku(
     events: Sequence[Mapping[str, object]],
     key: str,
     captured_at: Optional[str],
     take_backs: Optional[Mapping[str, str]] = None,
+    events_at: Optional[Callable[[str], Sequence[Mapping[str, object]]]] = None,
 ) -> Optional[str]:
-    """The SKU the newest `answered`/`sku_corrected` line at this position chose, scoped to
+    """The SKU the newest `answered`/`sku_corrected` line of the card at `key` chose, scoped to
     AFTER the card's own `captured_at` (§3.1's "6/53" finding: a position reused by a later
     physical card must not be credited with the earlier card's answer; the replay's own
     newest-human-act check restates
@@ -276,35 +328,33 @@ def newest_human_sku(
     newest: no timestamp comparison needed, and none is attempted, because a stamp typed
     from a stalled clock (D81's own worry) would sort no worse than one typed correctly.
 
+    THE CARD IS FOLLOWED, not the position (`_card_lines`): a move or a delete behind which it slid
+    leaves the line that chose its SKU under an older position.
+
     None when nothing qualifies — no human ever answered this card, or the newest human line
     predates its own capture (the reused-position case) and so belongs to whatever card sat
-    here before, or a mid-box delete has since slid another card into `key`.
+    here before.
 
     `take_backs` (`CHOICES_AND_TAKE_BACKS`) names the acts to read in place of `HUMAN_ACT_EVENTS`
     and the line that takes each one back: an act taken back is skipped.
     """
     acts = HUMAN_ACT_EVENTS if take_backs is None else tuple(take_backs)
     undoes = {} if take_backs is None else {back: act for act, back in take_backs.items()}
-    chosen: List[Tuple[str, object]] = []  # (act, sku), oldest first
-    for event in events:
-        if slid_into(event, key):
-            chosen.clear()
-            continue
-        if event.get("position") != key:
-            continue
+    taken_back: Counter = Counter()  # read newest first, so each take-back comes before its act
+    for event in _card_lines(events, key, events_at):
         at = event.get("at")
         if captured_at and isinstance(at, str) and at < captured_at:
             continue
         name = str(event.get("event"))
-        if name in acts:
-            chosen.append((name, event.get("sku")))
-        elif name in undoes:
-            for place in range(len(chosen) - 1, -1, -1):
-                if chosen[place][0] == undoes[name]:
-                    del chosen[place]
-                    break
-    result = chosen[-1][1] if chosen else None
-    return str(result) if result else None
+        if name in undoes:
+            taken_back[undoes[name]] += 1
+        elif name in acts:
+            if taken_back[name]:
+                taken_back[name] -= 1
+                continue
+            sku = event.get("sku")
+            return str(sku) if sku else None
+    return None
 
 
 # --------------------------------------------------------------- the read backfill (§3.4, §7.3.1)

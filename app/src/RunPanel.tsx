@@ -318,15 +318,36 @@ function refusedSend(detail: RunDetail): boolean {
   return idle && unsent > 0 && read === 0 && out === 0 && !maybeBilled(detail)
 }
 
+/** What a sent, unfinished run says became of it: the one state `RunBecame` draws. `gone` is a run whose
+ *  answers can no longer be collected. */
+function becameState(detail: RunDetail, savedHere: boolean) {
+  if (savedHere) return 'saved'
+  if (detail.live && detail.collecting_since != null) {
+    return minutesSince(detail.collecting_since) >= 60 ? 'long' : 'waiting'
+  }
+  if (detail.read_elsewhere) return 'elsewhere'
+  if (detail.answers_expired === true || detail.no_card_list === true) return 'gone'
+  if (detail.collectable === false) return 'held'
+  if (detail.collect_stopped) return 'stopped'
+  return detail.answers_pending === false ? 'finish' : 'offer'
+}
+
+/** Whether the body's own sentence names the bill (`RunBecame`), so the money line does not: a Collect that
+ *  waits on cards with no reply, or one offered for such cards on a run with no counted cost. */
+function sentenceBills(detail: RunDetail, savedHere: boolean): boolean {
+  const state = becameState(detail, savedHere)
+  if (state === 'waiting' || state === 'long') return noReplyCards(detail) > 0
+  return state === 'offer' && cutOff(detail) && (detail.billed_waiting ?? 0) > 0 && !detail.usage.cost_usd
+}
+
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
  *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). A failed run's
- *  notice stands in the same body and says them, and so does the sentence of a Collect that waits on
- *  cards with no reply, so this line then leaves them out (`RunBecame`). */
+ *  notice stands in the same body and says them, and so does a sentence about cards with no reply
+ *  (`sentenceBills`), so this line then leaves them out. */
 function moneyLine(detail: RunDetail, state: StepState, loading: boolean, savedHere: boolean): ReactNode {
   const usd = detail.usage.cost_usd
   const unsure = maybeBilled(detail)
-  const waitSays = !savedHere && detail.live && detail.collecting_since != null && noReplyCards(detail) > 0
-  const saidByBody = detail.phase === 'failed' || waitSays
+  const saidByBody = detail.phase === 'failed' || sentenceBills(detail, savedHere)
   const saidByPill = billOpen(detail, state) ? 'runs-money-narrow' : undefined
   if (unsure && !usd) {
     if (saidByBody) return null
@@ -746,10 +767,10 @@ function RunBecame({
   const identify = () => onIdentify(detail.to_identify ?? undefined)
 
   if (savedHere || collecting || cutOff(detail)) {
+    const shown = becameState(detail, savedHere)
     /* NOTHING TO COLLECT: the answers are past their keeping time, or the run never recorded its cards. The
      * release is named, and the press waits for it, only while a claim holds them. */
-    const gone = detail.answers_expired === true || detail.no_card_list === true
-    if (!savedHere && !collecting && gone && detail.read_elsewhere !== true) {
+    if (shown === 'gone') {
       const said = goneSaid(detail)
       const held = detail.claim_held === true
       return (
@@ -779,13 +800,17 @@ function RunBecame({
     const billed = detail.billed_waiting ?? 0
     const back = unsent + billed
     const noReply = noReplyCards(detail)
-    /* While answers are collected, this sentence is the one that says they may be billed (`moneyLine`). */
-    const unanswered = noReply > 0 ? (
-      <>
-        {' '}
-        The send for {cardsOf(noReply)} got no reply<span className="runs-money-narrow"> and may be billed</span>.
-      </>
-    ) : null
+    /* A send that got no reply, and where this sentence is the one that names its bill (`sentenceBills`), that
+       it may be billed. A sentence that holds it is one element: the line is a flex row, which would set the
+       words apart in a column of their own. */
+    const noReplySaid = (n: number, bills: boolean) =>
+      n > 0 ? (
+        <>
+          {' '}
+          The send for {cardsOf(n)} got no reply
+          {bills ? <span className="runs-money-narrow"> and may be billed</span> : null}.
+        </>
+      ) : null
     const left = detail.left_waiting ?? 0
     /* A run that counted no batch does not know which of its cards were sent, so it names no count. */
     const sent = detail.batched ?? null
@@ -796,46 +821,39 @@ function RunBecame({
         ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again.`
         : ''
     const waited = minutesSince(detail.collecting_since)
-    const shown = savedHere
-      ? 'saved'
-      : collecting
-        ? waited >= 60 ? 'long' : 'waiting'
-        : detail.read_elsewhere
-          ? 'elsewhere'
-          : detail.collectable === false
-            ? 'held'
-            : detail.collect_stopped
-              ? 'stopped'
-              : detail.answers_pending === false ? 'finish' : 'offer'
-    /* Save the waiting one, no sentence says "may be billed": the step's money words say it once
-       (`identifyCost`, `moneyLine`). */
+    /* A sentence about a send with no reply says "may be billed" where `sentenceBills` holds. No other one
+       does: the step's money words say it once (`identifyCost`, `moneyLine`). */
     const sentences: Record<string, ReactNode> = {
-      offer:
-        /* A first answer is saved while its second read is out, so a count of cards read says some are saved. */
-        `${sent === null ? 'Cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
-          openCounts(detail).read > 0 || (saved ?? 0) > 0 ? 'not every answer is' : 'their answers are not'
-        } saved yet. ` +
-        (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
-        (billed > 0 ? `The send for ${cardsOf(billed)} got no reply. ` : '') +
-        'Collecting sends nothing new and costs nothing more.' +
-        /* A claim may still lock the cards never sent, or none may: how they stand after the press is true of both. */
-        (back === 0 ? '' : ` After that, ${back === 1 ? 'that card waits' : `those ${cardsOf(back)} wait`} for a read.`) +
-        (freed ||
-          (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed.` : '')),
+      offer: (
+        <span>
+          {/* A first answer is saved while its second read is out, so a count of cards read says some are saved. */}
+          {`${sent === null ? 'Cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
+            openCounts(detail).read > 0 || (saved ?? 0) > 0 ? 'not every answer is' : 'their answers are not'
+          } saved yet.`}
+          {unsent > 0 ? ` ${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent.` : ''}
+          {noReplySaid(billed, !detail.usage.cost_usd)}
+          {' Collecting sends nothing new and costs nothing more.'}
+          {/* A claim may still lock the cards never sent, or none may: how they stand after the press is true of
+              both. */}
+          {back === 0 ? '' : ` After that, ${back === 1 ? 'that card waits' : `those ${cardsOf(back)} wait`} for a read.`}
+          {freed || (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed.` : '')}
+        </span>
+      ),
       held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
       finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
       waiting: (
-        <>
-          Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.{unanswered}
-        </>
+        <span>
+          Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.
+          {noReplySaid(noReply, true)}
+        </span>
       ),
       long: (
-        <>
+        <span>
           Still waiting after {durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can
-          close this tab.{unanswered}
-        </>
+          close this tab.{noReplySaid(noReply, true)}
+        </span>
       ),
       saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
     }
