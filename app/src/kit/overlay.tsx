@@ -454,6 +454,16 @@ export function useInOverlay(): boolean {
   return useContext(OverlayContext)
 }
 
+/* ---- the scrim's press --------------------------------------------------------------------------- */
+
+/** Closes on a press of its own, never on the second click of a double press. The first one may have shrunk the panel,
+ *  so that the second lands on the scrim, or may have opened it under the pointer. */
+function closeOnOwnPress(close: () => void) {
+  return (event: { readonly detail: number }) => {
+    if (event.detail <= 1) close()
+  }
+}
+
 /* ---- Dialog: the bare panel, for a caller that builds its own head -------------------------------- */
 
 /** The kit's one bare dialog, so the product has one of these rather than two: it carries the
@@ -522,7 +532,7 @@ export function Dialog({
 
   return createPortal(
     <>
-      <div ref={scrim} className="bn-scrim" onClick={() => close.current()} />
+      <div ref={scrim} className="bn-scrim" onClick={closeOnOwnPress(() => close.current())} />
       <div
         ref={panel}
         className={[DIALOG_PANEL[kind], className].filter(Boolean).join(' ')}
@@ -595,7 +605,7 @@ function OverlayFrame({ kind, role = 'dialog', dismissible = true, open, onClose
   const base = kind === 'sheet' ? 'bn-sheet bn-overlay' : 'bn-dialog bn-overlay'
   return createPortal(
     <>
-      <div ref={scrim} className="bn-scrim" data-leaving={leaving ? 'true' : undefined} onClick={dismissible ? onClose : undefined} />
+      <div ref={scrim} className="bn-scrim" data-leaving={leaving ? 'true' : undefined} onClick={dismissible ? closeOnOwnPress(onClose) : undefined} />
       <div
         ref={panel}
         className={[base, className].filter(Boolean).join(' ')}

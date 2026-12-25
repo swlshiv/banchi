@@ -537,7 +537,11 @@ def _list(args, say) -> int:
         say(f"--cap: {exc}")
         return 1
 
-    export = tcgcsv.read_export(path)
+    try:
+        export = tcgcsv.read_export(path)
+    except tcgcsv.UNREADABLE as exc:
+        say(f"Nothing was read from {path}. {exc}.")
+        return 1
     source = runs.describe_source(path)
     snapshot = Store().read()
     owned_since, last_sold = _card_facts(snapshot.inventory)

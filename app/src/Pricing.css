@@ -38,6 +38,14 @@
 @media (min-width: 640px) {
   .pricing-bar[data-tall] { position: relative; }
 }
+/* WHAT THE SERVER SAID OPENS UNDER THE STUCK BAR, where page scroll never brings its end into view: it takes the height
+   of the Send card's floating lists (`SendCard.css` `.send-moves`) and scrolls inside it. Its lines keep their breaks. */
+.pricing-bar .bn-notice-said-body {
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-line;
+}
 .pricing-bar-says {
   flex: 0 0 auto;
   min-width: 0;
@@ -270,7 +278,9 @@ span.pricing-thumb { cursor: default; }
    having uniform centering" — inline after the name, its x moved with the name's own length).
    `display: block` puts it under the name rather than beside it, so it always starts at the
    id column's left edge, whatever the row above it says. */
-.pricing-flag { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
+/* `.pricing-flag-room` is the same line with no words: a flag the load drew that a re-read took away (D313). */
+.pricing-flag,
+.pricing-flag-room { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
 .pricing-flag[data-tone='warn'] { color: var(--bn-warn); }
 /* EVERY FACT THAT CHANGES A PRICE DECISION READS AT 4.5:1 OR BETTER (UX-026): the meta line is
    `--bn-ink-3`, never the non-text `--bn-ink-4`. */
@@ -323,14 +333,21 @@ span.pricing-thumb { cursor: default; }
   .pricing-list[data-copies='some'] .pricing-row > * { grid-row: 1 / 3; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-id,
   .pricing-list[data-copies='some'] .pricing-refs > .pricing-ref,
-  .pricing-list[data-copies='some'] .pricing-row > .pricing-col-trend { grid-row: 1; }
+  .pricing-list[data-copies='some'] .pricing-row > :is(.pricing-col-range, .pricing-col-trend) { grid-row: 1; }
   .pricing-list[data-copies='some'] .pricing-row > .pricing-reason { grid-row: 2; grid-column: item / reason-end; }
   /* A row with no reason gives its second line to the name and figures, so the price source under the
      price on a narrow desk adds no height. */
-  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-trend),
+  .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) > :is(.pricing-id, .pricing-col-range, .pricing-col-trend),
   .pricing-list[data-copies='some'] .pricing-row:not(:has(> .pricing-reason)) .pricing-refs > .pricing-ref { grid-row: 1 / 3; }
 }
 .pricing-reason[data-tone='warn'] { color: var(--bn-warn); }
+/* A REASON KEEPS THE BOX THE LOAD DREW (`ReasonLine`, D313): the load's words and the longest words a rule press can bring
+   size it, unseen and stacked, and the current words lie over them. */
+.pricing-reason[data-held] { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
+.pricing-reason-ghost { grid-area: 1 / 1; visibility: hidden; }
+.pricing-reason-ghost > span::before { content: attr(data-words); }
+.pricing-reason[data-held] > .pricing-reason-words { position: absolute; inset: 0; overflow: hidden; }
+.pricing-reason[data-held] > .pricing-reason-words[data-cut] { display: -webkit-box; -webkit-box-orient: vertical; }
 
 /* MARKET AND LOWEST ARE COLUMNS ON A DESK: the wrapper draws no box, so its two cells are the row's own. A narrow desk gives it a line under the facts (below). */
 .pricing-refs { display: contents; }
@@ -702,8 +719,17 @@ span.pricing-thumb { cursor: default; }
 /* ---- the one list: send figures, value line, price source, tick on a new copy ---------------------------- */
 .pricing-figures { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--bn-1); }
 .pricing-figures-head { margin: 0; font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; color: var(--bn-ink); }
-.pricing-figures-parts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* `align-content: start`: the line is as tall as its longest copy, and its own lines stay together at the top. */
+.pricing-figures-parts, .pricing-figures-most { margin: 0; display: flex; flex-wrap: wrap; align-content: start; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* THE UNSEEN COPY holds the room. Generated content stays out of the text. */
+.pricing-figures-most { visibility: hidden; }
+.pricing-figures-most > span::before { content: attr(data-room); }
 .pricing-figures-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pricing-figures-parts [data-tone='warn'] b { color: var(--bn-warn); }
+/* THE PRESS KEEPS ITS BOX AT A COUNT OF 0, so the line never changes its wrap. Its hit area reaches less far down than a tile's:
+   the send press sits under the words and would paint over it. */
+.pricing-figures-parts [data-off] { visibility: hidden; }
+.pricing-figures .pricing-figures-parts .bn-btn.bn-tile-act::after { inset: calc(-1 * var(--bn-4)) calc(-1 * var(--bn-2)) calc(-1 * var(--bn-2)); }
 .pricing-value-line { margin: 0; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 /* WHAT TCGPLAYER HOLDS NOW and an arrow, up to the field, on the field's line. The track is `auto`, and every row draws the same
    hidden ghost of the widest price a row shows ("$9,999.99", mono as `.bn-money`), plus the arrow where it is drawn, so the track is

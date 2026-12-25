@@ -241,6 +241,11 @@ export type CardSummary = {
    *  reads this field instead so that one shape answers the question. */
   created: boolean
 
+  /** On a claim correction alone: where it took a listing off, every card that waits for Join Again in those runs. */
+  join_again?: number
+  /** The runs that hold those cards, made last first. */
+  join_again_runs?: JoinAgainRun[]
+
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
    *  reason it exists. */
@@ -859,6 +864,18 @@ export type BoxClaimResult = {
   skipped_terminal: number
   skipped: { index: number; state: string }[]
   sidecars_rewritten: number
+  /** Where the correction took a listing off: every card that waits for Join Again in those runs. */
+  join_again?: number
+  /** The runs that hold those cards, made last first. */
+  join_again_runs?: JoinAgainRun[]
+}
+
+/** One run of a claim correction's answer: its name, when it was made, and how many of the corrected cards
+ *  wait for Join Again in it. `created_at` is null where the run records none. */
+export type JoinAgainRun = {
+  run: string
+  created_at: string | null
+  cards: number
 }
 
 /** What `POST /inventory/<box>/<index>/remove` answers — D10 ruling 1's mid-box delete with
@@ -2474,6 +2491,15 @@ export type PricingSku = {
    *  nothing auditing the two against each other — the drift D16 exists to catch. The
    *  client performs no arithmetic on money and none on the cap either (D59). */
   nothing_to_add: string | null
+  /** True while a copy held for a disputed read is not yet in Review: a send puts it there, so Send stays on with no
+   *  copy ready. Only the pricing worklist answers it. */
+  held_to_queue?: boolean
+  /** The sentence about this SKU's copies held for a disputed read, or `null`. It counts them. The row draws it,
+   *  whether or not other copies go, except under the heading `nothing_to_add` files it under. Only the pricing
+   *  worklist answers it. */
+  held_for_read?: string | null
+  /** How many copies `held_for_read` counts, for a row under the held heading, which draws no sentence of its own. */
+  held_for_read_copies?: number
   /** The engine's own call on this new copy (`suggest.review` for a listing that is not live):
    *  `needs_you` with no market price or a rule price at or above the value line, else `at_rule`.
    *  Only the pricing worklist answers it; a run's own table does not. The tests also state `suggested`, the
@@ -2857,6 +2883,9 @@ export type LiveListing = {
   price: string | null
   source: 'Rule' | 'Live' | 'Suggested'
   reason: string
+  /** The longest words a new price rule can give `reason`, so the row keeps their room. Empty, or absent on a
+   *  recorded bundle, where no rule changes the words. */
+  reason_room?: string
   /** The tick the owner pressed on this suggestion, kept by the server: `true` or `false` while the kept tick
    *  still holds against today's suggested and asking prices, `null` (or absent, on a bundle that predates it) when none
    *  does and the group's own start applies. */
@@ -2955,6 +2984,8 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
+  /** Cards of this run that a press of Join Again would take up. */
+  join_again?: number
   /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,
    *  of expired answers and of a run with no card list; absent or false elsewhere. */
   claim_held?: boolean
@@ -4963,7 +4994,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' }
     | {
         sku: string
         name: string
@@ -4997,6 +5028,10 @@ export type SendSummary = {
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
+  /** Cards held back because the name read from the photo does not match the listing: not sent. */
+  disputed?: string[]
+  /** The copies those names stand for. */
+  disputed_copies?: number
   trimmed_copies: number
   /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
    *  master-set pull. 0 when none. */
