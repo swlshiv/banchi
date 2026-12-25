@@ -90,7 +90,9 @@ test('the result is gross: it carries no cost, fee or profit field', () => {
  *   measureOf(cards: MixCard[], measure: MeasureId, salePrice: Record<string, number>): number | null
  *       null is a dash. `pct` is a fraction (0.4), `weeks` is on hand over (recent / 2).
  *       `revenue` is the sum over sold cards of salePrice[sku] ?? 0 (salePrice is `soldShare`'s answer).
- *       A sold card's price for `median` and `band` is its share; any other card's price is its own `price`.
+ *       A sold card's price for `median` and `band` is what one copy sold for (gross over copies sold,
+ *       none with no sale), never its share of the gross. `revenue.spec.ts` pins that on the screen.
+ *       Any other card's price is its own `price`.
  *   pivot(cards, { by, across: DimId | null, measure, filters: Partial<Record<DimId, string[]>>, salePrice }):
  *       { columns: string[]  (distinct values of `across`, then 'All' last),
  *         rows: { key: string, cells: Record<string, number | null> }[] }
@@ -122,7 +124,7 @@ const card = (over: Record<string, unknown> = {}) => ({
 const sold = (over: Record<string, unknown> = {}) =>
   card({ state: 'Sold', soldWeek: '2026-09-14', soldRecent: 0, ...over })
 const unlisted = (over: Record<string, unknown> = {}) =>
-  card({ state: 'Not listed yet', sku: null, price: null, ...over })
+  card({ state: 'Not matched yet', sku: null, price: null, ...over })
 
 test('8. Sold of captured counts unlisted cards in the divisor, over all time', async () => {
   const measureOf = await need('measureOf')

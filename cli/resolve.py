@@ -824,10 +824,10 @@ def _copies_out(
 
     THE FLOOR IS THE NEWEST READING OF `live`, AND IT CANNOT BE ARGUED BELOW. D8 and D11
     put the authority in `Total Quantity`, and it keeps it — for the moment the file was
-    read. Where the store has read `live` LATER (a sale, a D34 release, a `reconcile
+    read. Where the store has set `live` LATER (a D34 release, a `reconcile
     --live` against a fresher export), the store's figure is the floor instead, and the
     older file cannot re-open the cap OR close it. `Listing.live_reading` is the one rule,
-    the store's `live_as_of` is what it reads, and `live_now` carries the figure it chose
+    the store's `live_observed_at` is what it reads, and `live_now` carries the figure it chose
     to `SkuMatch.live_out` so no sentence downstream is printed off the reading it lost.
 
     Returns `(copies_out, live_now)`: the first is what the cap subtracts, the second the
@@ -873,7 +873,7 @@ def _out_for(
     # export re-opening the cap) and opened its mirror, where a stale-HIGH stored value
     # outranked a fresh-LOW export and the SKU never refilled after a sale — T7's own
     # stale-export case went red. Both directions were a `max` over two readings nobody
-    # had dated. `Listing.live_as_of` dates the store's, the file's mtime dates the
+    # had dated. `Listing.live_observed_at` dates the store's, the file's mtime dates the
     # export's, and `Listing.live_reading` picks the newer: the D59 hazard ("after a
     # reconcile nothing is standing") is closed by time rather than by trusting either
     # side, and the mirror cannot come back because an older store reading loses.
@@ -1132,6 +1132,72 @@ def _needed_games(
     )
 
 
+# The status `current_claims` gives a record whose card changed game after it was read.
+GAME_CHANGED = "game_changed"
+
+
+# The claims a join takes from the card as it stands.
+_JOIN_CLAIMS = ("metadata_finish", "set_hint", "rarity_claim")
+
+
+def _corrected_claims() -> set:
+    """`(position, claim)` for every claim a person corrected, off the log. It tells a claim they emptied
+    from one the card never held: both read as no claim."""
+    return {
+        (line.get("position"), name)
+        for line in Store().named_events(master.CORRECTED)
+        for name in line.get("changed") or {}
+    }
+
+
+def current_claims(payload: Dict[str, Any], inventory: master.Inventory, *, by_key: bool = True) -> Dict[str, Any]:
+    """The run's payload with each card's claims as the card makes them NOW: finish, set hint and rarity.
+
+    A card is followed by the `cid` its record holds, or read at the record's key where it holds none.
+    `by_key=False` reads no key, for a caller that did not realign the payload first. A card the store
+    no longer has keeps the record. So does a claim the card never held (a `--variant` fill, or a card
+    first made by an earlier read), while a claim a person emptied is emptied here too. A card whose GAME
+    was changed to another one after it was read loses its answer, so it goes to Review and is never
+    joined as the old game. A card that claims no game has not changed it.
+    """
+    followed = []  # (key, record, the card it is for, or None)
+    for key, record in (payload.get("cards") or {}).items():
+        if record.get("cid"):
+            found = inventory.cards.where(cid=record["cid"])
+            held = found[0] if found else None
+        else:
+            held = inventory.cards.get(key) if by_key else None
+        followed.append((key, record, held))
+    # The log is read only where some record has a claim its card does not.
+    lacking = any(
+        held is not None and record.get(name) and not getattr(held, name)
+        for _, record, held in followed for name in _JOIN_CLAIMS
+    )
+    corrected = _corrected_claims() if lacking else set()
+    cards: Dict[str, Any] = {}
+    for key, record, held in followed:
+        if held is None:
+            cards[key] = record
+            continue
+        places = (key, master.position_key(held.box, held.index))
+        claims = {}
+        for name in _JOIN_CLAIMS:
+            value = getattr(held, name)
+            emptied = any((place, name) in corrected for place in places)
+            claims[name] = value if value or emptied or not record.get(name) else record[name]
+        now = {**record, **claims}
+        changed = bool(held.game) and "game" in record and (record["game"] or games.DEFAULT_GAME) != held.game
+        if changed and record.get("identification"):
+            now.update(
+                game=held.game,
+                identification=None,
+                status=GAME_CHANGED,
+                error="the game on this card was changed after it was read, so that answer is not used",
+            )
+        cards[key] = now
+    return {**payload, "cards": cards}
+
+
 def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     """game -> position labels, for every card this run will hand to a catalog.
 
@@ -1150,6 +1216,7 @@ def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     if not run.store_backed:  # a store-read payload is at today's slots by construction
         payload = realign(payload, inventory, run)[0]
         refuse_reallocated(payload, inventory, run)
+        payload = current_claims(payload, inventory)
     return _needed_games(payload.get("cards") or {}, inventory)
 
 
@@ -1182,7 +1249,7 @@ def _refuse_uncovered(
     lines.append(
         "If a card's game claim is wrong, correct it on #/inventory: open the card and "
         "press Correct claims, then pick the Game, or Set claims on the box operations "
-        "panel for many cards at once. Then join again."
+        "panel for many cards at once. Then join again: a card whose game changed goes to Review."
     )
     lines.append("Nothing was joined, nothing was written, and no queue was touched.")
     raise runs.RunError("\n".join(lines))
@@ -2193,6 +2260,7 @@ def load(
     # every read below at this run's keys assumes the box is this run's drawer.
     if not run.store_backed:
         refuse_reallocated(payload, snapshot.inventory, run)
+        payload = current_claims(payload, snapshot.inventory)
     return _resolve(
         run,
         payload,
@@ -2546,11 +2614,9 @@ def _resolve(
         # something has to branch on it before the card is built. Three sources in order:
         # what the run recorded, then the live record, then Pokemon.
         #
-        # THE STORE IS THE SECOND SOURCE AND NOT THE FIRST, deliberately. A run is a
-        # measurement of what the sidecars said when identify ran; the record is what the
-        # card says now. Where they differ the run's own copy is the one that explains what
-        # was submitted — the same reason `set_hint` comes off the run. The record covers the
-        # case where the run's payload predates this field.
+        # THE STORE IS THE SECOND SOURCE HERE because `current_claims` already compared the two: a
+        # record that reaches this line with an answer names the game the card was read as and still is.
+        # The card covers a payload that predates this field.
         #
         # RESOLVED ABOVE THE FAILURE BRANCHES, not merely above the card build, since the
         # pooled ruling reached the reports: a pre-join failure's line needs the game to
@@ -2674,9 +2740,7 @@ def _resolve(
                 # STRING NOBODY REGISTERED IS CARRIED THROUGH UNCHANGED, not coerced:
                 # `join.lookup_for` refuses it by name.
                 game=game,
-                # D23's stack claim, off the run record alone — no store fallback, the
-                # same posture as `set_hint` and `metadata_finish` two arguments up: the
-                # run is the record of what the sidecars claimed when identify ran.
+                # D23's stack claim, off the payload, which `current_claims` filled from the card.
                 rarity_claim=_rarity_claim(record.get("rarity_claim")),
                 confidence=identification.get("confidence"),
                 second_look=_second_look(record.get("second_look")),

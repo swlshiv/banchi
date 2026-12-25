@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import csv
 import importlib.util
+import io
 import json
 import os
 import plistlib
@@ -132,10 +133,15 @@ def check_price_movers(checks: Checks) -> None:
 
 def check_stale_history_counts_central_days(checks: Checks) -> None:
     """At 19:30 Central the newest finished day is still yesterday in Central, whatever zone this
-    machine is set to. History saved through that day is current, and an older one is not."""
+    machine is set to. History saved through that day is current, and an older one is not.
+
+    No row here has a run, so the live walk alone reads the listed cards. A row that no reader reads
+    stays out, though it has no history."""
     saved = {"current": {"through": "2026-10-26"}, "old": {"through": "2026-10-25"}}
-    work = {"skus": [{"sku": sku, "in": [{"run": "r"}]} for sku in ("current", "old", "none")]}
+    work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}, {"sku": "nobody"}]}
+    listed = {sku: {} for sku in ("current", "old", "none")}
     with mock.patch.object(pipeline_routes.pricerefresh, "read_trends", lambda: saved), \
+            mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: listed), \
             central_clock("2026-10-27T19:30", pipeline_routes, machine_zone="UTC"):
         stale = pipeline_routes._stale_history(work)
     checks.equal(stale, {"old", "none"}, "history saved through yesterday, Central, is not read again in the evening")
@@ -1097,6 +1103,7 @@ def check_price_trends_preload(checks: Checks) -> None:
     listed = ("CAPPED", "LIVEONLY")
     asked = []
     live_asked = []
+    live_ends = []
     mode = {"raise_on": None, "worklist_fails": False, "refuse_all": False}
     sales = [{"range": "month", "points": ["1"]}]
 
@@ -1105,8 +1112,9 @@ def check_price_trends_preload(checks: Checks) -> None:
             raise RuntimeError("worklist unreadable")
         return {"skus": rows, "live": [{"sku": one} for one in listed]}
 
-    def live_walk(entries, wanted, _source, *, missing, skip_at_cap):
+    def live_walk(entries, wanted, _source, *, missing, skip_at_cap, ends_on_long_wait):
         live_asked.extend(wanted)
+        live_ends.append(ends_on_long_wait)
         if mode["refuse_all"]:
             return {"skus": {}, "refused": {one: "the mirror refused the request" for one in wanted}}
         return {"skus": {one: {"ranges": sales} for one in wanted}, "refused": {}}
@@ -1171,6 +1179,7 @@ def check_price_trends_preload(checks: Checks) -> None:
                 sorted(live_asked), ["CAPPED", "LIVEONLY"],
                 "the live walk reads every listed card no run reads, the at-cap one too, and no unlisted card",
             )
+            checks.equal(live_ends, [True], "and it is one walk, which ends when the price host asks for a long wait")
             checks.equal(
                 (note["ok"], note["asked"], note["read"], note["no_history"], note["unreadable"]),
                 (True, 12, 9, 2, 1),
@@ -1271,6 +1280,76 @@ def check_price_trends_preload(checks: Checks) -> None:
     finally:
         pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends, pipeline_routes._trends_for_entries = real
 
+
+
+def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_read: bool = False):
+    """The preload over `run_rows` worklist rows and `live_rows` live ones, with the history host answering 429 with
+    `Retry-After: wait`. The waits go into `pipeline.net` the way a real answer puts them there. Returns
+    `(SKUs asked of the market, the preload's answer)`."""
+    import urllib.error
+    from email.message import Message
+    from types import SimpleNamespace
+
+    from pipeline import net, pricehistory, tcgcsv
+
+    asked: list = []
+
+    def refuse(request, timeout):
+        headers = Message()
+        headers["Retry-After"] = wait
+        raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", headers, io.BytesIO(b""))
+
+    class Market:
+        def readings_for_rows(self, rows, product_ids=None):
+            out, refused = {}, {}
+            for index, row in enumerate(rows):
+                sku = row[tcgcsv.SKU_COLUMN]
+                asked.append(sku)
+                if some_read and index == 0:
+                    out[sku] = SimpleNamespace(product_id=1, series={})
+                    continue
+                net.open(f"{pricehistory.HISTORY_HOST}/price/history/{sku}", opener=refuse,
+                         sleep=lambda _seconds: None)
+                refused[sku] = "The price host asked to slow down."
+            return out, refused
+
+    def entry(sku):
+        return {"sku": sku, "name": sku, "row": {tcgcsv.SKU_COLUMN: sku}}
+
+    rows = [{"sku": "R%02d" % i, "at_cap": False, "in": [{"run": "new"}]} for i in range(run_rows)]
+    live = {"L%02d" % i: entry("L%02d" % i) for i in range(live_rows)}
+
+    def trends(door, skus):
+        return pipeline_routes._trends_for_entries(
+            {sku: entry(sku) for sku in skus}, list(skus), {"run": door}, missing="{sku}", skip_at_cap=True)
+
+    net._clear_hosts()
+    try:
+        with isolated_home(), \
+                mock.patch.object(pipeline_routes, "do_pipeline_worklist", lambda _wanted: {"skus": rows}), \
+                mock.patch.object(pipeline_routes, "do_pipeline_trends", trends), \
+                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: live), \
+                mock.patch.object(pipeline_routes, "_history_market", Market), \
+                mock.patch.object(pricehistory, "catalogued_row", lambda _row: True):
+            answer = pipeline_routes.do_price_trends_preload()
+    finally:
+        net._clear_hosts()
+    return asked, answer
+
+
+def check_trends_walk_gives_up_on_a_long_wait(checks: Checks) -> None:
+    checks.note("")
+    checks.note("TRENDS WALK — a host that asks for a long wait ends the walk; the rest is counted as not read")
+    asked, answer = _walk_against_a_busy_host(24, 24, "60")
+    checks.ok(len(asked) <= 16, "with a long wait and nothing read, the walk stops early", f"{len(asked)} of 48 asked")
+    checks.equal((answer["asked"], len(answer["refused"])), (48, 48), "and every row left is counted as not read")
+    asked, answer = _walk_against_a_busy_host(0, 24, "60")
+    checks.ok(len(asked) <= 8, "the live rows stop the same way", f"{len(asked)} of 24 asked")
+    checks.equal((answer["asked"], len(answer["refused"])), (24, 24), "with every live row left counted as not read")
+    asked, _answer = _walk_against_a_busy_host(24, 24, "1")
+    checks.equal(len(asked), 48, "control: a short wait does not end the walk")
+    asked, _answer = _walk_against_a_busy_host(24, 24, "60", some_read=True)
+    checks.equal(len(asked), 48, "control: while readings still come back, the walk goes on")
 
 
 def check_trends_press_saves(checks: Checks) -> None:
@@ -1376,5 +1455,6 @@ CHECKS = (
     check_daily_job_off_main_writes_nothing,
     check_price_trends_preload,
     check_trends_press_saves,
+    check_trends_walk_gives_up_on_a_long_wait,
     check_older_rejoin_keeps_newer_rows,
 )

@@ -1755,7 +1755,8 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
 
 def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
     """A kept suggestion is saved as the card's price by a published send, over an older price too, and by nothing else:
-    not a refused press, not a press TCGplayer turns away, not a download. An answer saved while the press ran stays."""
+    not a refused press, not a press TCGplayer turns away, not a download. An answer saved while the press ran stays.
+    Where nothing went, or the answers from before the press could not be read, the price file is not written."""
     checks.note("")
     checks.note("SEND, THE SAVED PRICE — a kept suggestion is the card's price once it is live, and never before")
 
@@ -1812,6 +1813,18 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
                 send_routes._write_and_send = real
             checks.equal(_rows(portal), {DUNSPARCE_SKU: ("0", "2.06")}, "precondition: the suggestion went")
             checks.equal(_answer_for(DUNSPARCE_SKU), "9.99", "the price saved during the press stands")
+
+    kept = {DUNSPARCE_SKU: "2.06", ARTICUNO_SKU: "19.99"}
+    both = {"prices": {DUNSPARCE_SKU: "2.06"}, "copies": {ARTICUNO_SKU: 1}}
+    for label, before, record, went in (
+        ("nothing went", dict.fromkeys(kept), {}, []),
+        ("the answers from before the press are not known", None, both, sorted(kept)),
+    ):
+        with run_folder() as run, isolated_home(run), _case(checks, f"send: {label}"):
+            with mock.patch.object(corpus.Corpus, "write", autospec=True) as write:
+                answered = send_routes._keep_suggested_prices(kept, before, record)
+            checks.equal(answered, went, f"{label}: the answer is the SKUs that went, sorted")
+            checks.equal(write.call_count, 0, f"{label}: and the price file is not written")
 
 
 CHECKS = (

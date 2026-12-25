@@ -1,10 +1,12 @@
 import { count } from './kit/dataRules'
 import { useEffect, useMemo, useState } from 'react'
 
-import { describeFailure, getInventorySets, getSoldPrices, type Failure, type SoldPricesLookup, failureTone } from './server'
+import { describeFailure, getInventorySets, getSoldPrices, type Failure, type SoldPricesLookup } from './server'
 import type { SetGroup, SetGroupCard } from './types'
-import { Button, EmptyState, HideToggle, Loading, Money, Notice, Pill, Select } from './kit'
+import { Button, EmptyState, FailureNotice, HideToggle, Loading, Money, Pill, Select } from './kit'
 import { patchViewQuery, useViewParam } from './kit/viewState'
+import { OrdersUnreadNotice, WantedWho, type OrdersUnread } from './CardLocations'
+import type { CopyClaim } from './orderBuyers'
 import './InventorySets.css'
 
 /* THE OWNER'S "BY SET ORDER" VIEW (D293), a second way of walking `#/inventory`
@@ -91,14 +93,23 @@ function SetCardImage({ url }: { readonly url: string | null }) {
 /** One tile — the image, then the composed number, the name, the copy count and the market
  *  price. NO LOCATION: the owner's own ruling, 2026-09-26 — a box or a shelf is what opening
  *  the card answers, never what the tile itself says. */
-function SetCardTile({ card, market }: { readonly card: SetGroupCard; readonly market: string | null }) {
+function SetCardTile({ card, market, claim }: { readonly card: SetGroupCard; readonly market: string | null; readonly claim: CopyClaim | null }) {
   const mark = markOf(card)
   return (
     <button type="button" className="sets-tile" onClick={() => openInWalk(card)}>
       <SetCardImage url={card.image_url} />
       {/* THE MARK HAS ITS OWN LINE, THE HEIGHT OF A PILL, ON EVERY TILE: a tile with no mark keeps
           the empty line, so a tile's height never depends on its mark (D313). */}
-      <span className="sets-tile-mark">{mark === null ? null : <Pill tone={mark.tone}>{mark.word}</Pill>}</span>
+      {/* A waiting buyer comes first: the tile has one mark, and this one changes what a hand does. */}
+      <span className="sets-tile-mark">
+        {claim !== null ? (
+          <Pill tone="warn" icon="cart" title={`Wanted. ${claim.said}`}>
+            Wanted <WantedWho claim={claim} className="sets-wanted-buyer" />
+          </Pill>
+        ) : mark === null ? null : (
+          <Pill tone={mark.tone}>{mark.word}</Pill>
+        )}
+      </span>
       <span className="sets-tile-number bn-mono">{card.number_display ?? '—'}</span>
       <span className="sets-tile-name">{card.name ?? 'Not Identified Yet'}</span>
       <span className="sets-tile-meta">
@@ -138,9 +149,25 @@ function setOptionsOf(groups: readonly SetGroup[], noSet: readonly SetGroupCard[
   return options
 }
 
-export function InventorySets({ reloadToken = 0 }: { readonly reloadToken?: number }) {
+export function InventorySets({
+  reloadToken = 0,
+  wanted,
+  ordersUnread,
+}: {
+  readonly reloadToken?: number
+  /** What the open orders still owe, by SKU. */
+  readonly wanted: ReadonlyMap<string, CopyClaim>
+  /** The orders could not be read, so no tile is known to be free. */
+  readonly ordersUnread: OrdersUnread | null
+}) {
   const [report, setReport] = useState<Awaited<ReturnType<typeof getInventorySets>> | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
+  const [asked, setAsked] = useState(0)
+  const [busy, setBusy] = useState(false)
+  /* A price read that failed, keyed to the set it was for: a tile with no figure otherwise reads as no price. */
+  const [priceFailure, setPriceFailure] = useState<{ readonly of: string; readonly failure: Failure } | null>(null)
+  const [pricesAsked, setPricesAsked] = useState(0)
+  const [pricesBusy, setPricesBusy] = useState(false)
   const [setParam, setSetParam] = useViewParam('set', '')
   /* "HIDE MY MASTER SET" LIVES IN THE URL (D285): `?master=open`, off by default. */
   const [masterParam, setMasterParam] = useViewParam('master', '')
@@ -149,18 +176,22 @@ export function InventorySets({ reloadToken = 0 }: { readonly reloadToken?: numb
 
   useEffect(() => {
     let live = true
-    setFailure(null)
     getInventorySets()
       .then((next) => {
-        if (live) setReport(next)
+        if (!live) return
+        setReport(next)
+        setFailure(null)
+        setBusy(false)
       })
       .catch((err: unknown) => {
-        if (live) setFailure(describeFailure(err))
+        if (!live) return
+        setFailure(describeFailure(err))
+        setBusy(false)
       })
     return () => {
       live = false
     }
-  }, [reloadToken])
+  }, [reloadToken, asked])
 
   const options = useMemo(
     () => (report === null ? [] : setOptionsOf(report.groups, report.no_set)),
@@ -185,10 +216,16 @@ export function InventorySets({ reloadToken = 0 }: { readonly reloadToken?: numb
     let live = true
     getSoldPrices(skus)
       .then((next) => {
-        if (live) setPrices(next)
+        if (!live) return
+        setPrices(next)
+        setPriceFailure(null)
+        setPricesBusy(false)
       })
-      .catch(() => {
-        if (live) setPrices({})
+      .catch((err: unknown) => {
+        if (!live) return
+        setPrices({})
+        setPriceFailure({ of: current.key, failure: describeFailure(err) })
+        setPricesBusy(false)
       })
     return () => {
       live = false
@@ -200,14 +237,38 @@ export function InventorySets({ reloadToken = 0 }: { readonly reloadToken?: numb
     // than `current?.key` alone) is therefore exactly as safe and is what lets this effect
     // also react to `current.cards` changing under the same key (a same-set re-fetch that
     // landed a different card list), which `?.key` alone would have missed.
-  }, [current])
+  }, [current, pricesAsked])
+
+  /* The price failure of the set on screen. A read the app dropped itself has nothing to say. */
+  const pricesUnread =
+    priceFailure === null || priceFailure.of !== current?.key || priceFailure.failure.code === 'aborted'
+      ? null
+      : {
+          failure: priceFailure.failure,
+          busy: pricesBusy,
+          onRetry: () => {
+            setPricesBusy(true)
+            setPricesAsked((n) => n + 1)
+          },
+        }
 
   const collected = current === null ? 0 : current.cards.filter(isCollected).length
   /* The filter narrows the grid and never re-sorts it: printed order holds (spec section 4). */
   const shown = current === null ? [] : hideMaster ? current.cards.filter((card) => !isCollected(card)) : current.cards
 
   if (failure !== null) {
-    return <Notice tone={failureTone(failure)} title={failure.message} code={failure.code} />
+    return (
+      <FailureNotice
+        failure={failure}
+        title="Could not read your sets."
+        onRetry={() => {
+          setBusy(true)
+          setAsked((n) => n + 1)
+        }}
+        busy={busy}
+        retryLabel="Try Again"
+      />
+    )
   }
   if (report === null) return <Loading shape="cards" rows={12} />
 
@@ -225,26 +286,43 @@ export function InventorySets({ reloadToken = 0 }: { readonly reloadToken?: numb
 
   return (
     <div className="inventory-sets">
-      <div className="sets-controls">
-        <div className="sets-picker">
-          <Select
-            label="Set"
-            value={current?.key ?? null}
-            placeholder="Choose a set…"
-            options={options.map((option) => ({
-              value: option.key,
-              label: option.label,
-              text: option.label,
-              count: option.count,
-            }))}
-            onChange={(next) => setSetParam(next === (options[0]?.key ?? '') ? '' : next)}
-          />
+      <div className="sets-bar">
+        <div className="sets-controls">
+          <div className="sets-picker">
+            <Select
+              label="Set"
+              value={current?.key ?? null}
+              placeholder="Choose a set…"
+              options={options.map((option) => ({
+                value: option.key,
+                label: option.label,
+                text: option.label,
+                count: option.count,
+              }))}
+              onChange={(next) => setSetParam(next === (options[0]?.key ?? '') ? '' : next)}
+            />
+          </div>
+          {/* The count stays when the filter is on: it is what the filter hides, so it holds still (D313). */}
+          <div>
+            <HideToggle checked={hideMaster} onChange={(next) => setMasterParam(next ? 'open' : '')} count={collected}>
+              Hide your master set
+            </HideToggle>
+          </div>
         </div>
-        {/* The count stays when the filter is on: it is what the filter hides, so it holds still (D313). */}
-        <div>
-          <HideToggle checked={hideMaster} onChange={(next) => setMasterParam(next ? 'open' : '')} count={collected}>
-            Hide your master set
-          </HideToggle>
+        {/* The room beside the picker, so a failed read moves no tile (D313). */}
+        <div className="sets-said">
+          {ordersUnread !== null ? (
+            <OrdersUnreadNotice unread={ordersUnread} prices={pricesUnread} compact />
+          ) : pricesUnread !== null ? (
+            <FailureNotice
+              failure={pricesUnread.failure}
+              title="Could not read the prices."
+              onRetry={pricesUnread.onRetry}
+              busy={pricesUnread.busy}
+              retryLabel="Try Again"
+              compact
+            />
+          ) : null}
         </div>
       </div>
       {current === null ? null : (
@@ -270,6 +348,7 @@ export function InventorySets({ reloadToken = 0 }: { readonly reloadToken?: numb
                   key={card.sku ?? `${card.name ?? ''}|${card.number_display ?? ''}`}
                   card={card}
                   market={card.sku === null ? null : prices[card.sku]?.market ?? null}
+                  claim={card.sku === null || card.qty === 0 ? null : (wanted.get(card.sku) ?? null)}
                 />
               ))
             )}
