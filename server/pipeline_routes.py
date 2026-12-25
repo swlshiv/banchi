@@ -1010,7 +1010,7 @@ def _run_drawer(
 
 
 #: The indexed columns of a card that `join_again_waits` judges, in the order each of its rows holds them.
-JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source")
+JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source", "game")
 
 
 def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
@@ -1019,13 +1019,16 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
     JOIN_AGAIN_COLUMNS)`, as a card select answers them: a caller that has read them pays no second
     read, and where none can wait nothing more is read.
 
-    Such a card is on hand, read, and has no product. No question is open for it in Review or Parked:
-    that one waits for an answer. It is not stood down, which the join skips. Its run was matched
-    once: before that, Join Again is not the run's next press."""
+    Such a card is on hand, read, and has no product. Its game has a catalog: a join holds a `misc`
+    card out, so no press gives it a product. No question is open for it in Review or Parked: that
+    one waits for an answer. It is not stood down, which the join skips. Its run was matched once:
+    before that, Join Again is not the run's next press."""
+    # A game string the registry does not know is not held out here: a join stops on it by name.
+    held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}
     waits = {
         place: run
-        for place, (run, state, sku, source) in rows
-        if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED
+        for place, (run, state, sku, source, game) in rows
+        if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED and game not in held_out
     }
     if not waits:
         return {}
@@ -1100,16 +1103,16 @@ def _box_names() -> Dict[int, "BoxFacts"]:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            rows = list(inventory.cards.select(("run", "cid", "state", "sku", "identity_source"), box=box))
-            stamps = [values[:3] for _key, values in rows]
-            judged[box] = [(place, (run, state, sku, source)) for place, (run, _cid, state, sku, source) in rows]
+            rows = list(inventory.cards.select(("cid", *JOIN_AGAIN_COLUMNS), box=box))
+            stamps = [(run, cid, state) for _key, (cid, run, state, *_rest) in rows]
+            judged[box] = [(place, tuple(values)) for place, (_cid, *values) in rows]
             runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
             cids[box] = {cid for _run, cid, _state in stamps if cid}
             retired[box] = {cid for _run, cid, state in stamps if cid and state == master.RETIRED}
             captured[box] = {
-                (cid, place) for place, (_run, cid, state, _sku, _source) in rows if cid and state == master.CAPTURED
+                (cid, place) for place, (cid, _run, state, *_rest) in rows if cid and state == master.CAPTURED
             }
         waits = join_again_waits(snapshot, [row for rows in judged.values() for row in rows])
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
