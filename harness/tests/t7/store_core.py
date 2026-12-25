@@ -57,6 +57,15 @@ from harness.tests.t7.common import (
     stored_payloads, cid_at,
 )
 
+def error_message_of(press) -> str:
+    """The sentence of the refusal `press` raises, or "" where it did not refuse."""
+    try:
+        press()
+    except capture_server.BadRequest as refused:
+        return str(refused)
+    return ""
+
+
 # --------------------------------------------------------------------------- the queue's day
 
 
@@ -1883,6 +1892,12 @@ def check_server_routes(checks: Checks) -> None:
             ),
             "image_not_jpeg",
             "a PNG is REFUSED, never silently converted",
+        )
+        said = error_message_of(lambda: capture_server.do_capture({"box": 3, "image": base64.b64encode(b"\x89PNG\r\n\x1a\n").decode("ascii")}))
+        checks.ok("JPEG" in said, "the refusal says the file must be a JPEG photo", said)
+        checks.ok(
+            not any(word in said.lower() for word in ("bytes", "server", "converts")),
+            "and it is said in plain words, with no word of how the server works", said,
         )
         refusal(
             checks,
