@@ -11300,7 +11300,7 @@ def do_mark_sold(box: int, index: int, payload: dict) -> dict:
 
         # A COPY AN ORDER HOLDS SOLD WHEN THE ORDER WAS PLACED, so its undo names that time.
         order = snapshot.ledger.get(holder[0]) if holder is not None else None
-        body = _sell(snapshot, box, index, undo, still_here, order.placed_at if order is not None else None)
+        body = _sell(snapshot, box, index, undo, still_here, None)
 
         released = None
         # THE OPUS REVIEW ROUND, FINDING #4: `order_released` alone answers `null` for TWO
