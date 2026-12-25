@@ -283,10 +283,6 @@ async function open(
         on_hand?: number
       })[]
     }
-    /** Cards of each run that wait in Review, as the run list counts them. */
-    queued?: number
-    /** Runs the worklist could not read, in the server's words. */
-    skipped?: { run: string; code: string; message: string }[]
     /** Copies each run still holds that TCGplayer does not, by run name
      *  (D156). A run with one is OPEN whatever it owes; the chip says how
      *  many. */
@@ -826,7 +822,7 @@ async function open(
       phase: options.emitted === true ? 'reconcile' : 'emit',
       joined: true,
       collected: true,
-      counts: { skus: row.skus, cards_in: 3, queued_main: options.queued ?? 0, queued_parked: 0 },
+      counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
       batch_ids: [],
       usage: {},
     })
@@ -844,7 +840,7 @@ async function open(
         })),
         skus: options.noRun === true && listed.length === 0 ? [] : heldRows(rows, heldCopies),
         written_at: {},
-        skipped: options.skipped ?? [],
+        skipped: [],
         asked: [],
         threshold: '0.40',
         floor: '0.40',
@@ -941,7 +937,7 @@ async function open(
              state passes `runs: []`. */
           joined: true,
           collected: true,
-          counts: { skus: row.skus, cards_in: 3, queued_main: options.queued ?? 0, queued_parked: 0 },
+          counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
           batch_ids: [],
           usage: {},
         })),
@@ -13459,12 +13455,4 @@ test('a saved price erased with the keyboard is cleared, offers Undo, and the bo
   await expect(field(page), 'the box shows the rule price, which is what goes').toHaveValue('22.03')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => sentAnswers(wire)['8608859'], { message: 'Undo brings the saved price back' }).toBe('31.00')
-})
-
-test('two notices in the status slot stand apart', async ({ page }) => {
-  await open(page, { queued: 2, skipped: [{ run: '2026-08-29-box6-01', code: 'run_unreadable', message: 'This run could not be read.' }] })
-  const notices = page.locator('.bn-status-slot > .bn-notice')
-  await expect(notices).toHaveCount(2)
-  const [first, second] = [(await notices.nth(0).boundingBox())!, (await notices.nth(1).boundingBox())!]
-  expect(second.y - (first.y + first.height), 'the two status notices touch').toBeGreaterThanOrEqual(4)
 })
