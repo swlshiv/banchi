@@ -334,8 +334,9 @@ test('Layout enters edit mode; a queued drop writes nothing until Confirm, which
   expect(sent[1]).toEqual({ path: '/boxes/sections/undo', body: { move: 'm1' } })
 })
 
-/* A CONFIRM THE SERVER FAILS WITH A 5XX STILL RE-READS THE SHELF. `BoxShelf.tsx`'s `confirm` loads in a `finally`, so this
-   holds on main already: it is a guard on that finally, not a red. The count is of GET /boxes sent after the POST. */
+/* A CONFIRM THE SERVER FAILS WITH A 5XX STILL RE-READS THE SHELF. The count is of GET /boxes sent after the POST. That
+   read can fail too: the map is then the one from before the Confirm, so nothing may call it what the store holds, or a
+   saved move reads as not saved and the cards are never moved by hand. */
 test('a Confirm the server fails with a 5xx still re-reads the shelf', async ({ page }) => {
   await openShelf(page)
   let posts = 0
@@ -365,6 +366,35 @@ test('a Confirm the server fails with a 5xx still re-reads the shelf', async ({ 
   /* It stands over the first box row, which it tells the person to read, so it closes. */
   await page.getByRole('alert').getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
+
+  await draftOneMove(page)
+  let release = (): void => {}
+  const held = new Promise<void>((done) => (release = done))
+  let down = true
+  let asked = 0
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (!down) return route.fallback()
+    asked += 1
+    await held
+    await route.fulfill(failed)
+  })
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect.poll(() => asked, 'the map reads the boxes again').toBeGreaterThan(0)
+  await afterPaint(page)
+  const current = page.getByText('The map shows what the store holds now', { exact: false })
+  await expect(current, 'the map is called current while the re-read is out').toHaveCount(0)
+
+  release()
+  /* The answer box by its class: the failed read's own notice is an alert inside it. */
+  const answer = page.locator('.shelf-answer')
+  await expect(answer).toContainText('this map may be out of date')
+  await expect(answer).toContainText('did not confirm the layout')
+  await expect(current, 'a map that was not read again is called current').toHaveCount(0)
+
+  down = false
+  await answer.getByRole('button', { name: /^try again$/i }).click()
+  await expect(answer).not.toContainText('this map may be out of date')
+  await expect(answer, 'the steps for the hands are missing once the map is read').toContainText('open each box you changed')
 })
 
 /* A FULL DISK IS CURED BY NO SECOND PRESS: a lost Confirm and a lost Undo name the disk in its place. */
