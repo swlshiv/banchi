@@ -36,6 +36,9 @@ import {
   cardAim,
   cardThatLeft,
   sectionGoneLine,
+  gotNoAnswer,
+  storeFaultSentence,
+  unconfirmedWrite,
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
@@ -1715,7 +1718,20 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
       setOpen(false)
       setPlan(null)
     } catch (err) {
-      setTrouble(describeFailure(err))
+      const failed = describeFailure(err)
+      if (!gotNoAnswer(err)) setTrouble(failed)
+      else {
+        /* The records are marked before the files go, so some may be deleted: count again, and never offer the old count. */
+        const left = await getBoxPhotos(box).catch(() => null)
+        setPlan(left)
+        const next = left === null ? 'Close this and open Reclaim to count what is left.' : 'What is left has been counted again.'
+        setTrouble({
+          ...failed,
+          title: unconfirmedWrite('reclaim', '').title,
+          message: `Some photographs may already be gone. ${storeFaultSentence(failed) ?? next}`,
+          detail: failed.message,
+        })
+      }
     } finally {
       setBusy(false)
     }
