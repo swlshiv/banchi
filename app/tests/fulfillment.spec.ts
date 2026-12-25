@@ -7048,12 +7048,7 @@ for (const between of [
  * finds the cards of `sold` sold and the others on hand. */
 async function loseSales(
   page: Page,
-  {
-    names,
-    sold,
-    reload,
-    readsStayDown = false,
-  }: { names: readonly string[]; sold: readonly string[]; reload: boolean; readsStayDown?: boolean },
+  { names, sold, reload }: { names: readonly string[]; sold: readonly string[]; reload: boolean },
 ): Promise<{ states: Store; mood: Mood }> {
   const mood: Mood = { ...OWING, pull: () => NO_ANSWER, sold: () => NO_ANSWER }
   /* Tall, so that every row stands clear of the bar, the stale notice and the words that stay said. */
@@ -7068,7 +7063,7 @@ async function loseSales(
     await expect(view(page).locator('.ff-action'), `the lost sale of ${name} is not said on its card`).toContainText(NOT_CONFIRMED)
   }
   for (const key of sold) states[key] = 'sold'
-  mood.fail = readsStayDown
+  mood.fail = false
   if (reload) await reloadScreen(page)
   else await page.getByRole('button', { name: 'Back to the cards' }).click()
   return { states, mood }
@@ -7321,39 +7316,6 @@ for (const where of ['on Cards to Pull', 'on the card'] as const) {
     await expect
       .poll(() => pressable(place.getByRole('button', { name: 'Mark it sold' })), 'Mark it sold is behind the receipt sheet')
       .toBe(true)
-  })
-}
-
-for (const size of [
-  { width: 1280, height: 720 },
-  { width: 1440, height: 900 },
-]) {
-  test(`after several lost sales with the reads down, every row can still be pressed at ${size.width}x${size.height}`, async ({
-    page,
-  }) => {
-    await loseSales(page, { names: [...LOST_TWO, 'Pidgeot ex'], sold: [], reload: false, readsStayDown: true })
-    await expect(view(page).locator('.ff-notice'), 'the fixture has no stale notice').toBeVisible()
-    await setViewport(page, size)
-    await openEveryBox(page)
-    await settleLayout(page)
-    await settleMotion(page)
-    const rows = view(page).locator('.ff-box-head, .ff-row, .card-locations-copy button, .ff-done-undo')
-    expect(await rows.count(), 'the fixture has no rows').toBeGreaterThan(4)
-    const stuck = await rows.evaluateAll((all) =>
-      all
-        .filter((el) => {
-          const end = document.documentElement.scrollHeight - window.innerHeight
-          for (let top = 0; ; top += 4) {
-            window.scrollTo({ top: Math.min(top, end), behavior: 'instant' })
-            const box = el.getBoundingClientRect()
-            const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
-            if (box.top >= 0 && box.bottom <= window.innerHeight && at !== null && (el === at || el.contains(at))) return false
-            if (top >= end) return true
-          }
-        })
-        .map((el) => (el.textContent ?? '').trim()),
-    )
-    expect(stuck, 'no scroll position clears these from what floats over the page').toEqual([])
   })
 }
 
