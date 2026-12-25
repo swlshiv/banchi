@@ -238,6 +238,11 @@ test.describe('two deleted boxes that had the same number', () => {
       const list = page.getByRole('list', { name: 'Records from deleted boxes' })
       await expect(list.locator('.browse-row')).toHaveCount(3)
       await expect(list.locator('.browse-secttitle')).toHaveCount(2)
+      /* The delete dates differ, so the two heads must read differently. */
+      // The text, not what is drawn: the head's style sets it in capitals.
+      const heads = await list.locator('.browse-secttitle').allTextContents()
+      expect(new Set(heads).size, `two groups read the same: ${heads.join(' / ')}`).toBe(2)
+      for (const head of heads) expect(head, 'the box’s name is gone from its head').toContain('Box 12')
     })
   }
 })
