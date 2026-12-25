@@ -359,7 +359,7 @@ export function HistoryFloat({
     }
     // A failed history read does not give up height, and a named live price can add a legend line, so the arrival
     // of either is measured again.
-  }, [anchor, wide, historyFailed, liveBeside])
+  }, [anchor, wide, historyFailed])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
