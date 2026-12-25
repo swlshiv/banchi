@@ -76,6 +76,14 @@ export const RETIRED = 'retired'
  *  copy is identified, so the word tells the hand nothing. */
 export const IDENTIFIED = 'identified'
 
+/* The three states `store/master.py:TERMINAL_STATES` names: gone from the box, permanently. `moved` is one of them
+   and is not a retire reason, because the card is fully sellable at a new key. A record may carry no state, and an
+   unknown state is not a departure. A pooled card has no place, so its state is all that says it left. */
+const GONE: ReadonlySet<string> = new Set([SOLD, RETIRED, 'moved'])
+export function isGone(state: string | null): boolean {
+  return state !== null && GONE.has(state)
+}
+
 /** The tone of a state pill. Shared with `BoxBrowse` so the two draw one register. */
 export function stateTone(state: string): 'default' | 'ok' | 'warn' | 'accent' {
   if (state === SOLD) return 'ok'

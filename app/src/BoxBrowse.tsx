@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
-import { placePartsOf, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
+import { placePartsOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { SectionTitle } from './SectionTitle'
 import type {
   BoxRecord,
@@ -54,7 +54,7 @@ import {
   unconfirmedLine,
   unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -75,7 +75,7 @@ import {
   type Row,
 } from './CardHero'
 import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
-import { stateLabel } from './cardState'
+import { isGone, stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
 import { useReadAgainWhenServerBack } from './useRead'
@@ -1177,6 +1177,14 @@ export function BoxBrowse({
   const cardPickId = useId().replace(/:/g, '')
   const countLine = useRef<HTMLParagraphElement | null>(null)
   const searchInput = useRef<HTMLInputElement | null>(null)
+  /* The phone's Search press opens the box sheet at the field. The box chip opens it on the list, as the sheet
+     marks it. This runs before the sheet's own first focus, which leaves a layer that already holds focus. */
+  const searchOnOpen = useRef(false)
+  useEffect(() => {
+    if (!railOpen || !searchOnOpen.current) return
+    searchOnOpen.current = false
+    searchInput.current?.focus()
+  }, [railOpen])
   /* MORE THAN ONE SKU FOR ONE ANSWER — the shape a name search returns when it is not really
      naming one card. `null`-SKU cards (not yet identified) count as a group like any other:
      CLAUDE.md's own hard rule is never to drop a card silently, and a card the pipeline
@@ -1553,6 +1561,14 @@ export function BoxBrowse({
     return boxRecords.find((record) => record.box === shelf) ?? null
   }, [boxRecords, shelf])
 
+  /* A refused re-shoot is said once: beside the button that was pressed while that button is on screen, else in a
+     toast that names the card. */
+  const sayReshootFailure = (row: Row, failure: Failure) => {
+    setReshootFailure({ key: row.key, failure })
+    if (document.querySelector(`[data-reshoot="${row.key}"]`) !== null) return
+    toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: cardSaid(row.card) })
+  }
+
   /* The re-shoot, from a picked file to the server. A fresh capture id per pick. */
   const beginReshoot = (row: Row, file: File) => {
     setReshootBusy(row.key)
@@ -1566,21 +1582,17 @@ export function BoxBrowse({
           setReshot((held) => ({ ...held, [row.key]: captureId }))
           setReshootBusy(null)
           setReshootFailure(null)
-          toast({ kind: 'ok', title: 'Photo replaced', body: row.key, icon: 'camera' })
+          toast({ kind: 'ok', title: 'Photo replaced', body: cardSaid(row.card), icon: 'camera' })
         })
         .catch((err: unknown) => {
           setReshootBusy(null)
-          const failed = describeFailure(err)
-          setReshootFailure({ key: row.key, failure: failed })
-          toast({ kind: 'refusal', tone: failureTone(failed), title: failed.message })
+          sayReshootFailure(row, describeFailure(err))
         })
     }
     reader.onerror = () => {
       setReshootBusy(null)
-      setReshootFailure({
-        key: row.key,
-        failure: describeFailure(reader.error ?? new Error('the picked file could not be read')),
-      })
+      console.error('The picked photo could not be read.', reader.error)
+      sayReshootFailure(row, { code: 'photo_unread', kind: 'refusal', message: 'The picked photo could not be read. Nothing was written. Pick it again.' })
     }
     reader.readAsDataURL(file)
   }
@@ -2952,7 +2964,9 @@ export function BoxBrowse({
                       <ul className="browse-group-rows">
                         {section.rows.map((row) => {
                           const departed = hasDeparted(row.card)
-                          const claim = departed || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
+                          /* Only a copy still in the box is wanted. The state is asked too: a pooled card has no
+                             place to have departed from. */
+                          const claim = departed || isGone(row.card.state) || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
                           return (
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}
@@ -3196,7 +3210,16 @@ export function BoxBrowse({
                 {at >= 0 ? <span className="browse-boxchip-count">{at + 1}/{visible.length}</span> : null}
                 <Icon name="chevronDown" size={14} className="browse-boxchip-chev" />
               </button>
-              {unread !== null ? null : <IconButton icon="search" label="Search" onClick={() => setRailOpen(true)} />}
+              {unread !== null ? null : (
+                <IconButton
+                  icon="search"
+                  label="Search"
+                  onClick={() => {
+                    searchOnOpen.current = true
+                    setRailOpen(true)
+                  }}
+                />
+              )}
             </div>
           ) : null}
 
@@ -3450,6 +3473,12 @@ export function BoxBrowse({
   )
 }
 
+/* How a toast names a card: by its name and its place, never by its store key. */
+function cardSaid(card: InventoryCard): string {
+  const label = positionLabel(card)
+  return [nameOf(card) ?? 'The card', ...(label === null ? [] : [sayPlace(label)])].join(', ')
+}
+
 /* The re-shoot control — a file, not a camera. Never drawn for a card that has left its place:
  * sold, retired, or moved. */
 type ReshootControlProps = {
@@ -3468,7 +3497,7 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
   const label = row.card.photo === null ? 'Add a photo' : 'Re-Shoot This Photo'
 
   return (
-    <div className="browse-reshoot">
+    <div className="browse-reshoot" data-reshoot={row.key}>
       <input
         ref={inputRef}
         type="file"
@@ -3535,7 +3564,8 @@ function CardOps({
     setTrouble(null)
     try {
       await afterWrite(() => updateCard(cardAim(row.card), patch))
-      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${row.key}: ${Object.keys(patch).join(', ')}` })
+      const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
+      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${cardSaid(row.card)}. Changed: ${changed}.` })
       setOpen(null)
     } catch (err) {
       setTrouble(describeFailure(err))

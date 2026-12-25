@@ -87,6 +87,9 @@
    lines is the same on every row, and a narrow pane changes the width of the row and nothing
    about its order. */
 .card-locations-owner .card-locations-row {
+  /* Holds the row's `.bn-sr` word inside the list's scroller. Without it the word of a row far down the
+     list is placed against the page, and the page grows into blank space. */
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:

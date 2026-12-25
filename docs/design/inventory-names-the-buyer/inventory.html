@@ -8352,7 +8352,7 @@ const REFUSALS = {
   card_sold: ['This card is sold. Press Cancel. Undo the sale only if it was a mistake.', 'Drawer A, Section 2, Card 17 is sold.'],
   card_retired: ['This card is retired. Press Cancel. Undo that only if it is in the box.', 'Drawer A, Section 2, Card 17 is retired.'],
   box_not_found: ['That box is gone. Press Cancel, then press Move again.', 'That box does not exist.'],
-  other: ['The store did not move this card. Press Cancel, then try again.', 'The move was refused.'],
+  other: ['The store did not move this card. Press Move to try again.', 'The move was refused.'],
   section_gone: ['That section is gone. Choose another, then press Move.', GONE_SERVER],
   section_required: ['Choose a section, then press Move.', 'A move has no default place.'],
   card_being_read: ['A paid run holds this card. Press Move once it ends or you release it on Runs.', 'Drawer A, Section 2, Card 17 is being read by a paid run.'],
@@ -8362,14 +8362,14 @@ function refusal(title, text, code, id) {
 }
 /* phase: before (a section is picked, not yet pressed), final, pick (section gone), todayFinal, todayPick */
 function dialog(phase, code) {
-  /* A live paid read ends, so it keeps the picker, the pick and Move. */
-  const reading = phase === 'final' && code === 'card_being_read'
-  const final = phase === 'final' && !reading, pick = phase === 'pick' || reading, gone = (pick && !reading) || phase === 'todayPick'
+  /* A later press can clear a live paid read and an unlisted refusal, so each keeps the picker, the pick and Move. */
+  const again = phase === 'final' && (code === 'card_being_read' || code === 'other')
+  const final = phase === 'final' && !again, pick = phase === 'pick' || again, gone = (pick && !again) || phase === 'todayPick'
   const rows = gone
     ? PICK(1, 70, 'back', false) + PICK(2, 69, 'front', false)
     : PICK(1, 71, 'back', false, final) + PICK(2, 70, '', true, final) + PICK(3, 69, 'front', false, final)
   /* The picker keeps the height it had, so a shorter list after the re-read does not shrink the dialog. */
-  const holder = phase === 'pick' && !reading ? `<div style="visibility:hidden" aria-hidden="true">${PICK(3, 69, '', false)}</div>` : ''
+  const holder = phase === 'pick' && !again ? `<div style="visibility:hidden" aria-hidden="true">${PICK(3, 69, '', false)}</div>` : ''
   const shownCode = code || (pick ? 'section_gone' : 'card_moved')
   const notice = final || pick ? refusal(REFUSALS[shownCode][0], REFUSALS[shownCode][1], shownCode, ' id="new-refused"') : ''
   const todayNote = phase === 'todayPick'
@@ -8377,7 +8377,7 @@ function dialog(phase, code) {
   const head = `<p class="bn-muted">It goes to the end of the section you pick. No other card changes box.</p>
     <button type="button" class="bn-pick"${zone('Box press')}><span class="bn-pick-label">Box</span><span class="bn-pick-slot"><span class="bn-pick-value">Spares</span></span>${icon('chevronDown', 14, 'bn-pick-chev')}</button>`
   const top = phase.startsWith('today') ? head : `<div class="inventory-refused"${final || pick ? ' data-refused' : ''}><div class="inventory-refused-held"${final || pick ? ' inert' : ''}>${head}</div>${notice}</div>`
-  const off = final || (pick && !reading) || phase === 'todayPick'
+  const off = final || (pick && !again) || phase === 'todayPick'
   return `<div class="bn-scrim"></div><div class="bn-dialog inv-dialog inventory-confirm" role="dialog" aria-modal="true" aria-label="Move: Drawer A, Section 2, Card 17"${zone('Dialog')}>
     <div class="inv-dialog-head"${zone('Dialog head')}><span class="bn-eyebrow">Move</span><h2 class="inv-dialog-title">Which box, and which section, does this copy go to?</h2></div>
     <div class="inv-dialog-body">${top}
