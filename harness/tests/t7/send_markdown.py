@@ -1612,8 +1612,8 @@ def check_send_press(checks: Checks) -> None:
             _route_refusal(
                 lambda: send_routes.do_take_back(answer["send"]["stamp"], {"confirm": True})
             ),
-            "not_takeable",
-            "and a second take-back refuses: there is nothing left to take",
+            "already_taken_back",
+            "and a second take-back refuses: the copies are already back",
         )
 
     # --------------------------------------------- take-back after the Runs reconcile step
@@ -3794,6 +3794,11 @@ def check_send_snapshot_shared_sku(checks: Checks) -> None:
             ([True], [False]),
             "THE OLDER SEND'S MISSING ROW SAYS ANOTHER SEND OFFERS IT, and the row that is offered does not",
         )
+        checks.equal(
+            (older.get("offered"), newer.get("offered")),
+            ([], [{"sku": ARTICUNO_SKU, "name": "Articuno - 161/159", "copies": newer["takeable"]}]),
+            "THE SUMMARY NAMES THE CARDS A PRESS WOULD MOVE, on the receipt that offers them",
+        )
         checks.ok(
             1 <= newer["takeable"] <= 3 and older["takeable"] + newer["takeable"] <= 3,
             f"THE COPIES MOVED ARE AT MOST THE SNAPSHOT (3 missing): newest offers "
@@ -3982,7 +3987,7 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
         before = written()
         _, again = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
         checks.equal(
-            getattr(again, "code", None), "not_takeable",
+            getattr(again, "code", None), "partly_taken_back",
             "A PRESS FOR COPIES ALREADY BACK IS NOT ANSWERED AS A HOLD",
         )
         checks.ok(
@@ -5350,7 +5355,7 @@ def check_send_hazards(checks: Checks) -> None:
         checks.equal(row["warning"], None, "A DISMISS MADE DURING A CHECK STAYS: the warning does not come back")
         checks.equal(
             _route_refusal(lambda: send_routes.do_take_back(stamp, {"confirm": True})),
-            "not_takeable",
+            "already_taken_back",
             "and a second Take Back moves nothing",
         )
 
@@ -6933,7 +6938,7 @@ def check_send_review_r4(checks: Checks) -> None:
             _GatedStore.gate = None
         checks.equal(
             sorted(kind if kind == "sent" else f"{kind} {answer}" for kind, answer in answers.values()),
-            ["refused not_takeable", "sent"],
+            ["refused already_taken_back", "sent"],
             f"H4: TWO TAKE BACK PRESSES AT ONCE: one takes the copies back, the other is "
             f"refused: {answers}",
         )
