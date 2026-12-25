@@ -89,7 +89,7 @@ from server import pipeline_routes  # noqa: E402
 from server import tcg_session  # noqa: E402
 from server import tcg_export  # noqa: E402
 from server import tcg_import  # noqa: E402
-from server.pipeline_routes import PipelineRefusal  # noqa: E402
+from server.pipeline_routes import PipelineRefusal, _json_line  # noqa: E402
 from store import Store, files, master, postings, sendclaims  # noqa: E402
 from store import clock as store_clock  # noqa: E402
 from store.submissions import proc_start, process_alive  # noqa: E402
@@ -967,22 +967,6 @@ def _live_prices(path: Path) -> Dict[str, str]:
 
 
 # --------------------------------------------------------------------------- the write
-
-
-def _json_line(console: str, key: str) -> Optional[dict]:
-    """A command's one JSON line carrying `key`, read from the end. `_extract_rescue_report`'s
-    rule: the command prints a machine-readable line, and this is the whole of what reads it."""
-    for line in reversed(console.splitlines()):
-        line = line.strip()
-        if not (line.startswith("{") and line.endswith("}")):
-            continue
-        try:
-            parsed = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(parsed, dict) and isinstance(parsed.get(key), dict):
-            return parsed[key]
-    return None
 
 
 def _guard_line(console: str) -> Optional[dict]:
