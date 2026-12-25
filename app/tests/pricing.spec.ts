@@ -257,10 +257,8 @@ async function open(
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
     noRun?: boolean
-    /** How many cards of the run the list says wait in Review, asked at each read. */
+    /** How many cards of each batch the worklist says wait in Review, asked at each read. */
     queued?: () => number
-    /** Of those, the ones whose claim changed and that no join has answered. */
-    unjoined?: number
     /** What `GET .../history` answers. `'refuse'` answers a named refusal, so the panel's
      *  failure arm is exercised against the same shape a real server sends. */
     history?: unknown | 'refuse'
@@ -829,7 +827,9 @@ async function open(
       phase: options.emitted === true ? 'reconcile' : 'emit',
       joined: true,
       collected: true,
+      /* The last join queued none, so only the row's Review figure can say that a card waits. */
       counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
+      in_review: options.queued?.() ?? 0,
       batch_ids: [],
       usage: {},
     })
@@ -944,10 +944,7 @@ async function open(
              state passes `runs: []`. */
           joined: true,
           collected: true,
-          /* The last join queued none, so only the row's Review figure can say that a card waits. */
           counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
-          in_review: options.queued?.() ?? 0,
-          in_review_unjoined: options.unjoined ?? 0,
           batch_ids: [],
           usage: {},
         })),
@@ -1253,6 +1250,8 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
   await open(page, {
     noRun: true,
     emitted: true,
+    /* Each of the two batches holds cards in Review, and no one batch's figure speaks for the list. */
+    queued: () => 2,
     runs: [
       { run: '2026-08-24-box2-01', box: 2, box_name: 'Pokemon bulk', skus: 148, created_at: '2026-08-24T18:00:00+00:00' },
       { run: '2026-09-02-box6-01', box: 6, box_name: 'Riftbound rares', skus: 40, created_at: '2026-09-02T18:00:00+00:00' },
@@ -1294,6 +1293,7 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
   await expect(line).not.toContainText('not matched')
   await expect(line).not.toContainText('2 readings wait on a re-link')
   await expect(line.getByRole('link', { name: '1 in Review' })).toHaveAttribute('href', '#/review')
+  await expect(page.getByText(/of this batch waits? in Review/), 'several batches: no batch notice').toHaveCount(0)
 })
 
 /* THE REVIEWER'S CASE (the delta review, R4 F2): a run that WAS sent and still owes a price
@@ -1545,13 +1545,12 @@ const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 mo
 /** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
  *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
  *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
-async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, unjoined = 0) {
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0) {
   let joined = false
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
     skus: () => (joined ? [sku()] : [sku(), sku({ sku: '8608860', name: 'Mew ex' })]),
     queued: () => (joined ? 2 : queuedBefore),
-    unjoined,
   })
   const posted: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
@@ -1587,7 +1586,7 @@ test('a send that needs a join names the cards and the batch, and Join Again joi
   expect(sendPosts(wire), 'the join never sends by itself').toHaveLength(1)
   await expect(ready, 'the count beside the press leaves out the card that now waits in Review, with no reload').toContainText('3 ready to go')
   await expect(page.getByRole('button', { name: 'Send 1 SKU to TCGplayer' }), 'and so does the press').toBeVisible()
-  await expect(page.getByText('2 cards wait in Review, and a send now leaves them out.', { exact: true }), 'the batches are read again after the join').toBeVisible()
+  await expect(page.getByText('2 cards of this batch wait in Review.', { exact: true }), 'the worklist read after the join counts them, with no reload').toBeVisible()
 })
 
 /* A join matches a card that lost its listing to an emptied claim, so the line does not say Review holds it. */
@@ -1608,19 +1607,14 @@ for (const [waiting, offered] of [
   })
 }
 
-/* A claim change that no join has answered may still find a listing at the send, so no leaving out is said then. */
-for (const [unjoined, notice] of [
-  [0, '1 card waits in Review, and a send now leaves it out.'],
-  [1, '1 card waits in Review.'],
-] as const) {
-  test(`a send whose cards already wait in Review says so, and still offers the join${unjoined === 0 ? '' : ', a claim change not joined'}`, async ({ page }) => {
-    await openJoinOwed(page, [], { waiting: true }, 1, unjoined)
-    await expect(page.getByText(notice, { exact: true }), 'one waiting card is it, not them').toBeVisible()
-    const refusal = page.locator('.send-failure')
-    await expect(refusal.getByText(`Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again so a send leaves them out.`, { exact: true })).toBeVisible()
-    await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
-  })
-}
+/* The notice counts the batch's cards in Review and says nothing of what a send does with them. */
+test('a send whose cards already wait in Review says so, and still offers the join', async ({ page }) => {
+  await openJoinOwed(page, [], { waiting: true }, 1)
+  await expect(page.getByText('1 card of this batch waits in Review.', { exact: true }), 'one waiting card of the batch').toBeVisible()
+  const refusal = page.locator('.send-failure')
+  await expect(refusal.getByText(`Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again so a send leaves them out.`, { exact: true })).toBeVisible()
+  await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
+})
 
 test('a join the server turns down offers the batch itself', async ({ page }) => {
   await openJoinOwed(page, ['refused'])
@@ -5721,12 +5715,14 @@ test('a refresh that ends after another writer moved the file takes the digest i
      the digest that read answered, and the server takes the write. The server is modeled: a write names the digest it
      read, and a write that names an old one is refused with `corpus_moved`. The refresh state answers `running` from the
      press until the test ends the run. */
-  const wire = await open(page)
+  let waiting = 2
+  const wire = await open(page, { queued: () => waiting })
   let serverRevision = 'rev-1'
   let overwrites = 0
   let refusals = 0
   let running = false
   let kept = 49
+  await expect(page.getByText('2 cards of this batch wait in Review.', { exact: true }), 'two cards of the batch wait at load').toBeVisible()
   await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
     const post = route.request().method() === 'POST'
     if (!post && route.request().method() !== 'GET') return route.fallback()
@@ -5786,8 +5782,10 @@ test('a refresh that ends after another writer moved the file takes the digest i
   /* ANOTHER WRITER MOVES THE FILE WHILE THE RUN GOES ON, and the run then ends. */
   serverRevision = 'rev-2'
   kept = 48
+  waiting = 1
   running = false
   await expect(page.locator('.pricing-restore-clear'), 'the end of the run read the moved file').toContainText('Restore 48 cleared,')
+  await expect(page.getByText('1 card of this batch waits in Review.', { exact: true }), 'the end of Refresh Now reads the count again, with no reload').toBeVisible()
 
   await field(page).fill('19.99')
   await field(page).press('Enter')
