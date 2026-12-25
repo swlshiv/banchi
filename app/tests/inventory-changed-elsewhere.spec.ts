@@ -20,6 +20,7 @@ function rengarStore(): InventoryStore {
   }
 }
 const withoutPouncing = (query: string) => ({ query, groups: [UNSEEN_PLAIN, UNSEEN_ALT] })
+const ORDERS_DOWN = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
 /** Two names stay, so the walk draws copy rows and not the printing chooser. */
 const withoutAlternateArt = (query: string) => ({ query, groups: [UNSEEN_PLAIN, POUNCING] })
 
@@ -49,7 +50,8 @@ for (const width of [1440, 820]) {
 }
 
 /* AN ORDER FETCHED ELSEWHERE. The copies are the same, and the return reads `/orders` too: the copy is now wanted. The
- * toast shows, and the buyer's mark waits for the press. */
+ * toast shows, and the buyer's mark waits for the press. A press whose orders read fails keeps the toast, or the copy
+ * would read as free. */
 test.describe('a return that finds a new order for the card on screen, at 1440', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -69,7 +71,17 @@ test.describe('a return that finds a new order for the card on screen, at 1440',
 
     await expect(changedToast(page), 'a return that reads a new order shows no toast').toBeVisible()
     await expect(mark, 'the mark is drawn before the press').toHaveCount(0)
+
+    let down = true
+    await page.route(/\/orders$/, (route) => (down ? route.fulfill(ORDERS_DOWN) : route.fallback()))
+    const failed = page.waitForResponse(/\/orders$/)
     await showAgain(page).click()
+    await failed
+    await expect(changedToast(page).getByText('It did not load.', { exact: true }), 'a press whose orders read failed does not say it did not load').toBeVisible()
+    await expect(mark, 'the failed press drew a mark').toHaveCount(0)
+
+    down = false
+    await changedToast(page).getByRole('button', { name: 'Try again', exact: true }).click()
     await expect(mark, 'the press does not draw the buyer on the wanted copy').toContainText('Older Buyer')
   })
 })
@@ -147,19 +159,27 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     const alternate = page.locator('.browse-row', { hasText: 'Alternate Art' })
     await expect(alternate, 'the rows stay as they were').toHaveCount(1)
 
-    /* A FAILED ORDERS READ HIDES NOTHING THAT WAS READ. The copies read, and they differ, so the change is said and
-       the press draws it. The mark the last good orders read drew stays. */
+    /* A FAILED ORDERS READ HIDES NOTHING THAT WAS READ. The copies read, and they differ, so the change is said. The
+       press draws every answer or none, so it draws nothing while the orders read still fails. */
     failing = false
     const claims = page.locator('.card-locations-owner .card-locations-claim')
     await expect(claims, 'the fixture marks no copy').not.toHaveCount(0)
-    await page.route(/\/orders$/, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }))
+    let ordersDown = true
+    await page.route(/\/orders$/, (route) => (ordersDown ? route.fulfill(ORDERS_DOWN) : route.fallback()))
     const unread = page.waitForResponse(/\/orders$/)
     await returnToWindow(page)
     await unread
     await expect(changedToast(page), 'a failed orders read hid that the copies changed in another window').toBeVisible()
-    await showAgain(page).click()
-    await expect(alternate, 'the press does not draw the copies that were read').toHaveCount(0)
     await expect(claims, 'the failed return read took the mark away').not.toHaveCount(0)
+    const refused = page.waitForResponse(/\/orders$/)
+    await showAgain(page).click()
+    await refused
+    await expect(changedToast(page).getByText('It did not load.', { exact: true }), 'a press whose orders read failed does not say it did not load').toBeVisible()
+    await expect(alternate, 'the failed press drew part of the new answers').toHaveCount(1)
+
+    ordersDown = false
+    await changedToast(page).getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(alternate, '"Try again" does not draw the copies that were read').toHaveCount(0)
   })
 
   /* A SIXTH TOAST DOES NOT PUSH THIS ONE OUT. The changed toast stands; five other toasts follow it. The kit
