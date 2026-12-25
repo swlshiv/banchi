@@ -2091,7 +2091,7 @@ export function Pricing() {
     const room = `No lowest listing for your rule. ${notSent} in this send.`
     if (isWithheld(answerFor(row)) || owesPrice(row)) return { words: `${lacks(row)} for your rule. ${notSent} in this send.`, tone: 'warn', room }
     /* NO NEW COPY GOES at a typed 0, ticked or not. Only a price the press names still moves the live copies. */
-    if (askedByHand(row.sku) === 0) {
+    if (!waitsForTick(row) && askedByHand(row.sku) === 0) {
       const moves = priceChanges.some((change) => change.sku === row.sku)
       return { words: moves ? 'You set 0 copies to send. Live copies take this price too.' : 'You set 0 copies to send.', tone: 'quiet', room }
     }
