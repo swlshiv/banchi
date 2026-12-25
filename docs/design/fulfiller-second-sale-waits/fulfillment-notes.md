@@ -71,7 +71,8 @@ No item needs an owner grant. There is one version of each state.
 
 7. **A failed sale stays said when the next sale saves.** The new receipt carries it, in the refusal box, on its
    own row under the whole receipt. It uses the words of `app/src/Fulfillment.tsx` `alsoUnconfirmed`, with the
-   place. For the other failures it names the card and its place the same way.
+   place. For the other failures it names the card and its place the same way. An "Already sold." receipt also stays
+   said under a newer receipt until he closes it, and the cards somebody else sold share one box.
    - Gain: the lost sale is not wiped by the next success. Undo stays beside the card it takes back.
    - Loss: a taller sheet, and one press on the X closes both.
    - Pick: as drawn.

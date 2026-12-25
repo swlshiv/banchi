@@ -1182,13 +1182,16 @@
   border-radius: 22px;
   background: var(--bn-surface);
   box-shadow: var(--bn-shadow-3);
-  /* Never taller than half the screen: past the cap the older receipts scroll inside it. */
+  /* Capped at `--ff-sheet-max`: past the cap the older receipts scroll inside it. */
   max-height: var(--ff-sheet-max);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   animation: bn-sheet-up var(--bn-t-slow) var(--bn-ease-spring) backwards;
 }
+/* A little taller while a sale stays said under the receipt: one press on the X closes those words too, so they are in
+   sight without a scroll as far as the screen allows. */
+.ff-sheet:has(.ff-receipt-also) { --ff-sheet-max: min(60vh, 560px); --ff-sheet-max: min(60dvh, 560px); }
 @media (max-width: 767px) {
   .ff-sheet {
     bottom: 0;
