@@ -944,6 +944,44 @@ export async function settleAnimations(page: Page): Promise<void> {
   })
 }
 
+/** The WCAG contrast of an element's text against the ground under it, both read from the
+ *  computed style of the element and its first painted ancestor, alpha composited in order. */
+export async function contrastOf(page: Page, selector: string): Promise<number> {
+  /* Every running transition finishes first. A ground read mid-fade is lighter than the one
+     that stays, and it reads a pass that is not there. */
+  await settleAnimations(page)
+  return page.locator(selector).first().evaluate((el) => {
+    const parse = (value: string): number[] => {
+      const m = value.match(/rgba?\(([^)]+)\)/)
+      if (m === null) return [0, 0, 0, 0]
+      const parts = (m[1] ?? '').match(/[\d.]+/g)?.map(Number) ?? []
+      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1]
+    }
+    const over = (top: number[], under: number[]): number[] => {
+      const a = top[3] ?? 1
+      return [0, 1, 2].map((i) => (top[i] ?? 0) * a + (under[i] ?? 0) * (1 - a)).concat(1)
+    }
+    const layers: number[][] = []
+    for (let node: Element | null = el; node !== null; node = node.parentElement) {
+      const bg = parse(getComputedStyle(node).backgroundColor)
+      if ((bg[3] ?? 0) > 0) layers.push(bg)
+      if ((bg[3] ?? 0) >= 1) break
+    }
+    let ground = [255, 255, 255, 1]
+    for (const layer of layers.reverse()) ground = over(layer, ground)
+    const ink = over(parse(getComputedStyle(el).color), ground)
+    const lum = (c: number[]) => {
+      const [r, g, b] = [0, 1, 2].map((i) => {
+        const v = (c[i] ?? 0) / 255
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
+    }
+    const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x)
+    return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05)
+  })
+}
+
 /** Opens every closed "What the server said" under `scope`, so a case can read the raw text kept there. */
 export async function revealServerSaid(scope: Page | Locator): Promise<void> {
   const closed = scope.locator('details:not([open]) > summary').filter({ hasText: 'What the server said' }).locator('visible=true')

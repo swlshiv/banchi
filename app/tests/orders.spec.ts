@@ -5438,7 +5438,7 @@ for (const moved of [0, 1]) {
       if (moved === 0) {
         await expect(page.locator('.bn-toast', { hasText: 'Stood down 1' }), 'nothing was stood down').toHaveCount(0)
         if (noted.length === 0) {
-          await expect(undo, 'no Undo for a press that wrote nothing').toHaveCount(0)
+          await expect(page.locator('.bn-toast button.bn-toast-action'), 'no press for a stand-down that wrote nothing').toHaveCount(0)
           return
         }
         await expect(page.locator('.bn-toast', { hasText: 'Nothing to stand down' }), 'the press says what it noted').toContainText('The order is noted as already shipped.')
@@ -5449,6 +5449,22 @@ for (const moved of [0, 1]) {
     })
   }
 }
+
+test('a stand-down receipt puts what it skipped on its own line, under the short card name', async ({ page }) => {
+  const payload = twoOrderBuyer()
+  const title = 'Riftbound: League of Legends Trading Card Game - Origins - Volcanion - #029 - Near Mint'
+  const orders = payload.orders.map((one) => ({ ...one, lines: one.lines.map((of) => ({ ...of, name: title })) }))
+  await open(page, { orders: { ...payload, orders }, inventoryCards: {} })
+  await page.route(/\/orders\/close$/, (route) => route.fulfill(closeAnswer(1, { pulled: [{ ...SKIPPED_LINE, copies: 1, by_hand: 0 }] })))
+  await openManage(page, 'overview')
+  const sheet = page.locator('.orders-manage-sheet')
+  await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
+  await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+
+  const receipt = page.locator('.bn-toast-receipt')
+  await expect(receipt, 'control: the receipt says what it skipped').toContainText('was already pulled')
+  await expect(receipt.locator('.bn-toast-line'), 'the skipped card stands on its own line, by its short name').toHaveText('Volcanion was already pulled, so it stays sold.')
+})
 
 /** A line of two copies as this screen read it, one of them pulled already. */
 const PULLED_BEFORE = { ...order().progress[0]!, wanted: 2, recorded: 1, outstanding: 1, copies: ['cap-before'] }
@@ -5473,7 +5489,7 @@ for (const { what, closedHere, pulledBefore, skip, says, never } of [
 
     await expect(page.locator('.bn-toast', { hasText: says }), 'the press says why nothing moved').toBeVisible()
     await expect(page.locator('.bn-toast', { hasText: never }), 'it never says what did not happen').toHaveCount(0)
-    await expect(page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' }), 'no Undo for a press that moved nothing').toHaveCount(0)
+    await expect(page.locator('.bn-toast button.bn-toast-action'), 'no press for a stand-down that moved nothing').toHaveCount(0)
   })
 }
 
@@ -9389,9 +9405,13 @@ for (const nameless of [false, true]) {
 }
 
 /* A CARD PUT BACK RENUMBERS THE PLACES AHEAD OF IT, and no walk hears the press. A lost press may have put it back too. */
-for (const lost of [false, true]) {
-  const which = lost ? 'a Put Back that got no answer' : 'Put Back'
-  test(`after ${which}, the walk reads its plan again`, async ({ page }) => {
+for (const answer of ['done', 'lost', 'sold again'] as const) {
+  const title = {
+    done: 'after Put Back, the walk reads its plan again',
+    lost: 'after a Put Back that got no answer, the walk reads its plan again',
+    'sold again': 'a Put Back refused as sold again offers no Show It Again',
+  }[answer]
+  test(title, async ({ page }) => {
     const canceled = order({
       key: `TCGplayer:${OTHER_ORDER}`,
       number: OTHER_ORDER,
@@ -9408,7 +9428,8 @@ for (const lost of [false, true]) {
       walkPlan: threeCopyPlan(),
       inventoryCards: { '3/30': inventoryCard({ index: 30, photo: null, state: 'sold', capture_id: 'cap-z', cid: 'cap-z' }) },
     })
-    if (lost) await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, SERVER_500_ANSWER)
+    if (answer === 'lost') await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, SERVER_500_ANSWER)
+    if (answer === 'sold again') await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, { status: 409, code: 'sale_changed', message: 'The card was sold again.' })
     let plans = 0
     await page.route(/\/orders\/walk-plan$/, async (route) => {
       plans += 1
@@ -9423,6 +9444,13 @@ for (const lost of [false, true]) {
     const before = plans
     await press.click()
     await expect.poll(() => undoCalls(wire), { message: 'control: the Put Back went out' }).toBe(1)
+    if (answer === 'sold again') {
+      /* The list draws the new read by itself, so a press would change nothing. */
+      const refusal = page.locator('.bn-toast-refusal', { hasText: 'The card was not put back' })
+      await expect(refusal, 'control: the refusal is said').toBeVisible()
+      await expect(refusal.getByRole('button', { name: 'Show It Again' }), 'no press that changes nothing').toHaveCount(0)
+      return
+    }
     await expect.poll(() => plans, 'the walk reads its places again').toBeGreaterThan(before)
   })
 }
