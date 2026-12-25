@@ -27,8 +27,8 @@ import type {
   RunSummary,
   ServerStatus,
 } from './types'
-import { useCardCrop } from './cardCrop'
-import { Button, cropStyle, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
+import { useCardCrop, usePhotoWidth } from './cardCrop'
+import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
@@ -243,7 +243,7 @@ function deckFromCards(cards: Record<string, InventoryCard> | null): DeckCard[] 
       /* BY NAME (D172): an inventory row carries the card's own `cid`, so the hero addresses
          the photograph rather than the slot it happens to sit in. A card whose name is no
          photograph's has none to draw, so it is not in a picture of photographs. */
-      const photo = photoUrl(card.box, card.index, card)
+      const photo = photoUrl(card.box, card.index, card, null, 480)
       return photo === null ? [] : [{ key, box: card.box, index: card.index, photo, card }]
     })
     .slice(0, DECK_DEPTH)
@@ -701,6 +701,13 @@ export function Home() {
      more screens. The behaviour here is unchanged except that the cache is the app's: a hero
      answered on this screen is already answered when the box walk reaches that card. */
   const crop = useCardCrop(front === undefined ? null : { box: front.box, index: front.index })
+  /* The crop draws the front photograph wider than its frame, so its file is sized by both. */
+  const [heroFrame, setHeroFrame] = useState<Element | null>(null)
+  const heroWidth = usePhotoWidth(heroFrame, cropZoom(crop))
+  const heroPhoto =
+    front === undefined || heroWidth === null
+      ? undefined
+      : (photoUrl(front.box, front.index, front.card, null, heroWidth) ?? undefined)
 
   const boxCount = boxes.state === 'ready' ? boxes.value.length : null
   const sold = boxes.state === 'ready' ? boxes.value.reduce((n, b) => n + b.sold, 0) : null
@@ -926,10 +933,10 @@ export function Home() {
                   const depth = deck.length - at
                   return (
                     <div key={one.key} className={`home-deck-card home-deck-card-${depth}`}>
-                      <span className="home-deck-frame">
+                      <span className="home-deck-frame" ref={depth === 1 ? setHeroFrame : undefined}>
                         <img
                           className="home-deck-photo bn-crop"
-                          src={one.photo}
+                          src={depth === 1 ? heroPhoto : one.photo}
                           alt=""
                           loading="lazy"
                           decoding="async"
