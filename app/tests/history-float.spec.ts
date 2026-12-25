@@ -1046,10 +1046,11 @@ const factsBody = (readingAt: string | null, marketNow: string | null, from: Mar
     shelf: asking === null ? null : { on_hand: 1, can_be_sent: 0, listed_now: '1', asking }, days: [], facts: {},
   })
 
-/** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
+/** `rowAt` puts the card's row that far from the top before it opens, so the card has room above whatever font
+ *  draws it. `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
  *  `from` dates it. With no `readingAt` the card has no saved reading. `fails` answers the price read
  *  with a 503. `whileHeld` runs with the history drawn and the price read still out. */
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON, live = null, asking = null }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date; live?: string | null; asking?: string | null } = {}) {
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON, live = null, asking = null, rowAt }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date; live?: string | null; asking?: string | null; rowAt?: number } = {}) {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   if (whileHeld === undefined) release()
@@ -1065,6 +1066,7 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
     })
   })
   await page.goto(GALLERY)
+  if (rowAt !== undefined) await placeRow(page, rowAt)
   await openByFocus(page)
   if (whileHeld !== undefined) {
     await expect(card(page)).toHaveAttribute('data-state', 'ready')
@@ -1271,6 +1273,19 @@ for (const [what, days, never, says, on, repriced] of [
   })
 }
 
+/* The card draws the 3-day range, whose last bucket is Aug 29 to 31. A daily range ends on Aug 30, so no date over
+ * the chart, at its edge or under Market is later than that. */
+test('a finer range that ends inside the drawn coarse bucket ends the heading, the right edge and the Market day', async ({ page }) => {
+  const history = quarterOf(['2026-08-26', '2026-08-29'])
+  const points = ['2026-08-29', '2026-08-30'].map((at) => ({ at, market: '11.00', quantity: 1, low: '1.00', high: '30.00' }))
+  history.ranges.push({ range: 'month', width_days: 1, buckets: points.length, from: points[0]!.at, to: points[1]!.at, latest_market: '11.00', points })
+  await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { on: LATER })
+  await expect(card(page).locator('.producthistory-spread'), 'the card draws the 3-day range, not the daily one').toHaveCount(2)
+  await expect.soft(card(page).locator('.hfloat-h'), 'the heading ends past the newest day of the history').toContainText('Aug 26 to Aug 30, 2026')
+  await expect.soft(rightDateOf(page), "the chart's right edge is dated past the newest day of the history").toHaveText('Aug 30, 2026')
+  await expect.soft(marketDayOf(page), 'Market is dated past the newest day of the history').toHaveText('Aug 30, 2026')
+})
+
 /* With no begin day stated, the history begins at the first day drawn. */
 test('a history with no begin day is headed from its first drawn day, not as 90 days', async ({ page }) => {
   const history = { ...quarterOf(['2026-11-01', '2026-11-20', '2026-12-18']), history_begins: null }
@@ -1328,7 +1343,8 @@ for (const c of [
       await expect(card(page), 'the card does not open above its row').toHaveAttribute('data-placement', 'above')
       unnamed = (await boxOf(card(page))).height
     }
-    await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { live: c.live, asking: c.asking, ...(c.says === null ? {} : { whileHeld }) })
+    /* Row 1 low in the window: the card stands above it with either font, so a second legend line grows toward the row. */
+    await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { rowAt: 700, live: c.live, asking: c.asking, ...(c.says === null ? {} : { whileHeld }) })
     await expect(askingFigure(page), 'the line no longer ends on the last price he set').toHaveText('$16.50')
     const legend = card(page).locator('.hfloat-legend')
     await expect(legend, 'the legend does not call the line the price he set').toContainText('Price you set')

@@ -9530,6 +9530,21 @@ def check_run_match(checks: Checks) -> None:
         )
         checks.equal(downloads, 1, "and TCGplayer is asked for the game's price list once, not once per run")
 
+    from harness.tests.t7.free_adopt import _portal, _two_game_run
+
+    # A run of two games fetches in a loop, one list for each.
+    with _case(checks, "two runs of the same two games matched at once"), isolated_home(), _portal() as asked:
+        first, second = _two_game_run("riftbound")[0], _two_game_run("riftbound")[0]
+        answers, _ = matched_together(first, second, fetch_fails=False)
+        checks.equal(
+            [a.get("ok") for a in answers], [True, True],
+            "TWO RUNS OF THE SAME TWO GAMES MATCHED AT ONCE: both match",
+        )
+        checks.equal(
+            sorted(category for category, _sets in asked), [3, 89],
+            "and TCGplayer is asked for each game's price list once, not once per run",
+        )
+
     with _case(checks, "two runs matched at once, the first download failing"), send_portal(), synced_home():
         first, second = reading_done(len(cards)), reading_done(len(others), others)
         answers, downloads = matched_together(first, second, fetch_fails=True)

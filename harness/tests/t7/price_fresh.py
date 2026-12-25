@@ -103,11 +103,12 @@ def second_of(value):
 
 
 @contextmanager
-def world(checks: Checks, *, extra_runs: int = 0, disjoint: bool = False):
+def world(checks: Checks, *, extra_runs: int = 0, disjoint: bool = False, joined_live=None):
     """A store with open Pokemon runs holding a stale Market, and a portal that serves a new one.
 
     Run one holds Dunsparce at the batch Market `THEN` and Articuno. `extra_runs` more runs of
     the same game follow, each in its own box. The portal's catalog answer has Dunsparce at `NOW`.
+    `joined_live` is the live count run one's join reads, by SKU.
     The capture server listens on its own port; the portal on another. Both are torn down.
     """
     keys = ("BANCHI_TCG_EXPORT_URL", "TCGPLAYER_STORE_COOKIE", "BANCHI_TCG_USER_AGENT", envfile.FROM_FILE_ENV)
@@ -191,7 +192,7 @@ def world(checks: Checks, *, extra_runs: int = 0, disjoint: bool = False):
             cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
             if disjoint:
                 cards = cards[:1]
-            first, _ = seam_run(checks, cards, market={DUNSPARCE_SKU: THEN})
+            first, _ = seam_run(checks, cards, market={DUNSPARCE_SKU: THEN}, live=joined_live)
             made.append(first)
             for at in range(extra_runs):
                 more, _ = seam_run(checks, [(4 + at, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: THEN})
@@ -740,13 +741,14 @@ def _live_price_reads(checks: Checks, w) -> None:
 
     def live_and_row(sku: str) -> tuple:
         body = said(sku)
-        return body.get("live_price"), (body.get("shelf") or {}).get("asking")
+        shelf = body.get("shelf") or {}
+        return body.get("live_price"), shelf.get("listed_now"), shelf.get("asking")
 
     joined = table_row(w.runs[0], DUNSPARCE_SKU)["snap"]["now"]
     checks.ok(joined != "16.50", "13. precondition: the join's price is not the one the live export will hold", f"{joined!r}")
     checks.equal(
-        live_and_row(DUNSPARCE_SKU), (None, joined),
-        "13. with no live export, no live price is named and the row's asking is the join's",
+        live_and_row(DUNSPARCE_SKU), (None, "0", joined),
+        "13. with no live export, no live price is named and the row's count and asking are the join's",
     )
 
     stamp, read_at = "20260301-000000", 1_700_000_000
@@ -758,9 +760,16 @@ def _live_price_reads(checks: Checks, w) -> None:
     _write_live(stamp, body)
     os.utime(export, (read_at, read_at))
     checks.equal(
-        live_and_row(DUNSPARCE_SKU), ("16.50", "16.50"),
-        "13. `live_price` and `shelf.asking` follow the newest live export, not the join",
+        live_and_row(DUNSPARCE_SKU), ("16.50", "2", "16.50"),
+        "13. `live_price`, `listed_now` and `asking` follow the newest live export, older than the join too",
     )
+    unlisted = "20260302-000000"
+    _write_live(unlisted, _live_export_priced({ARTICUNO_SKU: 0}, {}))
+    checks.equal(
+        live_and_row(DUNSPARCE_SKU), (None, "0", None),
+        "13. a card the newest export does not list has 0 copies and no asking price, never the join's",
+    )
+    (export.parent / f"{pipeline_routes.LIVE_PREFIX}{unlisted}.csv").unlink()
     off_run = said(DUNSPARCE_REVERSE_SKU)
     checks.ok("shelf" in off_run and off_run["shelf"] is None, "13. scope: the second card is on no run", f"{off_run.get('shelf')!r}")
     checks.equal(off_run.get("live_price"), "3.25", "13. a card on no run has a live price too")
@@ -793,7 +802,7 @@ def check_saved_file_and_routes(checks: Checks) -> None:
     """Item 13. The preload writes `facts`, `days` and `through`; `trends-saved` omits `days`; `price-facts` serves them."""
     checks.note("")
     checks.note("SAVED FILE — facts, days and through; the first paint stays small")
-    with world(checks) as w:
+    with world(checks, joined_live={DUNSPARCE_SKU: 0}) as w:
         series = _series([(1, "9.00", "11.00", "10.00"), (0, None, None, "10.00"), (3, "10.00", "14.00", "12.00")])
         first_range = pricehistory.DEFAULT_RANGES[0]
 

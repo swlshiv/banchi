@@ -258,7 +258,7 @@ export function HistoryFloat({
     return { fromMs: Date.parse(windowStart(now)), toMs: Date.parse(localDay(now)) + DAY_MS - 1 }
   }, [empty])
   /* Off the whole history, so a coarse range drawn here ends on no later day than a finer one reaches. */
-  const reach = payload === null ? null : historyReach(payload.ranges)
+  const reach = payload === null ? null : historyReach([])
   const lastDay = empty && payload !== null ? priceDay(payload.ranges, true, reach) : null
   const market = read ? (facts.marketNow ?? range?.latest_market) : null
   /* The history's figure is dated off the uncut range: it can be older than every point the chart draws. */
@@ -359,7 +359,7 @@ export function HistoryFloat({
     }
     // A failed history read does not give up height, and a named live price can add a legend line, so the arrival
     // of either is measured again.
-  }, [anchor, wide, historyFailed, liveBeside])
+  }, [anchor, wide, historyFailed])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
