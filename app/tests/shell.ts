@@ -891,6 +891,16 @@ export function pageLoads(page: Page): { count: number } {
   return loads
 }
 
+/** Whether the page would ask before it unloads now. The test dispatches the event itself and reads
+ *  `defaultPrevented`, so no browser dialog opens. */
+export function unloadPrevented(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+}
+
 /* ------------------------------------------------------------------------ the entry point */
 
 /** Seal the capture port for every test in the calling spec, and answer the shell.
