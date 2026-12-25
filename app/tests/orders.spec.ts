@@ -5426,13 +5426,21 @@ for (const moved of [0, 1]) {
         sent.push(route.request().postDataJSON())
         return route.fulfill(closeAnswer(moved, skip))
       })
+      let plans = 0
+      await page.route(/\/orders\/walk-plan$/, async (route) => {
+        plans += 1
+        await route.fallback()
+      })
       await openManage(page, 'overview')
       const sheet = page.locator('.orders-manage-sheet')
       await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
+      await afterPaint(page)
+      const before = plans
       await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
 
       await expect(page.locator('.bn-toast', { hasText: says }), 'the press says what the other screen did').toBeVisible()
       await expect(page.locator('.bn-toast', { hasText: never }), 'it never says what the other screen did not do').toHaveCount(0)
+      if (moved === 0) await expect.poll(() => plans, 'the walk reads its plan again after a refused stand-down').toBeGreaterThan(before)
       const noted = 'said' in skip ? [SKIPPED_LINE] : []
       const undo = page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' })
       if (moved === 0) {
@@ -5545,14 +5553,22 @@ for (const { what, shownPulled, copies, says } of [
   })
 }
 
-/* A SALE UNDO REFUSED BECAUSE THE CARD WAS SOLD AGAIN is final, and its toast offers the store as it is now. */
+/* A SALE UNDO REFUSED BECAUSE THE CARD WAS SOLD AGAIN is final. Its toast offers no press: the screen and the walk
+ * read the store again by themselves. */
 for (const by of ['its toast', 'the U key']) {
-  test(`a sale Undo by ${by} that is refused as sold again offers Show It Again`, async ({ page }) => {
+  test(`a sale Undo by ${by} that is refused as sold again offers no press, and the walk reads its plan again`, async ({ page }) => {
     const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
     await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, { status: 409, code: 'sale_changed', message: 'The card was sold again.' })
+    let plans = 0
+    await page.route(/\/orders\/walk-plan$/, async (route) => {
+      plans += 1
+      await route.fallback()
+    })
     await walkTakesKeys(page)
     await page.keyboard.press('1')
     await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+    await afterPaint(page)
+    const before = plans
     if (by === 'the U key') {
       await page.getByRole('heading', { name: 'Orders' }).click()
       await page.keyboard.press('u')
@@ -5562,7 +5578,8 @@ for (const by of ['its toast', 'the U key']) {
 
     const refusal = page.locator('.bn-toast-refusal', { hasText: 'The card was not put back' })
     await expect(refusal, 'control: the refusal is said').toBeVisible()
-    await expect(refusal.getByRole('button', { name: 'Show It Again' }), 'the refusal offers the store as it is now').toBeVisible()
+    await expect.soft(refusal.locator('button.bn-toast-action'), 'no press that changes nothing').toHaveCount(0)
+    await expect.poll(() => plans, 'the walk reads its places again').toBeGreaterThan(before)
   })
 }
 
