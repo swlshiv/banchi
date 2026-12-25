@@ -2112,12 +2112,11 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        presses = (
+        for label, names in (
             ("a send", [run_dir.name]),
             ("a send of two runs", [run_dir.name, second.directory.name]),
             ("a press with no run", []),
-        )
-        for label, names in presses:
+        ):
             try:
                 send_routes.do_send({"runs": names, "confirm": True})
                 code, said, behind = "answered", "", ""
@@ -2126,9 +2125,17 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 code, said, behind = type(raised).__name__, str(raised), ""
             checks.equal(
-                (code, "saved prices cannot be read" in said, "prices.json" in behind, "prices.json" in said, portal["rows"]),
-                ("not_sendable", True, True, False, []),
-                f"A DAMAGED PRICES FILE, {label}: the saved prices are said, the file behind the fold. Said: {said}",
+                (
+                    code,
+                    "saved prices cannot be read" in said,
+                    "prices.json" in behind,
+                    "prices.json" in said,
+                    "then try again" in said,
+                    portal["rows"],
+                ),
+                ("not_sendable", True, True, False, True, []),
+                f"A DAMAGED PRICES FILE, {label}: the saved prices and the next step are said, and the file is named "
+                f"behind the fold alone. Said: {said}",
             )
         read = {}
         code, said = answered(lambda: read.update(send_routes.do_owed_take_offs()))
@@ -2171,6 +2178,33 @@ def check_send_hold_takes_off(checks: Checks) -> None:
                 f"{label}: A TAKE-OFF THE LIVE READ FINDS NOTHING FOR IS REFUSED AS NOTHING TO TAKE OFF. Said: {said}",
             )
             checks.ok("there is nothing to take off" in said, f"{label}: and the sentence says so. Said: {said}")
+
+    # ------------------------------------------------ two held cards whose live rows have no file
+    with _case(checks, "two held cards with other columns"), send_portal() as portal, synced_home():
+        _settled_live(checks, portal)
+        source = tcgcsv.read_export(FIXTURE_EXPORT)
+        header = [column for column in source.header if column != "Photo URL"] + ["Extra Note"]
+        live_rows = [
+            {column: dict(source.by_sku()[sku], **{tcgcsv.LIVE_QUANTITY_COLUMN: "2"}).get(column, "") for column in header}
+            for sku in (ARTICUNO_SKU, DUNSPARCE_SKU)
+        ]
+        path = Path(tempfile.mkdtemp()) / "live.csv"
+        tcgcsv.write_csv(path, header, live_rows)
+        portal["live"] = path.read_bytes()
+        with Store().write() as writable:
+            _seed_sku_table(writable, [{"sku": DUNSPARCE_SKU, "name": "Dunsparce"}])
+            writable.inventory.listing(DUNSPARCE_SKU).live = 2
+        hold(ARTICUNO_SKU, "keeping")
+        hold(DUNSPARCE_SKU, "keeping")
+        portal["rows"].clear()
+        _code, said = _refusal_text_route(lambda: send_routes.do_send({"runs": [], "confirm": True})) or (None, "")
+        checks.equal(
+            [part for part in ("2 held cards", "Articuno", "Dunsparce", "Take their copies off at TCGplayer")
+             if part not in said],
+            [],
+            f"ONE PRESS NAMES EVERY HELD CARD IT CANNOT TAKE OFF. Said: {said}",
+        )
+        checks.equal(portal["rows"], [], "and nothing is sent: a held card left behind would stay for sale")
 
     # ------------------------------------------------ a held card of a line Banchi files no list for
     with _case(checks, "a held card of an unfiled line"), send_portal() as portal, synced_home():

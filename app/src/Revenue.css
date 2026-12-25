@@ -134,6 +134,13 @@
 .revenue-shelf-figure { font-size: var(--bn-fs-2xl); font-weight: 600; }
 .revenue-shelf-hold { display: contents; visibility: hidden; }
 .revenue-shelf-note { color: var(--bn-ink-3); font-size: var(--bn-fs-sm); margin: 0; max-width: 260px; }
+/* The row for readings left off the line, as tall as both sentences whether it says two, one or
+   none, so nothing under the shelf moves when a read brings a note (D313). `order` draws it after
+   the counts, so a shelf with no note ends on space and has no hole between them. */
+.revenue-shelf-left { order: 1; flex-basis: 100%; display: grid; font-size: var(--bn-fs-sm); }
+.revenue-shelf-left::before { content: attr(data-room); visibility: hidden; grid-area: 1 / 1; }
+.revenue-shelf-left > div { grid-area: 1 / 1; }
+.revenue-shelf-left .revenue-shelf-note { display: inline; max-width: none; margin-inline-end: var(--bn-1); }
 .revenue-holdings-spark-empty { height: 56px; border-radius: var(--bn-r-sm); background: var(--bn-surface-2); }
 
 /* THE SHELF SPARK (`HoldingsSpark`). Round 2 review finding: with no rule here, its

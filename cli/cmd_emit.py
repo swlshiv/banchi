@@ -1151,7 +1151,8 @@ def _takeoffs(resolved_list, withheld, inventory, args):
     store moves at write time. A held SKU the read does not name takes off 0. EVERY HELD SKU
     IN THE STORE comes off, whatever this press sends: one in none of its runs, of another
     game, or in a press with no run at all is taken off on the live read's own row, filed under
-    that row's own game. A live row the file cannot carry refuses the press, naming every such card.
+    that row's own game. A live row the file cannot carry, or one with no price to write, refuses the
+    press, naming every such card.
 
     AT MOST ONE TAKE-OFF IS OUTSTANDING PER SKU (`--take-outstanding`, the press's list): such a
     SKU gets no row and `notes` names it. `blocked` names a held SKU Banchi sent copies of when
@@ -1181,6 +1182,7 @@ def _takeoffs(resolved_list, withheld, inventory, args):
                 found.setdefault(sku, (game_join.game, match))
     takes: Dict[str, _Take] = {}
     unfiled: List[Tuple[str, str, str, List[str]]] = []
+    unpriced: List[Tuple[str, str]] = []
     blocked: List[Tuple[str, str]] = []
     notes: List[Tuple[str, str, str]] = []
     for sku in sorted(withheld):
@@ -1218,12 +1220,38 @@ def _takeoffs(resolved_list, withheld, inventory, args):
         # quantity: the live export's, else the catalogue row's own, else the join's.
         price = live_price.get(sku) or row.get(tcgcsv.PRICE_COLUMN) or (match.list_price if match else None)
         if not price:
-            blocked.append((sku, name))
+            unpriced.append((sku, name))
             continue
         takes[sku] = _Take(sku, name, game, price, count, row)
     if unfiled:
         raise _take_off_unfiled(unfiled)
+    if unpriced:
+        raise _take_off_unpriced(unpriced)
     return takes, blocked, notes
+
+
+def _take_off_unpriced(cards) -> PriceRefused:
+    """Every held card that is live with no price to write its row with, as `(sku, name)`, in one
+    refusal. It refuses the press: a held card left behind would stay for sale."""
+    console = "; ".join(
+        f"{name} ({sku}) is on TCGplayer with no price, so its take-off has no price to be written with"
+        for sku, name in cards
+    )
+    if len(cards) == 1:
+        sku, name = cards[0]
+        who, detail = _card_said(name, sku)
+        return PriceRefused(
+            console,
+            f"{who} is on TCGplayer with no price, so its copies cannot be taken off and nothing was sent. "
+            "Take its copies off at TCGplayer, then try again.",
+            detail,
+        )
+    return PriceRefused(
+        console,
+        f"{len(cards)} held cards are on TCGplayer with no price, so their copies cannot be taken off and nothing "
+        "was sent. Take their copies off at TCGplayer, then try again.",
+        "; ".join(name for _sku, name in cards),
+    )
 
 
 def _take_off_unfiled(cards) -> PriceRefused:
@@ -1279,6 +1307,18 @@ def _refuse_no_read(blocked, say) -> int:
         say(f"{name} ({sku}) has copies sent and is held, and there is no fresh live read "
             "to say how many are live. Read live first.")
     say("REFUSING to write. Nothing was written.")
+    if len(blocked) == 1:
+        sku, name = blocked[0]
+        who, detail = _card_said(name, sku)
+        held = f"{who} is held and has copies sent"
+    else:
+        held = f"{len(blocked)} held cards have copies sent"
+        detail = "; ".join(name for _sku, name in blocked)
+    _screen_says(
+        say,
+        f"{held}, and there is no fresh read of what is live at TCGplayer, so nothing was sent. Try again.",
+        detail,
+    )
     return 1
 
 
