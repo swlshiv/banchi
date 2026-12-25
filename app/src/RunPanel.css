@@ -341,7 +341,7 @@
 }
 .runs-step-done .runs-step-mark { background: var(--bn-accent-tint); color: var(--bn-accent); }
 .runs-detail-panel[data-reconciled] .runs-step-done .runs-step-mark { background: var(--bn-ok-tint); color: var(--bn-ok); }
-.runs-detail-panel[data-reconciled='warn'] .runs-step-done .runs-step-mark { background: var(--bn-warn-tint); color: var(--bn-warn); }
+.runs-zz-off { background: var(--bn-warn-tint); color: var(--bn-warn); }
 .runs-step-current .runs-step-mark { background: var(--bn-accent); color: var(--bn-on-accent); box-shadow: var(--bn-shadow-accent); }
 .runs-step-live .runs-step-mark { background: var(--bn-live-tint); }
 .runs-step-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }

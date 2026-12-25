@@ -308,7 +308,7 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
           '\u00a0'
         ) : freeRun(detail) ? (
           'Free'
-        ) : (detail.already_answered ?? 0) > 0 && detail.batch_ids.length === 0 ? (
+        ) : (detail.already_answered ?? 0) > 0 ? (
           'Nothing spent — every card was already cached'
         ) : (
           'Nothing spent'
