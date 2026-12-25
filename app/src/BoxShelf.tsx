@@ -301,6 +301,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [gripHint, setGripHint] = useState(false)
 
   const [rereading, setRereading] = useState(false)
+  /* Where the press stands that last asked for a read of the boxes: a read that fails is said there. */
+  const [readFrom, setReadFrom] = useState<'toolbar' | 'receipt'>('toolbar')
   /* Answers true when the read shows that an Undo with no answer put the cards back. */
   const load = useCallback(
     () =>
@@ -417,6 +419,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     }
     setBusy(true)
     setFailure(null)
+    setReadFrom('toolbar')
     let refused: (Failure & { readonly unconfirmed?: boolean }) | null = null
     try {
       const saved = await moveSectionsBatch({ digests, moves })
@@ -455,6 +458,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     if (receipt === null || undone !== null || busy) return
     setBusy(true)
     setUndoFailure(null)
+    setReadFrom('receipt')
     let failure: Failure | null = null
     try {
       await undoSectionMove(receipt.move)
@@ -469,7 +473,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         failure = null
       }
     }
-    /* A refusal is drawn after the re-read. Where that read fails too, the notice of the failed read says that the map
+    /* A refusal is drawn after the re-read. Where that read fails too, the receipt says beside the refusal that the map
        may be out of date. An Undo with no answer that the read shows as done has nothing left to say. */
     const settled = await load()
     setUndoFailure(settled ? null : failure)
@@ -663,6 +667,24 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const editing = mode === 'edit'
   const dirty = moves.length > 0
 
+  /* A re-read that failed is said once: in the receipt after an Undo, else under the toolbar. The receipt stands below
+     every box, out of sight of the toolbar. */
+  const mapUnread =
+    readFailure === null ? null : (
+      <Retry
+        title="Could not read your boxes again, so this map may be out of date."
+        code={readFailure.code}
+        detail={readFailure.message}
+        retryLabel="Try Again"
+        busy={rereading}
+        onRetry={readAgain}
+        compact
+      >
+        {storeFaultSentence(readFailure)}
+      </Retry>
+    )
+  const unreadInReceipt = receipt !== null && readFrom === 'receipt'
+
   return (
     <Page
       className="shelf"
@@ -714,7 +736,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             Layout
           </Button>
         )}
-        {failure === null && readFailure === null ? null : (
+        {failure === null && (mapUnread === null || unreadInReceipt) ? null : (
           <Answer>
             {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It stands
                 over the first box row, which it may tell the person to read, so it closes. */}
@@ -725,19 +747,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
                 action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
               />
             )}
-            {readFailure === null ? null : (
-              <Retry
-                title="Could not read your boxes again, so this map may be out of date."
-                code={readFailure.code}
-                detail={readFailure.message}
-                retryLabel="Try Again"
-                busy={rereading}
-                onRetry={readAgain}
-                compact
-              >
-                {storeFaultSentence(readFailure)}
-              </Retry>
-            )}
+            {unreadInReceipt ? null : mapUnread}
           </Answer>
         )}
       </div>
@@ -837,7 +847,15 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       )}
 
       {receipt === null ? null : (
-        <MoveReceipt result={receipt} undone={undone} busy={busy} failure={undoFailure} onUndo={() => void undo()} onDone={() => setReceipt(null)} />
+        <MoveReceipt
+          result={receipt}
+          undone={undone}
+          busy={busy}
+          failure={undoFailure}
+          mapUnread={unreadInReceipt ? mapUnread : null}
+          onUndo={() => void undo()}
+          onDone={() => setReceipt(null)}
+        />
       )}
     </Page>
   )
@@ -1252,6 +1270,7 @@ function MoveReceipt({
   undone,
   busy,
   failure,
+  mapUnread,
   onUndo,
   onDone,
 }: {
@@ -1259,6 +1278,8 @@ function MoveReceipt({
   readonly undone: 'now' | 'already' | null
   readonly busy: boolean
   readonly failure: Failure | null
+  /** The notice of a read that failed after an Undo. */
+  readonly mapUnread: ReactNode
   readonly onUndo: () => void
   readonly onDone: () => void
 }) {
@@ -1293,9 +1314,11 @@ function MoveReceipt({
       <div className="shelf-receipt-actions">
         {undone !== null ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
         <Button onClick={onDone}>Done</Button>
-        {failure === null ? null : (
-          <Answer>
-            <Answered failure={failure} title={failureTitle(failure, 'undo')} />
+        {failure === null && mapUnread === null ? null : (
+          /* Keyed, so that a refusal drawn above the notice brings the whole answer into view. */
+          <Answer key={failure === null ? 'unread' : 'refused'}>
+            {failure === null ? null : <Answered failure={failure} title={failureTitle(failure, 'undo')} />}
+            {mapUnread}
           </Answer>
         )}
       </div>
