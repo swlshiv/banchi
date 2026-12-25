@@ -99,6 +99,7 @@ type Entry = {
   candidates: Candidate[]
   market: string | null
   listing_off?: { name: string; number: string; set: string; rarity: string; condition: string }
+  claim_beside_game?: boolean
   read: {
     name: string
     number: string
@@ -1974,6 +1975,22 @@ test('a card whose game changed after its read says so, not that the read return
   await expect(page.locator('.review-question-sub')).toHaveText('The game changed after the read')
 })
 
+/* The game is the card's own question, so only another claim is said to have changed too. */
+for (const [beside, also] of [
+  [false, ''],
+  [true, 'A claim on this card also changed. '],
+] as const) {
+  test(`a game-changed card names the listing that came off${beside ? ', and that another claim changed' : ''}`, async ({ page }) => {
+    const off = { name: 'Dunsparce', number: '120/159', set: 'SV09: Journey Together', rarity: 'Common', condition: 'Near Mint' }
+    await open(page, [{ ...entry(14, 'game_changed', null, []), listing_off: off, ...(beside ? { claim_beside_game: true } : {}) }], [], [])
+
+    await expect(page.locator('.review-sentence')).toContainText(
+      `The game on this card changed after it was read, so that answer is not used and its listing came off: Dunsparce 120/159, SV09: Journey Together, Common, Near Mint. ${also}Search for its listing here.`,
+    )
+    if (!beside) await expect(page.locator('.review-sentence')).not.toContainText('also changed')
+  })
+}
+
 test('a card whose claim took its listing off says so, and names the press that ends it', async ({ page }) => {
   await open(page, [entry(14, 'claim_changed', null, [])])
 
@@ -2000,6 +2017,8 @@ test('a card the export holds no row for, with an empty search, claims no rows',
   await open(page, [entry(14, 'no_catalog_row', null, [])], [], [])
 
   await expect(page.locator('.review-catalog-mode')).toHaveText('No matching row.')
+  /* No head line names an export here, so the empty search does not point back at one. */
+  await expect(page.locator('.review-catalog-empty')).toContainText('Nothing in the export matches')
 })
 
 test('a card whose claim took its listing off names that listing, with its rarity', async ({ page }) => {

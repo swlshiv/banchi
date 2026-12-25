@@ -11683,6 +11683,10 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 ("SV09: Journey Together", "Common", "Near Mint"),
                 f"{label}: Review is told which listing came off",
             )
+            checks.equal(
+                (open_question("3/1") or [{}])[0].get("claim_beside_game"), True,
+                f"{label}: and that a claim other than the game changed",
+            )
             _code, text = send(run_dir)
             checks.equal(_held_card("3/1").sku, None, f"{label}: a send before a join does not give it back")
             checks.ok("waits in Review" in text, f"{label}: and it says that the card already waits in Review", text)
@@ -11705,6 +11709,18 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 (code, _held_card("3/1").sku) == (0, None),
                 f"{label}: after the join a send goes through and leaves the card out", f"{code}: {text}",
             )
+
+    # A CHANGED GAME ALONE IS NOT SAID TO BE ANOTHER CLAIM: that question already speaks of the game.
+    with isolated_home():
+        run_dir = waiting_run()
+        join(run_dir)
+        claim({"game": "riftbound"})
+        entry = (open_question("3/1") or [{}])[0]
+        checks.ok(
+            _held_card("3/1").sku is None and "listing_off" in entry,
+            "a changed game: the listing comes off and Review is told of it (control)", repr(entry),
+        )
+        checks.ok("claim_beside_game" not in entry, "a changed game alone: no other claim is said to have changed")
 
     # AN EMPTIED CLAIM TAKES THE LISTING OFF TOO, since the join chose the product under it. The next join matches
     # by the ladder, and a send in between lists nothing for the card.
@@ -11771,6 +11787,10 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             checks.equal(_held_card("3/1").sku, None, f"{reason}: the card lost its product (control)")
             checks.equal(reasons("3/1"), [reason], f"{reason}: the question still stands after the correction")
             checks.ok(says_off("3/1"), f"{reason}: Review says that a claim took the listing off")
+            checks.equal(
+                (open_question("3/1") or [{}])[0].get("claim_beside_game"), True,
+                f"{reason}: and that the finish, not the game alone, changed",
+            )
             _bound, text = join(run_dir)
             checks.equal(_held_card("3/1").sku, reverse, f"{reason}: a join gives the listing that agrees (control)")
             checks.equal(reasons("3/1"), [reason], f"{reason}: the question still stands after that join")
