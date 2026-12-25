@@ -1510,6 +1510,39 @@ test('Home’s sold figure does not drop the sales of a deleted box without sayi
   const figure = page.locator('.home-foot-sold')
   await expect(figure).toContainText('sold')
   await expect(figure.locator('xpath=..'), 'the total leaves out the deleted box’s 2 sales and does not say so').toContainText(
-    new RegExp(`\\b${standing + 2} sold\\b|sold (from|in) (these|the standing|your current) boxes`, 'i'),
+    new RegExp(`\\b${standing + 2} sold\\b|[\\d,]+ box(es)?: [\\d,]+ on hand, ${standing.toLocaleString('en-US')} sold\\b`, 'i'),
   )
 })
+
+/* THE SUM IS ONE LINE AT 1440 in a store of nine thousand cards, and its Sales link never breaks over two lines. */
+for (const width of [1440, 820]) {
+  test(`Home’s sum keeps its Sales link whole in a store of nine thousand cards, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    const change = (pattern: RegExp, by: (body: Record<string, unknown>) => Record<string, unknown>) =>
+      page.route(pattern, async (route) => {
+        const reply = await route.fetch()
+        await json(route, by((await reply.json()) as Record<string, unknown>))
+      })
+    await change(/\/status(\?.*)?$/, (body) => ({ ...body, cards: 8986, states: { identified: 7187, sold: 1771, retired: 28 } }))
+    await change(/\/boxes(\?.*)?$/, (body) => ({
+      ...body,
+      boxes: (body.boxes as Record<string, unknown>[]).map((box, at) => ({ ...box, sold: at === 0 ? 1771 : 0 })),
+    }))
+    await page.goto('/#/')
+    const sum = page.locator('.home-foot-sum')
+    const link = sum.locator('.home-foot-sold')
+    await expect(link).toHaveText('1,771 sold')
+    await expect(sum).toContainText('7,187 on hand, 1,771 sold')
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const lines = (part: Locator) => part.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size)
+    expect(await lines(link), 'the link breaks over two lines').toBe(1)
+    if (width === 1440) {
+      const [high, line] = await sum.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return [range.getBoundingClientRect().height, parseFloat(getComputedStyle(el).lineHeight)]
+      })
+      expect(high, 'the sum takes more than one line').toBeLessThan(1.5 * line!)
+    }
+  })
+}
