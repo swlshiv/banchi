@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Button, EmptyState, FailureNotice, Icon, IconButton, Refusal, Retry, Segmented, useScreenKeys, useUndoHotkey } from './kit'
 import { UNNAMED_BOX } from './kit/data'
@@ -1311,6 +1311,14 @@ function MoveReceipt({
   useEffect(() => {
     receipt.current?.scrollIntoView({ block: 'nearest' })
   }, [])
+  /* An Undo takes the steps away. The receipt keeps their height, so a page scrolled down to them does not jump. */
+  const full = useRef(0)
+  useLayoutEffect(() => {
+    const at = receipt.current
+    if (at === null) return
+    if (undone === null) full.current = at.offsetHeight
+    else at.style.minBlockSize = `${full.current}px`
+  })
   /* The answer lies over the page under the presses, so the page keeps that much room below the receipt. */
   const [room, setRoom] = useState(0)
   return (
