@@ -303,7 +303,7 @@ export function ReviewBand({
         <span className="review-band-health" aria-live="polite">
           {line.map(([name, part], at) => (
             <Fragment key={name}>
-              {at === 0 ? null : ', '}
+              {at <= 1 ? null : ', '}
               {part}
             </Fragment>
           ))}
