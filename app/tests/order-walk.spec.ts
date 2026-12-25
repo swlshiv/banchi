@@ -4666,8 +4666,25 @@ const SHORT_BUYERS = [
   { who: 'a short buyer', aWanted: 2, shared: false },
   { who: 'a short buyer of two orders that share a card', aWanted: 2, shared: true },
   { who: 'a short buyer whose sale closes one of two orders', aWanted: 1, shared: true },
+  { who: 'with both buyers ticked, a short buyer whose sale closes one of two orders', aWanted: 1, shared: true, ticked: true },
 ]
-for (const { who, aWanted, shared, width } of SHORT_BUYERS.flatMap((one) => [820, 1440].map((width) => ({ ...one, width })))) {
+
+/** Every frame from now on: the walk column's height and where the buyer list under it starts. A frame is read by the
+ *  page itself, so a height that stands for one frame alone is seen. */
+const watchColumn = (page: Page) =>
+  page.evaluate(() => {
+    const seen = new Set<string>()
+    const w = window as unknown as { __column: Set<string> }
+    w.__column = seen
+    const read = () => {
+      const top = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+      seen.add(`walk column ${Math.round(top('.orders-walk').height)} high, buyer list at ${Math.round(top('.orders-buyers').top - top('.orders-layout').top)}`)
+      requestAnimationFrame(read)
+    }
+    read()
+  })
+const columnFrames = (page: Page) => page.evaluate(() => [...(window as unknown as { __column: Set<string> }).__column])
+for (const { who, aWanted, shared, ticked, width } of SHORT_BUYERS.flatMap((one) => [820, 1440].map((width) => ({ ...one, width })))) {
   test(`${who}'s first sale and its undo move no walk row, at ${width}`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     /* One copy in the boxes and nothing picked: one order for two, or two orders, the second for one. A second buyer keeps the list beside the walk, so the buyer's panel
@@ -4720,6 +4737,20 @@ for (const { who, aWanted, shared, width } of SHORT_BUYERS.flatMap((one) => [820
     if ((await row.count()) === 0) await walkLine(page, 0).click()
     const shortWords = `${shared ? aWanted : 1} short`
     await expect(pill, 'control: short, with nothing picked').toHaveText(shortWords)
+    if (ticked) {
+      const planned = page.waitForResponse(/\/orders\/walk-plan$/)
+      await page.locator('.orders-index-item', { hasText: 'Ben Franklin' }).locator('.orders-index-tick input').check()
+      await (await planned).finished()
+      await expect(page.locator('.orders-walk-title'), 'control: the walk is for both buyers').toHaveText('2 buyers')
+    }
+    /* The sale that closes an order: what the walk column shows, before and after. */
+    const closes = shared && aWanted === 1
+    const inView = [
+      ['the pressed row', row],
+      ['the walk line', walkLines(page).first()],
+      ["'Not in Boxes'", page.locator('.orders-walk .orders-missing-grouphead')],
+    ] as const
+    if (closes) for (const [what, one] of inView) await expect(one, `control: ${what} is in view before the sale`).toBeInViewport()
     /* Where the figures beside the pill and the first walk row stand, from the head of the buyer's panel, so a page scroll
        is not read as a move. */
     const places = async () => {
@@ -4733,22 +4764,45 @@ for (const { who, aWanted, shared, width } of SHORT_BUYERS.flatMap((one) => [820
         }
         /* The room the pill takes in its row. Where a font or a column already puts the figures on their own line,
            this is what says a narrower or wider column would see them move. */
-        const pillRoom = Math.round(document.querySelector('.orders-panel-facts > :first-child')!.getBoundingClientRect().width)
+        /* Two ticked buyers draw no buyer's panel. */
+        const facts = document.querySelector('.orders-panel-facts > :first-child')
+        if (facts === null) return null
+        const pillRoom = Math.round(facts.getBoundingClientRect().width)
         return { pillRoom, figures: from('.orders-panel-figures'), walkRow: from('.orders-walk-line') }
       })
     }
-    const before = await places()
+    const before = ticked ? null : await places()
 
+    if (closes) {
+      await settleMotion(page)
+      await watchColumn(page)
+    }
+    const replanned = closes ? page.waitForResponse(/\/orders\/walk-plan$/) : null
     await row.getByRole('button', { name: /^Mark Sold/ }).click()
     await expect(row.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
-    await expect(pill, 'control: the word the sale leaves on the pill').toHaveText(shared ? shortWords : 'Partly picked')
-    expect.soft(await places(), 'the figures and the walk row stay where they were after the sale').toEqual(before)
+    if (replanned !== null) {
+      await (await replanned).finished()
+      await settleMotion(page)
+      await afterPaint(page)
+      expect.soft(await columnFrames(page), 'across the sale, frame by frame, the walk column keeps its height and the buyer list its top').toHaveLength(1)
+    }
+    if (!ticked) {
+      await expect(pill, 'control: the word the sale leaves on the pill').toHaveText(shared ? shortWords : 'Partly picked')
+      expect.soft(await places(), 'the figures and the walk row stay where they were after the sale').toEqual(before)
+    }
 
     await expect(row.getByRole('button', { name: /^Undo/ }), 'the sold row keeps its Undo').toBeEnabled()
     await row.getByRole('button', { name: /^Undo/ }).click()
     await expect(row.getByRole('button', { name: /^Mark Sold/ }), 'control: the undo has landed').toBeEnabled()
-    await expect(pill, 'control: nothing is picked again').toHaveText(shortWords)
-    expect.soft(await places(), 'the figures and the walk row stay where they were after the undo').toEqual(before)
+    if (!ticked) {
+      await expect(pill, 'control: nothing is picked again').toHaveText(shortWords)
+      expect.soft(await places(), 'the figures and the walk row stay where they were after the undo').toEqual(before)
+    }
+    if (closes) {
+      await settleMotion(page)
+      await afterPaint(page)
+      for (const [what, one] of inView) await expect.soft(one, `after the Undo ${what} is in view as before the sale`).toBeInViewport()
+    }
   })
 }
 
@@ -4857,8 +4911,10 @@ for (const how of ['refused', 'sold'] as const) {
   })
 }
 
-test('a sale that closes one of a buyer’s orders keeps the card strip, the sold row’s Undo and the folded picked line', async ({ page }) => {
-  test.slow() // each soft assert waits out its own timeout on a red run
+/** One buyer, two orders: Volcanion alone on the first, so its sale closes that order; Tricksy Tentacles and Dragonite
+ *  on the second. `sold` holds every card the store has recorded, by this screen or another, and the server lists no
+ *  sold copy, in the plan or the on-hand read. */
+async function openTwoOrderWalk(page: Page, refuse?: (body: { undo?: boolean; targets?: PullTarget[] }) => { status: number; code: string; message: string } | null): Promise<{ sold: Set<string> }> {
   const all = walkPlanOf([...twoStopTwoSkuPlan().stops, dragoniteStop()])
   const sold = new Set<string>()
   const skuOf: Record<number, string> = { 21: SKU, 40: SKU_B }
@@ -4870,7 +4926,6 @@ test('a sale that closes one of a buyer’s orders keeps the card strip, the sol
       ],
       sold,
     )
-  /* The server lists no sold copy, in the plan or the on-hand read. */
   const unsold = () => walkPlanOf(all.stops.filter((stop) => !sold.has(stop.takes[0]!.sku)))
   await open(page, {
     plan: unsold,
@@ -4879,19 +4934,28 @@ test('a sale that closes one of a buyer’s orders keeps the card strip, the sol
     onPull: (body) => {
       for (const target of (body as { targets: PullTarget[] }).targets) sold.add(skuOf[target.index]!)
     },
+    refuse,
   })
+  return { sold }
+}
+
+const paneRow = (page: Page, key: string) => page.locator(`${CURRENT_PICK} [data-copy-key="${key}"]`)
+
+/** Press a card's line, then Mark Sold on its copy in the pane. */
+async function sellCard(page: Page, name: string, key: string): Promise<void> {
+  await page.locator('.orders-walk-press', { hasText: name }).click()
+  await paneRow(page, key).getByRole('button', { name: /^Mark Sold/ }).click()
+}
+
+test('a sale that closes one of a buyer’s orders keeps the card strip, the sold row’s Undo and the folded picked line', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  await openTwoOrderWalk(page)
   const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
   const folded = page.locator('.orders-walk-tools .bn-hidetoggle-count')
   const list = page.locator('.orders-walk-list')
-  const rowOf = (key: string) => page.locator(`${CURRENT_PICK} [data-copy-key="${key}"]`)
-  const sell = async (name: string, key: string) => {
-    await page.locator('.orders-walk-press', { hasText: name }).click()
-    await rowOf(key).getByRole('button', { name: /^Mark Sold/ }).click()
-  }
-
   /* Hide Picked folds at the press: sell Tricksy Tentacles with it off, then press it on. */
   if ((await hide.getAttribute('aria-pressed')) === 'true') await hide.click()
-  await sell('Tricksy Tentacles', '5/40')
+  await sellCard(page, 'Tricksy Tentacles', '5/40')
   await expect(walkLines(page).filter({ hasText: 'Tricksy Tentacles' }), 'control: Tricksy Tentacles is picked').toContainText('Picked')
   await hide.click()
   await expect(folded, 'control: one picked line is folded').toHaveText('1')
@@ -4899,7 +4963,7 @@ test('a sale that closes one of a buyer’s orders keeps the card strip, the sol
   await expect(page.locator(STRIP_CARD), 'control: the strip draws the three cards').toHaveCount(3)
 
   const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
-  await sell('Volcanion', '3/21')
+  await sellCard(page, 'Volcanion', '3/21')
   await (await replanned).finished()
   await afterPaint(page)
 
@@ -4909,5 +4973,87 @@ test('a sale that closes one of a buyer’s orders keeps the card strip, the sol
   await expect(walkLines(page).filter({ hasText: 'Volcanion' }), 'the sold line stays on the list').toHaveCount(1)
   /* The sale filled its line, so the walk has stepped to the next card: go back to it. */
   await page.locator('.orders-walk-press', { hasText: 'Volcanion' }).click()
-  await expect(rowOf('3/21').getByRole('button', { name: /^Undo/ }), 'the card pane keeps the sold row and its Undo').toBeEnabled()
+  await expect(paneRow(page, '3/21').getByRole('button', { name: /^Undo/ }), 'the card pane keeps the sold row and its Undo').toBeEnabled()
+})
+
+/** Hide Picked off, so a picked line stays on the list and can be pressed. */
+async function showPicked(page: Page): Promise<void> {
+  const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
+  if ((await hide.getAttribute('aria-pressed')) === 'true') await hide.click()
+}
+
+/* A PRESS KEEPS THE WALK WHATEVER THE STORE ANSWERED. He has sold Tricksy Tentacles. Another screen then has Volcanion,
+ * which closes its order, and his own press of it is refused or gets no answer. The accepted press is the control. */
+for (const { answer, width } of (['accepted', 'refused as already sold', 'left with no answer'] as const).flatMap((answer) => [820, 1440].map((width) => ({ answer, width })))) {
+  test(`a press ${answer} that closes one of two orders keeps the walk, its rows and the sold row's Undo, at ${width}`, async ({ page }) => {
+    test.slow() // each soft assert waits out its own timeout on a red run
+    await setViewport(page, { width, height: 900 })
+    const { sold } = await openTwoOrderWalk(page, (body) =>
+      answer === 'refused as already sold' && body.undo !== true && body.targets?.[0]?.index === 21 ? { status: 409, code: 'already_sold', message: ALREADY_SOLD } : null,
+    )
+    if (answer === 'left with no answer') {
+      await page.route(/\/orders\/pull$/, async (route) => {
+        const body = route.request().postDataJSON() as { targets?: PullTarget[] }
+        if (body.targets?.[0]?.index !== 21) return route.fallback()
+        sold.add(SKU)
+        await route.abort('connectionreset')
+      })
+    }
+    await showPicked(page)
+    await sellCard(page, 'Tricksy Tentacles', '5/40')
+    await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
+    await expect(paneRow(page, '5/40').getByRole('button', { name: /^Undo/ }), 'control: the sale of Tricksy Tentacles has landed').toBeEnabled()
+
+    const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
+    await sellCard(page, 'Volcanion', '3/21')
+    if (answer !== 'accepted') await expect(page.locator('.bn-toast', { hasText: answer === 'left with no answer' ? 'did not confirm the sale' : 'Not marked sold' }), 'control: the failure is said').toBeVisible()
+    await (await replanned).finished()
+    await settleMotion(page)
+    await afterPaint(page)
+
+    await expect.soft(walkLines(page).filter({ hasText: 'Volcanion' }), 'the pressed line stays on the walk').toHaveCount(1, { timeout: 2000 })
+    await expect.soft(walkLines(page).filter({ hasText: 'Tricksy Tentacles' }), 'the sold line stays on the walk').toHaveCount(1, { timeout: 2000 })
+    if (answer !== 'accepted') {
+      /* His press filled nothing, so the pane stays where he pressed: no other card's Mark Sold comes under the pointer. */
+      await expect.soft(page.locator(CURRENT_PICK).getByRole('heading', { name: 'Volcanion' }), 'the pane shows the same card').toBeVisible({ timeout: 2000 })
+      await expect.soft(paneRow(page, '3/21'), 'the pressed row stands').toBeVisible({ timeout: 2000 })
+      /* With no answer the sale may not have been written, so the pressed row alone may still offer it. */
+      const offers = page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ })
+      const elsewhere = answer === 'left with no answer' ? page.locator(`${CURRENT_PICK} [data-copy-key]:not([data-copy-key="3/21"])`).getByRole('button', { name: /^Mark Sold/ }) : offers
+      await expect.soft(elsewhere, 'no other Mark Sold comes under the pointer').toHaveCount(0, { timeout: 2000 })
+    }
+
+    await expect(walkLines(page).filter({ hasText: 'Tricksy Tentacles' }), 'the sold card can be pressed').toHaveCount(1)
+    await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
+    await expect(paneRow(page, '5/40').getByRole('button', { name: /^Undo/ }), 'the sold row and its Undo stand').toBeEnabled()
+  })
+}
+
+test('the plan read after a sale that closes an order fails, then Try Again answers: the sold row and its Undo stand', async ({ page }) => {
+  await openTwoOrderWalk(page)
+  let failing = true
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    if (!failing) return route.fallback()
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The plan could not be made.' } }) })
+  })
+  await showPicked(page)
+
+  const failed = page.waitForResponse(/\/orders\/walk-plan$/)
+  await sellCard(page, 'Volcanion', '3/21')
+  await (await failed).finished()
+  await afterPaint(page)
+
+  const soldRowStands = async (when: string) => {
+    await expect(walkLines(page).filter({ hasText: 'Volcanion' }), `${when}: the sold line is on the walk`).toHaveCount(1)
+    await page.locator('.orders-walk-press', { hasText: 'Volcanion' }).click()
+    await expect(paneRow(page, '3/21').getByRole('button', { name: /^Undo/ }), `${when}: the sold row keeps its Undo`).toBeEnabled()
+  }
+  await soldRowStands('after the failed read')
+
+  failing = false
+  const answered = page.waitForResponse(/\/orders\/walk-plan$/)
+  await page.locator('.bn-toast').getByRole('button', { name: 'Try Again' }).click()
+  await (await answered).finished()
+  await afterPaint(page)
+  await soldRowStands('after Try Again')
 })
