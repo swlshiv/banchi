@@ -35,8 +35,8 @@
 
 import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, ServerSaid } from './kit'
+import type { ReactNode, Ref } from 'react'
+import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
 import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, noSavedSignIn, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
@@ -1206,15 +1206,46 @@ function Held({ words, className }: { readonly words: string; readonly className
 }
 
 /** The press that opens a list floating over the worklist. */
-function ShowToggle({ open, onToggle, what }: { readonly open: boolean; readonly onToggle: () => void; readonly what: string }) {
+function ShowToggle({ open, onToggle, what, ref }: { readonly open: boolean; readonly onToggle: () => void; readonly what: string; readonly ref?: Ref<HTMLButtonElement> }) {
   return (
-    <Button variant="quiet" size="sm" icon={open ? 'chevronUp' : 'chevronDown'} onClick={onToggle} aria-expanded={open} words="word-only-control">
+    <Button ref={ref} variant="quiet" size="sm" icon={open ? 'chevronUp' : 'chevronDown'} onClick={onToggle} aria-expanded={open} words="word-only-control">
       {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the moves list's does. */}
       <span className="send-toggle">
         <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${what}`}</span>
         <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${what}`}</span>
       </span>
     </Button>
+  )
+}
+
+/** THE SENDS BEHIND THE DRAWN ONES, in a list that floats over the worklist. Under long receipts or in a short window it
+ *  covers the press that opened it, so Escape and a press outside it close it too, as they close a kit popover. */
+function OlderSends({ open, setOpen, what, children }: { readonly open: boolean; readonly setOpen: (open: boolean) => void; readonly what: string; readonly children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const press = useRef<HTMLButtonElement>(null)
+  useOverlayLayer(box, {
+    active: open,
+    onEscape: () => {
+      press.current?.focus({ preventScroll: true })
+      setOpen(false)
+    },
+    trap: false,
+  })
+  useEffect(() => {
+    if (!open) return
+    const away = (event: PointerEvent) => {
+      if (event.target instanceof Node && box.current?.contains(event.target) === false) setOpen(false)
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open, setOpen])
+  return (
+    <div ref={box} className="send-older">
+      <ShowToggle ref={press} open={open} onToggle={() => setOpen(!open)} what={what} />
+      <div className="send-older-list" hidden={!open}>
+        {children}
+      </div>
+    </div>
   )
 }
 
@@ -2104,6 +2135,8 @@ export function SendCard({
       const failed = describeFailure(err)
       const named = ['take_back_not_yet', 'already_taken_back', 'partly_taken_back'].includes(failed.code)
       setUndoFailure({ title: named ? refusalTitle(failed.code) : 'Banchi could not take these copies back.', failure: failed })
+      /* "2 copies back on the list" of the press before would read as this one's answer. */
+      setTookBack(null)
     } finally {
       setTakingBack(false)
       /* THE ANSWER IS SAID ABOVE THE RECEIPTS, so the older ones close off it. */
@@ -2403,17 +2436,14 @@ export function SendCard({
         </Fragment>
       ))}
       {behind.length === 0 ? null : (
-        <div className="send-older">
-          <ShowToggle open={olderOpen} onToggle={() => setOlderOpen((on) => !on)} what={count(behind.length, 'More Send')} />
-          <div className="send-older-list" hidden={!olderOpen}>
-            {behind.map((send) => (
-              <Fragment key={send.stamp}>
-                {receipt(send)}
-                <PricesRefreshed send={send} />
-              </Fragment>
-            ))}
-          </div>
-        </div>
+        <OlderSends open={olderOpen} setOpen={setOlderOpen} what={count(behind.length, 'More Send')}>
+          {behind.map((send) => (
+            <Fragment key={send.stamp}>
+              {receipt(send)}
+              <PricesRefreshed send={send} />
+            </Fragment>
+          ))}
+        </OlderSends>
       )}
       {blocking === null || open.some((send) => send.stamp === blocking.stamp) || standing?.stamp === blocking.stamp ? null : (
         <>

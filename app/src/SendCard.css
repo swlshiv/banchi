@@ -125,12 +125,18 @@
   color: inherit;
 }
 
-/* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. */
+/* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. ITS EDGE IS DRAWN: a name cut
+   by it reads as more to scroll to. */
 .send-names-all {
   max-height: min(24vh, 12rem);
+  margin-top: var(--bn-1);
+  padding: var(--bn-1) var(--bn-2);
   overflow-y: auto;
   overscroll-behavior: contain;
+  border: 1px solid var(--bn-line-strong);
+  border-radius: var(--bn-r);
 }
+.send-names-all > .send-names { margin: 0; }
 
 /* ON A PHONE ONLY THE PRESS STAYS ON THE FIRST LINE (UX-007). The two quiet doors take the
    whole width beneath it, so the send is never pushed off the line by its siblings. */
