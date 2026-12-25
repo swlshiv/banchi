@@ -164,7 +164,10 @@ export const NO_REASON: UnreadGroup = { title: 'No reason kept', fix: 'A free re
 /* A code this file has no words for: one group, never the raw code on screen. */
 export const OTHER_REASON: UnreadGroup = { title: 'Another reason', fix: null }
 
-export const NO_REASON_OFF = 'Turn on the reader to fill it in.'
+/* Where the free reader's switch is, for every sentence that asks for it to be turned on. */
+export const TURN_ON_READER = 'Turn on the free reader (Background Match, under Rig on Capture)'
+
+export const NO_REASON_OFF = `${TURN_ON_READER} to fill it in.`
 
 export function unreadGroup(code: string | null): UnreadGroup {
   if (code === null || code === '') return NO_REASON

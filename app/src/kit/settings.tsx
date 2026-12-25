@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { Icon, type IconName } from './Icon'
@@ -52,17 +52,35 @@ export function useSheetWrite(onChanged?: () => void): {
 
 /** The refusal panel: the server's sentence, then the greppable code beneath it. A write that got no answer (`failureParts`) draws its
  *  title and then its body. `children` follow the body: a press that answers the failure. */
-export function SettingsTrouble({ failure, compact, children, action }: { failure: Failure | null; compact?: boolean; children?: ReactNode; action?: ReactNode }) {
+export function SettingsTrouble({
+  failure,
+  compact,
+  reveal,
+  children,
+  action,
+}: {
+  failure: Failure | null
+  compact?: boolean
+  /** Scroll the refusal into view when it arrives: it stands below a press that may sit at the foot of the sheet. */
+  reveal?: boolean
+  children?: ReactNode
+  action?: ReactNode
+}) {
+  const at = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (failure !== null) at.current?.scrollIntoView({ block: 'nearest' })
+  }, [failure])
   if (failure === null) return null
+  const shown = (notice: ReactNode) => (reveal ? <div ref={at} className="bn-set-reveal">{notice}</div> : notice)
   /* A REFUSAL WITH ITS OWN SCREEN WORDS (`screenLine`) draws them; the server's sentence sits behind "What the server said". */
   const line = screenLine(failure)
   if (line !== failure.message) {
-    return <Notice tone={failureTone(failure)} title={line} code={failure.code} detail={failure.message} compact={compact} action={action} />
+    return shown(<Notice tone={failureTone(failure)} title={line} code={failure.code} detail={failure.message} compact={compact} action={action} />)
   }
   const said = failureParts(failure)
   /* `Notice` draws its body block for any truthy `children`, and an array is always truthy: an empty body would still take a box. */
   const hasBody = said.body !== null || (children !== undefined && children !== null && children !== false)
-  return (
+  return shown(
     <Notice tone={failureTone(failure)} title={said.title} code={failure.code} detail={failure.detail} compact={compact} action={action}>
       {hasBody ? (
         <>
@@ -70,7 +88,7 @@ export function SettingsTrouble({ failure, compact, children, action }: { failur
           {children}
         </>
       ) : null}
-    </Notice>
+    </Notice>,
   )
 }
 

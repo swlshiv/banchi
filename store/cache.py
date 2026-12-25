@@ -60,13 +60,14 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Iterable, List, Mapping, Optional
 
+from identify.matchconst import ENGINE_MATCHER
 from store.rows import Rows, TableSpec
 
 WEAK_CONFIDENCE = "low"
 
-# The one home of the engine names. An entry with no `engine` is `haiku`.
+# The engine names. An entry with no `engine` is `haiku`. `ENGINE_MATCHER` is defined where the
+# background reader's watcher can read it, which cannot import this package.
 ENGINE_HAIKU = "haiku"
-ENGINE_MATCHER = "marqo-b"
 
 
 def now() -> str:

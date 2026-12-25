@@ -358,7 +358,8 @@ BUDGET = {
     '/pipeline/price-now': {"status": 200, 'sql': 23, 'json_loads': 4, 'store_read': 2},
     '/pipeline/trends-saved': {"status": 200},
     '/pipeline/movers': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
-    '/pipeline/price-facts': {"status": 200, 'sql': 12, 'json_loads': 13, 'store_read': 1},
+    # sql 13: a SKU with no saved strip reads the price archive once for one (`_archive_strip`).
+    '/pipeline/price-facts': {"status": 200, 'sql': 13, 'json_loads': 13, 'store_read': 1},
     '/pipeline/prices/refresh': {"status": 200},
     '/pipeline/holdings-value': {"status": 200, 'sql': 25, 'json_loads': 150, 'store_read': 1},
     '/pipeline/submissions': {"status": 200, 'sql': 11, 'store_read': 1},
@@ -405,7 +406,7 @@ BUDGET = {
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
     # 12 statements and one store open, shared by the selection and the claims. The card records are read for the record position.
     'POST /pipeline/waiting': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
-    'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
+    'POST /inventory/copies': {"status": 200, 'sql': 46, 'json_loads': 28, 'places': 1, 'store_read': 1},
     # 12 statements and one store open. `_places` reads the cards of the photographs the request listed, and `scope_block` reads records only for captures with no position.
     'POST /pipeline/preflight': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
     # 15 statements and one store open. `_places` looks up the cards of the photographs by content name and by legacy position, one `IN` lookup per chunk.
@@ -439,7 +440,7 @@ KNOWN_OVER = {
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.
     ('/pipeline/value', 'sql'): (218, 371),
-    ('POST /inventory/copies', 'sql'): (45, 69),
+    ('POST /inventory/copies', 'sql'): (46, 70),
 }
 
 # EXPLAIN QUERY PLAN `SCAN` allowed today, as `table` (no WHERE) or `table.column` (the WHERE
@@ -888,8 +889,9 @@ def _row(counts: dict) -> str:
     return "{" + ", ".join(f"{k!r}: {v}" for k, v in counts.items() if v) + "}"
 
 
-# `detail=paid` over three keys, measured on the build: equal at S and 2S.
-DETAIL_PAID_SQL = 7
+# `detail=paid` over three keys, measured on the build: equal at S and 2S. One of them is the
+# set-aside look, one select per chunk of keys.
+DETAIL_PAID_SQL = 8
 
 
 def _detail_read(checks: Checks, size: int) -> tuple:

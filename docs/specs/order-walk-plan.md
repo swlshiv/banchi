@@ -284,24 +284,39 @@ below hold for the walk in that screen.
 `app/src/OrdersWalkPane.tsx:useOrderWalk` fetches `POST /orders/walk-plan` again when the key set
 changes. A press that leaves the key set unchanged fetches it only after a failed read: Try Again,
 or a buyer already walked pressed again. On a return (window focus, or the tab becoming visible) it fetches
-once more, after a 300 ms debounce and silently. That read keeps any figure a write answered since
-the read was issued (`keepNewerOwed`). A write's answer sets its own order's `owed` (`applyOwed`),
-and nothing else on the plan moves. A plan is drawn and sold from only for the key set it was read
-for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
+once more, after a 300 ms debounce and silently. A write's answer sets its own order's `owed`
+(`applyOwed`) and the refreshed places, and nothing else on the plan moves. A plan is drawn and sold
+from only for the key set it was read for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
 plan: the card panel says so and offers Try Again. A failed read for the same key set keeps its plan.
 The screen's re-reads after a write (`useRereadOnWrite` in
 `app/src/Orders.tsx`, whatever the write's outcome) re-read the orders and the store, not the plan. An
 answer for any other key set is dropped, whenever it lands. There is no `Re-plan` control. A new order that arrives is not in the walked set, so it does not touch the
-walk. A copy that goes while the walk is open marks its own row and moves nothing around it (D313).
-The stop stays in the list even when every row in it has gone, because removing it would move the
-rest. A toast is the ceiling of the interruption. `CopyAlreadyPulled` has the same shape: the row
+walk.
+
+**A read for the same key set does not choose again** (`holdWalk`). The walk keeps its stops, its
+copies and their order. It takes each card's place from the answer, matched by card id (D172), and
+the `owed` and listing figures. Once nothing owes a card the answer names no copy of it, and the
+places come from `POST /inventory/copies`, with their neighbors from each of those boxes
+(`readOnHand`). A sold copy lowers what its take still asks for. A copy taken
+elsewhere counts as picked only as far as the orders owe that much less. A sale taken back on another
+screen raises it, and that copy is offered again. A card the walk never listed joins its take as a
+spare. A copy moved to another box or section no longer covers its stop, and becomes a spare at its
+new place. A renamed box or section renames its stop. The walk takes the answer as a new plan only
+when the held copies cannot cover what is owed, the answer's `shortfall` for a held card grew, or a
+card is owed that it does not hold. A read that a write overtook changes nothing here, and is asked
+once more when the write line is empty.
+
+While the walk holds its stops, a copy that leaves the store marks its own row and moves nothing
+around it (D313). The stop stays in the list even when every copy in it has left the store, because
+removing it would move the rest. A toast is the ceiling of the interruption. `CopyAlreadyPulled` has the same shape: the row
 that lost marks itself.
 
 **The freeze is about RANKING, never about where a card sits.**
 
 - **Held while the walked set stays the same:** which places the walk visits and which cards it
-  asks for. Also the order of the stops, the rows and the copies. A pull re-solves nothing. This is
-  D181 and D313 applied to the walk.
+  asks for. Also the order of the stops, the rows and the copies. Neither a pull nor a return
+  re-solves anything, while the held copies cover what is owed. This is D181 and D313 applied to the
+  walk.
 - **Refreshed on every pull, for the rows still ahead in the box that changed:** the card's
   neighbors, its own number and its position bar. These are not the plan. They describe a card that
   is still the same card at the same place in the list, said correctly, not stale.
@@ -315,8 +330,26 @@ one query.
 `POST /orders/pull` takes `refresh` and answers `refreshed`, in both directions. `refresh` is a list
 of `{box, index}` that the caller still draws and is not pulling. It carries no `capture_id`, because
 nothing is aimed at. `refreshed` is one post-write `Place` per position whose box the press touched.
-`refresh` has no length limit, so it never refuses a sale or its undo. A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` keeps a
-`facts` map and folds `refreshed` into it. A row that has gone blanks its own neighbor line.
+`refresh` has no length limit, so it never refuses a sale or its undo. A position in any other box is skipped. `places` stays the pre-write receipt. `useOrderWalk` puts
+`refreshed` onto the held plan's own copies, so each copy has one place, and the list, the section
+title, the pane and the buttons all read it. An undo also asks about the card that is coming back. A
+row that has gone keeps its neighbor line. Where a box read for neighbors fails, a card still in its
+box and section keeps the ones the walk holds (`withHeldNeighbors`).
+
+**A copy that is no longer there prints no card number**, because that number is now the next card's.
+Its row reads `Card —` and names no number on its button. Its ruler ends where a copy still in that
+section says the section ends. With no such copy, the section is as long as the copies that left it
+make it, one card shorter for each (`closedUp`). The list prints the numbers of the copies still
+there. A picked line, and a line with no copy still there, prints `—`. The list's slot keeps the room
+of what it first drew. The section title counts from a copy still there, and says no count where the
+section has none. A copy that left on another screen keeps its row, reads Gone, and offers no press:
+the answer does not say whether it was sold, retired or removed. A line that wants nothing reads Not
+needed in the list and Not Needed on the pane's chip, and is never folded as picked. It prints `—` for
+its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
+offer no Mark Sold, by press or by key. Their digit key sells nothing and says why: "Nobody here still
+owes a copy" where no order owes the card, and that the walk asks for no copy of it here where one
+still does. A card no line wants is muted in the strip and carries no count. Start Walk stands on the
+first stop. A tick and a re-read keep the place.
 
 Nothing here may move anything on screen (D313). A refreshed fact changes the text inside a row that
 is already there, at a height already reserved. A row that grows or shrinks on another row's press is
@@ -330,7 +363,32 @@ write refuses a full line.
 
 - The row's figure is **Pick N of M** (D279, D212). `M` is capped at what is on hand
   (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
-  beside `7 short`. `M` must never count a copy that the store does not have.
+  beside `7 Short`. `M` must never count a copy that the store does not have.
+- **A card's shortage is said on one row**: the card's last line that wants a copy (`shortSharesOf`).
+  The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
+  (`useWalkShorts`). It leaves out what only shipped orders want, so shipped orders are never short
+  (D63). A sale in the walk leaves it as it is. The orders read can only lower it: after a stand-down
+  or a hand fill. The pane's chip reads the same figure. "Not in boxes" in the buyer's panel, its Manage
+  sheet, the strip and the missing cards takes the larger of this figure and the orders read's own, and
+  "to pick" loses those copies (`withShorts`). So a copy that came back since the orders were read is
+  offered on its row, while those four still call it missing. A buyer with one reads no "Ready" (section 14).
+- **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
+  it, less what was waived. A sold copy counts for one line and no more (`askedNow`): the line it was
+  pressed at, whichever stop's copy it was. A sale past what that line has room for counts for the
+  card's next line that is still short, in the walk's order. **A line's share moves at once**: where a
+  sale or a copy gone leaves a line's stop without the copies it still asks for, a line of the card that
+  holds them takes them on, so that line can read Not needed. The walk works this from the plan as first
+  drawn each time, so an undo gives back what the sale moved. The list row's `N`, the pane, the strip's badge, the
+  next place and the walk head read it, and a card's badge is the sum of its lines. A card that asks
+  for nothing more shows a check in the strip, with no number. A
+  return does not read the orders, so for a card with a copy sold or gone, `M` follows the held plan
+  (`walkOwedOf`) and the walk head counts no more than the walk asks.
+- A row whose pick holds copies for shipped orders also says "N on shipped orders", last in the row. The open
+  orders take the copies first, in walk order, so a card's last rows carry the share. It is worked out when a plan
+  is read, and again when an order in that plan ships while the walk is up: a row then takes the line at once and
+  grows by it. A picked row keeps its words. Every row of a card that a shipped order wants holds the line, unseen
+  where the share is none, until the person changes who is walked (D313). A card in two conditions says the
+  condition on its rows.
 - **Undo is per copy and has no clock** (`docs/specs/undo.md` §2-3, D164). A copy's `Undo` stays until
   a newer pull takes the "newest" rank from it, or the walk resets. `UNDO_WINDOW_MS` is only the
   toast's own lifetime.
@@ -338,7 +396,8 @@ write refuses a full line.
   sold. The sold copy's row turns into `Undo` in place (D57). Nothing else moves (D313). The operator
   steps on `J` and `K`.
 - **Hide picked folds on a press, never on a sale** (D304, D263, D313). A sale that lands while it is
-  on leaves the row in place. It folds at the next press or load.
+  on leaves the row in place. It folds at the next press or load. The count on the toggle is the rows
+  it hides, or, while it is off, the rows a press would hide.
 - **A stop can hold more candidates than a take wants.** Then the row says `(either)`, because every
   copy is fungible. It never picks one for the operator (D97).
 - **The plan's `owed` and each write's answer decide which order a press records against.** The walk
@@ -399,8 +458,9 @@ opening any sheet (section 18, "The missing cards").
   that cost does not fit this formulation.
 - **Fewer sections is not always less work.** A section with 70 cards costs the same as one with 33. That
   is the price of the flat-cost ruling. A second cost function would address it first.
-- **The plan does not refresh mid-set.** Ranking is held while the walked set stays the same. The remedy
-  for a drifted plan is to change the walked set, which re-solves it. Every pull is already banked.
+- **The plan does not refresh mid-set.** Ranking is held while the walked set stays the same, and the
+  held copies cover what is owed. The remedy for a drifted plan is to change the walked set, which
+  re-solves it. Every pull is already banked.
 - **A second operator is worse off than today.** D212 named this. Two hands that pull at once learn of a
   conflict only at `CopyAlreadyPulled`. This design does not address two hands.
 - **The minimization is invisible when it does nothing.** At full walkable scale it selects every candidate
@@ -419,7 +479,8 @@ opening any sheet (section 18, "The missing cards").
   the same one.
 - **A copy going mid-walk turns out to be common.** The absence of a `Re-plan` control rests on the owner's
   estimate that it does not happen. A count of `gone, skip` rows over real walks would settle it. If it is
-  not near zero, the control comes back as a press. An automatic recompute stays refused.
+  not near zero, the control comes back as a press. An automatic recompute stays refused while the held
+  copies cover what is owed.
 - **Sections stop fragmenting.** The objective assumes sections are finer than boxes. A store that stops
   sectioning makes the cost function equal to counting boxes.
 
@@ -500,33 +561,46 @@ order today, because `orderBuyers.ts` keys a nameless order on itself. The full 
 
 ## 14. The screen's own arithmetic, one formula, one unit
 
-**Every count `#/orders` draws over one open order's lines reconciles in one unit: copies.** Sum this formula line
-by line, over any set of open orders:
+**Every count `#/orders` draws over a set of open orders reconciles in one unit: copies.** Work this formula SKU
+by SKU, over the lines of the set, then add the SKUs up:
 
 ```
-owed = pick + short + elsewhere
+owed = pick + not_in_boxes
+not_in_boxes = max(sum of line.outstanding, owed - on_hand), never above owed
 ```
 
-- `owed` is `line.owed`. What the order still wants.
-- `pick` is `line.owed - line.outstanding`, summed only where positive. What the resolver can offer now.
-  `cardsToPull` sums this the same way over whichever set is walked.
-- `short` is `line.outstanding` where the line's reason is `no_copies_on_hand` or `short`. Both reasons name one
-  fact: nothing is left on hand for this SKU. The split exists only so `statusOf` can rank a buyer who got some
-  above one who got none. A screen states both as one bucket, "short".
-- `elsewhere` is `line.outstanding` where the reason is `sku_unseen`, `sku_unknown` or `not_a_single`. This store
-  has never carried the SKU, or the line is sealed product. A compact chip states only their sum.
+- `owed` is the sum of `line.owed`. What the orders still want. A stood-down line adds nothing.
+- `not_in_boxes` is one figure for the SKU. Every order that wants a card is offered every copy of it (D212), so two
+  orders over one copy both answer `outstanding: 0`. The shortage is theirs together, and no line's.
+- `pick` is the rest: `owed - not_in_boxes`.
+
+The headline, a buyer's figures, and the walk's head, chip, strip and missing list all work it in one place
+(`app/src/orderBuyers.ts` `copiesBySku`), each over its own set. A line's reason still says why that line came up
+short: `no_copies_on_hand` or `short` (nothing left on hand), or `sku_unseen`, `sku_unknown` or `not_a_single`
+(never carried, or sealed product). `statusOf` ranks a buyer by the reasons.
+
+A shipped order's share of the same SKU is `min(its owed, on_hand - the open orders' owed)`, never below zero (D63).
+It is said as "on shipped orders", in the head and on the walk row, and never added to `pick`. The open orders take
+the copies first.
 
 The header and the walk's count answer two different questions. One counts the whole store. The other counts only
 the walked subset. Neither said which question it answered, so together they read as one contradicted claim. The
 header states its own breakdown once (`verdictOf`). It is a stat row like Inventory's box panel: copies owed,
-buyers, to pick, and not in boxes (`short + elsewhere`), all over the open orders (D063): a shipped order that still owes copies stays walkable and is counted in none of them. Each label names its unit, so a copy count never reads as
+buyers, to pick, and not in boxes, all over the open orders (D063): a shipped order that still owes copies stays walkable and is counted in none of them. Each label names its unit, so a copy count never reads as
 buyers. A reader can see the identity holds without the walk's number matching. A buyer row draws its owed copies as
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
 boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
 
 A buyer chip must not disagree with that buyer's own figures. `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two
-or more reasons together read "N review".
+or more reasons together read "N review". A shortage the buyer's own orders share is no line's `outstanding`. It
+counts as "short": the chip adds it, and a buyer whose lines can each be filled alone, but not all together, is not
+ready. A shortage two buyers share leaves each buyer's own figures and chip as they are. The "Partly picked" filter
+lists both, because Home counts their orders. A row listed for that shared copy alone says "shares a short card".
+
+A shortage the walk plan knows and the orders read does not counts as "short" too, and the chip adds it
+(`statusWithUnboxed`). A buyer with one reads "Partly picked" where the read said Ready. Where it leaves a card with no
+copy on hand and none recorded, the buyer reads "N short", as a fresh read says it.
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).
 
@@ -645,8 +719,8 @@ Inventory never has to: what does this buyer get.
   `.orders-walk-tools` reads "Fold N sections", or "Open N sections" while any section is folded. It sets every section at
   once. A press on a section header toggles that one. Folded, every header shows at once.
 - **The walk re-reads once on return.** When the window regains focus or the tab becomes visible, `useOrderWalk` asks
-  `walkPlan` again. Both events make one debounced read. It is silent, keeps the held plan when the answer is the same,
-  and never polls.
+  `walkPlan` again. Both events make one debounced read. It is silent, keeps the held stops and copies and takes their
+  places from the answer (section 8), and never polls.
 - **The pane** is `CardPane`. `CardLocations` is its `detail`, so the photograph sits beside the copies. Mark sold stays the
   small per-copy icon press, with the tick on a picked card. No large primary press is added.
 - **The spares fold again.** The pane draws the copies at the stop. A quiet "N more elsewhere" press under them opens the
@@ -654,14 +728,16 @@ Inventory never has to: what does this buyer get.
 - **The digit keys follow the pane.** `useWalkKeys` and the key caps read one list, `keyedCopiesOf`: the copies at the stop,
   then the opened spares. They do nothing while a read is out (`OrderWalk.held`).
 - **The strip** is `WalkStrip` in `OrdersWalkPane.tsx`. It draws one photograph per card (one SKU) in walk
-  order, with the count to pick from every section. It rings the card the walk stands on, ticks a card once every section of
-  it reads picked, and ends with "N not in boxes". A sale counts for the pick it was pressed at, and one past that pick's
-  count fills the next section still short (`pickedByOf`). A press shows the card's first section that still has a copy to pick. A one-card
+  order, with the count still to pick from every section. It rings the card the walk stands on, ticks a card once it asks
+  for no more copies, and ends with "N not in boxes". A sale counts for the pick it was pressed at, and one past that pick's
+  count fills the next section still short (`askedNow`). A press shows the card's first section that still has a copy to pick. A one-card
   order with nothing missing draws no strip. In a walk of several orders the strip and the count's space are drawn from the start, because a
   sale to one order can leave another's line short. A card the inventory read has not answered draws the no-photo state.
-- **The missing cards** are `OrdersMissing.tsx`: one row per order line with `outstanding > 0`, so the rows add up to "N
-  not in boxes". Both count open orders only (D063). A row has the line's stock picture, name, set, number, condition, the count and a short reason, and the
-  buyer where the walk holds more than one. The walk's sections pick the place, never the copies left to pick. With no
+- **The missing cards** are `OrdersMissing.tsx`: one row per SKU that is not in boxes (section 14), so the rows add up
+  to "N not in boxes". Both count open orders only (D063). After a return, the walk plan can know of a missing copy that
+  the orders read does not. The rows, the strip and the buyer's panel all count it (`withShorts`), and such a row
+  says its reason from the copies still on hand. A row has the line's stock picture, name, set, number, condition, the count and a short reason, and who
+  wants it where the walk holds more than one buyer. The walk's sections pick the place, never the copies left to pick. With no
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
   last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. The walk
   column then keeps its height and scrolls in place, so the buyer list under it holds still (`HoldWalkHeight`, D313).

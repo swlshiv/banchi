@@ -38,6 +38,25 @@
 /* The lone card's notice sits under the list and is its own size, not the list's. */
 .inventory-copies > .inventory-lone { flex: none; }
 
+/* What the orders say about a copy arrives after the row, so every row keeps its line, one small control high.
+   Scoped to Inventory: the Orders walk and the Fulfiller draw the same list and read no claim. */
+.inventory-copies .card-locations-owner .card-locations-state,
+.inventory-copies .card-locations-owner .card-locations-state:empty { display: flex; min-height: var(--bn-control-h-sm); flex-wrap: nowrap; min-width: 0; }
+/* The buyer's name shows at every width, in the UI face, and ends in an ellipsis. */
+.inventory-copies .card-locations-owner .card-locations-claim-id.is-buyer { display: inline; font-family: var(--bn-font-ui); font-weight: 600; line-height: var(--bn-lh-snug); opacity: 1; }
+/* The orders sentence is the kit's compact Notice, one line, no taller than the line kept for it. */
+.inventory-copies .card-locations-state > .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--bn-2); flex: 1 1 auto; min-width: 0; padding: 0 0 0 var(--bn-2); }
+.inventory-copies .card-locations-state > .bn-notice-compact .bn-notice-text { grid-column: 2; grid-row: 1; min-height: 0; padding-block: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inventory-copies .card-locations-state > .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+
+/* A refused Move takes the place of the intro line and the Box press. They keep their room, unseen, so the
+   dialog keeps its size. */
+.inventory-refused { display: grid; }
+.inventory-refused > * { grid-area: 1 / 1; min-width: 0; }
+.inventory-refused > .inventory-refused-held { display: flex; flex-direction: column; gap: var(--bn-3); }
+.inventory-refused[data-refused] > .inventory-refused-held { visibility: hidden; }
+.inventory-refused > .bn-notice { align-self: stretch; align-content: center; row-gap: 0; padding-block: var(--bn-1-5); }
+
 .inventory-receipt-said { font-weight: 600; flex: 1 1 auto; }
 
 @media (max-width: 639px) {
