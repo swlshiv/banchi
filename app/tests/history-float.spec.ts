@@ -1075,6 +1075,15 @@ const marketFact = (page: Page) => card(page).locator('.hfloat-facts div', { has
 /* The line under the Market figure. */
 const marketDayOf = (page: Page) => marketFact(page).locator('.hfloat-day')
 
+/* The figure beside the asking line, and the date written at the chart's right edge. */
+const askingFigure = (page: Page) => card(page).locator('text.producthistory-tick-end:not(.producthistory-tick-suggest)')
+const rightDateOf = (page: Page) => card(page).locator('text.producthistory-tick:not(.producthistory-tick-price):not(.producthistory-tick-end)').last()
+/* The asking line's last height: its last V, or its M where it has one posting. */
+async function lastAskingHeight(chart: Locator): Promise<number> {
+  const d = (await chart.locator('[data-float="asking"]').getAttribute('d')) ?? ''
+  return Number([...d.matchAll(/(?:V|^M\S+ )([\d.]+)/g)].pop()?.[1])
+}
+
 /* The sheet's sales read: no copy sold. */
 const answerRealized = (page: Page) =>
   page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ sku: '0', configured: false }) }))
@@ -1235,16 +1244,26 @@ for (const own of ['semiannual', 'annual'] as const) {
   })
 }
 
-/* An ended history is named to the last day its last bucket covers, which the chart's right edge names too. */
-for (const [what, days, never, says] of [
-  ['that begins ten days ago', ['2026-08-26', '2026-08-29', '2026-09-01'], /90/, /\w/],
-  ['that ended two months ago', ['2026-06-10', '2026-06-20', '2026-06-30'], /\blast\b/i, 'Jun 10 to Jul 2, 2026'],
+/* An ended history is named to the last day its last bucket covers, which the chart's right edge names too. The
+ * gallery card holds a sale of Aug 27, so the ended histories run past it and are read two months later. */
+const LATER = new Date('2026-11-01T18:00:00Z')
+for (const [what, days, never, says, on, repriced] of [
+  ['that begins ten days ago', ['2026-08-26', '2026-08-29', '2026-09-01'], /90/, /\w/, ON, null],
+  ['that ended two months ago', ['2026-08-10', '2026-08-20', '2026-08-30'], /\blast\b/i, 'Aug 10 to Sep 1, 2026', LATER, null],
+  ['that ended and was priced again since', ['2026-08-10', '2026-08-20', '2026-08-30'], /\blast\b/i, 'Aug 10 to Oct 7, 2026', LATER, { day: '2026-10-07', price: '19.00', right: 'Oct 7, 2026' }],
 ] as const) {
   test(`the heading names the drawn span of a history ${what}`, async ({ page }) => {
-    await openOver(page, quarterOf(days), '2026-09-04T12:00:00Z')
+    const asking = repriced === null ? {} : { asking_postings: [askingAt(days[0], '14.00'), askingAt(repriced.day, repriced.price)] }
+    await openOver(page, { ...quarterOf(days), ...asking }, '2026-09-04T12:00:00Z', null, null, { on })
     await expect(card(page).locator('.producthistory-spread'), 'every point is drawn').toHaveCount(days.length)
     await expect(card(page).locator('.hfloat-h'), "the heading does not end on the day the chart's right edge names").toContainText(says)
     await expect(card(page).locator('.hfloat-h'), 'the heading names a span that is not the one drawn').not.toContainText(never)
+    if (repriced === null) return
+    await expect(askingFigure(page), 'the end figure is not the price posted after the last bucket').toHaveText(`$${repriced.price}`)
+    await expect(rightDateOf(page), "the chart's right edge does not name the posting's day").toHaveText(repriced.right)
+    const chart = card(page).locator('.producthistory-chart')
+    const y = await priceScale(chart)
+    expect(Math.abs((await lastAskingHeight(chart)) - y(Number(repriced.price))), 'the asking line does not reach the new price').toBeLessThanOrEqual(1)
   })
 }
 
@@ -1574,10 +1593,15 @@ const emptyWindow: ProductHistoryPayload = {
   asking_postings: [askingAt('2026-06-10', '2.00'), askingAt('2026-06-20', '5.95'), askingAt('2026-08-03', '5.07')],
 }
 
-async function openPriced(page: Page, history: ProductHistoryPayload, suggestion: string, size: (typeof SIZES)[number]): Promise<Locator> {
-  await page.clock.setFixedTime(ON)
+/** `soldAt` sells one copy of the card at $6.00 then. */
+async function openPriced(page: Page, history: ProductHistoryPayload, suggestion: string, size: (typeof SIZES)[number], { on = ON, soldAt }: { on?: Date; soldAt?: string } = {}): Promise<Locator> {
+  await page.clock.setFixedTime(on)
   await setViewport(page, size)
   await seedPopulatedPricing(page, 0, undefined, [], {}, { '8608859': suggestion })
+  if (soldAt !== undefined) {
+    const sale = order({ placed_at: soldAt, lines: [{ ...line().line, sku: '8608859', unit_price: '6.00' }] })
+    await page.route(/\/orders$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payloadOf([sale], [])) }))
+  }
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
   await page.route(/\/pipeline\/price-facts/, (route) => route.fulfill({ contentType: 'application/json', body: factsBody(null, null, null) }))
   await page.goto(PRICING)
@@ -1613,11 +1637,8 @@ for (const size of [SIZES[0], SIZES[2]]) {
       /* Only the figures part: the line and the dot keep their prices' heights. */
       const y = await priceScale(chart)
       const dot = Number(await chart.locator('[data-float="suggestion"]').getAttribute('cy'))
-      const d = (await chart.locator('[data-float="asking"]').getAttribute('d')) ?? ''
-      /* The line's last height: its last V, or its M where it has one posting. */
-      const last = [...d.matchAll(/(?:V|^M\S+ )([\d.]+)/g)].pop()
       expect(Math.abs(dot - y(Number(c.suggestion))), 'the dot left its price').toBeLessThanOrEqual(1)
-      expect(Math.abs(Number(last?.[1]) - y(Number(c.price))), 'the asking line left its price').toBeLessThanOrEqual(1)
+      expect(Math.abs((await lastAskingHeight(chart)) - y(Number(c.price))), 'the asking line left its price').toBeLessThanOrEqual(1)
     })
   }
 }
@@ -1626,4 +1647,24 @@ test('two end figures that print the same are one', async ({ page }) => {
   const chart = await openPriced(page, weeklyOf('1.00', '9.00', '4.66'), '4.66', SIZES[0])
   await expect(chart.locator('[data-float="asking"]'), 'the asking line is drawn').toHaveCount(1)
   await expect(chart.locator('text.producthistory-tick-end')).toHaveText(['$4.66'])
+})
+
+/* 9 pm in Chicago on Sep 5 is already Sep 6 in UTC, where the window of an empty chart ends with Sep 5. */
+const THIS_EVENING = new Date('2026-09-06T02:00:00Z')
+
+test('a window with no price draws a price posted this evening', async ({ page }) => {
+  const evening = { ...askingAt('2026-09-05', '19.00'), at: Date.parse('2026-09-06T01:00:00Z') / 1000 }
+  const history = { ...emptyWindow, asking_postings: [askingAt('2026-08-03', '14.00'), evening] }
+  await openPriced(page, history, '4.66', SIZES[0], { on: THIS_EVENING })
+  await expect(askingFigure(page), "the end figure is not this evening's price").toHaveText('$19.00')
+})
+
+test('a window with no price keeps the whole mark of a sale from this evening', async ({ page }) => {
+  const chart = await openPriced(page, emptyWindow, '4.66', SIZES[0], { on: THIS_EVENING, soldAt: '2026-09-06T01:30:00+00:00' })
+  const mark = chart.locator('path.producthistory-fill-mark')
+  await expect(mark, 'the sale is drawn').toHaveCount(1)
+  /* A price guide runs the plot's whole width. One px for the mark's outline. */
+  const plot = await boxOf(chart.locator('line.producthistory-guide').first())
+  const sale = await boxOf(mark)
+  expect(sale.x + sale.width, 'the sale mark passes the right side of the plot').toBeLessThanOrEqual(plot.x + plot.width + 1)
 })
