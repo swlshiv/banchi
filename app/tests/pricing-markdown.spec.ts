@@ -1999,7 +1999,7 @@ for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
   })
 }
 
-/* The live read makes up this sentence itself, so neither the page's notice nor the sheet's calls it the
+/* The live read makes up this sentence itself, so neither the read's line nor the sheet calls it the
    server's words. */
 test('a read turned away by another refresh is said plainly, on the page and in the sheet', async ({ page }) => {
   let pressed = false
@@ -2016,13 +2016,14 @@ test('a read turned away by another refresh is said plainly, on the page and in 
   await page.getByRole('button', { name: 'Read Again' }).click()
 
   const says = 'another refresh is running. Try again when it ends.'
-  const notice = page.locator('.bn-notice', { hasText: says })
-  await expect(notice).toBeVisible()
-  await expect(notice.getByText('What the server said'), 'on the page').toHaveCount(0)
+  const line = page.locator('.pricing-line-trouble')
+  await expect(line).toContainText(says)
+  await expect(line.getByText('What the server said'), 'on the page').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Read Again' }), 'the line\u2019s own press tries again').toBeEnabled()
 
-  await notice.getByRole('button', { name: 'Try again' }).click()
+  await page.getByRole('button', { name: /^(Read settings|Change)$/ }).click()
   const sheet = page.getByRole('dialog', { name: 'What to mark down' })
-  await expect(sheet.locator('.bn-notice', { hasText: says })).toBeVisible()
+  await expect(sheet.locator('.pricing-sheet-trouble')).toContainText(says)
   await expect(sheet.getByText('What the server said'), 'in the sheet').toHaveCount(0)
 })
 
@@ -2504,14 +2505,19 @@ test('a send TCGplayer takes in part never counts the rows it did not take', asy
 
 const NEW_STAMP = '20260906-000002'
 
-/** `Read What Is Live` as the server runs it: the fetch starts and answers at once, the status names the file, then the read is made. */
-async function stubRead(page: Page, status: Record<string, unknown>, list?: Record<string, unknown>): Promise<string[]> {
+const NO_RUN_YET = { state: 'idle', step: null, done: 0, total: 0, note: null }
+
+/** `Read What Is Live` as the server runs it: the fetch starts and answers at once, the status names the file, then the read
+ *  is made. The status answers `before` until the press, then `status`: the client tells this press's run by its stamps. */
+async function stubRead(page: Page, status: Record<string, unknown>, list?: Record<string, unknown>, before: Record<string, unknown> = NO_RUN_YET): Promise<string[]> {
   const asked: string[] = []
-  await page.route(/\/pipeline\/live-export$/, async (route) =>
-    route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ state: 'running', step: 'listings', done: 0, total: 1, note: null }) }),
-  )
+  let pressed = false
+  await page.route(/\/pipeline\/live-export$/, async (route) => {
+    pressed = true
+    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ state: 'running', step: 'listings', done: 0, total: 1, note: null }) })
+  })
   await page.route(/\/pipeline\/prices\/refresh$/, async (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(status) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pressed ? status : before) }),
   )
   await page.route(/\/pipeline\/markdowns$/, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
@@ -2525,7 +2531,7 @@ async function stubRead(page: Page, status: Record<string, unknown>, list?: Reco
   return asked
 }
 
-const READ_DONE = { state: 'done', step: null, done: 1, total: 1, note: { steps: { listings: { ok: true, fetched: 'live-20260906-000002.csv' } } } }
+const READ_DONE = { state: 'done', step: null, done: 1, total: 1, note: { steps: { listings: { at: 2, ok: true, fetched: 'live-20260906-000002.csv' } } } }
 
 test('after its prices go live a read is closed, and the next price starts a new read', async ({ page }) => {
   let published = false
@@ -2591,24 +2597,27 @@ test('a read that fails says so and why', async ({ page }) => {
 
 /* THE NOTE KEEPS THE STEPS OF THE RUN BEFORE, so a `listings` that worked may be an older run's (`pricerefresh.note_skip`). */
 const SKIP_SAYS = 'A price refresh is already running, so this one was skipped.'
-const OLDER_STEPS = { listings: { ok: true, fetched: 'live-20260905-000001.csv' } }
+const OLDER_STEPS = { listings: { at: 1, ok: true, fetched: 'live-20260905-000001.csv' } }
 const refreshEnded = (state: string, note: Record<string, unknown>) => ({ state, step: null, done: 1, total: 1, note })
 
+/* EVERY SENTENCE HERE IS THE APP'S OWN, so it stands in the open and is never put under the server's name. */
 for (const run of [
-  { what: 'was skipped', status: refreshEnded('failed', { skipped: { at: 1, message: SKIP_SAYS }, steps: OLDER_STEPS }), says: SKIP_SAYS },
-  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The server restarted during the read.', ownWords: true },
+  {
+    what: 'was skipped',
+    status: { ...refreshEnded('failed', { steps: OLDER_STEPS }), skipped: { at: 1, message: SKIP_SAYS } },
+    says: 'The live listings were not read because another refresh is running. Try again when it ends.',
+  },
+  { what: 'a restarted server does not hold', status: refreshEnded('idle', { steps: OLDER_STEPS }), says: 'The server restarted during the read.' },
   {
     what: 'is still running when the wait ends',
     status: { state: 'running', step: 'listings', done: 0, total: 1, note: { steps: OLDER_STEPS } },
     says: 'The live listings are still being read. Try again in a minute.',
-    ownWords: true,
   },
   /* The server gave no words, so none is put under its name. */
   {
     what: 'fails with no words from the server',
-    status: refreshEnded('failed', { steps: { listings: { ok: false, code: 'live_read_failed' } } }),
+    status: refreshEnded('failed', { steps: { listings: { at: 2, ok: false, code: 'live_read_failed' } } }),
     says: 'Could not read what is live.',
-    ownWords: true,
   },
 ]) {
   test(`a live read that ${run.what} hands on no file from an earlier run`, async ({ page }) => {
@@ -2619,17 +2628,11 @@ for (const run of [
       window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => later(run, ms === 1000 ? 0 : ms, ...rest)) as typeof window.setTimeout
     })
     await open(page)
-    const reads = await stubRead(page, run.status)
+    const reads = await stubRead(page, run.status, undefined, refreshEnded('done', { steps: OLDER_STEPS }))
     await page.getByRole('button', { name: 'Read Again' }).click()
     await expect.poll(() => outsideList(page), { message: 'the screen says why nothing was read', timeout: 90_000 }).toContain(run.says)
-    /* THE APP'S OWN SENTENCE IS IN THE OPEN. The server's words stay behind their disclosure, which the app's never use. */
-    const serverSaid = page.getByText('What the server said')
-    if (run.ownWords) {
-      await expect(page.getByText(run.says).filter({ visible: true }).first(), 'the sentence is in the open').toBeVisible()
-      await expect(serverSaid, 'the server is not said to have said it').toHaveCount(0)
-    } else {
-      await expect(serverSaid, 'the server\u2019s words are behind their disclosure').not.toHaveCount(0)
-    }
+    await expect(page.getByText(run.says).filter({ visible: true }).first(), 'the sentence is in the open').toBeVisible()
+    await expect(page.getByText('What the server said'), 'the server is not said to have said it').toHaveCount(0)
     expect(reads, 'no read is made of the older file').toEqual([])
   })
 }
@@ -2988,20 +2991,34 @@ test('a long reason in a check result reads as its own card\u2019s', async ({ pa
   await expect.soft(rows.nth(1), 'a rule before the next card').toHaveCSS('border-top-width', '1px')
 })
 
-/* D313: a timer draws the result, so the press row holds its line's height before there is one. */
+/* D313: a timer draws the result, so the press row holds its line's height before there is one. Where the page is wide
+   the result takes the free end of the press row, so it costs the bar no height; narrower, it has its own row. A result
+   over three lines grows the row, and never spills out of its line. */
 for (const held of [
-  { width: 1280, lines: 1, what: 'a one-line check result', over: {} },
+  { width: 1280, freeEnd: true, lines: [1, 20], what: 'an unread price change with a left-out card', over: {} },
   {
     width: 820,
-    lines: 3,
+    freeEnd: false,
+    lines: [3, 3],
     what: 'a three-line check result',
     over: {
       unchanged: [{ sku: '999999', name: 'Zapdos ex Special Illustration Rare - 202/165', live: '1234.56', was: '1100.00', sent: '1200.00' }],
       staged: true,
     },
   },
+  {
+    width: 820,
+    freeEnd: false,
+    lines: [4, 20],
+    what: 'a check result over three lines',
+    over: {
+      unchanged: [{ sku: '999999', name: 'Zapdos ex Special Illustration Rare Full Art Alternate '.repeat(4), live: '1234.56', was: '1100.00', sent: '1200.00' }],
+      staged: true,
+    },
+  },
 ]) {
-  test(`${held.what} does not grow the press row (${held.width})`, async ({ page }) => {
+  const grows = held.lines[0]! > 3
+  test(`${held.what} ${grows ? 'grows the press row and stays inside it' : 'does not grow the press row'} (${held.width})`, async ({ page }) => {
     await setViewport(page, { width: held.width, height: 900 })
     await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
     let found = false
@@ -3023,8 +3040,18 @@ for (const held of [
     const said = row.locator('.send-why', { hasText: 'Banchi could not read the price change' })
     await expect(said, 'PRECONDITION: the result is in the press row').toBeVisible()
     await settleFonts(page)
-    const lines = await said.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
-    expect(Math.round(lines), `PRECONDITION: the result runs to ${held.lines} lines, and ran to ${lines}`).toBe(held.lines)
+    const lines = Math.round(await said.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+    expect(lines, `PRECONDITION: the result runs to at least ${held.lines[0]} lines`).toBeGreaterThanOrEqual(held.lines[0]!)
+    expect(lines, `PRECONDITION: the result runs to at most ${held.lines[1]} lines`).toBeLessThanOrEqual(held.lines[1]!)
+    const send = (await row.locator('.pricing-emit').boundingBox())!
+    const words = (await said.boundingBox())!
+    expect.soft(words.y < send.y + send.height, 'the result shares the press\u2019s row').toBe(held.freeEnd)
+    if (grows) {
+      const line = (await row.locator('.send-unread').boundingBox())!
+      expect.soft(line.y - words.y, 'pixels the result spills above its line').toBeLessThanOrEqual(0.5)
+      expect.soft(words.y + words.height - (line.y + line.height), 'pixels the result spills under its line').toBeLessThanOrEqual(0.5)
+      return
+    }
     expect(Math.abs((await row.boundingBox())!.height - before), 'pixels the press row grew').toBeLessThanOrEqual(0.5)
   })
 }
@@ -3032,7 +3059,8 @@ for (const held of [
 /* A FAILURE LONGER THAN THE READ'S WORDS wraps inside its cell, never over the presses beside it. */
 test('a long failed read stays inside its cell', async ({ page }) => {
   await open(page, { listFails: true })
-  await stubRead(page, refreshEnded('failed', { code: 'join_failed', message: 'One batch could not be joined.', steps: {} }))
+  const failed = { at: 2, ok: false, code: 'join_failed', message: 'One batch could not be joined.' }
+  await stubRead(page, refreshEnded('failed', { steps: { listings: failed } }))
   await page.getByRole('button', { name: 'Read Again' }).click()
   const trouble = page.locator('.pricing-line-trouble')
   await expect(trouble).toContainText('What the server said')

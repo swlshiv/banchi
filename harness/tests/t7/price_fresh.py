@@ -1104,8 +1104,8 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
             checks.equal(ended.get("state"), "failed", f"a job {label}: a later step of the screen's run failed")
             checks.equal(
                 ((ended.get("note") or {}).get("skipped") or {}).get("message"),
-                None if busy else f"A job was {label}.",
-                f"a job {label}: the route's note says `skipped` only where it is not this run's own lock",
+                None,
+                f"a job {label}: the run drops the skip noted while it worked, so it is not read as this run's end",
             )
 
 
