@@ -256,7 +256,10 @@ export function ClearPrices({
       </Notice>
 
       {unsaved ? <Notice tone="warn" title="Wait for your last price to save first." /> : null}
-      <SettingsTrouble failure={failure} />
+      <SettingsTrouble failure={failure}>
+        {/* This sheet lies over the press that reads the prices again. */}
+        {failure?.code === 'corpus_moved' ? 'Nothing was cleared. Close this, press Reload, then clear again.' : null}
+      </SettingsTrouble>
     </Sheet>
   )
 }

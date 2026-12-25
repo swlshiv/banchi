@@ -36,7 +36,8 @@ defaults:
 
 jobs:
   mac-product:
-    runs-on: macos-latest
+    # A version and not `macos-latest`, which moves to a new system with no commit here. Move it on purpose.
+    runs-on: macos-26
     steps:
       - name: Download claude-settings stable for the hang stop
         if: false

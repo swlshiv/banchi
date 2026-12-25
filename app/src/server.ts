@@ -27,6 +27,7 @@ import type {
   PlaceNeighbor,
   QueueSnapshot,
   MasterTakeOffAnswer,
+  HeldTakeOff,
   OwedTakeOff,
   RetireReason,
   RetireResult,
@@ -87,7 +88,7 @@ import type {
   RunStepResult,
   TcgSets,
   RunSummary,
-  MovedRun,
+  RefreshAnswer,
   IngestResult,
   OrderIngestOrder,
   OrderName,
@@ -488,6 +489,7 @@ const PRICES_UNREADABLE_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_moved: 'The file with your typed prices changed since this screen read it. Read the prices again, then try once more.',
   corpus_unreadable: PRICES_UNREADABLE_LINE,
   order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
@@ -2039,11 +2041,13 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
   return (await cardWrite('inventory', at, '/take-off', { confirm: true })) as MasterTakeOffAnswer
 }
 
-/** Every master_set take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`).
- *  Opens no socket on the server. An entry leaves once it is sent and settled, the listing
- *  matches, or the retirement is undone. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[] }
+/** Every take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`). Opens no
+ *  socket on the server. `owed` is the master_set pulls, each with its own press; an entry leaves
+ *  once it is sent and settled, the listing matches, or the retirement is undone.
+ *  `held_take_offs` is the held cards still for sale, which the next send takes off, and
+ *  `held_unfiled` the ones no send can, their game having no list; the demo answers neither. */
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes
@@ -2970,16 +2974,14 @@ export async function reconcileLive(
  * and `release` refuses to drop one, so D28's undo stays the only door back out of an answer.
  *
  * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them,
- * each with its own `left`.
+ * each with its own `left`. `RefreshAnswer` says what a pass could not do.
  */
-export async function refreshQueues(
-  options: { write?: boolean } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }> {
+export async function refreshQueues(options: { write?: boolean } = {}): Promise<RefreshAnswer> {
   return (await request('/queues/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ write: Boolean(options.write) }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }
+  })) as RefreshAnswer
 }
 
 /* ------------------------------------------------- the stale-listing markdown (D100) */
@@ -3097,6 +3099,8 @@ export async function sendCopies(
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
     moves?: readonly LiveMove[]
+    /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
+    revision?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3104,6 +3108,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
@@ -3122,8 +3127,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[]): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */

@@ -947,6 +947,9 @@ def _live_export_bytes(quantities: Dict[str, int]) -> bytes:
     moves nothing; a case about prices uses `_live_export_priced`."""
     source = tcgcsv.read_export(FIXTURE_EXPORT)
     by_sku = source.by_sku()
+    if any(sku not in by_sku for sku in quantities):
+        # A SKU of another game rides the same export: TCGplayer's header is one for every game.
+        by_sku = {**tcgcsv.read_export(RIFTBOUND_EXPORT).by_sku(), **by_sku}
     rows = [
         dict(
             by_sku[sku],

@@ -42,7 +42,6 @@ import {
   moveInTheWay,
   gotNoAnswer,
   unconfirmedLine,
-  unconfirmedWrite,
   closeSection,
   updateCard,
   cardAim,

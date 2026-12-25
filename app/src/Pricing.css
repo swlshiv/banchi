@@ -190,8 +190,9 @@
 .pricing-group { display: flex; flex-direction: column; }
 .pricing-group-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--bn-2);
+  column-gap: var(--bn-2);
   margin: 0;
   padding: var(--bn-3) var(--bn-3) var(--bn-1);
   font-size: var(--bn-fs-sm);
@@ -199,9 +200,9 @@
   color: var(--bn-ink-2);
 }
 .pricing-group-count { font-weight: 500; color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
-/* THE GROUP'S ONE SENTENCE, after its count: what the owner does with the rows below. */
-.pricing-group-lede { font-weight: 400; color: var(--bn-ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* AN EMPTY GROUP STILL DRAWS, ON ONE QUIET LINE: it takes no more of the column than its words need, so the first row stays in view. */
+/* THE GROUP'S ONE SENTENCE, after its count: what the owner does with the rows below. It wraps where it does not fit, never cut. */
+.pricing-group-lede { font-weight: 400; color: var(--bn-ink-3); min-width: 0; }
+/* AN EMPTY GROUP STILL DRAWS, QUIETLY: it takes no more of the column than its words need, so the first row stays in view. */
 .pricing-group-head[data-empty='true'] { padding-block: 0; line-height: var(--bn-lh-tight); font-weight: 600; color: var(--bn-ink-3); }
 
 .pricing-row {
@@ -516,7 +517,8 @@ span.pricing-thumb { cursor: default; }
 .pricing-run-meta { display: flex; gap: var(--bn-2); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 .pricing-run-id { font-family: var(--bn-font-mono); font-size: var(--bn-fs-xs); }
 
-.pricing-holdpanel { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-2); min-width: 18rem; }
+/* THE WIDTH CAP KEEPS ITS SENTENCE ON SEVERAL LINES: with none, the popover is as wide as the sentence and covers the rows. */
+.pricing-holdpanel { display: flex; flex-direction: column; gap: var(--bn-3); padding: var(--bn-2); min-width: 18rem; max-width: 26rem; }
 .pricing-holdpanel-says { margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
 .pricing-holdpanel-reasons { display: flex; flex-wrap: wrap; gap: var(--bn-1-5); }
 .pricing-hold-reason {
