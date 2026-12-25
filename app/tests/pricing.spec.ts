@@ -3055,6 +3055,7 @@ test('send card: a checked receipt that still offers copies has its Take Back bu
   const checked = page.locator('.send-standing').filter({ hasText: 'An earlier send is live.' })
   await expect(checked, 'a checked receipt says whose copies its press moves').toContainText('2 copies from another send are not at TCGplayer.')
   const named = checked.getByRole('region', { name: 'Cards Short From Another Send' })
+  await expect(named, 'the box of names has an edge').toHaveCSS('border-top-width', '1px')
   await expect(named.locator('.send-name'), 'and names the card').toHaveText(['Yasuo, Unforgiven'])
   const figure = named.locator('.send-figure')
   await expect(figure, 'with its copies').toHaveText('2 copies')
