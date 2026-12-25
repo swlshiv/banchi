@@ -1,8 +1,9 @@
 // Protects: The shell keyboard does what it says and leaves typing alone, and the shell says only what it knows about the build it runs.
 // Governs: D20, D43, D51, D70, D86, D105, D134, D192
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { pageBuiltFrom, pageLoads, sealEveryTest, serverNames } from './shell'
-import { stubSlabs } from './routeFixtures'
+import { pageBuiltFrom, pageLoads, sealEveryTest, serverNames, unloadPrevented } from './shell'
+import { seedPopulatedCodes, stubSlabs } from './routeFixtures'
+import { settleMotion } from './motionSettled'
 import { CAPTURE_PORT } from '../devPort'
 import { setViewport } from './phoneSwitch'
 
@@ -1437,7 +1438,11 @@ test('the offer of a newer build moves nothing on screen', async ({ page }) => {
     await page.evaluate(() => document.fonts.ready)
     await poll()
     await expect(reloadOffer(page)).toHaveCount(0)
-    const boxes = async () => [await view.boundingBox(), await view.locator('h1').boundingBox()]
+    /* The page enters with a short slide, so both reads wait for it to end. */
+    const boxes = async () => {
+      await settleMotion(page)
+      return [await view.boundingBox(), await view.locator('h1').boundingBox()]
+    }
     const before = await boxes()
     says.build = 'build-2'
     await offered(page, poll, `no offer at ${width}`)
@@ -1460,11 +1465,75 @@ test('Reload of a newer build, pressed with a typed paste not yet read, keeps th
   says.build = 'build-2'
   await offered(page, poll, 'no offer of the newer build')
 
+  /* Leave Orders first: the paste outlives that screen, and the screen's own guard does not. */
+  page.once('dialog', (dialog) => void dialog.accept())
+  await page.evaluate(() => {
+    window.location.hash = '#/'
+  })
+  await expect(page.locator(VIEW['#/'])).toBeVisible()
+  await expect(paste).toHaveCount(0)
+
   page.on('dialog', (dialog) => void dialog.dismiss())
   await reloadOffer(page).click()
   await poll() // an answered read after the press: a reload would have asked for the document by now
   expect(loads.count, 'Reload threw away what was typed').toBe(1)
+  await page.evaluate(() => {
+    window.location.hash = '#/orders'
+  })
   await expect(paste).toHaveValue('{"orders": []}')
+  await paste.fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared paste still holds the page').toBe(false)
+})
+
+/* The Codes names are typed for a press that reserves codes, and each outlives its sheet. */
+test('a typed order name for a reserve holds the page until the press stores it', async ({ page }) => {
+  await stub(page)
+  await seedPopulatedCodes(page)
+  await page.route(/\/codes\/export$/, (route) => {
+    const asked = route.request().postDataJSON() as { confirm?: boolean; orderId?: string; order_id?: string }
+    const body = asked.confirm
+      ? { count: 1, codes: [], order_id: 'order-a', note: 'Reserved.' }
+      : { available: 1, lane: 'bulk', sample: [], note: 'PREVIEW. Nothing is reserved.' }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await page.goto('/#/codes')
+  await page.getByRole('button', { name: /Hand Codes to a Buyer/ }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'Hand Codes to a Buyer' })
+  await sheet.getByRole('button', { name: /^Preview the/ }).click()
+  const name = sheet.getByRole('textbox', { name: /Order name/ })
+  await expect(name).toBeVisible()
+  expect(await unloadPrevented(page), 'no name is typed, so nothing asks').toBe(false)
+  await name.fill('order-a')
+  await expect.poll(() => unloadPrevented(page), 'a typed order name does not hold the page').toBe(true)
+  await sheet.getByRole('button', { name: /^Reserve/ }).click()
+  await expect.poll(() => unloadPrevented(page), 'the reserved name still holds the page').toBe(false)
+})
+
+test('a typed lot name holds the page until the press stores it', async ({ page }) => {
+  await stub(page)
+  await seedPopulatedCodes(page)
+  await page.route(/\/codes\/lots$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const asked = route.request().postDataJSON() as { confirm?: boolean }
+    const plan = { count: 3, box: null, scope: 'count', delivery: 'digital', by_product: [], sets: [], premium_in_lot: 0, venue: 'ebay', sample: [] }
+    const body = asked.confirm
+      ? { ...plan, built: true, lot_id: 'lot-a', note: 'Reserved.' }
+      : { ...plan, built: false, note: 'PREVIEW. Nothing is reserved.' }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await page.goto('/#/codes')
+  await page.getByRole('button', { name: /Build a Lot/ }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'Build a Lot' })
+  await sheet.getByRole('button', { name: 'Digital' }).click()
+  await sheet.getByPlaceholder('1000').fill('3')
+  await sheet.getByRole('button', { name: 'Plan the lot' }).click()
+  const name = sheet.getByRole('textbox', { name: /Lot name/ })
+  await expect(name).toBeVisible()
+  expect(await unloadPrevented(page), 'no name is typed, so nothing asks').toBe(false)
+  await name.fill('lot-a')
+  await expect.poll(() => unloadPrevented(page), 'a typed lot name does not hold the page').toBe(true)
+  await sheet.getByRole('button', { name: /^Reserve/ }).click()
+  await expect.poll(() => unloadPrevented(page), 'the built lot name still holds the page').toBe(false)
 })
 
 test('Reload of a newer build, pressed while a write is still out, does not cut it off', async ({ page }) => {

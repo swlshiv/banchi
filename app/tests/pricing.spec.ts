@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto } from './shell'
+import { sealEveryTest, expectSizedPhoto, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -3384,11 +3384,19 @@ test('a hold writes a reason and a watch, and never a price', async ({ page }) =
      the digits on this screen are price entry, so a digit inside a panel raised from a
      focused price field is unresolvable. */
   await page.getByRole('button', { name: /Bullish/ }).click()
+  expect(await unloadPrevented(page), 'a panel opened and not typed in asks nothing').toBe(false)
+  /* Each of the two fields holds the page alone. */
   await page.getByLabel(/Alert when market is above/).fill('30.00')
+  await expect.poll(() => unloadPrevented(page), 'a typed watch price does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared watch price still holds the page').toBe(false)
   await page.getByLabel('Note').fill('waiting on rotation')
+  await expect.poll(() => unloadPrevented(page), 'a typed hold note does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('30.00')
   await page.getByRole('button', { name: 'Keep it off' }).click()
 
   await expect.poll(() => wire.filter((row) => row.method === 'PUT').length).toBeGreaterThan(0)
+  await expect.poll(() => unloadPrevented(page), 'the stored hold still holds the page').toBe(false)
   expect(sentAnswers(wire)).toEqual({
     '8608859': { withheld: 'bullish', watch_above: '30.00', note: 'waiting on rotation' },
   })
@@ -8742,7 +8750,13 @@ test('send tiles: a copy count typed on a row alone is not counted as a typed pr
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: [pricedRow(1)], decisions: NO_PRICE_DECISIONS })
   const qty = page.getByLabel('How many of the 3 copies of Priced 1 go in this file')
+  await expect(qty).toBeVisible()
+  expect(await unloadPrevented(page), 'no copy count is typed, so nothing asks').toBe(false)
 
+  await qty.fill('2')
+  await expect.poll(() => unloadPrevented(page), 'a typed copy count does not hold the page').toBe(true)
+  await qty.fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared copy count still holds the page').toBe(false)
   await qty.fill('2')
 
   /* THE DECK FOLLOWS THE COPY COUNT, so the figure is applied before the caption is read. The

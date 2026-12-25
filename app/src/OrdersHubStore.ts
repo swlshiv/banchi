@@ -127,7 +127,6 @@ function holdPaste(): void {
 export function setHub(patch: Partial<HubState> | ((current: HubState) => Partial<HubState>)): void {
   const next = typeof patch === 'function' ? patch(state) : patch
   state = { ...state, ...next, ...(next.batch === undefined ? {} : holding(next.batch)) }
-  holdPaste()
   for (const listener of listeners) listener()
 }
 

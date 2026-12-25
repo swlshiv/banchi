@@ -2,7 +2,7 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { pageBuiltFrom, sealEveryTest, serverNames, unloadPrevented } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -860,6 +860,72 @@ test('U undoes the most recent one, and only that one', async ({ page }) => {
   expect(wire.deletes).toEqual(['/inventory/3/4'])
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 3$/)
   await expect(page.locator('.capture-undo .capture-quiet').last()).toContainText('Undone')
+})
+
+/** `PUT /inventory/<box>/<index>`, the Save note. Each answer waits on `answer`. */
+async function answerNotes(page: Page, answer: Promise<void> = Promise.resolve()): Promise<void> {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    await answer
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 3, index: 1 }) })
+  })
+}
+
+async function saveNoteOnNewest(page: Page, text: string): Promise<void> {
+  const note = page.locator('input[name="capture-note"]')
+  await note.fill(text)
+  await note.press('Enter')
+}
+
+test('U back to a card with a saved note, and a re-shot on its place, ask nothing before unload', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  await open(page)
+  await answerNotes(page)
+  const note = page.locator('input[name="capture-note"]')
+  await shoot(page, 1)
+  await saveNoteOnNewest(page, 'water damage')
+  await expect(page.getByText(/^Note saved on/)).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'a saved note still holds the page').toBe(false)
+
+  await shootInto(page, 3, 2, 1)
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(1)
+  await expect(note).toHaveValue('')
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
+
+  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, { cards: 1, next_index: {} })
+  const shown = page.locator('.build-offer .bn-toast-line-state:not([data-off])')
+  await expect(async () => {
+    await poll()
+    await expect(shown).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
+  await expect(shown, 'the offer says that something is not saved').toContainText('This page still runs the old one.')
+
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(0)
+  await shoot(page, 1)
+  await expect(note).toHaveValue('')
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed on the re-shot card, and the page still asks').toBe(false)
+})
+
+test('a note saved after the next card landed leaves the new field holding nothing', async ({ page }) => {
+  await open(page)
+  let release = (): void => {}
+  await answerNotes(page, new Promise<void>((done) => (release = done)))
+  await shoot(page, 1)
+  await saveNoteOnNewest(page, 'water damage')
+  await shootInto(page, 3, 2, 1)
+  release()
+  await expect(page.getByText(/^Note saved on/)).toBeVisible()
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'the late answer made the empty field count as not saved').toBe(false)
+
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(1)
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
 })
 
 test('a row undoes that card and everything after it, newest first', async ({ page }) => {
