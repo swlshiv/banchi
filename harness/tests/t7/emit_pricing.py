@@ -6253,9 +6253,9 @@ def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> Non
         checks.equal(code, "join_first", "the refusal's code says that a join ends it")
         owed = (data or {}).get("join") or {}
         checks.equal(
-            (owed.get("run"), owed.get("places"), owed.get("more"), owed.get("created_at")),
-            (run_dir.name, [place], 0, run_dir.manifest.get("created_at")),
-            "and it carries the run, the card's place and when the run was made, for the screen's press",
+            (owed.get("run"), owed.get("places"), owed.get("more"), owed.get("created_at"), owed.get("waiting")),
+            (run_dir.name, [place], 0, run_dir.manifest.get("created_at"), False),
+            "and it carries the run, the card's place, when the run was made and that it waits in no queue yet",
         )
         checks.ok(place in said, "the refusal names the card", said)
         checks.ok(run_dir.name in said, "it names the run", said)
