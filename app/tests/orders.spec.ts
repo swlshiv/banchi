@@ -417,8 +417,8 @@ async function open(
        unconditionally, for why this exists at all. Omit it for a case that does not care about
        the walk (an empty plan, the honest default); pass it for a case that presses `Mark sold`
        on landing, which `stubWalkPlan` called AFTER `open()` cannot reliably reach — see that
-       comment for the race this closes. */
-    walkPlan?: WalkPlan
+       comment for the race this closes. A function answers each read, for a case whose store changes under a sale. */
+    walkPlan?: WalkPlan | (() => WalkPlan)
     /* `POST /inventory/copies`'s answer — see the route below for why this exists. Keyed
        `box/index`, matching `getInventoryCopies`'s own wire shape. */
     inventoryCards?: Record<string, InventoryCard>
@@ -636,7 +636,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(options.walkPlan ?? walkPlanOf([])),
+      body: JSON.stringify((typeof options.walkPlan === 'function' ? options.walkPlan() : options.walkPlan) ?? walkPlanOf([])),
     })
   })
 
@@ -5714,27 +5714,32 @@ test('a tie between two orders is not won by the one with no placed_at', async (
  * recorded against a line that wants 2 — one press too early — and `pickOrderFor` returned
  * `null` on the second copy's press. Nothing was sent and nothing was said. */
 test('a toast/U undo lowers the walk tally, so a later press against the same order still lands', async ({ page }) => {
+  /* The server lists no sold copy and asks for none of it: each read of the plan answers for the copies sold by then. */
+  const sold = new Set<string>()
+  const planNow = () => {
+    const left = [
+      walkPlanCopy({ capture_id: 'cap-a' }),
+      walkPlanCopy({ box: 5, index: 22, slot: 18, card: 18, label: 'Box 5, Section 2, Card 18', capture_id: 'cap-b', key: '5/22' }),
+    ].filter((copy) => !sold.has(copy.capture_id))
+    const owed = left.length
+    return walkPlanOf([
+      walkPlanStop({
+        takes: [walkPlanTake({ wanted: owed, for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed }], copies: left })],
+      }),
+    ])
+  }
   const wire = await open(page, {
     pull: (body: unknown) => {
-      const b = body as { undo?: boolean }
+      const b = body as { undo?: boolean; targets: { capture_id: string }[] }
+      for (const target of b.targets) {
+        if (b.undo === true) sold.delete(target.capture_id)
+        else sold.add(target.capture_id)
+      }
       return b.undo === true
         ? { undone: true, order_key: `TCGplayer:${ORDER_NUMBER}`, sku: SKU, newly: -1, recorded: 0, outstanding: 2, places: [place()], sales: [] }
         : { undone: false, order_key: `TCGplayer:${ORDER_NUMBER}`, sku: SKU, newly: 1, recorded: 1, outstanding: 1, places: [place()], sales: [] }
     },
-    walkPlan: walkPlanOf([
-      walkPlanStop({
-        takes: [
-          walkPlanTake({
-            wanted: 2,
-            for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 2 }],
-            copies: [
-              walkPlanCopy({ capture_id: 'cap-a' }),
-              walkPlanCopy({ box: 5, index: 22, slot: 18, card: 18, label: 'Box 5, Section 2, Card 18', capture_id: 'cap-b', key: '5/22' }),
-            ],
-          }),
-        ],
-      }),
-    ]),
+    walkPlan: planNow,
   })
   const pulls = () => wire.filter((one) => one.path.endsWith('/orders/pull'))
   /* `markSold`'s OWN COUNT, NEVER THE WIRE ALONE, is what each step waits on: the wire records
