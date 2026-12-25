@@ -1793,7 +1793,7 @@ def check_live_read_no_saved_sign_in(checks: Checks) -> None:
             if cookie is not None:
                 os.environ["TCGPLAYER_STORE_COOKIE"] = cookie
             try:
-                sent = _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+                sent = _route_refusal(lambda name=run_dir.name: send_routes.do_send({"runs": [name], "confirm": True}))
                 checked = _route_refusal(lambda: send_routes.do_live_check({"force": True}))
             finally:
                 os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
