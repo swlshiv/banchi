@@ -343,7 +343,9 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   stack?.removeAttribute('data-beside')
   stack?.removeAttribute('data-cell')
   stack?.removeAttribute('style')
-  stack?.querySelectorAll('[data-apart]').forEach((toast) => toast.removeAttribute('data-apart'))
+  /* A dismissed receipt keeps its row until its box goes (`dropFaded`). If it joined the cell here, the standing toasts
+     would drop. */
+  stack?.querySelectorAll('[data-apart]:not([data-leaving])').forEach((toast) => toast.removeAttribute('data-apart'))
   if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
   /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
