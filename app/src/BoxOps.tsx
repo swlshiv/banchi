@@ -1,6 +1,6 @@
 import { byteSize } from './kit/dataRules'
 import { titleCase } from './CardHero'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { afterWrite } from './afterWrite'
 
 import type {
@@ -39,7 +39,7 @@ import {
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
-import { figureWrittenAt, readingAgo, readingBound } from './cardState'
+import { figureWrittenAt, readingAgo, readingBound, staleReading } from './cardState'
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
@@ -345,6 +345,14 @@ export function BoxOps({
    * `moveTo`, cleared whenever `moveTo` changes. */
   const [sectionDiv, setSectionDiv] = useState<string | null>(null)
   const [moved, setMoved] = useState<MoveCardsResult | null>(null)
+  /* A refused Move's choices, for the box they were made in. The sheet closes so the card can be shown, and the next
+   * press of Move on that box starts from them. */
+  const kept = useRef<{
+    readonly box: number
+    readonly ticks: ReadonlyMap<number, string> | null
+    readonly moveTo: string
+    readonly sectionDiv: string | null
+  } | null>(null)
   /* S4: MOST RECENT FIRST — the same rule `Inventory.tsx:MovePanel` and the rail sort by.
      `boxes` arrives in the server's own order (box number), which said nothing about which
      box the hand was likeliest to reach for. */
@@ -510,6 +518,11 @@ export function BoxOps({
       }),
     )
     if (result !== null && 'left' in result) {
+      /* Only the card that left drops out of a hand pick. A moved card is named at its new place, so its cid finds it. */
+      const { left } = result
+      const stays = ([index, cid]: readonly [number, string]) =>
+        !((left.cid !== '' && cid === left.cid) || (left.box === record.box && index === left.index))
+      kept.current = { box: record.box, ticks: ticks === null ? null : new Map([...ticks].filter(stays)), moveTo, sectionDiv }
       /* The sheet goes, so the toast's press can walk to the card. */
       closeEdit()
       onClose()
@@ -567,10 +580,12 @@ export function BoxOps({
     setProposed(null)
     setClaimed(null)
     setMoved(null)
-    setTicks(null)
+    const held = which === 'move' && kept.current?.box === record.box ? kept.current : null
+    if (which === 'move') kept.current = null
+    setTicks(held?.ticks ?? null)
     setBySection(false)
-    setMoveTo('')
-    setSectionDiv(null)
+    setMoveTo(held?.moveTo ?? '')
+    setSectionDiv(held?.sectionDiv ?? null)
     setEditing(which)
     setDraft(which === 'name' ? (record.name ?? '') : writeIndices(record))
     setSectionNames(
@@ -643,7 +658,8 @@ export function BoxOps({
                 note={
                   record.listed === 0 || readAt === null ? undefined : (
                     <span className="inv-readage boxops-readbound" title={boundHelp}>
-                      {readingBound(readAt)}
+                      {/* A recent reading says so. An older one names what is that old. */}
+                      {staleReading(readAt) ? `Read ${readingBound(readAt)} ago` : readingBound(readAt)}
                     </span>
                   )
                 }
