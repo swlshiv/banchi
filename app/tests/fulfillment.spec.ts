@@ -6808,34 +6808,52 @@ test('a changed-list refusal does not tell him to press Pull once the copy is pu
   await expect(said, 'the words name a button that is not there').not.toContainText('press Pull')
 })
 
-/* The words outlive the screen on a receipt. They name Pull only while the copy draws a Pull. */
+/* The words outlive the screen on a receipt. They name the step that the copy's cell offers: its Pull, or its "Mark it
+ * sold" once he has pressed Pull. A copy that a later read took off Cards to Pull keeps the words that send it back. */
 for (const move of ['leaves', 'reloads'] as const) {
-  for (const pulled of [true, false]) {
-    const state = pulled ? 'after he pressed Pull again never say press Pull' : 'with the copy not pulled still say press Pull'
+  for (const state of [
+    'with the copy not pulled still say press Pull',
+    'after he pressed Pull again name Mark it sold only while its button is drawn',
+    'after he pressed Pull again and the order is cancelled still say to put the card back',
+  ] as const) {
     test(`a changed-list refusal he ${move} ${state}`, async ({ page }) => {
       await setViewport(page, { width: 1440, height: 2000 })
-      await openList(page, [], { ...OWING, pull: () => refuses('over_fulfilled', 'Filled.') })
+      const mood: Mood = { ...OWING, pull: () => refuses('over_fulfilled', 'Filled.') }
+      await openList(page, [], mood)
       const read = page.waitForResponse(/\/inventory$/)
       await sellCopy(page, ASKED_FOR)
       await read
       await settleLayout(page)
       const copy = copyCard(page, ASKED_FOR)
       await expect(copy.locator('.ff-trouble'), 'the refusal is not said on its copy').toContainText('The list has changed')
-      if (pulled) {
+      if (state !== 'with the copy not pulled still say press Pull') {
         await copy.getByRole('button', { name: 'Pull' }).click()
         await expect(copy).toContainText('Pulled.')
+      }
+      const cancelled = state === 'after he pressed Pull again and the order is cancelled still say to put the card back'
+      if (cancelled) {
+        mood.orders = NO_ORDERS
+        mood.plan = EMPTY_PLAN
       }
       if (move === 'leaves') await leaveAndReturn(page)
       else await reloadScreen(page)
 
       const said = view(page).locator('.ff-trouble, .ff-receipt', { hasText: 'The list has changed' })
       await expect(said.first(), 'the refusal is no longer said').toBeVisible()
-      if (pulled) {
-        await expect(copy, 'the fixture lost the pulled copy').toContainText('Pulled.')
-        await expect(view(page), 'the words name a button that is not there').not.toContainText(/press pull/i)
-      } else {
+      if (cancelled) {
+        await expect(said.first(), 'he is not told to put the card back').toContainText('put that card back where you found it')
+      } else if (state === 'with the copy not pulled still say press Pull') {
         await expect(copy.getByRole('button', { name: 'Pull' })).toBeVisible()
         await expect(said.first(), 'the words no longer name the button he needs').toContainText(/press pull/i)
+      } else {
+        await expect(copy.getByRole('button', { name: 'Mark it sold' }), 'the fixture lost the pulled copy').toBeVisible()
+        await expect(said.first(), 'the words do not name the next step').toContainText('Mark it sold again.')
+        await expect(view(page), 'the words name a button that is not there').not.toContainText(/press pull/i)
+
+        await searchBox(page).fill('Pidgeot')
+        await expect(copy, 'the search did not hide the copy').toHaveCount(0)
+        await expect(said.first(), 'the refusal is no longer said').toBeVisible()
+        await expect(view(page), 'the words name a button that is not there').not.toContainText(/mark it sold|press pull/i)
       }
     })
   }
