@@ -29,7 +29,9 @@ import {
   getMatchSweep,
   getStatus,
   newCaptureId,
+  noAnswerToast,
   setMatchSweep,
+  unconfirmedWrite,
   openSection,
   photoUrl,
   type PhotoRef,
@@ -55,7 +57,7 @@ import { motionTrigger } from './motion'
 import type { MotionControls, MotionDiagnostics, MotionPhase } from './motion'
 import { MotionTrace } from './trace'
 import { DEFAULT_PARAMS } from './motion'
-import { useCamera, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
+import { useCamera, CameraRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
 import {
   forgetCaptureSetup,
   forgetSectionPick,
@@ -874,6 +876,7 @@ function SwitchRow({
   title: string
   onToggle: () => void
 }) {
+  const unread = on === null && down
   return (
     <button
       type="button"
@@ -881,18 +884,19 @@ function SwitchRow({
       role="switch"
       aria-checked={on === true}
       disabled={(on === null && !down) || busy}
-      title={on === null && down ? 'Could not read the switch. Press to try again.' : title}
+      title={unread ? 'Could not read the switch. Press to try again.' : title}
       onClick={onToggle}
     >
       <span aria-hidden="true" />
       <Icon name={icon} size={15} className="capture-row-icon" />
       <span className="capture-lab">{label}</span>
-      <span className="capture-right">
+      <span className={unread ? 'capture-right is-unread' : 'capture-right'}>
         <span className={on === true ? 'capture-val is-armed' : 'capture-val'}>
           {on === null ? (down ? 'Unavailable' : '\u00a0') : on ? 'On' : 'Off'}
         </span>
       </span>
-      <span aria-hidden="true" className="capture-track" />
+      {/* A switch nothing has read has no position to draw, and the word takes its column. */}
+      {unread ? null : <span aria-hidden="true" className="capture-track" />}
     </button>
   )
 }
@@ -1455,11 +1459,18 @@ export function CaptureScreen() {
     }
     setSweepBusy(true)
     setMatchSweep(!sweepOn)
-      .then((answer) => {
-        setSweepOn(answer.on)
-        setSweepBusy(false)
+      .then((answer) => setSweepOn(answer.on))
+      /* A FAILED PRESS SAYS SO, and the row then shows what the store holds, since a lost reply may have
+         written it. When that read fails too, the row is unread and the poll above asks again. */
+      .catch(async (err: unknown) => {
+        const held = await getMatchSweep()
+          .then((answer) => answer.on)
+          .catch(() => null)
+        setSweepOn(held)
+        const shows = held === null ? 'The switch shows what the store holds once the store answers.' : 'The switch shows what the store holds now.'
+        toast(noAnswerToast(err, () => unconfirmedWrite('Background Match change', shows)))
       })
-      .catch(() => setSweepBusy(false))
+      .finally(() => setSweepBusy(false))
   }
   useEffect(() => {
     if (rigTouched.current) return
@@ -3467,8 +3478,15 @@ export function CaptureScreen() {
         frame = await camera.grabFrameJpeg()
       } catch (err) {
         // A capture that produced no frame is a capture that produced no record. Same halt,
-        // different remedy — the run stops either way.
-        setHalt({ where: 'camera', ...describe(err) })
+        // different remedy — the run stops either way. No request was made. Only a `CameraRefusal` is
+        // written for the person. The fallback asks only for what can be done while this halt is up.
+        const own = err instanceof CameraRefusal
+        if (!own) console.error('The camera frame could not be taken.', err)
+        setHalt({
+          where: 'camera',
+          text: own ? err.message : 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.',
+          code: null,
+        })
         return
       }
 
@@ -5163,6 +5181,8 @@ export function CaptureScreen() {
                      than "unconfirmed" and D196 forbids printing the code itself here. */
                   : (haltCodeInfo?.headline ?? 'Captures stopped — check whether that card was recorded.')}
               </h2>
+              {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. */}
+              {halt.where === 'camera' ? <p className="capture-halt-message">{halt.text}</p> : null}
               <p className="capture-halt-message">
                 {halt.where === 'camera'
                   ? 'Set aside the card at the lens and check the camera feed before you resume.'
@@ -5203,10 +5223,14 @@ export function CaptureScreen() {
           <details className="capture-halt-details">
             <summary>
               <Icon name="chevronRight" size={14} />
-              What the server said
+              {halt.where === 'camera' ? 'Details' : 'What the server said'}
             </summary>
-            <p className="capture-halt-message capture-halt-server">{halt.text}</p>
-            {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
+            {halt.where === 'camera' ? null : (
+              <>
+                <p className="capture-halt-message capture-halt-server">{halt.text}</p>
+                {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
+              </>
+            )}
             <p className="capture-halt-message capture-halt-last">
               {last === undefined ? (
                 'Nothing has been recorded in this session.'
