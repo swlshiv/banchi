@@ -8807,7 +8807,7 @@ def check_send_store_backed_follows_cards(checks: Checks) -> None:
 
 def _screen_not_sent(esbuild: Path, lists: List[List[str]]) -> List[str]:
     """The sentence the receipt draws for each list of gone cards, off `goneSentence` in `app/src/goneCards.ts`."""
-    source = REPO_ROOT / "app" / "src" / "goneCards.ts"
+    source = REPO_ROOT / "app" / "src" / "SendCard.tsx"
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "gone-cards.cjs"
         subprocess.run(
