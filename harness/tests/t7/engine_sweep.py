@@ -945,6 +945,39 @@ def check_sweep_band_counts(checks: Checks) -> None:
             status, body, _ = request(port, "GET", "/pipeline/match/sweep?keys=")
             answer = json.loads(body) if status == 200 else {}
             checks.equal((answer.get("paid"), answer.get("unread")), (0, 0), "an empty keys list counts zero")
+
+            # HELD CARDS: a paid run that is out holds one of two waiting cards. The answer names it beside
+            # `paid_keys` and drops it from neither `paid` nor `paid_keys`, so the card stays in one group.
+            from harness.tests.t7.cli_identify import _claim, _hold_as, _release_claims
+            from harness.tests.t7.send_markdown import _dead_pid
+
+            sweep.remember_tried({fresh: capture_id[fresh] or ""})
+            _claim(tried_one, outside)
+            named = "/pipeline/match/sweep?keys=" + ",".join([tried_one, fresh])
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(answer.get("held_keys"), [tried_one], "HELD: held_keys names the waiting card a run holds, and no card outside the keys")
+            checks.equal(
+                (answer.get("paid"), sorted(answer.get("paid_keys") or [])),
+                (2, sorted([tried_one, fresh])),
+                "HELD: paid and paid_keys keep the held card",
+            )
+            checks.equal(answer.get("stuck_keys"), [], "STUCK: a claim whose holder is alive locks no card for a release")
+            # One holder is gone and one is alive: only the first one's card waits for a release.
+            _hold_as(_dead_pid())
+            _claim(fresh)
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(
+                (sorted(answer.get("held_keys") or []), answer.get("stuck_keys")),
+                (sorted([tried_one, fresh]), [tried_one]),
+                "STUCK: stuck_keys names only the cards whose claim holder is gone",
+            )
+            _release_claims()
+            status, body, _ = request(port, "GET", named)
+            answer = json.loads(body) if status == 200 else {}
+            checks.equal(answer.get("held_keys"), [], "HELD: a released claim holds nothing")
+            checks.equal(answer.get("stuck_keys"), [], "STUCK: a released claim locks nothing")
         finally:
             httpd.shutdown()
             httpd.server_close()

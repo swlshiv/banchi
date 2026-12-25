@@ -3012,6 +3012,14 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** Cards this run answered, which picking it as a selection takes, a card that failed before the join
+   *  included. Null where the run has no answers file. */
+  answered?: number | null
+  /** Cards of a press that ended with nothing sent, which picking the run takes. Null for every other run,
+   *  and for one that sent nothing and recorded no cards (`phase` is `failed`). */
+  nothing_sent?: number | null
+  /** The read started, holds no answers, and may be billed: picking the run is refused. */
+  answers_not_in?: boolean
   /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
    *  sentence the screen says for it. */
   failed_reason?: string | null
@@ -3086,6 +3094,9 @@ export type RunDetail = RunSummary & {
   console: string
   files: RunFile[]
   manifest: Record<string, unknown>
+  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
+   *  cannot say. */
+  already_answered?: number | null
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`
@@ -3130,8 +3141,12 @@ export type MatchSweep = {
   matched_here?: number
   /** Only on the keys-scoped read: named cards that wait for a paid look (tried by the free reader, not accepted, not set aside). */
   paid?: number
-  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends these and no others. */
+  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends no other card. */
   paid_keys?: string[]
+  /** Only on the polled keys-scoped read: the `paid_keys` a run holds. They stay in `paid`, and no press sends them. */
+  held_keys?: string[]
+  /** Only on the polled keys-scoped read: the `held_keys` whose run has stopped. They wait for a release. */
+  stuck_keys?: string[]
   /** Only on the keys-scoped read: the named keys that carry a free-reader row. `matched_here` is its length. */
   matched_keys?: string[]
   /** Only on the keys-scoped read: named Pokemon cards with no set hint. No reader can read them yet, so they are in no other count. */
@@ -3382,6 +3397,8 @@ export type RunPreflight = {
   ok: boolean
   exit_code: number
   selection: RunSelection
+  /** The position keys of the cards this quote counted. The press sends these and no others. */
+  keys: string[]
   /** What this press is over, in words, composed by the server so the report, the refusals and
    *  this screen cannot describe one press three ways. */
   sentence: string

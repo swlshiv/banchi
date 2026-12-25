@@ -234,34 +234,17 @@ def _numbers(raw, term: str):
 
 
 def _run_keys_of(name: str, say) -> List[str]:
-    """Every position key a run's own answers name. `--run <name>`'s reader.
+    """`Run.answered_keys` for `--run <name>`.
 
-    THE MANIFEST FIRST, AND `identifications.json` ONLY WHERE IT PREDATES `submitted`. A run
-    written since 2026-09-12 carries its own key list in the manifest — a few hundred bytes —
-    so this no longer has to open the (potentially megabyte-sized) identifications file just
-    to answer "which keys". `Run.submitted` is `None` for an older run, and this falls back
-    to the file exactly as it always did.
-
-    A RUN WITH NO ANSWERS NAMES NO CARD, and it says so rather than selecting nothing in
-    silence: `identifications.json` goes through `write_atomic`, so it is absent or whole, and
-    absent means that run has not collected yet. Selecting zero cards from it would refuse one
-    step later with the selection's own sentence, which blames the terms for a missing file.
+    A RUN WHOSE CARDS CANNOT BE NAMED REFUSES HERE, after saying why. An empty list would refuse one
+    step later with the selection's own sentence, that the run names no photograph. A run that sent
+    nothing names the cards of its press.
     """
     try:
-        run = runs.open_run(name)
+        return runs.open_run(name).answered_keys()
     except Exception as exc:  # noqa: BLE001
         say(f"--run {name}: {exc}")
-        return []
-    submitted = run.submitted
-    if submitted is not None:
-        return sorted(submitted)
-    try:
-        payload = run.read_identifications()
-    except Exception as exc:  # noqa: BLE001
-        say(f"--run {name}: {exc}")
-        return []
-    cards = payload.get("cards")
-    return sorted(cards) if isinstance(cards, dict) else []
+        raise selection_mod.SelectionError("run_unreadable", "that run's cards cannot be named, so nothing was run.") from None
 
 
 def _recorded_dir(roots: Sequence[Path]) -> Optional[str]:
@@ -2388,20 +2371,18 @@ def _run(args, say) -> int:
     # at box 3 leave the same `scope` and different selections.
     if not collect:
         run_dir.set(selection=selection.describe())
-    # AND WHAT WAS ACTUALLY SUBMITTED FOR IDENTIFICATION, BESIDE BOTH OF THOSE. `selection`
+    # AND WHICH CARDS THIS RUN SET OUT TO READ, BESIDE BOTH OF THOSE. `selection`
     # is the query and `scope` is the drawer it turned out to touch; neither says which
-    # position keys were actually SENT to the model this run — a cache-hit-heavy selection
-    # can process 678 cards and send 214, and nothing before this recorded that 214 anywhere
+    # position keys were left to read this run — a cache-hit-heavy selection
+    # can process 678 cards and leave 214, and nothing before this recorded that 214 anywhere
     # a caller could read without opening `identifications.json`. `to_send` is already final
     # here: the claim negotiation above (D174) has already narrowed it against cards another
-    # run banked in the meantime, so this is the same list that is about to be billed, not an
-    # earlier guess at it.
+    # run banked in the meantime. The list is not what was billed: it also holds cards the free
+    # reader matched and cards that were never sent (D188).
     #
     # WRITTEN BEFORE ANYTHING IS SUBMITTED, like `scope` above: a run that dies mid-batch
-    # still records what it was over. `Run.submitted` is the cheap reader — a manifest read
-    # rather than the (potentially large) identifications file — and `_run_keys_of` below
-    # reads it first so a `--run <name>` selection term no longer has to open that file to
-    # learn a run's own keys.
+    # still records what it was over. It is not the run's card list:
+    # `--run <name>` reads `Run.answered_keys`.
     # A resume keeps the first send's record: it names the cards this run is over.
     # Written with the pruned `unconfirmed` below, so an early return cannot lose a send that may be billed.
     # `--force-resubmit` drops every unconfirmed place to send it again, and the first send may be billed.
