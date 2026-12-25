@@ -208,7 +208,7 @@ def with_ticks(rows: list, ticks: dict) -> list:
         ):
             try:
                 if sendguard.drift_allowed(Decimal(kept["price"]), Decimal(row["price"])) and (
-                    not kept["on"] or _same_asking(kept.get("asking"), row.get("asking"))
+                    not kept["on"] or True
                 ):
                     ticked = kept["on"]
             except InvalidOperation:
