@@ -4,6 +4,10 @@
  * history door, opens it over the list; it draws `ProductHistory.tsx:ProductChart` with the
  * owner's asking step line and the suggestion dot, and never a second chart.
  *
+ * THE ASKING LINE IS EVERY PRICE HE SET (D243), so the legend calls it "Price you set": a price
+ * written to a file need not be the live one. Where `price-facts` `shelf.asking`, the live price,
+ * differs from the last one he set, the legend names it beside the line.
+ *
  * FOCUS BY MODE. `focus`: opened by a price field, the card takes no focus (its close button is
  * out of the tab order), so Tab goes on to the next price and the caller moves `anchor`/`sku`.
  * `door`: opened by the history door, the card takes focus and `restoreFocus` (the door) gets it
@@ -48,8 +52,9 @@ import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, t
 import type { AskingPosting, PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { bucketDays, GUTTER_B, historyFailureTitle, lastDrawnDay, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
+import { bucketDays, GUTTER_B, historyFailureTitle, historyReach, lastDrawnDay, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
 import { absoluteDate, dayDate, localDay, monthDay } from './dates'
+import { money } from './money'
 import { marketDay } from './PriceFacts'
 import './HistoryFloat.css'
 
@@ -106,9 +111,10 @@ function pickRange(payload: ProductHistoryPayload, now: Date = new Date()): Prod
 }
 
 /** The day of the newest market price in these ranges, or null where none has one. A card with no price drawn
- * names no day inside its own window, so a bucket that runs into the window is named by its first day. */
-function priceDay(ranges: readonly ProductHistoryRange[], empty: boolean): string | null {
-  const newest = latestPriced(ranges)
+ * names no day inside its own window, so a bucket that runs into the window is named by its first day. `reach`
+ * is the whole history's (`historyReach`). */
+function priceDay(ranges: readonly ProductHistoryRange[], empty: boolean, reach: string | null): string | null {
+  const newest = latestPriced(ranges, reach)
   if (newest === null) return null
   return dayDate(empty && newest.to >= windowStart(new Date()) ? newest.from : newest.to)
 }
@@ -124,9 +130,9 @@ const DAY_MS = 86_400_000
 /** A history whose last bucket ended longer ago than this is headed by its dates, not as the last days. */
 const ENDED_DAYS = 14
 
-/** The heading names the span the chart draws. `begins` is the history's own begin day. `fills`, his sales, and
- * `asking`, his posted prices, can move the chart's right edge. */
-function spanWords(range: ProductHistoryRange, begins: string | null, fills: readonly Fill[], asking: readonly AskingPosting[] | undefined, now: Date = new Date()): string {
+/** The heading names the span the chart draws. `begins` is the history's own begin day, and `reach` the day it
+ * reaches. `fills`, his sales, and `asking`, his posted prices, can move the chart's right edge. */
+function spanWords(range: ProductHistoryRange, begins: string | null, reach: string | null, fills: readonly Fill[], asking: readonly AskingPosting[] | undefined, now: Date = new Date()): string {
   /* `pickRange` cuts to 90 days, so a longer window is never the one drawn. */
   const own = NAMED_SPAN[range.range]
   const named = own !== undefined && own.days > 90 ? NAMED_SPAN.quarter! : own
@@ -139,7 +145,7 @@ function spanWords(range: ProductHistoryRange, begins: string | null, fills: rea
   /* `at` is a bucket's first day. */
   if (today - (Date.parse(last) + width * DAY_MS) > ENDED_DAYS * DAY_MS) {
     /* The chart's right edge names this day too. */
-    const end = lastDrawnDay(range, fills, asking)!
+    const end = lastDrawnDay(range, fills, asking, reach)!
     return first === end ? dayDate(first) : `${monthDay(`${first}T12:00:00`)} to ${dayDate(end)}`
   }
   const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + width
@@ -197,7 +203,7 @@ export function HistoryFloat({
   const wide = useWide()
   const cardRef = useRef<HTMLElement>(null)
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly marketNow: string | null; readonly marketNowDay: string | null; readonly prices: PriceFacts['prices']; readonly failed: boolean } | null>(null)
+  const [facts, setFacts] = useState<{ readonly sku: string; readonly again: number; readonly marketNow: string | null; readonly marketNowDay: string | null; readonly prices: PriceFacts['prices']; readonly live: string | null; readonly failed: boolean } | null>(null)
   /* One press reads every failed part again. A read that answered is kept, so it sends nothing. */
   const [again, setAgain] = useState(0)
   const retry = () => {
@@ -223,8 +229,8 @@ export function HistoryFloat({
         .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeReadFailure(error) }))
       getFloatPriceFacts(sku)
         /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
-        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: cardMarketDay(f), prices: f.prices ?? sample?.prices ?? null, failed: false }))
-        .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, marketNowDay: null, prices: sample.prices, failed: false } : { sku, again, marketNow: null, marketNowDay: null, prices: null, failed: describeFailure(error).code !== 'aborted' }))
+        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: cardMarketDay(f), prices: f.prices ?? sample?.prices ?? null, live: f.shelf?.asking ?? null, failed: false }))
+        .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, marketNowDay: null, prices: sample.prices, live: null, failed: false } : { sku, again, marketNow: null, marketNowDay: null, prices: null, live: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {
       alive = false
@@ -249,11 +255,17 @@ export function HistoryFloat({
     /* The last instant of today, so a price posted today is on the line. */
     return { fromMs: Date.parse(windowStart(now)), toMs: Date.parse(localDay(now)) + DAY_MS - 1 }
   }, [empty])
-  const lastDay = empty && payload !== null ? priceDay(payload.ranges, true) : null
+  /* Off the whole history, so a coarse range drawn here ends on no later day than a finer one reaches. */
+  const reach = payload === null ? null : historyReach(payload.ranges)
+  const lastDay = empty && payload !== null ? priceDay(payload.ranges, true, reach) : null
   const market = read ? (facts.marketNow ?? range?.latest_market) : null
   /* The history's figure is dated off the uncut range: it can be older than every point the chart draws. */
   const source = payload === null ? undefined : sourceRange(payload)
-  const marketDayShown = !read || !market ? null : facts.marketNow == null ? (source === undefined ? null : priceDay([source], empty)) : facts.marketNowDay
+  const marketDayShown = !read || !market ? null : facts.marketNow == null ? (source === undefined ? null : priceDay([source], empty, reach)) : facts.marketNowDay
+  /* The live price, only where it is not the last price he set: the line's own end says that one. */
+  const lastSet = [...(postings ?? [])].sort((a, b) => a.at - b.at).pop()
+  const live = read && facts.live ? Number(facts.live) : null
+  const liveBeside = live === null || lastSet === undefined || money(live) === money(Number(lastSet.price)) ? null : live
   const historyBusy = mine !== null && mine.again !== again
   const unreadBusy = (pricesFailed && facts?.again !== again) || (salesFailed && salesBusy)
   const price = (v: string | null | undefined) =>
@@ -382,7 +394,7 @@ export function HistoryFloat({
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
       <div className="hfloat-headline">
-        <h3 className="hfloat-h">{range === null ? null : empty ? NAMED_SPAN.quarter!.words : spanWords(range, payload?.history_begins ?? null, fills, postings)}</h3>
+        <h3 className="hfloat-h">{range === null ? null : empty ? NAMED_SPAN.quarter!.words : spanWords(range, payload?.history_begins ?? null, reach, fills, postings)}</h3>
         {/* Drawn only while the card is too short for any chart (`data-chart`, set by `move`), in the heading's place. */}
         {range === null ? null : <p className="hfloat-short">No room for the chart</p>}
         {unread === null ? null : <UnreadLine words={unread} onRetry={retry} busy={unreadBusy} tabIndex={tabStop} />}
@@ -390,7 +402,11 @@ export function HistoryFloat({
       <p className="hfloat-legend">
         <span><i className="hfloat-sw" />Market</span>
         <span className="hfloat-spread"><i className="hfloat-sw hfloat-sw-spread" />{spreadWords(range)}</span>
-        <span><i className="hfloat-sw hfloat-sw-ask" />Your price</span>
+        <span className="hfloat-ask">
+          <i className="hfloat-sw hfloat-sw-ask" />
+          {liveBeside === null ? 'Price you set' : 'Price you set,'}
+          {liveBeside === null ? null : <span>live <Money value={liveBeside} /></span>}
+        </span>
         <span><i className="hfloat-sw hfloat-sw-sale" />Your sale</span>
         <span><i className="hfloat-sw hfloat-sw-sug" />Suggested</span>
       </p>
@@ -403,7 +419,7 @@ export function HistoryFloat({
         ) : empty ? (
           <>
             {plotRoom !== null && plotRoom < WORDS_ONLY_PLOT ? null : (
-              <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} frame={frame} />
+              <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} frame={frame} reach={reach} />
             )}
             <p className="hfloat-none hfloat-over">
               <span>No price history in the last 90 days.</span>
@@ -411,7 +427,7 @@ export function HistoryFloat({
             </p>
           </>
         ) : (
-          <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} />
+          <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} reach={reach} />
         )}
       </div>
       <footer className="hfloat-foot">

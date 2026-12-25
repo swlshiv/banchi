@@ -51,6 +51,8 @@
 .hfloat-legend > span { display: inline-flex; align-items: center; gap: var(--bn-1-5); white-space: nowrap; }
 /* One width for every bucket's words, so the legend wraps the same before and after the history lands. */
 .hfloat-legend > .hfloat-spread { min-width: 22ch; }
+/* Room for the live price beside the line's name, so the legend wraps the same before and after the prices land. */
+.hfloat-legend > .hfloat-ask { min-width: 24ch; }
 .hfloat-sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--bn-ink-2); }
 .hfloat-sw-ask { border-top: 2px dashed var(--bn-accent); }
 .hfloat-sw-spread { width: 2px; height: 10px; border: 0; background: var(--bn-ink-4); border-radius: 1px; }

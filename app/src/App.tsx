@@ -9,7 +9,7 @@ import { matchQuery } from './kit/match'
 import { usePoll } from './usePoll'
 import { confirmLeave } from './useLeaveWarning'
 import { Button, Icon, IconButton, Kbd, Lockup, Modal, Page, PageRouteContext, Sheet, SheetHost,
-  appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, layersFull, useScreenKeys, readTheme, stampTheme, type IconName, type Theme } from './kit'
+  appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, layersFull, useScreenKeys, readTheme, stampTheme, PHONE_WIDTH, type IconName, type Theme } from './kit'
 import { BLOCK, PARAMS, ROMAN_TRACK_SOLVED } from './kit/lockupGeometry'
 import { Toaster, toast } from './kit/toast'
 import { SearchField } from './SearchField'
@@ -89,8 +89,7 @@ export type Route = {
    phone, so a toggle would change nothing on screen and still be stored for the wide window. */
 const NO_RAIL_CHOICE = '(max-width: 1023px)'
 
-/** The shell's phone width. A phone has no keyboard, so the sheet offers it no R row. */
-const PHONE_WIDTH = '(max-width: 767px)'
+/** A phone has no keyboard, so the sheet offers it no R row. */
 const hasKeyboard = (): boolean => !window.matchMedia(PHONE_WIDTH).matches
 
 /* ---- each screen's own keys ---------------------------------------------------------------

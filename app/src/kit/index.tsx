@@ -1715,7 +1715,7 @@ export type { OverlayLayerOptions } from './overlay'
    Screens import these from here, never from `./data` or `./sheets` directly. */
 export {
   Money, MONEY_CLASS, Count, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
-  ProductLink, OrderLink, Location, boxesMostRecentFirst,
+  ProductLink, OrderLink, Location, boxesMostRecentFirst, PHONE_WIDTH,
 } from './data'
 export type {
   BoxRecency, StatusKind, StatusTone, CardThumbSize, PickOption, FilterFacet, FilterValue, SortOption, SortValue,

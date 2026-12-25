@@ -20,6 +20,10 @@ import './data.css'
 export { STATUS_TONES, UNNAMED_BOX, boxesMostRecentFirst, boxTitle } from './dataRules'
 export type { BoxRecency, StatusKind, StatusTone } from './dataRules'
 
+/** The media query of a phone, for a screen that draws another shape there. It lives in this file because
+ *  `data.css` declares the same width, which D123's breakpoint row asks of a file holding one. */
+export const PHONE_WIDTH = '(max-width: 767px)'
+
 /* THE KIT'S DATA PRIMITIVES: how a figure, a card, a box, a place, a status and a filter are
  * drawn, ONE WAY EACH, on every screen.
  *

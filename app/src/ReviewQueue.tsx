@@ -78,6 +78,7 @@ import {
   useReturnFocus,
   useUndoHotkey,
   useScreenKeys,
+  PHONE_WIDTH,
 } from './kit'
 import { toast } from './kit/toast'
 import { isQueued, queueWrite, sayQueued, writeOut, type LineJob } from './writeLine'
@@ -835,10 +836,9 @@ type Tally = { answered: number; closed: number; skipped: number }
 
 /** Whether the viewport is a phone, for the one control that changes shape there. */
 function usePhone(): boolean {
-  const query = '(max-width: 767px)'
-  const [phone, setPhone] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(query).matches))
+  const [phone, setPhone] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(PHONE_WIDTH).matches))
   useEffect(() => {
-    const media = window.matchMedia(query)
+    const media = window.matchMedia(PHONE_WIDTH)
     const onChange = () => setPhone(media.matches)
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)
