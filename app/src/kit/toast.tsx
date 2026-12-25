@@ -20,6 +20,10 @@ export type Toast = {
   readonly spent?: boolean
   /** Dismissed and folding away; gone from the list one beat later. */
   readonly leaving?: boolean
+  /** Stands in the box that a pressed toast left (`emptiedBox`): it holds that box's height, and stands apart if that
+   *  one did. It keeps both in the corner, so no toast above it falls. Over a dialog they go when the stack is placed
+   *  anew (`dropFaded`). */
+  readonly inPlace?: { readonly height: number; readonly apart: boolean }
   /** Under the body, inside the text column: a `ToastLine`, with presses of its own that do not
    *  dismiss the toast (`ToastPress`). */
   readonly extra?: ReactNode
@@ -37,7 +41,7 @@ export type Toast = {
    *  it posts waits for the fade (`afterFade`). */
   readonly onLost?: () => void
 }
-type ToastInput = Omit<Toast, 'id' | 'ttlMs' | 'leaving' | 'held' | 'run'> & { readonly ttlMs?: number }
+type ToastInput = Omit<Toast, 'id' | 'ttlMs' | 'leaving' | 'inPlace' | 'held' | 'run'> & { readonly ttlMs?: number }
 /** How long a dismissed toast takes to fade — kit.css's `bn-toast-out` (--bn-t). */
 const LEAVE_MS = 220
 
@@ -47,11 +51,27 @@ let toasts: readonly Toast[] = []
 let nextId = 1
 /** Each standing toast's fade timer, by id. */
 const clocks = new Map<number, number>()
+/** The toasts a person has pressed: only their places take the next presses (`usePressGuards`). */
+const pressed = new Set<number>()
+/** The presses that a toast answers. Every other action opens something and posts none. */
+const ANSWERED_PRESSES: readonly string[] = ['Undo', 'Try Again']
+/** How long the pressed toast's box waits for that answer. A toast that comes later answers nothing. */
+const ANSWER_MS = 10_000
+/** The pressed toast whose answer is still to come, until the next toast arrives. */
+let answered: { readonly id: number; readonly until: number } | undefined
 
 function startClock(id: number, ttlMs: number): void {
   window.clearTimeout(clocks.get(id))
   clocks.delete(id)
-  if (ttlMs > 0) clocks.set(id, window.setTimeout(() => dismissToast(id), ttlMs))
+  if (ttlMs <= 0) return
+  clocks.set(
+    id,
+    window.setTimeout(() => {
+      /* Gone by itself: no second press of the same hand is coming. */
+      pressed.delete(id)
+      dismissToast(id)
+    }, ttlMs),
+  )
 }
 
 function emit(): void {
@@ -64,7 +84,8 @@ const faded = new Set<number>()
 /** A dismissed toast fades and keeps its box, so no toast someone can see moves. The boxes go
  *  together, once every toast in the stack has faded. A kept toast may stand for hours, so while one does, the
  *  faded toasts newer than every standing one go too: they are past it in the stack, so it does not move. Over a
- *  dialog the boxes also go when the stack is placed anew (`dropFaded`). */
+ *  dialog the boxes also go when the stack is placed anew (`dropFaded`). The box that a pressed action left goes to
+ *  the toast that answers it (`emptiedBox`). */
 export function dismissToast(id: number): void {
   const hit = toasts.find((t) => t.id === id)
   if (hit === undefined || hit.leaving) return
@@ -86,14 +107,14 @@ export function dismissToast(id: number): void {
   }, LEAVE_MS)
 }
 
-/** A faded toast keeps its box so that no standing toast moves. Over a dialog the stack is placed anew when a toast
- *  arrives or the dialog on top changes, so the blank boxes go then: they would lift the standing toasts over more of
- *  it. False when there was none. */
+/** A faded toast keeps its box, and an answer holds the height of the box it took, so that no standing toast moves.
+ *  Over a dialog the stack is placed anew when a toast arrives or the dialog on top changes, so both go then: they would
+ *  lift the standing toasts over more of it. False when there was neither. */
 function dropFaded(): boolean {
-  if (!toasts.some((t) => faded.has(t.id))) return false
+  if (!toasts.some((t) => faded.has(t.id) || t.inPlace !== undefined)) return false
   const kept = toasts.filter((t) => !faded.has(t.id))
   for (const t of toasts) faded.delete(t.id)
-  toasts = kept
+  toasts = kept.map((t) => (t.inPlace === undefined ? t : { ...t, inPlace: undefined }))
   return true
 }
 
@@ -102,18 +123,47 @@ export function afterFade(run: () => void): void {
   window.setTimeout(run, LEAVE_MS)
 }
 
+/** A box's laid-out height, to the layout's own 1/64 px and without the fade's scale. `offsetHeight` is a whole number,
+ *  which would hold an answer a fraction taller than the box it took. */
+function heightOf(el: Element): number {
+  return Math.round(parseFloat(getComputedStyle(el).height) * 64) / 64
+}
+
+/** Where the next toast stands instead of at the end: the box of the toast whose action was just pressed, so the answer
+ *  moves no other toast. None where that box is gone, or a standing toast is drawn over it, which would hide the answer.
+ *  A new "Undo" is no answer, and the newest one must stay last (`pressUndoToast`). */
+function emptiedBox(input: ToastInput): { readonly at: number; readonly inPlace: NonNullable<Toast['inPlace']> } | undefined {
+  if (answered === undefined || Date.now() > answered.until || input.action?.label === 'Undo') return
+  const { id } = answered
+  const at = toasts.findIndex((t) => t.id === id && t.leaving)
+  if (at === -1) return
+  const drawn = [...(document.querySelector('.bn-toasts')?.children ?? [])] as HTMLElement[]
+  const left = drawn[at]
+  if (left === undefined) return
+  const box = left.getBoundingClientRect()
+  const covered = drawn.slice(at + 1).some((el) => !el.matches('[data-leaving]') && crosses(box, el.getBoundingClientRect()))
+  return covered ? undefined : { at, inPlace: { height: heightOf(left), apart: left.hasAttribute('data-apart') } }
+}
+
 export function toast(input: ToastInput): number {
   const id = nextId++
   const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
-  const next: Toast = { ...input, id, ttlMs }
-  if (panelOnTop !== null) dropFaded()
-  toasts = [...toasts, next]
+  const place = emptiedBox(input)
+  const next: Toast = { ...input, id, ttlMs, inPlace: place?.inPlace }
+  answered = undefined
+  if (place !== undefined) {
+    toasts = toasts.map((t, at) => (at === place.at ? next : t))
+  } else {
+    if (panelOnTop !== null) dropFaded()
+    toasts = [...toasts, next]
+  }
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
   const standing = toasts.filter((t) => !t.leaving && t.keep !== true)
-  if (standing.length > 5 && standing[0] !== undefined) {
-    dismissToast(standing[0].id)
-    standing[0].onLost?.()
+  if (standing.length > 5) {
+    const oldest = standing.reduce((first, t) => (t.id < first.id ? t : first))
+    dismissToast(oldest.id)
+    oldest.onLost?.()
   }
   startClock(id, ttlMs)
   return id
@@ -143,6 +193,9 @@ export function toastStands(id: number): boolean {
  *  its button keeps the keyboard's focus while it fades. */
 function pressToastAction(t: Toast): void {
   if (!toastStands(t.id)) return
+  pressed.add(t.id)
+  /* Set before the press runs, so a toast that the press posts at once uses it up. */
+  if (t.action !== undefined && ANSWERED_PRESSES.includes(t.action.label)) answered = { id: t.id, until: Date.now() + ANSWER_MS }
   t.action?.onPress()
   dismissToast(t.id)
 }
@@ -310,6 +363,15 @@ function hasUndo(toast: Element): boolean {
   return toast.matches('.bn-toast-receipt:not([data-leaving])') && toast.querySelector(':scope > button.bn-toast-action') !== null
 }
 
+/** How much of the body's end a stack in the window's corner stands over. That much more scroll frees the last lines.
+ *  0 where the stack is clear of the body, or stands at its top, which more scroll cannot free. */
+function coveredAtEnd(stack: HTMLElement, body: HTMLElement | null): number {
+  if (body === null) return 0
+  const at = stack.getBoundingClientRect()
+  const view = body.getBoundingClientRect()
+  return crosses(at, view) && at.top > view.top ? view.bottom - at.top : 0
+}
+
 /** What the stack hides where it stands, as one number in which one of a heavier kind outweighs any count of
  *  the lighter ones. What has scrolled out of view is not hidden. */
 function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null): number {
@@ -327,7 +389,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
   const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving], [data-apart])')].slice(0, -1)
   const undo = stack.matches('[data-cell]') ? behind.filter(hasUndo).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
-  /* Nothing makes room under a corner, so a body that scrolls there hides one press at least. */
+  /* A corner stays over a band of a body that scrolls, so it hides one press there at least. */
   if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, view)) presses = Math.max(presses, 1)
   let rest = drawn.filter((el) => el.matches(PICTURE)).length
   const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT)
@@ -358,9 +420,9 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   stack?.removeAttribute('data-beside')
   stack?.removeAttribute('data-cell')
   stack?.removeAttribute('style')
-  /* A dismissed receipt keeps its row until its box goes (`dropFaded`). If it joined the cell here, the standing toasts
-     would drop. */
-  stack?.querySelectorAll('[data-apart]:not([data-leaving])').forEach((toast) => toast.removeAttribute('data-apart'))
+  /* A dismissed receipt keeps its row until its box goes (`dropFaded`), and a toast that took an emptied box stays in
+     it. If either joined the cell here, the standing toasts would drop. */
+  stack?.querySelectorAll('[data-apart]:not([data-leaving], [data-in-place])').forEach((toast) => toast.removeAttribute('data-apart'))
   if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
   /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
@@ -390,7 +452,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
     stack.toggleAttribute('data-over', where === 'over')
     stack.toggleAttribute('data-beside', where === 'beside')
     stack.toggleAttribute('data-cell', as !== 'column')
-    if (where === 'corner') return 0
+    if (where === 'corner') return coveredAtEnd(stack, body)
     /* The window's usable right and bottom edges, without a scrollbar's gutter. Inline, so it wins over
        each screen's own place for the stack. */
     Object.assign(stack.style, { position: 'fixed', inset: 'auto 0 0 auto' })
@@ -453,10 +515,11 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
   useLayoutEffect(() => {
-    const last = list[list.length - 1]?.id ?? 0
-    /* With no toast left the body gives back its room. */
-    if (last > newest.current || list.length === 0) standClear(stack.current, panel)
-    newest.current = Math.max(newest.current, last)
+    /* A toast that fits the emptied box it took is no arrival: the stack stays. A taller one grows the stack, so the
+       stack is placed anew. With no toast left the body gives back its room. */
+    const arrived = list.some((t, at) => t.id > newest.current && (t.inPlace === undefined || heightOf(stack.current!.children[at]!) > t.inPlace.height))
+    if (arrived || list.length === 0) standClear(stack.current, panel)
+    newest.current = Math.max(newest.current, ...list.map((t) => t.id))
   }, [stack, panel, list])
   useLayoutEffect(() => {
     panelWatchers.add(setPanel)
@@ -505,19 +568,20 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
   }, [stack, panel])
 }
 
-/** How long a toast that goes still takes the presses at its place. A second press of the same hand, on its Undo or
- *  Dismiss, must not reach what stood under it: a choice of a dialog can write with no confirm. */
+/** How long a toast that a press took down still takes the presses at its place. A second press of the same hand, on
+ *  its Undo or Dismiss, must not reach what stood under it: a choice of a dialog can write with no confirm. A toast
+ *  that timed out takes none: nobody pressed it. */
 const PRESS_GUARD_MS = 600
 
 type Guard = { readonly id: number; readonly box: CSSProperties }
 
-/** The places of the toasts that have just gone. Each outlives its toast, which may leave the stack sooner. */
+/** The places of the pressed toasts that have just gone. Each outlives its toast, which may leave the stack sooner. */
 function usePressGuards(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): readonly Guard[] {
   const [guards, setGuards] = useState<readonly Guard[]>([])
   const guarded = useRef(new Set<number>())
   useLayoutEffect(() => {
     list.forEach((t, at) => {
-      if (!t.leaving || guarded.current.has(t.id)) return
+      if (!t.leaving || !pressed.has(t.id) || guarded.current.has(t.id)) return
       const box = stack.current?.children[at]?.getBoundingClientRect()
       if (box === undefined) return
       guarded.current.add(t.id)
@@ -551,7 +615,14 @@ export function Toaster() {
               role={t.kind === 'refusal' ? 'alert' : 'status'}
               data-leaving={t.leaving ? 'true' : undefined}
               data-guard={guards.some((guard) => guard.id === t.id) ? '' : undefined}
+              data-in-place={t.inPlace === undefined ? undefined : ''}
+              data-apart={t.inPlace?.apart ? '' : undefined}
+              style={t.inPlace === undefined ? undefined : { minHeight: t.inPlace.height }}
               aria-hidden={t.leaving ? true : undefined}
+              /* Any press inside it, a `ToastPress` too, may take it down. */
+              onClickCapture={(event) => {
+                if ((event.target as Element).closest('button') !== null) pressed.add(t.id)
+              }}
             >
               <Icon name={t.icon ?? ICONS[t.kind]} size={16} className="bn-toast-icon" />
               <div className="bn-toast-text">
