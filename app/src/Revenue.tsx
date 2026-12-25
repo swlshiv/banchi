@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 
 import {
   describeFailure, getHoldingsValue, getOrders, getSkuPhotosSettled, getSoldPrices,
@@ -6,13 +6,13 @@ import {
 } from './server'
 import type { HoldingsRange, HoldingsTotal, HoldingsValuePayload, OrderRow } from './types'
 import {
-  Button, CardThumb, EmptyState, Icon, IconButton, Money, Notice, Page, Pill, Retry,
+  Button, CardThumb, cropZoom, EmptyState, Icon, IconButton, Money, Notice, Page, Pill, Retry,
   FilterBar, ProductLink, ReloadButton, Segmented, SortControl, SortHeader, type SortValue,
 } from './kit'
 import { moneyGrouped } from './money'
 import { isCanceled, salesOf, sum, type Sale } from './revenueMath'
 import { absoluteDate, dayDate, localDay, monthOf, saleDate, weekOf } from './dates'
-import { useCardCropWhenSeen } from './cardCrop'
+import { useCardCropWhenSeen, usePhotoWidth } from './cardCrop'
 import { didYouMean, matchQuery } from './kit/match'
 import { ReadingAge } from './CardLocations'
 import { LensSwitch, MixView } from './MixView'
@@ -583,9 +583,10 @@ function writeUrlState(state: UrlState): void {
   if (window.location.hash !== next) window.history.replaceState(null, '', next)
 }
 
-/** THE SAME FOCUS `Pricing.tsx`'s own crop-aware thumbnail uses, kept in step deliberately
- *  rather than reinvented — see `cardCrop.ts`'s header. */
-const THUMB_FOCUS = 0.34
+/** The share of the card's height that sits at the window's middle (`kit` `cropStyle`). A board thumbnail's window
+ *  has the card's own shape, and so has the podium's from 640 px up, so the card's middle shows all of it. Narrower,
+ *  the podium's window is taller than the card, and the rest of the photograph shows above and below it alike. */
+const CARD_FOCUS = 0.5
 
 /** A printing's thumbnail: `photos[sku]` when the lookup answered, cropped to the card the
  *  same way every other screen crops one (D125), a plain tile otherwise — never a guess.
@@ -618,18 +619,29 @@ function RowThumb({
 }) {
   const entry = photos[sku]
   const at = entry === undefined ? null : { box: entry.box, index: entry.index }
-  const host = useRef<HTMLSpanElement | null>(null)
+  /* The wrapping span has no box (`display: contents`), so the crop's observer and the width both read its
+     parent: the podium's art box (`lg`), or the board row. A crop draws the photograph wider than the art
+     box, so the podium asks for that width; a board thumbnail is 40 px. */
+  const host = useRef<Element | null>(null)
   const crop = useCardCropWhenSeen(at, host)
-  const src = entry !== undefined ? photoUrl(entry.box, entry.index, entry) : (stockPhotos[sku] ?? null)
+  const [frame, setFrame] = useState<Element | null>(null)
+  const hold = useCallback((node: HTMLSpanElement | null) => {
+    host.current = node?.parentElement ?? null
+    setFrame(host.current)
+  }, [])
+  const artWidth = usePhotoWidth(frame, cropZoom(crop))
+  const width = size === 'lg' ? artWidth : 480
+  const own = entry !== undefined && width !== null ? photoUrl(entry.box, entry.index, entry, null, width) : null
+  const src = entry !== undefined ? own : (stockPhotos[sku] ?? null)
   return (
-    <span ref={host} style={{ display: 'contents' }}>
+    <span ref={hold} style={{ display: 'contents' }}>
       <CardThumb
         src={src}
         alt={name}
         size={size}
         pending={src === null && pendingSkus.has(sku)}
         crop={entry === undefined ? null : crop}
-        focus={THUMB_FOCUS}
+        focus={CARD_FOCUS}
         className={entry === undefined ? 'revenue-thumb-stock' : undefined}
       />
     </span>
