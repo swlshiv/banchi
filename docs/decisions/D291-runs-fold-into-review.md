@@ -11,7 +11,7 @@ The Runs sheet on Review holds the run list. The twelve `review/ICON-MAP.md` row
 ### The strip
 
 - **Its shape.** It is a well, not a warning. Cards that wait to be read are the normal state of a store between runs. It says "Identify N cards, ~$X" and holds two presses.
-- **"~$X".** It is this store's past cost per card: every recorded `usage.cost_usd` divided by every `counts.cards_in` of the same runs, times N (`Runs.tsx:perCardRate`). Both figures are the server's. No token count is multiplied here. It is not a quote, and nothing is gated on it. The preflight is still the figure the spend press is confirmed against.
+- **"~$X".** It is this store's past cost per card on the model a press now uses: every recorded `usage.cost_usd` of those runs divided by their `counts.cards_in`, times N (`Runs.tsx:perCardRate`). A run of another model is left out (`current_model` on its row). Both figures are the server's. No token count is multiplied here. It is not a quote, and nothing is gated on it. The preflight is still the figure the spend press is confirmed against.
 - **Why no preflight on the strip.** The preflight decodes every waiting photograph. That takes about a minute over 544 cards. The strip would run it on every visit to a daily screen. So the strip uses the store's past cost instead.
 - **No figure without history.** A store with no recorded spend draws no figure, rather than a guess. The run list is read only while cards wait.
 - **Past runs.** The full list sits behind one link: the `history` IconButton on Review's header. It opens the Runs sheet on its run list. A count with the list one press further was rejected. The list is the only way to a run's own steps (join, rescue, fetch). A count adds a press and reaches nothing new.

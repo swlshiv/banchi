@@ -85,16 +85,25 @@ The per-request memos (`check_memo_*`) hold each reader to a rule that is read o
 call over unchanged files adds no `misses` to its `files.FileMemo`, and a file given a new version adds one.
 `MarketMemory`'s `disk_reads` counts the catalog lists read from disk, so a list it already holds adds none. An edit a
 caller makes to what a memo handed it never reaches the next read (`check_memo_held_*`).
+
+Three checks hold what parsed price files (`tcgcsv.read_export`) cost:
+- `check_memo_export_cells_kept_once`: equal cells and header names are one object, within a file and over all files.
+- `check_memo_export_cells_freed`: a cell of a file which left the cache is held by nothing.
+- `check_memo_export_rows_built_as_read`: `parse` holds no second copy of the whole file while it builds the rows. A list of
+  every line, or a text buffer of the file, costs CPU on every read. It counts bytes (`tracemalloc`), not time.
 """
 
 from __future__ import annotations
 
 import ast
 import copy
+import csv
 import itertools
 import os
 import re
 import sqlite3
+import sys
+import tracemalloc
 from pathlib import Path
 
 from harness.tests import Checks
@@ -349,7 +358,8 @@ BUDGET = {
     '/pipeline/price-now': {"status": 200, 'sql': 23, 'json_loads': 4, 'store_read': 2},
     '/pipeline/trends-saved': {"status": 200},
     '/pipeline/movers': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
-    '/pipeline/price-facts': {"status": 200, 'sql': 12, 'json_loads': 13, 'store_read': 1},
+    # sql 13: a SKU with no saved strip reads the price archive once for one (`_archive_strip`).
+    '/pipeline/price-facts': {"status": 200, 'sql': 13, 'json_loads': 13, 'store_read': 1},
     '/pipeline/prices/refresh': {"status": 200},
     '/pipeline/holdings-value': {"status": 200, 'sql': 25, 'json_loads': 150, 'store_read': 1},
     '/pipeline/submissions': {"status": 200, 'sql': 11, 'store_read': 1},
@@ -386,7 +396,8 @@ BUDGET = {
     '_RUN_TRENDS_RE': {"status": 200, 'sql': 10, 'store_read': 1},
     '_PRODUCT_REALIZED_RE': {"status": 200},
     '_PRODUCT_HISTORY_RE': {"status": 409, 'sql': 16, 'json_loads': 153, 'store_read': 1},
-    '_RUN_SCOPE_RE': {"status": 200},
+    # One store read: each card's game and set as it claims them now, so the preview and the fetch ask for the same ones.
+    '_RUN_SCOPE_RE': {"status": 200, 'sql': 10, 'store_read': 1},
     '_RUN_ITEM_RE': {"status": 200, 'sql': 16, 'json_loads': 5, 'store_read': 1},
     '_SHIPPING_FILE_RE': {"status": 400},
     '/shipping/labels': {"status": 200, 'sql': 12, 'store_read': 1},
@@ -395,7 +406,7 @@ BUDGET = {
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
     # 12 statements and one store open, shared by the selection and the claims. The card records are read for the record position.
     'POST /pipeline/waiting': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
-    'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
+    'POST /inventory/copies': {"status": 200, 'sql': 46, 'json_loads': 28, 'places': 1, 'store_read': 1},
     # 12 statements and one store open. `_places` reads the cards of the photographs the request listed, and `scope_block` reads records only for captures with no position.
     'POST /pipeline/preflight': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
     # 15 statements and one store open. `_places` looks up the cards of the photographs by content name and by legacy position, one `IN` lookup per chunk.
@@ -429,7 +440,7 @@ KNOWN_OVER = {
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.
     ('/pipeline/value', 'sql'): (218, 371),
-    ('POST /inventory/copies', 'sql'): (45, 69),
+    ('POST /inventory/copies', 'sql'): (46, 70),
 }
 
 # EXPLAIN QUERY PLAN `SCAN` allowed today, as `table` (no WHERE) or `table.column` (the WHERE
@@ -878,8 +889,9 @@ def _row(counts: dict) -> str:
     return "{" + ", ".join(f"{k!r}: {v}" for k, v in counts.items() if v) + "}"
 
 
-# `detail=paid` over three keys, measured on the build: equal at S and 2S.
-DETAIL_PAID_SQL = 7
+# `detail=paid` over three keys, measured on the build: equal at S and 2S. One of them is the
+# set-aside look, one select per chunk of keys.
+DETAIL_PAID_SQL = 8
 
 
 def _detail_read(checks: Checks, size: int) -> tuple:
@@ -2548,6 +2560,115 @@ def check_memo_market_expired_takeover(checks: Checks) -> None:
         checks.equal(fetched, [], "the walk takes the disk file and makes no request")
 
 
+def _export_file(path: Path, names, set_name: str, price: str) -> Path:
+    header = (tcgcsv.SKU_COLUMN, tcgcsv.SET_COLUMN, tcgcsv.NAME_COLUMN, tcgcsv.PRICE_COLUMN)
+    tcgcsv.write_csv(path, header, [dict(zip(header, (f"90{n:05d}", set_name, name, price))) for n, name in enumerate(names)])
+    return path
+
+
+def _turn_the_cache_over(folder: Path, set_name: str) -> Path:
+    """Read twice as many other files as the cache holds, and give the last one read, which the cache still holds."""
+    for n in range(2 * tcgcsv._CACHE_MAX):
+        path = _export_file(folder / f"filler-{n}.csv", [f"Filler Card {n}"], set_name, "0.50")
+        tcgcsv.read_export(path)
+    return path
+
+
+def check_memo_export_cells_kept_once(checks: Checks) -> None:
+    """Price files are versions of one catalogue, so the server keeps each equal cell once, whatever file holds it."""
+    checks.note("")
+    checks.note("PRICE FILE CELLS - two files with equal cells hold one object for each")
+    with run_folder() as folder:
+        set_name = f"One Catalogue {folder.name}"  # read from a file, so no constant of this module is the same object
+        names = [f"Billy & O'Nare, {folder.name}", f"Accelgor {folder.name}"]
+        monday = _export_file(folder / "monday.csv", names, set_name, "1.25")
+        tuesday = _export_file(folder / "tuesday.csv", names, set_name, "1.75")
+        first, second = tcgcsv.read_export(monday), tcgcsv.read_export(tuesday)
+
+        checks.equal(
+            [row[tcgcsv.NAME_COLUMN] for row in second.rows], names,
+            "the fixture: the second file holds the same cards",
+        )
+        checks.ok(
+            all(a[tcgcsv.NAME_COLUMN] is b[tcgcsv.NAME_COLUMN] for a, b in zip(first.rows, second.rows)),
+            "an equal cell of two files is one object",
+        )
+        checks.ok(first.rows[0][tcgcsv.SET_COLUMN] is first.rows[1][tcgcsv.SET_COLUMN], "an equal cell of two rows of one file is one object")
+        checks.ok(all(a is b for a, b in zip(first.header, second.header)), "a header name of two files is one object")
+        checks.ok(all(a is b for a, b in zip(first.rows[0], second.rows[0])), "the column names that the rows of two files are read by are one object each")
+        checks.equal({type(row) for row in first.rows + second.rows}, {dict}, "a row is a plain dict")
+        checks.equal(tcgcsv.render(first.header, first.rows), monday.read_bytes(), "a file that was read is written back as the same bytes")
+
+        stayed = _turn_the_cache_over(folder, set_name)
+        later = tcgcsv.read_export(_export_file(folder / "later.csv", ["Filler Card Again"], set_name, "2.00"))
+        checks.ok(
+            later.rows[0][tcgcsv.SET_COLUMN] is tcgcsv.read_export(stayed).rows[0][tcgcsv.SET_COLUMN],
+            "after other files left the cache, a new file still shares its cells with a file that stayed",
+        )
+
+        broken = folder / "broken.csv"
+        broken.write_bytes(b'TCGplayer Id,Set Name\r\n"1","A"\r\n"2"\r\n')
+        said = ""
+        try:
+            tcgcsv.read_export(broken)
+        except tcgcsv.MalformedCsv as error:
+            said = str(error)
+        checks.equal(said, "Line 3: 1 fields, header has 2", "a broken file is refused in the same words")
+
+        # The rows are built as the lines are read, so a later fault of the file is met after an earlier one.
+        short = b'TCGplayer Id,Set Name\r\n"1"\r\n'
+        refused = None
+        try:
+            tcgcsv.parse(short + b'"2","' + b"x" * (csv.field_size_limit() + 1) + b'"\r\n')
+        except (tcgcsv.MalformedCsv, csv.Error) as error:
+            refused = type(error)
+        checks.equal(refused, csv.Error, "a line that the CSV reader refuses is reported before an earlier short line")
+
+        far = b"TCGplayer Id,Set Name\r\n" + b'"2","A"\r\n' * 4000 + b'"3","\xff"\r\n'
+        position = -1
+        try:
+            tcgcsv.parse(far)
+        except UnicodeDecodeError as error:
+            position = error.start
+        checks.equal(position, far.index(b"\xff"), "a byte that is not UTF-8 is named by its position in the whole file")
+
+
+def check_memo_export_cells_freed(checks: Checks) -> None:
+    """A server runs for weeks and prices change every day, so a cell that no file in memory holds is freed."""
+    checks.note("")
+    checks.note("PRICE FILE CELLS - a cell of a file which left the cache is held by nothing")
+    with run_folder() as folder:
+        gone = _export_file(folder / "gone.csv", [f"Only In This File {folder.name}"], f"Old Set {folder.name}", "3.00")
+        cell = tcgcsv.read_export(gone).rows[0][tcgcsv.NAME_COLUMN]
+        _turn_the_cache_over(folder, f"New Set {folder.name}")
+        checks.ok(str(gone) not in [key[0] for key in tcgcsv._cache], "the fixture: the file left the cache")
+
+        control = " ".join(["Held By This Name Alone", folder.name])  # made at run time, held by one local, as `cell` should be
+        checks.equal(sys.getrefcount(cell), sys.getrefcount(control), "a cell of a file which left the cache is held by nothing else")
+
+
+def check_memo_export_rows_built_as_read(checks: Checks) -> None:
+    """A list of every line, or a second copy of the text, held while the rows are built costs CPU on every read."""
+    checks.note("")
+    checks.note("PRICE FILE ROWS - each row is built as its line is read, with no second copy of the file")
+    header = (tcgcsv.SKU_COLUMN, tcgcsv.SET_COLUMN, tcgcsv.NAME_COLUMN, tcgcsv.PRICE_COLUMN)
+    data = tcgcsv.render(header, [dict(zip(header, (str(n % 50), "One Set", f"Card {n % 70}", "1.25"))) for n in range(5000)])
+    held = tcgcsv.parse(data)  # every cell is in memory now, so the measured read makes no new cell that it keeps
+    tracemalloc.start()
+    try:
+        export = tcgcsv.parse(data)
+        kept, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    checks.equal((len(held.rows), len(export.rows)), (5000, 5000), "the fixture: both reads give every row")
+    checks.ok(
+        peak - kept < 2 * len(data),
+        "a read holds little beyond the rows it gives",
+        f"{peak - kept} bytes beyond the rows, for a file of {len(data)} bytes",
+    )
+
+
 CHECKS = (
     check_server_read_budget,
     check_set_hint_parse_budget,
@@ -2576,6 +2697,9 @@ CHECKS = (
     check_memo_held_trends,
     check_memo_same_size_rewrite,
     check_memo_market_expired_takeover,
+    check_memo_export_cells_kept_once,
+    check_memo_export_cells_freed,
+    check_memo_export_rows_built_as_read,
 )
 
 

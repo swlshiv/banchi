@@ -15,10 +15,18 @@ import './Runs.css'
 /** How long a live run has been going, from its own `created_at`. Live only — on a finished
  *  run the same arithmetic is age, which is a different fact. Used by `BoxRuns` too. */
 export function runningFor(row: { created_at?: string | null }): string {
-  const at = row.created_at == null ? NaN : Date.parse(row.created_at)
-  const mins = Number.isNaN(at) ? 0 : Math.max(0, Math.floor((Date.now() - at) / 60000))
-  if (mins < 1) return 'Running'
-  return mins < 60 ? `Running ${mins}m` : `Running ${Math.floor(mins / 60)}h ${mins % 60}m`
+  const mins = minutesSince(row.created_at)
+  return mins < 1 ? 'Running' : `Running ${durationWords(mins)}`
+}
+
+/** Whole minutes since `iso`, and 0 where there is no time. */
+export function minutesSince(iso: string | null | undefined): number {
+  const at = iso == null ? NaN : Date.parse(iso)
+  return Number.isNaN(at) ? 0 : Math.max(0, Math.floor((Date.now() - at) / 60000))
+}
+
+export function durationWords(mins: number): string {
+  return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`
 }
 
 export const STAGES = ['Identify', 'Match', 'Review', 'Price', 'Send', 'Compare'] as const
@@ -46,9 +54,11 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
 /** The pill of a run whose read is not finished, in the fewest words that are true. */
 function openStage(row: RunSummary): Stage {
   const { read, out, unsent } = openCounts(row)
+  /* OF THE CARDS THE RUN WAS SENT OVER. A card whose read failed is in none of the open counts, and it
+     is still one of them. A run that recorded no send list has only the counts. */
   const label =
     read > 0
-      ? `${read} of ${read + out + unsent + (row.unconfirmed ?? 0)} read`
+      ? `${read} of ${row.photographed ?? read + out + unsent + (row.unconfirmed ?? 0)} read`
       : unsent > 0 && out === 0
         ? 'Not sent'
         : 'Not read'
@@ -56,6 +66,9 @@ function openStage(row: RunSummary): Stage {
 }
 
 export function stageOf(row: RunSummary): Stage {
+  if (row.live && row.collecting_since != null) {
+    return { label: 'Collecting', tone: 'live', filled: 0, live: true, step: 0 }
+  }
   if (row.live || row.phase === 'identifying') {
     return { label: runningFor(row), tone: 'live', filled: 0, live: true, step: 0 }
   }
@@ -67,10 +80,14 @@ export function stageOf(row: RunSummary): Stage {
     return { label: 'Not confirmed', tone: 'warn', filled: 0, live: false, step: 0 }
   }
   switch (row.phase) {
+    case 'failed':
+      return { label: 'Failed', tone: 'warn', filled: 0, live: false, step: 0 }
     case 'ready': {
       const { read, unsent } = openCounts(row)
-      /* A refused send takes no batch, so the run reads ready with cards it tried to send. */
-      return read > 0 || unsent > 0 ? openStage(row) : { label: 'Pending', tone: 'default', filled: 0, live: false, step: 0 }
+      /* A send that was refused, or stopped with no reason recorded, takes no batch, so the run reads ready
+         with cards it tried to send. So does a run whose lost send was released: it is not waiting to start. */
+      const tried = read > 0 || unsent > 0 || (row.released ?? 0) > 0
+      return tried ? openStage(row) : { label: 'Pending', tone: 'default', filled: 0, live: false, step: 0 }
     }
     case 'identify':
       return openStage(row)

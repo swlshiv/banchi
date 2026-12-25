@@ -240,7 +240,8 @@
 /* The hover ink, not the accent: the accent on its own tint over the page is 4.29:1 in light,
    and the label is text. */
 .bn-fchip[data-active='true'] > .bn-pick .bn-pick-label { color: var(--bn-accent-hover); }
-.bn-fchip[data-active='true'] > .bn-pick .bn-pick-chev { visibility: hidden; }
+/* The chevron gives its slot to the X only where one is drawn. */
+.bn-fchip:has(.bn-fchip-clear) > .bn-pick .bn-pick-chev { visibility: hidden; }
 .bn-fchip-more { font-weight: 500; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
 /* It is an IconButton now (D288): its own box, colour and hover paint are
    `.bn-icon-btn` in kit.css. This rule only places it — centred over the trigger's own

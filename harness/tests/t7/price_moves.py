@@ -7,6 +7,7 @@ the order `CHECK_ORDER` runs them.
 from __future__ import annotations
 
 import ast
+import csv
 import importlib.util
 import io
 import json
@@ -25,9 +26,10 @@ from unittest import mock
 from cli import cmd_pricearchive
 from harness.tests import Checks, price_refusals
 from harness.tests.home import central_clock
-from harness.tests.t7.common import isolated_home
-from pipeline import movers, pricearchive as archive_walk, pricehistory, pricerefresh
+from harness.tests.t7.common import FIXTURE_EXPORT, isolated_home
+from pipeline import movers, pricearchive as archive_walk, pricehistory, pricerefresh, tcgcsv
 from pipeline.pricehistory import Bucket as HistoryBucket, Reading as HistoryReading, Series
+from scripts import primary_sync as scripts_sync, serve
 from server import pipeline_routes
 from store import clock, files
 from store.master import Card
@@ -131,10 +133,15 @@ def check_price_movers(checks: Checks) -> None:
 
 def check_stale_history_counts_central_days(checks: Checks) -> None:
     """At 19:30 Central the newest finished day is still yesterday in Central, whatever zone this
-    machine is set to. History saved through that day is current, and an older one is not."""
+    machine is set to. History saved through that day is current, and an older one is not.
+
+    No row here has a run, so the live walk alone reads the listed cards. A row that no reader reads
+    stays out, though it has no history."""
     saved = {"current": {"through": "2026-10-26"}, "old": {"through": "2026-10-25"}}
-    work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}]}
+    work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}, {"sku": "nobody"}]}
+    listed = {sku: {} for sku in ("current", "old", "none")}
     with mock.patch.object(pipeline_routes.pricerefresh, "read_trends", lambda: saved), \
+            mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: listed), \
             central_clock("2026-10-27T19:30", pipeline_routes, machine_zone="UTC"):
         stale = pipeline_routes._stale_history(work)
     checks.equal(stale, {"old", "none"}, "history saved through yesterday, Central, is not read again in the evening")
@@ -750,13 +757,14 @@ def _make_price_refresh_argv():
     return None
 
 
-def _run_main(home: Path, argv: list, host: _Host, env: dict = None, chunk: int = 2, refresh=REFRESH_OK, daily=None):
+def _run_main(home: Path, argv: list, host: _Host, env: dict = None, chunk: int = 2, refresh=REFRESH_OK, daily=None, root: Path = None):
     """The job script run as `python scripts/price-refresh-daily.py <argv>`, its `__main__` block
     (argument parser and run lock) included: `(exit code, error, refresh calls)`. The log and the
     lock handle are checked to be in the throwaway home. `--agent` would install a launchd job, so
-    it is refused here before anything runs. `refresh` is `_refresh_patch`'s. `daily` is `_run_daily`'s."""
+    it is refused here before anything runs. `refresh` is `_refresh_patch`'s. `daily` is `_run_daily`'s.
+    `root`, when given, is the checkout the script takes itself to stand in."""
     assert "--agent" not in argv, "a check never installs the owner's launchd job"
-    namespace = {"__name__": "__main__", "__file__": str(SCRIPT)}
+    namespace = {"__name__": "__main__", "__file__": str(root / "scripts" / SCRIPT.name if root else SCRIPT)}
     code = error = None
     with mock.patch.dict(os.environ, {"HOME": str(home), **(env or {})}), mock.patch.object(sys, "argv", [str(SCRIPT), *argv]), \
             _refresh_patch(refresh) as called, _daily_prices_stand_in(daily), \
@@ -925,6 +933,100 @@ def check_daily_job_login_run_does_the_day_once(checks: Checks) -> None:
         checks.equal((e2, c2, r2), (None, 0, 1), "the next run that day refreshes again: a failed refresh is not a finished one")
 
 
+def _primary_checkout(home: Path, head: str) -> Path:
+    """A primary checkout (`.git` is a folder) with a local `main`, its HEAD on the branch `head`."""
+    root = home / "main-checkout"
+    (root / ".git" / "refs" / "heads").mkdir(parents=True)
+    (root / ".git" / "refs" / "heads" / "main").write_text("0" * 40 + "\n")
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/%s\n" % head)
+    return root
+
+
+def check_daily_job_off_main_writes_nothing(checks: Checks) -> None:
+    """A primary checkout that is off main: the job tries one sync, then reads and writes nothing but
+    a note Pricing shows (D158, D176). On main, and with `BANCHI_SERVE_MAIN=off`, it runs. The note
+    is left only when a refresh was due: after today's finished one, no price read is skipped.
+
+    THE CHECKOUT IS A THROWAWAY FOLDER and `primary_sync.sync` is a recorder, so no git command moves
+    anything. `serve.off_main` itself is the real one, reading that folder.
+    """
+    checks.note("")
+    checks.note("DAILY JOB — off main it tries one sync, then skips with a note; on main it runs")
+    synced = mock.Mock(return_value=serve.primary_sync._quiet("off"))
+    for label, head, env, runs_it in (
+        ("off main", "claude/unfinished", {}, False),
+        ("on main", "main", {}, True),
+        ("off main with BANCHI_SERVE_MAIN=off", "claude/unfinished", {serve.SERVE_MAIN_ENV: "off"}, True),
+    ):
+        synced.reset_mock()
+        with isolated_home() as home, mock.patch.dict(os.environ), \
+                mock.patch.object(serve.primary_sync, "sync", synced), mock.patch.object(scripts_sync, "sync", synced):
+            os.environ.pop(serve.SERVE_MAIN_ENV, None)
+            os.environ.pop(serve.primary_sync.SYNC_ENV, None)
+            _seed_sweep_store(SWEEP_SKUS[:3])
+            root = _primary_checkout(home, head)
+            host, daily = _Host(), mock.Mock(return_value=DAILY_PASS_SKIPPED)
+            _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, host, env, daily=daily, root=root)
+            checks.equal(error, None, "%s: the job ran to its end" % label)
+            did = (refreshed, daily.call_count, bool(host.asked))
+            if runs_it:
+                checks.equal(did, (1, 1, True), "%s: the job refreshes, reads the daily prices and sweeps" % label)
+                continue
+            checks.equal(did, (0, 0, False), "%s: no refresh, no daily price read and no sweep" % label)
+            checks.equal(_archived_skus(), ["OLD1"], "%s: nothing new is in the archive" % label)
+            checks.equal(synced.call_count, 1, "%s: one sync is tried" % label)
+            checks.ok(
+                bool(synced.call_args) and (synced.call_args.kwargs.get("confirm") or synced.call_args.args[1:2] == (True,)),
+                "%s: the sync is one that may move the checkout, not a preview" % label, str(synced.call_args),
+            )
+            note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+            said = str((note.get("skipped") or {}).get("message") or "")
+            checks.ok(
+                "main" in said.lower(),
+                "%s: the note Pricing reads says the job was skipped, and names main" % label, "note: %s" % note,
+            )
+    _off_main_after_the_day_finished(checks, synced)
+
+
+def _off_main_after_the_day_finished(checks: Checks, synced: mock.Mock) -> None:
+    """Today's refresh finishes on main, then the checkout leaves main: a login start, then a press."""
+    manual = _make_price_refresh_argv()
+    checks.ok(manual is not None, "`make price-refresh` runs the daily job script, the argv this check reads", str(manual))
+    if manual is None:
+        return
+    with isolated_home() as home, mock.patch.dict(os.environ), \
+            mock.patch.object(serve.primary_sync, "sync", synced), mock.patch.object(scripts_sync, "sync", synced):
+        os.environ.pop(serve.SERVE_MAIN_ENV, None)
+        os.environ.pop(serve.primary_sync.SYNC_ENV, None)
+        _seed_sweep_store(SWEEP_SKUS[:3])
+        root = _primary_checkout(home, "main")
+        _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, _Host(), refresh=_refresh_stub(), root=root)
+        checks.equal((error, refreshed), (None, 1), "the day's refresh finishes on main")
+        (root / ".git" / "HEAD").write_text("ref: refs/heads/claude/unfinished\n")
+
+        synced.reset_mock()
+        host = _Host()
+        _, error, refreshed = _run_main(home, INSTALLED_JOB_ARGV, host, refresh=_refresh_stub(), root=root)
+        checks.equal(
+            (error, refreshed, bool(host.asked), synced.call_count), (None, 0, False, 1),
+            "off main after the day finished: one sync is tried, and no refresh or sweep runs",
+        )
+        note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+        checks.equal(
+            note.get("skipped"), None,
+            "off main after the day finished: Pricing is not told a price read was skipped",
+        )
+
+        _, error, refreshed = _run_main(home, manual[0], _Host(), manual[1], refresh=_refresh_stub(), root=root)
+        checks.equal((error, refreshed), (None, 0), "`make price-refresh` off main refreshes nothing")
+        note = pipeline_routes.do_prices_refresh_state().get("note") or {}
+        checks.equal(
+            (note.get("skipped") or {}).get("message"),
+            "The price read was skipped because this Mac was not on main.",
+            "`make price-refresh` off main leaves a note, and it does not call the press nightly",
+        )
+
+
 def check_manual_price_refresh_still_refreshes_after_the_day_finished(checks: Checks) -> None:
     """`make price-refresh` downloads now, even on a day the installed job finished.
 
@@ -982,28 +1084,74 @@ def check_price_trends_preload(checks: Checks) -> None:
     """The overnight Trends read asks what the press asks, saves each strip with its date, prunes
     what left the worklist, survives a chunk that raises anything, and counts causes honestly.
 
-    ONLY THE WORKLIST AND THE TRENDS ROUTE ARE STUBBED: the preload's own row choice (not
-    `at_cap`), door choice (the last run holding the row), chunking, pruning and note are the code
+    ONLY THE WORKLIST AND THE TWO READERS ARE STUBBED (the run door and the live walk's market
+    reader): the preload's own row choice (not `at_cap`), door choice (the last run holding the
+    row), the live walk off a real export file on disk, chunking, pruning and note are the code
     under test, so each of those is a red case below.
+
+    A SAVED STRIP IS PRUNED ONLY BY A READ THAT SAW EVERYTHING. A Refresh Now asks about a part
+    (`_PRELOAD_ONLY`), and a missing or unreadable live export names no live card, so neither may
+    drop a strip.
     """
     checks.note("")
     checks.note("TRENDS PRELOAD — the press's rows, door and pace; saved with a date; causes counted")
 
     rows = [{"sku": "S%02d" % i, "at_cap": False, "in": [{"run": "old"}, {"run": "new"}]} for i in range(10)]
+    # Both have nothing left to add. CAPPED is still listed, so the live walk reads it; CAPDEAD is not, so no reader does.
     rows.append({"sku": "CAPPED", "at_cap": True, "in": [{"run": "new"}]})
+    rows.append({"sku": "CAPDEAD", "at_cap": True, "in": [{"run": "new"}]})
+    listed = ("CAPPED", "LIVEONLY")
     asked = []
-    mode = {"raise_on": None, "worklist_fails": False}
+    live_asked = []
+    live_ends = []
+    mode = {"raise_on": None, "worklist_fails": False, "refuse_all": False}
     sales = [{"range": "month", "points": ["1"]}]
 
     def worklist(_wanted):
         if mode["worklist_fails"]:
             raise RuntimeError("worklist unreadable")
-        return {"skus": rows}
+        return {"skus": rows, "live": [{"sku": one} for one in listed]}
+
+    def live_walk(entries, wanted, _source, *, missing, skip_at_cap, ends_on_long_wait):
+        live_asked.extend(wanted)
+        live_ends.append(ends_on_long_wait)
+        if mode["refuse_all"]:
+            return {"skus": {}, "refused": {one: "the mirror refused the request" for one in wanted}}
+        return {"skus": {one: {"ranges": sales} for one in wanted}, "refused": {}}
+
+    def export_path():
+        return files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}20260101-000000.csv"
+
+    def write_export(body=None):
+        path = export_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if body is None:
+            with FIXTURE_EXPORT.open(newline="", encoding="utf-8-sig") as handle:
+                source = csv.DictReader(handle)
+                header, template = source.fieldnames, next(source)
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=header)
+                writer.writeheader()
+                for one in listed:
+                    writer.writerow({**template, tcgcsv.SKU_COLUMN: one, tcgcsv.LIVE_QUANTITY_COLUMN: "1"})
+        else:
+            path.write_bytes(body)
+
+    def refresh_now(only, now):
+        """One partial read, as `_prices_refresh_steps` runs it for a Refresh Now."""
+        token = pipeline_routes._PRELOAD_ONLY.set(set(only))
+        try:
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=now)
+        finally:
+            pipeline_routes._PRELOAD_ONLY.reset(token)
+        return pipeline_routes.do_pipeline_saved_trends()
 
     def trends(door, skus):
         asked.append((door, list(skus)))
         if mode["raise_on"] == len(asked):
             raise RuntimeError("connection reset")
+        if mode["refuse_all"]:
+            return {"skus": {}, "refused": {one: "the mirror refused the request" for one in skus}}
         out, refused = {}, {}
         for s_ in skus:
             if s_ == "S03":
@@ -1014,27 +1162,34 @@ def check_price_trends_preload(checks: Checks) -> None:
                 out[s_] = {"ranges": [] if s_ == "S05" else sales}
         return {"skus": out, "refused": refused}
 
-    real = pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends
+    real = pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends, pipeline_routes._trends_for_entries
     pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends = worklist, trends
+    pipeline_routes._trends_for_entries = live_walk
     try:
         with isolated_home():
+            write_export()
             pricerefresh.save_strips({"GONE": sales}, at=5)
             note = pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=1000)
             checks.equal(
                 [(d, len(c)) for d, c in asked], [("new", 8), ("new", 2)],
                 "rows are read through the last run that holds them, 8 at a time, and the at-cap row is never asked",
             )
-            checks.ok("CAPPED" not in sum((c for _, c in asked), []), "the at-cap row is not read")
+            checks.ok("CAPPED" not in sum((c for _, c in asked), []), "the at-cap row is not read through a run")
+            checks.equal(
+                sorted(live_asked), ["CAPPED", "LIVEONLY"],
+                "the live walk reads every listed card no run reads, the at-cap one too, and no unlisted card",
+            )
+            checks.equal(live_ends, [True], "and it is one walk, which ends when the price host asks for a long wait")
             checks.equal(
                 (note["ok"], note["asked"], note["read"], note["no_history"], note["unreadable"]),
-                (True, 10, 7, 2, 1),
+                (True, 12, 9, 2, 1),
                 "the note splits asked into read, no history and unreadable, and they add up",
             )
             saved = pipeline_routes.do_pipeline_saved_trends()
             checks.equal(
                 ("GONE" in saved["skus"], saved["skus"]["S00"]["at"], "S03" in saved["skus"], len(saved["skus"])),
-                (False, 1000, False, 8),
-                "a SKU off the worklist is pruned at save time, strips carry their read second, a refused SKU is not saved",
+                (False, 1000, False, 10),
+                "a full read prunes a SKU off the worklist and off TCGplayer, strips carry their read second, a refused SKU is not saved",
             )
 
             asked.clear()
@@ -1058,13 +1213,72 @@ def check_price_trends_preload(checks: Checks) -> None:
                 and len(pipeline_routes.do_pipeline_saved_trends()["skus"]) == len(after["skus"]),
                 "a worklist that cannot be read fails the note and prunes nothing", str(hard),
             )
+            told = pipeline_routes.do_pipeline_saved_trends()["note"]
+            checks.equal(
+                (told.get("read_at"), told["at"]), (3000, 2000),
+                "a read that raises is dated with its own time, and strip age stays at the last read that saved one",
+            )
             pricerefresh.run(lambda: {"live_rows": 1}, now=4000)
             checks.equal(
                 (pricerefresh.read_status() or {}).get("trends", {}).get("ok"), False,
                 "the live read's note keeps the trends note beside it",
             )
+
+            mode["worklist_fails"], mode["raise_on"] = False, None
+            stale = pipeline_routes._stale_history(worklist([]))
+            checks.ok("CAPDEAD" not in stale, "a card that no reader reads is never counted as stale history", str(sorted(stale)))
+            pricerefresh.save_strips({}, keep=set())
+            stale = pipeline_routes._stale_history(worklist([]))
+            checks.ok(
+                {"S00", "CAPPED"} <= stale,
+                "a card a run reads, and an at-cap card that is still listed, count as stale when they have no history",
+                str(sorted(stale)),
+            )
+
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=4000)
+            part = refresh_now(["S00"], now=5000)
+            checks.ok("LIVEONLY" in part["skus"], "a partial read keeps the strip of a listed card it did not ask about", str(sorted(part["skus"])))
+            checks.equal(part["note"]["at"], 4000, "a partial read does not move the time a strip's age is judged by")
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=4000)
+            none = refresh_now(["NOBODY"], now=6000)
+            checks.ok("LIVEONLY" in none["skus"], "a read that asks about nothing keeps a listed card's strip", str(sorted(none["skus"])))
+            checks.equal(none["note"]["at"], 4000, "a read that asks about nothing does not move the time a strip's age is judged by")
+
+            write_export()
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=10_000)
+            mode["refuse_all"] = True
+            pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=260_000)
+            told = pipeline_routes.do_pipeline_saved_trends()["note"]
+            checks.equal(
+                (told.get("read_at"), told["at"], told["read"], told["unreadable"] == told["asked"]),
+                (260_000, 10_000, 0, True),
+                "a full read that saves nothing is dated with its own time, and keeps the strip age",
+            )
+            mode["refuse_all"] = False
+            told = refresh_now(["S00"], now=270_000)["note"]
+            checks.equal(
+                (told.get("read_at"), told["at"], told["asked"], told["read"], told["unreadable"]),
+                (270_000, 10_000, 1, 1, 0),
+                "a good partial read replaces the failed read's words under its own time",
+            )
+            told = refresh_now(["NOBODY"], now=280_000)["note"]
+            checks.equal(
+                (told.get("read_at"), told["asked"]), (270_000, 1),
+                "a partial read that asked about nothing leaves the saved note as it was",
+            )
+
+            for label, body in (("a missing", None), ("an unreadable", b"not,an,export\r\n1,2,3\r\n")):
+                write_export()
+                pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=7000)
+                if body is None:
+                    export_path().unlink()
+                else:
+                    write_export(body)
+                pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8000)
+                kept = pipeline_routes.do_pipeline_saved_trends()["skus"]
+                checks.ok("LIVEONLY" in kept, f"a full read with {label} live export prunes no listed card's strip", str(sorted(kept)))
     finally:
-        pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends = real
+        pipeline_routes.do_pipeline_worklist, pipeline_routes.do_pipeline_trends, pipeline_routes._trends_for_entries = real
 
 
 
@@ -1114,7 +1328,7 @@ def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_rea
         with isolated_home(), \
                 mock.patch.object(pipeline_routes, "do_pipeline_worklist", lambda _wanted: {"skus": rows}), \
                 mock.patch.object(pipeline_routes, "do_pipeline_trends", trends), \
-                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda _taken: live), \
+                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: live), \
                 mock.patch.object(pipeline_routes, "_history_market", Market), \
                 mock.patch.object(pricehistory, "catalogued_row", lambda _row: True):
             answer = pipeline_routes.do_price_trends_preload()
@@ -1238,6 +1452,7 @@ CHECKS = (
     check_installed_job_runs_at_login,
     check_daily_job_login_run_does_the_day_once,
     check_manual_price_refresh_still_refreshes_after_the_day_finished,
+    check_daily_job_off_main_writes_nothing,
     check_price_trends_preload,
     check_trends_press_saves,
     check_trends_walk_gives_up_on_a_long_wait,

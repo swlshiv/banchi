@@ -26,6 +26,8 @@
      only described the list it sat next to. */
   .runs-body:not([data-open='true']) { grid-template-columns: minmax(0, 1fr); }
   .runs-body:not([data-open='true']) .runs-detail { display: none; }
+  /* The list's banner beside it already says this sentence. */
+  .runs-body .runs-trouble-said { display: none; }
 }
 /* Under the two-column width the list is the screen; a run opens as a pushed page. With no
    run open the "pick a run" panel is not drawn — it would only repeat, under the list, the
@@ -380,6 +382,12 @@
   font-size: var(--bn-fs-sm);
 }
 .runs-batch { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow-wrap: anywhere; }
+/* ONE HELD PLACE: every state shares the cell, and the ones not shown keep their size. */
+.runs-became-block { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
+.runs-became { display: grid; align-self: stretch; }
+.runs-became > * { grid-area: 1 / 1; align-self: start; }
+.runs-became > [data-off] { visibility: hidden; }
+.runs-became-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
 .run-actions {
   display: flex;
   flex-wrap: wrap;

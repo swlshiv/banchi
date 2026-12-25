@@ -424,7 +424,11 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 .orders-walk-press:hover { background: var(--bn-hover); }
 .orders-walk-press[aria-current='true'] { background: var(--bn-accent-tint); }
-.orders-walk-slot { grid-area: slot; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+.orders-walk-slot { grid-area: slot; display: grid; justify-items: start; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+/* The slot keeps the room of the numbers it was first drawn with (`data-room`), so a sale does not change the row. */
+.orders-walk-slot > span,
+.orders-walk-slot::after { grid-area: 1 / 1; }
+.orders-walk-slot::after { content: attr(data-room); visibility: hidden; }
 /* "(either)": more candidate copies stand here than this take wants (D212, review finding 2).
    Quiet and unweighted on purpose — it names a fact about the copies, not a second number. */
 .orders-walk-slot-either { font-weight: 400; font-variant-numeric: normal; color: var(--bn-ink-3); }
@@ -453,8 +457,15 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-pick-reserve { visibility: hidden; pointer-events: none; }
 .orders-pick-reserve > .bn-pill::before { content: attr(data-text); }
 .orders-walk-for { grid-area: for; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Which condition, where the walk holds two of one card: under the name. */
+.orders-walk-condition { grid-column: 2 / -1; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+/* The share of the pick that is for shipped orders, last in the row, under the pick figure. A row with none keeps the
+   line unseen, so a share that comes or goes moves nothing (D313). */
+.orders-walk-shipped { grid-column: 1 / -1; justify-self: end; font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-walk-shipped.is-held { visibility: hidden; }
 .orders-walk-line.is-done .orders-walk-name,
-.orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); text-decoration: line-through; }
+.orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); }
+.orders-walk-line.is-done .orders-walk-name { text-decoration: line-through; }
 .orders-walk-line.is-done .orders-walk-pick { color: var(--bn-ok); }
 .orders-walk-empty { padding: var(--bn-3); font-size: var(--bn-fs-md); }
 
@@ -975,16 +986,43 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   animation: bn-pop var(--bn-t) var(--bn-ease-spring) backwards;
 }
 .orders-paste-note .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-accent); }
-/* WHAT WAS DROPPED, drawn louder than a note: it is the PII boundary reporting itself. */
-.orders-paste-dropped { background: var(--bn-warn-tint); }
-.orders-paste-dropped .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
+/* WHAT WAS DROPPED, drawn louder than a note: it is the PII boundary reporting itself. A paste that could not be read
+   wears the same warning. */
+.orders-paste-dropped,
+.orders-paste-note.is-problem { background: var(--bn-warn-tint); }
+.orders-paste-dropped .bn-icon,
+.orders-paste-note.is-problem .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-warn); }
 .orders-paste-dropped .bn-mono { font-size: var(--bn-fs-sm); }
 /* THE ORDERS NOT READ, one line each, in the dropped box's look: the paste and the receipt share it. */
 .orders-unread ul { display: flex; flex-direction: column; gap: var(--bn-2); list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
-/* A refused press under the Add Orders presses, and the fetch receipt under the sign-in, keep the
-   sheet's gap between groups. */
-.orders-store-sheet .orders-paste + .bn-notice,
+/* A failed press's answer in the Add Orders sheet, under the paste well or where a stand-down panel was, and the fetch
+   receipt under the sign-in keep the sheet's gap between groups. Inside a panel the answer takes the panel's own gap. */
+.orders-store-trouble > .bn-notice,
 .orders-store-sheet .orders-signin + .orders-receipt { margin-top: var(--bn-5); }
+.orders-backlog .orders-store-trouble > .bn-notice,
+.orders-reconcile .orders-store-trouble > .bn-notice { margin-top: 0; }
+
+/* A REFUSED FILL ON A CLOSED LINE stands where its banner and presses were: the two share one cell, and the banner
+   stays laid out unseen so the line keeps its height. The empty live region takes no room. */
+.orders-line-answer { display: grid; }
+.orders-line-answer[data-covered] > * { grid-area: 1 / 1; min-width: 0; }
+.orders-line-answer[data-covered] > .orders-reason { visibility: hidden; }
+.orders-line-said { align-self: start; min-width: 0; }
+.orders-line-answer:not([data-covered]) > .orders-line-said:not(:empty) { margin-top: var(--bn-3); }
+
+/* NO TOAST LIES ON THE CARD SHEET'S PRESSES: its answer says to press again. At 640 and up it is a side sheet (the
+   kit's 420px), and the toasts stand beside it. */
+@media (min-width: 640px) {
+  body:has(.bn-sheet.orders-card-sheet) .bn-toasts { right: auto; left: var(--bn-4); width: min(380px, calc(100vw - 420px - 2 * var(--bn-4))); }
+}
+/* Under 640 it is a bottom sheet: the toasts stand above it, one on top of the other, the newest showing. The one under
+   it is hidden, so nothing unseen takes focus. A toast already leaving does not hide the one below it. */
+@media (max-width: 639px) {
+  .bn-sheet.orders-card-sheet:not(.bn-drawer) { max-height: min(88dvh, calc(100dvh - 2 * var(--bn-10))); }
+  body:has(.bn-sheet.orders-card-sheet) .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); bottom: auto; display: grid; }
+  body:has(.bn-sheet.orders-card-sheet) .bn-toast { grid-area: 1 / 1; }
+  body:has(.bn-sheet.orders-card-sheet) .bn-toast:has(~ .bn-toast:not([data-leaving])) { visibility: hidden; }
+}
 
 /* ---- the empty ledger ----------------------------------------------------------- */
 .orders-empty { display: flex; flex-direction: column; }
@@ -1286,6 +1324,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
     padding: var(--bn-1) var(--bn-2);
   }
   .orders-walk-name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .orders-walk-condition { grid-column: 1 / -1; }
   .orders-walk-slot { font-size: var(--bn-fs-sm); }
   /* CENTERED, NOT BASELINE: a Picked line's check icon would otherwise move the pick's baseline and grow the row (D313). */
   .orders-walk-pick { align-self: center; flex-wrap: nowrap; white-space: nowrap; min-width: 14ch; justify-content: flex-end; }
@@ -1301,7 +1340,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-strip-card { position: relative; display: block; padding: 0; border: 0; border-radius: var(--bn-r); background: none; transition: box-shadow var(--bn-t-fast) var(--bn-ease), opacity var(--bn-t-fast) var(--bn-ease); }
 .orders-strip-card .bn-thumb { display: block; }
 .orders-strip-card.is-current { box-shadow: 0 0 0 2px var(--bn-accent); }
-.orders-strip-card.is-done { opacity: var(--bn-disabled); }
+.orders-strip-card.is-done,
+.orders-strip-card.is-unneeded { opacity: var(--bn-disabled); }
 .orders-strip-count { position: absolute; right: var(--bn-1); bottom: var(--bn-1); display: inline-flex; align-items: center; gap: var(--bn-0-5); padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface); font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .orders-strip-missing { flex: none; margin-inline-start: auto; }
 .orders-strip-missing.is-held { visibility: hidden; }

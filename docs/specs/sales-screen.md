@@ -43,6 +43,8 @@ entry.
 - **Refunds subtract what the operator already recorded.** A line closed as never shipping is
   dropped from the total and counted in `refundExcluded` (D225, refunds subtract from sales).
 - **Canceled orders are silently excluded.** The owner ruled this on seeing the alternative.
+  The verdict states how many canceled orders were placed in the period. An order with no date
+  counts under `All time` alone.
   `Revenue.tsx:isCanceled` compares the wire's `status` with the single word `canceled`. That is
   narrower than `store/orders.py:TERMINAL_STATUSES`, which also covers Shipped and Delivered. Both
   are real revenue and both stay.
@@ -107,7 +109,7 @@ Filters on any dimension. Rows and columns split by any dimension. A choice of m
 A card is one row of the `cards` table. A card in state `retired` or `moved` left the stock, and
 counts as neither held nor sold, so the route leaves it out.
 
-- **State.** `Sold` is state `sold`. `On hand` has a SKU and is not sold. `Not listed yet` has no
+- **State.** `Sold` is state `sold`. `On hand` has a SKU and is not sold. `Not matched yet` has no
   SKU.
 - **Dimensions, nine.** Game, Set, Rarity, Finish, State, Box, Capture week, Sale week, Price band.
   - Capture week and Sale week are the Monday that starts the US Central week, as an ISO date. Sale week of a
@@ -122,7 +124,8 @@ counts as neither held nor sold, so the route leaves it out.
   - Box is the box name, `Box <n>` for an unnamed one and `No box` for none (D20, a box is
     addressed by name).
 - **Price.** A sold card's price is **its SKU's average sale price**: Sales' own refund-adjusted
-  gross for that SKU divided by its copies. The browser takes both from `salesOf` in `Revenue.tsx`
+  gross for that SKU divided by the copies sold at a known price. A SKU with no priced sale has no
+  price. The browser takes both from `salesOf` in `Revenue.tsx`
   (D225, refunds subtract from Sales), over the orders Sales already loads, summed per SKU. Mix has
   no second copy of the refund rule and no server sum. Any other card's price is the SKU's
   market reading. A card with no reading has no price.
@@ -133,7 +136,9 @@ counts as neither held nor sold, so the route leaves it out.
   4. **Sold of captured**: sold over captured, **all time**, with unlisted cards in the divisor.
   5. Sold, last 14 days: sold cards whose `state_at` is under 14 days before the as-of time.
   6. Weeks of stock: on hand over (sold in 14 days / 2). **A dash if nothing sold in 14 days.**
-  7. Revenue: the sum of sold cards' prices. Gross, never profit (D214).
+  7. Revenue: each SKU's whole gross, split over the cards of it the store marked sold. A SKU
+     with sales and no card marked sold adds nothing, sealed product among them, so the total can
+     be less than Sales' figure. Gross, never profit (D214).
   8. Median price: the median of the prices of cards that have one.
 - A ratio over an empty set, and a median over no prices, draw a dash and never `0`.
 - Money draws through `Money`, counts through `Count`. A dash is a dash and never a typed
@@ -245,7 +250,7 @@ Each is red before the build and green after. Server checks run on a synthetic s
 2. The wire carries no `revenue` field, and a sold card's wire `price` is its market reading.
    Red: a server that sums orders adds a `revenue` key.
 3. An unlisted card's `rarity` is its claim joined with ` or `. An empty claim gives `No claim`.
-4. A card with no SKU is `Not listed yet`. A sold card is `Sold`. Any other is `On hand`.
+4. A card with no SKU is `Not matched yet`. A sold card is `Sold`. Any other is `On hand`.
 5. `soldRecent` is 1 at 13 days and 0 at 14 days before the as-of time.
 6. The read budget row exists, and `sql` is equal at S and 2S. Red: a per-card query makes it grow.
 7. The wire carries no photograph or buyer field. Red: an added `buyer` key fails the allowlist.
@@ -267,7 +272,8 @@ Each is red before the build and green after. Server checks run on a synthetic s
     no hand-rolled select or pill row in the Mix view.
 22. Screens: light and dark at 1440 and 820 pass `app/tests/scaffold.spec.ts` and the stability
     check (D313), with no horizontal page scroll.
-23. Mix revenue for a SKU equals Sales' figure for that SKU, over a fixture with a refunded line.
+23. Mix revenue for a SKU with a card marked sold equals Sales' figure for that SKU, over a fixture
+    with a refunded line.
     Red: a Mix that ignores the refund rule is higher.
 
 ### Where a change goes

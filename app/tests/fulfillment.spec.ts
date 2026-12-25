@@ -1,7 +1,7 @@
 // Protects: Every row of the Fulfillment constraints table in DESIGN.md holds on the Fulfiller's screen, measured from the rendered page.
 // Governs: D5, D10, D13, D93, D115, D136, D212, D218
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { sealEveryTest, settleAnimations } from './shell'
+import { sealEveryTest, settleAnimations, expectSizedPhoto, expectWholePhoto, expectWidePhoto } from './shell'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
@@ -1758,6 +1758,15 @@ async function sellCopy(page: Page, place: string): Promise<void> {
   await card.getByRole('button', { name: 'Pull' }).click()
   await expect(card).toContainText('Pulled.')
   await card.getByRole('button', { name: 'Mark it sold' }).click()
+}
+
+/** Press with the control in the middle of the window and at rest. A failed sale's words stand beside the control only
+ *  when they are in view as the answer lands. At the window's edge they go to the receipt. */
+async function pressInTheMiddle(page: Page, control: Locator): Promise<void> {
+  await settleLayout(page)
+  await control.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await settleMotion(page)
+  await control.click()
 }
 
 /** Pull, then mark sold, on the card already open. */
@@ -4624,7 +4633,12 @@ test('the search rows ask for the card crop', async ({ page }) => {
   for (const photo of await photos.all()) {
     await expect(photo).toHaveAttribute('src', /[?&]crop=card(&|$)/)
     await expect(photo).toHaveAttribute('loading', 'lazy')
+    await expectSizedPhoto(photo, 'a copy in the list')
   }
+  /* The layout draws one past 480 px only at a phone width, which `setViewport` skips while phone is off,
+   * so the picture's column is widened here, to a width that the words beside it cannot take back. */
+  await page.addStyleTag({ content: '.ff .card-locations-copy { grid-template-columns: 600px minmax(0, 1fr) !important; }' })
+  for (const photo of await photos.all()) await expectWidePhoto(photo, 'a copy drawn wide in the list')
 })
 
 test('the pull photo asks for the card crop and its zoom shows the whole photo', async ({ page }) => {
@@ -4635,6 +4649,13 @@ test('the pull photo asks for the card crop and its zoom shows the whole photo',
   const zoomed = page.locator('.ff-zoom-img')
   await expect(zoomed).toBeVisible()
   expect(await zoomed.getAttribute('src')).not.toContain('crop=')
+  await expectWholePhoto(zoomed, 'the full view on the Fulfiller page')
+  await zoomed.click()
+  await expect(zoomed).toHaveCount(0)
+  await expectSizedPhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling')
+  /* A tablet held upright draws his card far wider. */
+  await setViewport(page, { width: 820, height: 1180 })
+  await expectWidePhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling on an upright tablet')
 })
 
 test('every copy the search finds is its own card, with its own photo, place, bar and action', async ({
@@ -4875,13 +4896,15 @@ test('a refused sale from a search result says so beside the control it names', 
     sold: () => refuses('store_busy', 'The staged import is locked; retry after batch.'),
   }
   await openSearch(page, 'Eiscue', 2, [], mood)
-  await sellCopy(page, EISCUE_FIRST)
+  const card = copyCard(page, EISCUE_FIRST)
+  await card.getByRole('button', { name: 'Pull' }).click()
+  await expect(card).toContainText('Pulled.')
+  await pressInTheMiddle(page, card.getByRole('button', { name: 'Mark it sold' }))
 
   /* THE SENTENCE IS ON THE COPY HE PRESSED, not at the top of a list he has scrolled past.
    * `trouble` is screen-wide state and the browse list draws it under the heading, which is
    * right there and wrong here — a search can be four copies long, and an instruction to press
    * a button he cannot see is an instruction to press nothing. */
-  const card = copyCard(page, EISCUE_FIRST)
   await expect(card).toContainText('Nothing was saved. Press Mark it sold again.')
   await expect(card.getByRole('button', { name: 'Mark it sold' })).toBeVisible()
 
@@ -5586,8 +5609,7 @@ test('a refused sale from a Cards to Pull copy says so once, on that copy', asyn
   await copy.getByRole('button', { name: 'Pull' }).click()
   await expect(copy).toContainText('Pulled.')
   // Room under the cell, so its words can be read there. Words he cannot read go to the receipt.
-  await copy.getByRole('button', { name: 'Mark it sold' }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await copy.getByRole('button', { name: 'Mark it sold' }).click()
+  await pressInTheMiddle(page, copy.getByRole('button', { name: 'Mark it sold' }))
   await expect(copy.locator('.ff-trouble')).toBeVisible()
   await expect(view(page).locator('.ff-trouble'), 'the same refusal is drawn twice').toHaveCount(1)
   await expect(copy.getByRole('button', { name: 'Mark it sold' }), 'a changed list leaves a sale under his finger').toHaveCount(0)

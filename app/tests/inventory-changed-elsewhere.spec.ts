@@ -46,6 +46,32 @@ for (const width of [1440, 820]) {
   })
 }
 
+/* AN ORDER FETCHED ELSEWHERE. The copies are the same, and the return reads `/orders` too: the copy is now wanted. The
+ * toast shows, and the buyer's mark waits for the press. */
+test.describe('a return that finds a new order for the card on screen, at 1440', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('shows the toast, and "Show it again" draws the buyer\'s mark', async ({ page }) => {
+    const store = rengarStore()
+    store.owed = []
+    const read = page.waitForResponse(/\/orders$/)
+    await openInventory(page, store)
+    await read
+    const mark = page.locator('.card-locations-owner .card-locations-claim')
+    await expect(page.locator('.card-locations-owner .card-locations-row').first(), 'the copies are drawn before the return').toBeVisible()
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+    await expect(mark, 'no order wants the card yet').toHaveCount(0)
+
+    store.owed = [{ number: '90201', buyer: 'Older Buyer', lines: [{ sku: '9300001', outstanding: 1 }] }]
+    await returnToWindow(page)
+
+    await expect(changedToast(page), 'a return that reads a new order shows no toast').toBeVisible()
+    await expect(mark, 'the mark is drawn before the press').toHaveCount(0)
+    await showAgain(page).click()
+    await expect(mark, 'the press does not draw the buyer on the wanted copy').toContainText('Older Buyer')
+  })
+})
+
 /* BOX BROWSE WITH THE MANAGE SHEET OPEN. Another window added a card to box 1. The toast sits left of the
  * sheet, and the box stays as it was until the press. */
 for (const width of [1440, 820]) {

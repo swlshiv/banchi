@@ -6,6 +6,7 @@ import type {
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './Icon'
 import { THEMES, rememberTheme, storedTheme, type Theme } from '../deviceMemory'
+import { storeFaultSentence } from '../server'
 import {
   CARD, DISPLAY_BRACKET, DISPLAY_CAPS, HOLO, HOLO_RECT,
   SHEEN_HEIGHT, SMALL_BRACKET, SMALL_STROKE, TILE,
@@ -840,6 +841,21 @@ export function EmptyState({
 }
 
 /* ---- Notice ---------------------------------------------------------------------------- */
+/** "What the server said": the machine's own words and code, closed until pressed. `Notice` draws
+ *  it for its `code` and `detail`. A notice whose failure belongs to one line of its body draws it
+ *  in that line. */
+export function ServerSaid({ code, detail }: { readonly code?: string; readonly detail?: ReactNode }) {
+  return code || detail ? (
+    <details className="bn-notice-said bn-said">
+      <summary>What the server said</summary>
+      <div className="bn-notice-said-body">
+        {detail ? <div>{detail}</div> : null}
+        {code ? <code className="bn-notice-code">{code}</code> : null}
+      </div>
+    </details>
+  ) : null
+}
+
 /** A refusal, a warning, a standing condition. The sentence is the person's; the machine's own
  *  words — the `code`, and any server text with a path or a command in it (`detail`) — sit
  *  behind "What the server said", closed by default (D269, amends D196). They are
@@ -870,7 +886,6 @@ export function Notice({
   /* A read the app dropped itself (`describeFailure`'s `aborted`) has nothing to say: no Notice, for any caller. */
   if (code === 'aborted') return null
   const icon: IconName = tone === 'danger' ? 'alert' : tone === 'warn' ? 'alert' : tone === 'ok' ? 'check' : 'info'
-  const said = code || detail
   return (
     <div
       className={['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact ? 'bn-notice-compact' : '', className ?? ''].filter(Boolean).join(' ')}
@@ -881,15 +896,7 @@ export function Notice({
         {title ? <div className="bn-notice-title">{title}</div> : null}
         {children ? <div className="bn-notice-body">{children}</div> : null}
       </div>
-      {said ? (
-        <details className="bn-notice-said">
-          <summary>What the server said</summary>
-          <div className="bn-notice-said-body">
-            {detail ? <div>{detail}</div> : null}
-            {code ? <code className="bn-notice-code">{code}</code> : null}
-          </div>
-        </details>
-      ) : null}
+      <ServerSaid code={code} detail={detail} />
       {action ? <div className="bn-notice-action">{action}</div> : null}
     </div>
   )
@@ -977,7 +984,8 @@ export function Retry({
 /** The shape `server.ts:describeFailure` says a failure is: a refusal or a retry. The server's
  *  own text is NEVER the title (D196, D269): the title is a plain sentence, the one
  *  passed, or a default that says only whether trying again can help. The server's words and its
- *  code sit behind "What the server said". */
+ *  code sit behind "What the server said". A full disk and a damaged store are the exception: their
+ *  sentence says what to do, so it stands in sight (`storeFaultSentence`), once. */
 export function FailureNotice({
   failure,
   title,
@@ -997,12 +1005,16 @@ export function FailureNotice({
   readonly retryTabIndex?: number
   readonly className?: string
 }) {
+  const fault = storeFaultSentence(failure)
+  const said = fault === title ? null : fault
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className} />
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className}>
+        {said}
+      </Retry>
     )
   }
-  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className} />
+  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className}>{said}</Refusal>
 }
 
 /** A part that could not be read, said in one line with its press, where a notice would move what is under it. */
@@ -1122,11 +1134,14 @@ export function SectionPicker({
   value,
   onChange,
   label = 'Section',
+  disabled,
 }: {
   readonly sections: readonly SectionPickerOption[]
   readonly value: string | null
   readonly onChange: (div: string) => void
   readonly label?: string
+  /** No row can be picked: the press this list feeds cannot work. */
+  readonly disabled?: boolean
 }) {
   /* F7 — A REAL RADIO GROUP, THE ARIA ROVING-TABINDEX PATTERN: one Tab stop for the whole
    * group, and the arrow keys both move focus and pick (the native behaviour a real
@@ -1154,6 +1169,7 @@ export function SectionPicker({
           aria-checked={option.div === value}
           tabIndex={i === tabbableIndex ? 0 : -1}
           className="bn-section-pick-item"
+          disabled={disabled}
           onClick={() => onChange(option.div)}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
@@ -1525,8 +1541,8 @@ export function useHeld<T>(value: T, pending: boolean): T {
 
 /* ---- Crop --------------------------------------------------------------------------------------- */
 /* A RIG PHOTOGRAPH IS MOSTLY STAND, and every screen that draws one small has the same problem:
-   the card sits at [126, 741, 1770, 3038] inside a 2160x3840 frame, so nearly a fifth of the
-   height above it is bracket and desk. `POST /pipeline/crop-preview` returns the rectangle the
+   the card's edges sit at [126, 741, 1770, 3038] inside a 2160x3840 frame, so nearly a fifth of
+   the height above it is bracket and desk. `POST /pipeline/crop-preview` returns the rectangle the
    pipeline's own detector found, and this is the arithmetic that turns that rectangle into a
    picture of the card. It is here rather than on a screen because it was written twice — the
    Home hero and the Pricing thumbnails — and the maths is the half that is subtly wrong in
@@ -1534,7 +1550,17 @@ export function useHeld<T>(value: T, pending: boolean): T {
    for the rows a scroll brings into view, and those are policies, not geometry. */
 export type Crop = {
   readonly frame: readonly [number, number]
-  readonly rect: readonly [number, number, number, number]
+  /** The card's box as `identify/images.py` `crop_rect` cuts it: four edges, not a corner and a size. */
+  readonly rect: readonly [left: number, top: number, right: number, bottom: number]
+}
+
+/** How many times wider than its window a cropped photograph is drawn: the frame's width over the
+ *  card's. 1 for no crop. A screen that asks for a file of the drawn size multiplies by it. */
+export function cropZoom(crop: Crop | null): number {
+  if (crop === null) return 1
+  const [fw] = crop.frame
+  const [left, , right] = crop.rect
+  return fw > 0 && right > left ? fw / (right - left) : 1
 }
 
 /** Scale the photograph so the card's WIDTH fills its window, and put `focus` — a share of the
@@ -1547,12 +1573,14 @@ export type Crop = {
 export function cropStyle(crop: Crop | null, focus = 0.34): CSSProperties | undefined {
   if (crop === null) return undefined
   const [fw, fh] = crop.frame
-  const [x, y, rw, rh] = crop.rect
-  if (fw <= 0 || fh <= 0 || rw <= 0 || rh <= 0) return undefined
-  const dx = ((x + rw / 2) / fw - 0.5) * 100
-  const dy = ((y + rh * focus) / fh - 0.5) * 100
+  const [left, top, right, bottom] = crop.rect
+  const width = right - left
+  const height = bottom - top
+  if (fw <= 0 || fh <= 0 || width <= 0 || height <= 0) return undefined
+  const dx = ((left + width / 2) / fw - 0.5) * 100
+  const dy = ((top + height * focus) / fh - 0.5) * 100
   return {
-    width: `${(fw / rw) * 100}%`,
+    width: `${cropZoom(crop) * 100}%`,
     transform: `translate(calc(-50% - ${dx.toFixed(3)}%), calc(-50% - ${dy.toFixed(3)}%))`,
   }
 }

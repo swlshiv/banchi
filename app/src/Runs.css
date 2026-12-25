@@ -99,6 +99,17 @@
   transition: color var(--bn-t-fast) var(--bn-ease);
 }
 .runslog-toggle:hover { color: var(--bn-ink); }
+/* The head's line for a copy that failed. While it stands the count of lines goes and nothing else in the head gives up
+   width, so the log's label stays whole: the browser cuts a label that is a fraction of a pixel short. */
+.runslog-failed {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--bn-fs-2xs);
+  line-height: 1.2;
+  color: var(--bn-pill-ink-warn);
+}
+.runslog-head:has(.runslog-failed) .runslog-lines { display: none; }
+.runslog-head:has(.runslog-failed) > :is(.runslog-toggle, .bn-btn) { flex-shrink: 0; }
 /* THE THUMB LIFT LIVES HERE BECAUSE IT HAS TO WIN. A `@media` block does not raise specificity,
    so a phone height written before the 28px above at the same specificity loses to it — and one
    was, at the top of this file, from the day it was written. Every `LogWell` in the product drew a
@@ -648,6 +659,9 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
   min-width: min(100%, 320px);
   box-shadow: var(--bn-shadow-accent);
 }
+.runs-quote-held { display: grid; justify-items: center; align-self: stretch; }
+.runs-quote-held > * { grid-area: 1 / 1; }
+.runs-quote-held > [data-off] { visibility: hidden; }
 .runs-quote-fine { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); text-align: center; }
 .runs-quote-cache { align-self: center; text-align: center; }
 .runs-disclose {

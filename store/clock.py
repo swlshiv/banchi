@@ -4,7 +4,7 @@ date from outside (DEBT86)."""
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -70,6 +70,27 @@ def utc_stamp(text: str) -> Optional[str]:
 def central_day(moment: datetime) -> date:
     """The US Central calendar day an aware moment falls on."""
     return moment.astimezone(CENTRAL).date()
+
+
+def latest_moment(stamp: Optional[str]) -> Optional[datetime]:
+    """The latest moment a stored stamp can mean, or None for one `parse` cannot read.
+
+    A DATE ALONE NAMES A DAY AND NO TIME, so it is that Central day's last second. It is stored
+    bare, or as the noon `utc_stamp` makes of it. Any other stamp is its own moment. A caller that
+    asks whether a sale can have followed something reads this, never the noon.
+    """
+    moment = parse(stamp)
+    if moment is None:
+        return None
+    text = str(stamp)
+    try:
+        # A BARE DATE IS ITS OWN DAY: `parse` reads it as UTC midnight, the Central day before.
+        day = date.fromisoformat(text) if len(text) == 10 else central_day(moment)
+        if len(text) != 10 and text != utc_stamp(day.isoformat()):
+            return moment
+        return datetime.combine(day, time(23, 59, 59), CENTRAL).astimezone(timezone.utc)
+    except (ValueError, OverflowError):  # a year past what UTC can hold
+        return moment
 
 
 def day_of(stamp: Optional[str]) -> Optional[date]:

@@ -174,11 +174,24 @@ def step_ok_today(name: str) -> bool:
         datetime.fromtimestamp(step["at"], timezone.utc))
 
 
-def note_skip(message: str) -> None:
-    """Record that a refresh was skipped because another holds the lock. The next run that finishes
-    drops it (`run` keeps only the trends and steps notes)."""
+def note_skip(message: str, busy: bool = False) -> dict:
+    """Record that a refresh was skipped, and answer the note written. `busy` marks a skip because
+    another holder has `refresh_lock`: that one is doing work, so `#/pricing` does not draw it at rest.
+    A refresh that holds the lock drops the note when it ends (`drop_skip`). Another holder, such as
+    the archive sweep, leaves it until the next refresh reads the listings (`run`)."""
+    skipped = {"at": int(time.time()), "message": message, **({"busy": True} if busy else {})}
     with _locked(status_path()):
-        _write(status_path(), {**(read_status() or {}), "skipped": {"at": int(time.time()), "message": message}})
+        _write(status_path(), {**(read_status() or {}), "skipped": skipped})
+    return skipped
+
+
+def drop_skip() -> None:
+    """Forget the skip note. For the holder of `refresh_lock` as its run ends: a note left while it
+    worked is about a caller that was turned away, not about this run, and must not be read as its end."""
+    with _locked(status_path()):
+        status = read_status() or {}
+        if status.pop("skipped", None) is not None:
+            _write(status_path(), status)
 
 
 def run(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
@@ -223,14 +236,22 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
     """Read the waiting rows' strips once; save what came back; write the note either way.
 
     `fetch` answers `{"asked": n, "skus": {sku: ranges}, "refused": {sku: why}, "failed":
-    [sentence], "current": [every SKU on the worklist]}`. The note splits the asked rows three
+    [sentence], "current": [every SKU still listed or on the worklist], or None to prune nothing,
+    "partial": True when only some SKUs were asked}`. The note carries two times. `read_at` is this
+    read's own, and the screen dates the note's words with it. `at` is what a strip's age is judged
+    against, so a partial read, or a read that saved no strip, keeps the earlier `at`. A partial read
+    that asked about nothing leaves the saved note as it was. The note returned always carries this
+    read's own `at`. The note splits the asked rows three
     ways that add up to `asked`: `read` (a strip with sales), `no_history` (read, but no sales, or
     no product line to look up) and `unreadable` (the mirror or the network refused). `failed`
     counts chunks that raised. Only `no_history` is "no history"; the rest is a read that failed.
     """
     at = int(time.time()) if now is None else int(now)
+    partial = False
+    strips: dict = {}
     try:
         answer = fetch()
+        partial = bool(answer.get("partial"))
         strips = answer["skus"]
         refused = answer.get("refused") or {}
         failed = list(answer.get("failed") or [])
@@ -254,5 +275,12 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
             "failed": 1, "message": str(caught) or type(caught).__name__,
         }
     with _locked(status_path()):
-        _write(status_path(), {**(read_status() or {}), "trends": note})
+        status = read_status() or {}
+        before = status.get("trends") or {}
+        if partial and before and note["ok"] and not note["asked"]:
+            kept = before
+        else:
+            age = before["at"] if "at" in before and (partial or not strips) else at
+            kept = {**note, "at": age, "read_at": at}
+        _write(status_path(), {**status, "trends": kept})
     return note

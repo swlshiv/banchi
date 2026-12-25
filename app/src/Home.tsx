@@ -27,11 +27,11 @@ import type {
   RunSummary,
   ServerStatus,
 } from './types'
-import { useCardCrop } from './cardCrop'
-import { Button, cropStyle, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
+import { useCardCrop, usePhotoWidth } from './cardCrop'
+import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
-import { openCopiesOwed } from './orderBuyers'
+import { missingCopies, openCopiesOwed } from './orderBuyers'
 import { pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
 import { StagePill, stageOf, whenLabel } from './RunsStage'
@@ -201,13 +201,21 @@ function markDeckPlayed(): void {
   }
 }
 
+/** The box made last: by `bid`, which is never handed out again, and by number only where neither
+ *  has one. A box NUMBER is the lowest free one, so a newer box can carry a lower number. */
+function madeLast(boxes: readonly BoxRecord[]): BoxRecord | null {
+  return boxes.reduce<BoxRecord | null>((newest, one) => {
+    if (newest === null) return one
+    const by = (one.bid ?? -1) - (newest.bid ?? -1)
+    return by > 0 || (by === 0 && one.box > newest.box) ? one : newest
+  }, null)
+}
+
 /** The newest box that holds cards, named under the hero. NO PHOTOGRAPH IS ASKED FOR FROM IT:
  *  a slot's occupant is unknown until the card read answers, and a card with no photograph
  *  has no file at its slot (D172), so the frames stay empty until the named cards arrive. */
 function newestBox(boxes: BoxRecord[] | null): BoxRecord | null {
-  const holding = (boxes ?? []).filter((b) => b.next_index > 1 && b.cards > 0)
-  if (holding.length === 0) return null
-  return holding.reduce((newest, one) => (one.box > newest.box ? one : newest), holding[0]!)
+  return madeLast((boxes ?? []).filter((b) => b.next_index > 1 && b.cards > 0))
 }
 
 /* Second pass: the newest IDENTIFIED cards in the store, as the cards they are.
@@ -235,7 +243,7 @@ function deckFromCards(cards: Record<string, InventoryCard> | null): DeckCard[] 
       /* BY NAME (D172): an inventory row carries the card's own `cid`, so the hero addresses
          the photograph rather than the slot it happens to sit in. A card whose name is no
          photograph's has none to draw, so it is not in a picture of photographs. */
-      const photo = photoUrl(card.box, card.index, card)
+      const photo = photoUrl(card.box, card.index, card, null, 480)
       return photo === null ? [] : [{ key, box: card.box, index: card.index, photo, card }]
     })
     .slice(0, DECK_DEPTH)
@@ -391,6 +399,7 @@ function HistoryFootFrame({ sum = false, ribbon = false, last = false }: { reado
 function HistoryFoot({
   status,
   boxes,
+  boxNames,
   sold,
   shelf,
   live,
@@ -398,6 +407,7 @@ function HistoryFoot({
 }: {
   readonly status: ServerStatus | null
   readonly boxes: number | null
+  readonly boxNames: ReadonlyMap<number, string | null>
   readonly sold: number | null
   readonly shelf: Record<string, CaptureStamp> | null
   /** Which reads are still out. A read that failed is not loading: it draws what it drew before the frame existed. */
@@ -462,7 +472,7 @@ function HistoryFoot({
           <b>{dayMonth(newest.from)}</b>
           {' — '}
           <b>{newest.cards.toLocaleString()}</b> {newest.cards === 1 ? 'card' : 'cards'}
-          {newest.box === null ? null : <> into Box {newest.box}</>}
+          {newest.box === null ? null : <> into {boxDisplayName({ box: newest.box, name: boxNames.get(newest.box) ?? null })}</>}
           {newest.rate === null ? '.' : (
             <>
               {' in '}
@@ -692,6 +702,13 @@ export function Home() {
      more screens. The behaviour here is unchanged except that the cache is the app's: a hero
      answered on this screen is already answered when the box walk reaches that card. */
   const crop = useCardCrop(front === undefined ? null : { box: front.box, index: front.index })
+  /* The crop draws the front photograph wider than its frame, so its file is sized by both. */
+  const [heroFrame, setHeroFrame] = useState<Element | null>(null)
+  const heroWidth = usePhotoWidth(heroFrame, cropZoom(crop))
+  const heroPhoto =
+    front === undefined || heroWidth === null
+      ? undefined
+      : (photoUrl(front.box, front.index, front.card, null, heroWidth) ?? undefined)
 
   const boxCount = boxes.state === 'ready' ? boxes.value.length : null
   const sold = boxes.state === 'ready' ? boxes.value.reduce((n, b) => n + b.sold, 0) : null
@@ -704,7 +721,8 @@ export function Home() {
      not worth a second `/queues` fetch here just to dedupe a state that is already rare —
      a named, accepted imprecision rather than a silent mismatch. */
   const reviewTotal = review === null || parked === null ? null : review + parked
-  const lastBox = boxes.state === 'ready' ? [...boxes.value].sort((a, b) => b.box - a.box)[0] : undefined
+  /* With no box holding a card, the newest empty one still names the tile. */
+  const lastBox = boxes.state === 'ready' ? (newestBox(boxes.value) ?? madeLast(boxes.value) ?? undefined) : undefined
   /* CARDS PHOTOGRAPHED AND NEVER SENT TO A RUN — `standing.ts`'s own branch 6 reads the same
      `states.captured`. Runs folded into Review (the owner's ruling, 2026-09-24): the spine no
      longer gives Runs its own tile, so the Review tile surfaces this the moment its own queue
@@ -712,28 +730,22 @@ export function Home() {
   const captured = status.state === 'ready' ? (status.value.states.captured ?? 0) : null
 
   /* Orders: the figure is open orders; the note is the PULL BACKLOG the Orders screen itself
-     draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. The resolver's
-     `outstanding` is a different fact (copies the store cannot FIND) and is named as such. */
+     draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. What no box
+     holds is a different fact and is named as such: `standing.ts`'s own count (`missingCopies`, D121). */
   const openRows = orders.state === 'ready' ? orders.value.orders.filter((o) => o.open) : null
   const openOrders = openRows === null ? null : openRows.length
   const toPull = openRows === null ? null : openCopiesOwed(openRows)
-  /* Same join `standing.ts` makes, for the same reason: `resolution.orders` is already a
-     subset of the open orders (`do_orders`'s own `open_keys`, D63 amended), and this counts
-     a resolved line only where ITS order reads `open: true` here too, rather than trusting
-     that upstream shape blind. See `# D121`. */
-  const openKeys = openRows === null ? null : new Set(openRows.map((o) => o.key))
   const unfindable =
-    orders.state === 'ready' && openKeys !== null
-      ? orders.value.resolution.orders.reduce((n, o) => n + (openKeys.has(o.key) ? (o.outstanding ?? 0) : 0), 0)
-      : 0
+    orders.state === 'ready' ? missingCopies(orders.value.orders, orders.value.resolution.orders).copies : 0
   /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. A match that is out
      changes that count and holds the read, and a second read still draws the old answer while it is out, so there is
      none to draw until they end. */
   const recounting = matching || pricing.busy || book.busy
   const runsToPrice = !recounting && pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
   /* And the copies ready to send, by the bar's own rule (R4): never an unpriced or held copy. */
-  const readyCopies =
-    pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value).ready : null
+  const counts = pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value) : null
+  const readyCopies = counts === null ? null : counts.ready
+  const waitingCopies = counts === null ? 0 : counts.waiting
 
   /* THE STANDING LINE. The policy is `standing.ts`; this only hands it the readings and
      keeps the three non-values apart, which is the whole of what that module needs to obey
@@ -849,14 +861,20 @@ export function Home() {
       /* THE HEADLINE IS THE COUNT THE NOTE LEADS WITH (B10): with no run owing a price the note
          names the ready copies, so the figure is that count. */
       figure:
-        runsToPrice === null ? '—' : runsToPrice === 0 && readyCopies !== null && readyCopies > 0 ? readyCopies.toLocaleString() : String(runsToPrice),
+        runsToPrice === null
+          ? '—'
+          : runsToPrice === 0 && readyCopies !== null && readyCopies > 0
+            ? readyCopies.toLocaleString()
+            : runsToPrice === 0 && waitingCopies > 0
+              ? waitingCopies.toLocaleString()
+              : String(runsToPrice),
       note: matching
         ? 'matching cards…'
         : runsToPrice === null
           ? pricing.state === 'failed'
             ? 'worklist not read'
             : 'reading the worklist…'
-          : pricingTileNote(runsToPrice, readyCopies),
+          : pricingTileNote(runsToPrice, readyCopies, waitingCopies),
       tone: runsToPrice ? 'warn' : runsToPrice === 0 ? 'ok' : undefined,
     },
     {
@@ -916,10 +934,10 @@ export function Home() {
                   const depth = deck.length - at
                   return (
                     <div key={one.key} className={`home-deck-card home-deck-card-${depth}`}>
-                      <span className="home-deck-frame">
+                      <span className="home-deck-frame" ref={depth === 1 ? setHeroFrame : undefined}>
                         <img
                           className="home-deck-photo bn-crop"
-                          src={one.photo}
+                          src={depth === 1 ? heroPhoto : one.photo}
                           alt=""
                           loading="lazy"
                           decoding="async"
@@ -990,7 +1008,7 @@ export function Home() {
             {status.state === 'ready' && status.value.cards === 0 ? 'Photograph the first box' : 'Capture'}
           </Button>
         </div>
-        <HistoryFoot status={status.state === 'ready' ? status.value : null} boxes={boxCount} sold={sold} shelf={history.state === 'ready' ? history.value : null} live={say?.running ?? false} loading={{ status: status.state === 'loading', boxes: boxes.state === 'loading', history: history.state === 'loading' }} />
+        <HistoryFoot status={status.state === 'ready' ? status.value : null} boxes={boxCount} boxNames={boxNameByNumber} sold={sold} shelf={history.state === 'ready' ? history.value : null} live={say?.running ?? false} loading={{ status: status.state === 'loading', boxes: boxes.state === 'loading', history: history.state === 'loading' }} />
       </div>
 
       <section className="home-spine bn-stagger" aria-label="The workflow">

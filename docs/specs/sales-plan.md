@@ -42,8 +42,8 @@ estimate. Rules for how it draws:
   dollars and sold at eighteen, against a twenty dollar market, is a large gain. This figure draws
   it as a shortfall.
 - Direction is a sign and a word, never a color (`docs/specs/sales-findings.md`, section "Constraints on the per-product view", constraint 3). The palette holds no red and no green.
-- Today's price comes from the price archive, with its own age (D225). The screen never fetches on
-  its own.
+- Today's price is the newer of the price archive's and the store's own reading, with its own age.
+  The screen never fetches on its own.
 - A name with no reading shows no figure, and never a zero. The count of names with no reading is
   stated on the same screen as any total.
 
@@ -55,6 +55,9 @@ For cards still held, value them at the market and show that value moving (D236)
 - Quantity comes from the card table's own state, never from the count the marketplace holds. That
   count is a stale mirror until the next reconcile.
 - Every mark carries its age. A total carries the count of names it could not mark.
+- The headline figure is the whole held shelf at each SKU's newest price, dated by the oldest price
+  used. The drawn line holds only the span its range's label names. It ends at the last reading that
+  priced nearly every name the best one did, and says how many readings it left off.
 - **Sealed stock has no card record, so it has no quantity in the card table.** Revenue is
   dominated by sealed product, and unsold sealed stock cannot be valued. It is a named, counted gap.
 
@@ -91,7 +94,8 @@ The page is off-nav. The route's own SKU field is the control a person finds wit
 - **Bucket width depends on when the report is read, not on when the sale happened.** The same sale
   sits in a one-day bucket today and in a seven-day bucket months later. Precision decays for a fixed
   fact, so the width is stated beside any comparison.
-- **Nothing reaches back more than 357 days.** The chart states the date its own history begins.
+- **Nothing reaches back more than 357 days.** The chart states the date its own history begins,
+  the first bucket with a market price or a sale, and starts there.
 - **Product charts take three price ticks and three date ticks, with faint guides (B7, built).** The ticks sit on the axes of each range chart on `#/product`.
 
 ### The posted-price view (OPEN: placement settled, build waits on the gate)

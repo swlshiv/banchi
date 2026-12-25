@@ -49,6 +49,11 @@ export function boxOf(row: RunSummary): number | null {
   return null
 }
 
+/** A run the free reader made for itself. It holds cards from any box, so it is over no drawer. */
+export function isFreeReaderRun(row: RunSummary): boolean {
+  return /-match-sweep-\d+$/.test(row.run)
+}
+
 /** The drawer's own NAME, or `Box <n>` where it has none — `boxTitle`'s own fallback.
  *
  *  D259 OVERRIDES THIS FUNCTION'S OWN EARLIER ARGUMENT. It used to draw `Box 3 · RB Epics`,
@@ -115,7 +120,8 @@ export function boxLabel(
  *  `box_deleted` history line rather than off the registry — there is no registry entry left. */
 export function runBoxLabel(row: RunSummary): string | null {
   const box = boxOf(row)
-  if (typeof box !== 'number') return null
+  /* The free reader's own run is named for who made it, so a person can find it. */
+  if (typeof box !== 'number') return isFreeReaderRun(row) ? 'Free reader run' : null
   const title = boxTitle(row.box_name, box)
   return row.box_former === true ? `${title} (deleted)` : title
 }

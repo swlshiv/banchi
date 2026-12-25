@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { describeFailure, getBoxes, type Failure } from './server'
-import type { BoxRecord, RunSelection, RunSummary } from './types'
+import type { BoxRecord, BoxSummary, RunSelection, RunSummary } from './types'
+import { usePoll } from './usePoll'
 import { Button, Pill, ReloadButton } from './kit'
 import { LiveReconcile } from './LiveReconcile'
 import { RunPanel } from './RunPanel'
@@ -45,6 +46,9 @@ import './Runs.css'
  * `&box=` term, because nothing in this app links to one yet and building the two-way sync a
  * bookmarked narrowing would need is not this fix. */
 
+/** How long after a failed read of the boxes the next one is asked. */
+const RETRY_MS = 4000
+
 function inOrder(records: readonly BoxRecord[]): BoxRecord[] {
   return [...records].sort((a, b) => a.box - b.box)
 }
@@ -77,8 +81,8 @@ export function boxInHash(): number | null {
   return box >= 1 ? box : null
 }
 
-/** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS: every recorded spend
- *  divided by every card those runs read. The "~$X" on Review's Identify strip (D291) is this
+/** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS OF THE MODEL A PRESS NOW USES:
+ *  their recorded spend divided by the cards they read. The "~$X" on Review's Identify strip (D291) is this
  *  times the waiting count. It is not a quote, and nothing is gated on it: the composer's free
  *  preflight is still the one figure the spend press is confirmed against. A store with no run
  *  that recorded a spend has no rate, and the strip then says no figure at all rather than a
@@ -88,6 +92,7 @@ export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0
   for (const run of runs) {
+    if (run.current_model === false) continue
     const spent = run.usage.cost_usd
     const read = run.counts.cards_in
     if (typeof spent !== 'number' || spent <= 0 || typeof read !== 'number' || read <= 0) continue
@@ -156,58 +161,56 @@ export function RunsContent({
    *  the composer uninvited and silently put back a selection they had just replaced. */
   const handoffApplied = useRef(false)
 
-  useEffect(() => {
-    let live = true
-    void (async () => {
-      try {
-        const answer = await getBoxes()
-        if (!live) return
-        setBoxes(answer.boxes)
-        setFailure(null)
-        if (handoffApplied.current) return
-        handoffApplied.current = true
+  /* A FAILED READ OF THE BOXES IS ASKED AGAIN until the server answers, so its banner goes when the
+     outage does. A good answer stops the asking. */
+  usePoll<BoxSummary>({
+    fn: () => getBoxes(),
+    restartKey: `${reloads}/${startedReads}`,
+    stopWhenNotLive: true,
+    isLive: () => false,
+    liveMs: RETRY_MS,
+    idleMs: RETRY_MS,
+    onError: (err) => setFailure(describeFailure(err)),
+    onData: (answer) => {
+      setBoxes(answer.boxes)
+      setFailure(null)
+      if (handoffApplied.current) return
+      handoffApplied.current = true
 
-        /* THE BOX CAPTURE NAMED, if the registry still holds it. It wins over a stale tick list:
-           it is the press the operator just made. A box the registry no longer holds falls
-           through to the ordinary start rather than to a guess. */
-        const named = boxInHash()
-        if (named !== null && answer.boxes.some((record) => record.box === named)) {
-          setDraft({ ...NO_DRAFT, start: 'drawers', boxes: [named] })
-          setComposerOpen(true)
-          return
-        }
-
-        /* THE HANDOFF IS VALIDATED AGAINST THE REGISTRY BEFORE IT IS DRAWN, AND PER KEY RATHER
-           THAN WHOLE. `CarriedScope` is a flat list of `box/index` keys, which is what lets a
-           tick list from `#/inventory` span drawers — dropping the whole handoff because ONE of
-           several drawers was deleted underneath it would be a narrowing the operator never
-           asked for in the one direction that costs them work. Keys in a departed drawer go,
-           the rest stay, and a handoff with nothing left goes the way it always did. */
-        const handoff = carriedScope()
-        if (handoff === null) return
-        const known = new Set(answer.boxes.map((record) => record.box))
-        const kept = handoff.keys.filter((key) => {
-          const at = parseKey(key)
-          return at !== null && known.has(at.box)
-        })
-        if (kept.length === 0) {
-          clearCarriedScope()
-          return
-        }
-        setCarried({ keys: kept })
-        /* ARRIVING WITH A TICK LIST SELECTS IT, which is what the handoff is for — and it is
-           the operator's own act one screen back, not a default this file invented. */
-        setDraft((held) => ({ ...held, start: 'ticked' }))
+      /* THE BOX CAPTURE NAMED, if the registry still holds it. It wins over a stale tick list:
+         it is the press the operator just made. A box the registry no longer holds falls
+         through to the ordinary start rather than to a guess. */
+      const named = boxInHash()
+      if (named !== null && answer.boxes.some((record) => record.box === named)) {
+        setDraft({ ...NO_DRAFT, start: 'drawers', boxes: [named] })
         setComposerOpen(true)
-      } catch (err) {
-        if (!live) return
-        setFailure(describeFailure(err))
+        return
       }
-    })()
-    return () => {
-      live = false
-    }
-  }, [reloads, startedReads])
+
+      /* THE HANDOFF IS VALIDATED AGAINST THE REGISTRY BEFORE IT IS DRAWN, AND PER KEY RATHER
+         THAN WHOLE. `CarriedScope` is a flat list of `box/index` keys, which is what lets a
+         tick list from `#/inventory` span drawers — dropping the whole handoff because ONE of
+         several drawers was deleted underneath it would be a narrowing the operator never
+         asked for in the one direction that costs them work. Keys in a departed drawer go,
+         the rest stay, and a handoff with nothing left goes the way it always did. */
+      const handoff = carriedScope()
+      if (handoff === null) return
+      const known = new Set(answer.boxes.map((record) => record.box))
+      const kept = handoff.keys.filter((key) => {
+        const at = parseKey(key)
+        return at !== null && known.has(at.box)
+      })
+      if (kept.length === 0) {
+        clearCarriedScope()
+        return
+      }
+      setCarried({ keys: kept })
+      /* ARRIVING WITH A TICK LIST SELECTS IT, which is what the handoff is for — and it is
+         the operator's own act one screen back, not a default this file invented. */
+      setDraft((held) => ({ ...held, start: 'ticked' }))
+      setComposerOpen(true)
+    },
+  })
 
   /* D39'S RE-CONSENT RULE, NARROWED AND NOT REPEALED. That entry drops the ticked selection
      whenever a scope is picked on `#/runs`, because a tick list surviving a deliberate choice is

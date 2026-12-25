@@ -46,13 +46,13 @@ import hashlib
 import io
 import json
 import os
-import subprocess
 import re
 import sqlite3
 import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -61,6 +61,7 @@ from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequenc
 from pipeline import net
 from store import clock as store_clock
 from store import files as store_files
+from identify import sweep
 from identify.matchconst import MODEL_BYTES, MODEL_FILENAME, MODEL_SHA256, SERVED_GAMES, UNREAD_EMPTY_SLOT  # noqa: F401
 from store.cache import ENGINE_MATCHER as ENGINE
 
@@ -346,6 +347,7 @@ create table if not exists sets(
 
 # A row's status. `ok` carries a vector. The others carry none, and every one of them is a
 # printing the guard reads by NAME.
+S_PENDING = "pending"  # planned by a build that has not read it yet: unread, never "has no photo"
 S_OK = "ok"
 S_NO_URL = "no_url"  # the catalogue lists the product with no image URL
 S_NO_PHOTO = "no_photo"  # the URL answers 403/404/410: CloudFront's answer for a missing file
@@ -461,6 +463,10 @@ class Index:
                     rows.append((game, set_name, pid, number))
                     names.append(name)
                     printed.append(self._printed(game, set_name))
+                elif status == S_PENDING:
+                    # NOT READ YET, so nothing is known of its photo: it guards its name even in an unreleased set.
+                    blocked.add(card_name(name))
+                    blocked_rows.append((set_name, pid, name))
                 elif status in NO_IMAGE:
                     if unreleased is None:
                         unreleased = unreleased_sets(game)
@@ -518,7 +524,8 @@ def status(index: Optional[Index] = None, model: Optional[Path] = None) -> Dict[
         out["index_present"] = counts.get(S_OK, 0) > 0
         out["index_current"] = own.meta("model_sha256") == MODEL_SHA256
         out["fingerprints"] = counts.get(S_OK, 0)
-        out["no_image"] = sum(counts.get(s, 0) for s in NO_IMAGE)
+        out["no_image"] = counts.get(S_NO_URL, 0) + counts.get(S_NO_PHOTO, 0)
+        out["unreadable"] = counts.get(S_UNREADABLE, 0)  # there may be a photo: it is asked again
         out["sets"] = counts.get("sets", 0)
         out["ready"] = bool(ok and out["index_present"] and out["index_current"])
     except sqlite3.DatabaseError:
@@ -1191,7 +1198,8 @@ class BuildReport:
     no_image: int = 0
     unreadable: int = 0
     skipped: int = 0
-    unresolved: List[str] = field(default_factory=list)
+    unresolved: List[str] = field(default_factory=list)  # sets whose card list could not be read
+    absent: List[str] = field(default_factory=list)  # set names the card catalog does not have
 
 
 def build_index(
@@ -1228,11 +1236,15 @@ def build_index(
     report = BuildReport()
     plan: List[Tuple[str, str, "object"]] = []
     seen_sets: Set[Tuple[str, str]] = set()
-    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    confirmed: Set[Tuple[str, str, str]] = set()  # the CDN already answered "no photo" at the URL asked again
+    now =time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     for game, set_name in targets:
         listed = stock.catalog_products(game, set_name)
         if listed is None:
-            report.unresolved.append(f"{game} | {set_name}")
+            if not stock.catalog_lacks(game, set_name):
+                report.unresolved.append(f"{game} | {set_name}")
+            elif set_name not in report.absent:
+                report.absent.append(set_name)
             continue
         products, unnumbered = listed
         canonical = canonical_set(stock, game, set_name)
@@ -1258,6 +1270,8 @@ def build_index(
             if done.get(product.product_id) == (S_OK, product.url):
                 report.skipped += 1
                 continue
+            if done.get(product.product_id) == (S_NO_PHOTO, product.url):
+                confirmed.add((game, canonical, product.product_id))
             if not product.url:
                 index.db.execute(
                     "insert or replace into vec values(?,?,?,?,?,?,?,?,?,?)",
@@ -1265,6 +1279,12 @@ def build_index(
                 )
                 report.no_image += 1
                 continue
+            # EVERY PLANNED PRINTING HAS A ROW BEFORE THE FIRST IS READ, so a card is never matched
+            # against a set whose other printings are still unread. A row already held is kept.
+            index.db.execute(
+                "insert or ignore into vec values(?,?,?,?,?,?,?,?,?,?)",
+                (game, canonical, product.product_id, product.number, product.name, product.url, S_PENDING, None, None, now),
+            )
             plan.append((game, canonical, product))
     index.db.commit()
 
@@ -1284,7 +1304,9 @@ def build_index(
         except Exception as exc:
             return entry, None, "decode_" + type(exc).__name__
 
-    total = len(plan)
+    # PROGRESS IS COUNTED IN SETS, the unit `prepare` starts with and the screen names.
+    left = Counter((game, set_name) for game, set_name, _product in plan)  # printings still to read
+    done_sets = report.sets - len(left)
     batch: List[Tuple[tuple, "object"]] = []
 
     def flush() -> None:
@@ -1307,12 +1329,14 @@ def build_index(
         batch.clear()
 
     with ThreadPoolExecutor(max(1, workers)) as pool:
-        for count, (entry, array, cause) in enumerate(pool.map(one, plan), 1):
+        for entry, array, cause in pool.map(one, plan):
             game, set_name, product = entry
             if array is not None:
                 batch.append((entry, array))
                 if len(batch) >= 16:
                     flush()
+            elif (game, set_name, product.product_id) in confirmed and cause not in _ANSWERED and not cause.startswith("decode_"):
+                report.no_image += 1  # no answer this time: the CDN's earlier one stands
             else:
                 status_ = S_NO_PHOTO if cause in ("http_403", "http_404", "http_410") else S_UNREADABLE
                 if status_ == S_NO_PHOTO:
@@ -1325,7 +1349,9 @@ def build_index(
                     (game, set_name, product.product_id, product.number, product.name, product.url, status_, cause, None, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
                 )
                 index.db.commit()
-            progress(count, total, f"{set_name}")
+            left[(game, set_name)] -= 1
+            done_sets += left[(game, set_name)] == 0
+            progress(done_sets, report.sets, f"{set_name}")
     flush()
     return report
 
@@ -1347,7 +1373,7 @@ def recheck_no_photo(
     model: Optional[Path] = None,
     days: int = 7,
 ) -> BuildReport:
-    """One free weekly pass: ask again the `no_photo` and `no_url` rows last asked over `days` days ago, the oldest
+    """One free weekly pass: ask again the `no_photo`, `no_url` and `unreadable` rows last asked over `days` days ago, the oldest
     `RECHECK_ROWS_PER_PASS` by `vec.at`. Never an `ok` row, never a whole set. A `no_url` row's set has its catalogue
     listing read once for a URL. A row that now has an image is fingerprinted. A row the CDN or the catalogue
     answered for (403, 404, 410, or a listing with no URL) gets `at` set to now and waits another week. Any other
@@ -1358,8 +1384,9 @@ def recheck_no_photo(
 
     Locking: no write transaction is open across a fetch. Each result is one short write on its own connection,
     after a re-read of the row: a row that is `ok` by then (a Prepare finished mid-look) is left alone.
-    The pass holds the Prepare's own running record (`prepare_pid`) for its whole length, so one Prepare runs at a
-    time and the sweep's tried marks made meanwhile are `building` marks, dropped when the pass ends.
+    A pass with a row due holds the Prepare's own running record (`prepare_pid`) while it asks, so one Prepare runs at a
+    time and the sweep's tried marks made meanwhile are `building` marks, dropped when the pass ends. A pass with
+    none due writes nothing. A Prepare that failed or died is put back as it was: only a Prepare answers it.
     That is how a miss is never stamped with the post-gain `index_stamp` against a pool loaded before the gain.
     The caller (`pipeline_routes.recheck_stock_photos`) checks that no Prepare runs. Nothing here does, so a direct call
     over a running Prepare would overwrite its record.
@@ -1377,19 +1404,29 @@ def recheck_no_photo(
     gate = threading.Lock()
     clock = [0.0]
     reader = fetch or (lambda url: fetch_bytes(url, gate=gate, clock=clock))
+    with Index() as index:
+        have = index.meta("model_sha256")
+        if have and have != sha:
+            raise IndexError_("the fingerprints were built by another model file. Clear them first.")
+        old = index.db.execute(
+            "select game, set_name, product_id, number, name, url, status from vec where status in (?,?,?) and "
+            "((note is not null and note not in (?,?,?) and at < ?) or ((note is null or note in (?,?,?)) and at < ?)) "
+            "order by at, product_id limit ?",
+            (S_NO_PHOTO, S_NO_URL, S_UNREADABLE, *_ANSWERED, cutoff_day, *_ANSWERED, cutoff, RECHECK_ROWS_PER_PASS),
+        ).fetchall()
     record = {"state": "running", "phase": "recheck", "done": 0, "total": 0, "message": "Checking printings with no photo", "pid": os.getpid(), "at": time.time()}
+    before = store_files.read_json(progress_path(), None)
+    before = before if isinstance(before, dict) else {}
+    # What the last Prepare said about the sets it did not read still holds.
+    record.update({name: before[name] for name in ("unresolved", "absent") if before.get(name)})
+    if not old:
+        if before.get("phase") == "recheck" and before.get("state") == "running" and prepare_pid() is None:
+            store_files.write_json(progress_path(), {**before, "state": "done", "at": time.time()})  # a look that died
+        return report
+    # A failure, or a Prepare that died with its record saying it runs, stays on screen after this look.
+    unanswered = before.get("state") in ("failed", "running") and before.get("phase") != "recheck"
     store_files.write_json(progress_path(), record)
     try:
-        with Index() as index:
-            have = index.meta("model_sha256")
-            if have and have != sha:
-                raise IndexError_("the fingerprints were built by another model file. Clear them first.")
-            old = index.db.execute(
-                "select game, set_name, product_id, number, name, url, status from vec where status in (?,?) and "
-                "((note is not null and note not in (?,?,?) and at < ?) or ((note is null or note in (?,?,?)) and at < ?)) "
-                "order by at, product_id limit ?",
-                (S_NO_PHOTO, S_NO_URL, *_ANSWERED, cutoff_day, *_ANSWERED, cutoff, RECHECK_ROWS_PER_PASS),
-            ).fetchall()
         listed: Dict[Tuple[str, str], Optional[Dict[str, str]]] = {}
         for game, set_name in sorted({(r[0], r[1]) for r in old if r[6] == S_NO_URL}):
             products = stock.catalog_products(game, set_name)  # one catalogue read per affected set
@@ -1454,7 +1491,7 @@ def recheck_no_photo(
     finally:
         mine = store_files.read_json(progress_path(), None)
         if isinstance(mine, dict) and mine.get("pid") == os.getpid() and mine.get("state") == "running":
-            store_files.write_json(progress_path(), {**record, "state": "done", "at": time.time()})
+            store_files.write_json(progress_path(), before if unanswered else {**record, "state": "done", "at": time.time()})
     return report
 
 
@@ -1486,7 +1523,7 @@ def unread_targets(stock, store_pairs: Iterable[Tuple[str, str]]) -> List[Tuple[
     with Index() as index:
         held = {(g, n) for g, n in index.db.execute("select game, set_name from sets")}
         rows: Dict[Tuple[str, str], Set[str]] = {}
-        for game, name, pid in index.db.execute("select game, set_name, product_id from vec"):
+        for game, name, pid in index.db.execute("select game, set_name, product_id from vec where status != ?", (S_PENDING,)):
             rows.setdefault((game, name), set()).add(pid)
 
     def grown(game: str, canonical: str, set_name: str) -> bool:
@@ -1516,20 +1553,7 @@ def prepare_pid() -> Optional[int]:
     pid = record.get("pid")
     if not isinstance(pid, int):
         return None
-    if pid == os.getpid():
-        return pid  # the server's own placeholder, written before the spawn: alive, and no ps needed
-    # `kill -0` succeeds on a zombie, so ask for the state: an exited child is not running.
-    try:
-        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
-    except Exception:  # noqa: BLE001  any ps failure, however it shows, falls back to the alive check
-        try:
-            os.kill(pid, 0)  # ps unavailable: the old alive check beats a 500 on a polled route
-        except OSError:
-            return None
-        return pid
-    if not state or state.startswith("Z"):
-        return None
-    return pid
+    return pid if sweep.pid_alive(pid) else None
 
 
 def index_stamp() -> str:
