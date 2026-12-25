@@ -2203,7 +2203,13 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect.poll(() => posts.length).toBe(1)
-  await pickBox(page, 6)
+  /* `b` asks for the boxes again, and Enter before that answer picks off the old row. */
+  const boxesRead = page.waitForResponse((r) => r.request().method() === 'GET' && /\/boxes$/.test(r.url()))
+  await page.keyboard.press('b')
+  await boxesRead
+  await afterPaint(page)
+  await page.keyboard.type('6')
+  await page.keyboard.press('Enter')
   const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
   await expect(warning).toBeVisible()
   const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))

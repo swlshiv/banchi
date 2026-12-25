@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
+import { sealEveryTest, expectSizedPhoto, stubSignIn, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -8403,7 +8403,7 @@ for (const [when, failedAt, stillExpired] of [
 
     /* LEFT AND OPENED AGAIN, in the same page: the save is still known. */
     await page.route(/\/boxes$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) }))
-    await page.evaluate(() => (window.location.hash = '#/orders'))
+    await page.getByRole('link', { name: /^Orders/ }).first().click()
     await expect(page.locator('.pricesasof'), 'control: Pricing is left').toHaveCount(0)
     await page.evaluate(() => (window.location.hash = '#/pricing'))
     const block = page.locator('.pricesasof')
@@ -12364,6 +12364,9 @@ test('a live refresh the sign-in stopped is not said as expired after a save at 
   await page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }).click()
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
   await expect(card, 'the send card no longer says the sign-in has expired').toHaveCount(0)
+
+  await undoSignIn(page)
+  await expect(card, 'after Undo the send card says the live read is stopped again').toContainText('could not read what is live')
 })
 
 test('the Prices As Of block is not said as expired after a save at the send card, save one that is not used', async ({ page }) => {
@@ -12417,7 +12420,61 @@ test('send card, a Fetch Orders press the sign-in stopped is not said as expired
   await page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }).click()
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
   await expect(card, 'the send card no longer says the sign-in has expired').toHaveCount(0)
+
+  await undoSignIn(page)
+  await expect(card, 'after Undo the card says the fetch is stopped again').toContainText('so no orders were fetched')
 })
+
+test('send card, Undo of a sign-in saved on the card says the send it stopped again, with its press', async ({ page }) => {
+  await open(page, { send: () => ({ status: 502, code: 'tcg_session_expired' }) })
+  const saves = await stubSignIn(page)
+  await sendPress(page).click()
+  const card = page.locator('.send-failure')
+  await expect(card, 'control: the card says the sign-in stopped the send').toContainText('so nothing was sent')
+  await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await undoSignIn(page)
+  await expect(card, 'after Undo the card says the send is stopped again').toContainText('so nothing was sent')
+  await expect(card.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the press').toBeVisible()
+})
+
+/* TWO SAVES, THEN UNDO ON THE SECOND. The refresh failed at 11:00, the saves are timed 12:00 and 13:00, and the
+   undo says when the sign-in now in use was saved. One earlier than the first save takes both out. */
+for (const [what, savedAt, stillAnswered] of [
+  ['the first save stays in use', '2026-09-24T12:00:00+00:00', true],
+  ['neither save stays in use', '2026-09-23T12:00:00+00:00', false],
+  ['the undo gets no answer', null, true],
+] as const) {
+  test(`the Prices As Of block after Undo of the second of two saves: ${what}`, async ({ page }) => {
+    const { message, refresh } = EXPIRED_REFRESH()
+    await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
+    await stubSignIn(page)
+    let saves = 0
+    await page.route(/\/session\/save$/, (route) => {
+      saves += 1
+      const saved_at = `2026-09-24T1${saves + 1}:00:00+00:00`
+      const body = { state: 'saved', source: 'chrome', profile: 'Shop', checks: [], shadowed: false, saved_at, saved_days_ago: 0 }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    const card = page.locator('.send-failure')
+    const block = page.locator('.pricesasof')
+    for (const nth of [1, 2]) {
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+      await expect.poll(() => saves, { message: `control: save ${nth} reached the server` }).toBe(nth)
+    }
+    await expect(block, 'control: the block says to press Try again').toContainText('so press Try again')
+
+    await undoSignIn(page, savedAt)
+    if (stillAnswered) {
+      await expect(block, 'a save is still held, so the block says to press Try again').toContainText('so press Try again')
+      await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
+      return
+    }
+    await expect(block, 'the block says the sign-in has expired again').toContainText('The TCGplayer sign-in has expired')
+    await expect(block.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the press').toBeVisible()
+  })
+}
 
 test('reread follow-on: an on-its-way answer does not outlive a later owed read that draws the entry as failed', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
