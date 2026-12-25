@@ -136,7 +136,8 @@ trigger. In-flight, halt, no-box and camera-not-ready belong to the screen. Moti
 obligation that manual mode never needed. A declined fire is counted by reason, in state. The HUD
 shows the aggregate as `dropped`. The one reason that carries its own instruction is a halt with the
 feeder possibly still delivering. The halt banner renders it as the sentence it means: "that many
-cards may have passed the lens unrecorded — set them aside and re-feed". Counters are per accounting
+cards may have passed the lens unrecorded — set them aside and re-feed". A section stop counts the
+refused card too, so it says they were not saved. Counters are per accounting
 period. Arming resets all of them, and a resume clears the halted count the banner just spent.
 
 The operator can tell it is on in three ways, all on the capture screen. The pressed chip shows `key` or `motion`. The machine string under the capture button changes from `manual:C` to `motion`. The HUD is the third.
@@ -160,12 +161,16 @@ button and not a letter. The operator presses it after clearing the stand, with 
 
 The `C` key is disarmed in motion mode, so one trigger sits behind the seam at a time. The capture
 button stays live in both modes. A manual fire past a hesitant machine is an override and not a mode.
-`Space` pauses and resumes the machine. Undo never automates.
+`Space` pauses and resumes the machine. On a button the person reached with `Tab` or an arrow, and on
+`Reload Page`, it presses the button instead. On any other button of a stop banner it does nothing. Undo never
+automates.
 
 **The replay guard outranks the machine.** While a halted photograph's id is held (`captureIdRef`),
 the next capture goes out under that id. On a replay, the server ignores the image. A machine fire in that window would send the next card's frame under the halted card's id. The card would then pass the lens recorded in name only. Machine fires are swallowed as `held` until the id clears. The halt banner
 says to capture the held card with the button. The machine resumes once the human has resolved the
-ambiguity.
+ambiguity. A refused section (`section_gone`, `layout_token_required`) wrote nothing, so there is no
+ambiguity: the id is dropped, and `docs/specs/subbox-capture.md` section 5 says what happens to the
+card.
 
 ## 4. Rig-tuning protocol — the part that needs a person
 

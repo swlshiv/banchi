@@ -9459,6 +9459,12 @@ def check_run_match(checks: Checks) -> None:
             (False, "export_needs_set_hint"),
             "A CARD WITH NO SET is the run's next step, by name",
         )
+        said = str(problem.get("message") or "")
+        checks.ok(
+            "#/" not in said and "Manage box" in said,
+            "and its sentence names the places in words, never a route",
+            said,
+        )
         checks.equal(
             pipeline_routes._summary(run.directory)["match_problem"]["code"],
             "export_needs_set_hint",
