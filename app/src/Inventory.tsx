@@ -35,6 +35,7 @@ import {
   ALREADY_SOLD,
   gotNoAnswer,
   sectionGoneLine,
+  storeFaultSentence,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
@@ -1051,7 +1052,11 @@ function InventoryWalk({
               return
             }
             if ('unread' in result) {
-              keepUndo(receipt, describeFailure(result.unread), `${who} stays in ${to}.`, 'Undo could not read your boxes, so nothing moved.', 'Search for the card, then use Move.', SAYS_BOXES_UNREAD)
+              /* This toast stands for the failed read, so it is the one that names a full disk or a damaged store. */
+              const unread = describeFailure(result.unread)
+              const fault = storeFaultSentence(unread)
+              const body = `Undo could not read your boxes, so nothing moved.${fault === null ? '' : ` ${fault}`}`
+              keepUndo(receipt, unread, `${who} stays in ${to}.`, body, 'Search for the card, then use Move.', SAYS_BOXES_UNREAD)
               setBusyKey(null)
               return
             }
@@ -1280,9 +1285,10 @@ function InventoryWalk({
     )
 
   /* THE BAND'S FIGURES: only for the group that holds the selected card, so a stale group from the
-     card the walk just left never labels the new one. */
+     card the walk just left never labels the new one. None for a moved card's old place: the move
+     took the SKU with it, so its group's On Hand does not count the card that left. */
   const figures: HeroFigures | null =
-    heroGroup === null || selected === null || !heroGroup.copies.some((copy) => copy.key === selected.key)
+    heroGroup === null || selected === null || selected.card.state === 'moved' || !heroGroup.copies.some((copy) => copy.key === selected.key)
       ? null
       : {
           group: heroGroup,

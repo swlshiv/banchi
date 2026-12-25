@@ -55,17 +55,45 @@ function cardOf(record: DepartedCard): InventoryCard {
   }
 }
 
-const keyOf = (record: DepartedCard) => `${record.box}/${record.index}`
+/* One delete writes its records moments apart, each with its own stamp. */
+const ONE_DELETE_MS = 60_000
+
+/** Which deleted box each record sat in. A box is told apart by its own id (`bid`), never by its
+ *  number, which a later box takes over (D145). A record with no id on it is told apart by its
+ *  box's name and the delete that buried it: its stamp falls close after the record before it. */
+function boxesOf(buried: readonly DepartedCard[]): Map<DepartedCard, string> {
+  const stamp = (record: DepartedCard) => Date.parse(record.buried_at ?? '') || 0
+  const ids = new Map<DepartedCard, string>()
+  const last = new Map<string, { at: number; id: string }>()
+  for (const record of [...buried].sort((a, b) => stamp(a) - stamp(b))) {
+    if (typeof record.bid === 'number') {
+      ids.set(record, `id ${record.bid}`)
+      continue
+    }
+    const name = `${record.box} ${record.box_name ?? ''}`
+    const at = stamp(record)
+    const near = last.get(name)
+    const id = near !== undefined && at - near.at < ONE_DELETE_MS ? near.id : `${name} ${record.buried_at}`
+    last.set(name, { at, id })
+    ids.set(record, id)
+  }
+  return ids
+}
 
 /** The buried records as walk rows, grouped by the box they sat in, in the order the groups first
  *  appear (newest departure first), each group in its own slot order. */
-function rowsOf(buried: readonly DepartedCard[]): { box: string; record: DepartedCard; row: Row }[] {
-  const boxes = [...new Set(buried.map((record) => record.box_name ?? ''))]
-  return boxes.flatMap((name) =>
+function rowsOf(buried: readonly DepartedCard[]): { box: string; name: string; record: DepartedCard; row: Row }[] {
+  const ids = boxesOf(buried)
+  return [...new Set(buried.map((record) => ids.get(record) ?? ''))].flatMap((box) =>
     buried
-      .filter((record) => (record.box_name ?? '') === name)
+      .filter((record) => ids.get(record) === box)
       .sort((a, b) => a.index - b.index)
-      .map((record) => ({ box: name, record, row: { key: keyOf(record), card: cardOf(record) } })),
+      .map((record) => ({
+        box,
+        name: record.box_name ?? '',
+        record,
+        row: { key: `${box}/${record.index}`, card: cardOf(record) },
+      })),
   )
 }
 
@@ -124,7 +152,7 @@ export function DeletedWalk({
 }) {
   const rows = useMemo(() => rowsOf(buried), [buried])
   const [closed, setClosed] = useState<readonly string[]>([])
-  const names = [...new Set(rows.map((entry) => entry.box))]
+  const groups = [...new Map(rows.map((entry) => [entry.box, entry.name]))]
   return (
     <div className="browse-walk bn-panel">
       <div className="browse-box-head">
@@ -144,8 +172,8 @@ export function DeletedWalk({
         aria-busy={dimmed ? 'true' : undefined}
         data-dimmed={dimmed ? 'true' : undefined}
       >
-        {names.map((name) => {
-          const key = `deleted @ ${name}`
+        {groups.map(([box, name]) => {
+          const key = `deleted @ ${box}`
           const open = !closed.includes(key)
           return (
             <li className="browse-group" key={key}>
@@ -163,7 +191,7 @@ export function DeletedWalk({
               {!open ? null : (
                 <ul className="browse-group-rows">
                   {rows
-                    .filter((entry) => entry.box === name)
+                    .filter((entry) => entry.box === box)
                     .map((entry) => (
                       <li className="browse-rowline is-departed" key={entry.row.key}>
                         <button

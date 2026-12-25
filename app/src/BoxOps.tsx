@@ -1408,7 +1408,11 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
                These cards were not touched, so none has a slot in the result to count to, and an
                operator matching this line against the store needs the key it was aimed by. */
             // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
-            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}`}
+            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${
+              result.skipped_terminal > result.skipped.length
+                ? `, and ${result.skipped_terminal - result.skipped.length} more`
+                : ''
+            }.`}
       </Notice>
     </div>
   )
@@ -1688,16 +1692,20 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
   }
 
   if (receipt !== null) {
+    const kept = receipt.unreadable?.length ?? 0
     return (
       <div className="boxops-receipt">
         <Notice
-          tone="ok"
+          tone={kept > 0 ? 'warn' : 'ok'}
           title={`Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`}
           code={receipt.keys.join(', ')}
         >
           Records stay sold; each keeps its photograph's digest. No undo.
           {receipt.already_reclaimed > 0
             ? ` ${count(receipt.already_reclaimed, 'card', 'cards')} had been reclaimed before.`
+            : ''}
+          {kept > 0
+            ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
             : ''}
         </Notice>
       </div>
