@@ -29,6 +29,11 @@ THE REACH RULES (each is a case of `scripts/tests-for-selftest.py`):
   every suite, and the `__init__.py` of each folder above it.
 - Every T7 group inherits the import-time closure of `harness/tests/t7/common.py` (the hermetic setup) and of
   `harness/tests/t7_store_and_seams.py` (the module every group run loads), whether it imports them or not.
+- The aggregator's imports of the group modules (`harness/tests/t7/*.py` except `common.py` and `__init__.py`,
+  and `t7_box_map.py`) are followed for the aggregator alone. Another suite reaches a group module when it is that
+  module or names it: `from ... import`, `import`, or `t7_store_and_seams.<group>`. A group run imports the
+  aggregator and then its group, so a break in a group, or in a file only it loads, turns that group and the
+  aggregator red.
 - What a group loads only inside a check body reaches that group, and the aggregator that runs it, alone.
 - A `tN_*.py` module with no top-level `run` is no suite: its checks run inside the aggregator. A module that cannot be
   parsed might be one, so it is printed.
@@ -89,6 +94,9 @@ SCRIPTS = Path(__file__).resolve().parent
 HOME = "harness/tests/home.py"
 HERMETIC = "harness/tests/t7/common.py"
 AGGREGATOR = "harness/tests/t7_store_and_seams.py"
+_AGGREGATOR_NAME = posixpath.basename(AGGREGATOR)[:-3]
+GROUP_DIR = "harness/tests/t7/"
+BOX_MAP = "harness/tests/t7_box_map.py"  # a group in one file beside the aggregator
 UNIT_DIR = "app/tests/unit"
 _SELFTESTS = ("scripts/*-selftest.py", "scripts/*-selftest.sh", "scripts/docs_audit/selftest_*.py")
 CACHE_KEEP = 20
@@ -115,6 +123,13 @@ def _load(filename: str, alias: str):
     sys.modules[alias] = module
     spec.loader.exec_module(module)
     return module
+
+
+def is_group_module(rel: str) -> bool:
+    """A module the aggregator loads to run its checks: not the hermetic setup the groups share."""
+    if rel == BOX_MAP:
+        return True
+    return rel.startswith(GROUP_DIR) and rel not in (HERMETIC, GROUP_DIR + "__init__.py")
 
 
 def defines_top_level(path: Path, name: str) -> Optional[bool]:
@@ -414,6 +429,8 @@ class Reach:
             return bucket
         for imported in self.gs._tree_package_imports(tree, rel, self.packages, import_time):
             self.file_of(imported, bucket)
+        for path in self.aggregator_names(tree, import_time):
+            self.file_of(path, bucket)
         collector = self.gs._PathCollector(import_time=import_time)
         collector.visit(tree)
         folder = posixpath.dirname(rel)
@@ -450,6 +467,27 @@ class Reach:
                     self.file_of(path, bucket)
         return bucket
 
+    def aggregator_names(self, tree: ast.AST, import_time: bool) -> List[str]:
+        """The group modules `tree` names through the aggregator: `t7_store_and_seams.<group>`, under any alias of
+        it, or `from ...t7_store_and_seams import <group>`."""
+        nodes = list(self.gs.walk_import_time(tree) if import_time else ast.walk(tree))
+        aliases = {_AGGREGATOR_NAME}
+        names: Set[str] = set()
+        for node in nodes:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                aliases.update(a.asname for a in node.names
+                               if a.asname and a.name.split(".")[-1] == _AGGREGATOR_NAME)
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == _AGGREGATOR_NAME:
+                names.update(a.name for a in node.names)
+        for node in nodes:
+            if isinstance(node, ast.Attribute):
+                owner = node.value
+                if ((isinstance(owner, ast.Name) and owner.id in aliases)
+                        or (isinstance(owner, ast.Attribute) and owner.attr == _AGGREGATOR_NAME)):
+                    names.add(node.attr)
+        found = [f"{GROUP_DIR}{name}.py" for name in names] + ([BOX_MAP] if "t7_box_map" in names else [])
+        return [path for path in found if is_group_module(path) and self.is_file(path)]
+
     def snippet(self, value: str, bucket: Tuple[Set[str], Set[str], Set[str]]) -> None:
         """A string that is Python source with an import in it (`python3 -c "from store import slabs"`)."""
         try:
@@ -465,8 +503,9 @@ class Reach:
             return [p.relative_to(self.root).as_posix() for p in base.rglob("*") if p.is_file()]
         return [subject] if self.is_file(subject) else []
 
-    def closure(self, starts: Iterable[str], import_time: bool) -> Set[str]:
-        """Every file `starts` reaches. A Python module is followed; a web file brings its relative-import closure."""
+    def closure(self, starts: Iterable[str], import_time: bool, cut_groups: bool = False) -> Set[str]:
+        """Every file `starts` reaches. A Python module is followed; a web file brings its relative-import closure.
+        `cut_groups` drops the aggregator's own imports of the group modules; an unparseable one keeps them all."""
         seen: Set[str] = set()
         queue = [s for s in starts if self.is_file(s)]
         while queue:
@@ -480,6 +519,8 @@ class Reach:
             if self.kind(rel) != "py":
                 continue
             py, web, leaf = self.edges(rel, import_time)
+            if cut_groups and rel == AGGREGATOR and self.parse(rel) is not None:
+                py = {path for path in py if not is_group_module(path)}
             queue.extend(py - seen)
             for path in web:
                 seen |= self.web_closure(path)
@@ -506,7 +547,7 @@ class Reach:
         return found
 
     def python_reach(self, suite: str, inherited_all: Set[str], inherited_group: Set[str]) -> Set[str]:
-        reach = self.closure([suite, *self.parent_inits(suite)], import_time=False)
+        reach = self.closure([suite, *self.parent_inits(suite)], import_time=False, cut_groups=suite != AGGREGATOR)
         reach |= inherited_all
         if suite.startswith("harness/tests/t7/"):
             reach |= inherited_group
@@ -684,7 +725,7 @@ def every_reach(root: Path) -> List[Tuple[str, Set[str]]]:
     reach = Reach(root)
     suites_py = reach.python_suites()
     inherited_all = reach.closure([HOME, *reach.parent_inits(HOME)], import_time=True)
-    inherited_group = reach.closure([HERMETIC, AGGREGATOR], import_time=True)
+    inherited_group = reach.closure([HERMETIC, AGGREGATOR], import_time=True, cut_groups=True)
     found = [(suite, reach.python_reach(suite, inherited_all, inherited_group)) for suite in suites_py]
     found += [(suite, reach.unit_reach(suite)) for suite in reach.unit_suites()]
     found += reach.browser_reach()
