@@ -10859,7 +10859,7 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
     # A JOIN THAT WORKED ENDS WHAT STOPPED THE AUTOMATIC MATCH, whoever pressed it. A run whose read is
     # still open stays on that step, so its record is all that says the cards were not matched.
     if step == "join" and code == 0 and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
-        _write_match(directory, {"at": clock.now_iso(), "problem": None})
+        pass
     # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
     # The command keeps its whole message for a terminal. `sentence` is that line, which the panel draws in
     # plain view.
