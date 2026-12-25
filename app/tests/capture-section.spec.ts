@@ -3233,15 +3233,16 @@ const SINCE_UNANSWERED =
   'If it is not, press S before you feed cards for the new one.'
 
 /** Keeps the S out until the returned release, then ends it: refused with `code`, or with no answer. */
-async function failS(page: Page, how: 'refused' | 'unanswered'): Promise<() => Promise<void>> {
+async function failS(page: Page, how: 'refused' | 'unanswered', box = 5): Promise<() => Promise<void>> {
+  const sections = new RegExp(`/boxes/${box}/sections`)
   let release: () => void = () => undefined
   const gate = new Promise<void>((resolve) => (release = resolve))
   let out = false
-  await page.route(/\/boxes\/5\/sections/, async (route) => {
+  await page.route(sections, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
     out = true
     await gate
-    await page.unroute(/\/boxes\/5\/sections/)
+    await page.unroute(sections)
     if (how === 'unanswered') return route.abort('connectionreset')
     return route.fulfill({
       status: 409,
@@ -3735,19 +3736,20 @@ for (const [how, order, since] of [
 /** A scene that never comes still, then the empty stand again: one stall, and no photo. One level per drawn
  * frame (`scene.path`): a timer can leave two frames alike, and one still frame late in the episode takes a
  * photo. The page ends the churn itself as the stall is said, so no second stall starts behind a round trip. */
-async function stallOne(page: Page): Promise<void> {
-  await page.evaluate((gap) => {
+async function stallOne(page: Page, stalls = 1): Promise<void> {
+  const said = `${stalls} card${stalls === 1 ? '' : 's'} never settled`
+  await page.evaluate(({ gap, said }) => {
     const scene = (window as unknown as { __scene: { base: number; path: number[] } }).__scene
     scene.path = Array.from({ length: 3000 }, (_, i) => 40 + ((i * 3) % 7) * 30)
     const seen = new MutationObserver(() => {
-      if (!document.querySelector('.capture-stage-warn')?.textContent?.includes('never settled')) return
+      if (!document.querySelector('.capture-stage-warn')?.textContent?.includes(said)) return
       seen.disconnect()
       scene.path = []
       scene.base = gap
     })
     seen.observe(document.body, { childList: true, subtree: true, characterData: true })
-  }, GAP_LUMA)
-  await expect(stageWarn(page)).toContainText('1 card never settled')
+  }, { gap: GAP_LUMA, said })
+  await expect(stageWarn(page)).toContainText(said)
   await expect(page.locator('.capture-motion-hud')).toContainText('watching')
   await expect(page.locator('.capture-motion-hud'), 'the churn took a photo').toContainText('fires 0')
 }
@@ -3794,11 +3796,66 @@ test('a card counted in one box is not asked for in another without naming its b
   await expect(passedLine(page), 'the banner does not name the box of the counted cards').toContainText(
     'They passed in Sub-box test, so pick that box before you feed them.',
   )
+  // An S under that stop, on box 6, is owed by no card of box 5.
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('No section was started. Choose a section above, then press S.')
+  await expect(sectionNoteLine(page), 'the S on box 6 asks for the cards of box 5').not.toContainText('from before S')
 })
+
+const NEW_AFTER = 'Then pick the new section if it is there, or press S if it is not'
+
+/* A box change drops the S owed on the box left, so an S pressed on the box on screen is about its own cards. */
+for (const how of ['gets no answer', 'lands'] as const) {
+  /** Presses S on box 6, and returns once it has ended as `how` says. */
+  const pressS = async (page: Page): Promise<void> => {
+    if (how === 'lands') {
+      await page.keyboard.press('s')
+      await expect(sectionNoteLine(page)).toContainText('from card')
+      return
+    }
+    const release = await failS(page, 'unanswered', 6)
+    await release()
+    await expect(sectionNoteLine(page)).toContainText('Reload the page')
+  }
+
+  test(`an S that ${how} takes no step from a card counted in another box`, async ({ page }) => {
+    await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    await motionOn(page)
+    await stallOne(page)
+    await pickBox(page, 6)
+    await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+    await pressS(page)
+    await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is given the steps of this S').toHaveText(
+      '1 card never settled at the lens and was not photographed. It passed in Sub-box test, so pick that box before you feed it. ' +
+        'Set it aside and feed it again.',
+    )
+    await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+    await expect(stageWarn(page)).toHaveCount(0)
+    await expect(page.locator('.capture-section'), 'the note asks box 6 for the card of box 5').not.toContainText('from before S')
+  })
+
+  test(`an S that ${how} asks for its own box's card alone when another box's card is counted too`, async ({ page }) => {
+    await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    await motionOn(page)
+    await stallOne(page)
+    await pickBox(page, 6)
+    await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+    await stallOne(page, 2)
+    await pressS(page)
+    await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is among the cards this S asks for').toHaveText(
+      '2 cards never settled at the lens and were not photographed. ' +
+        '1 of them passed in Sub-box test, so pick that box before you feed that one. ' +
+        (how === 'lands'
+          ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. Then pick the new section.'
+          : `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}.`),
+    )
+  })
+}
 
 /* An S with no answer may have written its divider, and a reload drops the screen's lines. So each line gives
  * every step, with the card from before S fed in the old section before the new one is picked. */
-const NEW_AFTER = 'Then pick the new section if it is there, or press S if it is not'
 const OLD_FIRST = `Reload the page. Pick the section you were in and feed the card from before S. ${NEW_AFTER}.`
 const ONE_OF_SEVERAL =
   `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}, and feed the rest.`
