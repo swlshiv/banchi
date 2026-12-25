@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http import HTTPStatus
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -1603,6 +1603,77 @@ def check_photo_reclaim(checks: Checks) -> None:
             "still comparable, and the box's other photographs are still there to check",
         )
 
+    def _sold_box() -> list:
+        """Box 3 with three sold cards, each with a photograph on disk; their keys."""
+        for at in range(1, 4):
+            capture_server.do_capture(capture_payload(3))
+            capture_server.do_mark_sold(3, at, {"cid": cid_at(3, at)})
+        return ["3/1", "3/2", "3/3"]
+
+    def _unrecorded(keys: list) -> list:
+        """The keys whose photograph is gone and whose record does not say so."""
+        cards = Store().read().inventory.cards
+        return [
+            key for key in keys
+            if not photo_of(3, cards[key].index).is_file()
+            and not (cards[key].photo_reclaimed_at and cards[key].photo_sha256)
+        ]
+
+    # A RECLAIM THAT STOPS PARTWAY LEAVES NO PHOTOGRAPH GONE THAT THE RECORD DOES NOT OWN UP TO.
+    class _Stopped(BaseException):
+        """The process stopping at the second photograph: nothing may catch it."""
+
+    with isolated_home():
+        keys = _sold_box()
+        unlinks: list = []
+        real_unlink = os.unlink
+
+        def stop(path, *args, **kwargs):
+            if str(path).endswith(".jpg"):
+                unlinks.append(path)
+                if len(unlinks) == 2:
+                    raise _Stopped()
+            real_unlink(path, *args, **kwargs)
+
+        with suppress(_Stopped), mock.patch.object(os, "unlink", stop):
+            capture_server.do_reclaim_box_photos(3, {"confirm": True})
+        left = [at for at in (1, 2, 3) if photo_of(3, at).is_file()]
+        checks.equal(len(left), 2, "the fixture: the reclaim stopped after one photograph")
+        checks.equal(_unrecorded(keys), [], "every photograph gone after a stopped reclaim is recorded as reclaimed")
+        plan = capture_server.do_box_photos(3)
+        checks.equal(
+            plan["reclaimable"]["cards"], len(left),
+            "a sold card whose photograph is still on disk is still offered for reclaim",
+        )
+        answers(
+            checks,
+            lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+            "a second press answers after a stopped reclaim",
+        )
+        checks.equal([at for at in (1, 2, 3) if photo_of(3, at).is_file()], [], "and it finishes the box")
+        checks.equal(_unrecorded(keys), [], "with every record saying so")
+
+    # ONE PHOTOGRAPH THAT CANNOT BE READ IS NAMED AND KEPT, AND THE REST ARE RECLAIMED.
+    with isolated_home():
+        keys = _sold_box()
+        stuck = photo_of(3, 3)
+        stuck.chmod(0)
+        try:
+            checks.ok(not os.access(stuck, os.R_OK), "the fixture: the third photograph cannot be read")
+            receipt = answers(
+                checks,
+                lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+                "a reclaim with one unreadable photograph answers",
+            )
+            if receipt is not None:
+                checks.equal(receipt["keys"], ["3/1", "3/2"], "the two readable photographs are reclaimed")
+                checks.equal(receipt.get("unreadable"), ["3/3"], "and the answer names the one that was not")
+            checks.ok(stuck.is_file(), "the unreadable photograph is still there")
+            checks.equal(_unrecorded(keys), [], "and nothing gone is unrecorded")
+        finally:
+            stuck.chmod(0o644)
+
+
 
 def asdict_entry(entry) -> dict:
     from dataclasses import asdict
@@ -1982,6 +2053,36 @@ def check_server_routes(checks: Checks) -> None:
             "and the denominator goes with it rather than standing alone: the count and "
             "the numbers drawn against it come off one walk",
         )
+
+    # THE SAME BYTES AGAIN, UNDER A NEW capture_id, ARE REFUSED BEFORE ANY FILE IS WRITTEN.
+    with isolated_home():
+        first = capture_payload(3, capture_id="one")
+        capture_server.do_capture(first)
+        photo = photo_of(3, 1)
+        sidecar = capture_server.sidecar_path(photo)
+        kept = (photo.read_bytes(), sidecar.read_bytes())
+        refused = None
+        try:
+            capture_server.do_capture(dict(first, box=4, capture_id="two", set_hint="ZZZ"))
+        except capture_server.BadRequest as caught:
+            refused = caught
+            checks.ok(True, "a photograph byte for byte equal to a stored one is refused")
+        except Exception as caught:  # noqa: BLE001 — a 500 is the failure under test
+            checks.ok(False, "a photograph byte for byte equal to a stored one is refused", f"raised {type(caught).__name__}: {caught}")
+        if refused is not None:
+            checks.equal(refused.code, "photo_already_stored", "with its own code, which the capture screen reads")
+            checks.ok(
+                join.said_place(Store().read().inventory, 3, 1) in str(refused),
+                "and the refusal names the card that has the photograph",
+                str(refused),
+            )
+        checks.equal((photo.read_bytes(), sidecar.read_bytes()), kept, "and that card's files are as they were")
+        checks.equal(sorted(Store().read().inventory.cards), ["3/1"], "and no card was recorded")
+        status, replayed = capture_server.do_capture(first)
+        checks.equal((status, replayed["key"]), (HTTPStatus.OK, "3/1"), "a repost under the same capture_id still returns its card")
+        capture_server.do_delete_card(3, 1, cid_at(3, 1))
+        status, _ = capture_server.do_capture(dict(first, capture_id="three"))
+        checks.equal(status, HTTPStatus.CREATED, "and once the capture is undone, the same bytes are taken again")
 
 
 def check_boxes_and_listings(checks: Checks) -> None:
