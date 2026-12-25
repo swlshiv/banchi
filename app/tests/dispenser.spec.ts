@@ -814,10 +814,10 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
   await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('Paused')
 })
 
-/* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over such a photo. */
-test('a camera stop over a photo that cannot be sent names no resume', async ({ page }) => {
+/* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over a held photo. */
+async function cameraStopOverHeldPhoto(page: Page, code: string, word: string) {
   await ready(page, true)
-  const wire = await slowCapture(page, 100, () => true, failedSave('variant_invalid'))
+  const wire = await slowCapture(page, 100, () => true, failedSave(code))
   wire.hold()
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
@@ -837,12 +837,22 @@ test('a camera stop over a photo that cannot be sent names no resume', async ({ 
   await sceneTo(page, CARD - 40)
   await expect.poll(() => page.evaluate(() => '__dropGrab' in window), { message: 'card 2 was not grabbed' }).toBe(true)
   wire.release()
-  await expect(unsaved(page)).toContainText('cannot be sent')
+  await expect(unsaved(page)).toContainText(word)
   await page.evaluate(() => (window as unknown as { __dropGrab: () => void }).__dropGrab())
   const stop = page.locator('.capture-halt')
   await expect(stop).toContainText('no frame came from the camera')
-  await expect(stop.locator('.capture-halt-message').first(), 'the stop names a resume there is none of').toHaveText(
-    'Set aside the card at the lens and check the camera feed.',
+  return stop.locator('.capture-halt-message').first()
+}
+
+test('a camera stop over a photo that cannot be sent names no resume', async ({ page }) => {
+  const said = await cameraStopOverHeldPhoto(page, 'variant_invalid', 'cannot be sent')
+  await expect(said, 'the stop names a resume there is none of').toHaveText('Set aside the card at the lens and check the camera feed.')
+})
+
+test('a camera stop over a held photo that can be sent asks for Retry saving before the next capture', async ({ page }) => {
+  const said = await cameraStopOverHeldPhoto(page, 'capture_failed', 'Press Retry saving.')
+  await expect(said, 'the stop sends the person to a capture that is off').toHaveText(
+    'The camera gave no photo. Resume captures, press Retry saving, then capture again.',
   )
 })
 
