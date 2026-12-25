@@ -5211,6 +5211,10 @@ export type PriceFacts = {
   market_now_at: number | null
   market_now_source: 'archive' | 'live' | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
+  /** The card's price in the newest export of live listings that was fetched. Null where none was fetched,
+   *  the card is not listed in it, or it was read before a publish could show in it. Absent on an older
+   *  server and on a published page. */
+  live_price?: string | null
   days: [string, number, number, string | null, string | null, string | null][]
   /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
   sales_read?: boolean
