@@ -38,6 +38,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { usePhotoWidth } from './cardCrop'
 
 import { ReadingAge } from './CardLocations'
 import { collectorNumber } from './cardNumber'
@@ -58,6 +59,7 @@ import {
   getPriceFacts,
   getPricing,
   previewUrl,
+  type PhotoWidth,
   reviewCatalog,
   undoConfirmIdentity,
   undoCorrectAnswer,
@@ -766,8 +768,8 @@ export function CardPane({ row, game, dimmed = false, preChips, postChips, queue
  * key; `nonce` is the same id one step earlier, covering the window between the re-shoot's own
  * response and the inventory re-read that carries the new `capture_id` onto the row. Moved
  * from `BoxBrowse.tsx` whole — see that file's history for the measurement this rests on. */
-export function photoSrc(row: Row, nonce: string | null): string | null {
-  return previewUrl(row.card.box, row.card.index, row.card, nonce)
+export function photoSrc(row: Row, nonce: string | null, width?: PhotoWidth): string | null {
+  return previewUrl(row.card.box, row.card.index, row.card, nonce, width)
 }
 
 /** A `moved:` name is the tombstone a move left (D83). */
@@ -778,13 +780,16 @@ export function isMovedCid(cid: string | null | undefined): boolean {
 /** THE ONE SENTENCE FOR A CARD WHOSE NAME IS NO PHOTOGRAPH'S (`photoUrl` gives it no address).
  *  A moved card lives on elsewhere with its photograph, so it says where it went, by box name
  *  (D259) and never the digits, and never "never photographed". Every view that draws a photo
- *  calls this, so no view words the case itself. `movedTo` is the tombstone's `"box/index"`. */
+ *  calls this, so no view words the case itself. `movedTo` is the `"box/index"` the card stands at
+ *  now, null where the server cleared the move link because the moved card was deleted, and
+ *  undefined where the caller does not know the place. */
 export function noPhotoSentence(
   cid: string | null | undefined,
   movedTo: string | null | undefined,
   boxes: readonly BoxRecord[] = [],
 ): string {
   if (!isMovedCid(cid)) return 'This card was never photographed.'
+  if (movedTo === null) return 'This card moved, and was deleted afterwards.'
   const boxN = Number(movedTo?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
   return `This card moved to ${typeof name === 'string' && name.trim() !== '' ? name : 'another box'}.`
@@ -886,11 +891,29 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
      instead. Shared by `#/inventory` (`BoxBrowse.tsx`) and `#/orders`
      (`OrdersWalkPane.tsx`), so fixing it here fixes both callers at once. */
   const where = label === null ? `store key ${row.key}` : sayPlace(label)
+  /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
+  const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
+  const width = usePhotoWidth(frame)
 
   if (gone !== undefined) {
     return (
       <div className="bn-photo browse-absent">
         <AbsentPhotoNote sentence={gone} />
+      </div>
+    )
+  }
+
+  /* A moved card's old place: its photograph left with the card and the server takes no new one
+     here, so the panel says where the card went and offers no re-shoot. Ahead of the empty-`photo`
+     test, which such a record also meets. */
+  if (isMovedCid(row.card.cid)) {
+    /* The end of the move links where the server sends it, never the first hop. Links that lead
+       to no card name no box. */
+    const { moved_to: next, stands_at: end } = row.card
+    const at = next === null || end === undefined ? next : (end ?? undefined)
+    return (
+      <div className="bn-photo browse-absent">
+        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, at, boxes)} icon="arrowRight" />
       </div>
     )
   }
@@ -914,12 +937,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
   if (src === null) {
     return (
       <div className="bn-photo browse-absent">
-        <AbsentPhotoNote
-          sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)}
-          icon={isMovedCid(row.card.cid) ? 'arrowRight' : 'image'}
-          reshoot={reshoot}
-          at={isMovedCid(row.card.cid) ? null : { box: row.card.box, cid: row.card.cid }}
-        />
+        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)} reshoot={reshoot} at={{ box: row.card.box, cid: row.card.cid }} />
       </div>
     )
   }
@@ -932,12 +950,15 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     )
   }
 
+  /* The panel asks for the size it draws. The full view (`onZoom`) asks for the whole file. */
+  const drawn = width === null ? undefined : (photoSrc(row, nonce, width) ?? undefined)
+
   return (
-    <button type="button" className="bn-photo browse-photo-frame" onClick={onZoom} aria-label="Open the photograph full size">
+    <button ref={setFrame} type="button" className="bn-photo browse-photo-frame" onClick={onZoom} aria-label="Open the photograph full size">
       <img
-        key={`${row.key}:${row.card.capture_id ?? 'no-id'}:${src}`}
+        key={`${row.key}:${row.card.capture_id ?? 'no-id'}:${drawn}`}
         className="browse-photo"
-        src={src}
+        src={drawn}
         alt={`The card photographed at ${where}`}
         onError={onAbsent}
       />

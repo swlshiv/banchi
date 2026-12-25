@@ -1,9 +1,9 @@
 // Protects: Review shows the photograph beside the choices and lets the owner resolve each card in the queue.
 // Governs: D23, D24, D28, D32, D77, D313, D218
-import { test, expect, type Page, type Locator } from '@playwright/test'
+import { test, expect, type Page, type Locator, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore } from './shell'
+import { sealEveryTest, settleAnimations, stubStore, expectSizedPhoto, expectWidePhoto } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
@@ -527,14 +527,55 @@ test('the sheen loupe is absent until the pointer is on the photograph', async (
   await expect(page.locator('.review-inset')).toHaveCount(0)
 })
 
+const TALL = { width: 2560, height: 1440 }
+
+test('the Review card in a tall window keeps the whole file', async ({ page }) => {
+  await open(page)
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card at the desk')
+  await setViewport(page, TALL)
+  await expectWidePhoto(photo, 'the Review card in a tall window')
+})
+
+test('the next card is fetched ahead at the size the tall window draws', async ({ page }) => {
+  const asked: URL[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/photo/')) asked.push(url)
+  })
+  const paths = (width: string | null) =>
+    [...new Set(asked.filter((url) => url.searchParams.get('width') === width).map((url) => url.pathname))].sort()
+  await open(page)
+  await expect.poll(() => paths('960').length, { message: 'at the desk the card and the next one are fetched' }).toBe(2)
+  const both = paths('960')
+  await setViewport(page, TALL)
+  await expect.poll(() => paths(null), { message: 'in a tall window both are fetched whole' }).toEqual(both)
+})
+
+/** Takes over the requests for a whole photograph. A sized one goes to the stub under it. */
+async function onWholePhoto(page: Page, answer: (route: Route) => Promise<void>): Promise<void> {
+  await page.route(/\/photo\//, (route) =>
+    new URL(route.request().url()).searchParams.has('width') ? route.fallback() : answer(route),
+  )
+}
+
+const glassImage = (page: Page) => page.locator('.review-inset').evaluate((el) => getComputedStyle(el).backgroundImage)
+
 test('the sheen loupe paints native pixels, not a downscale', async ({ page }) => {
   await open(page)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await onWholePhoto(page, async (route) => {
+    await held
+    await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG })
+  })
   const photo = page.locator('.review-photo')
   await expect(photo).toBeVisible()
 
   await photo.hover({ position: { x: 120, y: 200 } })
   const inset = page.locator('.review-inset')
-  await expect(inset).toBeVisible()
+  await expect(inset, 'the glass stands before the whole file has come').toBeVisible()
+  expect(await glassImage(page), 'until then it shows the picture on screen').toMatch(/[?&]width=960/)
 
   /* `background-size: auto` paints the file at its natural size — that is the whole of the
      1:1 guarantee, and any other value is a second downscale wearing a magnifier. The
@@ -542,6 +583,12 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
      which the next case checks by moving the pointer rather than by naming a number here. */
   const size = await inset.evaluate((el) => getComputedStyle(el).backgroundSize)
   expect(size).toBe('auto')
+
+  /* The card on screen is a small file; the glass, where he reads small print, is the whole one. */
+  await expectSizedPhoto(photo, 'the Review card')
+  release()
+  await expect.poll(() => glassImage(page), { message: 'the zoom swaps in the whole file' }).not.toMatch(/[?&]width=/)
+  expect(await glassImage(page), 'the zoom asks for the whole file').toContain('/photo/')
 
   /* Centred on the pointer, which is what makes it a loupe rather than a fixed inset. Within
      a few px rather than exactly: the element is positioned by its 220px content box while
@@ -552,6 +599,29 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
   const frame = await photo.boundingBox()
   expect(Math.abs(box!.x + box!.width / 2 - (frame!.x + 120))).toBeLessThanOrEqual(4)
   expect(Math.abs(box!.y + box!.height / 2 - (frame!.y + 200))).toBeLessThanOrEqual(4)
+})
+
+test('a whole photograph that fails to load leaves the first picture in the loupe', async ({ page }) => {
+  await open(page)
+  let asked = 0
+  await onWholePhoto(page, async (route) => {
+    asked += 1
+    await route.fulfill({ status: 500, body: '' })
+  })
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card')
+
+  const failed = page.waitForResponse((response) => response.status() === 500)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await failed
+  await afterPaint(page)
+  await expect(page.locator('.review-inset'), 'the glass stands after the whole file failed').toBeVisible()
+  expect(await glassImage(page), 'it keeps the first picture').toMatch(/[?&]width=960/)
+
+  await page.mouse.move(2, 2)
+  await expect(page.locator('.review-inset')).toHaveCount(0)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await expect.poll(() => asked, { message: 'the next hover asks for the whole file again' }).toBeGreaterThan(1)
 })
 
 test('the loupe aims where the pointer is, so the aim is never a constant', async ({ page }) => {
@@ -1965,6 +2035,7 @@ test('the group press says what it is leaving behind', async ({ page }) => {
   /* An unstated remainder reads as "the queue is done", which is the one way this control
      can mislead now that it answers a subset. */
   await expect(page.locator('.review-group-left')).toContainText('1 more card is still in this list')
+  await expectSizedPhoto(page.locator('.review-group-photo').first(), 'the strip of Review')
   await expect(page.locator('.review-group'), 'the panel spells it the British way').not.toContainText(/catalogue/i)
 })
 
@@ -3145,6 +3216,7 @@ test.describe('the Review summary band', () => {
         const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
         const steps = 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'
         await expect(recheck).toContainText(steps)
+        await expect(recheck.getByRole('link'), 'before any write the sheet links no run').toHaveCount(0)
         const dots = await recheck.locator('.review-recheck-body .bn-eyebrow').evaluate((el) =>
           Array.from(el.children)
             .flatMap((child) => ['::before', '::after'].map((part) => getComputedStyle(child, part).content))
@@ -3153,7 +3225,12 @@ test.describe('the Review summary band', () => {
         expect(dots, 'the eyebrow draws one separator between its two words').toHaveLength(1)
         await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
         const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
-        await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
+        if (left === 0) {
+          await expect.soft(toast, 'no card moved, so the toast never says that cards left').not.toContainText(/has left Review/i)
+          await expect.soft(toast.locator('.bn-toast-body'), 'the toast says that no card moved').toContainText(/\bno (waiting )?cards?\b|\bnothing\b|\bnone\b/i)
+        } else {
+          await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
+        }
         await expect(toast, 'the toast names no run').not.toContainText(/Band box|Starter/)
         if (left === 0) {
           await expect(toast).not.toContainText('Fetch from TCGplayer')
@@ -3179,8 +3256,120 @@ test.describe('the Review summary band', () => {
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog', { name: 'Runs', exact: true })).toHaveCount(0)
         await expect(links, 'the other run is still there to open').toHaveCount(2)
+
+        /* closed and opened again: the last Re-Check's links are kept, over a fresh preview */
+        await recheck.getByRole('button', { name: 'Close' }).click()
+        await expect(recheck).toHaveCount(0)
+        await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+        await expect(recheck.getByRole('button', { name: 'Apply the refresh' })).toBeVisible()
+        await expect(links, 'reopened, the sheet still links the runs of the cards that moved').toHaveCount(2)
+        await expect.soft(recheck).not.toContainText('To price it, open Runs')
       })
     }
+
+    test('Re-Check links tell two runs of one day apart and count a moved card that no run holds', async ({ page }) => {
+      await seed(page)
+      /* one box, one day, five hours apart, one card each; the other two moved cards are in no run */
+      const at = (run: string, when: string) => ({ ...runRow({ run, box: 3, box_name: 'Band box', created_at: when, updated_at: when }), left: 1 })
+      const first = [at('2025-01-05-box3-01', '2025-01-05T10:00:00+00:00'), at('2025-01-05-box3-02', '2025-01-05T15:00:00+00:00')]
+      const second = [{ ...runRow({ run: '2025-01-06-box4-01', box: 4, box_name: 'Starter' }), left: 1 }]
+      let writes = 0
+      await page.route(/\/queues\/refresh$/, (route) => {
+        const write = (route.request().postDataJSON() as { write: boolean }).write
+        if (write) writes += 1
+        const moved = !write ? {} : writes === 1 ? { left: 4, runs: first } : { left: 1, runs: second }
+        return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...moved }))
+      })
+      await openReview(page)
+      const open = page.getByRole('button', { name: 'Re-Check Every Waiting Card' })
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      await open.click()
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      const links = recheck.getByRole('link')
+      await expect(links).toHaveCount(2)
+      const names = await links.allInnerTexts()
+      expect.soft(names[0], 'two runs of one day read differently').not.toBe(names[1])
+      for (const name of names) expect.soft(name, 'a run link says the hour').toMatch(/\b\d{1,2}(:\d{2})?\s?[ap]\.?m\b|\b\d{1,2}:\d{2}\b/i)
+      await expect.soft(recheck, 'the sheet gives the total that moved, the cards in no run included').toContainText(/\b4 cards\b/)
+
+      /* the next Re-Check's answer replaces the kept links */
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      await expect(recheck.getByRole('link', { name: /Starter/ })).toHaveCount(1)
+      await expect(links, 'the older links are gone').toHaveCount(1)
+    })
+
+    test('over a lost price file, Re-Check says how many cards stay in Review and offers Try Again', async ({ page }) => {
+      await seed(page)
+      const message = 'prices.json is missing. If your backup holds it, make restore puts it back, or run prices defaults --write.'
+      const lost = { ok: false, exit_code: 1, wrote: false, console: 'THE PRINTED LOG', lost: { held: 6, message } }
+      const sent: boolean[] = []
+      /* the file goes missing after the first preview: the write and every later press are refused */
+      await page.route(/\/queues\/refresh$/, (route) => {
+        sent.push((route.request().postDataJSON() as { write: boolean }).write)
+        return route.fulfill(json(sent.length === 1 ? { ok: true, exit_code: 0, wrote: false, console: 'what would change' } : lost))
+      })
+      await openReview(page)
+      await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      await expect.soft(recheck, 'the opening sentence does not promise that a placed card always leaves').toContainText('unless something it needs is missing')
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      const notice = recheck.locator('.bn-notice').filter({ hasText: '6 cards could be settled and stay in Review' })
+      await expect(notice, 'the sheet itself says how many cards could be settled and stay').toBeVisible()
+      await expect.soft(notice, 'and what happened to the price file, in plain words').toContainText('The file with your typed prices and the cards you keep off TCGplayer is missing')
+      await expect.soft(recheck.getByText('The re-check refused'), 'the generic refusal is not drawn beside it').toHaveCount(0)
+      await expect.soft(recheck.getByText('THE PRINTED LOG').filter({ visible: true }), 'the printed log is not drawn').toHaveCount(0)
+      await expect.soft(recheck.getByRole('button', { name: 'Apply the refresh' }), 'a refused write offers no second Apply').toHaveCount(0)
+      await expect.soft(recheck.getByText(message), 'the command and file names wait behind the disclosure').toBeHidden()
+      await notice.locator('summary', { hasText: 'What the server said' }).click()
+      await expect.soft(notice.getByText(message), 'the server text is one press away').toBeVisible()
+      await notice.getByRole('button', { name: 'Try Again' }).click()
+      await expect.poll(() => sent, 'Try Again asks for a preview, never a write').toEqual([false, true, false])
+    })
+
+    test('with no export for a game, Re-Check says how many cards stay in Review and links their runs', async ({ page }) => {
+      await seed(page)
+      const runs = [
+        { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box' }), left: 20 },
+        { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter' }), left: 15 },
+      ]
+      const answers = [
+        { ok: true, exit_code: 0, wrote: false, console: 'THE PRINTED PREVIEW', no_export: { total: 37, runs, stopped: false } },
+        { ok: false, exit_code: 1, wrote: false, console: 'THE STOPPED LOG', no_export: { total: 37, runs, stopped: true } },
+        { ok: false, exit_code: 1, wrote: false, console: 'ANOTHER REFUSAL', no_export: { total: 37, runs, stopped: false } },
+      ]
+      let asked = 0
+      await page.route(/\/queues\/refresh$/, (route) => route.fulfill(json(answers[Math.min(asked++, answers.length - 1)])))
+      await openReview(page)
+      const open = page.getByRole('button', { name: 'Re-Check Every Waiting Card' })
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      const notice = recheck.locator('.bn-notice').filter({ hasText: '37 cards stay in Review' })
+      const links = recheck.getByRole('link')
+
+      await open.click()
+      await expect(notice, 'the sheet itself says how many cards have no export and stay').toBeVisible()
+      await expect.soft(notice, 'and what to press').toContainText('open each run below, open its Match step and press Fetch from TCGplayer.')
+      await expect.soft(notice, 'the cards that no run holds are counted').toContainText('2 of them are in no run.')
+      await expect.soft(links, 'each run that holds those cards is linked').toHaveCount(2)
+      await expect.soft(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
+      await expect.soft(links.nth(0)).toContainText('20 cards')
+      await expect.soft(recheck.getByText('THE PRINTED PREVIEW'), 'a pass that ran still prints its preview').toBeVisible()
+
+      /* no export at all can be read: the command stops, and the notice says it all */
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect(notice.getByRole('button', { name: 'Try Again' })).toBeVisible()
+      await expect.soft(recheck.getByText('The re-check refused'), 'no generic refusal beside a notice that explains it').toHaveCount(0)
+      await expect.soft(recheck.getByText('THE STOPPED LOG').filter({ visible: true }), 'its printed log waits behind the disclosure').toHaveCount(0)
+      await notice.locator('summary', { hasText: 'What the server said' }).click()
+      await expect.soft(notice.getByText('THE STOPPED LOG')).toBeVisible()
+
+      /* a refusal for another reason still says that it refused */
+      await notice.getByRole('button', { name: 'Try Again' }).click()
+      await expect(recheck.getByText('The re-check refused'), 'another refusal is still said').toBeVisible()
+      await expect.soft(recheck.getByText('ANOTHER REFUSAL'), 'with what it printed').toBeVisible()
+    })
 
     test('the health line says matching now while a worker runs', async ({ page }) => {
       await seed(page, { running: true })
@@ -3398,13 +3587,16 @@ test.describe('the Review band sheets', () => {
     }
   }
 
+  /** A card name shaped as the server mints it (64 hex), so the screen builds a photo address from it. */
+  const cidOf = (box: number, index: number) => `${box}${String(index).padStart(3, '0')}`.padStart(64, 'a')
+
   async function seed(page: Page, over: Partial<Wire> = {}): Promise<Wire> {
     const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, ...over }
     const keysOf = (fate: Fate, keys: string[]) => keys.filter((key) => wire.fates[key] === fate)
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
       const why = wire.why[key]
-      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
+      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: cidOf(box, index) }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
       if (fate === 'matched' || fate === 'unadopted') {
         const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
@@ -3582,7 +3774,7 @@ test.describe('the Review band sheets', () => {
         await expect(margin).toContainText('Name the rarity on the card. A claim settles the printing.')
         const row = margin.getByRole('listitem').first()
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=3&card=cid-3-4/)
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=3&card=${cidOf(3, 4)}`))
       })
 
       test('14. the sheet holds its rows while the count moves behind it, says so, and reads once on "Show it again"', async ({ page }) => {
@@ -3803,8 +3995,9 @@ test.describe('the Review band sheets', () => {
         const row = groups.nth(1).getByRole('listitem').first()
         await expect(row).toContainText('Starter')
         await expect(row.locator('img')).toHaveCount(1)
+        await expectSizedPhoto(row.locator('img'), 'a row of the sheet')
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=4&card=cid-4-1/)
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=4&card=${cidOf(4, 1)}`))
       })
     })
   }

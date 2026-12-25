@@ -18,6 +18,7 @@ import type {
   CardAim,
   RunSummary,
   MovedRun,
+  RefreshAnswer,
 } from './types'
 import type { Failure } from './server'
 import {
@@ -36,6 +37,7 @@ import {
   neighborWords,
   placeParts,
   photoUrl,
+  type PhotoWidth,
   refreshQueues,
   retireCard,
   reviewCatalog,
@@ -48,6 +50,8 @@ import {
   cardAim,
   gotNoAnswer,
   unconfirmedWrite,
+  PRICES_LOST_CODE,
+  PRICES_LOST_LINE,
 } from './server'
 import {
   Button,
@@ -65,6 +69,7 @@ import {
   Pill,
   QueuedNote,
   ReloadButton,
+  Retry,
   Sheet,
   Skeleton,
   Slot,
@@ -80,9 +85,10 @@ import { LogWell } from './RunsLog'
 import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './Runs'
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
+import { usePhotoWidth } from './cardCrop'
 import { money } from './money'
 import { count as nounCount } from './kit/dataRules'
-import { sinceText } from './dates'
+import { clockTime, sinceText } from './dates'
 import { runBoxLabel } from './runScope'
 import { whenLabel } from './RunsStage'
 import { SearchField } from './SearchField'
@@ -1592,15 +1598,20 @@ export function ReviewQueue() {
     [current],
   )
 
+  /* The well's width says which file the card is drawn from, for it and for the look-ahead. */
+  const [well, setWell] = useState<HTMLDivElement | null>(null)
+  const photoWidth = usePhotoWidth(well)
+
   /* The next card's photograph, fetched while this one is judged (D28). One card ahead. */
   const nextPhoto = useMemo(() => {
+    if (photoWidth === null) return null
     const next = worklist[1]
     if (next === undefined) return null
     if (next.entry.box < 1 || next.entry.photo === null) return null
     /* By name when the entry carries one, exactly as `QueuePhoto` renders it, or the prefetch
        warms a URL nothing asks for. */
-    return photoUrl(next.entry.box, next.entry.index, next.entry)
-  }, [worklist])
+    return photoUrl(next.entry.box, next.entry.index, next.entry, null, photoWidth)
+  }, [worklist, photoWidth])
 
   useEffect(() => {
     if (nextPhoto === null) return
@@ -1936,6 +1947,8 @@ export function ReviewQueue() {
             activity={activity}
             photoAbsent={photoAbsent === current.key}
             onPhotoAbsent={() => setPhotoAbsent(current.key)}
+            wellRef={setWell}
+            photoWidth={photoWidth}
             onChoose={(candidate) => answer(current, candidate)}
             onSkip={() => skip(current)}
             lookup={lookup}
@@ -2289,7 +2302,7 @@ function GroupConfirm({
               <img
                 className="review-group-photo"
                 /* By name (D172); the slot route only for an entry with no cid. */
-                src={photoUrl(row.entry.box, row.entry.index, row.entry) ?? undefined}
+                src={photoUrl(row.entry.box, row.entry.index, row.entry, null, 480) ?? undefined}
                 alt={`The card photographed at ${row.entry.label}`}
                 loading="lazy"
                 onError={() =>
@@ -2344,6 +2357,8 @@ type CardProps = {
   activity: string | null
   photoAbsent: boolean
   onPhotoAbsent: () => void
+  wellRef: (well: HTMLDivElement | null) => void
+  photoWidth: PhotoWidth | undefined | null
   onChoose: (candidate: CandidateRow) => void
   onSkip: () => void
   lookup: CatalogLookup | null
@@ -2368,6 +2383,8 @@ function Card({
   activity,
   photoAbsent,
   onPhotoAbsent,
+  wellRef,
+  photoWidth,
   onChoose,
   onSkip,
   lookup,
@@ -2404,7 +2421,7 @@ function Card({
   return (
     <section className="review-card">
       <div className="review-stage">
-        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} />
+        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} wellRef={wellRef} width={photoWidth} />
         <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason)}`}>
           {next === null ? (
             <span className="review-next-empty">Last</span>
@@ -2907,15 +2924,17 @@ function Facts({ row }: { row: Row }) {
 
 // ------------------------------------------------------------------------------ the photo
 
+type PhotoProps = { row: Row; absent: boolean; onAbsent: () => void; width: PhotoWidth | undefined | null }
+
 /* D4: the stored capture beside the rows; the card never leaves its box. Four states in one
  * reserved frame (D28) so the rows never move: loaded, loading, failed, never existed. */
-function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
+function Photo({ wellRef, ...props }: PhotoProps & { wellRef: (well: HTMLDivElement | null) => void }) {
   const { entry } = props.row
   /* THE PLACE CHIP IS THE WELL'S SIBLING, NOT ITS CHILD: over the photograph on a desk, under it
      where the column is too narrow to spare the card's lower third (F4, `.review-photoblock`). */
   return (
     <div className="review-photoblock">
-      <div className="review-frame review-well">
+      <div ref={wellRef} className="review-frame review-well">
         <PhotoContent {...props} />
       </div>
       <PositionCaption label={entry.label} box={entry.box} cid={entry.cid} place={entry.place} />
@@ -2923,9 +2942,32 @@ function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
   )
 }
 
-function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; onAbsent: () => void }) {
+function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
   const { entry } = row
   const [aim, setAim] = useState<LoupeAim | null>(null)
+  const [full, setFull] = useState<{ src: string; width: number; height: number } | null>(null)
+
+  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
+     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
+     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts.
+     The card is drawn from a file of its size; the glass paints `whole`. */
+  const whole = photoUrl(entry.box, entry.index, entry)
+  const src = width === null ? null : photoUrl(entry.box, entry.index, entry, null, width)
+
+  /* The glass shows the picture on screen at once, and the whole file in its place when that has
+     come. That file is asked for once the pointer is on the card, and not before: a card nobody
+     zooms loads no large file. One that does not load leaves the first picture in the glass, and
+     the next hover asks again. */
+  const aimed = aim !== null
+  useEffect(() => {
+    if (!aimed || whole === null) return
+    const image = new Image()
+    image.onload = () => setFull({ src: whole, width: image.naturalWidth, height: image.naturalHeight })
+    image.src = whole
+    return () => {
+      image.onload = null
+    }
+  }, [aimed, whole])
 
   if (entry.box < 1) {
     return (
@@ -2934,40 +2976,39 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
   }
 
   if (entry.photo === null) {
-    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={entry} />
+    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={entry} />
   }
 
-  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
-     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
-     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts. */
-  const src = photoUrl(entry.box, entry.index, entry)
-
-  if (src === null) {
+  if (whole === null) {
     return (
-      <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={isMovedCid(entry.cid) ? undefined : entry} />
+      <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={isMovedCid(entry.cid) ? undefined : entry} />
     )
   }
 
   if (absent) return <AbsentPhoto sentence={ABSENT_SENTENCE} icon="alert" entry={entry} />
+
+  /* What the glass paints, at its natural size: the whole file once it is here. */
+  const glass =
+    aim === null || src === null ? null : full?.src === whole ? full : { src, width: aim.width, height: aim.height }
 
   return (
     <>
       <img
         key={row.key}
         className="review-photo"
-        src={src}
+        src={src ?? undefined}
         alt={`The card photographed at ${entry.label}`}
         onError={onAbsent}
         draggable={false}
         onPointerMove={(event) => setAim(loupeAim(event.currentTarget, event.clientX, event.clientY))}
         onPointerLeave={() => setAim(null)}
       />
-      {aim === null ? null : (
+      {aim === null || glass === null ? null : (
         <span
           className="review-inset"
           style={{
-            backgroundImage: `url(${src})`,
-            backgroundPosition: `${-aim.bx}px ${-aim.by}px`,
+            backgroundImage: `url(${glass.src})`,
+            backgroundPosition: `${LOUPE / 2 - aim.fx * glass.width}px ${LOUPE / 2 - aim.fy * glass.height}px`,
             left: `${aim.x + aim.ox - LOUPE / 2}px`,
             top: `${aim.y + aim.oy - LOUPE / 2}px`,
           }}
@@ -3081,14 +3122,16 @@ function PositionCaption({ label, box, cid, place }: { label: string; box?: numb
 }
 
 /* The 1:1 loupe (owner, 2026-08-24): hidden at rest, aimed by the pointer, painting the
- * stored frame at natural size. The <img> box IS the drawn image — no object-fit — so the
- * pointer maps to a natural pixel with no letterbox arithmetic. */
+ * stored frame at natural size once the whole file has come. The <img> box IS the drawn image —
+ * no object-fit — so the pointer's share of the box is its share of the frame, with no letterbox
+ * arithmetic. */
 const LOUPE = 220
 
 /* `x`/`y` are the pointer inside the <img>; `ox`/`oy` are the image's offset inside the well
    it is centred in, so the glass is positioned in the well's frame and stays centred on the
-   pointer. */
-type LoupeAim = { x: number; y: number; ox: number; oy: number; bx: number; by: number }
+   pointer. `fx`/`fy` are the pointer's share of the picture, 0 to 1, and `width`/`height` are the
+   natural size of the file on screen. */
+type LoupeAim = { x: number; y: number; ox: number; oy: number; fx: number; fy: number; width: number; height: number }
 
 function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): LoupeAim | null {
   const box = img.getBoundingClientRect()
@@ -3096,9 +3139,16 @@ function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): Loup
   const y = clientY - box.top
   if (x < 0 || y < 0 || x > box.width || y > box.height) return null
   if (img.naturalWidth === 0 || img.naturalHeight === 0 || box.width === 0) return null
-  const nx = (x / box.width) * img.naturalWidth
-  const ny = (y / box.height) * img.naturalHeight
-  return { x, y, ox: img.offsetLeft, oy: img.offsetTop, bx: nx - LOUPE / 2, by: ny - LOUPE / 2 }
+  return {
+    x,
+    y,
+    ox: img.offsetLeft,
+    oy: img.offsetTop,
+    fx: x / box.width,
+    fy: y / box.height,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+  }
 }
 
 // ------------------------------------------------------------------------- what is waiting
@@ -3240,10 +3290,38 @@ function Waiting({
 
 // ------------------------------------------------------- the store-wide re-check (a sheet)
 
-/** A run named as the run list names its row: its box and when it was made. */
+/** A run by its box and when it was made, with the time, so two runs of one day read apart. */
 function runName(row: RunSummary): string {
-  const when = whenLabel(row.created_at ?? row.updated_at)
-  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
+  const at = row.created_at ?? row.updated_at
+  const when = whenLabel(at)
+  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
+}
+
+/* What the last written re-check moved out of Review: how many cards, and the runs that hold them. Held outside
+   the sheet and the screen, so the links are still there on the next open, until the next re-check writes. */
+let lastMoved: { readonly total: number; readonly runs: readonly MovedRun[] } = { total: 0, runs: [] }
+
+/* One link for each run that holds cards a re-check counted. */
+function RunLinks({ rows, onOpen }: { readonly rows: readonly MovedRun[]; readonly onOpen: (run: string) => void }) {
+  /* The link stays a link, and a plain press opens the run over this sheet: following the address would draw Review
+     again and lose the other runs' links. A modified press is the browser's own. */
+  const openHere = (event: MouseEvent<HTMLAnchorElement>, run: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onOpen(run)
+  }
+  if (rows.length === 0) return null
+  return (
+    <ul>
+      {rows.map((row) => (
+        <li key={row.run}>
+          <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
+            <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /* EVERY WAITING CARD, PUT BACK THROUGH THE LADDER — `POST /queues/refresh`, reachable from
@@ -3266,9 +3344,10 @@ function runName(row: RunSummary): string {
  * door back out of an answer. It is on screen because the operator is being asked for a
  * store-wide write over the work they have just been doing by hand.
  *
- * A NON-ZERO EXIT IS AN ANSWER, NOT A CRASH. The command's own stdout is the only thing that
- * says what went wrong, so a refusal draws the console too, under a danger notice carrying
- * the exit code. What CANNOT be drawn is a request that never reached the command — that is a
+ * A NON-ZERO EXIT IS AN ANSWER, NOT A CRASH. Where the answer counts what it could not do (a lost
+ * price file, no export for a game), the sheet says the count and the next step in its own words,
+ * and the command's text stays behind "What the server said". Any other refusal draws the console
+ * under a danger notice carrying the exit code. A request that never reached the command is a
  * `Failure`, and it gets the message and the code it came with. */
 function QueueRefresh({
   open,
@@ -3286,11 +3365,12 @@ function QueueRefresh({
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
   const [wrote, setWrote] = useState(false)
-  /** The runs that hold the cards the write moved out of Review. */
-  const [moved, setMoved] = useState<readonly MovedRun[]>([])
+  const [moved, setMoved] = useState(lastMoved)
   /** The command's own exit code when it refused; null while it has not. */
   const [refused, setRefused] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
+  /** What the last answer could not do. */
+  const [held, setHeld] = useState<Pick<RefreshAnswer, 'lost' | 'no_export'>>({})
 
   const send = useCallback(
     async (write: boolean) => {
@@ -3298,15 +3378,17 @@ function QueueRefresh({
       setFailure(null)
       try {
         const answer = await refreshQueues({ write })
+        setHeld({ lost: answer.lost, no_export: answer.no_export })
         setReport(answer.console)
         setWrote(answer.ok && answer.wrote)
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
-          setMoved(answer.runs ?? [])
+          lastMoved = { total: answer.left ?? 0, runs: answer.runs ?? [] }
+          setMoved(lastMoved)
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: `Every card that could be placed has left Review.${answer.left === 0 ? '' : ' Each now has its product.'}`,
+            body: answer.left === 0 ? 'No card moved out of Review.' : 'Every card that could be placed has left Review. Each now has its product.',
           })
           onWrote()
         }
@@ -3335,22 +3417,25 @@ function QueueRefresh({
     setWrote(false)
     setRefused(null)
     setFailure(null)
-    setMoved([])
+    setHeld({})
     void send(false)
   }, [open, send])
-
-  /* The link stays a link, and a plain press opens the run over this sheet: following the address would draw Review
-     again and lose the other runs' links. A modified press is the browser's own. */
-  const openHere = (event: MouseEvent<HTMLAnchorElement>, run: string) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    onOpenRun(run)
-  }
 
   /* The press that writes exists only while there is a preview to have read and nothing has
      been written yet. A refusal takes it away too: the write would refuse identically, and
      the remedy is in the console rather than in a second press. */
   const applyable = report !== null && !wrote && refused === null
+  /* Cards of a count that no run holds, so no link reaches them. */
+  const unlinked = (total: number, runs: readonly MovedRun[]) => {
+    const rest = total - runs.reduce((sum, row) => sum + row.left, 0)
+    return rest > 0 ? ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.` : ''
+  }
+  /* The cards with no export are said once the price file is back: fetching one is refused while it is lost. */
+  const { lost } = held
+  const unread = lost === undefined ? held.no_export : undefined
+  /* A refusal that the notices below explain draws no console of its own. */
+  const explained = lost !== undefined || unread?.stopped === true
+  const tryAgain = () => void send(false)
 
   /* R2-dialog/R2-class (2026-09-27): this was a hand-rolled `<aside role="dialog">`, its own
      scrim and `useOverlayFocus`, duplicating the kit's own `Sheet` -- already imported in this
@@ -3387,9 +3472,9 @@ function QueueRefresh({
         </span>
         <p className="review-recheck-says">
           Re-resolves every waiting card against the current export. A card it can place gets
-          its product and leaves Review.{' '}
+          its product and leaves Review, unless something it needs is missing.{' '}
           {/* The line above the run links holds the steps once there are links to press. */}
-          {moved.length === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
+          {moved.total === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
           The rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
@@ -3435,42 +3520,73 @@ function QueueRefresh({
           </Notice>
         )}
 
-        {report === null ? null : (
-          <>
-            {refused !== null ? (
-              <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
-                Stopped on its own. Output is below.
-              </Notice>
-            ) : wrote ? (
-              <Notice tone="ok" title="Re-checked">
-                Queues written and re-read. Your answers are untouched.
-              </Notice>
-            ) : (
-              <Notice tone="info" title="Preview — nothing written yet">
-                Read what would move, then apply it below.
-              </Notice>
-            )}
-            {moved.length === 0 ? null : (
-              <div className="review-recheck-runs">
-                <p>To price them, open each run below, open its Match step and press Fetch from TCGplayer.</p>
-                <ul>
-                  {moved.map((row) => (
-                    <li key={row.run}>
-                      <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
-                        <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <LogWell
-              text={report}
-              label={wrote ? 'What the re-check printed' : 'What the preview printed'}
-              className="review-recheck-console"
-              maxHeight={360}
-            />
-          </>
+        {report === null ? null : lost !== undefined ? (
+          <Retry
+            title={`${nounCount(lost.held, 'card')} could be settled and ${lost.held === 1 ? 'stays' : 'stay'} in Review`}
+            code={PRICES_LOST_CODE}
+            detail={lost.message}
+            busy={busy}
+            retryLabel="Try Again"
+            onRetry={tryAgain}
+          >
+            {PRICES_LOST_LINE}
+          </Retry>
+        ) : explained ? null : refused !== null ? (
+          <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
+            Stopped on its own. Output is below.
+          </Notice>
+        ) : wrote ? (
+          <Notice tone="ok" title="Re-checked">
+            Queues written and re-read. Your answers are untouched.
+          </Notice>
+        ) : (
+          <Notice tone="info" title="Preview — nothing written yet">
+            Read what would move, then apply it below.
+          </Notice>
+        )}
+
+        {report === null || unread === undefined ? null : (
+          <div className="review-recheck-runs">
+            <Notice
+              tone="warn"
+              title={`${nounCount(unread.total, 'card')} ${unread.total === 1 ? 'stays' : 'stay'} in Review with no card list`}
+              code={explained ? `exit ${refused}` : undefined}
+              detail={explained ? report : undefined}
+              action={
+                explained ? (
+                  <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={tryAgain}>
+                    Try Again
+                  </Button>
+                ) : undefined
+              }
+            >
+              Banchi holds no TCGplayer card list for their game, so it could not check them. To get one,{' '}
+              {unread.runs.length === 0 ? 'open Runs, open a run of their game' : 'open each run below'}, open its Match step and press
+              Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}
+            </Notice>
+            <RunLinks rows={unread.runs} onOpen={onOpenRun} />
+          </div>
+        )}
+
+        {/* Held back for the first read only, so it arrives with the preview's notice. */}
+        {moved.total === 0 || (busy && report === null) ? null : (
+          <div className="review-recheck-runs">
+            <p>
+              The last re-check moved {nounCount(moved.total, 'card')} out of Review.
+              {moved.runs.length === 0 ? '' : ' To price them, open each run below, open its Match step and press Fetch from TCGplayer.'}
+              {unlinked(moved.total, moved.runs)}
+            </p>
+            <RunLinks rows={moved.runs} onOpen={onOpenRun} />
+          </div>
+        )}
+
+        {report === null || explained ? null : (
+          <LogWell
+            text={report}
+            label={wrote ? 'What the re-check printed' : 'What the preview printed'}
+            className="review-recheck-console"
+            maxHeight={360}
+          />
         )}
       </div>
     </Sheet>

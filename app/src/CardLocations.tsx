@@ -1,8 +1,9 @@
 import { count } from './kit/dataRules'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from 'react'
 
 import type { BoxRecord, SearchCopy, SearchGroup, SectionDetail } from './types'
-import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure } from './server'
+import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure, type PhotoWidth } from './server'
+import { usePhotoWidth } from './cardCrop'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
@@ -1000,6 +1001,13 @@ function PlaceWords({ label }: { label: string }) {
   )
 }
 
+/* A copy's picture is as wide as the list's column, so each one reads its own width. */
+function CopyPhoto({ srcAt, ...img }: ImgHTMLAttributes<HTMLImageElement> & { srcAt: (width: PhotoWidth | undefined) => string | null }) {
+  const [node, setNode] = useState<HTMLImageElement | null>(null)
+  const width = usePhotoWidth(node)
+  return <img {...img} ref={setNode} src={width === null ? undefined : (srcAt(width) ?? undefined)} />
+}
+
 /* Every copy is its own card: a photo to confirm against, a position label he can read at
  * arm's length, a bar saying how far in, and its own control. Unchanged by the owner-side
  * rebuild; every floor in docs/DESIGN.md's constraints table binds here. */
@@ -1092,12 +1100,12 @@ function FulfillerCard({
                     The photo is missing. The card is still in the place below.
                   </p>
                 ) : (
-                  <img
+                  <CopyPhoto
                     key={copy.key}
                     className="card-locations-photo"
                     /* A real photo is a request through the photo lane, and a tile list must not fire them all at once. A caller photoSrc (the gallery specimen) is no request. */
                     loading={photoSrc === undefined ? 'lazy' : undefined}
-                    src={src ?? undefined}
+                    srcAt={(width) => (photoSrc === undefined ? previewUrl(copy.place.box, copy.place.index, copy, null, width) : src)}
                     alt={whereSpoken === null ? 'The card' : `The card in ${whereSpoken}`}
                     onError={() =>
                       setMissing((held) => (held.includes(copy.key) ? held : [...held, copy.key]))

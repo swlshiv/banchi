@@ -48,7 +48,7 @@ accepted that cost. These protections stay, and they are the two-press design's 
   answered the rollback, or when no upload was opened (the 2026-09-24 review).
 - The one press and the mark-down press (`send_routes.do_markdown_send`) are the only routes that send listings. The master-set take-off press (`send_routes.do_master_take_off`) also publishes, to lower a live quantity. No session, test or dry run calls them against the real account. The
   repo's rule that a block-list fails open applies here: a dry run uses an allow-list.
-- Two older routes, `POST /pipeline/markdowns/<stamp>/push` and `.../publish` (`pipeline_routes.do_markdown_push`, `do_markdown_publish`), still move an upload live with a push receipt and a confirm, and no live read. No app code or session calls them. They are to be deleted, with the uncalled client functions `pushMarkdown` and `publishMarkdown`, their entries in `scripts/screen-freshness.mjs`, their harness cases and their push and publish lines in `docs/specs/stale-listings.md` (owner, 2026-11-03 19:05 CST, waiting-page item 185 `oq-publish-route`, pick a). The rollback route stays. The delete lane first reads git history for why the two routes were added. It deletes only if no live reason turns up. Otherwise it brings the reason back to the owner.
+- No route pushes or publishes a mark-down without a live read (owner, 2026-11-03 19:05 CST, waiting-page item 185 `oq-publish-route`, pick a). The rollback route stays.
 
 The owner still decides every price on Pricing before the press. The live check after the lag
 reports any copy that did not land.
@@ -108,7 +108,22 @@ deleted to lower a price, and the quantity is not a variable.
   records each move (`pipeline/sendguard.py:live_moves`). Round 8 added three rules. A move
   under the store's floor is refused and never offered back. A move carries its count of live
   copies, and a count that is not TCGplayer's is refused. A live row with copies and no price
-  is a move too. Moves to more than one price are listed card by card before the press.
+  is a move too. Every live price the press changes is listed card by card before the press, in a list
+  that opens under the button: each listed card's suggested or typed price, and each live copy that moves.
+- **A live listing's suggestion sits on its card's one row.** A card with a run row and nothing left to
+  add keeps that row, and takes the listing's group, price now, suggestion and tick. A card with copies to
+  add, whose own price would move nothing, takes the suggestion with a tick too. Where the screen has no
+  figure for such a card, as under a custom rule, it takes the suggestion only once the owner has pressed its
+  Send box. A kept suggestion goes to the server as a suggestion, so every check on one runs on it, and the
+  new copies and the live copies carry it. A card the checks leave out keeps its new copies back too. The
+  server saves it as the card's price only after the send is published. A press that is refused or fails, and
+  a download, save nothing.
+  A price saved on an earlier visit, for a listed card a run holds, that is neither TCGplayer's price nor the
+  suggestion, is drawn in the field and rides no press. Its suggestion starts unticked unless a tick is kept, with
+  the figure on the reason line. A tick puts the suggestion in the field in that price's place, and does the same
+  to a price typed this visit, so a saved price gives way only to a suggestion the owner ticked. A release puts
+  the price the hold replaced back for the next send, and forgets a kept tick. A restore of cleared prices draws
+  each as saved, or as typed where it was typed this visit.
 - **The live price the screen shows (round 7).** The worklist reads what TCGplayer holds off
   the newest live export on disk. Every send and every check writes one. A price change and a
   move are named against it. A refusal carries each refused row as data, so the card says

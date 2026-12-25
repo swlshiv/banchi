@@ -158,7 +158,10 @@ multipart parser worth using on the path that allocates positions. The body carr
 `image`. It can carry `capture_id`, `section`, `layout_token` and the claims. The server holds
 no current box. Box, hint and finish are client state, resent on every capture. That is how two
 devices share one truth without a session. The response is 201 with the card, its position
-label and section key. A replayed `capture_id` returns the original card with 200.
+label and section key. A replayed `capture_id` returns the original card with 200. A photograph
+byte for byte equal to a stored one, under another `capture_id`, is refused with 409
+`photo_already_stored` before any file is written. The refusal names the card that has it, and the
+capture screen lets the frame go.
 
 The server checks the claims before it decodes the image, because the claims are cheap and a
 refusal should burn nothing. It computes the card's name from the decoded bytes before it takes
@@ -171,6 +174,15 @@ per-process id. A client can then tell a restart from a reload, and a stale serv
 
 **`GET /photo/<box>/<position>`.** It returns the photo bytes, or 404 when absent (D6, one
 photo route serves every view).
+
+**A small picture loads a small file.** Both photo routes take `width=480` or `width=960`, and
+refuse any other value. The answer is a JPEG that shows that wide, scaled down and never up, of
+the photo or, with `crop=card`, of its crop. Some answers are stopgaps. A busy finder, or one
+that raises an error, answers the whole photo, scaled to the width. While the card model is not
+loaded, the fallback detector's answer is a stopgap too: its crop, or the whole photo when there
+is no crop. A scaling that fails answers the whole photo unscaled (`identify/images.py`
+`scaled_jpeg`). By card with `?v=`, a stopgap is cached for 15 seconds
+(`server/capture_server.py` `CaptureHandler`'s `_photo_by_card`).
 
 **`GET /inventory` and `PUT /inventory/<box>/<position>`.** `GET` returns the card map. `PUT`
 is per position and never a whole-document replace. A replace would rebuild every card from a
