@@ -630,7 +630,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     oldest_stamp, oldest = min(parts, key=lambda item: _press_order(*item))
     # SALES SINCE THE OLDEST COUNTED-OUT PRESS, not every sale ever: a copy sold before it is
     # already out of the baseline, and taking it off again would hide a send that did not land.
-    sold_now = len(inventory.positions_for_sku(sku)) - len(inventory.copies_not_sold(sku))
+    sold_now = len(inventory.sale_stamps(sku))
     sold = _sold_since(oldest, sku, {sku: sold_now}, lambda: inventory)
     # COPIES A TAKE-OFF REMOVED (settled, or still outstanding; a lapsed one never landed) are
     # off TCGplayer by the owner's hand, not missing.
@@ -1058,15 +1058,12 @@ def _takes_and_prices(path: Path) -> dict:
 def _sold_by_sku(skus) -> Dict[str, int]:
     """Copies marked sold, per named SKU, now. The check subtracts the sales made after a send.
 
-    ONE INDEXED READ PER SKU (`Inventory.positions_for_sku`), never a walk of every card: the
+    ONE INDEXED READ PER SKU (`Inventory.sale_stamps`), never a walk of every card: the
     send names its SKUs, and a full-table read is not
     free here (it materialises every card).
     """
     inventory = Store().read().inventory
-    return {
-        sku: sum(1 for card in inventory.positions_for_sku(sku) if card.state == master.SOLD)
-        for sku in skus
-    }
+    return {sku: len(inventory.sale_stamps(sku)) for sku in skus}
 
 
 def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:
@@ -2960,10 +2957,7 @@ def _sold_since(
         return 0
     inventory = read_inventory()
     return sum(
-        1
-        for card in inventory.positions_for_sku(sku)
-        if card.state == master.SOLD
-        and (store_clock.parse(card.state_at) or started) >= started
+        1 for at in inventory.sale_stamps(sku) if (store_clock.parse(at) or started) >= started
     )
 
 
