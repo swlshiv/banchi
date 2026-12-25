@@ -43,6 +43,7 @@ html[data-theme="dark"]{color-scheme:dark}
 body{font-family:var(--ui);font-size:14px;line-height:1.35;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums;min-height:100vh}
 button,input{font:inherit;color:inherit;background:none;border:0}
 button{cursor:pointer}
+button:disabled{cursor:default}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 kbd{font-family:var(--mono);font-size:10.5px;line-height:16px;min-width:17px;height:17px;padding:0 4px;border-radius:4px;border:1px solid var(--line-2);color:var(--ink-3);display:inline-block;text-align:center;font-weight:500}
 
@@ -66,7 +67,7 @@ main{margin-left:64px;min-width:0}
 .find:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-tint)}
 .waitbtn{display:flex;align-items:center;gap:6px;height:40px;padding:0 10px;border-radius:8px;color:var(--warn-ink);font-weight:600}
 .waitbtn b{font-family:var(--display);font-size:24px;font-weight:800;letter-spacing:-.02em;margin-top:-3px}
-.waitbtn:hover{background:var(--warn-tint)}
+button.waitbtn:hover{background:var(--warn-tint)}
 .waitbtn[aria-pressed="true"]{background:var(--warn-tint);box-shadow:inset 0 0 0 1.5px var(--warn)}
 .rule{font-size:12px;color:var(--ink-3);line-height:1.35;text-align:left;height:40px;padding:0 8px;border-radius:8px}
 .rule:hover{background:var(--line)}
@@ -83,18 +84,26 @@ main{margin-left:64px;min-width:0}
 .count.zero b{color:var(--ink-3)}
 .send{display:flex;align-items:center;gap:12px;height:46px;padding:0 14px 0 20px;border-radius:12px;background:var(--accent);color:var(--on-accent);font-family:var(--display);font-weight:800;font-size:18px;letter-spacing:-.01em;min-width:262px;justify-content:space-between}
 .send:hover{background:var(--accent-hover)}
-.send kbd{color:var(--on-accent);border-color:currentColor;opacity:.85;font-size:12px}
-:root[data-theme="dark"] .send{box-shadow:0 8px 28px -10px var(--accent)}
+.send:disabled{background:var(--surface-2);color:var(--ink-3);box-shadow:none}
+.send kbd{color:inherit;border-color:currentColor;opacity:.85;font-size:12px}
+:root[data-theme="dark"] .send:not(:disabled){box-shadow:0 8px 28px -10px var(--accent)}
 .result{display:flex;align-items:center;gap:18px;width:100%}
-.result .big{font-family:var(--display);font-size:22px;font-weight:800;letter-spacing:-.02em}
+.result .big{font-family:var(--display);font-size:22px;font-weight:800;letter-spacing:-.02em;margin-right:4px}
 .result .big i{font-style:normal;color:var(--paid-ink)}
 .result .sub{color:var(--ink-3);font-size:13px}
+.result .sub b{color:var(--ink-2);font-weight:600}
+.result .count,.result .waitbtn{margin:0 -8px}
 .result .bad{margin-left:auto;color:var(--danger);font-weight:700;font-size:16px}
+.result .ok{margin-left:auto;color:var(--paid-ink);font-weight:700;font-size:16px}
+.result .send{min-width:0;gap:20px}
+.result .btn{height:46px;border-radius:12px;font-size:14px}
 
-/* columns */
-.grid{display:grid;grid-template-columns:80px 232px 128px 82px 64px minmax(0,1fr) 172px;column-gap:18px;padding:0 20px 0 24px}
-.heads{height:34px;align-items:center;font-size:12px;font-weight:600;color:var(--ink-3);border-bottom:1px solid var(--line);white-space:nowrap}
+/* columns: every figure in a row sits on one line, under one name */
+.grid{display:grid;grid-template-columns:80px 208px 200px 72px 62px minmax(0,1fr) 172px;column-gap:16px;padding:0 20px 0 24px}
+.heads{height:34px;align-items:center;font-size:12px;font-weight:600;color:var(--ink-3);border-bottom:1px solid var(--line);white-space:nowrap;background:var(--bg)}
 .heads .r{text-align:right}
+.cols{display:grid;grid-template-columns:56px 36px 92px;column-gap:8px;justify-items:end}
+.heads .cols>:last-child{justify-self:center}
 .heads .chead{display:flex;align-items:center;gap:6px}
 .heads .chead span.t{margin-right:auto}
 .flt{height:26px;padding:0 8px;border-radius:6px;font-weight:700;font-size:12px}
@@ -102,19 +111,24 @@ main{margin-left:64px;min-width:0}
 .flt:hover{background:var(--line)}
 .flt[aria-pressed="true"]{background:var(--accent-tint);box-shadow:inset 0 0 0 1.5px var(--accent)}
 
-/* group line */
-.group{display:flex;align-items:center;gap:4px;height:46px;padding:0 20px 0 24px;white-space:nowrap;border-bottom:1px solid var(--line)}
+/* group line: what is listed below, and the answer to the last press */
+.group{display:flex;align-items:center;gap:4px;height:46px;padding:0 20px 0 24px;white-space:nowrap;border-bottom:1px solid var(--line-2)}
 .group h2{font-family:var(--display);font-size:16px;font-weight:800;margin-right:14px}
+.group h2.said{animation:said .5s ease-out}
+.group .still{font-size:12px;color:var(--ink-3);margin:0 4px 0 6px;padding-left:16px;border-left:1px solid var(--line-2);line-height:22px}
 .why{height:30px;padding:0 9px;border-radius:6px;color:var(--ink-2);font-size:13px}
 .why b{margin-left:5px;color:var(--ink)}
+.why.zero,.why.zero b{color:var(--ink-3)}
 .why:hover{background:var(--line)}
 .why[aria-pressed="true"]{background:var(--warn-tint);box-shadow:inset 0 0 0 1.5px var(--warn);color:var(--ink)}
-.group .acts{margin-left:auto;display:flex;gap:8px}
+.group .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+.said-line{font-weight:700;font-size:13px;margin-right:4px;animation:said .5s ease-out}
+@keyframes said{from{color:var(--accent)}to{color:var(--ink)}}
 .btn{height:34px;padding:0 12px;border-radius:8px;background:var(--surface);border:1px solid var(--line-2);font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 .btn:hover{background:var(--surface-3);border-color:var(--edge)}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .btn.pri kbd{color:var(--on-accent);border-color:currentColor}
-.hint{margin-left:auto;font-size:12px;color:var(--ink-3);display:flex;gap:12px;align-items:center}
+.hint{font-size:12px;color:var(--ink-3);display:flex;gap:12px;align-items:center}
 .hint span{display:inline-flex;gap:4px;align-items:center}
 
 /* rows */
@@ -130,80 +144,100 @@ main{margin-left:64px;min-width:0}
 .reason.bad{color:var(--danger)}
 .signal{font-size:12.5px;font-weight:700;margin-top:2px}
 .signal.rose{color:var(--paid-ink)} .signal.done{color:var(--danger)}
-.copies{font-size:13px}
-.kv{display:flex;justify-content:space-between;align-items:center;height:21px;color:var(--ink-3)}
-.kv b{color:var(--ink);font-family:var(--mono);font-weight:600;font-size:14px}
-.kv.zero b{color:var(--ink-3);font-weight:500}
-.step{display:flex;align-items:center;justify-content:space-between;height:34px;margin-top:2px;border:1px solid var(--line-2);border-radius:8px;background:var(--surface)}
-.step button{width:32px;height:32px;font-size:17px;color:var(--ink-2);border-radius:7px}
-.step button:hover{background:var(--line)}
-.step span{font-size:12px;color:var(--ink-3)}
-.step span b{font-family:var(--mono);font-size:15px;color:var(--ink);margin-left:5px}
-.koff{margin-top:4px;height:24px;font-size:12px;color:var(--ink-3);display:flex;align-items:center;justify-content:space-between;width:100%;border-radius:6px;padding:0 2px}
-.koff:hover{color:var(--ink);background:var(--line)}
-.koff kbd{visibility:hidden}
-.cur .koff kbd{visibility:visible}
+
+/* copies: on hand, live and to add, on the same line as market and lowest */
+.copies{padding-top:31px;align-content:start;justify-items:end;align-items:center;row-gap:10px}
+.fig{font-family:var(--mono);font-weight:600;font-size:16px;line-height:34px}
+.fig.zero{color:var(--ink-3);font-weight:500}
+.fig.went{color:var(--paid-ink);font-weight:700}
+.copies .fig.third{justify-self:center}
+.step{display:flex;align-items:center;justify-content:space-between;width:92px;height:34px;border:1px solid var(--line-2);border-radius:8px;background:var(--surface)}
+.step button{width:30px;height:32px;font-size:17px;color:var(--ink-2);border-radius:7px}
+.step button:hover:not(:disabled){background:var(--line)}
+.step button:disabled{color:var(--ink-4);opacity:.4}
+.step b{font-family:var(--mono);font-weight:700;font-size:16px}
+.under-copies{grid-column:1/-1;justify-self:stretch;display:flex;justify-content:flex-end;align-items:center;gap:10px}
+.koff{height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--line-2);font-size:12px;font-weight:600;color:var(--ink-3);display:inline-flex;align-items:center;gap:7px;background:var(--surface)}
+.row:hover .koff,.row.cur .koff{color:var(--ink-2)}
+.row .koff:hover{color:var(--ink);border-color:var(--edge)}
+.koff kbd{display:none}
+.cur .koff kbd{display:inline-block}
+.kept{font-size:12px;color:var(--ink-3);margin-right:auto;padding-left:16px}
+.kept b{font-family:var(--mono);color:var(--ink);margin-right:3px}
+
 .num{text-align:right;font-family:var(--mono);font-weight:600;font-size:16px;color:var(--money);padding-top:38px;line-height:20px}
 .num small{display:block;font-family:var(--ui);font-weight:500;font-size:11px;color:var(--ink-3);margin-top:3px;white-space:nowrap}
 .num.low{color:var(--ink-2)}
 
-/* the waterline chart */
+/* the waterline chart: scaled to the market alone, so it holds still while the price moves */
 .chart{position:relative;min-width:0;height:120px}
 .chart svg{display:block;overflow:visible}
 .hl{fill:none;stroke:var(--hist);stroke-width:1.6;stroke-linejoin:round}
 .hl.up{stroke:var(--paid);stroke-width:2.6;filter:var(--glow-paid)}
 .fill{fill:var(--paid-fill);stroke:none}
 .water{fill:none;stroke:var(--accent);stroke-width:2;filter:var(--glow-you)}
+.water.pinned{stroke-dasharray:2 4;stroke-linecap:round}
 .wait .water{stroke:var(--warn);stroke-dasharray:6 4;filter:none}
+.wait .water.pinned{stroke-dasharray:2 4}
 .seabed{stroke:var(--line);stroke-width:1}
 .now{fill:var(--hist)}
 .cap{position:absolute;left:0;bottom:0;font-size:12px;color:var(--ink-3);white-space:nowrap;line-height:16px}
 .cap b{color:var(--paid-ink);font-weight:700}
 .cap b.none{color:var(--ink-2)}
-.mark{position:absolute;right:2px;width:118px;height:19px;display:grid;grid-template-columns:9px 1fr auto;align-items:center;column-gap:4px;text-align:left;padding:0 5px;border-radius:5px;font-size:11.5px;color:var(--ink-3);background:var(--surface);border:1px solid transparent;white-space:nowrap}
+.mark{position:absolute;right:2px;width:126px;height:19px;display:grid;grid-template-columns:9px 1fr auto;align-items:center;column-gap:4px;text-align:left;padding:0 5px;border-radius:5px;font-size:11.5px;color:var(--ink-3);background:var(--surface);border:1px solid transparent;white-space:nowrap}
 .row:hover .mark{background:var(--surface-3)}
 .row.cur .mark{background:var(--surface)}
+.wait .mark{border-color:var(--line-2)}
 .mark b{font-family:var(--mono);font-weight:600;font-size:12px;color:var(--ink-2)}
-.mark:hover{border-color:var(--edge);color:var(--ink)}
+button.mark:hover{border-color:var(--edge);color:var(--ink)}
 .mark .k{font-family:var(--mono);font-size:10px;color:var(--ink-3);visibility:hidden}
 .cur .mark .k,.wait .mark .k{visibility:visible}
+.mark i{font-style:normal;font-size:8px;margin-right:3px}
 .mark.on,.row .mark.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 .mark.on b,.mark.on .k{color:var(--on-accent)}
 .wait .mark.on{background:var(--surface);color:var(--warn-ink);border:1.5px dashed var(--warn)}
 .wait .mark.on b,.wait .mark.on .k{color:var(--warn-ink)}
-.nomkt{position:absolute;left:0;top:30px;font-size:13px;color:var(--ink-3);border-top:1px dashed var(--edge);width:calc(100% - 134px);padding-top:8px}
+.row.failed .mark.on{background:var(--danger-tint);border-color:var(--danger);color:var(--danger)}
+.row.failed .mark.on b{color:var(--danger)}
+.row.failed .water{stroke:var(--danger);filter:none}
+.row:not(.cur):not(:hover) .koff{border-color:var(--line)}
+.nomkt{position:absolute;left:0;top:39px;font-size:13px;color:var(--ink-3);line-height:18px}
 
 /* price field, last */
 .price{padding-top:22px;min-width:0}
 .field{display:flex;align-items:center;height:52px;padding:0 10px 0 12px;border-radius:12px;border:1.5px solid var(--edge);background:var(--surface);gap:4px;cursor:text}
-.field span{font-family:var(--mono);color:var(--ink-3);font-size:17px}
-.field input{width:100%;min-width:0;text-align:right;font-family:var(--mono);font-weight:700;font-size:27px;letter-spacing:-.03em;color:var(--money);outline:none}
+.field>span{font-family:var(--mono);color:var(--ink-3);font-size:17px}
+.field input,.field>b{width:100%;min-width:0;text-align:right;font-family:var(--mono);font-weight:700;font-size:27px;letter-spacing:-.03em;color:var(--money);outline:none}
+.field.set{cursor:default;border-color:var(--line-2);background:transparent}
 .field:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-tint)}
 .wait .field{border:1.5px dashed var(--warn);background:var(--warn-tint)}
+.failed .field{border-color:var(--danger)}
 .off .field{border-style:solid;border-color:var(--line-2);background:var(--surface-2);justify-content:center;font-weight:700;color:var(--ink-3)}
 .change{font-size:12px;margin-top:6px;text-align:right;color:var(--ink-3);white-space:nowrap}
 .change b{font-weight:700}
 .change .up{color:var(--paid-ink)} .change .dn{color:var(--danger)}
 .change.second{margin-top:2px}
-.ask{margin-top:4px;text-align:right;font-size:12px;font-weight:700;color:var(--warn-ink);white-space:nowrap}
+.change.strong{color:var(--ink-2);font-weight:700}
+.ask{margin-top:5px;text-align:right;font-size:12px;font-weight:700;color:var(--warn-ink);white-space:nowrap}
+.ask+.ask{margin-top:2px}
+.ask kbd{color:var(--warn-ink);border-color:currentColor}
 .price .btn{width:100%;margin-top:6px}
 .live-now{display:inline-flex;align-items:center;gap:6px;color:var(--paid-ink);font-weight:700}
 .live-now i{width:7px;height:7px;border-radius:50%;background:var(--paid)}
-.off .chart svg,.off .chart .mark{opacity:.0;pointer-events:none}
-.off .ph{filter:grayscale(1)}
 .flash .water{animation:flash .6s ease-out}
 @keyframes flash{from{stroke-width:7px}to{stroke-width:2px}}
 
 /* a row that needs nothing is quiet: the line thins and the chosen mark is only tinted */
-.row:not(.wait):not(.cur):not(:hover) .water{stroke-width:1.25;opacity:.75;filter:none}
-.row:not(.wait):not(.cur):not(:hover) .mark.on{background:var(--accent-tint);color:var(--ink);border-color:transparent}
-.row:not(.wait):not(.cur):not(:hover) .mark.on b,.row:not(.wait):not(.cur):not(:hover) .mark.on .k{color:var(--ink)}
-.row:not(.wait):not(.cur):not(:hover) .field{border-color:var(--line-2)}
+.row:not(.wait):not(.cur):not(.failed):not(:hover) .water{stroke-width:1.25;opacity:.75;filter:none}
+.row:not(.wait):not(.cur):not(.failed):not(:hover) .mark.on{background:var(--accent-tint);color:var(--ink);border-color:transparent}
+.row:not(.wait):not(.cur):not(.failed):not(:hover) .mark.on b,.row:not(.wait):not(.cur):not(.failed):not(:hover) .mark.on .k{color:var(--ink)}
+.row:not(.wait):not(.cur):not(.failed):not(:hover) .field:not(.set){border-color:var(--line-2)}
 .row:not(.wait):not(.cur):not(:hover) .fill{opacity:.55}
 .row:not(.wait):not(.cur):not(:hover) .hl.up{stroke-width:1.8;filter:none}
 
 /* under the row */
-.under{grid-column:1/-1;display:grid;grid-template-columns:232px minmax(0,1fr) 284px;column-gap:24px;margin-top:12px;padding:16px 0 8px;border-top:1px solid var(--line-2);cursor:default}
+.under{grid-column:1/-1;display:grid;grid-template-columns:232px minmax(0,1fr) 296px;column-gap:24px;margin-top:12px;padding:16px 0 8px;border-top:1px solid var(--line-2);cursor:default}
+.under.plain{grid-template-columns:232px minmax(0,1fr)}
 .under .bigph{width:232px;height:348px;border-radius:8px;overflow:hidden;box-shadow:var(--card-shadow);cursor:zoom-in}
 .under .bigph img{width:100%;height:100%;object-fit:contain;display:block}
 .hist{position:relative;min-width:0}
@@ -217,37 +251,38 @@ main{margin-left:64px;min-width:0}
 .pick{display:grid;grid-template-columns:22px 1fr auto;grid-template-rows:auto auto;column-gap:10px;align-items:center;text-align:left;min-height:62px;padding:8px 12px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface)}
 .pick:hover{border-color:var(--accent);background:var(--accent-tint)}
 .pick kbd{grid-row:1/3}
-.pick .w{font-weight:700;font-size:14px}
+.pick .w{font-weight:700;font-size:14px;white-space:nowrap}
 .pick .v{font-family:var(--mono);font-weight:700;font-size:20px;color:var(--money);grid-row:1/3;grid-column:3}
-.pick small{grid-column:2;font-size:12px;color:var(--ink-3)}
+.pick small{grid-column:2;font-size:12px;color:var(--ink-3);white-space:nowrap}
 .pick.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 
 .rest{display:flex;align-items:center;gap:14px;padding:18px 24px;color:var(--ink-3)}
 .rest b{color:var(--ink)}
 .empty{padding:40px 24px;color:var(--ink-3)}
 
-.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:40;display:none;align-items:center;gap:16px;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 10px 10px 18px;box-shadow:var(--shadow);font-weight:600;white-space:nowrap}
-.toast.show{display:flex;animation:rise .2s ease-out}
-.toast .btn{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.toast .btn kbd{color:var(--on-accent);border-color:currentColor}
-.toast .x{width:28px;height:28px;color:var(--bg);font-size:18px}
-@keyframes rise{from{transform:translate(-50%,8px)}to{transform:translate(-50%,0)}}
 .zoom{position:fixed;inset:0;z-index:50;background:rgba(3,6,10,.62);display:none;align-items:center;justify-content:center;cursor:zoom-out}
 .zoom.show{display:flex}
 .zoom img{height:min(810px,92vh);width:auto;border-radius:12px;box-shadow:var(--shadow)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-/* 820: the chart takes its own line under the facts; market and lowest share a column */
+/* 820: the chart takes its own line under the facts; the Lowest column goes, the chart still marks Low */
 @media (max-width:1180px){
-  .grid{grid-template-columns:80px minmax(0,1fr) 122px 78px 156px;column-gap:12px;padding:0 12px}
+  .grid{grid-template-columns:80px minmax(0,1fr) 200px 72px 150px;column-gap:12px;padding:0 12px}
   .grid>.lowc{display:none}
-  .row .chart{grid-column:2/5;grid-row:2;margin-top:8px}
+  .row .chart{grid-column:2/6;grid-row:2;margin-top:8px}
   .row .price{grid-column:5;grid-row:1}
   .heads .chead{display:none}
-  .bar{height:auto;min-height:64px;flex-wrap:wrap;padding:8px 12px}
+  .bar{height:auto;min-height:64px;flex-wrap:wrap;gap:8px;padding:8px 12px}
+  .counts{order:5;width:100%;margin-left:-8px}
+  .bar>.send{margin-left:auto}
+  .result{flex-wrap:wrap;row-gap:8px}
   .rule,.hint{display:none}
   .group{flex-wrap:wrap;height:auto;min-height:46px;padding:6px 12px}
-  .under{grid-template-columns:minmax(0,1fr) 220px}
+  .group .still{border:0;padding:0}
+  .under{grid-template-columns:minmax(0,1fr);row-gap:14px}
+  .picks{display:grid;grid-template-columns:1fr 1fr}
+  .price .btn{font-size:12px;padding:0 4px}
+  .price .btn kbd{display:none}
   .under .bigph{display:none}
 }
 </style>
@@ -258,11 +293,11 @@ main{margin-left:64px;min-width:0}
   <div class="top">
     <header class="bar" id="bar"></header>
     <div class="grid heads" id="heads"></div>
+    <div id="group"></div>
   </div>
   <div id="list"></div>
   <div id="sentinel" style="height:1px"></div>
 </main>
-<div class="toast" id="toast" role="status"></div>
 <div class="zoom" id="zoom"></div>
 <form class="pop" id="pop"><label>Over Market, %<input name="over" inputmode="decimal"></label><label>Never Under, $<input name="floor" inputmode="decimal"></label><button class="btn pri">Apply</button></form>
 
@@ -274,12 +309,13 @@ const money = v => v == null ? '' : '$' + v.toLocaleString('en-US', {minimumFrac
 const n0 = v => v.toLocaleString('en-US');
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 const cents = v => Math.round(v * 100) / 100;
+const many = (n, one, more) => `${n0(n)} ${n === 1 ? one : more}`;
 /* a rule row's next price is the rule's own answer for it; a row he typed gets the plain rule */
 const ruleOf = r => r.how === 'rule' && r.next != null ? r.next
   : r.market == null ? null : Math.max(P.rule.floor, cents(r.market * (1 + P.rule.over)));
 const isFar = (r, v) => r.market != null && v != null && (v > r.market * 2 || v < r.market * 0.5) && Math.abs(v - r.market) >= 0.5;
 
-/* Rose: market up 15% or more in 14 days. Looks Finished: a run of 25% or more that is
+/* Climbing: market up 15% or more in 14 days. Looks Finished: a run of 25% or more that is
    now 20% or more under its high, the high a week or more old, and not climbing back. */
 function signal(r){
   const t = r.trend;
@@ -296,27 +332,49 @@ let ROWS, S;
 const RULE0 = {...P.rule};
 function fresh(){
   Object.assign(P.rule, RULE0);
-  ROWS = P.rows.map((r,i) => ({...r, i,
-    val: r.next, src: r.how, add0: r.add, kept: r.keptOff || 0,
-    ans: null, off: false, ask: false, sig: signal(r), fail: null}));
-  S = {filter:null, ids:null, cur:null, open:null, undo:null, sent:false, merged:false, soldOpen:false, q:''};
+  ROWS = P.rows.map((r,i) => {
+    const kept = r.keptOff || 0;
+    /* a live copy and a kept copy cannot go up again */
+    const add = Math.min(r.add, Math.max(0, r.onHand - r.live - kept));
+    return {...r, i, val:r.next, src:r.how, kept, add, add0:add,
+      ans:null, off:false, ask:false, res:null, fail:null, refused:null,
+      sig: r.onHand || r.live ? signal(r) : null};
+  });
+  S = {filter:null, ids:null, cur:null, open:null, undo:[], notice:null, sent:false, merged:false, soldOpen:false, q:''};
 }
+/* the copies that can go up on one card */
+const capOf = r => Math.max(0, r.onHand - r.live - r.kept);
 const waiting = r => !!r.why && !r.ans && !r.off;
-const soldOut = r => !r.why && r.onHand === 0 && r.live === 0 && r.add === 0;
-const goes = r => !waiting(r) && !r.off && r.val != null;
-const isRise = r => goes(r) && r.price != null && r.val > r.price + .001;
-const isFall = r => goes(r) && r.price != null && r.val < r.price - .001;
+const soldOut = r => !r.why && !r.res && !r.fail && r.onHand === 0 && r.live === 0 && r.add === 0;
+const goes = r => !waiting(r) && !r.off && !r.refused && r.val != null;
+const reprices = r => goes(r) && r.price != null && (r.live > 0 || r.add > 0);
+const isRise = r => reprices(r) && r.val > r.price + .001;
+const isFall = r => reprices(r) && r.val < r.price - .001;
 function totals(){
-  const t = {copies:0, neu:0, rise:0, fall:0, typed:0, off:0, wait:0};
+  const t = {copies:0, neu:0, rise:0, fall:0, typed:0, off:0, wait:0, down:0};
   for (const r of ROWS){
     if (waiting(r)) { t.wait++; continue; }
     t.off += r.kept + (r.off ? r.add0 + r.live : 0);
-    if (r.off || r.val == null) continue;
+    if (r.off) { t.down += r.live; continue; }
+    if (r.val == null || r.refused) continue;
     t.copies += r.add;
     if (r.price == null) t.neu += r.add;
     if (isRise(r)) t.rise++;
     if (isFall(r)) t.fall++;
     if (r.src === 'typed') t.typed++;
+  }
+  return t;
+}
+/* what one send did, read from the rows it touched */
+function sentTotals(){
+  const t = {copies:0, rise:0, fall:0, down:0, wait:0, bad:0};
+  for (const r of ROWS){
+    if (waiting(r)) t.wait++;
+    if (r.fail) t.bad++;
+    if (!r.res) continue;
+    t.copies += r.res.added; t.down += r.res.down;
+    if (r.res.from != null && r.res.to > r.res.from + .001) t.rise++;
+    if (r.res.from != null && r.res.to < r.res.from - .001) t.fall++;
   }
   return t;
 }
@@ -326,22 +384,25 @@ const TESTS = {
   rise: isRise, fall: isFall,
   typed: r => !waiting(r) && !r.off && r.src === 'typed',
   off: r => r.off || r.kept > 0,
-  rose: r => r.sig && r.sig.k === 'rose',
-  done: r => r.sig && r.sig.k === 'done'
+  taken: r => !!(r.res && r.res.down),
+  rose: r => !!r.sig && r.sig.k === 'rose',
+  done: r => !!r.sig && r.sig.k === 'done'
 };
 const WHY = ['up','down','slow','thin','none','far'];
 const WHYNAME = {up:'Up', down:'Down', slow:'Unsold', thin:'One Sale', none:'No Market', far:'Far from Market'};
 for (const k of WHY) TESTS[k] = r => r.why === k;
 
+/* the reason is read from the price in the field, so it cannot outlive a change of price */
 function reasonText(r){
   switch(r.why){
     case 'up': return 'Up Since Listed';
     case 'down': return 'Down Since Listed';
-    case 'slow': return `Unsold ${r.days} Days, Over Market`;
+    case 'slow': return `Unsold ${r.days} Days${r.val > r.market ? ', Over Market' : ''}`;
     case 'thin': return 'Market Rests on One Sale';
     case 'none': return 'No Market Price';
-    case 'far': return `Your Price Is ${((r.next)/r.market).toFixed(1)}× Market`;
+    case 'far': return isFar(r, r.val) ? `Your Price Is ${(r.val/r.market).toFixed(1)}× Market` : '';
   }
+  return '';
 }
 
 /* choices that stand on the chart at their own height */
@@ -350,36 +411,54 @@ function choices(r){
   if (rule != null) out.push({k:'R', n:'Rule', v:rule, a:'rule'});
   if (r.low != null) out.push({k:'L', n:'Low', v:r.low, a:'low'});
   if (r.price != null) out.push({k:'K', n:'Live', v:r.price, a:'keep'});
-  else if (r.how === 'typed' && r.next != null) out.push({k:'K', n:'Typed', v:r.next, a:'keep'});
+  else if (r.how === 'typed' && r.next != null) out.push({k:'K', n: Math.abs(r.val - r.next) < .001 ? 'Typed' : 'Earlier', v:r.next, a:'keep'});
   return out;
 }
-/* the one choice that is lit: the first that equals the price in the field */
+/* the one choice that is lit: the one he picked, if it still equals the price in the field */
+const PICKOF = {rule:'rule', low:'low', live:'keep', typed:'keep'};
 function litKey(r){
   if (r.val == null) return null;
-  const all = choices(r), same = all.filter(c => Math.abs(c.v - r.val) < .001);
+  const same = choices(r).filter(c => Math.abs(c.v - r.val) < .001);
   if (!same.length) return null;
-  const want = r.src === 'typed' ? 'keep' : r.ans;
-  return (same.find(c => c.a === want) || same[0]).k;
+  return (same.find(c => c.a === PICKOF[r.src]) || same[0]).k;
 }
 
 /* ---------- the waterline chart ---------- */
-const PH = 94, LAD = 128, CY = 48;
+const PH = 94, LAD = 136, CY = 48, MW = 126;
 let colW = 440;
-function scale(r, H, pad){
-  const vs = [...r.trend, r.val, r.price, r.low].filter(v => v != null);
-  let lo = Math.min(...vs), hi = Math.max(...vs);
-  if (hi - lo < hi * .12) { const m = (hi+lo)/2; lo = m - hi*.07; hi = m + hi*.07; }
-  return v => pad + (hi - v) / (hi - lo) * (H - pad*2);
+/* the scale is the market's own 60 days: nothing he picks can move it */
+function scale(t, H, top, bottom){
+  if (!t.length) return null;
+  const min = Math.min(...t), max = Math.max(...t);
+  let lo = min, hi = max;
+  const least = Math.max((hi+lo)/2 * .14, .04);
+  if (hi - lo < least){ const m = (hi+lo)/2; lo = m - least/2; hi = m + least/2; }
+  const y = v => top + (hi - v) / (hi - lo) * (H - top - bottom);
+  /* a price off the scale is held at the edge, and says so */
+  const pin = v => { const p = y(v); return p < 3 ? {y:3, off:'▲'} : p > H - 3 ? {y:H - 3, off:'▼'} : {y:p, off:''}; };
+  return {y, pin, min, max};
+}
+function capText(r, sc){
+  if (!sc) return '';
+  const t = r.trend;
+  if (r.off) return `Market ${money(sc.min)} to ${money(sc.max)} in ${t.length} days`;
+  if (r.val == null) return '';
+  const hit = t.filter(v => v >= r.val - .001).length;
+  if (hit) return `Market reached ${money(r.val)} on <b>${hit} of ${t.length} days</b>`;
+  return r.val > sc.max * 1.15
+    ? `Market <b class="none">never</b> reached ${money(r.val)}. High was ${money(sc.max)}`
+    : `Market <b class="none">never</b> reached ${money(r.val)} in ${t.length} days`;
 }
 function chartHTML(r){
   const stacked = window.innerWidth <= 1180;
-  const W = colW, pw = W - LAD, y = scale(r, PH, 9), t = r.trend;
-  const yv = r.val == null ? null : y(r.val);
+  const W = colW, pw = W - LAD, t = r.trend, sc = scale(t, PH, 15, 12);
+  const price = r.off || r.val == null ? null : sc ? sc.pin(r.val) : {y:CY, off:''};
+  const yv = price && price.y;
   let svg = `<svg width="${W}" height="${PH+4}" aria-hidden="true">`;
   svg += `<line class="seabed" x1="0" x2="${pw}" y1="${PH}" y2="${PH}"/>`;
-  if (t.length){
+  if (sc){
     const x = i => (60 - t.length + i) / 59 * pw;
-    const pts = t.map((v,i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+    const pts = t.map((v,i) => `${x(i).toFixed(1)},${sc.y(v).toFixed(1)}`);
     if (yv != null){
       const id = 'c' + r.i;
       svg += `<clipPath id="${id}"><rect x="-4" y="-8" width="${pw+8}" height="${yv+8}"/></clipPath>`;
@@ -387,97 +466,111 @@ function chartHTML(r){
       svg += `<polyline class="hl" points="${pts.join(' ')}"/>`;
       svg += `<polyline class="hl up" clip-path="url(#${id})" points="${pts.join(' ')}"/>`;
     } else svg += `<polyline class="hl" points="${pts.join(' ')}"/>`;
-    svg += `<circle class="now" cx="${pw}" cy="${y(t[t.length-1]).toFixed(1)}" r="3"/>`;
+    svg += `<circle class="now" cx="${pw}" cy="${sc.y(t[t.length-1]).toFixed(1)}" r="3"/>`;
   }
-  /* marks, spread so none overlap */
-  const lit = litKey(r);
-  let ms = choices(r).map(c => ({...c, y:y(c.v)}));
-  if (r.val != null && !lit) ms.push({k:'', n:'Typed', v:r.val, a:'typed', y:yv, own:true});
+  /* marks, held inside the chart and spread so none overlap */
+  const lit = r.off ? null : litKey(r);
+  let ms = choices(r).map(c => ({...c, ...(sc ? sc.pin(c.v) : {y:null, off:''})}));
+  if (price && !lit) ms.push({k:'', n: r.src === 'typed' ? 'Typed' : 'Yours', v:r.val, a:'typed', own:true, ...price});
+  if (!sc) { ms.sort((a,b) => b.v - a.v); ms.forEach((m,i) => m.y = CY + (i - (ms.length-1)/2) * 22); }
   ms.sort((a,b) => a.y - b.y || b.v - a.v);
-  ms.forEach((m,i) => { m.top = Math.max(m.y - 9.5, i ? ms[i-1].top + 20 : -4); });
-  let max = PH + 3 - 19;
+  ms.forEach((m,i) => { m.top = Math.max(m.y - 9.5, i ? ms[i-1].top + 20 : 0); });
+  let max = PH + 2 - 19;
   for (let i = ms.length-1; i >= 0; i--){ ms[i].top = Math.min(ms[i].top, max); max = ms[i].top - 20; }
-  const lx = W - 2 - 118;
-  let marks = '';
-  let onY = null;
+  const lx = W - 2 - MW;
+  /* after a send the marks report and can no longer be pressed */
+  const settled = S.sent;
+  if (settled) ms = ms.filter(m => m.own || m.k === lit).map(m => ({...m, n: {rule:'Rule', low:'Low', typed:'Typed', live:'Live'}[r.src]}));
+  let marks = '', onY = null;
   for (const m of ms){
     const on = m.own || m.k === lit;
     if (on) onY = m.top + 9.5;
-    svg += `<path d="M${pw+3},${m.y.toFixed(1)} L${lx},${(m.top+9.5).toFixed(1)}" stroke="${on?'none':'var(--line-2)'}" fill="none"/>`;
-    marks += `<button class="mark${on?' on':''}" style="top:${m.top.toFixed(1)}px" data-act="${m.a}" tabindex="-1"><span class="k">${m.k}</span><span>${m.n}</span><b>${money(m.v)}</b></button>`;
+    if (sc && !on) svg += `<path d="M${pw+3},${m.y.toFixed(1)} L${lx},${(m.top+9.5).toFixed(1)}" stroke="var(--line-2)" fill="none"/>`;
+    const tag = settled ? 'span' : 'button';
+    marks += `<${tag} class="mark${on?' on':''}" style="top:${m.top.toFixed(1)}px"${settled?'':` data-act="${m.a}" tabindex="-1"`}${m.off?` title="${m.off==='▲'?'Above':'Below'} every market price in 60 days"`:''}><span class="k">${settled?'':m.k}</span><span>${m.off?`<i>${m.off}</i>`:''}${m.n}</span><b>${money(m.v)}</b></${tag}>`;
   }
   /* your price: across the history, into its mark, then on into the field */
   if (yv != null){
     const my = onY == null ? yv : onY;
-    svg += `<path class="water" d="M0,${yv.toFixed(1)} H${pw} C${pw+6},${yv.toFixed(1)} ${lx-6},${my.toFixed(1)} ${lx},${my.toFixed(1)}"/>`;
-    if (!stacked) svg += `<path class="water" d="M${W-2},${my.toFixed(1)} C${W+6},${my.toFixed(1)} ${W+6},${CY} ${W+18},${CY}"/>`;
+    const pinned = price.off ? ' pinned' : '';
+    if (sc){
+      svg += `<path class="water${pinned}" d="M0,${yv.toFixed(1)} H${pw}"/>`;
+      svg += `<path class="water" d="M${pw},${yv.toFixed(1)} C${pw+6},${yv.toFixed(1)} ${lx-6},${my.toFixed(1)} ${lx},${my.toFixed(1)}"/>`;
+    }
+    if (!stacked) svg += `<path class="water" d="M${W-2},${my.toFixed(1)} C${W+6},${my.toFixed(1)} ${W+6},${CY} ${W+16},${CY}"/>`;
   }
   svg += '</svg>';
-  let cap = '';
-  if (!t.length) cap = '';
-  else if (r.val != null){
-    const hit = t.filter(v => v >= r.val - .001).length;
-    cap = hit ? `Market reached ${money(r.val)} on <b>${hit} of ${t.length} days</b>`
-              : `Market <b class="none">never</b> reached ${money(r.val)} in ${t.length} days`;
-  }
-  const none = t.length ? '' : `<div class="nomkt">No market price to draw</div>`;
-  return svg + none + marks + `<div class="cap">${cap}</div>`;
+  const none = sc ? '' : `<div class="nomkt">No market price in 60 days</div>`;
+  return svg + none + marks + `<div class="cap">${capText(r, sc)}</div>`;
 }
 
 /* ---------- the price column ---------- */
-function changeHTML(r){
-  if (r.off) return '';
-  if (r.val == null) return 'Type a price, or take one';
-  if (r.price == null) return 'New Listing';
-  const d = r.val - r.price;
+function moved(from, to){
+  if (from == null) return 'New Listing';
+  const d = to - from;
   if (Math.abs(d) < .001) return 'Same as Live';
-  return `<b class="${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${money(Math.abs(d))}</b> from ${money(r.price)}`;
+  return `<b class="${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${money(Math.abs(d))}</b> from ${money(from)}`;
 }
-function howHTML(r){
-  if (r.off) return r.live ? `<b>${r.live} Live ${r.live>1?'Copies':'Copy'} Come Down</b>` : 'Stays Off TCGplayer';
-  if (r.ask) return '';
-  if (waiting(r)) return '';
-  return r.src === 'typed' ? 'Typed by You' : '';
+function changeHTML(r){
+  if (r.val == null) return 'Type a price, or take one';
+  if (r.live === 0 && r.add === 0) return r.onHand === 0 ? 'No Copy to List' : 'Nothing Goes Up';
+  if (r.price == null && r.live > 0 && r.add === 0) return 'Live Price Not Read';
+  return moved(r.price, r.val);
+}
+const downText = r => r.live ? `${many(r.live, 'Live Copy Comes', 'Live Copies Come')} Down` : 'Stays Off TCGplayer';
+const fieldSet = r => r.val == null ? `<div class="field set"><span>$</span><b></b></div>` : `<div class="field set"><span>$</span><b>${r.val.toFixed(2)}</b></div>`;
+function sentHTML(r){
+  if (r.fail) return `${fieldSet(r)}
+    <button class="btn pri" data-act="${r.fail.act}">${r.fail.btn}${r.fail.act==='again' && retryable().length===1 ? ' <kbd>⌘↵</kbd>' : ''}</button>
+    <div class="change">${r.price != null && r.live ? `Still <b>${money(r.price)}</b> Live` : 'Not Listed'}</div>`;
+  if (r.off) return `<div class="field">Kept Off</div>
+    <div class="change strong">${r.res && r.res.down ? `${many(r.res.down, 'Live Copy', 'Live Copies')} Taken Down` : 'Stays Off TCGplayer'}</div>`;
+  if (waiting(r)) return `${fieldSet(r)}<div class="change strong">Held, Not Sent</div>`;
+  if (r.res && (r.res.added || r.res.from !== r.res.to)) return `${fieldSet(r)}
+    <div class="change"><span class="live-now"><i></i>Live Now</span></div>
+    <div class="change second">${moved(r.res.from, r.res.to)}</div>`;
+  return `${fieldSet(r)}<div class="change">${r.onHand === 0 && r.live === 0 ? 'No Copy to List' : 'No Change'}</div>`;
 }
 function priceHTML(r){
-  if (S.sent){
-    if (r.fail) return `<div class="field"><span>$</span><input value="${r.val.toFixed(2)}" inputmode="decimal" aria-label="Price of ${esc(r.name)}"></div>
-      <button class="btn pri" data-act="${r.fail.act}">${r.fail.btn}</button>
-      <div class="change">${r.price != null ? `Still <b>${money(r.price)}</b> Live` : 'Not Listed'}</div>`;
-    const sentIt = !waiting(r) && !r.off && r.val != null && (r.add > 0 || r.live > 0);
-    return `<div class="field"><span>$</span><input value="${r.val==null?'':r.val.toFixed(2)}" inputmode="decimal" aria-label="Price of ${esc(r.name)}"></div>
-      <div class="change">${sentIt ? '<span class="live-now"><i></i>Live Now</span>' : r.off ? 'Kept Off' : 'Nothing to Send'}</div>
-      <div class="change second">${sentIt ? changeHTML(r) : ''}</div>`;
-  }
-  if (r.off) return `<div class="field">Kept Off</div><div class="change">${howHTML(r)}</div>`;
+  if (S.sent) return sentHTML(r);
+  if (r.off) return `<div class="field">Kept Off</div><div class="change strong">${downText(r)}</div>`;
+  if (r.refused) return `${fieldSet(r)}<div class="change strong">Not Listed</div>`;
+  const asked = r.ask ? `${r.why === 'far' ? '' : `<div class="ask">${(r.val/r.market).toFixed(1)}× Market</div>`}<div class="ask"><kbd>↵</kbd> Again to Keep</div>` : '';
   return `<label class="field"><span>$</span><input value="${r.val==null?'':r.val.toFixed(2)}" data-was="${r.val==null?'':r.val}" inputmode="decimal" aria-label="Price of ${esc(r.name)}"></label>
-    <div class="change">${changeHTML(r)}</div>
-    ${r.ask ? `<div class="ask">${(r.val/r.market).toFixed(1)}× Market. ↵ Again Keeps It</div>` : `<div class="change second">${howHTML(r)}</div>`}`;
+    ${asked || `<div class="change">${changeHTML(r)}</div>`}`;
 }
+
+/* ---------- copies ---------- */
+const fig = (n, extra='') => `<span class="fig${n?'':' zero'}${extra}">${n0(n)}</span>`;
 function copiesHTML(r){
-  return `<div class="kv${r.onHand?'':' zero'}">On Hand<b>${n0(r.onHand)}</b></div>
-    <div class="kv${r.live?'':' zero'}">Live<b>${n0(r.live)}</b></div>
-    ${r.kept && !r.off ? `<div class="kv">Kept Off<b>${r.kept}</b></div>` : ''}
-    ${r.off ? '' : `<div class="step"><button data-act="less" aria-label="One copy fewer" tabindex="-1">−</button><span>Add<b>${n0(r.add)}</b></span><button data-act="more" aria-label="One copy more" tabindex="-1">+</button></div>`}
-    <button class="koff" data-act="off" tabindex="-1">${r.off ? 'Put Back' : r.kept ? 'Keep All Off' : 'Keep Off'}<kbd>X</kbd></button>`;
+  const added = r.res ? r.res.added : 0;
+  let third;
+  if (r.off) third = '<span></span>';
+  else if (S.sent) third = (r.fail || waiting(r)) && r.add ? fig(r.add, ' third') : '<span></span>';
+  /* no other copy can go up: a figure, not a stepper that does nothing */
+  else if (!capOf(r)) third = `<span class="fig zero third" title="Every copy on hand is live or kept off">0</span>`;
+  else third = `<div class="step" role="group" aria-label="Copies to add"><button data-act="less" aria-label="One copy fewer" tabindex="-1"${r.add<=0?' disabled title="Nothing to take away"':''}>−</button><b>${n0(r.add)}</b><button data-act="more" aria-label="One copy more" tabindex="-1"${r.add>=capOf(r)?' disabled title="No other copy can go up"':''}>+</button></div>`;
+  const off = S.sent ? '' : `<button class="koff" data-act="off" tabindex="-1">${r.off ? 'Put Back' : r.kept ? 'Keep All Off' : 'Keep Off'}<kbd>X</kbd></button>`;
+  const kept = r.kept && !r.off ? `<span class="kept"><b>${r.kept}</b>Kept Off</span>` : '';
+  return fig(r.onHand) + fig(r.live, added ? ' went' : '') + third + (off || kept ? `<div class="under-copies">${kept}${off}</div>` : '');
 }
 function identHTML(r){
   let line = '';
-  if (S.sent && r.fail) line = `<div class="reason bad">Not Sent. ${r.fail.why}</div>`;
-  else if (r.why && !r.ans && !r.off) line = `<div class="reason">${reasonText(r)}</div>`;
-  else if (r.why) line = `<div class="reason ok">${reasonText(r)}</div>`;
-  const sg = r.sig ? (r.sig.k === 'rose' ? `<div class="signal rose">▲ Rose ${r.sig.pct}% in 14 Days</div>`
+  const why = r.why ? reasonText(r) : '';
+  if (r.fail || r.refused) line = `<div class="reason bad">Not Sent. ${r.fail ? r.fail.why : r.refused}</div>`;
+  else if (why) line = `<div class="reason${waiting(r)?'':' ok'}">${why}</div>`;
+  const sg = r.sig ? (r.sig.k === 'rose' ? `<div class="signal rose">▲ Climbing ${r.sig.pct}% in 14 Days</div>`
                     : `<div class="signal done">▼ Looks Finished, ${r.sig.pct}% Off High</div>`) : '';
   return `<div class="name" title="${esc(r.name)}">${esc(r.name)}</div>
     <div class="print">${esc(r.set)} ${r.number}<br>${r.rarity}${r.foil?' Foil':''}${r.game==='Pokemon'?', Pokemon':''}</div>${line}${sg}`;
 }
 function rowClass(r){
-  return ['grid','row', waiting(r)?'wait':'', r.why&&r.ans?'done-f':'', r.off?'off':'', S.cur===r.i?'cur':''].filter(Boolean).join(' ');
+  return ['grid','row', waiting(r)?'wait':'', r.off?'off':'', r.fail?'failed':'', S.cur===r.i?'cur':''].filter(Boolean).join(' ');
 }
 function rowInner(r){
   return `<button class="ph" data-act="zoom" tabindex="-1" aria-label="Enlarge ${esc(r.name)}"><img loading="${EAGER.has(r.i)?'eager':'lazy'}" src="${PHOTO(r.photo)}" alt="${esc(r.name)}"></button>
-    <div>${identHTML(r)}</div>
-    <div class="copies">${copiesHTML(r)}</div>
+    <div class="ident">${identHTML(r)}</div>
+    <div class="copies cols">${copiesHTML(r)}</div>
     <div class="num">${r.market==null?'None':money(r.market)}<small>${r.market==null?'':P.age.replace('read ','')}</small></div>
     <div class="num low lowc">${money(r.low)}</div>
     <div class="chart" data-act="open" title="Press for the 60 days">${chartHTML(r)}</div>
@@ -489,117 +582,135 @@ const rowHTML = r => `<article class="${rowClass(r)}" data-i="${r.i}">${rowInner
 /* ---------- under the row ---------- */
 function underHTML(r){
   const t = r.trend;
-  const days = v => t.length ? `Reached on ${t.filter(x => x >= v - .001).length} of ${t.length} days` : '';
-  const word = {rule:'Use the Rule', low:'Match the Lowest', keep: r.price != null ? 'Keep the Live Price' : 'Keep My Price'};
-  const lit = litKey(r);
-  const picks = choices(r).map(c => `<button class="pick${c.k===lit&&!waiting(r)?' on':''}" data-act="${c.a}"><kbd>${c.k}</kbd><span class="w">${word[c.a]}</span><span class="v">${money(c.v)}</span><small>${days(c.v)}</small></button>`).join('')
-    + `<button class="pick" data-act="off"><kbd>X</kbd><span class="w">${r.off?'Put It Back':'Keep Off'}</span><span class="v"></span><small>${r.live?`Takes ${r.live} live ${r.live>1?'copies':'copy'} down`:'Nothing goes up'}</small></button>`;
-  return `<div class="under" data-stop>
+  const days = v => t.length ? `Reached ${t.filter(x => x >= v - .001).length} of ${t.length} days` : '';
+  const lit = r.off ? null : litKey(r);
+  const word = c => c.a === 'rule' ? 'Use the Rule' : c.a === 'low' ? 'Match the Lowest' : r.price != null ? 'Keep the Live Price' : c.n === 'Earlier' ? 'My Earlier Price' : 'Keep My Price';
+  const picks = S.sent ? '' : `<div class="picks">${choices(r).map(c => `<button class="pick${c.k===lit&&!waiting(r)?' on':''}" data-act="${c.a}"><kbd>${c.k}</kbd><span class="w">${word(c)}</span><span class="v">${money(c.v)}</span><small>${days(c.v)}</small></button>`).join('')
+    }<button class="pick" data-act="off"><kbd>X</kbd><span class="w">${r.off?'Put It Back':'Keep Off'}</span><span class="v"></span><small>${r.off ? 'Kept off now' : r.live?`Takes ${many(r.live,'live copy','live copies')} down`:'Nothing goes up'}</small></button></div>`;
+  return `<div class="under${S.sent?' plain':''}" data-stop>
     <button class="bigph" data-act="zoom" aria-label="Enlarge"><img src="${PHOTO(r.photo)}" alt="${esc(r.name)}"></button>
-    <div class="hist" data-hist></div>
-    <div class="picks">${picks}</div></div>`;
+    <div class="hist" data-hist></div>${picks}</div>`;
 }
 function drawHist(r){
   const el = document.querySelector(`.row[data-i="${r.i}"] [data-hist]`);
   if (!el) return;
-  const W = el.clientWidth, H = 292, L = 52, R = 76, t = r.trend;
-  const y = scale(r, H - 22, 14), x = i => L + (60 - t.length + i) / 59 * (W - L - R);
+  const W = el.clientWidth, H = 292, L = 52, R = 88, t = r.trend, foot = H - 22;
+  const sc = scale(t, foot, 22, 14), x = i => L + (60 - t.length + i) / 59 * (W - L - R);
   let s = `<svg width="${W}" height="${H}" style="display:block;overflow:visible">`;
-  const vs = [...t, r.val, r.price, r.low].filter(v => v != null);
-  const lo = Math.min(...vs), hi = Math.max(...vs);
-  for (let k = 0; k <= 3; k++){
-    const v = lo + (hi-lo)*k/3;
-    s += `<line class="seabed" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L-8}" y="${y(v)+4}" text-anchor="end">${money(v)}</text>`;
-  }
-  s += `<text class="lbl" x="${L}" y="${H-4}">60 Days Ago</text><text class="lbl" x="${L+(W-L-R)/2}" y="${H-4}" text-anchor="middle">30</text><text class="lbl" x="${W-R}" y="${H-4}" text-anchor="end">Today</text>`;
-  if (t.length){
-    const pts = t.map((v,i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-    if (r.val != null){
-      s += `<clipPath id="h${r.i}"><rect x="${L}" y="-8" width="${W-L-R+4}" height="${y(r.val)+8}"/></clipPath>
-        <polygon class="fill" clip-path="url(#h${r.i})" points="${x(0)},${H-22} ${pts} ${W-R},${H-22}"/>
+  const price = r.off || r.val == null || !sc ? null : sc.pin(r.val);
+  if (sc){
+    for (let k = 0; k <= 3; k++){
+      const v = sc.min + (sc.max - sc.min)*k/3;
+      s += `<line class="seabed" x1="${L}" x2="${W-R}" y1="${sc.y(v)}" y2="${sc.y(v)}"/><text class="lbl" x="${L-8}" y="${sc.y(v)+4}" text-anchor="end">${money(v)}</text>`;
+    }
+    s += `<text class="lbl" x="${L}" y="${H-4}">60 Days Ago</text><text class="lbl" x="${L+(W-L-R)/2}" y="${H-4}" text-anchor="middle">30</text><text class="lbl" x="${W-R}" y="${H-4}" text-anchor="end">Today</text>`;
+    const pts = t.map((v,i) => `${x(i).toFixed(1)},${sc.y(v).toFixed(1)}`).join(' ');
+    if (price){
+      s += `<clipPath id="h${r.i}"><rect x="${L}" y="-8" width="${W-L-R+4}" height="${price.y+8}"/></clipPath>
+        <polygon class="fill" clip-path="url(#h${r.i})" points="${x(0)},${foot} ${pts} ${W-R},${foot}"/>
         <polyline class="hl" points="${pts}"/><polyline class="hl up" clip-path="url(#h${r.i})" points="${pts}"/>`;
     } else s += `<polyline class="hl" points="${pts}"/>`;
-    s += `<circle class="now" cx="${W-R}" cy="${y(t[t.length-1])}" r="4"/>`;
-  } else s += `<text class="lbl" x="${L+(W-L-R)/2}" y="${H/2-20}" text-anchor="middle">No market price to draw</text>`;
-  const tags = [];
-  if (r.val != null) tags.push({v:r.val, t:'Yours', c:'var(--accent)', w:waiting(r)});
-  if (r.price != null && Math.abs(r.price - (r.val ?? -1)) > .001) tags.push({v:r.price, t:'Live', c:'var(--ink-3)', d:'2 4'});
-  if (r.low != null && Math.abs(r.low - (r.val ?? -1)) > .001) tags.push({v:r.low, t:'Lowest', c:'var(--ink-3)', d:'8 4'});
-  tags.sort((a,b) => y(a.v) - y(b.v));
-  let prev = -99;
-  for (const g of tags){
-    const yy = y(g.v), ty = Math.max(yy + 4, prev + 15); prev = ty;
-    const c = g.w ? 'var(--warn-ink)' : g.c;
-    s += `<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="${g.w?'var(--warn)':g.c}" stroke-width="${g.t==='Yours'?2:1}" stroke-dasharray="${g.w?'6 4':g.d||''}"/>
-      <text class="tag" x="${W-R+8}" y="${ty}" style="fill:${c}">${g.t} ${money(g.v)}</text>`;
-  }
-  s += `<line data-cross x1="0" x2="0" y1="4" y2="${H-22}" stroke="var(--edge)" style="display:none"/></svg><div class="tip"></div>
-    <div class="facts"><span><b>${n0(r.sold30)}</b>sold on TCGplayer in 30 days</span>${t.length?`<span><b>${money(Math.min(...t))}</b>low in 60 days</span><span><b>${money(Math.max(...t))}</b>high</span>`:''}</div>`;
+    s += `<circle class="now" cx="${W-R}" cy="${sc.y(t[t.length-1])}" r="4"/>`;
+    /* the tags: yours, live and lowest, each held inside the chart and kept apart */
+    const tags = [];
+    if (price) tags.push({v:r.val, t:'Yours', c:'var(--accent)', w:waiting(r), mine:true});
+    if (r.price != null && (!price || Math.abs(r.price - r.val) > .001)) tags.push({v:r.price, t:'Live', c:'var(--ink-3)', d:'2 4'});
+    if (r.low != null && (!price || Math.abs(r.low - r.val) > .001)) tags.push({v:r.low, t:'Lowest', c:'var(--ink-3)', d:'8 4'});
+    tags.forEach(g => Object.assign(g, sc.pin(g.v)));
+    tags.sort((a,b) => a.y - b.y);
+    tags.forEach((g,i) => g.ty = Math.max(g.y + 4, i ? tags[i-1].ty + 15 : 10));
+    for (let i = tags.length-1, max = foot + 2; i >= 0; i--, max -= 15){ tags[i].ty = Math.min(tags[i].ty, max); max = tags[i].ty; }
+    for (const g of tags){
+      const c = g.w ? 'var(--warn-ink)' : g.c;
+      s += `<line x1="${L}" x2="${W-R}" y1="${g.y}" y2="${g.y}" stroke="${g.w?'var(--warn)':g.c}" stroke-width="${g.mine?2:1}" stroke-dasharray="${g.off?'2 4':g.w?'6 4':g.d||''}" stroke-linecap="${g.off?'round':'butt'}"/>
+        <text class="tag" x="${W-R+8}" y="${g.ty}" style="fill:${c}">${g.off?g.off+' ':''}${g.t} ${money(g.v)}</text>`;
+    }
+  } else s += `<text class="lbl" x="${L+(W-L-R)/2}" y="${H/2-20}" text-anchor="middle">No market price in 60 days</text>`;
+  s += `<line data-cross x1="0" x2="0" y1="4" y2="${foot}" stroke="var(--edge)" style="display:none"/></svg><div class="tip"></div>
+    <div class="facts"><span><b>${n0(r.sold30)}</b>sold on TCGplayer in 30 days</span>${sc?`<span><b>${money(sc.min)}</b>low in 60 days</span><span><b>${money(sc.max)}</b>high</span>`:''}</div>`;
   el.innerHTML = s;
   const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cr = el.querySelector('[data-cross]');
   svg.addEventListener('mousemove', e => {
-    if (!t.length) return;
+    if (!sc) return;
     const bx = e.clientX - svg.getBoundingClientRect().left;
     const i = Math.max(0, Math.min(t.length-1, Math.round((bx - L)/(W-L-R)*59) - (60 - t.length)));
     cr.setAttribute('x1', x(i)); cr.setAttribute('x2', x(i)); cr.style.display = '';
     const ago = t.length-1-i;
     tip.innerHTML = `<b>${money(t[i])}</b>${ago ? ago + (ago>1?' days ago':' day ago') : 'today'}`;
-    tip.style.display = 'block'; tip.style.left = Math.min(x(i)+10, W-150) + 'px'; tip.style.top = Math.max(y(t[i])-36, 0) + 'px';
+    tip.style.display = 'block'; tip.style.left = Math.min(x(i)+10, W-150) + 'px'; tip.style.top = Math.max(sc.y(t[i])-36, 0) + 'px';
   });
   svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; cr.style.display = 'none'; });
 }
 
 /* ---------- the one line, the column heads, the group line ---------- */
+const retryable = () => ROWS.filter(r => r.fail && r.fail.act === 'again');
 function barHTML(){
-  const t = totals();
   if (S.sent){
-    const failed = ROWS.filter(r => r.fail);
-    const lost = failed.reduce((a,r) => a + r.add, 0);
+    const t = sentTotals(), again = retryable();
+    const press = (k, cls, n, w) => `<button class="${cls}" data-filter="${k}" aria-pressed="${S.filter===k}"><b>${n0(n)}</b>${w}</button>`;
     return `<div class="result">
-      <div class="big"><i>${n0(t.copies - lost)} copies</i> are live on TCGplayer.</div>
-      <div class="sub">${t.rise - failed.filter(isRise).length} prices rose<br>${t.fall - failed.filter(isFall).length} prices fell</div>
-      ${t.wait ? `<div class="sub">${t.wait} cards still wait<br>and were not sent</div>` : ''}
-      ${failed.length ? `<div class="bad">${failed.length} ${failed.length>1?'cards':'card'} did not go</div><button class="send" data-act="resend">Send ${failed.length>1?'Them':'It'} Again <kbd>⌘↵</kbd></button>`
-                      : `<div class="bad" style="color:var(--paid-ink)">Everything went</div><button class="send" data-act="back">Back to the List <kbd>Esc</kbd></button>`}
+      <div class="big"><i>${many(t.copies,'Copy','Copies')}</i> Went Live</div>
+      <div class="sub"><b>${many(t.rise,'price','prices')}</b> rose<br><b>${many(t.fall,'price','prices')}</b> fell</div>
+      ${t.down ? press('taken','count',t.down,t.down===1?'Copy Taken Down':'Copies Taken Down') : ''}
+      ${t.wait ? press('wait','waitbtn',t.wait,'Held, Not Sent') : ''}
+      ${t.bad ? `<div class="bad">${many(t.bad,'card','cards')} did not go</div>` : `<div class="ok">Everything went</div>`}
+      <button class="${t.bad?'btn':'send'}" data-act="back">Back to the List <kbd>Esc</kbd></button>
+      ${again.length > 1 ? `<button class="send" data-act="resend">Send ${again.length} Cards Again <kbd>⌘↵</kbd></button>` : ''}
     </div>`;
   }
+  const t = totals();
   const c = (k,n,w) => `<button class="count${n?'':' zero'}" data-filter="${k}" aria-pressed="${S.filter===k}"><b>${n0(n)}</b>${w}</button>`;
+  const changes = t.rise + t.fall;
+  const label = t.copies ? `Send ${many(t.copies,'Copy','Copies')}` : changes ? `Send ${many(changes,'Price','Prices')}` : t.down ? `Take ${many(t.down,'Copy','Copies')} Down` : 'Nothing to Send';
   return `<label class="find"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="q" placeholder="Find a Card" value="${esc(S.q)}" autocomplete="off"><kbd>/</kbd></label>
     ${t.wait ? `<button class="waitbtn" data-filter="wait" aria-pressed="${S.filter==='wait'}"><b>${t.wait}</b>Wait for You</button>`
              : `<span class="waitbtn" style="color:var(--paid-ink)">Nothing Waits</span>`}
     <button class="rule" data-act="rule-edit" title="Change the Rule"><b>Rule +${Math.round(P.rule.over*100)}%, Floor ${money(P.rule.floor)}</b>Market ${P.age}</button>
     <div class="counts">${c('new',t.neu,'New')}${c('rise',t.rise,'Rises')}${c('fall',t.fall,'Falls')}${c('typed',t.typed,'Typed')}${c('off',t.off,'Kept Off')}</div>
-    <button class="send" data-act="send"><span>Send ${n0(t.copies)} Copies</span><kbd>⌘↵</kbd></button>`;
+    <button class="send" data-act="send"${label==='Nothing to Send'?' disabled title="No price or copy has changed"':''}><span>${label}</span><kbd>⌘↵</kbd></button>`;
 }
 function headsHTML(){
   const nr = ROWS.filter(TESTS.rose).length, nd = ROWS.filter(TESTS.done).length;
-  return `<div style="grid-column:1/3">Card</div><div>Copies</div><div class="r">Market</div><div class="r lowc">Lowest</div>
-    <div class="chead"><span class="t">60 Days, Green Where Market Met Your Price</span>
-      <button class="flt rose" data-filter="rose" aria-pressed="${S.filter==='rose'}">▲ ${nr} Rose</button>
+  return `<div style="grid-column:1/3">Card</div><div class="cols"><span>On Hand</span><span>Live</span><span>Add</span></div><div class="r">Market</div><div class="r lowc">Lowest</div>
+    <div class="chead"><span class="t">Market, 60 Days</span>
+      <button class="flt rose" data-filter="rose" aria-pressed="${S.filter==='rose'}">▲ ${nr} Climbing</button>
       <button class="flt done" data-filter="done" aria-pressed="${S.filter==='done'}">▼ ${nd} Look Finished</button></div>
     <div class="r">Your Price</div>`;
 }
-const FNAME = {new:'New Listings', rise:'Rises', fall:'Falls', typed:'Typed by You', off:'Kept Off', rose:'Rose in 14 Days', done:'Look Finished'};
+const FNAME = {new:'New Listings', rise:'Rises', fall:'Falls', typed:'Typed by You', off:'Kept Off', taken:'Taken Down', wait:'Held, Not Sent', rose:'Climbing in 14 Days', done:'Look Finished'};
+const keysHTML = () => `<div class="hint"><span><kbd>↑</kbd><kbd>↓</kbd>Card</span>${S.sent?'':'<span><kbd>↵</kbd>Price</span>'}<span><kbd>H</kbd>History</span>${S.sent?'':'<span><kbd>−</kbd><kbd>=</kbd>Copies</span>'}</div>`;
+const undoBtn = () => S.undo.length ? '<button class="btn" data-act="undo">Undo <kbd>U</kbd></button>' : '';
+/* the heading names the order the list is in after a send */
+function sentOrder(){
+  const first = [ROWS.some(r => r.fail) && 'Not Sent', ROWS.some(TESTS.taken) && 'Taken Down'].filter(Boolean);
+  return first.length ? `${first.join(' and ')} First, Then Dearest` : 'Every Card, Dearest First';
+}
+/* one line, one Undo: what is listed, the group's two presses, and what the last press did */
 function groupHTML(){
-  const keys = `<div class="hint"><span><kbd>↑</kbd><kbd>↓</kbd>Card</span><span><kbd>↵</kbd>Price</span><span><kbd>H</kbd>History</span><span><kbd>−</kbd><kbd>=</kbd>Copies</span></div>`;
-  if (S.q) return `<div class="group"><h2>${S.ids.length} Found</h2><button class="why" data-act="clear">Clear <kbd>Esc</kbd></button>${keys}</div>`;
-  if (S.filter && !WHY.includes(S.filter) && S.filter !== 'wait')
-    return `<div class="group"><h2>Showing ${FNAME[S.filter]}</h2><button class="why" data-act="clear">Show All <kbd>Esc</kbd></button>${keys}</div>`;
+  const said = S.notice ? `<span class="said-line" role="status">${esc(S.notice.text)}</span>` : '';
+  const side = extra => `<div class="acts">${said || (extra ? '' : keysHTML())}${undoBtn()}${extra || ''}</div>`;
+  const line = inner => `<div class="group">${inner}</div>`;
+  const showAll = '<button class="btn" data-act="clear">Show All <kbd>Esc</kbd></button>';
+  if (S.q) return line(`<h2>${S.ids.length} Found</h2>${side(showAll)}`);
+  if (S.sent) return line(S.filter ? `<h2>${FNAME[S.filter]}</h2>${side(showAll)}`
+    : `<h2>${sentOrder()}</h2>${side()}`);
+  if (S.filter && !WHY.includes(S.filter) && S.filter !== 'wait') return line(`<h2>${FNAME[S.filter]}</h2>${side(showAll)}`);
   const left = ROWS.filter(waiting).length;
-  if (S.sent && ROWS.some(r => r.fail))
-    return `<div class="group"><h2>Not Sent First, Then Dearest</h2>${keys}</div>`;
-  if (S.merged || (!left && !S.filter))
-    return `<div class="group"><h2>Every Card, Dearest First</h2>${keys}</div>`;
-  const whys = WHY.map(k => `<button class="why" data-filter="${k}" aria-pressed="${S.filter===k}">${WHYNAME[k]}<b>${ROWS.filter(r => r.why===k && waiting(r)).length}</b></button>`).join('');
-  let acts = keys;
+  if (!S.filter && (S.merged || !left)) return line(`<h2>Every Card, Dearest First</h2>${side()}`);
+  const count = k => ROWS.filter(r => r.why===k && waiting(r)).length;
+  const chip = k => `<button class="why${count(k)?'':' zero'}" data-filter="${k}" aria-pressed="${S.filter===k}">${WHYNAME[k]}<b>${count(k)}</b></button>`;
   if (WHY.includes(S.filter)){
-    const n = ROWS.filter(r => r.why===S.filter && waiting(r)).length;
+    const n = count(S.filter);
+    /* the group is settled: its heading says what happened, and the rest are the ones still held */
+    if (!n) return line(`<h2 class="said" role="status">${esc(S.notice ? S.notice.text : `No ${WHYNAME[S.filter]} Card Waits`)}</h2>${undoBtn()}
+      ${left ? `<span class="still">Still Held</span>${WHY.filter(count).map(chip).join('')}` : ''}<div class="acts">${showAll}</div>`);
     const main = {up:`Raise All ${n} to Rule`, down:`Lower All ${n} to Rule`, slow:`Lower All ${n} to Rule`, thin:`Rule for All ${n}`, none:`Lowest for All ${n}`, far:`Rule for All ${n}`}[S.filter];
     const alt = {up:'Keep All Live Prices', down:'Keep All Live Prices', slow:'Keep All Live Prices', thin:'Keep All Live Prices', none:'Keep All Off', far:'Keep All My Prices'}[S.filter];
-    acts = n ? `<div class="acts"><button class="btn" data-act="group-alt">${alt}</button><button class="btn pri" data-act="group">${main} <kbd>⇧↵</kbd></button></div>`
-             : `<div class="acts">${S.undo && S.undo.length ? '<button class="btn" data-act="undo">Undo <kbd>U</kbd></button>' : ''}<button class="btn" data-act="clear">Show All <kbd>Esc</kbd></button></div>`;
+    return line(`<h2>Held from This Send</h2>${WHY.map(chip).join('')}
+      <div class="acts">${said}${undoBtn()}<button class="btn" data-act="group-alt">${alt}</button><button class="btn pri" data-act="group">${main} <kbd>⇧↵</kbd></button></div>`);
   }
-  return `<div class="group"><h2>Held from This Send</h2>${whys}${acts}</div>`;
+  if (!left) return line(`<h2>Nothing Waits</h2>${side(showAll)}`);
+  return line(`<h2>Held from This Send</h2>${WHY.map(chip).join('')}${side()}`);
 }
 
 /* ---------- the list ---------- */
@@ -613,7 +724,7 @@ function build(){
     ROWS.filter(r => r.why).forEach(r => a.push(r));
     ROWS.filter(r => !r.why && !soldOut(r)).forEach(r => a.push(r));
   }
-  if (S.sent) a.sort((p,q) => (q.fail?1:0) - (p.fail?1:0));
+  if (S.sent){ const rank = r => r.fail ? 0 : r.res && r.res.down ? 1 : 2; a.sort((p,q) => rank(p) - rank(q)); }
   if (!S.ids){
     const sold = ROWS.filter(soldOut);
     a.push({fold: sold.length});
@@ -631,24 +742,23 @@ function more(n = 24){
   shown += next.length;
 }
 function measure(){
-  const probe = document.querySelector('.chart');
+  const probe = document.querySelector('.row .chart');
   if (probe && probe.clientWidth) colW = probe.clientWidth;
 }
 function paintTop(){
   const q = document.activeElement && document.activeElement.id === 'q';
   document.getElementById('bar').innerHTML = barHTML();
   document.getElementById('heads').innerHTML = headsHTML();
-  const g = document.getElementById('group'); if (g) g.outerHTML = `<div id="group">${groupHTML()}</div>`;
-  if (q){ const i = document.getElementById('q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  document.getElementById('group').innerHTML = groupHTML();
+  if (q){ const i = document.getElementById('q'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
 }
 function render(){
   paintTop(); build(); shown = 0;
   const list = document.getElementById('list');
   EAGER.clear(); ITEMS.filter(x => x.i != null).slice(0, 8).forEach(x => EAGER.add(x.i));
   if (S.cur != null) EAGER.add(S.cur);
-  list.innerHTML = `<div id="group">${groupHTML()}</div>`;
-  more(1); measure();
-  list.innerHTML = `<div id="group">${groupHTML()}</div>`; shown = 0;
+  list.innerHTML = ''; more(1); measure();
+  list.innerHTML = ''; shown = 0;
   more(Math.max(24, ITEMS.findIndex(x => x.i === S.cur) + 8));
   if (!ITEMS.length) list.insertAdjacentHTML('beforeend', `<div class="empty">No card matches.</div>`);
   if (S.open != null) drawHist(ROWS[S.open]);
@@ -663,40 +773,42 @@ function paintRow(i, flash){
 
 /* ---------- acts ---------- */
 const snap = ids => ids.map(i => ({...ROWS[i]}));
-let toastUndo = null;
-function toast(msg){
-  const el = document.getElementById('toast');
-  el.innerHTML = `<span>${msg}</span><button class="btn" data-act="undo">Undo <kbd>U</kbd></button><button class="x" data-act="shut" aria-label="Close">×</button>`;
-  el.classList.add('show');
-}
-const hideToast = () => document.getElementById('toast').classList.remove('show');
-function remember(ids){ (S.undo ||= []).push(snap(ids)); }
+function remember(ids){ S.undo.push(snap(ids)); }
+function say(text){ S.notice = {text}; }
 function undo(){
-  const s = S.undo && S.undo.pop(); if (!s) return;
+  if (S.sent) return;
+  const s = S.undo.pop(); if (!s) return;
+  S.notice = null;
   s.forEach(o => ROWS[o.i] = o);
-  if (s.rule){ Object.assign(P.rule, s.rule); render(); hideToast(); return; }
+  if (s.rule){ Object.assign(P.rule, s.rule); render(); return; }
   build(); s.forEach(o => { ITEMS = ITEMS.map(x => x.i === o.i ? ROWS[o.i] : x); paintRow(o.i); });
-  paintTop(); hideToast();
+  paintTop();
 }
 /* a new rule reprices every card that the rule priced; typed prices stay */
 function applyRule(over, floor){
   const rows = ROWS.filter(r => r.how === 'rule' && r.market != null);
   const before = snap(rows.map(r => r.i)); before.rule = {...P.rule};
   Object.assign(P.rule, {over: over/100, floor});
+  let n = 0;
   for (const r of rows){
     r.next = Math.max(floor, cents(r.market * (1 + over/100)));
-    if (r.src === 'rule' && !r.off) r.val = r.next;
+    if (r.src === 'rule' && !r.off){ r.val = r.next; n++; }
   }
-  (S.undo ||= []).push(before); render(); toast(`${n0(rows.length)} cards repriced by the rule`);
+  S.undo.push(before); say(`${n0(n)} Cards Repriced by the Rule`); render();
 }
 function take(r, a){
-  if (a === 'off'){ r.off = !r.off; r.add = r.off ? 0 : r.add0; r.ask = false; return true; }
-  if (a === 'more'){ r.add = r.add + 1; return true; }
-  if (a === 'less'){ r.add = Math.max(0, r.add - 1); return true; }
+  if (a === 'off'){
+    if (r.off){ r.off = false; r.add = r.held; }
+    else { r.off = true; r.held = r.add; r.add = 0; }
+    r.ask = false; return true;
+  }
+  if (a === 'more'){ if (r.off || r.add >= capOf(r)) return false; r.add++; return true; }
+  if (a === 'less'){ if (r.off || r.add <= 0) return false; r.add--; return true; }
   const c = choices(r).find(c => c.a === a); if (!c) return false;
-  r.val = c.v; r.off = false; r.add = r.add0;
-  r.src = a === 'rule' ? 'rule' : 'typed';
-  r.ask = a === 'keep' && r.why === 'far' && !r.ask;
+  if (r.off){ r.off = false; r.add = r.held; }
+  r.val = c.v;
+  r.src = a === 'rule' ? 'rule' : a === 'low' ? 'low' : r.price != null ? 'live' : 'typed';
+  r.ask = a === 'keep' && r.why === 'far' && isFar(r, c.v) && !r.ask;
   r.ans = r.ask ? null : a;
   return true;
 }
@@ -704,9 +816,10 @@ function act(i, a){
   if (S.sent) return;
   const before = snap([i]);
   if (!take(ROWS[i], a)) return;
-  (S.undo ||= []).push(before);
+  S.undo.push(before);
+  const r = ROWS[i];
+  if (a === 'off') say(r.off ? `${r.name} Kept Off` : `${r.name} Put Back`); else S.notice = null;
   paintRow(i); paintTop();
-  if (a === 'off') toast(ROWS[i].off ? `${esc(ROWS[i].name)} kept off` : `${esc(ROWS[i].name)} put back`);
 }
 function group(alt, quiet){
   const k = S.filter; const rows = ROWS.filter(r => r.why === k && waiting(r)); if (!rows.length) return;
@@ -715,30 +828,58 @@ function group(alt, quiet){
     if (alt){
       if (k === 'none') take(r, 'off');
       else if (k === 'far'){ r.val = r.next; r.src = 'typed'; r.ans = 'keep'; }
-      else if (r.price != null){ r.val = r.price; r.src = 'typed'; r.ans = 'keep'; }
+      else if (r.price != null){ r.val = r.price; r.src = 'live'; r.ans = 'keep'; }
       else take(r, 'rule');
     } else take(r, k === 'none' ? 'low' : 'rule');
     r.ask = false;
   }
-  ids.forEach(i => paintRow(i, !quiet)); paintTop();
   const n = ids.length;
-  const word = alt ? (k === 'none' ? `${n} cards kept off` : `${n} prices kept`)
-    : {up:`${n} prices raised to the rule`, down:`${n} prices lowered to the rule`, slow:`${n} prices lowered to the rule`, thin:`${n} cards set to the rule`, none:`${n} cards set to the lowest`, far:`${n} cards set to the rule`}[k];
-  toast(word);
+  say(alt ? (k === 'none' ? `${n} Cards Kept Off` : `${n} Prices Kept`)
+    : {up:`${n} Prices Raised to the Rule`, down:`${n} Prices Lowered to the Rule`, slow:`${n} Prices Lowered to the Rule`, thin:`${n} Cards Set to the Rule`, none:`${n} Cards Set to the Lowest`, far:`${n} Cards Set to the Rule`}[k]);
+  ids.forEach(i => paintRow(i, !quiet)); paintTop();
+}
+/* a card has something for TCGplayer: copies to add, or a new price on a live copy */
+const sends = r => goes(r) && (r.add > 0 || (r.live > 0 && r.price != null && Math.abs(r.val - r.price) > .001));
+/* what reaches TCGplayer is written into the rows, so every figure after the send is the live one */
+function deliver(r){
+  if (r.off){
+    if (r.live){ r.res = {added:0, down:r.live, from:r.price, to:r.price}; r.live = 0; }
+    return;
+  }
+  if (!sends(r)) return;
+  r.res = {added:r.add, down:0, from:r.price, to:r.val};
+  r.live += r.add; r.price = r.val; r.add = 0; r.add0 = 0;
 }
 function send(){
   S.sent = true; S.filter = null; S.ids = null; S.q = ''; S.open = null; S.cur = null; S.merged = true;
-  const fail = (name, why, btn, a) => { const r = ROWS.find(r => r.name === name && !waiting(r) && !r.off && r.add > 0); if (r) r.fail = {why, btn, act:a}; };
+  S.undo = []; S.notice = null;
+  ROWS.forEach(r => { r.res = null; r.fail = null; r.ask = false; });
+  /* the two refusals are invented for this drawing */
+  const fail = (name, why, btn, a) => { const r = ROWS.find(r => r.name === name && sends(r)); if (r) r.fail = {why, btn, act:a}; };
   fail('Vilemaw', 'TCGplayer did not answer.', 'Send This One Again', 'again');
   fail('Moonfall', 'TCGplayer lists no such printing.', 'Keep It Off', 'dropfail');
-  hideToast(); render(); window.scrollTo(0,0);
+  ROWS.forEach(r => { if (!r.fail) deliver(r); });
+  render(); window.scrollTo(0,0);
+}
+function resend(rows){
+  rows.forEach(r => { r.fail = null; deliver(r); });
+  rows.forEach(r => paintRow(r.i, true)); paintTop();
+}
+function backToList(){
+  S.sent = false; S.filter = null; S.ids = null; S.open = null; S.cur = null; S.merged = false;
+  ROWS.forEach(r => { if (r.fail && r.fail.act === 'dropfail') r.refused = r.fail.why; r.res = null; r.fail = null; });
+  if (ROWS.some(waiting)){ S.filter = 'wait'; S.ids = ROWS.filter(waiting).map(r => r.i); }
+  else S.merged = true;
+  render(); window.scrollTo(0,0);
 }
 function setFilter(k){
   if (S.filter === k) k = null;
-  S.filter = k; S.q = ''; S.open = null; S.cur = null; S.merged = S.merged && !WHY.includes(k) && k !== 'wait';
+  S.filter = k; S.q = ''; S.open = null; S.cur = null; S.notice = null;
+  if (!S.sent) S.merged = S.merged && !WHY.includes(k) && k !== 'wait';
   S.ids = k ? ROWS.filter(TESTS[k]).map(r => r.i) : null;
   render(); window.scrollTo(0,0);
 }
+function clearFilter(){ S.filter = null; S.ids = null; S.q = ''; S.notice = null; render(); window.scrollTo(0,0); }
 function visibleRows(){ return ITEMS.filter(x => x.i != null).map(x => x.i); }
 function moveTo(i, focus){
   if (i == null) return;
@@ -769,12 +910,13 @@ function commit(input, byEnter){
   const nv = cents(v), changed = input.dataset.was !== undefined && +input.dataset.was !== nv;
   const confirming = r.ask && byEnter && !changed;
   if (!changed && !confirming && !(byEnter && waiting(r))) return true;
-  if (changed){ const b = {...r, val: input.dataset.was === '' ? null : +input.dataset.was}; (S.undo ||= []).push([b]); }
+  if (changed){ const b = {...r, val: input.dataset.was === '' ? null : +input.dataset.was}; S.undo.push([b]); }
   else remember([r.i]);
+  S.notice = null;
   r.val = nv; input.dataset.was = nv;
   if (changed) r.src = 'typed';
   if (isFar(r, nv) && !confirming){ r.ask = true; r.ans = null; }
-  else { r.ask = false; r.ans = changed || confirming ? 'typed' : 'rule'; }
+  else { r.ask = false; r.ans = changed || confirming ? 'typed' : PICKOF[r.src]; }
   return !r.ask;
 }
 
@@ -808,15 +950,14 @@ document.addEventListener('click', e => {
   if (k === 'zoom') enlarge(ROWS[i]);
   else if (k === 'open') toggleOpen(i);
   else if (k === 'send') send();
-  else if (k === 'resend'){ const bad = ROWS.filter(r => r.fail); bad.forEach(r => r.fail = null); render(); }
-  else if (k === 'again'){ ROWS[i].fail = null; paintRow(i, true); paintTop(); }
-  else if (k === 'dropfail'){ ROWS[i].fail = null; ROWS[i].off = true; ROWS[i].add = 0; paintRow(i); paintTop(); }
-  else if (k === 'back'){ fresh(); render(); }
+  else if (k === 'resend') resend(retryable());
+  else if (k === 'again') resend([ROWS[i]]);
+  else if (k === 'dropfail'){ const r = ROWS[i]; r.fail = null; r.off = true; r.held = r.add; r.add = 0; deliver(r); paintRow(i); paintTop(); }
+  else if (k === 'back') backToList();
   else if (k === 'group') group(false);
   else if (k === 'group-alt') group(true);
-  else if (k === 'clear'){ S.filter = null; S.ids = null; S.q = ''; render(); }
+  else if (k === 'clear') clearFilter();
   else if (k === 'undo') undo();
-  else if (k === 'shut') hideToast();
   else if (k === 'sold'){ S.soldOpen = !S.soldOpen; render(); }
   else if (i != null) act(i, k);
 });
@@ -846,7 +987,7 @@ document.addEventListener('input', e => {
     clearTimeout(window.qt);
     window.qt = setTimeout(() => {
       S.q = document.getElementById('q').value.trim(); const q = S.q.toLowerCase();
-      S.filter = null; S.cur = null;
+      S.filter = null; S.cur = null; S.notice = null;
       S.ids = q ? ROWS.filter(r => `${r.name} ${r.set} ${r.number}`.toLowerCase().includes(q)).map(r => r.i) : null;
       render();
     }, 220);
@@ -856,10 +997,11 @@ document.addEventListener('input', e => {
     const row = e.target.closest('.row'), r = ROWS[+row.dataset.i];
     const v = parseFloat(e.target.value.replace(/[$,]/g,''));
     if (v > 0){
-      /* the line moves as he types; nothing is decided until Enter or he leaves */
-      const tmp = {...r, val: cents(v), src:'typed', ans:null};
+      /* the line moves as he types, the market stays still; nothing is decided until Enter or he leaves */
+      const tmp = {...r, val: cents(v), src:'typed', ans:null, ask:false};
       row.querySelector('.chart').innerHTML = chartHTML(tmp);
-      row.querySelector('.change').innerHTML = changeHTML(tmp);
+      row.querySelector('.ident').innerHTML = identHTML(tmp);
+      const c = row.querySelector('.change'); if (c) c.innerHTML = changeHTML(tmp);
     }
   }
 });
@@ -869,14 +1011,20 @@ document.addEventListener('keydown', e => {
   const t = e.target, inField = t.matches && t.matches('.price input'), inFind = t.id === 'q';
   const zoom = document.getElementById('zoom');
   if (zoom.classList.contains('show')){ if (e.key === 'Escape' || e.key === ' '){ e.preventDefault(); zoom.classList.remove('show'); } return; }
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){ e.preventDefault(); if (inField) t.blur(); if (S.sent){ ROWS.forEach(r => r.fail = null); render(); } else send(); return; }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){
+    e.preventDefault(); if (inField) t.blur();
+    if (S.sent) resend(retryable());
+    else if (!document.querySelector('.send:disabled')) send();
+    return;
+  }
   if (e.key === 'Enter' && e.shiftKey && WHY.includes(S.filter)){ e.preventDefault(); group(false); return; }
   if (e.key === 'Escape'){
     if (inField){ t.value = t.dataset.was === '' ? '' : (+t.dataset.was).toFixed(2); t.blur(); }
     else if (S.open != null){ toggleOpen(S.open); }
-    else if (S.sent){ fresh(); render(); }
-    else if (S.ids || inFind){ t.blur && t.blur(); S.filter = null; S.ids = null; S.q = ''; render(); }
-    hideToast(); return;
+    else if (S.ids || inFind){ t.blur && t.blur(); clearFilter(); }
+    else if (S.sent) backToList();
+    else if (S.notice){ S.notice = null; paintTop(); }
+    return;
   }
   if (inFind){ if (e.key === 'ArrowDown' || e.key === 'Enter'){ e.preventDefault(); t.blur(); step(0); } return; }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
@@ -902,7 +1050,7 @@ document.addEventListener('keydown', e => {
   if (k === 'u'){ undo(); return; }
   if (S.cur == null) return;
   if (k === 'enter'){ e.preventDefault(); moveTo(S.cur, true); }
-  else if (/^[0-9.]$/.test(k)){ e.preventDefault(); moveTo(S.cur, true); const i = document.activeElement; setTimeout(() => { i.value = e.key; i.dispatchEvent(new Event('input', {bubbles:true})); }, 1); }
+  else if (/^[0-9.]$/.test(k) && !S.sent){ e.preventDefault(); moveTo(S.cur, true); const i = document.activeElement; setTimeout(() => { i.value = e.key; i.dispatchEvent(new Event('input', {bubbles:true})); }, 1); }
   else if (k === 'r') act(S.cur, 'rule');
   else if (k === 'l') act(S.cur, 'low');
   else if (k === 'k') act(S.cur, 'keep');
@@ -940,19 +1088,24 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 /* ---------- states by address ---------- */
 function answerAll(){
   for (const r of ROWS) if (r.why){
-    if (r.val == null){ r.val = r.price ?? r.low; r.ans = 'keep'; }
-    else r.ans = r.src === 'typed' ? 'keep' : 'rule';
+    if (r.val == null){ r.val = r.price ?? r.low; r.src = r.price != null ? 'live' : 'low'; r.ans = r.price != null ? 'keep' : 'low'; }
+    else r.ans = PICKOF[r.src];
   }
 }
 function route(){
   const h = new URLSearchParams(location.hash.slice(1));
   const s = h.get('s') || 'first';
   document.documentElement.dataset.theme = h.get('t') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  fresh(); hideToast();
+  fresh();
   if (s === 'ready'){ answerAll(); S.merged = true; }
-  if (s === 'sent'){ answerAll(); send(); return; }
+  if (s === 'sent'){
+    answerAll(); S.merged = true;
+    /* one unsold card he chose to keep off, so the report has a copy to take down */
+    const held = ROWS.find(r => r.why === 'slow' && r.live > 0); if (held) take(held, 'off');
+    send(); return;
+  }
   if (s === 'many'){ S.filter = 'up'; S.ids = ROWS.filter(TESTS.up).map(r => r.i); }
-  const one = s === 'one' ? ROWS.find(r => r.name === 'Switcheroo' && r.why === 'up') : null;
+  const one = s === 'one' ? ROWS.find(r => r.name === 'Vi, Peacekeeper' && r.why === 'down') : null;
   if (one){ S.cur = one.i; S.open = one.i; }
   render();
   if (s === 'many') group(false, true);
