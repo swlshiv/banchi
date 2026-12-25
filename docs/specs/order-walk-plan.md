@@ -309,8 +309,10 @@ the answer as a new plan only when the held copies cannot cover what is owed, th
 buyers keeps the rows this walk sold, with their Undo (`keepingSales`). A press refused because
 another screen sold or pulled the copy first is no sale of the walk's: its row reads Sold, the
 line still asks for the copy, and the walk reads the plan again, so a shortage that the refusal
-shows is drawn at once. A new plan keeps no such row. A read that a write overtook changes
-nothing here, and is asked once more when the write line is empty.
+shows is drawn at once. A new plan keeps that row too, so the card pane never steps to another
+card's Mark Sold under the pointer. Where no line can ask a copy of the card and the store is short,
+the list and the pane's chip say `N short` alone. A read that a write overtook changes nothing here,
+and is asked once more when the write line is empty.
 
 While the walk holds its stops, a copy that leaves the store marks its own row and moves nothing
 around it (D313). The stop stays in the list even when every copy in it has left the store, because
@@ -350,7 +352,8 @@ there. A picked line, and a line with no copy still there, prints `—`. The lis
 of what it first drew. The section title counts from a copy still there, and says no count where the
 section has none. A copy that left on another screen keeps its row, reads Gone, and offers no press:
 the answer does not say whether it was sold, retired or removed. A line that wants nothing reads Not
-needed in the list and Not Needed on the pane's chip, and is never folded as picked. It prints `—` for
+needed in the list and Not Needed on the pane's chip, unless it is the one to say the card's shortage.
+It is never folded as picked. It prints `—` for
 its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
 offer no Mark Sold, by press or by key. Their digit key sells nothing and says why: "Nobody here still
 owes a copy" where no order owes the card, and that the walk asks for no copy of it here where one
@@ -600,7 +603,8 @@ buyers. A reader can see the identity holds without the walk's number matching. 
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
 boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
 
-A buyer chip must not disagree with that buyer's own figures. `lookWords` sums every reason's `outstanding`, never
+A buyer chip must not disagree with that buyer's own figures. A stood-down line makes no buyer short and is in no
+chip's count (`statusOf`, `lookWords`). `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two
 or more reasons together read "N review". A shortage the buyer's own orders share is no line's `outstanding`. It
 counts as "short": the chip adds it, and a buyer whose lines can each be filled alone, but not all together, is not
@@ -609,7 +613,8 @@ lists both, because Home counts their orders. A row listed for that shared copy 
 
 A shortage the walk plan knows and the orders read does not counts as "short" too, and the chip adds it
 (`statusWithUnboxed`). A copy the newer plan finds back leaves the count. A buyer who is short reads "Partly picked"
-only with a copy picked (D304). With none picked the pill reads "N short", and an order's row in Manage reads "Short".
+only with a copy picked (D304). With none picked the pill reads "N short", the "not in boxes" figure beside it, and
+holds the width of "Partly picked", so the first sale moves nothing (D313). An order's row in Manage reads "Short".
 An order that wants a card its buyer is short of does not read "Ready" there, and a card the newer plan finds every
 copy of leaves no order "Short" for it. The narrow chip over the walk says no "0 cards to pick" before the next place.
 

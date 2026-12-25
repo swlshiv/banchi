@@ -159,9 +159,9 @@ export function pickFigureOf(
   picked = 0,
   waived = 0,
 ): { readonly of: number; readonly short: number; readonly total: number; readonly here: number; readonly done: boolean } {
-  /* A LINE THAT WANTS NOTHING IS NOT PICKED AND NOT SHORT: nothing was taken for it here (`holdWalk`). The walk says
-     "Not needed". */
-  if (take.wanted === 0) return { of: 0, short: 0, total: 0, here: 0, done: false }
+  /* A LINE THAT WANTS NOTHING IS NOT PICKED: nothing was taken for it here (`holdWalk`). The walk says "Not needed",
+     or the card's shortage where this line is the one to say it (`shortSharesOf`). */
+  if (take.wanted === 0) return { of: 0, short, total: 0, here: 0, done: false }
   /* A SOLD COPY IS NOT STILL TO PICK AND NOT ON HAND: `groupOf` keeps every take copy (the rows draw sold ones), so a
      caller that holds the walk's `soldKeys` passes them and this nets them out of every figure below. With none passed
      (the walk list's rows) the figures are exactly what they were. */
@@ -189,10 +189,13 @@ const NO_WAIVED: ReadonlyMap<string, number> = new Map()
 const NO_SHORTS: ReadonlyMap<string, number> = new Map()
 
 /** A CARD'S SHORTAGE BELONGS TO NO STOP (D212), so its lines never each say it: the card's last line that wants a copy
- *  and is drawn says all of it (`useWalkShorts`, by SKU). `folded` are the lines Hide picked has taken off the list. By
- *  take key. */
+ *  and is drawn says all of it (`useWalkShorts`, by SKU), or its last drawn line where none wants one. `folded` are the
+ *  lines Hide picked has taken off the list. By take key. */
 export function shortSharesOf(lines: readonly PickLine[], bySku: ReadonlyMap<string, number>, folded: ReadonlySet<string> = NO_SOLD): ReadonlyMap<string, number> {
-  const last = new Map(lines.filter((line) => line.take.wanted > 0 && !folded.has(line.takeKey)).map((line) => [line.take.sku, line.takeKey] as const))
+  const drawn = lines.filter((line) => !folded.has(line.takeKey))
+  /* The lines that want a copy come last, so they win the card's entry. */
+  const ranked = [...drawn.filter((line) => line.take.wanted === 0), ...drawn.filter((line) => line.take.wanted > 0)]
+  const last = new Map(ranked.map((line) => [line.take.sku, line.takeKey] as const))
   return new Map([...last].map(([sku, takeKey]) => [takeKey, bySku.get(sku) ?? 0] as const))
 }
 
@@ -990,9 +993,10 @@ function putBack<T>(items: readonly T[], item: T, order: readonly T[], keyOf: (o
   return next < 0 ? [...items, item] : [...items.slice(0, next), item, ...items.slice(next)]
 }
 
-/** A NEW PLAN FOR THE SAME BUYERS KEEPS THE ROWS THIS WALK SOLD, and so their Undo: its answer lists no sold copy.
- *  Each goes back to the stop and pick it was pressed at, in the held order, and that pick and its card want the sale
- *  on top of what the answer asks for, which `askedNow` counts there. */
+/** A NEW PLAN FOR THE SAME BUYERS KEEPS THE ROWS THIS WALK PRESSED: its answer lists no sold copy. Each goes back to
+ *  the stop and pick it was pressed at, in the held order. A sale keeps its Undo, and that pick and its card want the
+ *  sale on top of what the answer asks for, which `askedNow` counts there. A refused press (`isSale`) adds nothing to
+ *  what is wanted: its row stays, so the pane never steps to another card's Mark Sold under the pointer (D313). */
 function keepingSales(next: HeldPlan, held: WalkPlan, receipts: ReadonlyMap<string, Receipt>): HeldPlan {
   const listed = new Set(takesOf(next.plan).flatMap((take) => take.copies.map((copy) => copy.key)))
   const totals = new Map(next.totals)
@@ -1000,24 +1004,22 @@ function keepingSales(next: HeldPlan, held: WalkPlan, receipts: ReadonlyMap<stri
   for (const heldStop of held.stops) {
     for (const heldTake of heldStop.takes) {
       const takeKey = rowKeyOf(heldStop.key, heldTake.sku)
-      const sold = heldTake.copies.filter((copy) => {
-        const receipt = receipts.get(copy.key)
-        return receipt !== undefined && isSale(receipt) && receipt.takeKey === takeKey && !listed.has(copy.key)
-      })
-      if (sold.length === 0) continue
+      const pressed = heldTake.copies.filter((copy) => receipts.get(copy.key)?.takeKey === takeKey && !listed.has(copy.key))
+      if (pressed.length === 0) continue
+      const sold = pressed.filter((copy) => isSale(receipts.get(copy.key)!)).length
       const stop = stops.find((one) => one.key === heldStop.key)
       const take = stop?.takes.find((one) => one.sku === heldTake.sku)
       const owed = next.plan.shortfall.find((short) => short.sku === heldTake.sku)?.for ?? []
       let copies = take?.copies ?? []
-      for (const copy of sold) copies = putBack(copies, copy, heldTake.copies, (one) => one.key)
-      /* A pick with no copy at its stop draws no row, so a sold spare's pick keeps it there. */
-      if (!copies.some((copy) => copy.here)) copies = copies.map((copy) => (sold.includes(copy) ? { ...copy, here: true } : copy))
+      for (const copy of pressed) copies = putBack(copies, copy, heldTake.copies, (one) => one.key)
+      /* A pick with no copy at its stop draws no row, so a pressed spare's pick keeps it there. */
+      if (!copies.some((copy) => copy.here)) copies = copies.map((copy) => (pressed.includes(copy) ? { ...copy, here: true } : copy))
       const kept: WalkPlanTake = {
         ...(take ?? { ...heldTake, for: heldTake.for.map((ref) => ({ ...ref, owed: owed.find((one) => one.key === ref.key)?.owed ?? 0 })) }),
-        wanted: (take?.wanted ?? 0) + sold.length,
+        wanted: (take?.wanted ?? 0) + sold,
         copies,
       }
-      totals.set(heldTake.sku, (totals.get(heldTake.sku) ?? 0) + sold.length)
+      totals.set(heldTake.sku, (totals.get(heldTake.sku) ?? 0) + sold)
       if (stop === undefined) stops = putBack(stops, { ...heldStop, takes: [kept] }, held.stops, (one) => one.key)
       else {
         const takes = take === undefined ? putBack(stop.takes, kept, heldStop.takes, (one) => one.sku) : stop.takes.map((one) => (one === take ? kept : one))
@@ -2413,7 +2415,7 @@ export function WalkList({
                       </span>
                       <span className="orders-walk-pick">
                         {line.take.wanted === 0 ? (
-                          'Not needed'
+                          figure.short > 0 ? <Pill tone="warn">{figure.short} short</Pill> : 'Not needed'
                         ) : (
                           <>
                             {done ? <Icon name="check" size={14} /> : null}

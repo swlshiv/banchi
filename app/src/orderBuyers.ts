@@ -278,8 +278,12 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
 /** An order's answered lines, less the stood-down ones: a line with `closed_at` owes nothing
  *  (`pipeline/walkplan.py:demand`'s own filter). `!= null` (loose): a wire that omits the key reads as open. */
 export function liveLinesOf(order: OrderRow, answers: ReadonlyMap<string, ResolvedOrder>): readonly ResolvedLine[] {
+  return liveLines(order, answers.get(order.key)?.lines ?? [])
+}
+
+function liveLines(order: OrderRow, lines: readonly ResolvedLine[]): readonly ResolvedLine[] {
   const closed = new Set(order.progress.filter((row) => row.closed_at != null).map((row) => row.sku))
-  return (answers.get(order.key)?.lines ?? []).filter((line) => !closed.has(line.sku))
+  return lines.filter((line) => !closed.has(line.sku))
 }
 
 export type CopyCounts = {
@@ -464,7 +468,7 @@ export function isShippedOnly(group: BuyerGroup): boolean {
 export function statusOf(order: OrderRow, answer: ResolvedOrder | null): Status {
   if (!ownsAWalkableBody(order)) return 'done'
   if (answer === null) return 'unresolved'
-  const reasons = answer.lines.map((line) => lineReason(order, line))
+  const reasons = liveLines(order, answer.lines).map((line) => lineReason(order, line))
   if (reasons.some((reason) => reason !== 'resolved' && reason !== 'short')) return 'look'
   if (reasons.some((reason) => reason === 'short')) return 'short'
   return 'ready'

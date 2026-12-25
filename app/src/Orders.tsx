@@ -3405,8 +3405,10 @@ function OrderPickPane({
   const figure = pickFigureOf(currentRow.take, walkOwedOf(owedBySku, walk), shorts.get(currentRow.takeKey), walk.soldKeys, walk.pickedBy.get(currentRow.takeKey), waived)
   /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and no "short" beside it. */
   const picked = figure.done
-  /* The line wants nothing and nothing was picked for it: its order dropped it, or another stop took it on. */
-  const notNeeded = currentRow.take.wanted === 0
+  /* The line wants nothing and nothing was picked for it: its order dropped it, or another stop took it on. Where the
+     card is short and no line asks a copy of it, the shortage stands alone, never "Pick 0". */
+  const asksNone = currentRow.take.wanted === 0
+  const notNeeded = asksNone && figure.short === 0
   const elsewhere = !picked && figure.here < figure.of
   const shortCopies = picked ? 0 : figure.short
   /* THE HEAD RESOLVES FROM `take` UNTIL `rawCards` DOES — `currentCard` is null only
@@ -3450,13 +3452,13 @@ function OrderPickPane({
                     : notNeeded
                     ? 'Not Needed'
                     : [
-                        `Pick ${figure.total}`,
+                        ...(asksNone ? [] : [`Pick ${figure.total}`]),
                         ...(elsewhere ? [`${figure.here} here`] : []),
                         ...(shortCopies > 0 ? [`${shortCopies} short`] : []),
                       ].join(', ')
                 }
               >
-                {picked ? <Pill tone="ok" icon="check">Picked</Pill> : notNeeded ? <Pill>Not Needed</Pill> : <Pill tone="accent">Pick {figure.total}</Pill>}
+                {picked ? <Pill tone="ok" icon="check">Picked</Pill> : notNeeded ? <Pill>Not Needed</Pill> : asksNone ? null : <Pill tone="accent">Pick {figure.total}</Pill>}
                 {elsewhere ? (
                   <>
                     {' '}
@@ -5284,7 +5286,7 @@ function lookWords(group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder
   /* What the buyer's orders are short of only together is `short`, as the line reason of that name. */
   const tally = new Map<string, number>([['short', totalCopies(copiesBySku(group.open, answers)).shared + unboxed]])
   for (const order of statusOrdersOf(group)) {
-    for (const line of answers.get(order.key)?.lines ?? []) {
+    for (const line of liveLinesOf(order, answers)) {
       const said = words[lineReason(order, line)]
       if (said !== undefined) tally.set(said, (tally.get(said) ?? 0) + line.outstanding)
     }
@@ -5329,7 +5331,7 @@ function statusWithUnboxed(
   if (unboxed === 0) return status
   if (unboxed < 0) {
     const other = statusOrdersOf(group).some((order) =>
-      (answers.get(order.key)?.lines ?? []).some((line) => !['resolved', 'short', 'no_copies_on_hand'].includes(lineReason(order, line))),
+      liveLinesOf(order, answers).some((line) => !['resolved', 'short', 'no_copies_on_hand'].includes(lineReason(order, line))),
     )
     const back = totalCopies(copiesBySku(group.open, answers)).notInBoxes + unboxed <= 0
     return back && !other && (status === 'short' || status === 'look') ? 'ready' : status
@@ -5359,12 +5361,13 @@ function statusPill(status: Status, group: BuyerGroup, answers: ReadonlyMap<stri
   /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
   if (status === 'done' && allCanceled(group.orders)) return CANCELED_PILL
   if (status === 'short' && soldCopiesOf(group.orders) === 0) {
-    /* Nothing is picked, so the pill says the shortage itself, in the words the card pane writes it. */
-    const words = lookWords(group, answers, unboxed)
-    return words.endsWith(' short') ? { ...SHORT_PILL, label: words } : SHORT_PILL
+    /* Nothing is picked, so the pill says the shortage itself: the "not in boxes" figure beside it. It holds the width
+       of the word the first sale turns it into, so that sale moves nothing (D313). */
+    const { short } = figuresOf(group, answers, unboxed)
+    return { ...SHORT_PILL, label: short > 0 ? `${short} short` : SHORT_PILL.label, roomFor: STATUS_PILL.short.label }
   }
   const label = statusWords(status, group, answers, unboxed)
-  const flagged = statusOrdersOf(group).flatMap((order) => (answers.get(order.key)?.lines ?? []).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
+  const flagged = statusOrdersOf(group).flatMap((order) => liveLinesOf(order, answers).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
   const sealedOnly = flagged.some((reason) => reason === 'not_a_single') && !flagged.some((reason) => reason === 'sku_unseen' || reason === 'sku_unknown')
   return { label, ...(status === 'look' ? lookPill(label, sealedOnly) : STATUS_PILL[status]) }
 }
@@ -5474,7 +5477,7 @@ function OrderPanel({
         <IconButton icon="settings" label="Manage" name="Manage This Buyer's Orders" className="orders-manage" aria-haspopup="dialog" onClick={onManage} />
       </div>
       <div className="orders-panel-facts">
-        <Pill tone={pill.tone} icon={pill.icon}>
+        <Pill tone={pill.tone} icon={pill.icon} roomFor={'roomFor' in pill ? pill.roomFor : undefined}>
           {pill.label}
         </Pill>
         <div className="orders-panel-figures">
