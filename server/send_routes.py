@@ -684,7 +684,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
 
     def outstanding(counted, sold_of: int, here: int, open_of: int) -> int:
         # A COPY WITH NO PULL STILL READS AS ON THE SHELF, so it comes off both figures.
-        return min(max(0, carried - sold_of), here) - sum(sale.unpulled for sale in counted) - open_of
+        return min(max(0, carried - sold_of), here) - open_of
 
     then = outstanding(early, sold - later_sold, on_hand + later_sold, owed - sum(sale.owed for sale in later))
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must
