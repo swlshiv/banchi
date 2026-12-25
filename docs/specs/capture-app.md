@@ -240,6 +240,9 @@ A card that passes is recorded, or the screen says why not:
 - An `S` on the box on screen asks nothing of a card counted in another box. No line, and no
   kept step, counts that card as before or after that `S`. The other steps, such as to set it
   aside, what to feed first and what was fed already, stay.
+- Where a line also counts a card of another box, its words to feed cards after that `S` name
+  the cards of the box on screen alone. Where those words also say to press `S`, they name that
+  box.
 - An `S` with no answer may have written its divider. While a counted card from before it is
   not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
   old section, feed that card there, and then pick the new section, or press `S` if it is not

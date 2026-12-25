@@ -6060,8 +6060,28 @@ export function CaptureScreen() {
   const lostOlds = sectionNote?.failed === 'unanswered' ? hereIn(sectionNote.before ?? 0) : []
   const oldCards = lostOlds.length
   const noteFirst = sectionNote?.failed === 'unanswered' && !behindOwed
-  const feedAfterNote = (those: string) =>
-    `Set ${those} aside. Do what the note under Section says first, then feed ${those} again${unfed}.`
+  /* A card fed after an S of this box goes in this box. Where a line's `total` cards hold another box's, beside
+   * the `here` of this one, the words for that feed name this box's alone, and the box to press S in. This is
+   * that box's name, or null where every card of the line is from it. */
+  const onlyHere = (here: number, total: number) =>
+    box === null || here >= total ? null : captureBoxLabel(box, boxNameOf(box))
+  const thoseAgain = (those: string, here: number, total: number) => {
+    const only = onlyHere(here, total)
+    return only === null ? those : `the ${nounFor(here, 'card')} that passed in ${only}`
+  }
+  const theRest = (here: number, total: number) => {
+    const only = onlyHere(here, total)
+    return only === null ? 'the rest' : `the rest that passed in ${only}`
+  }
+  /* ` in <box>` where the line says to press S and holds another box's card, else nothing. */
+  const pressIn = (here: number, total: number) => {
+    const only = onlyHere(here, total)
+    return only === null ? '' : ` in ${only}`
+  }
+  const pressThenRest = (here: number, total: number) =>
+    `press S again${pressIn(here, total)} and feed the rest${onlyHere(here, total) === null ? '' : ' that passed there'}`
+  const feedAfterNote = (those: string, here: number, total: number) =>
+    `Set ${those} aside. Do what the note under Section says first, then feed ${thoseAgain(those, here, total)} again${unfed}.`
   /* The reload takes this line and the note with it, so the line gives every step. `here`: the line's cards of the
    * box on screen. The rest to feed after that S are among them. */
   const feedOldFirst = (those: string, total: number, old: number, here: number) => {
@@ -6070,16 +6090,18 @@ export function CaptureScreen() {
     const who = !all ? `${old} of them` : total === 1 ? 'It' : 'They'
     // A card already set aside has its step in the note alone, so the note then gives every step.
     if (keptHere !== null)
-      return `Set ${those} aside. ${who} passed before S. Do what the note under Section says${rest ? ' first, then feed the rest' : ''}.`
+      return `Set ${those} aside. ${who} passed before S. Do what the note under Section says${rest ? ` first, then feed ${theRest(here, total)}` : ''}.`
     const feed = all ? those : old === 1 ? 'that one' : 'those'
     const from = sectionNote?.from ?? null
     const one = (name: string) => `pick ${name}, and feed ${feed}${unfed}`
     const pick = pickSteps(lostOlds.slice(-old), from, box, sectionsDetail, one, unfed)
     // A new section that is not there goes after the one the S was pressed in, so that one is picked again.
     const back = pick.away && from !== null ? `pick Section ${spotNumber(from, sectionsDetail)} and ` : ''
+    const where = rest ? pressIn(here, total) : ''
+    const after = !rest ? '' : `, and feed the rest${where === '' ? '' : ' that passed there'}`
     return (
       `Set ${those} aside. ${who} passed before S. ${retryFirst}Reload the page, ${pick.said}. ` +
-      `Then pick the new section if it is there, or ${back}press S if it is not${rest ? ', and feed the rest' : ''}.`
+      `Then pick the new section if it is there, or ${back}press S${where} if it is not${after}.`
     )
   }
   /* `Feed that one first` for an S still owed, or the picks that end on the section it was pressed in. */
@@ -6100,7 +6122,8 @@ export function CaptureScreen() {
     const one = (name: string) => `pick ${name} and feed ${which}${unfed}`
     const pick = pickSteps(landedOlds, landed?.from ?? null, box, sectionsDetail, one, unfed)
     const said = lead === '' ? sentence(pick.said) : `${lead}, ${pick.said}`
-    return `${aside}. ${who} passed before S. ${said}. Then pick the new section${old < here ? ` and feed the rest${unfed}` : ''}.`
+    const after = old < here ? ` and feed ${theRest(here, total)}${unfed}` : ''
+    return `${aside}. ${who} passed before S. ${said}. Then pick the new section${after}.`
   }
   const waitForSection = (those: string) => `Set ${those} aside and wait for the new section to save.`
   const feedAgain =
@@ -6109,7 +6132,7 @@ export function CaptureScreen() {
         ? waitForSection(them)
         : feedOldFirst(them, missedNow, oldCards, cardsHere)
       : noteFirst && cardsHere > 0
-        ? feedAfterNote(them)
+        ? feedAfterNote(them, cardsHere, missedNow)
         : !behindOwed
           ? sectionBusy && beforeHere > 0 // a card fed while the S is out lands behind its divider
             ? waitForSection(them)
@@ -6125,10 +6148,10 @@ export function CaptureScreen() {
             : beforeS > 0
               ? `Set ${them} aside. ${beforeS} of them passed before S. ` +
                 `${feedFirst(beforeS, heldWhen === null ? '' : sentence(heldWhen))}, ` +
-                `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+                `then ${toNote ? `do what the note under Section says for ${theRest(cardsHere, missedNow)}` : pressThenRest(cardsHere, missedNow)}.`
               : toNote
-                ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${them} again${heldEnd}.`}`
-                : `Set ${them} aside. Press S again first, then feed ${them} again${heldEnd}.`
+                ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${thoseAgain(them, cardsHere, missedNow)} again${heldEnd}.`}`
+                : `Set ${them} aside. Press S again${pressIn(cardsHere, missedNow)} first, then feed ${thoseAgain(them, cardsHere, missedNow)} again${heldEnd}.`
   /* A counted card goes in the box it passed in. With another box on screen, each line that counts such cards
    * names that box ahead of its steps, and keeps all of the steps. */
   const boxSaid = (spots: readonly Spot[]): string => {
@@ -6173,7 +6196,7 @@ export function CaptureScreen() {
         ? waitForSection(passedThem)
         : feedOldFirst(passedThem, inBanner, bannerOld, bannerHere)
       : noteFirst && bannerHere > 0
-        ? feedAfterNote(passedThem)
+        ? feedAfterNote(passedThem, bannerHere, inBanner)
         : oneTotal && (behindS > 0 || beforeHere > 0) && sectionBusy
           ? waitForSection(passedThem)
           : oneTotal && !behindOwed && landedOlds.length > 0
@@ -6181,9 +6204,9 @@ export function CaptureScreen() {
           : bannerBeforeS > 0
             ? `Set ${passedThem} aside${chooseFirst}. ${bannerBeforeS} of them passed before S. ` +
               `${feedFirst(bannerBeforeS, stopLead)}, ` +
-              `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+              `then ${toNote ? `do what the note under Section says for ${theRest(bannerHere, inBanner)}` : pressThenRest(bannerHere, inBanner)}.`
             : sOwed && !allAhead && bannerHere > 0
-              ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${passedThem} again${heldEnd}.`}`
+              ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${thoseAgain(passedThem, bannerHere, inBanner)} again${heldEnd}.`}`
               : oneTotal && caughtUp && behindS === 0
                 ? heldWhen === null
                   ? `Set ${passedThem} aside. ${onceFirst}, feed ${passedThem} again if you have not.`
