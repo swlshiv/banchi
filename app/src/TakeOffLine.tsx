@@ -87,7 +87,6 @@ export function TakeOffLine({
             unsaved === null
               ? `TCGplayer is not signed in, so ${count(listed, 'copy', 'copies')} ${listed === 1 ? 'stays' : 'stay'} listed. It waits on Pricing until you sign in.`
               : `${unsaved} The card waits on Pricing.`,
-          press: <SignInPress signIn={signIn} inToast />,
         },
       }}
     />
