@@ -771,6 +771,27 @@ function twoSkuOrders(): OrdersPayload {
   )
 }
 
+test('walking two cards of one box with no run asks for their store prices once', async ({ page }) => {
+  const asked: string[][] = []
+  await page.route(/\/pipeline\/price-now\?/, (route) => {
+    asked.push(new URL(route.request().url()).searchParams.getAll('sku'))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) })
+  })
+  /* The two-stop plan with both takes in box 3. */
+  const [first, second] = twoStopTwoSkuPlan().stops
+  const near = walkPlanCopy({ box: 3, index: 40, capture_id: CID_B, cid: CID_B, key: '3/40', slot: 30, card: 30, label: 'Box 3, Section 4, Card 30' })
+  await open(page, {
+    plan: walkPlanOf([first!, { ...second!, key: 'box/3/section/4', box: 3, box_name: 'RB Epics', takes: [{ ...second!.takes[0]!, copies: [near] }] }]),
+    orders: twoSkuOrders(),
+    cards: { '3/21': WALK_CARD, '3/40': { ...WALK_CARD, index: 40, name: 'Tricksy Tentacles', sku: SKU_B, capture_id: CID_B, cid: CID_B } },
+  })
+  await expect(page.getByRole('heading', { name: 'Volcanion' })).toBeVisible()
+  await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
+  await expect(page.getByRole('heading', { name: 'Tricksy Tentacles' })).toBeVisible()
+  await expect.poll(() => asked.flat(), { message: 'no price was asked for the second card' }).toContain(SKU_B)
+  expect(asked, 'one price request for each card, not one for the box').toEqual([[SKU, SKU_B]])
+})
+
 test('a walk row draws no copies, a press shows its card in the pane, and Mark sold there sends that row\'s own take', async ({
   page,
 }) => {

@@ -115,6 +115,25 @@ test.describe('the Deleted boxes shelf', () => {
     await expect(page.getByText('Mark sold')).toHaveCount(0)
   })
 
+  test('walking the records of one box asks for their store prices once', async ({ page }) => {
+    const skus = ['9191400', '9191486']
+    await openInventory(page, [
+      departed({ how: 'retired', name: 'Thievul', box: 3, index: 1, boxName: 'Old rares', buried: true, sku: skus[0] }),
+      departed({ how: 'sold', name: 'Ambessa, Respected and Feared', box: 3, index: 2, boxName: 'Old rares', buried: true, sku: skus[1] }),
+    ])
+    const asked: string[][] = []
+    await page.route(/\/pipeline\/price-now\?/, (route) => {
+      asked.push(new URL(route.request().url()).searchParams.getAll('sku'))
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) })
+    })
+    await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await page.getByRole('list', { name: 'Records from deleted boxes' }).getByRole('button', { name: /Ambessa/ }).click()
+    await expect(page.getByRole('heading', { name: 'Ambessa, Respected and Feared' })).toBeVisible()
+    await expect.poll(() => asked.flat(), { message: 'no price was asked for the second record' }).toContain(skus[1])
+    expect(asked, 'one price request for each record, not one for the box').toEqual([skus])
+  })
+
   test('moves nothing above the shelf when it is pressed (D313)', async ({ page }) => {
     await openInventory(page, DEPARTED)
     const first = page.locator('.browse-boxcell').first()
