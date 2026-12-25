@@ -120,8 +120,7 @@ def claims_disagree(card: Card, row: SkuRow, changed, set_names: Sequence[str] =
     """Whether a claim named in `changed`, as `card` makes it now, disagrees with the SKU's own game,
     set, rarity or finish. An empty claim rules out no row, so a join can match the card anew. The
     correction that empties a claim still takes the card's listing off (`server/capture_server.py`
-    `_unbind_join_match`), and a send takes no row for the card until that join (`cli/resolve.py`
-    `claim_refusals`).
+    `_unbind_join_match`).
 
     A set hint passes where it names the SKU's set by the join's own rules (`pipeline/setnames.py`
     `candidates`), a prefix included, so a block's code stands for each set of the block. It does not

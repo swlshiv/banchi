@@ -38,7 +38,7 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react
 import type { ReactNode } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, ServerSaid } from './kit'
 import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, noSavedSignIn, SignInNotice, useSignIn } from './SignIn'
-import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
+import { atClockTime, clockTime, dayMonth, relativeDate } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
 import { fetchOrderBatch } from './orderBatch'
@@ -263,8 +263,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
 
 /** A send stopped because cards changed after their batch was joined. It names them and the batch, and offers the
  *  join, which is free and safe to press twice. The join puts each card named in Review, so a send then leaves it
- *  out, save a card that lost its listing to an emptied claim, which the join matches again (`rematch`). A card
- *  whose listing a claim took off waits in Review before the join, and can be answered there. A join
+ *  out. A card whose listing a claim took off waits in Review before the join, and can be answered there. A join
  *  that works changes what is ready to send, so the plan is read again (`onJoined`). A join the server turns down
  *  is finished on the batch itself. */
 function JoinFirst({
@@ -298,28 +297,19 @@ function JoinFirst({
     }
   }
   const cards = `${join.places.join('; ')}${join.more > 0 ? `; and ${join.more} more` : ''}`
-  /* The date, not "2 hours ago": the sentences put "again" after it. */
-  const batch = join.created_at === null ? 'the batch' : `the batch from ${absoluteDate(join.created_at)}`
+  const batch = join.created_at === null ? 'the batch' : `the batch from ${relativeDate(join.created_at)}`
   const several = join.places.length + join.more > 1
   const them = several ? 'them' : 'it'
-  const waits = `${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again`
-  /* A join matches a card that lost its listing to an emptied claim (`rematch`), so it does not say Review holds it. */
-  const rematch = join.rematch === true
-  const joined = rematch
-    ? `Joined ${batch} again for ${cards}. Press Send. A card that has no listing yet waits in Review.`
-    : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
-  const offer =
-    join.waiting === true
-      ? `Nothing was sent. ${waits}${rematch ? '' : ` so a send leaves ${them} out`}.`
-      : `Nothing was sent. Join ${batch} again for ${cards}.${rematch ? '' : ` The join puts ${them} in Review.`}`
   const title =
     state === 'joined'
-      ? joined
+      ? `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
       : state === 'refused'
         ? `Nothing was sent, and Banchi could not join ${batch} for ${cards}.`
         : state === 'unanswered'
           ? `Banchi got no answer to the join of ${batch}. Press Join Again for ${cards}.`
-          : offer
+          : join.waiting === true
+            ? `Nothing was sent. ${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again so a send leaves ${them} out.`
+            : `Nothing was sent. Join ${batch} again for ${cards}. The join puts ${them} in Review.`
   const shown = state === 'offer' || state === 'joining' ? { code, detail } : state === 'joined' ? {} : said
   return (
     <Notice
@@ -339,11 +329,9 @@ function JoinFirst({
       title={title}
       action={
         state === 'joined' ? (
-          rematch ? undefined : (
-            <a className="bn-btn bn-btn-sm" href="#/review">
-              Open Review
-            </a>
-          )
+          <a className="bn-btn bn-btn-sm" href="#/review">
+            Open Review
+          </a>
         ) : state === 'refused' ? (
           <a className="bn-btn bn-btn-sm" href={`#/runs?run=${encodeURIComponent(join.run)}`}>
             Open the Batch

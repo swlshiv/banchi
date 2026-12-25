@@ -292,44 +292,30 @@ def _recorded(snapshot, position: str) -> bool:
     )
 
 
-def unjoined_owed(run_dir, missing, snapshot) -> Tuple[str, dict]:
-    """`(sentence, join)` for a send that a run's join is owed first: a game or a claim changed since the
-    last one. It names each card, the run and the press."""
+def _refuse_unjoined(run_dir, missing, snapshot, say) -> None:
+    """A game or a claim that changed since the last join: name each card, the run and the press."""
     inventory = snapshot.inventory
     named = [join.said_place(inventory, *key.split("/")) for key in missing[:5]]
     places = "; ".join(named)
     more = f"; and {len(missing) - 5} more" if len(missing) > 5 else ""
     # An entry on a card that `_recorded` turns down is a claim's own question: it waits in Review already.
     waiting = all(key in snapshot.review.entries or key in snapshot.parked.entries for key in missing)
-    # A card that lost its listing to an emptied claim is matched by the join, not left in Review.
-    rematch = bool(resolve.emptied_waiting(snapshot) & set(missing))
-    if rematch and waiting:
-        then = (
-            "Each card named here waits in Review. Answer it there, or press Join Again on that run. "
-            "That matches it by its claims as they are now, or leaves it in Review."
-        )
-    elif rematch:
-        then = "Press Join Again on that run. That matches each card named here again, or puts it in Review."
-    elif waiting:
-        then = "Each card named here waits in Review. Answer it there, or press Join Again on that run so a send leaves it out."
-    else:
-        then = "Press Join Again on that run. That puts each card named here in Review, and a send leaves it out."
-    return (
+    then = (
+        "Each card named here waits in Review. Answer it there, or press Join Again on that run so a send leaves it out."
+        if waiting
+        else "Press Join Again on that run. That puts each card named here in Review, and a send leaves it out."
+    )
+    _refused(
+        say,
         f"Run {run_dir.name} has to be joined again for {places}{more}, so nothing was sent. {then}",
-        {
+        join={
             "run": run_dir.name,
             "places": named,
             "more": len(missing) - len(named),
             "created_at": run_dir.manifest.get("created_at"),
             "waiting": waiting,
-            "rematch": rematch,
         },
     )
-
-
-def _refuse_unjoined(run_dir, missing, snapshot, say) -> None:
-    sentence, owed = unjoined_owed(run_dir, missing, snapshot)
-    _refused(say, sentence, join=owed)
 
 
 def _close_claim_note(writable, key: str) -> None:
@@ -1685,7 +1671,6 @@ def run(args, say) -> int:
             review_below=run_dir.manifest.get(
                 "review_below_confidence", args.review_below_confidence
             ),
-            for_send=True,
         )
     except join.EmptyCatalog as refusal:
         say(str(refusal))
@@ -2416,7 +2401,6 @@ def _resolve_one(run_dir, book, say, args):
             live_cap=_cap_for(args),
             quantities=_quantities_for(args),
             review_below=run_dir.manifest.get("review_below_confidence", routing.CONFIDENCE_LOW),
-            for_send=True,
         )
     except join.EmptyCatalog as refusal:
         say(f"{run_dir.name}: {refusal}")

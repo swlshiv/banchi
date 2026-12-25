@@ -3254,10 +3254,7 @@ export function BoxBrowse({
                             {waitingFor(open.entry.first_seen)}.{' '}
                             {open.entry.candidates.length > 0
                               ? `${count(open.entry.candidates.length, 'candidate row')} on Review.`
-                              : /* These two offer no row by design: Review's search names the listing. */
-                                open.entry.reason === 'claim_changed' || open.entry.reason === 'game_changed'
-                                ? 'Pick its listing on Review.'
-                                : 'No candidate rows — cannot be answered as it stands. Re-shoot it, or stand it down on Review.'}{' '}
+                              : 'No candidate rows — cannot be answered as it stands. Re-shoot it, or stand it down on Review.'}{' '}
                             <a href="#/review">Open the review queue</a>
                           </Notice>
                         </div>
