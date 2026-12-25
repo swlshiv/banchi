@@ -544,9 +544,16 @@ def _live_reading(sku: str, listing, parts) -> Tuple[int, Optional[datetime]]:
     (`check.reading`), the figure is dated by that check (F2): an unchanged reading still counts as
     read after the wait, and a release that lowers it later is no reading. A SKU no check recorded
     keeps the store's own date.
+
+    A CHECK DATES ITS READING AT THE END OF ITS FETCH (`check.read_at`), not at the press
+    (`checked_at`): the export can hold an order placed while it was being fetched. A receipt with
+    no `read_at` keeps `checked_at`.
     """
     mine = [
-        (store_clock.parse(record.get("checked_at")), (record["check"].get("reading") or {}).get(sku))
+        (
+            store_clock.parse(record["check"].get("read_at") or record.get("checked_at")),
+            (record["check"].get("reading") or {}).get(sku),
+        )
         for _, record in parts
     ]
     mine = [(at, seen) for at, seen in mine if at is not None and seen]
@@ -3163,6 +3170,9 @@ def _live_check(force: bool) -> dict:
         return {"ran": False, "check_at": status["check_at"], "checked": []}
 
     name, path = _fetch_live("checked")
+    # NOTHING PLACED AFTER THIS IS IN THE EXPORT. The next whole second, because `now` drops the
+    # fraction and an order placed inside it must not read as placed after the reading.
+    read_at = store_clock.now() + timedelta(seconds=1)
     # THE SKUS `reconcile --live` KEEPS ITS STORED FIGURE FOR (inside the publish window), read
     # on its own clock before and after it runs, so a SKU that crossed the window's edge mid-run
     # counts as kept. A kept figure is no reading, and `check.reading` leaves it out.
@@ -3213,6 +3223,7 @@ def _live_check(force: bool) -> dict:
                 )
         record["check"] = {
             "export": name,
+            "read_at": store_clock.iso(read_at),
             "found": found_total,
             "expected": sum(int(n) for n in copies.values()),
             "missing": missing,
