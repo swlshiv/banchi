@@ -745,6 +745,19 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
 })
 
+test('the Capture tile names the newest box by its id, not by the highest number', async ({ page }) => {
+  // A freed box number is handed out again, so box 1 here is newer than box 9. Box 3 is newest and empty.
+  const box = (number: number, bid: number, name: string, cards: number) => ({
+    box: number, bid, name, sections: [], state: 'open', capacity: 100, fill: cards, next_index: cards + 1,
+    cards, on_hand: cards, sold: 0, retired: 0, moved: 0, listed: 0, sections_detail: [],
+  })
+  await page.route(/\/boxes$/, (route) =>
+    json(route, { boxes: [box(9, 20, 'Older drawer', 5), box(1, 31, 'Newer drawer', 2), box(3, 40, 'Empty drawer', 0)] }),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('a.home-stage[href="#/capture"] .home-stage-note')).toContainText('Newer drawer')
+})
+
 /* A RESTART CUTS OFF WHATEVER WAS BEING READ. The new server's id arrives on the next status poll, which the
  * window's focus asks for at once, and an open Home then reads the worklist and the typed prices again. */
 test('after a server restart, an open Home reads a cut-off pricing read again', async ({ page }) => {

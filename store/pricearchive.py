@@ -64,6 +64,12 @@ RANGE_WIDTH_DAYS: Dict[str, int] = {
 }
 
 
+def newest_key(start: str, width_days: int) -> Tuple[str, int]:
+    """The order "the newest archived price" is picked in, across ranges: the later start, and on one
+    date the finer bucket."""
+    return start, -width_days
+
+
 class Bucket(NamedTuple):
     """One SKU's one bucket, from one range, as archived. See the module docstring for why
     `range` (not `width_days`) is the discriminator this is keyed on."""
@@ -180,8 +186,8 @@ def _parse_summary(key: str, record: dict) -> Optional[Summary]:
         return Summary(
             sku=str(record["sku"]),
             range=str(record["range"]),
-            # Plain tuples, not `Point`s: Holdings needs one range of four, so `Point` is
-            # built only for that range in `summary_for_sku` (measured: 55k `Point`
+            # Plain tuples, not `Point`s: Holdings draws one range of four, so `holding_of` builds
+            # a `Point` only for that range and for the newest price (measured: 55k `Point`
             # constructions were a fifth of the read).
             points=tuple(map(tuple, record["points"])),
         )
@@ -291,13 +297,19 @@ class PriceArchive:
         found.sort(key=lambda b: (b.range, b.start))
         return found
 
-    def summary_for_sku(self, sku: str, range_: str) -> Tuple[bool, List[Point]]:
-        """`(priced in any range, points of `range_` ascending by start)` for one SKU: an
-        indexed read of `price_history_summary` and never a walk of `entries`. What
-        `pipeline/holdings.py` reads instead of `for_sku`."""
+    def holding_of(self, sku: str, range_: str) -> Tuple[bool, List[Point], Optional[Point]]:
+        """`(priced in any range, points of `range_` ascending by start, the newest point with a
+        market in ANY range)` for one SKU: ONE indexed read of `price_history_summary` and never a
+        walk of `entries`. What `pipeline/holdings.py` reads instead of `for_sku`. Two points on one
+        date answer with the finer bucket."""
         rows = self.summary.where(sku=str(sku))
         points = [Point(*p) for row in rows if row.range == range_ for p in row.points]
-        return bool(rows), points
+        newest = max(
+            (p for row in rows for p in row.points if p[1] is not None),
+            key=lambda p: newest_key(p[0], p[2]),
+            default=None,
+        )
+        return bool(rows), points, None if newest is None else Point(*newest)
 
     def summaries(self, skus: Sequence[str], ranges: Sequence[str]) -> Dict[str, List[Summary]]:
         """SKU -> its summary rows of `ranges`, for many SKUs in one keyed read (`Rows.load`)
