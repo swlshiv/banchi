@@ -2009,6 +2009,33 @@ test('a run that names no drawer at all draws none, rather than a number off a f
   await expect(page.locator('.run-row-scope')).toHaveText('This run has no box on record.')
 })
 
+/* A claim correction on Inventory leaves cards waiting for Join Again, and its receipt sends the person here. */
+test('a run with cards that wait for Join Again says so, stands first, and keeps its place after Join Again', async ({ page }) => {
+  const other = runRow({ run: '2026-08-25-box9-01' })
+  const waiting = runRow({ box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null }, join_again: 2 })
+  await open(page, { runs: [other, waiting], detail: waiting })
+  const rows = page.locator('.run-row')
+  await expect(rows.first(), 'the run with waiting cards does not stand first').toHaveAttribute('title', waiting.run)
+  await expect.soft(rows.first(), 'its row does not say what waits').toContainText('2 cards wait for Join Again')
+  await expect.soft(rows.nth(1), 'a run with nothing waiting says Join Again').not.toContainText('Join Again')
+
+  /* With a drawer picked the list is grouped, and the waiting run still stands above every group. */
+  await openComposer(page)
+  await pickBox(page, 9)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.run-group')).toHaveText([/Picked drawers/])
+  await expect(rows.first(), 'a picked drawer’s run stands above the waiting one').toHaveAttribute('title', waiting.run)
+
+  /* The press matches the cards, so every read of the list after it counts none. */
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [other, { ...waiting, join_again: 0 }] }) }),
+  )
+  await rows.first().click()
+  await page.getByRole('button', { name: 'Join Again', exact: true }).click()
+  await expect(rows.first(), 'the list was not read again').not.toContainText('Join Again')
+  await expect(rows.first(), 'the row moved under the person').toHaveAttribute('title', waiting.run)
+})
+
 // ------------------------------------------------------------------- several drawers
 //
 // THE CART IS GONE AND THE CAPABILITY IS NOT (D180). That
@@ -2536,21 +2563,21 @@ for (const state of [
   {
     name: 'offer',
     over: { batched: 1, unsent: 1, billed_waiting: 1 },
-    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply\. Collecting sends nothing new and costs nothing more\. Those 2 cards wait already\./,
+    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply\. Collecting sends nothing new and costs nothing more\. After that, those 2 cards wait for a read\./,
     collect: 'ready',
   },
   {
     name: 'offer with cards never sent',
     over: { batched: 1, unsent: 2 },
-    says: /2 more were never sent\. Collecting sends nothing new and costs nothing more, so those 2 go back to waiting\./,
+    says: /2 more were never sent\. Collecting sends nothing new and costs nothing more\. After that, those 2 cards wait for a read\./,
     collect: 'ready',
   },
   { name: 'finish', over: { answers_pending: false }, says: /Collect Answers finishes this run/, collect: 'ready' },
   { name: 'stopped', over: { collect_stopped: true }, says: /Collecting stopped before the answers were saved/, collect: 'ready' },
   {
     name: 'long',
-    over: { phase: 'identifying', live: true, pid: 999, collecting_since: '2000-01-01T00:00:00+00:00' },
-    says: /Still waiting after/,
+    over: { phase: 'identifying', live: true, pid: 999, collecting_since: '2000-01-01T00:00:00+00:00', billed_waiting: 1 },
+    says: /Still waiting after .* you can close this tab\. The send for 1 card got no reply\.$/,
     collect: 'busy',
   },
   {
@@ -2666,7 +2693,7 @@ for (const state of [
   {
     name: 'expired with saved answers that can be finished',
     over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 3 }, claim_held: false, collectable: true },
-    says: /^The answers for 5 cards are saved\. 3 cards were sent more than 29 days ago, and their answers are no longer kept\. Finish This Run keeps the saved answers\. It sends nothing new and costs nothing\. The other 3 go back to waiting\.$/,
+    says: /^The answers for 5 cards are saved\. 3 cards were sent more than 29 days ago, and their answers are no longer kept\. Finish This Run keeps the saved answers\. It sends nothing new and costs nothing\. After that, the other 3 cards wait for a read\.$/,
     collect: 'hidden',
     again: 'none',
     finish: true,
@@ -2706,36 +2733,36 @@ for (const state of [
   {
     name: 'expired with no answer saved and one card left to identify',
     over: { answers_expired: true, unsent: 1, claim_held: false, collectable: false, to_identify: ['9/3'] },
-    says: /^2 cards were sent more than 29 days ago, and their answers are no longer kept\. 1 card was never sent\. 2 of them were read since\. Identify that card\.$/,
+    says: /^2 cards were sent more than 29 days ago, and their answers are no longer kept\. 1 card was never sent\. 2 of them no longer wait for a read\. Identify that card\.$/,
     collect: 'hidden',
     again: 'enabled',
   },
   {
     name: 'expired with no answer saved and one card left to identify, held',
     over: { answers_expired: true, unsent: 1, claim_held: true, collectable: false, to_identify: ['9/3'] },
-    says: /1 card was never sent\. 2 of them were read since\. Unlock it above, then identify that card\.$/,
+    says: /1 card was never sent\. 2 of them no longer wait for a read\. Unlock it above, then identify that card\.$/,
     collect: 'hidden',
     again: 'disabled',
   },
   {
     name: 'expired with no answer saved and some cards left to identify',
     over: { answers_expired: true, unsent: 6, photographed: 8, claim_held: false, collectable: false, to_identify: ['9/3', '9/4', '9/5'] },
-    says: /6 cards were never sent\. 5 of them were read since\. Identify those 3\.$/,
+    says: /6 cards were never sent\. 5 of them no longer wait for a read\.Identify those 3\.$/,
     collect: 'hidden',
     again: 'enabled',
   },
   {
     name: 'expired with no answer saved, every card sent and one left to identify',
     over: { answers_expired: true, batched: 3, claim_held: false, collectable: false, to_identify: ['9/3'] },
-    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. 2 of them were read since\. Identify that card again\.$/,
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. 2 of them no longer wait for a read\. Identify that card again\.$/,
     collect: 'hidden',
     again: 'enabled',
   },
-  /* An unlocked card with no reply waits already, so only the rest go back. */
+  /* One of the cards waits already, after an unlock. The sentence says how the cards stand after the press. */
   {
     name: 'expired that can be finished, with an unlocked card that got no reply',
     over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 2 }, billed_waiting: 1, claim_held: false, collectable: true },
-    says: /It sends nothing new and costs nothing\. 1 card waits already\. 2 more go back to waiting\.$/,
+    says: /It sends nothing new and costs nothing\. After that, the other 2 cards wait for a read\.$/,
     collect: 'hidden',
     again: 'none',
     finish: true,
@@ -2751,7 +2778,7 @@ for (const state of [
     name: 'expired that can be finished, with the other cards read since',
     over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 3 }, claim_held: false, collectable: true, to_identify: [] },
     says: /Finish This Run keeps the saved answers/,
-    never: /go(es)? back to waiting/,
+    never: /After that|go(es)? back to waiting/,
     collect: 'hidden',
     again: 'none',
     finish: true,
@@ -6472,6 +6499,9 @@ test('beside an unreadable record, unlocking the last send leaves a send stuck',
   await expect.soft(panel.locator('#claims-heading'), 'headed unlocked beside a record that still locks cards').toHaveText('A send is stuck')
   await expect.soft(panel.locator('.claims-head .bn-pill'), 'the pill calls the cards unlocked').toHaveText('Locked cards unknown')
   await expect.soft(panel, 'the notice says a new send may read the card').not.toContainText('a new send may read')
+  const toast = page.locator('.bn-toast', { hasText: 'Unlocked 1 card' })
+  await expect.soft(toast, 'the receipt does not say that the card is unlocked').toContainText('2026-09-12-box3-01 no longer locks it.')
+  await expect.soft(toast, 'the receipt promises a send beside a record that stops every send').not.toContainText('Another send may buy')
 })
 
 test('an unreadable record whose send still runs is offered no release', async ({ page }) => {

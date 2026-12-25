@@ -1428,7 +1428,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const other: RunSummary[] = []
   for (const row of runs) {
     /* Above every group, with no caption: each row says what it waits for. */
-    if (waitedAtFirst?.has(row.run) === true) waiting.push(row)
+    if (row.join_again) waiting.push(row)
     else if (row.live) running.push(row)
     else if (inCart.has(boxOf(row) ?? -1)) mine.push(row)
     else other.push(row)
