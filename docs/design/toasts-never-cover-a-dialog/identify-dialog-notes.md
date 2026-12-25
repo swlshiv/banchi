@@ -17,13 +17,15 @@ the dialog, so it stands over the body in more states than the app does.
    does not draw it beside. Gain: the head, the foot and the dialog's size never change, and no toast is rebuilt.
    Loss: over the body it covers words until they are scrolled clear. Pick: this.
 
-2. **The stack takes the place that hides least: its corner as a column, beside the dialog as a column, its corner as
-   one cell, beside as one cell, then over the body as a column or as one cell, the earlier one on a tie.** The title,
+2. **The stack takes the place that hides least: its corner, beside the dialog, or over the body. In each it is a
+   column, one cell, or one cell with a receipt's Undo apart under it. On a tie the corner and the space beside come
+   before the body, and there the column, then apart, then one cell.** The title,
    Close, stage and foot buttons count first, then a receipt's Undo behind a newer toast, then the body's presses (a
    body that scrolls under a corner counts as one at least), then pictures and words. Pick: this.
 
 3. **In one cell the newest toast is in front, and at most the edges of the two oldest show under it, so it fits
-   where a column does not, and an older toast cannot be read until the newer ones go.**
+   where a column does not, and an older toast cannot be read until the newer ones go. A receipt whose Undo still
+   works can stand apart under the cell, because its Undo runs out.** The mockup does not draw it apart.
    Departs from: the column in `app/src/kit.css` `.bn-toasts`. Pick: this.
 
 4. **Over the body, a press that stands in the stack's place lifts the stack above it, and a place that would reach
