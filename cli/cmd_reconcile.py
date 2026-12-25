@@ -66,6 +66,11 @@ def _card_counts(inventory):
             sold[sku] = sold.get(sku, 0) + 1
         elif master.state_is_on_hand(state):
             hand[sku] = hand.get(sku, 0) + 1
+    # THE SALES A BOX DELETE BURIED are sales still, and their cards are gone from the walk above.
+    for sku, listing in inventory.listings.items():
+        if listing.buried_sales:
+            seen.add(sku)
+            sold[sku] = sold.get(sku, 0) + len(listing.buried_sales)
     return sold, hand, seen
 
 
@@ -452,10 +457,14 @@ def phantom_worklist(inventory, rows, taken_at: int):
     for sku in ghost_skus:
         real[sku] = len([c for c in inventory.copies_on_hand(sku) if not ghost(c)])
         sold = [
-            c for c in inventory.positions_for_sku(sku) if c.state == master.SOLD and not ghost(c)
+            c.state_at
+            for c in inventory.positions_for_sku(sku)
+            if c.state == master.SOLD and not ghost(c)
         ]
-        # `sales_before`'s own test, over REAL cards only: it would count a ghost's sale too.
-        before = [c for c in sold if master.newer_stamp(taken, c.state_at) is True]
+        listing = inventory.listings.get(sku)
+        sold += listing.buried_sales if listing is not None else []
+        # `sales_before`'s own test, over REAL sales only: it would count a ghost's sale too.
+        before = [at for at in sold if master.newer_stamp(taken, at) is True]
         sold_since[sku] = len(sold) - len(before)
         real[sku] += sold_since[sku]
     live = {r[tcgcsv.SKU_COLUMN]: r for r in rows}

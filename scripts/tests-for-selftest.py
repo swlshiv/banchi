@@ -155,6 +155,7 @@ def require_selector() -> bool:
 def run_selector(args: List[str], cwd: Path, script: Path = SELECTOR) -> Tuple[Optional[int], List[str], str]:
     # The consumer runs bare python3, which writes bytecode. A run with PYTHONDONTWRITEBYTECODE set would hide that.
     env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+    env["HOME"] = str(_current_run() / "home")  # the selector keeps its reads under HOME; no case touches the real one
     try:
         done = subprocess.run(["python3", str(script), *args], cwd=str(cwd), capture_output=True,
                               text=True, timeout=TIMEOUT, env=env)
@@ -1100,6 +1101,30 @@ def selector_run_writes_no_bytecode_beside_the_scope_scripts() -> None:
     expect_suites("pipeline/direct_leaf.py, from a copy of the selector", lines, ["harness/tests/t1_direct.py"])
     made = sorted(str(p.relative_to(copy)) for p in copy.rglob("__pycache__"))
     expect(not made, f"the selector wrote bytecode beside the scope scripts: {made}")
+
+
+@case
+def kept_reads_are_reused_and_dropped_when_the_tree_changes() -> None:
+    """The selector keeps each suite's reach for one state of the tree. A second ask reads the kept copy, which the
+    case proves by editing that copy. A new file in the tree drops it."""
+    CURRENT[0] = "kept_reads_are_reused_and_dropped_when_the_tree_changes"
+    run = _current_run()
+    tree = base_tree(run)
+    cache = run / "reach-cache"
+    args = ["pipeline/direct_leaf.py", "--root", str(tree), "--cache-dir", str(cache)]
+    if not require_selector():
+        return
+    select_expect("the first ask", args, run, ["harness/tests/t1_direct.py"])
+    kept = sorted(cache.glob("*.json")) if cache.is_dir() else []
+    if not expect(len(kept) == 1, f"the first ask kept {len(kept)} files, expected 1"):
+        return
+    kept[0].write_text(kept[0].read_text(encoding="utf-8").replace("t1_direct", "t1_kept"), encoding="utf-8")
+    select_expect("the second ask reads the kept copy", args, run, ["harness/tests/t1_kept.py"])
+    write_tree(tree, {"harness/tests/t9_late.py": "def run():\n    pass\n"})
+    select_expect("a new suite drops the kept copy", args, run, ["harness/tests/t1_direct.py"])
+    write_tree(tree, {"harness/tests/t9_late.py": "from pipeline import direct_leaf\n\n\ndef run():\n    pass\n"})
+    select_expect("an edit to a file drops the kept copy", args, run,
+                  ["harness/tests/t1_direct.py", "harness/tests/t9_late.py"])
 
 
 # --------------------------------------------------------------------------------- guard-scope's derived subjects
