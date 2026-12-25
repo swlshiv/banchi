@@ -1301,6 +1301,18 @@ for (const c of [
   })
 }
 
+/** How many lines these boxes draw on: a box that starts under every box before it starts a new one. */
+const linesOf = (boxes: Locator) =>
+  boxes.evaluateAll((els) => {
+    let lines = 0
+    let bottom = -Infinity
+    for (const box of els.map((el) => el.getBoundingClientRect()).sort((a, b) => a.top - b.top)) {
+      if (box.top >= bottom) lines += 1
+      bottom = Math.max(bottom, box.bottom)
+    }
+    return lines
+  })
+
 /* The line draws every price he set, which need not be the price that is live. */
 for (const c of [
   { what: 'names the live price beside it when the two differ', live: '2.00', asking: '14.00', says: /live \$2\.00/ },
@@ -1315,8 +1327,11 @@ for (const c of [
     const legend = card(page).locator('.hfloat-legend')
     await expect(legend, 'the legend does not call the line the price he set').toContainText('Price you set')
     await expect(legend, 'the legend still calls a price that may not be live "Your price"').not.toContainText('Your price')
-    if (c.says === null) await expect(legend, 'the legend names a second price where it has none to name').not.toContainText(/live \$/i)
-    else await expect(legend, 'the card tells another price than the live one without a word').toContainText(c.says)
+    if (c.says === null) {
+      await expect(legend, 'the legend names a second price where it has none to name').not.toContainText(/live \$/i)
+      /* At 1440, the size `openOver` draws: no room is held for a price that is not named. */
+      expect(await linesOf(legend.locator(':scope > span')), 'the legend wraps with no live price to name').toBe(1)
+    } else await expect(legend, 'the card tells another price than the live one without a word').toContainText(c.says)
   })
 }
 
