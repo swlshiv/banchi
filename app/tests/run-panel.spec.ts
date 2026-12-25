@@ -5113,6 +5113,22 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
   await expect(page.locator('.runs-detail-side .bn-pill .bn-icon path[d="M5 12l5 5 9-10"]')).toHaveCount(1)
 })
 
+/* NO CARD TO JOIN IS NOT AN EMPTY SLOT. Every answer of this run was for a card it could not be written to. */
+test('a run that wrote its answers to no card says so, and names no empty slot', async ({ page }) => {
+  const finished = { phase: 'done', nothing_to_join: true, nothing_written: true, joined: false, counts: {} }
+  await open(page, { runs: [runRow(finished)], detail: finished })
+  await openRun(page)
+
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel).toContainText(
+    'No answer was written to a card. At each place, the card is gone, or Banchi could not confirm that its photograph is the one this batch sent. A card still in its box can be read again from Review.',
+  )
+  await expect(panel).not.toContainText('empty slot')
+  await expect(panel.getByRole('button', { name: /Join Again|Try again/i })).toHaveCount(0)
+  await expect(page.locator('.runs-detail-head')).toContainText('No card written')
+  await expect(page.locator('.run-row').first()).toContainText('No card written')
+})
+
 /* THE LIST'S OWN ERROR BANNER BELONGS TO THE OUTAGE: a good read takes it down, and the next outage puts it
    back. A refused press is a different banner, and a good read of the list leaves it. */
 /** A server restart under an open live run: the list read, the run's own read and `/status` all get no answer.

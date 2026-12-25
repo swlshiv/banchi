@@ -1507,7 +1507,8 @@ test('a refused Send re-reads the owed take-offs', async ({ page }) => {
 const JOIN_OWED = { run: RUN, places: ['Box 7, section 1, card 2', 'Box 7, section 1, card 5'], more: 3, created_at: '2026-08-30T18:00:00Z' }
 const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 more'
 
-/** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. -> the joins posted. */
+/** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
+ *  server answers prints two lines, and the last says how it went. -> the joins posted. */
 async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]) {
   const wire = await open(page, { send: () => ({ status: 409, code: 'join_first', data: { join: JOIN_OWED } }) })
   const posted: string[] = []
@@ -1515,7 +1516,7 @@ async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]
     posted.push(new URL(route.request().url()).pathname)
     const answer = joins[posted.length - 1]
     if (answer === 'lost') return route.abort()
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: answer === 'joined', console: '' }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: answer === 'joined', console: 'Joining the batch.\nNo export is saved for Pokemon.\n' }) })
   })
   await sendPress(page).click()
   return { wire, posted }
@@ -1525,14 +1526,16 @@ test('a send that needs a join names the cards and the batch, and Join Again joi
   const { wire, posted } = await openJoinOwed(page, ['lost', 'joined'])
   const refusal = page.locator('.send-failure')
   const again = refusal.getByRole('button', { name: 'Join Again', exact: true })
-  await expect(refusal.getByText(`Nothing was sent. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}.`, { exact: true }), 'the next step is in sight, not behind what the server said').toBeVisible()
+  await expect(refusal.getByText(`Nothing was sent. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}. The join puts them in Review.`, { exact: true }), 'the next step is in sight, and says where the join puts the cards').toBeVisible()
   expect(posted, 'nothing joins before the press').toEqual([])
 
   await again.click()
   await expect(refusal.getByText(`Banchi got no answer to the join of the batch from Aug 30, 2026. Press Join Again for ${OWED_CARDS}.`, { exact: true }), 'a join that got no answer says so').toBeVisible()
 
   await again.click()
-  await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Press Send.`, { exact: true }), 'a join that went through says to press Send').toBeVisible()
+  await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again. ${OWED_CARDS} now wait in Review, and a send leaves them out. Answer them there, or press Send.`, { exact: true }), 'a join that went through says the cards wait in Review').toBeVisible()
+  await expect.soft(refusal.getByRole('link', { name: 'Open Review', exact: true }), 'and links to them').toHaveAttribute('href', '#/review')
+  await expect.soft(refusal.getByText('What the server said', { exact: true }), 'the joined state shows no old refusal').toHaveCount(0)
   await expect(again, 'no second join is offered').toHaveCount(0)
   expect(posted.map((path) => path.replace(/^\/api/, '')), "each press posts that batch's join").toEqual([`/pipeline/runs/${RUN}/join`, `/pipeline/runs/${RUN}/join`])
   expect(sendPosts(wire), 'the join never sends by itself').toHaveLength(1)
@@ -1544,7 +1547,10 @@ test('a join the server turns down offers the batch itself', async ({ page }) =>
   const again = refusal.getByRole('button', { name: 'Join Again', exact: true })
   await expect(again, 'the send refusal offers the join').toBeVisible()
   await again.click()
-  await expect(refusal.getByText(`Nothing was sent, and Banchi could not join the batch from Aug 30, 2026 for ${OWED_CARDS}. Open it to see why.`, { exact: true })).toBeVisible()
+  await expect(refusal.getByText(`Nothing was sent, and Banchi could not join the batch from Aug 30, 2026 for ${OWED_CARDS}.`, { exact: true })).toBeVisible()
+  await refusal.getByText('What the server said', { exact: true }).click()
+  await expect(refusal.getByText('No export is saved for Pokemon.', { exact: true }), 'what the server said is the join’s own last line').toBeVisible()
+  await expect(refusal.getByText('join_first'), 'and not the send refusal that came before it').toHaveCount(0)
   await expect(refusal.getByRole('link', { name: 'Open the Batch', exact: true })).toHaveAttribute('href', `#/runs?run=${RUN}`)
 })
 

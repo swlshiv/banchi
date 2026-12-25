@@ -98,6 +98,7 @@ type Entry = {
   reason: string
   candidates: Candidate[]
   market: string | null
+  listing_off?: { name: string; number: string; set: string; rarity: string; condition: string }
   read: {
     name: string
     number: string
@@ -1974,13 +1975,32 @@ test('a card whose game changed after its read says so, not that the read return
 })
 
 test('a card whose claim took its listing off says so, and names the press that ends it', async ({ page }) => {
-  await open(page, [entry(14, 'claim_changed', null, [])], [], [])
+  await open(page, [entry(14, 'claim_changed', null, [])])
 
-  await expect(page.locator('.review-sentence')).toContainText(
-    'A claim on this card changed, so its listing came off. Press Join Again on its run, or pick the listing here.',
+  await expect.soft(page.locator('.review-sentence')).toContainText(
+    'A claim on this card changed, so its listing came off. Pick the listing here.',
   )
+  await expect.soft(page.locator('.review-sentence')).not.toContainText('Join Again')
   await expect(page.locator('.review-question-title')).toHaveText('Which listing is this card?')
   await expect(page.locator('.review-question-sub')).toHaveText('The claim no longer fits the listing')
+  /* The card came with no rows by design, so the search rows do not say that none matched. */
+  await expect(page.locator('.review-catalog')).toContainText('Export rows matched on what was read.')
+  await expect(page.locator('.review-catalog')).not.toContainText('No matching row')
+})
+
+test('a card whose claim took its listing off names that listing, with its rarity', async ({ page }) => {
+  const off = { name: 'Dunsparce', number: '120/159', set: 'SV09: Journey Together', rarity: 'Common', condition: 'Near Mint' }
+  await open(page, [{ ...entry(14, 'claim_changed', null, []), listing_off: off }])
+
+  await expect(page.locator('.review-sentence')).toContainText(
+    'A claim on this card changed, so its listing came off: Dunsparce 120/159, SV09: Journey Together, Common, Near Mint. Pick the listing here.',
+  )
+})
+
+test('a card the export holds no row for says that none matched', async ({ page }) => {
+  await open(page, [entry(14, 'no_catalog_row', null, [])])
+
+  await expect(page.locator('.review-catalog')).toContainText('No matching row. These are export rows matched on what was read.')
 })
 
 /* ------------------------------------------------- the group press, and what suppresses it */
@@ -2505,8 +2525,13 @@ test('with no recorded spend on the model in use, the press takes the free check
     [runRow({ usage: {} }), runRow({ run: 'old', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } })],
     keysOf(12),
   )
-  await page.route(/\/pipeline\/preflight$/, (route) => {
+  let release = () => {}
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
     asked.push({ path: '/pipeline/preflight', body: route.request().postDataJSON() as Record<string, unknown> })
+    await held
     return route.fulfill(
       routeJson({
         ok: true,
@@ -2524,6 +2549,10 @@ test('with no recorded spend on the model in use, the press takes the free check
   const spends = await spendRoute(page, { cards: 12 })
   await paidWait(page, keysOf(12))
   await open(page)
+  /* While the figure is out, the band says so in words and draws no spend press. */
+  await expect.soft(page.locator('.review-band-slot')).toHaveText('Reading the cost of the 12 left')
+  await expect.soft(press(page)).toHaveCount(0)
+  release()
   await expect(press(page), 'the press names a price, and says it is an estimate').toHaveText(/^Read the 12 left, about \$0\.07$/i)
   await expect(press(page).locator('.bn-money')).toHaveText('$0.07')
   expect(spends, 'a price is read with no spend').toHaveLength(0)
@@ -2560,6 +2589,7 @@ test('a run list and a cost check that fail leave a press that checks again and 
   await paidWait(page, keysOf(12))
   await open(page)
   await expect(press(page), 'with no cost, the press offers the check again').toHaveText(/^Check the Cost Again$/i)
+  await expect(page.locator('.review-band-health'), 'and the health line says that the read failed').toContainText('The cost could not be read')
   await press(page).click()
   await expect(press(page), 'a second check prices the press').toHaveText(/^Read the 12 left, about \$0\.07$/i)
   expect(spends, 'checking the cost spends nothing').toHaveLength(0)
