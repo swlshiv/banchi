@@ -322,7 +322,7 @@ class mutate_guard:
     REPLAY_PROFILES = {"banchi": {"parts": {
         "harness": {"tests": r"^harness/tests/[^/]+\.py$"},
         "selftest_py": {"tests": r"^scripts/(?!map-check-selftest\.)[^/]*-selftest\.py$"},
-        "selftest_sh": {"tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$"},
+        "selftest_sh": {"tests": r"^scripts/(?!githooks-selftest\.)[^/]*-selftest\.sh$"},
     }}}
 
 
@@ -440,8 +440,7 @@ def _draft_summary_cases(ok, run_dir: Path) -> None:
         ran, _, left = said.partition("### Changed test files this run did not run")
         return done, ran.split("### Browser specs")[0], left
 
-    left_out = ("scripts/map-check-selftest.py", "scripts/githooks-selftest.sh",
-                "scripts/worktree-provision-selftest.sh")
+    left_out = ("scripts/map-check-selftest.py", "scripts/githooks-selftest.sh")
     picked = ("scripts/serve-selftest.py", "scripts/janitor-selftest.sh")
     done, ran, left = summary("edited", *picked, *left_out)
     listed = all(f"`{p}`" in ran and f"`{p}`" not in left for p in picked)
